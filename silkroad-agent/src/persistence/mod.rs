@@ -59,9 +59,7 @@ pub(crate) struct VitalWrites {
     held_balances: HashSet<u32>,
 }
 
-#[cfg(test)]
 mod paired;
-#[cfg(test)]
 pub(crate) use paired::PairedWrite;
 
 /// Quest transitions, progression checkpoints, and rejoin snapshots must

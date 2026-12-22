@@ -61,10 +61,9 @@ pub(crate) mod macro_settings;
 mod mastery;
 mod movement;
 pub(crate) mod party;
-mod revival;
-// Keep exchange disconnected from live gameplay until atomic settlement is tested.
-#[cfg(test)]
-mod exchange;
+pub(crate) mod revival;
+pub(crate) mod prompts;
+pub(crate) mod exchange;
 mod hawk;
 mod passive;
 mod pulses;
@@ -87,6 +86,9 @@ impl Plugin for GamePlugin {
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
+            .init_resource::<exchange::Exchanges>()
+            .add_message::<prompts::Reply>()
+            .add_systems(PreUpdate, prompts::route)
             .init_resource::<pulses::Pulses>()
             .init_resource::<attendance::PendingAttendance>()
             .init_resource::<item_chest::PendingItemChest>()

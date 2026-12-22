@@ -23,8 +23,12 @@ pub(super) struct RevivalEffect {
     pub followup: Option<u32>,
 }
 #[derive(Resource, Default)]
-pub(super) struct Offers(HashMap<Entity, (Duration, RevivalEffect)>);
+pub(crate) struct Offers(HashMap<Entity, (Duration, RevivalEffect)>);
 impl Offers {
+    pub(crate) fn has_prompt(&self, target: Entity, now: Duration) -> bool {
+        self.0.get(&target).is_some_and(|(deadline, _)| *deadline > now)
+    }
+
     pub fn answer(&mut self, e: Entity, now: Duration, response: InvitationAnswer) -> Option<RevivalEffect> {
         let (expiry, restore) = self.0.remove(&e)?;
         (now < expiry && matches!(response, InvitationAnswer::Accept { answer: 1 })).then_some(restore)
@@ -78,6 +82,7 @@ impl Cast {
 #[derive(SystemParam)]
 pub(crate) struct Revival<'w, 's> {
     offers: ResMut<'w, Offers>,
+    exchanges: Res<'w, super::exchange::Exchanges>,
     dead: Query<'w, 's, (&'static Client, &'static Leveled), (With<Dead>, With<Player>, Without<Recovery>)>,
     parties: Res<'w, Parties>,
     guilds: Res<'w, crate::chat::guild::Directory>,
@@ -102,6 +107,7 @@ impl Revival<'_, '_> {
         actor != e
             && level.current_level() <= cast.cap
             && !self.offers.0.contains_key(&e)
+            && !self.exchanges.busy(e)
             && !self.parties.has_prompt(e)
             && !self.guilds.has_prompt(e)
             && (!cast.group || self.parties.members(actor).is_some_and(|m| m.contains(&e)))

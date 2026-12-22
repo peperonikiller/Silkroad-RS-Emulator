@@ -34,9 +34,11 @@ A conservative server plan should require free space for every incoming row **be
 
 ## Session rules under test
 
-The agent's `game/exchange.rs` is linked only for tests. The local policy reserves the two entities during invitation, releases on decline, expiry or cancellation, and rejects a competing session. The handler must check distance, preferences, other prompt types and item eligibility before entering the corresponding state. Each accepted offer change invalidates **both** confirmations and both approvals. Duplicate requests, an empty confirmation and unaffordable gold fail without changing terms. A second final approval produces one owned settlement ticket and leaves both players busy until the result is known. Cancellation cannot retract a ticket already handed to storage.
+The agent reserves exchange state for the shared prompt router. Trade requests are still disabled. The local policy reserves the two entities during invitation, releases on decline, expiry or cancellation, and rejects a competing session. The handler must check distance, preferences, other prompt types and item eligibility before entering the corresponding state. Each accepted offer change invalidates **both** confirmations and both approvals. Duplicate requests, an empty confirmation and unaffordable gold fail without changing terms. A second final approval produces one owned settlement ticket and leaves both players busy until the result is known. Cancellation cannot retract a ticket already handed to storage.
 
-These rules have no database or wire side effects yet. Exercise them with `cargo test --locked -p silkroad-agent --bins -- game::exchange::tests`.
+The agent routes 3080 answers before opening any new prompts in the frame. Only the recipient of exactly one party, guild, resurrection or trade prompt can answer. A second reply in the same frame, unsolicited input and ambiguous prompts are ignored. Test with `cargo test --locked -p silkroad-agent --bins -- game::prompts::`.
+
+Session transitions have no database or wire side effects by themselves. Exercise them with `cargo test --locked -p silkroad-agent --bins -- game::exchange::tests`.
 
 ## Offer validation and transfer planning
 
@@ -60,7 +62,7 @@ The integration test changes one stored field at a time, forces a failure on the
 
 ### Save ordering
 
-The test-only paired queue installs the same completion signal for both account progression queues and both characters' vital writes. It waits for older work, then lets later saves and rejoin reads run. New vital snapshots skip gold while the balances are held, including snapshots captured between the database reply and the world applying the result. Release the hold only after reconciling both players or discarding their sessions. Do not reuse a player inventory snapshot after an uncertain commit.
+The paired queue installs the same completion signal for both account progression queues and both characters' vital writes. It waits for older work, then lets later saves and rejoin reads run. New vital snapshots skip gold while the balances are held, including snapshots captured between the database reply and the world applying the result. Release the hold only after reconciling both players or discarding their sessions. Do not reuse a player inventory snapshot after an uncertain commit.
 
 The database test follows the first transaction with a gold-only trade. It places old saves ahead of the trade and simulates a disconnect and a periodic save with out-of-date wallets. Health still updates. Both account reads and a new database connection must report the post-trade balances. Run `cargo test --locked -p silkroad-agent --bins -- persistence::paired::` for the queue ordering test without external fixtures.
 

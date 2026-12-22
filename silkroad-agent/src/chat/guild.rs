@@ -24,7 +24,10 @@ pub(super) struct Native<'w, 's> {
     transfers: MessageReader<'w, 's, PlayerInputEvent<GuildTransfer>>,
     grants: MessageReader<'w, 's, PlayerInputEvent<GuildPermissions>>,
     kicks: MessageReader<'w, 's, PlayerInputEvent<GuildKick>>,
-    answers: MessageReader<'w, 's, PlayerInputEvent<InvitationAnswer>>,
+    answers: MessageReader<'w, 's, crate::game::prompts::Reply>,
+    exchanges: Res<'w, crate::game::exchange::Exchanges>,
+    revivals: Res<'w, crate::game::revival::Offers>,
+    clock: Res<'w, Time>,
     parties: Res<'w, crate::game::party::Parties>,
     objects: Query<'w, 's, &'static GameEntity>,
 }
@@ -239,7 +242,7 @@ pub(super) fn handle(
     // The shared 3080 answer has no invitation ID. Only route it to the
     // owner of the open prompt. Party processing runs before this system.
     let mut requests = Vec::new();
-    for ev in native.answers.read() {
+    for ev in native.answers.read().filter(|ev| ev.owner == crate::game::prompts::Owner::Guild) {
         if let Some(guild) = directory.1.remove(&ev.player) {
             let op = if matches!(ev.input, InvitationAnswer::Accept { answer: 1 }) {
                 ACCEPT
@@ -491,6 +494,8 @@ pub(super) fn handle(
             || q.local.contains(&e)
             || directory.has_prompt(e)
             || native.parties.has_prompt(e)
+            || native.exchanges.busy(e)
+            || native.revivals.has_prompt(e, native.clock.elapsed())
             || q.jobs.iter().any(|(actor, _)| *actor == e)
         {
             continue;

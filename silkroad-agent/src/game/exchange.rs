@@ -1,4 +1,4 @@
-//! Two-party exchange state. No live handlers until atomic storage is available.
+//! Two-party exchange state. Network activation is separate from session validation.
 mod actions;
 mod settlement;
 
@@ -65,12 +65,22 @@ pub(super) struct Settlement {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct Exchanges {
+pub(crate) struct Exchanges {
     owner: HashMap<Entity, Entity>,
     sessions: HashMap<Entity, Session>,
 }
 
 impl Exchanges {
+    pub(crate) fn busy(&self, player: Entity) -> bool {
+        self.owner.contains_key(&player)
+    }
+
+    pub(crate) fn has_prompt(&self, player: Entity) -> bool {
+        self.owner.get(&player).and_then(|key| self.sessions.get(key)).is_some_and(|session| {
+            session.peer == player && matches!(session.phase, Phase::Pending(_))
+        })
+    }
+
     // Distance, invitation preferences and competing prompt checks belong to
     // the world handler, before this reservation.
     pub fn invite(&mut self, from: Entity, to: Entity, deadline: Duration) -> Result<(), Error> {

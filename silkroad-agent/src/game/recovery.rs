@@ -334,7 +334,7 @@ impl Recovery {
 
 pub(crate) fn begin_recovery(
     mut requests: MessageReader<PlayerInputEvent<RebirthRequest>>,
-    mut answers: MessageReader<PlayerInputEvent<silkroad_protocol::party::InvitationAnswer>>,
+    mut answers: MessageReader<super::prompts::Reply>,
     mut offers: ResMut<super::revival::Offers>,
     game_time: Res<Time>,
     mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>)>,
@@ -345,7 +345,7 @@ pub(crate) fn begin_recovery(
 ) {
     use super::revival::{Restore, RevivalEffect};
     for (entity,req,answer) in requests.read().map(|r|(r.player,Some(&r.input),None))
-        .chain(answers.read().map(|r|(r.player,None,Some(r.input)))) {
+        .chain(answers.read().filter(|r| r.owner == super::prompts::Owner::Revival).map(|r|(r.player,None,Some(r.input)))) {
         let Ok((client,mut player,health,level,position,mut visibility))=players.get_mut(entity) else{continue};
         if !health.is_dead() || player.character.state!=SpawningState::Finished {continue;}
         let (present,restore)=if let Some(req)=req {
