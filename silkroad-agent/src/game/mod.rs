@@ -60,6 +60,8 @@ pub(crate) mod magic_pop;
 pub(crate) mod macro_settings;
 mod mastery;
 mod movement;
+#[cfg(feature = "riding-horses")]
+pub(crate) mod mounts;
 pub(crate) mod party;
 pub(crate) mod revival;
 pub(crate) mod prompts;
@@ -85,6 +87,8 @@ impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "player-exchange")]
         exchange::install(app);
+        #[cfg(feature = "riding-horses")]
+        mounts::install(app);
         prompts::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
@@ -124,6 +128,9 @@ impl Plugin for GamePlugin {
                     handle_inventory_input.after(open_npc_shop),
                     chest::handle_storage_open_request,
                     (handle_repair_input, inventory::handle_buyback_input).chain().after(handle_inventory_input),
+                    #[cfg(feature = "riding-horses")]
+                    handle_item_use_input.before(handle_action),
+                    #[cfg(not(feature = "riding-horses"))]
                     handle_item_use_input,
                     scroll::cancel_return.after(handle_item_use_input),
                     tick_pending_return_scrolls.after(scroll::cancel_return),

@@ -13,6 +13,7 @@ pub mod item_chest;
 pub mod magic_pop;
 pub mod macro_settings;
 pub mod movement;
+pub mod mounts;
 pub mod party;
 pub mod quest;
 pub mod runtime;

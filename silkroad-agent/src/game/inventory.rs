@@ -677,6 +677,7 @@ fn take_usable_item(
 }
 
 pub(crate) fn handle_item_use_input(
+    #[cfg(feature = "riding-horses")] mut rides: ResMut<super::mounts::Rides>,
     mut cmd: Commands,
     mut id_pool: ResMut<EntityIdPool>,
     navmesh: Res<Navmesh>,
@@ -774,12 +775,33 @@ pub(crate) fn handle_item_use_input(
                 _ => destination,
             }
         };
-        let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|&it.reference) else{
+        let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|it.reference) else{
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
         let (family,ms,channel)=silkroad_data::itemdata::reuse(reference.common.type_id.to_packed_le_bytes(),reference.params,matches!(player.character.race,silkroad_game_base::Race::European));
         if health.is_dead() || (channeling && channel>0) || player.timers.items.get(&family).is_some_and(|end|*end>time.elapsed()){
             client.send(ItemUseResponse::Failure{error_code:INVALID_ITEM});continue
+        }
+        #[cfg(feature = "riding-horses")]
+        if matches!(ObjectType::from_type_id(&reference.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Transport))))) {
+            let type_id = reference.common.type_id.to_packed_le_bytes();
+            let result = if channeling || pending_return_point || goals.has_goal() || status.is_action_blocked()
+                || type_id != event.input.type_id || raw_slot != event.input.slot {
+                Err(INVALID_ITEM)
+            } else {
+                inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM).and_then(|slot|
+                    rides.summon(event.player, *game_entity, &mut inventory, slot, level.current_level(),
+                        WorldData::characters(), &mut id_pool))
+            };
+            match result {
+                Ok(remaining_amount) => {
+                    player.timers.items.insert(family, time.elapsed() + Duration::from_millis(ms.into()));
+                    client.send(ItemUseResponse::Success { slot: raw_slot, remaining_amount, type_id });
+                }
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            }
+            continue;
         }
         let (item, effect, remaining_amount) = match take_usable_item(
             &mut inventory,

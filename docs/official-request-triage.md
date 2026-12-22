@@ -16,10 +16,10 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 705B | 2 | 00D3CE20 | 00D99A60 | Return channel cancellation · `UIIT_MSG_TRANSITION_CANCEL_RESULT` | Implemented with checks |
 | 705D | 1 | 00D3F980 | 00DEB1C0 | Unresolved | Open |
 | 705E | 4 | 00D3F1E0 | — | Multiple subcommands, purpose unresolved | Open |
-| 7081 | 1 | 00D3EC60 | 00DBF6A0 | Trade window | Open |
-| 7082 | 1 | 00D3EBC0 | 00DB9750 | Trade window | Open |
-| 7083 | 1 | 00D3F000 | 00DC99F0 | Trade window | Open |
-| 7084 | 1 | 00D3EB20 | 00DB6E40 | Trade window | Open |
+| 7081 | 1 | 00D3EC60 | 00DBF6A0 | Trade window | Opt-in, two-window test pending |
+| 7082 | 1 | 00D3EBC0 | 00DB9750 | Trade window | Opt-in, two-window test pending |
+| 7083 | 1 | 00D3F000 | 00DC99F0 | Trade window | Opt-in, two-window test pending |
+| 7084 | 1 | 00D3EB20 | 00DB6E40 | Trade window | Opt-in, two-window test pending |
 | 70B1 | 1 | 00D45DE0 | 00DA30C0 | Stall management | Open |
 | 70B2 | 1 | 00D3D380 | 00D9B4E0 | Stall management | Open |
 | 70B3 | 1 | 00D41AA0 | 00D9E280 | Stall management | Open |
@@ -27,10 +27,10 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 70B5 | 1 | 00D41DD0 | 00DA27C0 | Stall management | Open |
 | 70BA | 1 | 00D48580 | 00DA2AA0 | Stall management · `UIIT_STT_STALL_CONDITION_END` | Open |
 | 70C0 | 1 | 00893BD0 | 00DB8990 | Unresolved | Open |
-| 70C5 | 16 | 00741120, 0075D5D0, 0087A5D0, 00880030, 00AA8410, 00AC7440, 00C0ADD0, 00C893D0, 00D89590, 00D89740, 00D89930, 00DCF190 | 00D998C0 | Companion commands | Open |
+| 70C5 | 16 | 00741120, 0075D5D0, 0087A5D0, 00880030, 00AA8410, 00AC7440, 00C0ADD0, 00C893D0, 00D89590, 00D89740, 00D89930, 00DCF190 | 00D998C0 | Companion commands | [Mount movement only](riding-horses.md), opt-in |
 | 70C6 | 1 | 00D3E1F0 | 00DD78F0 | Crest registration | Open |
 | 70C7 | 1 | 00D3BF90 | 00DD4B60 | Unresolved | Open |
-| 70CB | 1 | 00D47EC0 | 00DD4C60 | Unresolved | Open |
+| 70CB | 1 | 00D47EC0 | 00DD4C60 | [Mount state](riding-horses.md) | Opt-in, live check pending |
 | 70D8 | 1 | 00D46F00 | 00DC1CF0 | Current quest confirmation · `snd_quest` | Implemented with checks |
 | 70DB | 1 | 00D3CE20 | — | Other timer cancel branch with a four-byte identifier | Open |
 | 70ED | 1 | 00D47DA0 | — | Seasonal red socks NPC menu action | Open |

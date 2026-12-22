@@ -1,0 +1,23 @@
+# Riding horses in the 1.696 agent
+
+Roadmap priority 3. The `riding-horses` feature is off by default. Keep the experiment on an isolated shard. A normal Rust client does not support these vehicle spawns yet.
+
+## Evidence
+
+The local REA image identification matches [the request review](official-request-triage.md). A read-only Ghidra pass on the 1.696 executable identified these fields. Addresses are virtual addresses.
+
+| Operation | Code sites | Observed format |
+| --- | --- | --- |
+| Mount state | 00AC7440 calls 00D47EC0, reply 00DD4C60 | 70CB has a flag and vehicle ID. B0CB success has a rider ID, flag and vehicle ID. Failure has a 16-bit reason. |
+| Companion movement | 00D89590, 00D87AB0 and 00D998C0 | 70C5 has the vehicle ID, operation and action-specific data. Operation 1 uses direction or surface coordinates. B0C5 reads status and operation, then a reason on failure and vehicle ID. Reason zero exits early. |
+| Owner information | 00DD4840 to 00AD2FE0, 00D8D260 and 00754ED0 | 30C8 has two IDs, two 32-bit quantities and an inventory size. Only size zero is supported. |
+| Removal | 00DD3CD0 | 30C9 takes a vehicle ID and operation 1. |
+| World spawn | 00DD91C0, 00DDD140, vehicle table 0144F6A0, 009D1E90, 009D27D0, 009D26C0 | Subtype 1 uses position, movement, entity state, interaction options and a spawn event. The rider link is separate. |
+
+Only ordinary riding scrolls 2137, 2138 and 2139 are enabled here. Media links them to horses 2191, 2192 and 2193 at levels 10, 30 and 45. The server checks the actual slot and type before consuming a scroll. It uses the player's path and visibility set, the horse's movement speed and a temporary world ID. The current design dismisses the horse on dismount, death or session end. Dismissal policy, packet ordering, HP field order and failure codes still need comparison with a live client. No transport inventory, cargo, feeding, pet AI or database changes are included.
+
+## Verification
+
+Run `cargo test --locked -p silkroad-protocol mounts` and `cargo test --locked -p silkroad-agent --features riding-horses --bins`. With the local Media path set in `SILKROAD_MEDIA_PK2`, add `riding_scroll_consumption -- --ignored` to the latter command for the pack test. It checks under-level use, one scroll consumed, duplicate use, foreign commands, model, HP and speed. The isolated agent has also passed startup and shutdown with both trading and mounts enabled.
+
+For the pending official check, use the Jangan stable on a disposable character. Try the first horse at level 9 and again at 10. Inspect the scroll count, mounted pose, speed, a click across a region boundary, a second player's view, dismissal, reconnect and a repeated use. Confirm HP and packet order before enabling for mixed clients.

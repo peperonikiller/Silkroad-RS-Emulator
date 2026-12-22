@@ -223,6 +223,7 @@ pub(crate) fn system_collect_level_up(
 }
 
 pub(crate) fn collect_movement_transitions(
+    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     mut state_events: MessageReader<StateTransitionEvent>,
     collector: Res<SynchronizationCollector>,
     query: Query<(&GameEntity, &Position)>,
@@ -231,6 +232,8 @@ pub(crate) fn collect_movement_transitions(
         let Ok((game_entity, pos)) = query.get(event.entity) else {
             continue;
         };
+        #[cfg(feature = "riding-horses")]
+        let game_entity = &rides.actor(event.entity, *game_entity);
 
         let posture = match (event.from, event.to) {
             (_, AgentState::Sitting) => Some(MovementTypeUpdate::Sitting),
@@ -282,11 +285,14 @@ pub(crate) fn collect_movement_transitions(
 }
 
 pub(crate) fn collect_movement_starts(
+    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     collector: Res<SynchronizationCollector>,
     navmesh: Res<crate::ext::Navmesh>,
     mut query: Query<(Entity, &GameEntity, &Position, &Moving), Or<(Added<Moving>, Changed<Moving>)>>,
 ) {
     for (entity, game_entity, pos, moving) in query.iter_mut() {
+        #[cfg(feature = "riding-horses")]
+        let game_entity = &rides.actor(entity, *game_entity);
         let (self_packet, others_packet) = match moving.parameter {
             MovementTarget::Location(dest) => {
                 let local_dest = dest.to_local();

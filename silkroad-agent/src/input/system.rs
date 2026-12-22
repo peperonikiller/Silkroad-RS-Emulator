@@ -69,6 +69,11 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
         Err(other) => other,
     };
     use silkroad_protocol::community::*;
+    #[cfg(feature = "riding-horses")]
+    if matches!(packet.opcode(), silkroad_protocol::mounts::RideRequest::ID | silkroad_protocol::mounts::CompanionRequest::ID) {
+        handle_packets!(packet, cmd, entity, [silkroad_protocol::mounts::RideRequest, silkroad_protocol::mounts::CompanionRequest]);
+        return Ok(());
+    }
     macro_rules! friend {
         ($packet:ty, $variant:ident) => {
             if packet.opcode() == <$packet>::ID {

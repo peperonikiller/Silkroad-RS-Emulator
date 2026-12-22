@@ -7,6 +7,8 @@ resolver = "2"
 [features]
 # Opt-in during the two-client verification period. No default activation.
 player-exchange = []
+# Opt in only on the mount verification agent.
+riding-horses = []
 
 [dependencies]
 tracing-subscriber.workspace = true

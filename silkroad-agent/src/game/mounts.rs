@@ -1,0 +1,358 @@
+//! Short-lived, single-seat riding vehicles. The rider is the sole authority
+//! for position. No second pathfinder or persisted companion inventory.
+use super::recovery::Recovery;
+use crate::{
+    agent::{component::Agent, AgentSet},
+    comp::{
+        net::Client, player::Player, pos::Position, status::ActiveStatusEffects, visibility::Visibility,
+        EntityReference, GameEntity, Health,
+    },
+    ext::EntityIdPool,
+    input::PlayerInputEvent,
+    sync::SynchronizationStage,
+};
+use bevy::prelude::*;
+use silkroad_data::{characterdata::RefCharacterData, itemdata::RefItemData, DataEntry, DataMap};
+use silkroad_definitions::type_id::{
+    ObjectConsumable, ObjectConsumableScroll, ObjectEntity, ObjectItem, ObjectNonPlayer, ObjectPet, ObjectType,
+};
+use silkroad_game_base::{Inventory, ItemTypeData, MainInventorySlot};
+use silkroad_protocol::{
+    mounts::*,
+    movement::{MovementTarget, PlayerMovementRequest},
+    spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData},
+    world::{ActionState, AliveState, BodyState, EntityState, InteractOptions},
+};
+use std::collections::{HashMap, HashSet};
+
+pub(crate) fn install(app: &mut App) {
+    app.init_resource::<Rides>()
+        .add_message::<PlayerInputEvent<RideRequest>>()
+        .add_message::<PlayerInputEvent<CompanionRequest>>()
+        .add_systems(PreUpdate, commands.before(AgentSet::Input))
+        .add_systems(
+            PostUpdate,
+            replicate
+                .after(super::visibility::player_visibility_update)
+                .before(SynchronizationStage::Distribution),
+        );
+}
+
+const INVALID: u16 = 0x1803;
+const LEVEL: u16 = 0x1810;
+
+#[derive(Clone, Copy)]
+struct Horse {
+    object: GameEntity,
+    hp: u32,
+    speeds: Agent,
+}
+
+struct Ride {
+    rider: GameEntity,
+    horse: Horse,
+    ending: bool,
+    viewers: HashSet<Entity>,
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Rides(HashMap<Entity, Ride>);
+
+fn resolve<'a>(item: &RefItemData, vehicles: &'a DataMap<RefCharacterData>) -> Option<&'a RefCharacterData> {
+    if !item.common.service
+        || !matches!(
+            ObjectType::from_type_id(&item.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(
+                ObjectConsumableScroll::Transport
+            ))))
+        )
+    {
+        return None;
+    }
+    // Only these three 1.696 rows have been checked against the PK2 link
+    // in column 119. In particular, never interpret a trade scroll as a ride.
+    let code = match (item.ref_id(), item.code()) {
+        (2137, "ITEM_COS_C_HORSE1") | (2138, "ITEM_COS_C_HORSE2") | (2139, "ITEM_COS_C_HORSE3") => {
+            item.code().strip_prefix("ITEM_")?
+        },
+        _ => return None,
+    };
+    let model = vehicles.find_code(code)?;
+    (model.common.service
+        && model.hp > 0
+        && model.run_speed > 0
+        && matches!(
+            ObjectType::from_type_id(&model.common.type_id),
+            Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
+                ObjectPet::Vehicle
+            ))))
+        ))
+    .then_some(model)
+}
+
+impl Rides {
+    pub(crate) fn mounted(&self, owner: Entity) -> bool {
+        self.0.contains_key(&owner)
+    }
+
+    pub(crate) fn actor(&self, owner: Entity, rider: GameEntity) -> GameEntity {
+        self.0.get(&owner).map_or(rider, |ride| ride.horse.object)
+    }
+    pub(crate) fn speed(&self, owner: Entity) -> Option<f32> {
+        self.0.get(&owner).map(|ride| ride.horse.speeds.running_speed)
+    }
+
+    // Reserve a world ID before taking the item. No fallible work after
+    // consumption. Duplicate requests in this same tick see the reservation.
+    pub(crate) fn summon(
+        &mut self,
+        owner: Entity,
+        rider: GameEntity,
+        bag: &mut Inventory,
+        slot: MainInventorySlot,
+        level: u8,
+        vehicles: &DataMap<RefCharacterData>,
+        ids: &mut EntityIdPool,
+    ) -> Result<u16, u16> {
+        if self.mounted(owner) || !matches!(slot, MainInventorySlot::Bag(_)) {
+            return Err(INVALID);
+        }
+        let item = bag.get_item_at(slot).ok_or(INVALID)?;
+        if !matches!(item.type_data, ItemTypeData::Consumable { amount: 1.. }) {
+            return Err(INVALID);
+        }
+        let model = resolve(item.reference, vehicles).ok_or(INVALID)?;
+        if item.reference.required_level.is_none_or(|min| level < min.get()) {
+            return Err(LEVEL);
+        }
+        let uid = ids.request_id().ok_or(INVALID)?;
+        let horse = Horse {
+            object: GameEntity {
+                unique_id: uid,
+                ref_id: model.ref_id(),
+            },
+            hp: model.hp,
+            speeds: Agent::from_character_data(model),
+        };
+        if bag.take_from_slot(slot, 1).is_err() {
+            let _ = ids.return_id(uid);
+            return Err(INVALID);
+        }
+        self.0.insert(
+            owner,
+            Ride {
+                rider,
+                horse,
+                viewers: HashSet::new(),
+                ending: false,
+            },
+        );
+        Ok(bag.get_item_at(slot).map_or(0, |item| item.stack_size()))
+    }
+
+    fn controlled(&mut self, owner: Entity, vehicle: u32) -> Option<&mut Ride> {
+        self.0
+            .get_mut(&owner)
+            .filter(|ride| !ride.ending && ride.horse.object.unique_id == vehicle)
+    }
+}
+
+fn commands(
+    mut rides: ResMut<Rides>,
+    players: Query<(&Client, &Position, &Health, &ActiveStatusEffects), Without<Recovery>>,
+    mut requests: MessageReader<PlayerInputEvent<RideRequest>>,
+    mut moves: MessageReader<PlayerInputEvent<CompanionRequest>>,
+    mut motion: MessageWriter<PlayerInputEvent<PlayerMovementRequest>>,
+) {
+    for request in requests.read() {
+        let Ok((client, pos, ..)) = players.get(request.player) else {
+            continue;
+        };
+        let Some(ride) = rides.controlled(request.player, request.input.vehicle) else {
+            client.send(RideResponse::Failure { reason: INVALID });
+            continue;
+        };
+        if request.input.mounted {
+            client.send(ride.link(true)); // idempotent re-attach
+        } else {
+            ride.ending = true;
+            motion.write(PlayerInputEvent::new(
+                request.player,
+                PlayerMovementRequest {
+                    kind: MovementTarget::direction(0, pos.rotation().into()),
+                },
+            ));
+        }
+    }
+    for request in moves.read() {
+        let Ok((client, pos, hp, status)) = players.get(request.player) else {
+            continue;
+        };
+        let CompanionRequest { vehicle, operation, .. } = request.input;
+        let target = request
+            .input
+            .movement()
+            .filter(|_| {
+                rides.controlled(request.player, vehicle).is_some() && !hp.is_dead() && !status.is_movement_blocked()
+            })
+            .filter(|target| match target {
+                MovementTarget::TargetLocation { region, .. } => {
+                    let here = pos.as_protocol().region;
+                    (here & 255).abs_diff(*region & 255) <= 1 && (here >> 8).abs_diff(*region >> 8) <= 1
+                },
+                _ => true,
+            });
+        if let Some(kind) = target {
+            motion.write(PlayerInputEvent::new(request.player, PlayerMovementRequest { kind }));
+            client.send(CompanionResponse::Success { operation, vehicle });
+        } else {
+            // B0C5 reason zero terminates the handler before pet-specific fields.
+            client.send(CompanionResponse::Failure {
+                operation,
+                reason: 0,
+                vehicle: None,
+            });
+        }
+    }
+}
+
+impl Ride {
+    fn link(&self, mounted: bool) -> RideResponse {
+        RideResponse::Success {
+            rider: self.rider.unique_id,
+            mounted,
+            vehicle: self.horse.object.unique_id,
+        }
+    }
+
+    fn show(&self, client: &Client, pos: &Position, owner: bool) {
+        let Horse { object, hp, speeds } = self.horse;
+        let vehicle = object.unique_id;
+        if owner {
+            client.send(RidingInfo {
+                vehicle,
+                reference: object.ref_id,
+                hp,
+                max_hp: hp,
+                inventory_slots: 0,
+            });
+        }
+        client.send(EntitySpawn::new(EntityTypeSpawnData::RidingHorse {
+            ref_id: object.ref_id,
+            unique_id: vehicle,
+            position: pos.as_protocol(),
+            movement: pos.as_standing(),
+            entity_state: EntityState {
+                alive: AliveState::Alive,
+                unknown1: 0,
+                action_state: ActionState::None,
+                body_state: BodyState::None,
+                unknown2: 0,
+                walk_speed: speeds.walking_speed,
+                run_speed: speeds.running_speed,
+                berserk_speed: speeds.berserk_speed,
+                active_buffs: vec![],
+            },
+            interaction_options: InteractOptions::None,
+            spawn_event: 0,
+        }));
+        client.send(self.link(true));
+    }
+}
+
+fn replicate(
+    mut rides: ResMut<Rides>,
+    mut ids: ResMut<EntityIdPool>,
+    riders: Query<(&Position, &Health, &GameEntity), (With<Player>, Without<Recovery>, With<Client>)>,
+    clients: Query<(Entity, &Client, &Visibility), Without<Recovery>>,
+) {
+    rides.0.retain(|&owner, ride| {
+        let rider = riders
+            .get(owner)
+            .ok()
+            .filter(|(_, hp, obj)| !hp.is_dead() && **obj == ride.rider && !ride.ending);
+        let vehicle = ride.horse.object.unique_id;
+        let reference = EntityReference(owner, ride.rider);
+        // The viewer's visibility set decides whether its client knows the rider.
+        // Never link a vehicle to an unknown or already despawned rider.
+        let mut visible = HashSet::new();
+        for (id, client, view) in clients.iter() {
+            let knows_rider = id == owner || view.entities_in_radius.contains(&reference);
+            if let Some((pos, ..)) = rider.filter(|_| knows_rider) {
+                visible.insert(id);
+                if !ride.viewers.contains(&id) {
+                    ride.show(client, pos, id == owner);
+                }
+            } else if ride.viewers.contains(&id) {
+                if knows_rider && riders.contains(owner) {
+                    client.send(ride.link(false));
+                }
+                if id == owner {
+                    client.send(RidingRemoved { vehicle, operation: 1 });
+                }
+                client.send(EntityDespawn::new(vehicle));
+            }
+        }
+        ride.viewers = visible;
+        if rider.is_none() {
+            let _ = ids.return_id(vehicle);
+        }
+        rider.is_some()
+    });
+}
+
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2 for 1.696"]
+fn riding_scroll_consumption_and_control() {
+    let archive =
+        pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
+            .unwrap();
+    let models = silkroad_data::characterdata::load_character_map(&archive).unwrap();
+    let items = crate::world::packed_test_items();
+    let owner = Entity::from_bits(5);
+    let rider = GameEntity {
+        unique_id: 500,
+        ref_id: 1907,
+    };
+    let mut ids = EntityIdPool::default();
+    assert!(resolve(items.find_id(62).unwrap(), &models).is_none());
+    for (id, level, model) in [(2137, 10, 2191), (2138, 30, 2192), (2139, 45, 2193)] {
+        let mut rides = Rides::default();
+        let mut bag = Inventory::new(45);
+        let slot = bag.slot_from_raw(17).unwrap();
+        bag.set_item(
+            slot,
+            silkroad_game_base::Item {
+                reference: items.find_id(id).unwrap(),
+                variance: None,
+                type_data: ItemTypeData::Consumable { amount: 2 },
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            rides.summon(owner, rider, &mut bag, slot, level - 1, &models, &mut ids),
+            Err(LEVEL)
+        );
+        assert_eq!(bag.get_item_at(slot).unwrap().stack_size(), 2);
+        assert_eq!(
+            rides.summon(owner, rider, &mut bag, slot, level, &models, &mut ids),
+            Ok(1)
+        );
+        let horse = rides.actor(owner, rider);
+        assert_eq!(horse.ref_id, model);
+        assert_eq!(rides.0[&owner].horse.hp, models.find_id(model).unwrap().hp);
+        assert_eq!(
+            rides.speed(owner),
+            Some(models.find_id(model).unwrap().run_speed as f32)
+        );
+        assert!(rides.controlled(Entity::from_bits(6), horse.unique_id).is_none());
+        assert!(rides.controlled(owner, rider.unique_id).is_none());
+        assert_eq!(
+            rides.summon(owner, rider, &mut bag, slot, level, &models, &mut ids),
+            Err(INVALID)
+        );
+        assert_eq!(bag.get_item_at(slot).unwrap().stack_size(), 1);
+        rides.controlled(owner, horse.unique_id).unwrap().ending = true;
+        assert!(rides.controlled(owner, horse.unique_id).is_none());
+    }
+}
