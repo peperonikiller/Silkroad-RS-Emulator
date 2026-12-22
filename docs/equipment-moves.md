@@ -39,3 +39,18 @@ For an isolated native protocol check use the [merchant probe](npc-merchants.md)
 Run `npc_menu_probe` with the isolated agent address and `equip`, then reconnect with `equipped`. The probe asserts error codes, compares the 303D attack values without and with the weapon, equips the shield and jewelry, swaps the rings and checks all eleven items and the balance on reconnect. Public slots 9 to 12 correspond to persisted positions 8 to 11. Only the persistence layer translates these positions.
 
 For the live comparison, exercise the same moves in the official client and Rust. Check the two different ring upgrades after reconnect, verify the broken item can still be taken off, and compare the failure messages and displayed attack. The automated scenarios do not establish native UI behavior.
+
+## Equipment rolls
+
+The server's character stats and Rust item tooltips consume `RefItemData::bonuses`. The native 1.696 paths below were checked in Ghidra using the shifts before the 64-bit right-shift helper. Each column is five bits, starting with the least significant bits.
+
+| Item | Reader | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Weapon | 00760FB0 | durability | physical reinforce | magical reinforce | hit | physical attack | magical attack | critical |
+| Armor | 0075EF20 | durability | physical reinforce | magical reinforce | physical defense | magical defense | parry | |
+| Shield | 00760820 | durability | physical reinforce | magical reinforce | block | physical defense | magical defense | |
+| Accessory | 0075EAB0 | physical absorption | magical absorption | | | | | |
+
+Weapon attack endpoints share a roll within each damage type. The client truncates each endpoint after adding the normal upgrade increment, and truncates rates before adding them to character totals. Defense and absorption retain fractions. Reinforcement is exposed for display. This inspection did not establish additional character-level scaling from reinforcement or the behavior of advanced elixirs, magic options or set effects.
+
+Run the packed equipment tests with `SILKROAD_MEDIA_PK2` set, including `packed_equipment_bonus_fields_match_1696`. For a manual check, compare shield 251 at variance 1015808 (31 shifted left 15) and at zero. Blocking should rise from 10 to 20 while physical defense remains 2.0. Compare armor 905 with the same variance. Physical defense should rise from 10.4 to 12.7 instead. Check the item tooltip and the character panel separately.

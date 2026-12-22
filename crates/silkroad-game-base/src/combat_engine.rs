@@ -76,18 +76,7 @@ impl ComputedCombatStats {
     }
 }
 
-/// Mirrors 0x00552130: unpacks 5-bit equipment stat variance field (0..31).
-pub fn unpack_variance_5bit(variance: u64, stat_index: u8) -> u8 {
-    ((variance >> (u64::from(stat_index) * 5)) & 0x1F) as u8
-}
-
-/// Mirrors 0x00555910 / 0x005591E0: computes base equipment stat from min/max, 5-bit variance (0..31),
-/// and total Plus (OptLevel + AdvElixir).
-pub fn calc_base_equip_stat(min_val: f32, max_val: f32, opt_inc: f32, var5bit: u8, total_opt: u8) -> f32 {
-    let ratio = f32::from(var5bit.min(31)) / 31.0;
-    let rolled = min_val + (max_val - min_val) * ratio;
-    rolled + opt_inc * f32::from(total_opt)
-}
+pub use silkroad_data::itemdata::{calc_base_equip_stat, unpack_variance_5bit};
 
 /// Computes full player combat stats from base level/STR/INT (CGObjPC::InitBaseStats 0x005B4960),
 /// all equipped items (with 5-bit variance and Plus), weapon mastery scaling, and active buffs/debuffs.
@@ -118,52 +107,19 @@ pub fn compute_character_combat_stats<'a>(
     let mut block_ratio = 0.0f32;
 
     for (item, opt_level, variance) in equipped {
-        let c = &item.combat;
-        // Weapon attack / hit / crit
-        if c.p_atk_max_l > 0.0 || c.p_atk_min_l > 0.0 {
-            let var_pa = unpack_variance_5bit(variance, 4);
-            let var_hr = unpack_variance_5bit(variance, 3);
-            let var_cr = unpack_variance_5bit(variance, 6);
-            phy_atk_min += calc_base_equip_stat(c.p_atk_min_l, c.p_atk_min_u, c.p_atk_inc, var_pa, opt_level);
-            phy_atk_max += calc_base_equip_stat(c.p_atk_max_l, c.p_atk_max_u, c.p_atk_inc, var_pa, opt_level);
-            hit_rate += calc_base_equip_stat(c.hr_l, c.hr_u, c.hr_inc, var_hr, opt_level);
-            crit_ratio = calc_base_equip_stat(c.chr_l, c.chr_u, 0.0, var_cr, 0).max(crit_ratio);
-        }
-        if c.m_atk_max_l > 0.0 || c.m_atk_min_l > 0.0 {
-            let var_ma = unpack_variance_5bit(variance, 5);
-            mag_atk_min += calc_base_equip_stat(c.m_atk_min_l, c.m_atk_min_u, c.m_atk_inc, var_ma, opt_level);
-            mag_atk_max += calc_base_equip_stat(c.m_atk_max_l, c.m_atk_max_u, c.m_atk_inc, var_ma, opt_level);
-            if c.p_atk_max_l == 0.0 && c.hr_l > 0.0 {
-                let var_hr = unpack_variance_5bit(variance, 3);
-                hit_rate += calc_base_equip_stat(c.hr_l, c.hr_u, c.hr_inc, var_hr, opt_level);
-            }
-        }
-        // Armor / Shield defense, parry, block
-        if c.pd_l > 0.0 || c.pd_u > 0.0 {
-            let var_pd = unpack_variance_5bit(variance, 3);
-            phy_def += calc_base_equip_stat(c.pd_l, c.pd_u, c.pd_inc, var_pd, opt_level);
-        }
-        if c.md_l > 0.0 || c.md_u > 0.0 {
-            let var_md = unpack_variance_5bit(variance, 4);
-            mag_def += calc_base_equip_stat(c.md_l, c.md_u, c.md_inc, var_md, opt_level);
-        }
-        if c.er_l > 0.0 || c.er_u > 0.0 {
-            let var_er = unpack_variance_5bit(variance, 5);
-            parry_rate += calc_base_equip_stat(c.er_l, c.er_u, c.er_inc, var_er, opt_level);
-        }
-        if c.br_l > 0.0 || c.br_u > 0.0 {
-            let var_br = unpack_variance_5bit(variance, 3);
-            block_ratio += calc_base_equip_stat(c.br_l, c.br_u, 0.0, var_br, 0);
-        }
-        // Accessory physical/magical absorption
-        if c.par_l > 0.0 || c.par_u > 0.0 {
-            let var_par = unpack_variance_5bit(variance, 0);
-            phy_abs += calc_base_equip_stat(c.par_l, c.par_u, c.par_inc, var_par, opt_level);
-        }
-        if c.mar_l > 0.0 || c.mar_u > 0.0 {
-            let var_mar = unpack_variance_5bit(variance, 1);
-            mag_abs += calc_base_equip_stat(c.mar_l, c.mar_u, c.mar_inc, var_mar, opt_level);
-        }
+        let bonus = item.bonuses(variance, opt_level);
+        phy_atk_min += bonus.physical_attack[0];
+        phy_atk_max += bonus.physical_attack[1];
+        mag_atk_min += bonus.magical_attack[0];
+        mag_atk_max += bonus.magical_attack[1];
+        hit_rate += bonus.hit;
+        crit_ratio = crit_ratio.max(bonus.critical);
+        phy_def += bonus.physical_defense;
+        mag_def += bonus.magical_defense;
+        parry_rate += bonus.parry;
+        block_ratio += bonus.block;
+        phy_abs += bonus.physical_absorption;
+        mag_abs += bonus.magical_absorption;
     }
 
     // Weapon mastery display/attack scaling (1 + Mastery / 100.0, 0x005B6FD0)

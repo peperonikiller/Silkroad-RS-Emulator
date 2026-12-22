@@ -1,3 +1,6 @@
+mod bonuses;
+pub use bonuses::{calc_base_equip_stat, unpack_variance_5bit, EquipmentBonuses};
+
 use crate::common::RefCommon;
 use crate::{DataEntry, DataMap, FileError, ParseError};
 use num_enum::TryFromPrimitive;

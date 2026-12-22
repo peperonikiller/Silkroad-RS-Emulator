@@ -251,6 +251,63 @@ mod tests {
 
     #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn packed_equipment_bonus_fields_match_1696() {
+        let items = crate::world::packed_test_items();
+        let at = |i| 31u64 << (5 * i);
+        let close = |a: f32, b: f32| assert!((a - b).abs() < 0.0001, "{a} != {b}");
+        let shield = items.find_id(251).unwrap();
+        let block = shield.bonuses(at(3), 0);
+        close(block.block, 20.);
+        close(block.physical_defense, 2.);
+        close(block.magical_defense, 3.2);
+        let defense = shield.bonuses(at(4) | at(5), 0);
+        close(defense.block, 10.);
+        close(defense.physical_defense, 2.5);
+        close(defense.magical_defense, 4.);
+        let cloth = items.find_id(905).unwrap().bonuses(at(1) | at(3) | at(5), 0);
+        close(cloth.physical_defense, 12.7);
+        close(cloth.magical_defense, 22.2);
+        close(cloth.physical_reinforce, 76.);
+        close(cloth.magical_reinforce, 132.);
+        close(cloth.parry, 16.);
+
+        let sword = items.find_id(71).unwrap().bonuses(at(1) | at(4) | (16u64 << 30), 2);
+        assert_eq!(sword.physical_attack, [21., 23.]);
+        assert_eq!(sword.magical_attack, [38., 42.]);
+        assert_eq!(sword.physical_attack_reinforce, [322., 366.]);
+        close(sword.hit, 24.);
+        close(sword.critical, 9.);
+
+        // The low bits of a ring affect absorption. Both slots contribute independently.
+        let ring = items.find_id(5742).unwrap();
+        let points = StatPoints::new(Stats::new_preallocated(40, 40), 0);
+        let compute = |inv: &PlayerInventory| compute_player_combat_stats(40, &points, Some(inv), None, None);
+        let mut inv = PlayerInventory::for_test(30);
+        for (position, variance) in [(11, at(0)), (12, at(1)), (7, at(3))] {
+            let item = Item {
+                reference: if position == 7 { shield } else { ring },
+                type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+                variance: Some(variance),
+            };
+            inv.put_item_at(slot(position), item).unwrap();
+        }
+        let stats = compute(&inv);
+        close(stats.phy_abs, 2.7);
+        close(stats.mag_abs, 2.7);
+        close(stats.block_ratio, 20.);
+        close(stats.phy_def, 40. * 0.190 + 2.);
+        assert!(inv.set_durability(slot(7), 0));
+        let broken = compute(&inv);
+        close(broken.block_ratio, 0.);
+        close(broken.phy_def, 40. * 0.190);
+        inv.remove_from_slot(slot(11)).unwrap();
+        let remaining = compute(&inv);
+        close(remaining.phy_abs, 1.2);
+        close(remaining.mag_abs, 1.5);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
     fn packed_equipment_move_rules() {
         let items = crate::world::packed_test_items();
         let piece = |id| Item {
