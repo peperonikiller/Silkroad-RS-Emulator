@@ -891,7 +891,7 @@ mod tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: max_stack,
-            max_durability,
+            durability_range: [max_durability; 2],
             range: None,
             required_level: None,
             biological_type: RefBiologicalType::Both,

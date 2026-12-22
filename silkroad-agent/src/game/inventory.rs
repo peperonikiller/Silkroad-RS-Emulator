@@ -423,10 +423,10 @@ fn repair(
             continue;
         }
         valid = true;
-        let price = item.reference.repair_price(item.durability());
+        let price = item.reference.repair_price(item.durability(), item.variance.unwrap_or_default());
         if price > 0 {
             cost = cost.checked_add(price).ok_or(0x180fu16)?;
-            updates.push(ItemDurabilityUpdate { slot, durability: item.reference.max_durability });
+            updates.push(ItemDurabilityUpdate { slot, durability: item.max_durability() });
         }
     }
     if !valid { return Err(0x03); }
@@ -1187,7 +1187,7 @@ pub(crate) fn expire_flower_buffs(
 fn repair_all_equipped_items(client: &Client, inventory: &mut PlayerInventory) {
     let targets: Vec<_> = inventory.equipment_items()
         .filter(|(slot, item)| u8::from(*slot) < 8 && item.repairable())
-        .map(|(slot, item)| (slot, item.reference.max_durability))
+        .map(|(slot, item)| (slot, item.max_durability()))
         .collect();
     for (slot, durability) in targets {
         if inventory.set_durability(slot.into(), durability) {
@@ -1221,7 +1221,7 @@ mod item_use_tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: 20,
-            max_durability: 0,
+            durability_range: [0; 2],
             range: None,
             required_level: None,
             biological_type: RefBiologicalType::Both,

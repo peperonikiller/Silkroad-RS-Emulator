@@ -110,7 +110,7 @@ fn fake_gold_item(ref_id: u32) -> silkroad_data::itemdata::RefItemData {
         rarity: RefItemRarity::General,
         can_drop: true,
         max_stack_size: 1,
-        max_durability: 0,
+        durability_range: [0; 2],
         range: None,
         required_level: None,
         biological_type: RefBiologicalType::Both,

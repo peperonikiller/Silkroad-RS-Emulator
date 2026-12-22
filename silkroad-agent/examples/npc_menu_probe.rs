@@ -120,6 +120,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|i| i.content_data.equipment_data.as_ref()).map(|e| (e.plus_level, e.durability));
         println!("3013 gold={} weapon={:?} bag={:?}", spawn.gold, slots(6), slots(17));
         match mode {
+            "six-sales" | "restored-rolls" | "repaired-rolls" => {
+                let gear = |slot| {
+                    let i = inventory.iter().find(|i| i.slot == slot).unwrap();
+                    let d = i.content_data.equipment_data.as_ref().unwrap();
+                    (i.content_data.res_id, d.plus_level, d.variance, d.durability)
+                };
+                let full = mode == "repaired-rolls";
+                assert_eq!(gear(6), (10775, 3, 95, if full { 70 } else { 63 }));
+                if mode == "six-sales" {
+                    assert_eq!((spawn.gold, inventory.len()), (100000, 7));
+                    for n in 1..=6 {
+                        let (roll, current) = if n == 4 { (528, 77) } else { (0, 66) };
+                        assert_eq!(gear(n + 16), (10739, n, roll, current));
+                    }
+                } else {
+                    assert_eq!(inventory.len(), 3);
+                    assert_eq!(gear(17), (10739, 4, 528, if full { 83 } else { 77 }));
+                    assert_eq!(gear(18), (10739, 3, 0, 66));
+                    assert_eq!(spawn.gold, if full { 101866 } else { 101900 });
+                    println!("PASS exact recovered items, rolls and gold on reconnect");
+                    if full { return Ok(()); }
+                }
+            }
             "equip" | "equipped" => {
                 let id = |slot| inventory.iter().find(|i| i.slot == slot).unwrap().content_data.res_id;
                 assert_eq!(spawn.gold, 99938);
@@ -257,6 +280,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(matches!(receive::<TargetEntityResponse>(&mut reader).await.result, TargetEntityResult::Success(_)));
         writer.write_packet(NpcTalkRequest { unique_id, option: NPC_SHOP_OPTION }).await?;
         assert!(matches!(receive::<NpcTalkResponse>(&mut reader).await, NpcTalkResponse::Success { .. }));
+        if fixture.as_deref() == Some("six-sales") {
+            for slot in 17..=22 {
+                writer.write_packet(InventoryOperation { data: InventoryOperationRequest::SellItem {
+                    slot, amount: 1, npc_unique_id: unique_id,
+                }}).await?;
+                assert!(matches!(receive::<InventoryOperationResult>(&mut reader).await,
+                    InventoryOperationResult::Success(InventoryOperationResponseData::SellItem {
+                        buyback_slot, ..
+                    }) if buyback_slot == (slot - 16).min(5)));
+            }
+            // The +1 dagger was evicted. Recover +4 then +3 by zero-based index.
+            for (requested, expected_slot) in [(2, 17), (1, 18)] {
+                writer.write_packet(BuybackRequest { npc_unique_id: unique_id, index: requested }).await?;
+                assert!(matches!(receive::<InventoryOperationResult>(&mut reader).await,
+                    InventoryOperationResult::Success(InventoryOperationResponseData::Buyback {
+                        destination, index, amount: 1,
+                    }) if destination == expected_slot && index == requested));
+                assert!(matches!(receive::<BuybackResponse>(&mut reader).await, BuybackResponse::Success));
+            }
+            println!("PASS six sales, oldest eviction and two middle restores");
+            return Ok(());
+        }
+        let rolled = fixture.as_deref() == Some("restored-rolls");
+        if rolled {
+            writer.write_packet(BuybackRequest { npc_unique_id: unique_id, index: 0 }).await?;
+            assert!(matches!(receive::<BuybackResponse>(&mut reader).await, BuybackResponse::Failure { .. }));
+            println!("PASS previous login's sale history expired");
+        }
         if fixture.as_deref() == Some("poor") {
             writer.write_packet(request(None)).await?;
             assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Failure { error_code: 0x180f }));
@@ -276,7 +327,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         writer.write_packet(restore).await?;
         assert!(matches!(receive::<BuybackResponse>(&mut reader).await, BuybackResponse::Failure { .. }));
         println!("PASS sale, repurchase, duplicate rejection");
-        for (single, slot, max) in [(Some(6), 6, 47), (None, 17, 66)] {
+        let (sword, dagger) = if rolled { (70, 83) } else { (47, 66) };
+        for (single, slot, max) in [(Some(6), 6, sword), (None, 17, dagger)] {
             writer.write_packet(request(single)).await?;
             let update = receive::<ItemDurabilityUpdate>(&mut reader).await;
             assert_eq!((update.slot, update.durability), (slot, max));

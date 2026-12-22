@@ -116,7 +116,8 @@ pub struct RefItemData {
     pub rarity: RefItemRarity,
     pub can_drop: bool,
     pub max_stack_size: u16,
-    pub max_durability: u32,
+    /// Lower and upper bounds from PK2 columns 63 and 64, before magic options.
+    pub durability_range: [u32; 2],
     pub range: Option<NonZeroU16>,
     pub required_level: Option<NonZeroU8>,
     pub biological_type: RefBiologicalType,
@@ -126,10 +127,18 @@ pub struct RefItemData {
 }
 
 impl RefItemData {
+    /// 1.696 item builders 0075EF20, 00760820 and 00760FB0 use the low
+    /// five variance bits and truncate the single-precision result.
+    pub fn max_durability(&self, variance: u64) -> u32 {
+        let [low, high] = self.durability_range;
+        let fraction = (variance & 31) as f32 / 31.0;
+        (low as f32 + high.saturating_sub(low) as f32 * fraction) as u32
+    }
+
     /// iSRO 1.696 quotes each item separately with single-precision math.
     /// Restoring a broken item to one point incurs the extra PK2 fee.
-    pub fn repair_price(&self, current: u32) -> u64 {
-        let max = self.max_durability;
+    pub fn repair_price(&self, current: u32, variance: u64) -> u64 {
+        let max = self.max_durability(variance);
         if max <= 1 || current >= max || self.repair_cost == 0 {
             return 0;
         }
@@ -199,12 +208,6 @@ impl FromStr for RefItemData {
             .and_then(|s| s.parse::<f64>().ok())
             .unwrap_or(0.0)
             .round() as u64;
-        let max_durability = elements
-            .get(63)
-            .and_then(|s| s.parse::<f32>().ok())
-            .unwrap_or(0.0)
-            .round() as u32;
-
         let col_f32 = |idx: usize| -> f32 {
             elements
                 .get(idx)
@@ -295,7 +298,7 @@ impl FromStr for RefItemData {
             required_level: NonZeroU8::new(required_level),
             biological_type: elements.get(58).ok_or(ParseError::MissingColumn(58))?.parse()?,
             max_stack_size: elements.get(57).ok_or(ParseError::MissingColumn(57))?.parse()?,
-            max_durability,
+            durability_range: [col_f32(63) as u32, col_f32(64) as u32],
             combat,
         })
     }

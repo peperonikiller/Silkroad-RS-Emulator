@@ -283,7 +283,7 @@ mod tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: 250,
-            max_durability: 0,
+            durability_range: [0; 2],
             range: None,
             required_level: None,
             biological_type: RefBiologicalType::Both,
@@ -301,7 +301,7 @@ mod tests {
     fn weapon(durability: u32) -> Item {
         let mut item = stack(71, 1, Some(21));
         let mut reference = item.reference.clone();
-        reference.max_durability = 62;
+        reference.durability_range = [62; 2];
         reference.repair_cost = 198;
         reference.broken_repair_cost = 297;
         item.reference = Box::leak(Box::new(reference));
@@ -374,6 +374,33 @@ mod tests {
             InventoryOperationResponseData::Buyback { destination: 18, index: 1, amount: 3 }));
         assert_eq!(inv.sold[1].0.stack_size(), 4);
         assert_eq!(gold.amount(), 36);
+    }
+
+    #[test]
+    fn rolled_limits_are_shared_by_wear_breakage_and_repair() {
+        let mut sword = weapon(63);
+        let mut reference = sword.reference.clone();
+        reference.durability_range = [47, 70];
+        sword.reference = Box::leak(Box::new(reference));
+        for (roll, expected) in [(0, 47), (1, 47), (16, 58), (30, 69), (31, 70), (95, 70)] {
+            sword.variance = Some(roll);
+            assert_eq!(sword.max_durability(), expected);
+        }
+        assert_eq!(sword.durability(), 63);
+        let mut inv = Inventory::new(30);
+        bag(&mut inv, 6, sword);
+        let mut gold = GoldPouch::new(19);
+        let (cost, updates) = repair(&mut inv, &mut gold, request(Some(6))).unwrap();
+        assert_eq!((cost, updates[0].durability, gold.amount()), (19, 70, 0));
+        assert_eq!(inv.weapon().unwrap().type_data.durability(), None);
+        assert_eq!(inv.weapon().unwrap().durability(), 70);
+        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap().0, 0);
+        assert!(inv.set_durability(EquipmentSlot::Weapon.into(), 69));
+        assert_eq!(inv.weapon().unwrap().type_data.durability(), Some(69));
+        assert!(inv.set_durability(EquipmentSlot::Weapon.into(), 0));
+        assert_eq!(sword.reference.repair_price(0, 95), 297 + 195);
+        assert!(repair(&mut inv, &mut gold, request(None)).is_err());
+        assert!(inv.weapon().unwrap().broken());
     }
 
     #[test]

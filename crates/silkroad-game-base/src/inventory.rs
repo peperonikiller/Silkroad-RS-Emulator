@@ -188,14 +188,19 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn max_durability(&self) -> u32 {
+        self.reference.max_durability(self.variance.unwrap_or_default())
+    }
+
     pub fn durability(&self) -> u32 {
-        let max = self.reference.max_durability.max(1);
+        // Preserve the existing wire sentinel for items without durability.
+        let max = self.max_durability().max(1);
         self.type_data.durability().unwrap_or(max).min(max)
     }
 
     pub fn repairable(&self) -> bool {
         matches!(self.type_data, ItemTypeData::Equipment { .. })
-            && self.reference.max_durability > 1 && self.reference.repair_cost > 0
+            && self.max_durability() > 1 && self.reference.repair_cost > 0
     }
 
     pub fn broken(&self) -> bool {
@@ -547,7 +552,7 @@ impl Inventory {
     pub fn set_durability(&mut self, slot: MainInventorySlot, value: u32) -> bool {
         let Some(item) = self.items.get_mut(&slot) else { return false };
         if !item.repairable() { return false; }
-        let max = item.reference.max_durability;
+        let max = item.max_durability();
         if item.durability() == value.min(max) { return false; }
         let old_item = item.type_data;
         if let ItemTypeData::Equipment { durability, .. } = &mut item.type_data {
@@ -875,7 +880,7 @@ mod test {
         rarity: silkroad_data::itemdata::RefItemRarity::General,
         can_drop: true,
         max_stack_size: 50,
-        max_durability: 0,
+        durability_range: [0; 2],
         range: None,
         required_level: None,
         biological_type: RefBiologicalType::Both,
@@ -903,7 +908,7 @@ mod test {
         rarity: silkroad_data::itemdata::RefItemRarity::General,
         can_drop: true,
         max_stack_size: 50,
-        max_durability: 0,
+        durability_range: [0; 2],
         range: None,
         required_level: None,
         biological_type: RefBiologicalType::Both,
