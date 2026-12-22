@@ -118,6 +118,9 @@ pub struct RefItemData {
     pub broken_repair_cost: u64,
     pub rarity: RefItemRarity,
     pub can_drop: bool,
+    /// Conservative player exchange allowlist based on ordinary packed items.
+    /// This is independent of the vendor price and ground drop permission.
+    pub standard_exchange_flags: bool,
     pub max_stack_size: u16,
     /// Lower and upper bounds from PK2 columns 63 and 64, before magic options.
     pub durability_range: [u32; 2],
@@ -287,6 +290,8 @@ impl FromStr for RefItemData {
             broken_repair_cost: elements.get(28).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).round() as u64,
             rarity: RefItemRarity::try_from(rarity)?,
             can_drop: can_drop == 1,
+            standard_exchange_flags: elements.get(7) == Some(&"0")
+                && elements.get(16..20) == Some(&["1", "1", "1", "255"][..]),
             params: [
                 elements.get(118).ok_or(ParseError::MissingColumn(118))?.parse()?,
                 elements.get(120).ok_or(ParseError::MissingColumn(120))?.parse()?,
@@ -338,6 +343,20 @@ mod test {
     fn parse_row(elements: Vec<String>) -> Result<RefItemData, ParseError> {
         let joined = elements.join("\t");
         RefItemData::from_str(&joined)
+    }
+
+    #[test]
+    fn player_exchange_requires_the_ordinary_non_cash_flag_pattern() {
+        let mut row = item_row();
+        for (i, value) in [(7, "0"), (16, "1"), (17, "1"), (18, "1"), (19, "255")] {
+            row[i] = value.into();
+        }
+        assert!(parse_row(row.clone()).unwrap().standard_exchange_flags);
+        for (i, value) in [(7, "1"), (16, "0"), (17, "0"), (18, "0"), (19, "128"), (19, "?")] {
+            let mut restricted = row.clone();
+            restricted[i] = value.into();
+            assert!(!parse_row(restricted).unwrap().standard_exchange_flags);
+        }
     }
 
     #[test]

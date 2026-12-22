@@ -1,4 +1,6 @@
 //! Two-party exchange state. No live handlers until atomic storage is available.
+mod settlement;
+
 use bevy::prelude::{Entity, Resource};
 use silkroad_game_base::{BagSlot, ItemTypeData};
 use silkroad_protocol::exchange::OFFER_SLOTS;
@@ -28,6 +30,11 @@ pub(super) enum Error {
     OfferFull,
     MissingItem,
     InsufficientGold,
+    BalanceOverflow,
+    InvalidParticipant,
+    InventoryFull,
+    Untradeable,
+    Stale,
     Empty,
 }
 

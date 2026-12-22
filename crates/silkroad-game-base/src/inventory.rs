@@ -586,7 +586,8 @@ impl Inventory {
             .map(|raw| MainInventorySlot::from_raw(raw).expect("inventory size excludes reserved protocol slots"))
     }
 
-    fn empty_slot(&self) -> Option<MainInventorySlot> {
+    /// First unoccupied bag cell in the order used by native item insertion.
+    pub fn empty_slot(&self) -> Option<MainInventorySlot> {
         self.bag_slots().find(|slot| !self.items.contains_key(slot))
     }
 
@@ -879,6 +880,7 @@ mod test {
         broken_repair_cost: 0,
         rarity: silkroad_data::itemdata::RefItemRarity::General,
         can_drop: true,
+        standard_exchange_flags: false,
         max_stack_size: 50,
         durability_range: [0; 2],
         range: None,
@@ -907,6 +909,7 @@ mod test {
         broken_repair_cost: 0,
         rarity: silkroad_data::itemdata::RefItemRarity::General,
         can_drop: true,
+        standard_exchange_flags: false,
         max_stack_size: 50,
         durability_range: [0; 2],
         range: None,

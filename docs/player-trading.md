@@ -38,6 +38,14 @@ The agent's `game/exchange.rs` is linked only for tests. The local policy reserv
 
 These rules have no database or wire side effects yet. Exercise them with `cargo test --locked -p silkroad-agent --bins -- game::exchange::tests`.
 
+## Offer validation and transfer planning
+
+The 1.696 message switch at 00CDE110 maps storage errors 181E to busy, 1821 to trade bay full, 1822 to cancellation for a full inventory, 1823 to a missing item, 1826 to timeout, 1827 to missing target, 1828 to denial, 182B to exchange cancellation, 182C to user cancellation, 1836 to insufficient space on the other side and 183A to an untradeable item. This identifies the messages, but does not establish which client gets which one for each failed action.
+
+The provisional server policy admits only non-cash rows with zero-based columns 16 through 19 equal to 1, 1, 1, 255. It is deliberately narrower than the full set of possible merchant goods. Ordinary CH/EU equipment and ETC consumables in groups 1 through 4 also need matching runtime item types. Gear must be single-piece and stacks must be within the item's limit. Never infer exchange permission from ground drop permission or vendor price. The individual mask bit meanings remain unverified. No pets, quest items, starter equipment, job equipment or restricted items should be used for the initial test.
+
+Test with `SILKROAD_MEDIA_PK2` set and `cargo test --locked -p silkroad-agent --bins -- game::exchange::settlement::tests::packed_ --ignored`. The fixtures use a worn sword (10775), arrows (62) and potions (4). The planner validates both original wallets before adding incoming gold, rejects values outside signed database range and checks the complete offered type data, variance and bag position against live inventory. Both results are prepared on copies and their ordinary change queues are cleared.
+
 ## Verification and release gate
 
 Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The example error numbers are illustrative. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.

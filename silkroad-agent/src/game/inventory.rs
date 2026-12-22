@@ -1239,6 +1239,7 @@ mod item_use_tests {
             broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
+            standard_exchange_flags: false,
             max_stack_size: 20,
             durability_range: [0; 2],
             range: None,
