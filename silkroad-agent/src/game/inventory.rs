@@ -32,16 +32,12 @@ use bevy::prelude::*;
 use cgmath::MetricSpace;
 use silkroad_data::DataEntry;
 use silkroad_data::skilldata::SkillParam;
-use silkroad_definitions::inventory::EquipmentSlot;
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{
     ObjectConsumable, ObjectConsumableItemMall, ObjectConsumableRecovery, ObjectConsumableScroll, ObjectItem,
     ObjectType,
 };
-use silkroad_game_base::{
-    item_type_matches_equipment_slot, item_type_matches_race, Inventory, Item, ItemTypeData,
-    MainInventorySlot, Race,
-};
+use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::character::{MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL};
 use silkroad_protocol::inventory::{
     BuybackRequest, BuybackResponse, InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
@@ -52,7 +48,6 @@ use silkroad_protocol::world::{
     EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, EntityUpdateState, SingleBuffRemoved,
     TimedItemBuffAdded, UpdatedState, NPC_MENU_BIT_STORAGE,
 };
-use std::cmp::max;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "merchant.rs"]
@@ -73,26 +68,13 @@ pub(crate) fn current_unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn item_fits_equipment_slot(item: &Item, equipment_slot: EquipmentSlot, level: u8, race: Race) -> bool {
-    let type_id = item.reference.common.type_id;
-    let Some(object_type) = ObjectType::from_type_id(&type_id) else {
-        return false;
-    };
-    item_type_matches_equipment_slot(equipment_slot, object_type)
-        && item
-            .reference
-            .required_level
-            .map(|val| val.get() <= level)
-            .unwrap_or(true)
-        && item_type_matches_race(race, object_type)
-}
-
 pub(crate) fn handle_inventory_input(
     mut query: Query<(
         &Client,
         &Player,
         &Leveled,
         &CharacterRace,
+        &GameEntity,
         &mut PlayerInventory,
         &mut GoldPouch,
         &Position,
@@ -111,7 +93,7 @@ pub(crate) fn handle_inventory_input(
     pool: Res<DbPool>,
 ) {
     for event in reader.read() {
-        let Ok((client, player, level, race, mut inventory, mut gold, position, mut goal, chest, shop_context)) =
+        let Ok((client, player, level, race, model, mut inventory, mut gold, position, mut goal, chest, shop_context)) =
             query.get_mut(event.player)
         else {
             continue;
@@ -366,50 +348,13 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 };
 
-                if let Some(source_item) = inventory.get_item_at(source_slot) {
-                    if let MainInventorySlot::Equipment(target_equipment_slot) = target_slot {
-                        if !item_fits_equipment_slot(
-                            source_item,
-                            target_equipment_slot,
-                            level.current_level(),
-                            race.inner(),
-                        ) {
-                            client.send(InventoryOperationResult::Failure(InventoryOperationError::Indisposable));
-                            continue;
-                        }
-                    }
-                    if let MainInventorySlot::Equipment(source_equipment_slot) = source_slot {
-                        if let Some(target_item) = inventory.get_item_at(target_slot) {
-                            if !item_fits_equipment_slot(
-                                target_item,
-                                source_equipment_slot,
-                                level.current_level(),
-                                race.inner(),
-                            ) {
-                                client.send(InventoryOperationResult::Failure(InventoryOperationError::Indisposable));
-                                continue;
-                            }
-                        }
-                    }
-                    match inventory.move_item(source_slot, target_slot, max(1, amount)) {
-                        Err(err) => {
-                            tracing::warn!(source, target, ?err, "inventory move rejected");
-                            client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                        },
-                        Ok(amount_moved) => {
-                            client.send(InventoryOperationResult::Success(
-                                InventoryOperationResponseData::move_item(
-                                    source_slot.into(),
-                                    target_slot.into(),
-                                    amount_moved,
-                                ),
-                            ));
-                        },
-                    }
-                } else {
-                    client.send(InventoryOperationResult::Failure(
-                        InventoryOperationError::InvalidTarget,
-                    ));
+                let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
+                let wearer = super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name);
+                match super::equipment::move_player_item(&mut inventory, wearer, source_slot, target_slot, amount) {
+                    Err(err) => client.send(InventoryOperationResult::Failure(err)),
+                    Ok(amount_moved) => client.send(InventoryOperationResult::Success(
+                        InventoryOperationResponseData::move_item(source, target, amount_moved),
+                    )),
                 }
             },
             InventoryOperationRequest::BuyItem { npc_unique_id, .. }

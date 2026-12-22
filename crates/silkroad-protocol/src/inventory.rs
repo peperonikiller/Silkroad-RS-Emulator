@@ -390,6 +390,10 @@ pub enum InventoryOperationError {
     MoreStrengthRequired,
     #[silkroad(value = 0x1831)]
     MoreIntellectRequired,
+    #[silkroad(value = 0x1832)]
+    IncompatibleArmor,
+    #[silkroad(value = 0x1837)]
+    BrokenEquipment,
     #[silkroad(value = 0x1838)]
     Indisposable,
     #[silkroad(value = 0x1839)]
@@ -901,6 +905,28 @@ mod tests {
                 assert!(matches!(rent_info, RentInfo::Empty));
             }
             _ => panic!("Expected BuyItem success"),
+        }
+    }
+
+    #[test]
+    fn equipment_move_and_refusal_layouts() {
+        let ctx = SerdeContext::default();
+        let mut buf = bytes::BytesMut::new();
+        let swap = InventoryOperationResponseData::move_item(11, 12, 1);
+        InventoryOperationResult::Success(swap).write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[1, 0, 11, 12, 1, 0, 0]);
+        use InventoryOperationError::*;
+        for (reason, low) in [
+            (EquipItemErr, 0x0e),
+            (TooLowLevel, 0x10),
+            (DifferentSex, 0x16),
+            (DifferentRegion, 0x2f),
+            (IncompatibleArmor, 0x32),
+            (BrokenEquipment, 0x37),
+        ] {
+            buf.clear();
+            InventoryOperationResult::Failure(reason).write_to(&mut buf, &ctx).unwrap();
+            assert_eq!(&buf[..], &[2, low, 0x18]);
         }
     }
 

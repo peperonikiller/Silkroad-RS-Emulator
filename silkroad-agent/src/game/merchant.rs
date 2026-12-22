@@ -263,7 +263,7 @@ mod tests {
     use super::*;
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_data::itemdata::{RefBiologicalType, RefItemRarity};
-    use silkroad_game_base::ChangeTracked;
+    use silkroad_game_base::{ChangeTracked, EquipmentSlot};
 
     fn stack(id: u32, amount: u16, sale: Option<u64>) -> Item {
         let kind = ObjectConsumable::Recovery(ObjectConsumableRecovery::HP);

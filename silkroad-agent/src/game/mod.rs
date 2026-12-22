@@ -50,6 +50,7 @@ pub(crate) mod drop;
 pub(crate) mod exp;
 pub(crate) mod hwan;
 mod hotbar;
+mod equipment;
 pub(crate) mod inventory;
 pub(crate) mod item_chest;
 mod join;

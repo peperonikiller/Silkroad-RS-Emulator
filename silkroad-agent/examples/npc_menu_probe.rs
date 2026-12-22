@@ -15,7 +15,7 @@ use silkroad_protocol::inventory::{
 };
 use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult};
 use silkroad_protocol::character::{
-    CharacterJoinRequest, CharacterJoinResponse, CharacterJoinResult, FinishLoading,
+    CharacterJoinRequest, CharacterJoinResponse, CharacterJoinResult, CharacterStatsMessage, FinishLoading,
     MacroRequest, MacroResponse, MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL,
 };
 use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart};
@@ -70,6 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<CharacterSpawn>()
         .register::<CharacterSpawnEnd>()
         .register::<FinishLoading>()
+        .register::<CharacterStatsMessage>()
         .register::<CharacterFinished>()
         .register::<GroupEntitySpawnStart>()
         .register::<GroupEntitySpawnData>()
@@ -119,6 +120,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|i| i.content_data.equipment_data.as_ref()).map(|e| (e.plus_level, e.durability));
         println!("3013 gold={} weapon={:?} bag={:?}", spawn.gold, slots(6), slots(17));
         match mode {
+            "equip" | "equipped" => {
+                let id = |slot| inventory.iter().find(|i| i.slot == slot).unwrap().content_data.res_id;
+                assert_eq!(spawn.gold, 99938);
+                assert_eq!((slots(6), slots(17)), (Some((3, 47)), Some((2, 66))));
+                assert_eq!((id(6), id(17)), (10775, 10739));
+                assert_eq!(slots(19), Some((4, 0)));
+                assert_eq!((id(20), id(21), id(22)), (11468, 10740, 71));
+                if mode == "equipped" {
+                    assert_eq!((id(7), id(9), id(10)), (10738, 14537, 14573));
+                    assert_eq!((id(11), id(12)), (14501, 14501));
+                    assert_eq!((slots(11).unwrap().0, slots(12).unwrap().0), (2, 1));
+                    assert_eq!(inventory.len(), 11);
+                    println!("PASS both rings, accessories, shield, rejected items, upgrades and gold on reconnect");
+                    return Ok(());
+                }
+                assert_eq!((id(18), id(23), id(24), id(25), id(26)), (10738, 14537, 14573, 14501, 14501));
+            }
             "repaired" => {
                 assert_eq!((spawn.gold, slots(6), slots(17)), (99938, Some((3, 47)), Some((2, 66))));
                 println!("PASS repaired equipment and exact gold after reconnect");
@@ -181,6 +199,53 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }).await.expect("world entry and both Constantinople NPCs");
     println!("PASS world entry and NPCs visible");
 
+    if fixture.as_deref() == Some("equip") {
+        use silkroad_protocol::inventory::InventoryOperationError as Error;
+        let mut unarmed = 0;
+        for (source, target, failure) in [
+            (19, 6, Some(Error::BrokenEquipment)),
+            (6, 19, Some(Error::BrokenEquipment)),
+            (20, 1, Some(Error::DifferentSex)),
+            (21, 6, Some(Error::TooLowLevel)),
+            (22, 6, Some(Error::DifferentRegion)),
+            (6, 27, None),
+            (27, 6, None),
+            (18, 7, None),
+            (17, 6, Some(Error::EquipItemErr)),
+            (6, 17, Some(Error::EquipItemErr)),
+            (23, 9, None),
+            (24, 10, None),
+            (25, 11, None),
+            (26, 12, None),
+            (11, 12, None),
+            (10, 11, Some(Error::EquipItemErr)),
+        ] {
+            writer.write_packet(InventoryOperation {
+                data: InventoryOperationRequest::Move { source, target, amount: 1 },
+            }).await?;
+            let result = receive::<InventoryOperationResult>(&mut reader).await;
+            println!("Move {source} to {target} returned {result:?}");
+            match (result, failure) {
+                (InventoryOperationResult::Failure(actual), Some(expected)) => {
+                    assert_eq!(std::mem::discriminant(&actual), std::mem::discriminant(&expected));
+                }
+                (InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots {
+                    source_slot, target_slot, amount, ..
+                }), None) => {
+                    assert_eq!((source_slot, target_slot, amount), (source, target, 1));
+                    let stats = receive::<CharacterStatsMessage>(&mut reader).await;
+                    if target == 27 { unarmed = stats.phys_attack_max; }
+                    if source == 27 {
+                        println!("303D maximum physical attack {unarmed} unarmed, {} armed", stats.phys_attack_max);
+                        assert!(stats.phys_attack_max > unarmed);
+                    }
+                }
+                _ => panic!("unexpected equipment response for {source} to {target}"),
+            }
+        }
+        println!("PASS native equipment moves, refusals and stats");
+        return Ok(());
+    }
     if fixture.is_some() {
         let unique_id = merchant.unwrap();
         let request = |slot: Option<u8>| ItemRepairRequest {
