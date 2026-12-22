@@ -46,6 +46,14 @@ The provisional server policy admits only non-cash rows with zero-based columns 
 
 Test with `SILKROAD_MEDIA_PK2` set and `cargo test --locked -p silkroad-agent --bins -- game::exchange::settlement::tests::packed_ --ignored`. The fixtures use a worn sword (10775), arrows (62) and potions (4). The planner validates both original wallets before adding incoming gold, rejects values outside signed database range and checks the complete offered type data, variance and bag position against live inventory. Both results are prepared on copies and their ordinary change queues are cleared.
 
+## Atomic database test
+
+The isolated settlement test requires a migrated, disposable PostgreSQL service on a non-default loopback port. Set `SILKROAD_TEST_DATABASE_URL` and `SILKROAD_MEDIA_PK2`, then run `cargo test --locked -p silkroad-agent --bins -- exchange_transaction_and_reconnect --ignored`. The test copies the structure of seven tables into an empty, unique schema, uses explicit IDs, limits its search path to that schema and the system catalog, then drops only its own test tables and schema. No migration is required for trading.
+
+The serializable transaction locks characters in ID order, verifies owners, shard, deletion status, balances and every bag cell, then changes both balances and moves each original row by primary key. Neither participant receives the result until commit. On a lost commit acknowledgement, reload both characters before allowing further changes. The handler must serialize with prior saves and prevent conflicting live inventory or gold updates until reconciliation.
+
+The integration test changes one stored field at a time, forces a failure on the last of three item moves, races two identical submissions, retries after success and closes every connection. It then reopens the database and uses both production world-join reads to compare the results with the planned inventories. This covers storage-level reconnect only.
+
 ## Verification and release gate
 
 Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The example error numbers are illustrative. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.

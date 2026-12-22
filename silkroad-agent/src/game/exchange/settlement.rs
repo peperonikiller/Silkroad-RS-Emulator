@@ -1,5 +1,7 @@
 //! Prepare both inventories on disposable copies. The commit stage alone may
 //! expose the new balances and bags to gameplay.
+mod storage;
+
 use super::{Error, OfferedItem, Settlement};
 use bevy::prelude::Entity;
 use silkroad_definitions::TypeId;
@@ -172,6 +174,7 @@ impl Settlement {
 
 #[cfg(test)]
 mod tests {
+    mod database;
     use super::*;
     use crate::game::exchange::Exchanges;
     use bevy::prelude::World;
