@@ -1,6 +1,6 @@
 # Riding horses in the 1.696 agent
 
-Roadmap priority 3. The `riding-horses` feature is off by default. Keep the experiment on an isolated shard. A normal Rust client does not support these vehicle spawns yet.
+Roadmap priority 3. The `riding-horses` feature is off by default. Keep the experiment on an isolated shard. Use the Rust client's `feature/riding-test` branch for vehicle rendering and control.
 
 ## Evidence
 
@@ -14,7 +14,18 @@ The local REA image identification matches [the request review](official-request
 | Removal | 00DD3CD0 | 30C9 takes a vehicle ID and operation 1. |
 | World spawn | 00DD91C0, 00DDD140, vehicle table 0144F6A0, 009D1E90, 009D27D0, 009D26C0 | Subtype 1 uses position, movement, entity state, interaction options and a spawn event. The rider link is separate. |
 
-Only ordinary riding scrolls 2137, 2138 and 2139 are enabled here. Media links them to horses 2191, 2192 and 2193 at levels 10, 30 and 45. The server checks the actual slot and type before consuming a scroll. It uses the player's path and visibility set, the horse's movement speed and a temporary world ID. The current design dismisses the horse on dismount, death or session end. Dismissal policy, packet ordering, HP field order and failure codes still need comparison with a live client. No transport inventory, cargo, feeding, pet AI or database changes are included.
+The server checks the actual slot, item code, type, level and vehicle data before consuming a scroll. It uses the player's path and visibility set, the horse's movement speed and a temporary world ID. The current design dismisses the horse on dismount, death or session end. No transport inventory, cargo, feeding, pet AI or database changes are included.
+
+| Riding scroll | Item IDs | Horse | Minimum level |
+| --- | --- | --- | --- |
+| Red | 2137, 39012 | 2191 | 10 |
+| Shadow | 2138, 39013 | 2192 | 30 |
+| Dragon | 2139, 39014 | 2193 | 45 |
+| Ironclad | 3909, 39015 | 3918 | 60 |
+| Silverclad | 3910 | 3919 | 75 |
+| Goldclad | 3911 | 3920 | 90 |
+
+The 1.696 stable sells Ironclad at zero-based slot 3 on its first tab. A level 110 character bought item 3909 but could not summon it with the original three-scroll list. The saved item was still present. The local Data archive contains the Ironclad resource and the shared armored rig. Individual Silverclad and Goldclad wrappers are absent from this pack and those two scrolls are absent from the standard stable. Their official rendering remains unverified.
 
 ## Verification
 

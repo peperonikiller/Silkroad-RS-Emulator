@@ -69,12 +69,15 @@ fn resolve<'a>(item: &RefItemData, vehicles: &'a DataMap<RefCharacterData>) -> O
     {
         return None;
     }
-    // Only these three 1.696 rows have been checked against the PK2 link
-    // in column 119. In particular, never interpret a trade scroll as a ride.
+    // Verified riding links in 1.696 itemdata column 119. Never interpret a
+    // trade transport as a single-seat ride, even if the item type matches.
     let code = match (item.ref_id(), item.code()) {
-        (2137, "ITEM_COS_C_HORSE1") | (2138, "ITEM_COS_C_HORSE2") | (2139, "ITEM_COS_C_HORSE3") => {
-            item.code().strip_prefix("ITEM_")?
-        },
+        (2137, "ITEM_COS_C_HORSE1") | (39012, "ITEM_COS_LEVEL_C_HORSE1") => "COS_C_HORSE1",
+        (2138, "ITEM_COS_C_HORSE2") | (39013, "ITEM_COS_LEVEL_C_HORSE2") => "COS_C_HORSE2",
+        (2139, "ITEM_COS_C_HORSE3") | (39014, "ITEM_COS_LEVEL_C_HORSE3") => "COS_C_HORSE3",
+        (3909, "ITEM_COS_C_DHORSE1") | (39015, "ITEM_COS_LEVEL_C_DHORSE1") => "COS_C_DHORSE1",
+        (3910, "ITEM_COS_C_DHORSE2") => "COS_C_DHORSE2",
+        (3911, "ITEM_COS_C_DHORSE3") => "COS_C_DHORSE3",
         _ => return None,
     };
     let model = vehicles.find_code(code)?;
@@ -175,6 +178,7 @@ fn commands(
         if request.input.mounted {
             client.send(ride.link(true)); // idempotent re-attach
         } else {
+            tracing::info!(vehicle = request.input.vehicle, "70CB dismount");
             ride.ending = true;
             motion.write(PlayerInputEvent::new(
                 request.player,
@@ -203,6 +207,7 @@ fn commands(
                 _ => true,
             });
         if let Some(kind) = target {
+            tracing::info!(vehicle, "70C5 mounted movement");
             motion.write(PlayerInputEvent::new(request.player, PlayerMovementRequest { kind }));
             client.send(CompanionResponse::Success { operation, vehicle });
         } else {
@@ -229,6 +234,7 @@ impl Ride {
         let Horse { object, hp, speeds } = self.horse;
         let vehicle = object.unique_id;
         if owner {
+            tracing::info!(vehicle, model = object.ref_id, hp, "30C8 riding horse spawned");
             client.send(RidingInfo {
                 vehicle,
                 reference: object.ref_id,
@@ -316,7 +322,11 @@ fn riding_scroll_consumption_and_control() {
     };
     let mut ids = EntityIdPool::default();
     assert!(resolve(items.find_id(62).unwrap(), &models).is_none());
-    for (id, level, model) in [(2137, 10, 2191), (2138, 30, 2192), (2139, 45, 2193)] {
+    for (id, level, model) in [
+        (2137, 10, 2191), (2138, 30, 2192), (2139, 45, 2193),
+        (3909, 60, 3918), (3910, 75, 3919), (3911, 90, 3920),
+        (39012, 10, 2191), (39013, 30, 2192), (39014, 45, 2193), (39015, 60, 3918),
+    ] {
         let mut rides = Rides::default();
         let mut bag = Inventory::new(45);
         let slot = bag.slot_from_raw(17).unwrap();

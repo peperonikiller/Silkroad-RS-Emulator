@@ -779,6 +779,14 @@ pub(crate) fn handle_item_use_input(
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
         let (family,ms,channel)=silkroad_data::itemdata::reuse(reference.common.type_id.to_packed_le_bytes(),reference.params,matches!(player.character.race,silkroad_game_base::Race::European));
+        #[cfg(feature = "riding-horses")]
+        if matches!(ObjectType::from_type_id(&reference.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Transport))))) {
+            tracing::info!(item = reference.common.ref_id, level = level.current_level(),
+                slot = event.input.slot, kind = ?event.input.type_id, expected = ?reference.common.type_id.to_packed_le_bytes(),
+                channeling, pending_return_point, goal = goals.has_goal(), blocked = status.is_action_blocked(),
+                "704C transport scroll");
+        }
         if health.is_dead() || (channeling && channel>0) || player.timers.items.get(&family).is_some_and(|end|*end>time.elapsed()){
             client.send(ItemUseResponse::Failure{error_code:INVALID_ITEM});continue
         }
@@ -799,7 +807,10 @@ pub(crate) fn handle_item_use_input(
                     player.timers.items.insert(family, time.elapsed() + Duration::from_millis(ms.into()));
                     client.send(ItemUseResponse::Success { slot: raw_slot, remaining_amount, type_id });
                 }
-                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+                Err(error_code) => {
+                    tracing::warn!(item = reference.common.ref_id, error_code, "B04C transport refused");
+                    client.send(ItemUseResponse::Failure { error_code });
+                }
             }
             continue;
         }
