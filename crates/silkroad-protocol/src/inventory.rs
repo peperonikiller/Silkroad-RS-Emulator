@@ -25,6 +25,13 @@ pub enum InventoryOperationRequest {
         inventory_slot: u8,
         npc_unique_id: u32,
     },
+    // The client supplies the absolute bag slot only. The server selects a trade slot.
+    #[silkroad(value = 0x04)]
+    OfferItem { inventory_slot: u8 },
+    #[silkroad(value = 0x05)]
+    RemoveOffer { trade_slot: u8 },
+    #[silkroad(value = 0x0D)]
+    OfferGold { amount: u64 },
     #[silkroad(value = 0x0A)]
     DropGold { amount: u64 },
     #[silkroad(value = 0x0B)]
@@ -171,6 +178,12 @@ pub enum InventoryOperationResponseData {
         chest_slot: u8,
         inventory_slot: u8,
     },
+    #[silkroad(value = 0x04)]
+    OfferItem { inventory_slot: u8, trade_slot: u8 },
+    #[silkroad(value = 0x05)]
+    RemoveOffer { trade_slot: u8 },
+    #[silkroad(value = 0x0D)]
+    OfferGold { amount: u64 },
     #[silkroad(value = 0x0A)]
     DropGold { amount: u64 },
     #[silkroad(value = 0x0B)]

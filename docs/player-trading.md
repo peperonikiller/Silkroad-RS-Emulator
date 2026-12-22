@@ -1,0 +1,33 @@
+# Player exchange · priority 2
+
+These layouts come from read-only inspection of the local iSRO 1.696 executable. Addresses are virtual addresses for that build only. The Rust packet tests use synthetic values. No retail traffic or two-player UI test has established the complete sequence. Item and gold offer requests fail closed until the server can validate and commit both sides together.
+
+## Window and confirmation sequence
+
+| Client action | Request writer | Response reader | Other client or shared event |
+| --- | --- | --- | --- |
+| Invite player | 7081 at 00D3EC60, world UID u32 | B081 at 00DBF6A0, success followed by peer UID u32 | 3080 at 00DC1D60, type 1 and inviter UID u32 |
+| Answer invitation | 3080 at 00D3EA40, type 1 and answer byte | 3085 at 00DC9A80 opens the window with one UID u32 | The reply is shared with other invitation types |
+| Confirm terms | 7082 at 00D3EBC0, empty | B082 at 00DB9750 | 3086 at 00DBF790, empty |
+| Accept final terms | 7083 at 00D3F000, empty | B083 at 00DC99F0 | 3087 at 00DC9C50, empty |
+| Cancel | 7084 at 00D3EB20, empty | B084 at 00DB6E40 | 3088 at 00DC9AD0, reason u16 |
+
+B081 through B084 use success byte 1 or failure byte 2 followed by a u16 reason. The UI at 00AFBB00 switches from confirmation to final approval when both sides have confirmed. The completion handler processes two sets of 12 slots. The distribution of B081 and 3085 between the two players, reason codes and the ordering of acknowledgements relative to events need live confirmation. Only one invitation can own a shared answer at a time.
+
+## Offers
+
+The common inventory writer at 00876300 and B034 reader at 00D9C7A0 via 00D97E60 use the switch at 00876440. Each successful reply begins with 1, then the operation byte.
+
+| 7034 operation | Request after operation byte | B034 success after operation byte |
+| --- | --- | --- |
+| 04 at 00877F10 | Absolute bag slot u8 | Bag slot u8 and assigned offer slot u8 |
+| 05 | Offer slot u8 | Offer slot u8 |
+| 0D at 00877E50 | Gold u64 | Gold u64 |
+
+00881020 adds 17 to the visible bag cell for an offer. There is no quantity field. Use whole stacks. 3089 at 00DBF7C0 reads either 1 and an inventory item keyed by offer slot, or 2 and gold u64. 308C at 00DC4CA0 reads owner UID u32 and count u8. Each row includes the original bag slot **only for the owner**, then offer slot, rental data and item content. The item reader at 01062340 calls 01063120 for rental data before reading the reference. Use recipient-specific encoders. A reader must compare the UID before selecting the row layout. Do not install two competing decoders for 308C.
+
+## Verification and release gate
+
+Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The example error numbers are illustrative. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.
+
+Before activating trades, exercise two disposable players. Check invitation preference, competing prompts, distance, changes after confirmation, full bags, cancellation and disconnect. Revalidate both complete offers at the point of transfer. Commit both inventories and balances in one transaction, serialize with outstanding saves, reject duplicates and compare both players after reconnect. Never announce completion before commit. Compare both windows against the confirmed server sequence before enabling the Rust UI.

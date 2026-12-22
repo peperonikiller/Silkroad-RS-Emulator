@@ -104,6 +104,12 @@ pub(crate) fn handle_inventory_input(
             continue;
         }
         match event.input.data {
+            // Never reserve an item or gold without a validated two-party session.
+            InventoryOperationRequest::OfferItem { .. }
+            | InventoryOperationRequest::RemoveOffer { .. }
+            | InventoryOperationRequest::OfferGold { .. } => {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotTrade));
+            },
             InventoryOperationRequest::MoveChest {
                 source,
                 target,
