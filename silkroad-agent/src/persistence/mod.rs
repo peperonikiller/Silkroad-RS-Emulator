@@ -68,6 +68,48 @@ pub(crate) use paired::PairedWrite;
 pub(crate) struct ProgressionWrites(HashMap<i32, watch::Receiver<bool>>);
 
 impl ProgressionWrites {
+    /// Ground gold has no accompanying inventory row. Queue its balance on
+    /// the same account tail as trades, even when the periodic save is far
+    /// away. Never overwrite an unrelated balance to make a trade succeed.
+    pub(crate) fn ground_gold(
+        &mut self,
+        vitals: &mut VitalWrites,
+        tasks: &TaskCreator,
+        pool: &PgPool,
+        account: i32,
+        character: u32,
+        pouch: &mut GoldPouch,
+        after: u64,
+    ) -> bool {
+        let (Ok(old), Ok(new)) = (i64::try_from(pouch.amount()), i64::try_from(after)) else {
+            return false;
+        };
+        if old == new || vitals.held_balances.contains(&character) {
+            return false;
+        }
+        let previous = vitals.take_pending(character);
+        let pool = pool.clone();
+        let _ = self.enqueue(tasks, account, async move {
+            if let Some(task) = previous {
+                let _ = task.await;
+            }
+            let result = sqlx::query(
+                "UPDATE characters SET gold=$1 WHERE id=$2 AND user_id=$3 AND gold IN ($4, $1) RETURNING id",
+            )
+            .bind(new)
+            .bind(character as i32)
+            .bind(account)
+            .bind(old)
+            .fetch_one(&pool)
+            .await;
+            if let Err(error) = result {
+                error!(%error, character, "Ground gold save did not match the stored wallet");
+            }
+        });
+        *pouch = GoldPouch::new(after);
+        true
+    }
+
     pub(crate) fn enqueue<T: Send + 'static>(
         &mut self,
         tasks: &TaskCreator,

@@ -165,6 +165,10 @@ pub(crate) fn pickup(
     mut target_query: Query<(&mut drop::Drop, &Position)>,
     mut parties: ResMut<Parties>,
     mut quest_pickups: MessageWriter<QuestPickup>,
+    mut writes: ResMut<crate::persistence::ProgressionWrites>,
+    mut vitals: ResMut<crate::persistence::VitalWrites>,
+    tasks: Res<crate::tasks::TaskCreator>,
+    pool: Res<crate::ext::DbPool>,
     mut cmd: Commands,
 ) {
     let delta = time.delta();
@@ -190,7 +194,7 @@ pub(crate) fn pickup(
             };
 
             pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
-            let Ok((_, _, _, _, mut inventory, mut gold)) = players.get_mut(entity) else { continue };
+            let Ok((player, _, _, _, mut inventory, mut gold)) = players.get_mut(entity) else { continue };
             if drop.claimed || inventory.busy() {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                 continue;
@@ -205,7 +209,13 @@ pub(crate) fn pickup(
                 continue;
             }
             if let ItemTypeData::Gold { amount } = drop.item.type_data {
-                gold.gain(u64::from(amount));
+                let after = gold.amount().saturating_add(u64::from(amount));
+                if !writes.ground_gold(
+                    &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after,
+                ) {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+                    continue;
+                }
                 drop.claimed = true;
                 cmd.entity(pickup.parameter.target).despawn();
                 client.send(PerformActionResponse::Do(DoActionResponseCode::Success));

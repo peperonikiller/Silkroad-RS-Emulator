@@ -64,7 +64,7 @@ The integration test changes one stored field at a time, forces a failure on the
 
 The paired queue installs the same completion signal for both account progression queues and both characters' vital writes. It waits for older work, then lets later saves and rejoin reads run. New vital snapshots skip gold while the balances are held, including snapshots captured between the database reply and the world applying the result. Release the hold only after reconciling both players or discarding their sessions. Do not reuse a player inventory snapshot after an uncertain commit.
 
-The database test follows the first transaction with a gold-only trade. It places old saves ahead of the trade and simulates a disconnect and a periodic save with out-of-date wallets. Health still updates. Both account reads and a new database connection must report the post-trade balances. Run `cargo test --locked -p silkroad-agent --bins -- persistence::paired::` for the queue ordering test without external fixtures.
+Ground drops and pickups enqueue their wallet changes on the same progression queue. An earlier vital save must complete first. A ground change can only apply to the expected prior balance or an already updated wallet. Storage deposits and withdrawals also wait for earlier vital saves. The database test moves 25 gold through these ground writes immediately before a gold-only trade. It places old saves ahead of the trade and simulates a disconnect and a periodic save with out-of-date wallets. Health still updates. Both account reads and a new database connection must report the post-trade balances. Run `cargo test --locked -p silkroad-agent --bins -- persistence::paired::` for the queue ordering test without external fixtures.
 
 ## Staged agent path
 

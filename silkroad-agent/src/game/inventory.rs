@@ -263,6 +263,7 @@ pub(crate) fn handle_inventory_input(
                     Ok(new_chest_gold) => {
                         persist_chest_gold_transfer(
                             &mut progression,
+                            &mut vitals,
                             &tasks,
                             &pool,
                             player.user.id,
@@ -299,6 +300,7 @@ pub(crate) fn handle_inventory_input(
                     Ok(new_chest_gold) => {
                         persist_chest_gold_transfer(
                             &mut progression,
+                            &mut vitals,
                             &tasks,
                             &pool,
                             player.user.id,
@@ -327,9 +329,21 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 }
 
-                gold.spend(amount);
+                // The ground entity carries a u32. Never charge for a value
+                // that the world would silently truncate.
+                let Ok(drop_amount) = u32::try_from(amount) else {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
+                    continue;
+                };
+                let after = gold.amount() - amount;
+                if !progression.ground_gold(
+                    &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after,
+                ) {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
 
-                item_spawn.write(SpawnDrop::new(loot.gold_item(amount as u32), position.location(), None));
+                item_spawn.write(SpawnDrop::new(loot.gold_item(drop_amount), position.location(), None));
 
                 client.send(InventoryOperationResult::Success(
                     InventoryOperationResponseData::DropGold { amount },
