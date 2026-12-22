@@ -1,4 +1,5 @@
 //! Two-party exchange state. No live handlers until atomic storage is available.
+mod actions;
 mod settlement;
 
 use bevy::prelude::{Entity, Resource};

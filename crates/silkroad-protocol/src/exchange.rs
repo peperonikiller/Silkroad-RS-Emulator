@@ -165,6 +165,20 @@ mod tests {
         exact(0xB083, ExchangeApproveResponse::Failure { reason: 0x182b }, &[2, 0x2b, 0x18]);
     }
 
+    #[test]
+    fn native_storage_errors_and_decline_round_trip() {
+        use crate::inventory::InventoryOperationError as Failure;
+        exact(0x3080, InvitationAnswer::Decline { reason: 0x1828 }, &[2, 0x28, 0x18]);
+        for (reason, byte) in [
+            (Failure::TradeOfferFull, 0x21),
+            (Failure::TradeInventoryFull, 0x22),
+            (Failure::TradeItemMissing, 0x23),
+            (Failure::CannotTrade, 0x3a),
+        ] {
+            exact(0xB034, InventoryOperationResult::Failure(reason), &[2, byte, 0x18]);
+        }
+    }
+
     fn potion() -> InventoryItemData {
         InventoryItemData::new(3, RentInfo::Empty,
             ItemContentData::new_expendable(4, ExpendableItemContentData::new(18)))

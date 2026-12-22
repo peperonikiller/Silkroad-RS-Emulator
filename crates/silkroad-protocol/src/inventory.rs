@@ -393,6 +393,12 @@ pub enum InventoryOperationError {
     DifferentSex,
     #[silkroad(value = 0x181E)]
     Busy,
+    #[silkroad(value = 0x1821)]
+    TradeOfferFull,
+    #[silkroad(value = 0x1822)]
+    TradeInventoryFull,
+    #[silkroad(value = 0x1823)]
+    TradeItemMissing,
     #[silkroad(value = 0x1826)]
     Timeout,
     #[silkroad(value = 0x182B)]

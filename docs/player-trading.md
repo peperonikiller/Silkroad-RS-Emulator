@@ -46,6 +46,10 @@ The provisional server policy admits only non-cash rows with zero-based columns 
 
 Test with `SILKROAD_MEDIA_PK2` set and `cargo test --locked -p silkroad-agent --bins -- game::exchange::settlement::tests::packed_ --ignored`. The fixtures use a worn sword (10775), arrows (62) and potions (4). The planner validates both original wallets before adding incoming gold, rejects values outside signed database range and checks the complete offered type data, variance and bag position against live inventory. Both results are prepared on copies and their ordinary change queues are cleared.
 
+### Message handling in the fixture
+
+The test-only offer handler takes the native 7034 operation plus authoritative inventory and wallet data. It produces a B034 acknowledgement for the actor and a 3089 update for the other player. Removal uses 308C to replace only the peer view and preserve the remaining trade indices, including holes. This last behavior is provisional. A failed request has no peer update and does not reset confirmation. A successful edit invalidates both stages. The storage test changes one participant's gold after both sides have confirmed and one has approved. A second approval is rejected until both confirm the revised terms.
+
 ## Atomic database test
 
 The isolated settlement test requires a migrated, disposable PostgreSQL service on a non-default loopback port. Set `SILKROAD_TEST_DATABASE_URL` and `SILKROAD_MEDIA_PK2`, then run `cargo test --locked -p silkroad-agent --bins -- exchange_transaction_and_reconnect --ignored`. The test copies the structure of seven tables into an empty, unique schema, uses explicit IDs, limits its search path to that schema and the system catalog, then drops only its own test tables and schema. No migration is required for trading.
@@ -62,6 +66,6 @@ The database test follows the first transaction with a gold-only trade. It place
 
 ## Verification and release gate
 
-Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The example error numbers are illustrative. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.
+Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The error text is mapped above. The example choice of error for a particular request remains provisional. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.
 
 Before activating trades, exercise two disposable players. Check invitation preference, competing prompts, distance, changes after confirmation, full bags, cancellation and disconnect. Revalidate both complete offers at the point of transfer. Commit both inventories and balances in one transaction, serialize with outstanding saves, reject duplicates and compare both players after reconnect. Never announce completion before commit. Compare both windows against the confirmed server sequence before enabling the Rust UI.

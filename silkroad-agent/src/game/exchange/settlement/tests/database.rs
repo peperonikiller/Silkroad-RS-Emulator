@@ -128,13 +128,30 @@ async fn run(options: PgConnectOptions, schema: String, tasks: TaskCreator) {
         },
         Some(111),
     );
-    for (i, n) in [(0, 19), (0, 17), (1, 17)] {
-        sessions
-            .add(ids[i], OfferedItem::from_bag(&bags[i], n).unwrap())
+    use silkroad_protocol::inventory::{
+        InventoryOperationRequest as Request, InventoryOperationResponseData as Ack, InventoryOperationResult,
+    };
+    let submit = |sessions: &mut Exchanges, i: usize, req| {
+        let accepted = sessions
+            .offer_request(ids[i], [70, 85][i], &bags[i], [500, 150][i], &req)
             .unwrap();
+        assert_eq!(accepted.peer, ids[1 - i]);
+        accepted.reply
+    };
+    for (i, n, expected) in [(0, 19, 0), (0, 17, 1), (1, 17, 0)] {
+        let reply = submit(&mut sessions, i, Request::OfferItem { inventory_slot: n });
+        assert!(
+            matches!(reply,InventoryOperationResult::Success(Ack::OfferItem{inventory_slot,trade_slot})
+            if inventory_slot == n && trade_slot == expected)
+        );
     }
-    sessions.gold(ids[0], 90, 500).unwrap();
-    sessions.gold(ids[1], 15, 150).unwrap();
+    submit(&mut sessions, 0, Request::OfferGold { amount: 90 });
+    submit(&mut sessions, 1, Request::OfferGold { amount: 20 });
+    sessions.confirm(ids[0]).unwrap();
+    sessions.confirm(ids[1]).unwrap();
+    assert!(sessions.approve(ids[0]).unwrap().is_none());
+    submit(&mut sessions, 1, Request::OfferGold { amount: 15 });
+    assert!(sessions.approve(ids[1]).is_err());
     let ticket = sign(&mut sessions, ids);
     let plan = || ticket.prepare(parties(ids, &bags, [500, 150])).unwrap();
     let original = snapshot(&db).await;
