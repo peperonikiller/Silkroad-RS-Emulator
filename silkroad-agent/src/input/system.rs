@@ -60,6 +60,14 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
     if packet.opcode() == KeepAlive::ID {
         return Ok(());
     }
+    #[cfg(feature = "player-exchange")]
+    let packet = match crate::game::exchange::classify(packet) {
+        Ok(request) => {
+            cmd.write_message(PlayerInputEvent::new(entity, request));
+            return Ok(());
+        },
+        Err(other) => other,
+    };
     use silkroad_protocol::community::*;
     macro_rules! friend {
         ($packet:ty, $variant:ident) => {

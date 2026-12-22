@@ -5,6 +5,17 @@ mod input;
 mod settlement;
 mod world;
 
+#[cfg(feature = "player-exchange")]
+pub(crate) use input::classify;
+
+#[cfg(feature = "player-exchange")]
+pub(super) fn install(app: &mut bevy::prelude::App) {
+    use bevy::prelude::{IntoScheduleConfigs, PreUpdate};
+    app.init_resource::<world::Pending>()
+        .add_message::<crate::input::PlayerInputEvent<control::Command>>()
+        .add_systems(PreUpdate, (world::reconcile, world::route).chain().after(super::prompts::route));
+}
+
 use bevy::prelude::{Entity, Resource};
 use silkroad_game_base::{BagSlot, ItemTypeData};
 use silkroad_protocol::exchange::OFFER_SLOTS;

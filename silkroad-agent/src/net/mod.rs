@@ -36,9 +36,12 @@ impl Plugin for NetworkPlugin {
         // Need to run this inside a `block_on` to ensure we're inside tokio and can
         // `spawn()` more tasks.
         let server = self.runtime.block_on(async {
+            let packets = silkroad_protocol::party::register_agent_packets(PacketRegistry::builder());
+            #[cfg(feature = "player-exchange")]
+            let packets = silkroad_protocol::exchange::register_agent_packets(packets);
             Server::new_with_context_initializer(
                 self.server,
-                silkroad_protocol::party::register_agent_packets(PacketRegistry::builder())
+                packets
                     .register_incoming::<silkroad_protocol::attendance::AttendanceRequest>()
                     .register_outgoing::<silkroad_protocol::attendance::AttendanceResponse>()
                     .register_outgoing::<silkroad_protocol::attendance::AttendanceIconToggle>()

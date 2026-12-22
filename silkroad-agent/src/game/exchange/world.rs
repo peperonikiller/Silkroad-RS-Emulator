@@ -1,5 +1,5 @@
-//! World adapter for exchange. Keep the systems unregistered until every
-//! other bag and wallet mutation observes the settlement hold.
+//! World adapter for the opt-in player exchange. Reserve inventory changes
+//! before Update and reconcile both wallets before releasing those holds.
 use super::{
     actions::PeerChange,
     control::{Command, Response, Trader, View},
