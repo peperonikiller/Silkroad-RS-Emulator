@@ -29,6 +29,9 @@ use tokio::net::{
     TcpStream,
 };
 
+#[path = "exchange_probe/bundle.rs"]
+mod bundle;
+
 type Reader = SilkroadStreamRead<OwnedReadHalf>;
 type Writer = SilkroadStreamWrite<OwnedWriteHalf>;
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -57,7 +60,7 @@ async fn receive<T: Packet + 'static>(reader: &mut Reader) -> T {
     .unwrap_or_else(|_| panic!("timeout on {:04X}", T::ID))
 }
 
-async fn join(east: bool, transferred: bool, full: bool) -> TestResult<Peer> {
+async fn join(east: bool, transferred: bool, full: bool, bundle: Option<bundle::Step>) -> TestResult<Peer> {
     let addr = "127.0.0.1:25780";
     let (name, key) = if east {
         ("TradeEast", "SR_TRADE_EAST")
@@ -130,7 +133,9 @@ async fn join(east: bool, transferred: bool, full: bool) -> TestResult<Peer> {
     assert_eq!(spawn.character_name, name);
 
     let items = &spawn.inventory.items.as_ref().unwrap().inner;
-    if full && !east {
+    if let Some(step) = bundle {
+        step.check(east, items, spawn.gold);
+    } else if full && !east {
         assert_eq!(items.len(), 32);
         for at in (18..=48).filter(|&slot| slot != 19) {
             let filler = &items.iter().find(|item| item.slot == at).unwrap().content_data;
@@ -147,7 +152,9 @@ async fn join(east: bool, transferred: bool, full: bool) -> TestResult<Peer> {
         (true, true) => (425, false, 18),
         (false, true) => (225, true, 18),
     };
-    assert_eq!(spawn.gold, gold);
+    if bundle.is_none() {
+        assert_eq!(spawn.gold, gold);
+    }
     check_item(slot(at), has_weapon);
     let potion = &slot(if east { 17 } else { 19 }).content_data;
     assert_eq!(potion.res_id, 4);
@@ -162,7 +169,7 @@ async fn join(east: bool, transferred: bool, full: bool) -> TestResult<Peer> {
     if east {
         writer.write_packet(TradesAllowedResponse::Allowed).await?;
     }
-    println!("PASS {name} loaded with expected bag and {gold} gold");
+    println!("PASS {name} loaded with expected bag and {} gold", spawn.gold);
     Ok(Peer {
         reader,
         writer,
@@ -414,19 +421,23 @@ async fn disconnect_during_commit(mut east: Peer, mut west: Peer, restore: bool)
 async fn main() -> TestResult<()> {
     let mode = std::env::args()
         .nth(1)
-        .expect("cancel, disconnect, full, verify-full, settle, preferences, commit-drop, commit-restore or verify");
-    assert!(matches!(
-        mode.as_str(),
-        "cancel"
-            | "disconnect"
-            | "settle"
-            | "preferences"
-            | "commit-drop"
-            | "commit-restore"
-            | "verify"
-            | "full"
-            | "verify-full"
-    ));
+        .expect("specify a probe mode from docs/player-trading.md");
+    let bundle = bundle::Step::parse(&mode);
+    assert!(
+        bundle.is_some()
+            || matches!(
+                mode.as_str(),
+                "cancel"
+                    | "disconnect"
+                    | "settle"
+                    | "preferences"
+                    | "commit-drop"
+                    | "commit-restore"
+                    | "verify"
+                    | "full"
+                    | "verify-full"
+            )
+    );
     let pk2 = Pk2::open_readonly(std::env::var("SR_JOIN_MEDIA")?, "169841")?;
     let items = load_item_map(&pk2)?;
     silkroad_protocol::runtime::initialize_stone_ids(
@@ -455,9 +466,13 @@ async fn main() -> TestResult<()> {
     );
 
     let full = mode == "full" || mode == "verify-full";
-    let transferred = matches!(mode.as_str(), "verify" | "preferences" | "commit-drop");
-    let mut a = join(true, transferred, full).await?;
-    let mut b = join(false, transferred, full).await?;
+    let transferred = bundle.is_some() || matches!(mode.as_str(), "verify" | "preferences" | "commit-drop");
+    let mut a = join(true, transferred, full, bundle).await?;
+    let mut b = join(false, transferred, full, bundle).await?;
+    if let Some(step) = bundle {
+        b.writer.write_packet(TradesAllowedResponse::Allowed).await?;
+        return step.run(&mut a, &mut b).await;
+    }
     tokio::time::sleep(Duration::from_millis(650)).await;
     if mode == "preferences" {
         return preference_race(&mut a, &mut b).await;

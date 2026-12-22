@@ -111,3 +111,16 @@ Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange:
 The 1.696 registration near 00D95A16 references the 3536 entry at 014A3DCC and handler 00DC6170. That handler reads a local preference and sends a one-byte 3537. The opt-in agent asks at world entry. That timing is local policy. The two-socket probe checks both queries, a missing reply, refusal and a later opt-in on each fresh connection. The official query timing remains unknown.
 
 Before enabling trades by default, verify both official windows, confirmations, cancelled or removed rows, preference changes and reconnect in-game. Repeat in Rust against the same server revision. Do not assume the simulated client proves UI compatibility.
+
+### Full offer, separate stacks and gold-only return
+
+After the normal successful transfer, both players should be offline with 425 and 225 gold. Keep the original four rows. On the disposable database only, add 13 separate stacks of item 4 to TradeEast in bags 19 through 31. Give each a count of its slot number minus 17. Record all generated row IDs. Run these four exchange probe modes in order, obtaining new reservations between runs. Each mode checks both character snapshots before it sends any trade requests.
+
+| Mode | Interaction | Expected saved result |
+| --- | --- | --- |
+| `bundle` | Fill 12 cells out of bag order, attempt cell 13, remove cell 2, reuse it, remove cell 7 and take 77 gold from West. | East has 502 and keeps extra stacks 26 and 29. West has 148. The other stacks land separately in 17 and 20–29. |
+| `bundle-back` | Offer the 11 stacks back in order of their original bag positions. | All 17 rows are in the original slots with the same identities. Wallets stay at 502 and 148. |
+| `bundle-refund` | East offers only 77 gold. West offers nothing. | The balances return to 425 and 225. No item moves. |
+| `verify-bundle` | Read both bags and wallets on login. | The initial extended fixture is intact. |
+
+Use the zero-based trade cells here. West's first receipt must contain the stacks from East slots 31, 20, 19, 22, 23, 24, 25, 27, 28, 21 and 30 in that order. Both the 308C refresh and final placement were verified on the isolated agent. The official client's response to the sparse list still needs a visual check. Compare the database IDs as well as counts before removing only the temporary rows, with both characters offline. If interrupted, check saved owners, cells and wallets before choosing which step to resume.
