@@ -66,6 +66,16 @@ The paired queue installs the same completion signal for both account progressio
 
 The database test follows the first transaction with a gold-only trade. It places old saves ahead of the trade and simulates a disconnect and a periodic save with out-of-date wallets. Health still updates. Both account reads and a new database connection must report the post-trade balances. Run `cargo test --locked -p silkroad-agent --bins -- persistence::paired::` for the queue ordering test without external fixtures.
 
+## Staged agent path
+
+The agent builds the following code, but the normal network registry, input dispatcher and game schedule do not enable trades. Registering just the four request opcodes would leave both players waiting for a result.
+
+1. The exchange registry extends the shared party and inventory registry. The classifier keeps invitations, edits, confirmations, approvals and cancellations in a single ordered stream. Ordinary bag moves and shared answers remain with their existing handlers.
+2. The world adapter checks both live players, their account IDs, current reciprocal visibility, target preference, range, health, prompt conflicts and incompatible activities. The provisional invitation lifetime is 30 seconds and the horizontal range is 10 metres. An unset trade preference defaults to accepting invitations. Before consuming new commands, discard expired or invalid sessions and process only answers routed to a previous exchange prompt.
+3. B034 acknowledges a valid edit, then the peer receives a 3089 update or 308C replacement. An edit invalidates both confirmations and approvals. The first approval gets B083, the second hands off one ticket. The final B083 and both 3087 events wait for a successful commit. These orderings still require an official-client comparison.
+4. Build the plan, flush both inventories and acquire both save queues in one system. Lock each bag and hold both wallets through resolution. Successful transfers replace only bag contents and balances, preserving wear counters and buyback history. A known rollback releases both unchanged. A stale snapshot, lost commit acknowledgement or closed result channel requires disconnecting both players with wallet writes suppressed through the final logout save.
+5. The tests in `game::exchange::world` drive Bevy with controlled queue results. The database test separately exercises actual SQL. They do not yet prove the complete two-socket path. Before activation, check all writers against a pending trade, including ammo, guild fees, travel and item rewards. Exercise the complete path in an isolated agent first.
+
 ## Verification and release gate
 
 Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The error text is mapped above. The example choice of error for a particular request remains provisional. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.

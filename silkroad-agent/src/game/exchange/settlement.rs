@@ -1,6 +1,7 @@
 //! Prepare both inventories on disposable copies. The commit stage alone may
 //! expose the new balances and bags to gameplay.
 mod storage;
+pub(super) use storage::CommitError;
 
 use super::{Error, OfferedItem, Settlement};
 use bevy::prelude::Entity;

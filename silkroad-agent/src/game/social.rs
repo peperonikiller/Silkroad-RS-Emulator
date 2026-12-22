@@ -31,6 +31,10 @@ impl Preferences {
         }
     }
 
+    pub(crate) fn accepts_trades(&self) -> bool {
+        self.accepts_trades.unwrap_or(true)
+    }
+
     fn allow_emote(&mut self, action: u8, now: Duration) -> bool {
         // Only actions actually produced by the 1.696 action window.
         if action > 6

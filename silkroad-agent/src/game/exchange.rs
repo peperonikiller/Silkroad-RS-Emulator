@@ -1,6 +1,9 @@
 //! Two-party exchange state. Network activation is separate from session validation.
 mod actions;
+mod control;
+mod input;
 mod settlement;
+mod world;
 
 use bevy::prelude::{Entity, Resource};
 use silkroad_game_base::{BagSlot, ItemTypeData};
@@ -83,7 +86,7 @@ impl Exchanges {
 
     // Distance, invitation preferences and competing prompt checks belong to
     // the world handler, before this reservation.
-    pub fn invite(&mut self, from: Entity, to: Entity, deadline: Duration) -> Result<(), Error> {
+    pub(super) fn invite(&mut self, from: Entity, to: Entity, deadline: Duration) -> Result<(), Error> {
         if from == to || self.owner.contains_key(&from) || self.owner.contains_key(&to) {
             return Err(Error::Busy);
         }
@@ -112,7 +115,7 @@ impl Exchanges {
         }
     }
 
-    pub fn answer(&mut self, target: Entity, accept: bool, now: Duration) -> Result<bool, Error> {
+    pub(super) fn answer(&mut self, target: Entity, accept: bool, now: Duration) -> Result<bool, Error> {
         let (players, phase) = self.session(target)?;
         let Phase::Pending(deadline) = phase else {
             return Err(Error::Unexpected);
@@ -128,7 +131,7 @@ impl Exchanges {
         Ok(true)
     }
 
-    pub fn expire(&mut self, now: Duration) -> Vec<[Entity; 2]> {
+    pub(super) fn expire(&mut self, now: Duration) -> Vec<[Entity; 2]> {
         let expired: Vec<_> = self
             .sessions
             .iter()
@@ -142,7 +145,7 @@ impl Exchanges {
         expired
     }
 
-    pub fn cancel(&mut self, player: Entity) -> Result<[Entity; 2], Error> {
+    pub(super) fn cancel(&mut self, player: Entity) -> Result<[Entity; 2], Error> {
         let (players, phase) = self.session(player)?;
         if matches!(phase, Phase::Settling) {
             return Err(Error::Busy);
@@ -162,7 +165,7 @@ impl Exchanges {
         Ok(result)
     }
 
-    pub fn add(&mut self, player: Entity, item: OfferedItem) -> Result<u8, Error> {
+    pub(super) fn add(&mut self, player: Entity, item: OfferedItem) -> Result<u8, Error> {
         self.edit(player, |offer| {
             if offer.items.iter().flatten().any(|i| i.slot == item.slot) {
                 return Err(Error::Duplicate);
@@ -173,7 +176,7 @@ impl Exchanges {
         })
     }
 
-    pub fn remove(&mut self, player: Entity, pos: u8) -> Result<OfferedItem, Error> {
+    pub(super) fn remove(&mut self, player: Entity, pos: u8) -> Result<OfferedItem, Error> {
         self.edit(player, |offer| {
             offer
                 .items
@@ -183,7 +186,7 @@ impl Exchanges {
         })
     }
 
-    pub fn gold(&mut self, player: Entity, value: u64, balance: u64) -> Result<(), Error> {
+    pub(super) fn gold(&mut self, player: Entity, value: u64, balance: u64) -> Result<(), Error> {
         self.edit(player, |offer| {
             if value > balance {
                 return Err(Error::InsufficientGold);
@@ -196,7 +199,7 @@ impl Exchanges {
         })
     }
 
-    pub fn confirm(&mut self, player: Entity) -> Result<(), Error> {
+    pub(super) fn confirm(&mut self, player: Entity) -> Result<(), Error> {
         let (players, phase) = self.session(player)?;
         let Phase::Editing(terms) = phase else {
             return Err(Error::Unexpected);
@@ -216,7 +219,7 @@ impl Exchanges {
         Ok(())
     }
 
-    pub fn approve(&mut self, player: Entity) -> Result<Option<Settlement>, Error> {
+    pub(super) fn approve(&mut self, player: Entity) -> Result<Option<Settlement>, Error> {
         let (players, phase) = self.session(player)?;
         let Phase::Editing(terms) = phase else {
             return Err(Error::Unexpected);
@@ -237,7 +240,7 @@ impl Exchanges {
         Ok(Some(Settlement { players, offers }))
     }
 
-    pub fn finish(&mut self, settlement: Settlement) {
+    pub(super) fn finish(&mut self, settlement: Settlement) {
         self.release(settlement.players);
     }
 }

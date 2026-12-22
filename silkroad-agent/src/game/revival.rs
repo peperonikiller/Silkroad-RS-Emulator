@@ -29,7 +29,7 @@ impl Offers {
         self.0.get(&target).is_some_and(|(deadline, _)| *deadline > now)
     }
 
-    pub fn answer(&mut self, e: Entity, now: Duration, response: InvitationAnswer) -> Option<RevivalEffect> {
+    pub(super) fn answer(&mut self, e: Entity, now: Duration, response: InvitationAnswer) -> Option<RevivalEffect> {
         let (expiry, restore) = self.0.remove(&e)?;
         (now < expiry && matches!(response, InvitationAnswer::Accept { answer: 1 })).then_some(restore)
     }
@@ -100,7 +100,7 @@ impl Revival<'_, '_> {
             target.into_iter().collect()
         }
     }
-    pub fn valid(&self, actor: Entity, e: Entity, cast: &Cast, pos: &Query<&mut Position>, nav: &Navmesh) -> bool {
+    pub(super) fn valid(&self, actor: Entity, e: Entity, cast: &Cast, pos: &Query<&mut Position>, nav: &Navmesh) -> bool {
         let (Ok(from), Ok(to), Ok((_, level))) = (pos.get(actor), pos.get(e), self.dead.get(e)) else {
             return false;
         };
@@ -114,7 +114,7 @@ impl Revival<'_, '_> {
             && from.distance_to(to) <= f32::from(cast.radius).powi(2)
             && nav.clear_segment(from.location(), to.location(), |_| true)
     }
-    pub fn release(
+    pub(super) fn release(
         &mut self,
         actor: Entity,
         uid: u32,

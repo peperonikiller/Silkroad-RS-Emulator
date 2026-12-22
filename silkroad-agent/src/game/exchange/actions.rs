@@ -50,7 +50,7 @@ fn content(inventory: &Inventory, expected: OfferedItem, trade_slot: u8) -> Resu
 }
 
 impl Exchanges {
-    pub(crate) fn offer_request(
+    pub(super) fn offer_request(
         &mut self,
         player: Entity,
         owner_uid: u32,
