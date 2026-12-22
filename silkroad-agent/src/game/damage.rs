@@ -28,7 +28,7 @@ use silkroad_protocol::inventory::ItemDurabilityUpdate;
 const HITS_PER_POINT: u8 = 10;
 
 pub(super) fn wear_hit(inventory: &mut PlayerInventory, attacking: bool) -> Option<ItemDurabilityUpdate> {
-    if inventory.quest_pending { return None; }
+    if inventory.busy() { return None; }
     let counter = if attacking { &mut inventory.wear.attacks } else { &mut inventory.wear.hits };
     *counter += 1;
     if *counter < HITS_PER_POINT { return None; }

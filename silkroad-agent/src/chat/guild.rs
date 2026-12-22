@@ -182,6 +182,7 @@ pub(super) fn handle(
         &Position,
         &Leveled,
         &mut GoldPouch,
+        &crate::comp::inventory::PlayerInventory,
         Option<&Target>,
         &GameEntity,
     )>,
@@ -300,7 +301,7 @@ pub(super) fn handle(
             continue;
         };
         let nearby = npc.is_none_or(|uid| {
-            founders.get(e).is_ok_and(|(hp, pos, _, _, target, _)| {
+            founders.get(e).is_ok_and(|(hp, pos, _, _, _, target, _)| {
                 !hp.is_dead()
                     && target.and_then(|t| npcs.get(t.entity()).ok()).is_some_and(|(n, loc, manager)| {
                         n.unique_id == uid
@@ -326,7 +327,7 @@ pub(super) fn handle(
         let Ok((client, player)) = players.get(actor) else {
             continue;
         };
-        let Ok((hp, pos, level, mut gold, selected, model)) = founders.get_mut(actor) else {
+        let Ok((hp, pos, level, mut gold, inventory, selected, model)) = founders.get_mut(actor) else {
             continue;
         };
         let req = &event.input;
@@ -345,6 +346,8 @@ pub(super) fn handle(
             Err((0x4c07, "Resurrect before founding a guild."))
         } else if level.current_level() < MIN_LEVEL {
             Err((0x4c0a, "Level 20 required."))
+        } else if inventory.busy() {
+            Err((0x4c06, "Please wait and try again."))
         } else if gold.amount() < FEE {
             Err((0x4c0c, "You need 500,000 gold."))
         } else if !(3..=16).contains(&req.name.len()) {

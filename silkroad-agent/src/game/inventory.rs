@@ -99,7 +99,7 @@ pub(crate) fn handle_inventory_input(
             continue;
         };
 
-        if inventory.quest_pending {
+        if inventory.busy() {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
             continue;
         }
@@ -473,7 +473,7 @@ pub(crate) fn handle_buyback_input(
         let Ok((client, player, mut inventory, mut gold, position, context)) = query.get_mut(event.player) else {
             continue;
         };
-        let result = if inventory.quest_pending {
+        let result = if inventory.busy() {
             Err(InventoryOperationError::Busy)
         } else {
             merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
@@ -516,7 +516,7 @@ pub(crate) fn handle_repair_input(
         let eligible = merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
             .and_then(|id| WorldData::characters().find_id(id))
             .is_some_and(|npc| merchant::can_repair(&npc.common.id));
-        let result = if !eligible || inventory.quest_pending {
+        let result = if !eligible || inventory.busy() {
             Err(0x03)
         } else {
             repair(&mut inventory, &mut gold, event.input)
@@ -728,7 +728,7 @@ pub(crate) fn handle_item_use_input(
             continue;
         };
 
-        if inventory.quest_pending {
+        if inventory.busy() {
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
             continue;
         }

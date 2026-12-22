@@ -244,7 +244,7 @@ pub(crate) fn has_city_route(
 pub(crate) fn begin_gate_travel(
     mut requests: MessageReader<PlayerInputEvent<GateTravel>>,
     mut players: Query<(
-        &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &mut Visibility, Option<&Target>,
+        &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &PlayerInventory, &mut Visibility, Option<&Target>,
         &mut GoalTracker, &mut AgentStateQueue,
     ), (Without<Recovery>, Without<ReturnPointSave>)>,
     gates: Query<(&Position, &ReturnGate)>,
@@ -255,7 +255,7 @@ pub(crate) fn begin_gate_travel(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Ok((client, mut player, position, health, level, gold, mut visibility, target, mut goals, mut queue)) =
+        let Ok((client, mut player, position, health, level, gold, inventory, mut visibility, target, mut goals, mut queue)) =
             players.get_mut(request.player)
         else {
             continue;
@@ -264,6 +264,12 @@ pub(crate) fn begin_gate_travel(
             continue;
         }
 
+        // A successful request sets Loading in this same system. Exchange
+        // admission requires Finished, so the fare cannot overlap a trade.
+        if inventory.busy() {
+            client.send(GateTravelResult::Failure { code: 0x1C1C });
+            continue;
+        }
         let selected_route = match request.input.target {
             GateTravelTarget::City(destination_id) => target
                 .filter(|selected| Some(selected.entity()) == lookup.get_entity_for_id(request.input.unique_id))

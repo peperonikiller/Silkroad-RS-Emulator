@@ -45,14 +45,12 @@ use std::collections::HashSet;
 use tokio::sync::oneshot::error::TryRecvError;
 
 #[derive(QueryData)]
-#[query_data(mutable)]
 pub(super) struct Peer {
     player: &'static Player,
     object: &'static GameEntity,
     health: &'static Health,
     position: &'static Position,
     visibility: &'static Visibility,
-    inventory: &'static mut PlayerInventory,
     gold: &'static GoldPouch,
     chest: Option<&'static AccountChest>,
     online: Has<Client>,
@@ -65,6 +63,7 @@ pub(super) struct Peer {
 #[derive(SystemParam)]
 pub(super) struct Live<'w, 's> {
     peers: Query<'w, 's, Peer>,
+    bags: Query<'w, 's, &'static mut PlayerInventory>,
     parties: Res<'w, Parties>,
     guilds: Res<'w, Directory>,
     revivals: Res<'w, Offers>,
@@ -75,6 +74,7 @@ pub(super) struct Live<'w, 's> {
 impl View for Live<'_, '_> {
     fn trader(&self, entity: Entity) -> Option<Trader<'_>> {
         let row = self.peers.get(entity).ok()?;
+        let inventory = self.bags.get(entity).ok()?;
         if !row.online
             || self.leaving.contains(&entity)
             || row.leaving
@@ -87,7 +87,7 @@ impl View for Live<'_, '_> {
             uid: row.object.unique_id,
             account: row.player.user.id,
             accepts: row.player.preferences.accepts_trades(),
-            blocked: row.inventory.quest_pending
+            blocked: inventory.quest_pending
                 || row.shopping
                 || row.recovery
                 || row.returning
@@ -95,7 +95,7 @@ impl View for Live<'_, '_> {
                 || self.parties.has_prompt(entity)
                 || self.guilds.has_prompt(entity)
                 || self.revivals.has_prompt(entity, self.clock.elapsed()),
-            inventory: row.inventory,
+            inventory,
             gold: row.gold.amount(),
         })
     }
@@ -160,8 +160,12 @@ pub(super) struct Store<'w> {
 }
 
 fn enqueue(ticket: &Settlement, live: &mut Live, store: &mut Store) -> Result<Operation, Error> {
-    let mut rows = live
+    let rows = live
         .peers
+        .get_many(ticket.players)
+        .map_err(|_| Error::InvalidParticipant)?;
+    let mut bags = live
+        .bags
         .get_many_mut(ticket.players)
         .map_err(|_| Error::InvalidParticipant)?;
     let plan = ticket.prepare([0, 1].map(|i| Participant {
@@ -169,26 +173,13 @@ fn enqueue(ticket: &Settlement, live: &mut Live, store: &mut Store) -> Result<Op
         account: rows[i].player.user.id,
         character: rows[i].player.character.id as i32,
         gold: rows[i].gold.amount(),
-        inventory: &rows[i].inventory,
+        inventory: &bags[i],
     }))?;
-    for row in &mut rows {
-        flush_inventory(
-            &mut store.writes,
-            &store.tasks,
-            &store.pool,
-            row.player,
-            &mut row.inventory,
-        );
+    for (row, bag) in rows.iter().zip(&mut bags) {
+        flush_inventory(&mut store.writes, &store.tasks, &store.pool, row.player, bag);
     }
-    let write = plan
-        .enqueue(&store.pool, &store.tasks, &mut store.writes, &mut store.vitals)
-        .ok_or(Error::Busy)?;
-    for mut row in rows {
-        // Reuse the exclusive inventory flag used by quests and mail. A
-        // pending writer is rejected by Live before we can acquire both.
-        row.inventory.quest_pending = true;
-    }
-    Ok(write)
+    plan.enqueue(&store.pool, &store.tasks, &mut store.writes, &mut store.vitals)
+        .ok_or(Error::Busy)
 }
 
 pub(super) fn route(
@@ -209,6 +200,10 @@ pub(super) fn route(
             respond(client, packet);
         }
     };
+    // Every answer belongs to a prompt that existed before this frame.
+    // Snapshot both sides before pruning so a departed peer or a cancelled
+    // exchange cannot leave the remaining player's bag locked.
+    let participants: Vec<_> = trades.owner.keys().copied().collect();
     trades.prune(now, &live, &mut send);
     for reply in replies.read().filter(|r| r.owner == Owner::Exchange) {
         let accepted = matches!(reply.input, InvitationAnswer::Accept { answer: 1 });
@@ -242,6 +237,18 @@ pub(super) fn route(
             },
         }
     }
+    sync_holds(&trades, &mut live.bags, participants);
+}
+
+fn sync_holds(trades: &Exchanges, bags: &mut Query<&mut PlayerInventory>, participants: Vec<Entity>) {
+    for entity in participants {
+        if let Ok(mut bag) = bags.get_mut(entity) {
+            let held = trades.holds_inventory(entity);
+            if bag.exchange_held != held {
+                bag.exchange_held = held;
+            }
+        }
+    }
 }
 
 pub(super) fn reconcile(
@@ -270,7 +277,7 @@ pub(super) fn reconcile(
                         if let Ok((mut bag, mut wallet)) = players.get_mut(entity) {
                             bag.apply_quest_inventory(result.inventory);
                             *wallet = GoldPouch::new(result.gold);
-                            bag.quest_pending = false;
+                            bag.exchange_held = false;
                         }
                     }
                     if let Ok(client) = clients.get(job.approver) {
@@ -289,7 +296,7 @@ pub(super) fn reconcile(
                     }
                     for player in pair {
                         if let Ok((mut bag, _)) = players.get_mut(player) {
-                            bag.quest_pending = false;
+                            bag.exchange_held = false;
                         }
                         if let Ok(client) = clients.get(player) {
                             client.send(ExchangeCancelled { reason: 0x182B });
@@ -334,6 +341,35 @@ mod tests {
         Uncertain,
     }
 
+    #[test]
+    fn an_invitation_cannot_freeze_a_bag_and_acceptance_locks_both_until_cancel() {
+        use bevy::ecs::system::SystemState;
+        let mut world = World::new();
+        let [a, b, bystander] = std::array::from_fn(|_| world.spawn(PlayerInventory::for_test(18)).id());
+        let mut query = SystemState::<Query<&mut PlayerInventory>>::new(&mut world);
+        let mut trades = Exchanges::default();
+        trades.invite(a, b, Duration::from_secs(30)).unwrap();
+        let involved = || vec![a, b];
+        sync_holds(&trades, &mut query.get_mut(&mut world).unwrap(), involved());
+        assert!(!world.get::<PlayerInventory>(a).unwrap().busy());
+        assert!(!world.get::<PlayerInventory>(b).unwrap().busy());
+
+        trades.answer(b, true, Duration::ZERO).unwrap();
+        sync_holds(&trades, &mut query.get_mut(&mut world).unwrap(), involved());
+        assert!(world.get::<PlayerInventory>(a).unwrap().busy());
+        assert!(world.get::<PlayerInventory>(b).unwrap().busy());
+        assert!(!world.get::<PlayerInventory>(bystander).unwrap().busy());
+        trades.cancel(a).unwrap();
+        world.despawn(a);
+        sync_holds(&trades, &mut query.get_mut(&mut world).unwrap(), involved());
+        assert!(!world.get::<PlayerInventory>(b).unwrap().busy());
+
+        // Releasing trade state must never clear a separate owner's save.
+        world.get_mut::<PlayerInventory>(b).unwrap().quest_pending = true;
+        sync_holds(&trades, &mut query.get_mut(&mut world).unwrap(), involved());
+        assert!(world.get::<PlayerInventory>(b).unwrap().busy());
+    }
+
     fn check(case: Case) {
         let runtime = Arc::new(Runtime::new().unwrap());
         let tasks = TaskCreator::from(runtime.clone());
@@ -356,7 +392,7 @@ mod tests {
         let [a, b] = std::array::from_fn(|_| {
             let mut bag = PlayerInventory::for_test(18);
             bag.wear.hits = 2;
-            bag.quest_pending = true;
+            bag.exchange_held = true;
             app.world_mut().spawn((bag, GoldPouch::new(60))).id()
         });
         trades.invite(a, b, Duration::from_secs(30)).unwrap();
@@ -395,7 +431,7 @@ mod tests {
         app.update();
         for e in [a, b] {
             assert_eq!(app.world().get::<GoldPouch>(e).unwrap().amount(), 60);
-            assert!(app.world().get::<PlayerInventory>(e).unwrap().quest_pending);
+            assert!(app.world().get::<PlayerInventory>(e).unwrap().exchange_held);
             assert!(app.world().resource::<Exchanges>().busy(e));
         }
         if matches!(case, Case::OneGone) {
@@ -423,7 +459,7 @@ mod tests {
             app.world_mut().despawn(a);
             app.update();
             assert!(app.world().resource::<Exchanges>().busy(a));
-            assert!(app.world().get::<PlayerInventory>(b).unwrap().quest_pending);
+            assert!(app.world().get::<PlayerInventory>(b).unwrap().exchange_held);
             assert_eq!(app.world().get::<GoldPouch>(b).unwrap().amount(), 60);
             app.world_mut().despawn(b);
             app.update();
@@ -440,7 +476,7 @@ mod tests {
                 let mut bag = app.world_mut().get_mut::<PlayerInventory>(e).unwrap();
                 assert_eq!(bag.size(), if committed { 19 } else { 18 });
                 assert_eq!(bag.wear.hits, 2);
-                assert!(!bag.quest_pending);
+                assert!(!bag.exchange_held);
                 assert!(bag.changes().is_empty());
             }
         }

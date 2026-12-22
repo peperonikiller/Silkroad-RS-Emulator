@@ -45,6 +45,10 @@ pub(crate) fn handle_magic_pop_play(
             continue;
         };
 
+        if inventory.busy() {
+            client.send(MagicPopPlayResponse::Failure { error_code: 0x181E });
+            continue;
+        }
         let raw_slot = event.input.card_slot & 0x7F;
         let Ok(slot) = inventory.slot_from_raw(raw_slot) else {
             client.send(MagicPopPlayResponse::Failure { error_code: 0x1803 });

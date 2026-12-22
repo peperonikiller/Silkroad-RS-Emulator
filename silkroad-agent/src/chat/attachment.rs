@@ -127,7 +127,7 @@ pub(super) fn handle(
             continue;
         };
         let ids = &req.input.ids;
-        if inv.quest_pending || p.character.state != SpawningState::Finished || ids.is_empty() || ids.len() > 30 {
+        if inv.busy() || p.character.state != SpawningState::Finished || ids.is_empty() || ids.len() > 30 {
             reject(client);
             continue;
         }

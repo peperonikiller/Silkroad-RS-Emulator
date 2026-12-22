@@ -143,16 +143,20 @@ pub(crate) fn handle_list_request(
 
 pub(crate) fn handle_claim_request(
     mut requests: MessageReader<PlayerInputEvent<ItemChestClaimRequest>>,
-    players: Query<&Player>,
+    players: Query<(&Player, &Client, &PlayerInventory)>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
     mut pending: ResMut<PendingItemChest>,
 ) {
     for event in requests.read() {
-        let Ok(player) = players.get(event.player) else {
+        let Ok((player, client, inventory)) = players.get(event.player) else {
             continue;
         };
         if player.character.state != SpawningState::Finished {
+            continue;
+        }
+        if inventory.busy() {
+            client.send(ItemChestClaimResponse::Failure { error_code: ITEM_CHEST_ERROR_UNAVAILABLE });
             continue;
         }
         if pending.0.iter().filter(|(e, _)| *e == event.player).count() >= 8 {
@@ -276,7 +280,7 @@ pub(crate) fn finish(
     pool: Res<DbPool>,
 ) {
     pending.0.retain_mut(|(entity, operation)| {
-        if players.get(*entity).is_ok_and(|(_,_,inv)|inv.quest_pending){return true;}
+        if players.get(*entity).is_ok_and(|(_,_,inv)|inv.busy()){return true;}
         match operation.try_recv() {
             Ok(Ok(outcome)) => {
                 let Ok((client, player, mut inventory)) = players.get_mut(*entity) else {

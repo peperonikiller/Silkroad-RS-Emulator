@@ -191,7 +191,7 @@ pub(crate) fn pickup(
 
             pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
             let Ok((_, _, _, _, mut inventory, mut gold)) = players.get_mut(entity) else { continue };
-            if drop.claimed || inventory.quest_pending {
+            if drop.claimed || inventory.busy() {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                 continue;
             }
@@ -222,7 +222,7 @@ pub(crate) fn pickup(
                     else { return false };
                     player.character.state == SpawningState::Finished
                         && !health.is_dead()
-                        && !inventory.quest_pending
+                        && !inventory.busy()
                         && position.distance_to(recipient_position) <= PARTY_PICKUP_RANGE_SQUARED
                         && receive_pickup(recipient, &mut inventory, drop.item)
                 })
@@ -403,6 +403,19 @@ pub(crate) fn action(
 
             let inventory = inventories.get(entity).ok();
             if matches!(next, SkillProgressState::Casting | SkillProgressState::Execution) {
+                // Check both before announcing a draw and at release. A save
+                // or exchange can start during preparation. Reject before
+                // spending MP, HP or ammo, and stop auto-attack retries.
+                if inventory.is_some_and(|bag| bag.exchange_held || (ammo.is_some() && bag.busy())) {
+                    if let Some(client) = client {
+                        client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                    }
+                    if let Some(goal) = goal_tracker.as_deref_mut() {
+                        goal.reset();
+                    }
+                    cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                    break;
+                }
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
                     AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference)) + 20.0;
