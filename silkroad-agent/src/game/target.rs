@@ -135,11 +135,17 @@ pub(crate) fn player_update_target(
                         )));
                     },
                     (_, _, Some(npc), _) => {
-                        tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask = npc.option_mask, "B045 NPC menu");
+                        let mut mask = npc.option_mask;
+                        if npc.travel.is_some_and(|source| has_city_route(
+                            source, level.current_level(), settings.max_level, &navmesh, &settings.disabled_regions,
+                        )) {
+                            mask |= 1u64 << GATE_MENU_BIT_TRAVEL;
+                        }
+                        tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
                         let result = match npc.menu {
                             NpcMenu::Special => TargetEntityResult::success_npc(target.unique_id),
                             NpcMenu::Standard | NpcMenu::Shop => {
-                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, npc.option_mask)
+                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, mask)
                             },
                         };
                         client.send(TargetEntityResponse::new(result));

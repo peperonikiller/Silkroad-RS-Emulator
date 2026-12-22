@@ -10,6 +10,7 @@ pub(crate) struct NPC {
     pub raw_heading: u16,
     pub menu: NpcMenu,
     pub option_mask: u64,
+    pub travel: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,11 @@ impl NpcBundle {
                 raw_heading,
                 menu,
                 option_mask,
+                travel: (menu != NpcMenu::Special).then(|| {
+                    crate::world::WorldData::teleports().values()
+                        .find(|gate| gate.travel_npc() == Some(ref_id))
+                        .map(|gate| gate.ref_id)
+                }).flatten(),
             },
             agent,
             position,

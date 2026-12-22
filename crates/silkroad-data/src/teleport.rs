@@ -98,12 +98,21 @@ pub struct TeleportLocation {
     pub active: bool,
     pub ref_id: u16,
     pub code: String,
+    pub name_key: String,
     pub npc_id: Option<NonZeroU16>,
     pub spawn_region: Region,
     pub spawn_x: i16,
     pub spawn_y: i16,
     pub spawn_z: i16,
     pub respawn_point: bool,
+}
+
+impl TeleportLocation {
+    /// These services use a normal character spawn and its NPC menu.
+    pub fn travel_npc(&self) -> Option<u32> {
+        (self.active && self.code.starts_with("GATE_NPC_") && !self.spawn_region.is_dungeon())
+            .then_some(u32::from(self.npc_id?.get()))
+    }
 }
 
 impl FromStr for TeleportLocation {
@@ -120,6 +129,7 @@ impl FromStr for TeleportLocation {
             active: active == 1,
             ref_id: elements.get(1).ok_or(ParseError::MissingColumn(1))?.parse()?,
             code: elements.get(2).ok_or(ParseError::MissingColumn(2))?.to_string(),
+            name_key: elements[4].to_owned(),
             npc_id: NonZeroU16::new(npc_id),
             spawn_region: (region as u16).into(),
             spawn_x: elements.get(6).ok_or(ParseError::MissingColumn(6))?.parse()?,
@@ -139,6 +149,16 @@ pub struct TeleportLink {
     pub restrictions: [(i32, i32, i32); 5],
     pub bind_method: u8,
     pub runtime_method: u8,
+}
+
+impl TeleportLink {
+    pub fn available(&self, level: u8, cap: u8) -> bool {
+        self.active && self.bind_method == 0 && self.runtime_method <= 1
+            && self.division_level <= u16::from(cap)
+            && self.restrictions.iter().all(|&(kind, min, max)| {
+                kind != 1 || (min..=max).contains(&i32::from(level))
+            })
+    }
 }
 
 impl FromStr for TeleportLink {
@@ -167,6 +187,22 @@ impl FromStr for TeleportLink {
             division_level: elements.get(21).ok_or(ParseError::MissingColumn(21))?.parse()?,
         })
     }
+}
+
+#[test]
+fn ordinary_travel_keeps_npc_ids_separate_from_gate_and_destination_ids() {
+    let ferry: TeleportLocation = "1\t3\tGATE_NPC_CH_FERRY\t2011\tSN_ZONE_21002\t24993\t560\t140\t1460\t200\t0\t0\t1".parse().unwrap();
+    let town: TeleportLocation = "1\t1\tGATE_CH\t2094\tSN_ZONE_22001\t25000\t969\t0\t1369\t150\t1\t0\t1".parse().unwrap();
+    assert_eq!(ferry.travel_npc(), Some(2011));
+    assert_eq!(town.travel_npc(), None);
+    assert_eq!(ferry.name_key, "SN_ZONE_21002");
+    let mut route: TeleportLink = "1\t3\t4\t500\t0\t0\t1\t10\t99\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t1\t1".parse().unwrap();
+    assert_eq!((route.source_id, route.target_id, route.cost), (ferry.ref_id, 4, 500));
+    assert!(!route.available(9, 110));
+    assert!(route.available(10, 110));
+    assert!(!route.available(100, 110));
+    route.runtime_method = 2;
+    assert!(!route.available(10, 110));
 }
 
 pub struct TeleportBuilding {
