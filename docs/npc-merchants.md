@@ -51,6 +51,14 @@ Use an isolated migrated development agent and disposable characters near Balbar
 
 These checks used the native protocol against a local agent. Live 1.696 and Rust UI checks remain open. Verify the merchant quotes, sale list order after six sales, partial stack restoration and wear from combat on both clients.
 
+### Personal storage regression
+
+The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.
+
+Use a disposable database URL in `SILKROAD_TEST_DATABASE_URL` and set `SILKROAD_MEDIA_PK2` to the local Media archive. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- worn_gear_storage_transaction_and_reload --ignored`. The test operates on temporary tables, wears a rolled sword, injects a failed chest write, checks rollback, and checks the successful snapshot and withdrawal.
+
+For the network check, use a disposable European character near NPC 7503 in region 26959 with 99,938 gold and empty 150-slot personal storage. Equip a full +3 sword (10775, variance zero) and place a +2 dagger (10739, variance 528, durability 77) in bag slot 17. Run `npc_menu_probe` on separate connections with `store-gear`, `retrieve-gear` and `retrieved-gear` in order. The expected chest slot is 2. Both duplicate requests must fail. Check the recovered dagger and 99,838 gold after the final login.
+
 ## Validation
 
 Run the merchant unit tests with `cargo test --locked -p silkroad-agent -p silkroad-data -- merchant`. To check every enabled row against actual packed product and currency types, set `SILKROAD_MEDIA_PK2` to a local Media.pk2 and run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- merchant_catalog_matches_packed_items --ignored`.

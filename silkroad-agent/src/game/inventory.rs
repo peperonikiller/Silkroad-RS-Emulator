@@ -17,7 +17,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::{
-    persist_character_gold, persist_chest_gold_transfer, persist_chest_ops, AccountChest,
+    persist_chest_gold_transfer, persist_chest_ops, save_storage_transfer, AccountChest, ChestSlotDbOp,
 };
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
@@ -25,7 +25,7 @@ use crate::game::recovery::{
     optional_teleport_to_id, player_return_point, start_scroll_teleport, teleport_to_id, Recovery, ReturnPointSave,
 };
 use crate::input::PlayerInputEvent;
-use crate::persistence::{flush_inventory, ProgressionWrites, VitalWrites};
+use crate::persistence::{ProgressionWrites, VitalWrites};
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
@@ -178,15 +178,9 @@ pub(crate) fn handle_inventory_input(
                 match chest.deposit_from_inventory(&mut inventory, inv_slot, chest_slot) {
                     Ok(ops) => {
                         gold.spend(STORAGE_DEPOSIT_FEE_GOLD);
-                        flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
-                        persist_chest_ops(&mut progression, &tasks, &pool, player.user.id, ops);
-                        persist_character_gold(
-                            &mut progression,
-                            &tasks,
-                            &pool,
-                            player.user.id,
-                            player.character.id,
-                            gold.amount(),
+                        save_storage(
+                            &mut progression, &mut vitals, &tasks, &pool, player,
+                            &mut inventory, Some(gold.amount()), ops,
                         );
                         client.send(InventoryOperationResult::Success(
                             InventoryOperationResponseData::DepositItem {
@@ -227,8 +221,10 @@ pub(crate) fn handle_inventory_input(
                 chest.set_open_npc(Some(npc_entity));
                 match chest.withdraw_to_inventory(&mut inventory, chest_slot, inv_slot) {
                     Ok(ops) => {
-                        flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
-                        persist_chest_ops(&mut progression, &tasks, &pool, player.user.id, ops);
+                        save_storage(
+                            &mut progression, &mut vitals, &tasks, &pool, player,
+                            &mut inventory, None, ops,
+                        );
                         client.send(InventoryOperationResult::Success(
                             InventoryOperationResponseData::WithdrawItem {
                                 chest_slot,
@@ -386,6 +382,23 @@ pub(crate) fn handle_inventory_input(
             },
         }
     }
+}
+
+fn save_storage(
+    writes: &mut ProgressionWrites, vitals: &mut VitalWrites, tasks: &TaskCreator, pool: &sqlx::PgPool,
+    player: &Player, inventory: &mut PlayerInventory, balance: Option<u64>, ops: Vec<ChestSlotDbOp>,
+) {
+    let changes = inventory.changes();
+    let pool = pool.clone();
+    let user_id = player.user.id;
+    let character_id = player.character.id;
+    let previous = balance.and_then(|_| vitals.take_pending(character_id));
+    let _ = writes.enqueue(tasks, user_id, async move {
+        if let Some(task) = previous { let _ = task.await; }
+        if let Err(error) = save_storage_transfer(&pool, user_id, character_id, &changes, balance, &ops).await {
+            tracing::error!(%error, user_id, character_id, "Could not commit personal storage transfer");
+        }
+    });
 }
 
 fn save_trade(

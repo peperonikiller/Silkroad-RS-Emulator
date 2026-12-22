@@ -12,6 +12,8 @@ use silkroad_definitions::type_id::{ObjectItem, ObjectType};
 use silkroad_protocol::inventory::{
     BuybackRequest, BuybackResponse, InventoryOperation, InventoryOperationRequest, InventoryOperationResponseData,
     InventoryOperationResult, ItemDurabilityUpdate, ItemRepairRequest, ItemRepairResponse, RentInfo,
+    EquipmentItemContentData, InventoryItemBindingData, InventoryItemData, ItemContentData, StorageDataChunk,
+    StorageDataPayload, StorageOpenBegin, StorageOpenEnd, StorageOpenRequest, StorageOpenResponse,
 };
 use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult};
 use silkroad_protocol::character::{
@@ -88,6 +90,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<ItemRepairRequest>()
         .register::<ItemRepairResponse>()
         .register::<ItemDurabilityUpdate>()
+        .register::<StorageOpenRequest>()
+        .register::<StorageOpenBegin>()
+        .register::<StorageDataChunk>()
+        .register::<StorageOpenEnd>()
+        .register::<StorageOpenResponse>()
         .register::<MacroStatus>()
         .register::<MacroRequest>()
         .register::<MacroResponse>()
@@ -120,6 +127,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|i| i.content_data.equipment_data.as_ref()).map(|e| (e.plus_level, e.durability));
         println!("3013 gold={} weapon={:?} bag={:?}", spawn.gold, slots(6), slots(17));
         match mode {
+            "store-gear" | "retrieve-gear" | "retrieved-gear" => {
+                assert_eq!(slots(6), Some((3, 47)));
+                assert_eq!(spawn.gold, if mode == "store-gear" { 99938 } else { 99838 });
+                if mode == "retrieve-gear" {
+                    assert_eq!(inventory.len(), 1);
+                    assert_eq!(slots(17), None);
+                } else {
+                    assert_eq!(inventory.len(), 2);
+                    assert_eq!(slots(17), Some((2, 77)));
+                    let item = &inventory.iter().find(|i| i.slot == 17).unwrap().content_data;
+                    assert_eq!(item.res_id, 10739);
+                    assert_eq!(item.equipment_data.as_ref().unwrap().variance, 528);
+                }
+            }
             "six-sales" | "restored-rolls" | "repaired-rolls" => {
                 let gear = |slot| {
                     let i = inventory.iter().find(|i| i.slot == slot).unwrap();
@@ -197,8 +218,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut finished = false;
     let mut merchant = None;
     let mut ordinary = None;
+    let mut warehouse = None;
+    let storage = matches!(fixture.as_deref(), Some("store-gear" | "retrieve-gear" | "retrieved-gear"));
     tokio::time::timeout(Duration::from_secs(10), async {
-        while !finished || merchant.is_none() || ordinary.is_none() {
+        loop {
+            let ready = if storage { warehouse.is_some() } else { merchant.is_some() && ordinary.is_some() };
+            if finished && ready { break; }
             let packet = match reader.next_packet().await {
                 Ok(packet) => packet,
                 Err(InStreamError::UnmatchedOpcode(_)) => continue,
@@ -212,6 +237,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     for entry in packet.into_packet::<GroupEntitySpawnData>().unwrap().content {
                         if let GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::NPC { ref_id, unique_id, .. } } = entry {
                             if ref_id == 7495 { merchant = Some(unique_id); }
+                            if ref_id == 7503 { warehouse = Some(unique_id); }
                             if ref_id == 38657 { ordinary = Some(unique_id); }
                         }
                     }
@@ -219,9 +245,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 _ => {},
             }
         }
-    }).await.expect("world entry and both Constantinople NPCs");
+    }).await.expect("world entry and required Constantinople NPCs");
     println!("PASS world entry and NPCs visible");
 
+    if storage {
+        let npc_unique_id = warehouse.unwrap();
+        let deposit = fixture.as_deref() == Some("store-gear");
+        let withdraw = fixture.as_deref() == Some("retrieve-gear");
+        writer.write_packet(TargetEntity { unique_id: npc_unique_id }).await?;
+        assert!(matches!(receive::<TargetEntityResponse>(&mut reader).await.result, TargetEntityResult::Success(_)));
+        writer.write_packet(StorageOpenRequest { npc_unique_id, flag: 0 }).await?;
+        let _: StorageOpenBegin = receive(&mut reader).await;
+        let items = if withdraw {
+            let binding = |kind| InventoryItemBindingData::new(kind, 0);
+            let gear = EquipmentItemContentData::new(2, 528, 77, vec![], binding(1), binding(2), binding(3), binding(4));
+            vec![InventoryItemData::new(2, RentInfo::Empty, ItemContentData::new_equipment(10739, gear))]
+        } else { vec![] };
+        let payload = StorageDataPayload { capacity: 150, items };
+        for expected in StorageDataChunk::chunks_from_payload(&payload).unwrap() {
+            assert_eq!(receive::<StorageDataChunk>(&mut reader).await, expected);
+        }
+        let _: StorageOpenEnd = receive(&mut reader).await;
+        assert_eq!(receive::<StorageOpenResponse>(&mut reader).await, StorageOpenResponse::Success);
+        println!("PASS storage snapshot, bag, rolled durability and wallet");
+        if deposit || withdraw {
+            let data = if deposit {
+                InventoryOperationRequest::DepositItem { inventory_slot: 17, chest_slot: 2, npc_unique_id }
+            } else {
+                InventoryOperationRequest::WithdrawItem { inventory_slot: 17, chest_slot: 2, npc_unique_id }
+            };
+            writer.write_packet(InventoryOperation { data }).await?;
+            match receive::<InventoryOperationResult>(&mut reader).await {
+                InventoryOperationResult::Success(InventoryOperationResponseData::DepositItem {
+                    inventory_slot: 17, chest_slot: 2,
+                }) if deposit => {},
+                InventoryOperationResult::Success(InventoryOperationResponseData::WithdrawItem {
+                    inventory_slot: 17, chest_slot: 2,
+                }) if withdraw => {},
+                result => panic!("unexpected storage response: {result:?}"),
+            }
+            writer.write_packet(InventoryOperation { data }).await?;
+            assert!(matches!(receive::<InventoryOperationResult>(&mut reader).await, InventoryOperationResult::Failure(_)));
+            println!("PASS storage transfer, duplicate rejected");
+        }
+        return Ok(());
+    }
     if fixture.as_deref() == Some("equip") {
         use silkroad_protocol::inventory::InventoryOperationError as Error;
         let mut unarmed = 0;
