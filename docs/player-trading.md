@@ -26,6 +26,12 @@ The common inventory writer at 00876300 and B034 reader at 00D9C7A0 via 00D97E60
 
 00881020 adds 17 to the visible bag cell for an offer. There is no quantity field. Use whole stacks. 3089 at 00DBF7C0 reads either 1 and an inventory item keyed by offer slot, or 2 and gold u64. 308C at 00DC4CA0 reads owner UID u32 and count u8. Each row includes the original bag slot **only for the owner**, then offer slot, rental data and item content. The item reader at 01062340 calls 01063120 for rental data before reading the reference. Use recipient-specific encoders. A reader must compare the UID before selecting the row layout. Do not install two competing decoders for 308C.
 
+## Session rules under test
+
+The agent's `game/exchange.rs` is linked only for tests. The local policy reserves the two entities during invitation, releases on decline, expiry or cancellation, and rejects a competing session. The handler must check distance, preferences, other prompt types and item eligibility before entering the corresponding state. Each accepted offer change invalidates **both** confirmations and both approvals. Duplicate requests, an empty confirmation and unaffordable gold fail without changing terms. A second final approval produces one owned settlement ticket and leaves both players busy until the result is known. Cancellation cannot retract a ticket already handed to storage.
+
+These rules have no database or wire side effects yet. Exercise them with `cargo test --locked -p silkroad-agent --lib -- game::exchange::tests`.
+
 ## Verification and release gate
 
 Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The example error numbers are illustrative. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.

@@ -62,6 +62,9 @@ mod mastery;
 mod movement;
 pub(crate) mod party;
 mod revival;
+// Keep exchange disconnected from live gameplay until atomic settlement is tested.
+#[cfg(test)]
+mod exchange;
 mod hawk;
 mod passive;
 mod pulses;
