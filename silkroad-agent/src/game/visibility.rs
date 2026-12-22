@@ -280,7 +280,7 @@ fn spawndata_from_item(
     for_player: &GameEntity,
 ) -> EntityTypeSpawnData {
     match drop.item.type_data {
-        ItemTypeData::Equipment { upgrade_level } => EntityTypeSpawnData::equipable_item(
+        ItemTypeData::Equipment { upgrade_level, .. } => EntityTypeSpawnData::equipable_item(
             entity.ref_id,
             upgrade_level,
             entity.unique_id,

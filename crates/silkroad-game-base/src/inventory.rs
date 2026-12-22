@@ -188,6 +188,20 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn durability(&self) -> u32 {
+        let max = self.reference.max_durability.max(1);
+        self.type_data.durability().unwrap_or(max).min(max)
+    }
+
+    pub fn repairable(&self) -> bool {
+        matches!(self.type_data, ItemTypeData::Equipment { .. })
+            && self.reference.max_durability > 1 && self.reference.repair_cost > 0
+    }
+
+    pub fn broken(&self) -> bool {
+        self.repairable() && self.durability() == 0
+    }
+
     pub fn stack_size(&self) -> u16 {
         match &self.type_data {
             ItemTypeData::Consumable { amount, .. } => *amount,
@@ -201,7 +215,7 @@ impl Item {
 
     pub fn upgrade_level(&self) -> u8 {
         match &self.type_data {
-            ItemTypeData::Equipment { upgrade_level } => *upgrade_level,
+            ItemTypeData::Equipment { upgrade_level, .. } => *upgrade_level,
             _ => 0,
         }
     }
@@ -233,16 +247,23 @@ impl Item {
 
 #[derive(Copy, Clone, Eq, PartialEq)]
 pub enum ItemTypeData {
-    Equipment { upgrade_level: u8 },
+    Equipment { upgrade_level: u8, durability: Option<u32> },
     COS,
     Consumable { amount: u16 },
     Gold { amount: u32 },
 }
 
 impl ItemTypeData {
+    pub fn durability(&self) -> Option<u32> {
+        match self {
+            Self::Equipment { durability, .. } => *durability,
+            _ => None,
+        }
+    }
+
     pub fn upgrade_level(&self) -> Option<u8> {
         match self {
-            ItemTypeData::Equipment { upgrade_level } => Some(*upgrade_level),
+            ItemTypeData::Equipment { upgrade_level, .. } => Some(*upgrade_level),
             _ => None,
         }
     }
@@ -520,6 +541,20 @@ impl Inventory {
         } else {
             Err(InvalidInventorySlot::OutsideInventory { raw, size: self.size })
         }
+    }
+
+    /// Use the same ordered change stream as moves, sales and pickups.
+    pub fn set_durability(&mut self, slot: MainInventorySlot, value: u32) -> bool {
+        let Some(item) = self.items.get_mut(&slot) else { return false };
+        if !item.repairable() { return false; }
+        let max = item.reference.max_durability;
+        if item.durability() == value.min(max) { return false; }
+        let old_item = item.type_data;
+        if let ItemTypeData::Equipment { durability, .. } = &mut item.type_data {
+            *durability = (value < max).then_some(value);
+        }
+        self.changes.push(InventoryChange::ChangeTypeData { slot, old_item, new_item: item.type_data });
+        true
     }
 
     pub fn get_item_at(&self, slot: MainInventorySlot) -> Option<&Item> {
@@ -836,6 +871,7 @@ mod test {
         price: 100,
         npc_sell_price: None,
         repair_cost: 0,
+        broken_repair_cost: 0,
         rarity: silkroad_data::itemdata::RefItemRarity::General,
         can_drop: true,
         max_stack_size: 50,
@@ -863,6 +899,7 @@ mod test {
         price: 100,
         npc_sell_price: None,
         repair_cost: 0,
+        broken_repair_cost: 0,
         rarity: silkroad_data::itemdata::RefItemRarity::General,
         can_drop: true,
         max_stack_size: 50,

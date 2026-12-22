@@ -114,9 +114,9 @@ impl Plugin for GamePlugin {
             .add_systems(
                 Update,
                 (
-                    handle_inventory_input,
+                    handle_inventory_input.after(open_npc_shop),
                     chest::handle_storage_open_request,
-                    handle_repair_input,
+                    (handle_repair_input, inventory::handle_buyback_input).chain().after(handle_inventory_input),
                     handle_item_use_input,
                     scroll::cancel_return.after(handle_item_use_input),
                     tick_pending_return_scrolls.after(scroll::cancel_return),

@@ -46,7 +46,7 @@ fn equipment(id: u32) -> Option<Item> {
     }
     Some(Item {
         reference,
-        type_data: ItemTypeData::Equipment { upgrade_level: 0 },
+        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
         variance: Some(0),
     })
 }

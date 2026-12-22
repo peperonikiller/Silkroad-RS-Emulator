@@ -225,6 +225,7 @@ pub(crate) fn handle_gm_commands(
                 let item_type = if matches!(object_type, Some(ObjectType::Item(ObjectItem::Equippable(_)))) {
                     ItemTypeData::Equipment {
                         upgrade_level: *upgrade,
+                        durability: None,
                     }
                 } else if matches!(
                     object_type,

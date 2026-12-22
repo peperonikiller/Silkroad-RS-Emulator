@@ -194,6 +194,8 @@ pub enum InventoryOperationResponseData {
         npc_unique_id: u32,
         buyback_slot: u8,
     },
+    #[silkroad(value = 0x22)]
+    Buyback { destination: u8, index: u8, amount: u16 },
     #[silkroad(value = 0x0e)]
     AddedByServer(ItemAddData),
     #[silkroad(value = 0x0f)]
@@ -354,6 +356,8 @@ impl ExpendableItemContentData {
 #[derive(Copy, Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 2)]
 pub enum InventoryOperationError {
+    #[silkroad(value = 0x18D3)]
+    BuybackUnavailable,
     #[silkroad(value = 0x03)]
     InvalidTarget,
     #[silkroad(value = 0x1807)]
@@ -603,6 +607,22 @@ pub enum TradesAllowedResponse {
 }
 
 #[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x7168)]
+pub struct BuybackRequest {
+    pub npc_unique_id: u32,
+    pub index: u8,
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0xB168)]
+pub enum BuybackResponse {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { error_code: u16 },
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
 #[packet(opcode = 0x703E)]
 pub struct ItemRepairRequest {
     pub npc_unique_id: u32,
@@ -786,6 +806,8 @@ impl InventoryPacketRegistryExt for PacketRegistryBuilder {
             .register::<InventoryOperationResult>()
             .register::<CheckTradesAllowed>()
             .register::<TradesAllowedResponse>()
+            .register::<BuybackRequest>()
+            .register::<BuybackResponse>()
             .register::<ItemRepairRequest>()
             .register::<ItemRepairResponse>()
             .register::<ItemDurabilityUpdate>()
@@ -880,6 +902,25 @@ mod tests {
             }
             _ => panic!("Expected BuyItem success"),
         }
+    }
+
+    #[test]
+    fn official_buyback_and_durability_layouts() {
+        let mut buf = bytes::BytesMut::new();
+        let ctx = SerdeContext::default();
+        BuybackRequest { npc_unique_id: 0x12345678, index: 3 }.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[0x78,0x56,0x34,0x12,3]);
+        buf.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::Buyback {
+            destination: 17, index: 3, amount: 256,
+        }).write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[1,0x22,17,3,0,1]);
+        buf.clear();
+        BuybackResponse::Failure { error_code: 0x18d3 }.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[2,0xd3,0x18]);
+        buf.clear();
+        ItemDurabilityUpdate { slot: 6, durability: 0 }.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[6,0,0,0,0]);
     }
 
     #[test]

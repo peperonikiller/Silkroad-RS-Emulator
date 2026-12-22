@@ -106,6 +106,7 @@ fn fake_gold_item(ref_id: u32) -> silkroad_data::itemdata::RefItemData {
         price: 0,
         npc_sell_price: None,
         repair_cost: 0,
+        broken_repair_cost: 0,
         rarity: RefItemRarity::General,
         can_drop: true,
         max_stack_size: 1,

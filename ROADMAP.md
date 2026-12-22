@@ -7,12 +7,13 @@
 
 ## First milestone
 
-**Make equipment wear and repair work from combat through reconnect.** The current repair handler sends maximum durability and charges no fee. Start with one weapon and one repair NPC. Use the official client to verify each step.
+**Make equipment wear and repair work from combat through reconnect.** The agent and Rust client now handle wear, paid repairs and NPC buyback. The [merchant notes](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) separate packet tests from open gameplay checks. Start with one weapon and one repair NPC in the official client.
 
 1. Record the weapon's current and maximum durability and the player's gold. Confirm the wear rule, perform the relevant action and verify that wear persists after reconnecting.
 2. Repair one damaged item. Compare the quoted price, actual gold deduction, item durability and inventory update. Reconnect and check the same values.
 3. Test Repair All with damaged and intact gear. Verify that intact items cost nothing. Repeat with insufficient gold and an invalid or expired NPC interaction. Verify that rejected actions leave gold and items unchanged.
-4. Repeat the verified scenario in the Rust client against the same server revision. Include the results and remaining differences in the linked work item.
+4. Sell a damaged, upgraded item and buy it back. Check its upgrade, durability and gold. Try six sales, restore a middle entry and check the list after logout.
+5. Repeat the verified scenario in the Rust client against the same server revision. Include the results and remaining differences in the linked work item.
 
 ## Development order
 
@@ -40,8 +41,8 @@ The rows describe remaining work in areas with varying levels of support. Use th
 
 The following baseline comes from the initial team snapshot. Update the linked audits when behavior changes.
 
-- The [request review](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-review.md) found 181 candidate request IDs, with 110 needing manual routing review. These counts measure the scan's coverage. Check the [triage notes](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-triage.md) and the current handler before concluding that a feature is missing.
-- The [merchant audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) identifies repair and buyback gaps, unsupported pet and summon purchases, and missing currency rules. The [consignment handler](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/silkroad-agent/src/game/social.rs) currently returns an empty list.
+- The [request review](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-review.md) found 181 candidate request IDs, with 109 needing manual routing review. These counts measure the scan's coverage. Check the [triage notes](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-triage.md) and the current handler before concluding that a feature is missing.
+- The [merchant audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) covers repairs and buyback. Pet and summon purchases and some currency rules remain open. The [consignment handler](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/silkroad-agent/src/game/social.rs) currently returns an empty list.
 - The [quest audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-quests.md) found **454 of 1,248 quests available (36.4%)**. Another 18 lack a reachable objective, 12 depend on blocked prerequisites and 764 need rules. Use the [quest index](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/quest-coverage.tsv) to choose a chain.
 - The [skill report](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/skill-parity.md) separates packed-data coverage from observed behavior. Verify timing, damage, effects, audio and affected players during play.
 

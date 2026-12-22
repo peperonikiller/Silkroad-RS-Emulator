@@ -88,6 +88,7 @@ struct WorldJoinRow {
 }
 
 struct WorldItemRow {
+    durability: Option<i32>,
     item_obj_id: i32,
     upgrade_level: i16,
     variance: Option<i64>,
@@ -402,7 +403,7 @@ async fn load_world_items(
     Ok(sqlx::query_as!(
         WorldItemRow,
         r#"
-        SELECT item_obj_id, upgrade_level, variance, slot, amount
+        SELECT item_obj_id, upgrade_level, variance, slot, amount, durability
         FROM character_items
         WHERE character_id = $1
         ORDER BY slot
@@ -554,6 +555,7 @@ fn world_join_character(
             .into_iter()
             .map(|item| {
                 Ok(CharacterWorldItem {
+                    durability: item.durability.map(|v| checked(id, "item.durability", v)).transpose()?,
                     reference_id: checked(id, "item.item_obj_id", item.item_obj_id)?,
                     upgrade_level: checked(id, "item.upgrade_level", item.upgrade_level)?,
                     variance: item

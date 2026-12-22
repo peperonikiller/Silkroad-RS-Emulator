@@ -367,6 +367,7 @@ fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData
                 reference: item_def,
                 variance: row.variance,
                 type_data: ItemTypeData::Equipment {
+                    durability: None,
                     upgrade_level: row.upgrade_level,
                 },
             })
@@ -449,6 +450,7 @@ mod tests {
             price: 100,
             npc_sell_price: None,
             repair_cost: 0,
+            broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size,

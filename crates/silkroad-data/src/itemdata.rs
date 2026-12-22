@@ -112,6 +112,7 @@ pub struct RefItemData {
     /// PK2 vendor value. None for restricted or zero-value items.
     pub npc_sell_price: Option<u64>,
     pub repair_cost: u64,
+    pub broken_repair_cost: u64,
     pub rarity: RefItemRarity,
     pub can_drop: bool,
     pub max_stack_size: u16,
@@ -122,6 +123,21 @@ pub struct RefItemData {
     pub params: [isize; 4],
     pub linked_skill: Option<String>,
     pub combat: ItemCombatStats,
+}
+
+impl RefItemData {
+    /// iSRO 1.696 quotes each item separately with single-precision math.
+    /// Restoring a broken item to one point incurs the extra PK2 fee.
+    pub fn repair_price(&self, current: u32) -> u64 {
+        let max = self.max_durability;
+        if max <= 1 || current >= max || self.repair_cost == 0 {
+            return 0;
+        }
+        let missing = max - current.max(1);
+        let rate = (self.repair_cost as f32 / max as f32).max(1.0);
+        let base = if current == 0 { self.broken_repair_cost } else { 0 };
+        base.saturating_add((missing as f32 * rate) as u64)
+    }
 }
 
 /// Shared item reuse family, delay and channel duration in milliseconds.
@@ -262,6 +278,7 @@ impl FromStr for RefItemData {
                 None
             },
             repair_cost,
+            broken_repair_cost: elements.get(28).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).round() as u64,
             rarity: RefItemRarity::try_from(rarity)?,
             can_drop: can_drop == 1,
             params: [

@@ -11,8 +11,11 @@ pub(super) fn shop_id(
     npcs: &Query<(&Position, &NPC, &GameEntity)>,
     player: &Position,
     uid: u32,
+    (health, target, open): ShopContext<'_>,
 ) -> Option<u32> {
-    let (position, npc, entity) = npcs.get(lookup.get_entity_for_id(uid)?).ok()?;
+    let id = lookup.get_entity_for_id(uid)?;
+    if health.is_dead() || open?.0 != id || target?.entity() != id { return None; }
+    let (position, npc, entity) = npcs.get(id).ok()?;
     (npc.menu == NpcMenu::Shop
         && npc.option_mask & (1u64 << NPC_MENU_BIT_SHOP) != 0
         && position.position().distance2(player.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ)
@@ -62,6 +65,7 @@ impl Purchase {
         }
         let type_data = match ObjectType::from_type_id(&reference.common.type_id) {
             Some(ObjectType::Item(ObjectItem::Equippable(_))) if quantity == 1 => ItemTypeData::Equipment {
+                durability: None,
                 upgrade_level: offer.upgrade,
             },
             Some(ObjectType::Item(ObjectItem::Consumable(_))) if quantity <= reference.max_stack_size => {
@@ -164,7 +168,7 @@ impl Purchase {
     }
 }
 
-fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u16) -> Result<(), Error> {
+fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u16) -> Result<(Item, u64), Error> {
     let Ok(slot @ MainInventorySlot::Bag(_)) = inventory.slot_from_raw(raw_slot) else {
         return Err(Error::InvalidTarget);
     };
@@ -187,16 +191,37 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
         .and_then(|value| value.checked_mul(u64::from(amount)))
         .filter(|&value| value > 0 && gold.amount().saturating_add(value) <= i64::MAX as u64)
         .ok_or(Error::Indisposable)?;
-    inventory
+    let sold = inventory
         .take_from_slot(slot, amount)
         .map_err(|_| Error::InvalidTarget)?;
     gold.gain(gain);
-    Ok(())
+    Ok((sold, gain))
+}
+
+fn record_sale(inventory: &mut PlayerInventory, sale: (Item, u64)) -> u8 {
+    if inventory.sold.len() == 5 { inventory.sold.pop_front(); }
+    inventory.sold.push_back(sale);
+    inventory.sold.len() as u8
+}
+
+pub(super) fn buyback(
+    inventory: &mut PlayerInventory, gold: &mut GoldPouch, index: u8,
+) -> Result<InventoryOperationResponseData, Error> {
+    let (item, price) = inventory.sold.get(index as usize).copied().ok_or(Error::BuybackUnavailable)?;
+    if gold.amount() < price { return Err(Error::NotEnoughGold); }
+    // Restores one complete object. 1.696 clones it into an empty bag slot.
+    let slot = bag_slots(inventory).find(|&s| inventory.get_item_at(s).is_none()).ok_or(Error::InventoryFull)?;
+    inventory.put_item_at(slot, item).map_err(|_| Error::InvalidTarget)?;
+    inventory.sold.remove(index as usize);
+    gold.spend(price);
+    Ok(InventoryOperationResponseData::Buyback {
+        destination: slot.into(), index, amount: item.stack_size(),
+    })
 }
 
 pub(super) fn trade(
     client: &Client,
-    inventory: &mut Inventory,
+    inventory: &mut PlayerInventory,
     gold: &mut GoldPouch,
     shop: u32,
     request: InventoryOperationRequest,
@@ -221,12 +246,12 @@ pub(super) fn trade(
             amount,
             npc_unique_id,
         } => {
-            sell(inventory, gold, slot, amount)?;
+            let sale = sell(inventory, gold, slot, amount)?;
             Ok(InventoryOperationResponseData::sell_item(
                 slot,
                 amount,
                 npc_unique_id,
-                0,
+                record_sale(inventory, sale),
             ))
         },
         _ => Err(Error::InvalidTarget),
@@ -254,6 +279,7 @@ mod tests {
             price: 100,
             npc_sell_price: sale,
             repair_cost: 0,
+            broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: 250,
@@ -270,6 +296,109 @@ mod tests {
             variance: None,
             type_data: ItemTypeData::Consumable { amount },
         }
+    }
+
+    fn weapon(durability: u32) -> Item {
+        let mut item = stack(71, 1, Some(21));
+        let mut reference = item.reference.clone();
+        reference.max_durability = 62;
+        reference.repair_cost = 198;
+        reference.broken_repair_cost = 297;
+        item.reference = Box::leak(Box::new(reference));
+        item.variance = Some(42);
+        item.type_data = ItemTypeData::Equipment { upgrade_level: 7, durability: Some(durability) };
+        item
+    }
+
+    fn request(slot: Option<u8>) -> ItemRepairRequest {
+        ItemRepairRequest { npc_unique_id: 42, repair_type: if slot.is_some() { 0x81 } else { 0x82 }, slot }
+    }
+
+    #[test]
+    fn repair_is_quoted_per_item_and_rejected_as_a_whole() {
+        let mut inv = Inventory::new(30);
+        bag(&mut inv, 6, weapon(0));
+        bag(&mut inv, 1, weapon(62));
+        bag(&mut inv, 17, weapon(60));
+        bag(&mut inv, 18, stack(1, 5, None));
+        let mut gold = GoldPouch::new(495);
+        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap_err(), 0x180f);
+        for invalid in [request(Some(18)), request(Some(24)), ItemRepairRequest { repair_type: 1, ..request(Some(6)) }] {
+            assert_eq!(repair(&mut inv, &mut gold, invalid).unwrap_err(), 3);
+        }
+        assert_eq!(gold.amount(), 495);
+        assert!(inv.changes().is_empty());
+        gold.gain(2);
+        let (cost, updates) = repair(&mut inv, &mut gold, request(None)).unwrap();
+        assert_eq!(cost, 297 + 194 + 6);
+        assert_eq!(gold.amount(), 0);
+        assert_eq!(updates.iter().map(|p| (p.slot, p.durability)).collect::<Vec<_>>(), [(6, 62), (17, 62)]);
+        assert_eq!(inv.changes().len(), 2);
+        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap().0, 0);
+        assert!(inv.changes().is_empty());
+    }
+
+    #[test]
+    fn buyback_preserves_instance_and_does_not_consume_failed_requests() {
+        let mut inv = PlayerInventory::for_test(18);
+        let mut gold = GoldPouch::new(0);
+        bag(&mut inv, 17, weapon(12));
+        let sale = sell(&mut inv, &mut gold, 17, 1).unwrap();
+        assert_eq!(record_sale(&mut inv, sale), 1);
+        gold.spend(1);
+        assert!(matches!(buyback(&mut inv, &mut gold, 0), Err(Error::NotEnoughGold)));
+        gold.gain(1);
+        bag(&mut inv, 17, stack(2, 1, None));
+        assert!(matches!(buyback(&mut inv, &mut gold, 0), Err(Error::InventoryFull)));
+        assert_eq!((inv.sold.len(), gold.amount()), (1, 21));
+        let slot = inv.slot_from_raw(17).unwrap();
+        inv.remove_from_slot(slot);
+        buyback(&mut inv, &mut gold, 0).unwrap();
+        let item = inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap();
+        assert_eq!((item.upgrade_level(), item.variance, item.durability()), (7, Some(42), 12));
+        assert_eq!(gold.amount(), 0);
+        assert!(buyback(&mut inv, &mut gold, 0).is_err());
+    }
+
+    #[test]
+    fn buyback_is_a_five_entry_queue_with_zero_based_removals() {
+        let mut inv = PlayerInventory::for_test(21);
+        let mut gold = GoldPouch::new(0);
+        for n in 1..=6 {
+            bag(&mut inv, 17, stack(n, 10, Some(2)));
+            let sale = sell(&mut inv, &mut gold, 17, n as u16).unwrap();
+            assert_eq!(record_sale(&mut inv, sale), n.min(5) as u8);
+        }
+        assert_eq!(inv.sold[0].0.stack_size(), 2);
+        assert!(matches!(buyback(&mut inv, &mut gold, 1).unwrap(),
+            InventoryOperationResponseData::Buyback { destination: 18, index: 1, amount: 3 }));
+        assert_eq!(inv.sold[1].0.stack_size(), 4);
+        assert_eq!(gold.amount(), 36);
+    }
+
+    #[test]
+    fn wear_breaks_equipment_and_leaves_ammunition_alone() {
+        use crate::game::damage::wear_hit;
+        let mut inv = PlayerInventory::for_test(30);
+        bag(&mut inv, 6, weapon(1));
+        bag(&mut inv, 7, stack(62, 250, None));
+        bag(&mut inv, 1, weapon(22));
+        for _ in 0..9 {
+            assert!(wear_hit(&mut inv, true).is_none());
+            assert!(wear_hit(&mut inv, false).is_none());
+        }
+        let hit = wear_hit(&mut inv, true).unwrap();
+        assert_eq!((hit.slot, hit.durability), (6, 0));
+        assert!(inv.get_equipment_item(EquipmentSlot::Weapon).unwrap().broken());
+        let hit = wear_hit(&mut inv, false).unwrap();
+        assert_eq!((hit.slot, hit.durability), (1, 21));
+        assert_eq!(inv.get_equipment_item(EquipmentSlot::SecondaryWeapon).unwrap().stack_size(), 250);
+        assert_eq!(inv.changes().len(), 2);
+        for _ in 0..10 { assert!(wear_hit(&mut inv, true).is_none()); }
+        let mut gold = GoldPouch::new(500);
+        repair(&mut inv, &mut gold, request(Some(6))).unwrap();
+        assert!(!inv.get_equipment_item(EquipmentSlot::Weapon).unwrap().broken());
+        assert_eq!(gold.amount(), 9);
     }
 
     fn offer() -> ShopOffer {

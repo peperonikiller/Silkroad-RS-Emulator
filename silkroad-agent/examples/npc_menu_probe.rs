@@ -10,7 +10,7 @@ use silkroad_protocol::world::{
 };
 use silkroad_definitions::type_id::{ObjectItem, ObjectType};
 use silkroad_protocol::inventory::{
-    InventoryOperation, InventoryOperationRequest, InventoryOperationResponseData,
+    BuybackRequest, BuybackResponse, InventoryOperation, InventoryOperationRequest, InventoryOperationResponseData,
     InventoryOperationResult, ItemDurabilityUpdate, ItemRepairRequest, ItemRepairResponse, RentInfo,
 };
 use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult};
@@ -82,6 +82,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<NpcTalkResponse>()
         .register::<InventoryOperation>()
         .register::<InventoryOperationResult>()
+        .register::<BuybackRequest>()
+        .register::<BuybackResponse>()
         .register::<ItemRepairRequest>()
         .register::<ItemRepairResponse>()
         .register::<ItemDurabilityUpdate>()
@@ -111,17 +113,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(spawn.specialty_bag.size, 0);
     assert_eq!(spawn.job_bag.size, 11);
     let inventory = &spawn.inventory.items.as_ref().unwrap().inner;
-    assert_eq!(inventory.len(), if name.starts_with("Eu") { 4 } else { 5 });
-    assert_eq!(inventory.iter().filter(|item| item.content_data.equipment_data.is_some()).count(), 4);
-    assert!(inventory.iter().filter_map(|item| item.content_data.equipment_data.as_ref()).all(|item| item.data64 == 0));
-    assert!(
-        inventory
-            .iter()
-            .filter_map(|item| item.content_data.equipment_data.as_ref())
-            .all(|item| item.durability > 1),
-        "expected spawned equipment durability > 1 (max_durability)"
-    );
-    println!("PASS 3013 decoded {name}, region {}, items {}, starter bags aligned, full durability verified", spawn.position.region, inventory.len());
+    let fixture = std::env::args().nth(2);
+    if let Some(mode) = fixture.as_deref() {
+        let slots = |slot| inventory.iter().find(|i| i.slot == slot)
+            .and_then(|i| i.content_data.equipment_data.as_ref()).map(|e| (e.plus_level, e.durability));
+        println!("3013 gold={} weapon={:?} bag={:?}", spawn.gold, slots(6), slots(17));
+        match mode {
+            "repaired" => {
+                assert_eq!((spawn.gold, slots(6), slots(17)), (99938, Some((3, 47)), Some((2, 66))));
+                println!("PASS repaired equipment and exact gold after reconnect");
+                return Ok(());
+            }
+            "damaged" | "poor" | "unchanged" => {
+                assert_eq!(slots(6), Some((3, 40)));
+                assert_eq!(slots(17), Some((2, 56)));
+                assert_eq!(spawn.gold, if mode == "damaged" { 100000 } else { 1 });
+                if mode == "unchanged" { return Ok(()); }
+            }
+            _ => panic!("unknown repair fixture"),
+        }
+    } else {
+        assert_eq!(inventory.len(), if name.starts_with("Eu") { 4 } else { 5 });
+        assert_eq!(inventory.iter().filter(|item| item.content_data.equipment_data.is_some()).count(), 4);
+        assert!(inventory.iter().filter_map(|item| item.content_data.equipment_data.as_ref()).all(|item| item.data64 == 0));
+        assert!(
+            inventory
+                .iter()
+                .filter_map(|item| item.content_data.equipment_data.as_ref())
+                .all(|item| item.durability > 1),
+            "expected spawned equipment durability > 1 (max_durability)"
+        );
+        println!("PASS 3013 decoded {name}, region {}, items {}, starter bags aligned, full durability verified", spawn.position.region, inventory.len());
+    }
     let _: CharacterSpawnEnd = receive(&mut reader).await;
     let macro_status: MacroStatus = receive(&mut reader).await;
     let MacroStatus::Possible(macro_mask, _) = macro_status else {
@@ -158,6 +181,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }).await.expect("world entry and both Constantinople NPCs");
     println!("PASS world entry and NPCs visible");
 
+    if fixture.is_some() {
+        let unique_id = merchant.unwrap();
+        let request = |slot: Option<u8>| ItemRepairRequest {
+            npc_unique_id: unique_id, repair_type: if slot.is_some() { 0x81 } else { 0x82 }, slot,
+        };
+        writer.write_packet(request(None)).await?;
+        assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Failure { .. }));
+        writer.write_packet(TargetEntity { unique_id }).await?;
+        assert!(matches!(receive::<TargetEntityResponse>(&mut reader).await.result, TargetEntityResult::Success(_)));
+        writer.write_packet(NpcTalkRequest { unique_id, option: NPC_SHOP_OPTION }).await?;
+        assert!(matches!(receive::<NpcTalkResponse>(&mut reader).await, NpcTalkResponse::Success { .. }));
+        if fixture.as_deref() == Some("poor") {
+            writer.write_packet(request(None)).await?;
+            assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Failure { error_code: 0x180f }));
+            println!("PASS insufficient funds");
+            return Ok(());
+        }
+        writer.write_packet(InventoryOperation { data: InventoryOperationRequest::SellItem {
+            slot: 17, amount: 1, npc_unique_id: unique_id,
+        }}).await?;
+        assert!(matches!(receive::<InventoryOperationResult>(&mut reader).await,
+            InventoryOperationResult::Success(InventoryOperationResponseData::SellItem { buyback_slot: 1, .. })));
+        let restore = BuybackRequest { npc_unique_id: unique_id, index: 0 };
+        writer.write_packet(restore).await?;
+        assert!(matches!(receive::<InventoryOperationResult>(&mut reader).await,
+            InventoryOperationResult::Success(InventoryOperationResponseData::Buyback { destination: 17, index: 0, amount: 1 })));
+        assert!(matches!(receive::<BuybackResponse>(&mut reader).await, BuybackResponse::Success));
+        writer.write_packet(restore).await?;
+        assert!(matches!(receive::<BuybackResponse>(&mut reader).await, BuybackResponse::Failure { .. }));
+        println!("PASS sale, repurchase, duplicate rejection");
+        for (single, slot, max) in [(Some(6), 6, 47), (None, 17, 66)] {
+            writer.write_packet(request(single)).await?;
+            let update = receive::<ItemDurabilityUpdate>(&mut reader).await;
+            assert_eq!((update.slot, update.durability), (slot, max));
+            assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Success));
+        }
+        writer.write_packet(request(None)).await?;
+        assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Success));
+        writer.write_packet(UnTargetEntity { unique_id: 0 }).await?;
+        assert!(receive::<UnTargetEntityResponse>(&mut reader).await.success);
+        writer.write_packet(request(None)).await?;
+        assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Failure { .. }));
+        println!("PASS single repair, Repair All, intact retry and expired shop");
+        return Ok(());
+    }
     let mut potion = vec![3, 0, 0];
     potion.extend([0; 72]);
     writer.write_packet(MacroRequest::SaveConfig {
@@ -230,12 +298,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 repair_type: 0x81,
                 slot: Some(dest_slot),
             }).await?;
-            let dur_update: ItemDurabilityUpdate = receive(&mut reader).await;
-            assert_eq!(dur_update.slot, dest_slot);
-            assert!(dur_update.durability > 0);
             let repair_reply: ItemRepairResponse = receive(&mut reader).await;
             assert!(matches!(repair_reply, ItemRepairResponse::Success));
-            println!("PASS Balbardo 703E(0x81) → 3052(slot={}, dur={}) + B03E Repair Single", dur_update.slot, dur_update.durability);
+            println!("PASS Balbardo intact single repair");
 
             writer.write_packet(ItemRepairRequest {
                 npc_unique_id: unique_id,

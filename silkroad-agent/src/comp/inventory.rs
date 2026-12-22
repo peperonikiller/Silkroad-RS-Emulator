@@ -13,6 +13,16 @@ use std::ops::{Deref, DerefMut};
 pub(crate) struct PlayerInventory {
     inventory: Inventory,
     pub(crate) quest_pending: bool,
+    /// Ordered like the official client's five most recent sales, per login.
+    pub(crate) sold: std::collections::VecDeque<(Item, u64)>,
+    pub(crate) wear: Wear,
+}
+
+#[derive(Default)]
+pub(crate) struct Wear {
+    pub attacks: u8,
+    pub hits: u8,
+    pub next_armor: usize,
 }
 
 impl Deref for PlayerInventory {
@@ -40,84 +50,111 @@ impl ChangeTracked for PlayerInventory {
 #[async_trait]
 impl ApplyToDatabase for InventoryChange {
     async fn apply(&self, character_id: u32, pool: &PgPool) -> Result<(), sqlx::Error> {
-        match self {
-            InventoryChange::AddItem { slot, item } => {
-                sqlx::query!(
-                    "INSERT INTO character_items(character_id, item_obj_id, upgrade_level, slot, variance, amount) VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT(character_id, slot) DO UPDATE SET item_obj_id = EXCLUDED.item_obj_id, upgrade_level = EXCLUDED.upgrade_level, variance = EXCLUDED.variance, amount = EXCLUDED.amount",
-                    character_id as i32,
-                    item.reference.common.ref_id as i32,
-                    item.type_data.upgrade_level().map(|a| a as i16).unwrap_or(0),
-                    i16::from(storage_slot(u8::from(*slot))),
-                    item.variance.map(|a| a as i64),
-                    item.type_data.amount() as i16 // This should be fine, since we should never have gold inside an item slot
-                ).execute(pool).await?;
-            },
-            InventoryChange::ChangeTypeData { slot, new_item, .. } => {
-                sqlx::query!(
-                    "UPDATE character_items SET upgrade_level = $1, amount = $2 WHERE character_id = $3 AND slot = $4",
-                    new_item.upgrade_level().map(|a| a as i16).unwrap_or(0),
-                    new_item.amount() as i16, // This should be fine, since we should never have gold inside an item slot
-                    character_id as i32,
-                    i16::from(storage_slot(u8::from(*slot))),
-                )
-                .execute(pool)
-                .await?;
-            },
-            InventoryChange::MoveItem {
-                source_slot,
-                target_slot,
-            } => {
-                let mut tx = pool.begin().await?;
-                sqlx::query("DELETE FROM character_items WHERE character_id = $1 AND slot = $2")
-                    .bind(character_id as i32)
-                    .bind(i16::from(storage_slot(u8::from(*target_slot))))
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query!(
-                    "UPDATE character_items SET slot = $1 WHERE character_id = $2 AND slot = $3",
-                    i16::from(storage_slot(u8::from(*target_slot))),
-                    character_id as i32,
-                    i16::from(storage_slot(u8::from(*source_slot))),
-                )
-                .execute(&mut *tx)
-                .await?;
-                tx.commit().await?;
-            },
-            InventoryChange::RemoveItem { slot } => {
-                sqlx::query!(
-                    "DELETE FROM character_items WHERE character_id = $1 AND slot = $2",
-                    character_id as i32,
-                    i16::from(storage_slot(u8::from(*slot))),
-                )
-                .execute(pool)
-                .await?;
-            },
-            InventoryChange::Swap {
-                first_slot,
-                second_slot,
-            } => {
-                let mut tx = pool.begin().await?;
-                sqlx::query("UPDATE character_items SET slot = -1 WHERE character_id = $1 AND slot = $2")
-                    .bind(character_id as i32)
-                    .bind(i16::from(storage_slot(u8::from(*first_slot))))
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query("UPDATE character_items SET slot = $3 WHERE character_id = $1 AND slot = $2")
-                    .bind(character_id as i32)
-                    .bind(i16::from(storage_slot(u8::from(*second_slot))))
-                    .bind(i16::from(storage_slot(u8::from(*first_slot))))
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query("UPDATE character_items SET slot = $2 WHERE character_id = $1 AND slot = -1")
-                    .bind(character_id as i32)
-                    .bind(i16::from(storage_slot(u8::from(*second_slot))))
-                    .execute(&mut *tx)
-                    .await?;
-                tx.commit().await?;
-            },
-        }
-        Ok(())
+        save_inventory(pool, character_id, std::slice::from_ref(self), None).await
     }
+}
+
+/// A purchase, sale or repair and its gold delta must survive together.
+pub(crate) async fn save_inventory(
+    pool: &PgPool,
+    character_id: u32,
+    changes: &[InventoryChange],
+    balance: Option<u64>,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    for change in changes {
+        apply_change(change, character_id, &mut tx).await?;
+    }
+    if let Some(gold) = balance {
+        sqlx::query("UPDATE characters SET gold = $1 WHERE id = $2 RETURNING id")
+            .bind(gold as i64)
+            .bind(character_id as i32)
+            .fetch_one(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
+}
+
+async fn apply_change(
+    change: &InventoryChange,
+    character_id: u32,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), sqlx::Error> {
+    match change {
+        InventoryChange::AddItem { slot, item } => {
+            sqlx::query!(
+                "INSERT INTO character_items(character_id, item_obj_id, upgrade_level, slot, variance, amount, durability) VALUES($1, $2, $3, $4, $5, $6, $7) ON CONFLICT(character_id, slot) DO UPDATE SET item_obj_id = EXCLUDED.item_obj_id, upgrade_level = EXCLUDED.upgrade_level, variance = EXCLUDED.variance, amount = EXCLUDED.amount, durability = EXCLUDED.durability",
+                character_id as i32,
+                item.reference.common.ref_id as i32,
+                item.type_data.upgrade_level().map(|a| a as i16).unwrap_or(0),
+                i16::from(storage_slot(u8::from(*slot))),
+                item.variance.map(|a| a as i64),
+                item.type_data.amount() as i16,
+                item.type_data.durability().map(|v| v as i32),
+            ).execute(&mut **tx).await?;
+        },
+        InventoryChange::ChangeTypeData { slot, new_item, .. } => {
+            sqlx::query!(
+                "UPDATE character_items SET upgrade_level = $1, amount = $2, durability = $5 WHERE character_id = $3 AND slot = $4",
+                new_item.upgrade_level().map(|a| a as i16).unwrap_or(0),
+                new_item.amount() as i16, // This should be fine, since we should never have gold inside an item slot
+                character_id as i32,
+                i16::from(storage_slot(u8::from(*slot))),
+                new_item.durability().map(|v| v as i32),
+            )
+            .execute(&mut **tx)
+            .await?;
+        },
+        InventoryChange::MoveItem {
+            source_slot,
+            target_slot,
+        } => {
+            sqlx::query("DELETE FROM character_items WHERE character_id = $1 AND slot = $2")
+                .bind(character_id as i32)
+                .bind(i16::from(storage_slot(u8::from(*target_slot))))
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query!(
+                "UPDATE character_items SET slot = $1 WHERE character_id = $2 AND slot = $3",
+                i16::from(storage_slot(u8::from(*target_slot))),
+                character_id as i32,
+                i16::from(storage_slot(u8::from(*source_slot))),
+            )
+            .execute(&mut **tx)
+            .await?;
+        },
+        InventoryChange::RemoveItem { slot } => {
+            sqlx::query!(
+                "DELETE FROM character_items WHERE character_id = $1 AND slot = $2",
+                character_id as i32,
+                i16::from(storage_slot(u8::from(*slot))),
+            )
+            .execute(&mut **tx)
+            .await?;
+        },
+        InventoryChange::Swap {
+            first_slot,
+            second_slot,
+        } => {
+            sqlx::query("UPDATE character_items SET slot = -1 WHERE character_id = $1 AND slot = $2")
+                .bind(character_id as i32)
+                .bind(i16::from(storage_slot(u8::from(*first_slot))))
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("UPDATE character_items SET slot = $3 WHERE character_id = $1 AND slot = $2")
+                .bind(character_id as i32)
+                .bind(i16::from(storage_slot(u8::from(*second_slot))))
+                .bind(i16::from(storage_slot(u8::from(*first_slot))))
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("UPDATE character_items SET slot = $2 WHERE character_id = $1 AND slot = -1")
+                .bind(character_id as i32)
+                .bind(i16::from(storage_slot(u8::from(*second_slot))))
+                .execute(&mut **tx)
+                .await?;
+        },
+    }
+    Ok(())
 }
 
 impl PlayerInventory {
@@ -153,6 +190,7 @@ impl PlayerInventory {
         if let ObjectType::Item(item_type) = obj_type {
             Some(match item_type {
                 ObjectItem::Equippable(_) => ItemTypeData::Equipment {
+                    durability: item.durability,
                     upgrade_level: item.upgrade_level,
                 },
                 ObjectItem::Pet(_) => ItemTypeData::COS,
@@ -165,13 +203,15 @@ impl PlayerInventory {
 
     pub(crate) fn from_loaded(items: &[CharacterWorldItem], size: usize) -> Option<Self> {
         let inventory = Self::from_loaded_inventory(items, size)?;
-        Some(PlayerInventory { inventory, quest_pending: false })
+        Some(PlayerInventory { inventory, quest_pending: false, sold: Default::default(), wear: Wear::default() })
     }
 
     #[cfg(test)]
     pub(crate) fn for_test(size: usize) -> Self {
         PlayerInventory {
             inventory: Inventory::new(size),
+            sold: Default::default(),
+            wear: Wear::default(),
             quest_pending: false,
         }
     }
