@@ -125,15 +125,40 @@ pub(crate) fn persist_chest_ops(
     });
 }
 
-pub(crate) async fn apply_chest_ops_tx(
+async fn apply_chest_ops_tx(
     pool: &PgPool,
     user_id: i32,
     ops: &[ChestSlotDbOp],
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    apply_chest_slots(&mut tx, user_id, ops).await?;
+    tx.commit().await
+}
+
+/// Both inventories and the deposit fee form one transfer. Keep preceding
+/// unsaved changes (including combat wear) in the order they occurred.
+pub(super) async fn save_storage_transfer(
+    pool: &PgPool,
+    user_id: i32,
+    character_id: u32,
+    changes: &[silkroad_game_base::InventoryChange],
+    balance: Option<u64>,
+    ops: &[ChestSlotDbOp],
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    crate::comp::inventory::apply_inventory_tx(&mut tx, character_id, changes, balance).await?;
+    apply_chest_slots(&mut tx, user_id, ops).await?;
+    tx.commit().await
+}
+
+async fn apply_chest_slots(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i32,
+    ops: &[ChestSlotDbOp],
+) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO account_chest (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING")
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
     for op in ops {
@@ -158,40 +183,19 @@ pub(crate) async fn apply_chest_ops_tx(
                 .bind(variance)
                 .bind(amount)
                 .bind(item.type_data.durability().map(|v| v as i32))
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             },
             ChestSlotDbOp::Delete { slot } => {
                 sqlx::query("DELETE FROM account_chest_items WHERE user_id = $1 AND slot = $2")
                     .bind(user_id)
                     .bind(i16::from(*slot))
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
             },
         }
     }
-    tx.commit().await
-}
-
-pub(crate) fn persist_character_gold(
-    writes: &mut ProgressionWrites,
-    tasks: &TaskCreator,
-    pool: &PgPool,
-    user_id: i32,
-    character_id: u32,
-    new_char_gold: u64,
-) {
-    let pool = pool.clone();
-    let _ = writes.enqueue(tasks, user_id, async move {
-        if let Err(error) = sqlx::query("UPDATE characters SET gold = $1 WHERE id = $2")
-            .bind(new_char_gold as i64)
-            .bind(character_id as i32)
-            .execute(&pool)
-            .await
-        {
-            tracing::error!(%error, user_id, character_id, "Failed to persist character gold");
-        }
-    });
+    Ok(())
 }
 
 pub(crate) fn persist_chest_gold_transfer(
@@ -277,7 +281,13 @@ impl Default for AccountChest {
 
 impl AccountChest {
     pub(crate) fn from_loaded(loaded: &LoadedAccountChest) -> Self {
-        let item_map = WorldData::items();
+        Self::from_loaded_with_items(loaded, WorldData::items())
+    }
+
+    fn from_loaded_with_items(
+        loaded: &LoadedAccountChest,
+        item_map: &'static silkroad_data::DataMap<silkroad_data::itemdata::RefItemData>,
+    ) -> Self {
         let mut items = BTreeMap::new();
         for saved in &loaded.items {
             let Some(item_def) = item_map.find_id(saved.reference_id) else {
@@ -891,7 +901,7 @@ mod tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: max_stack,
-            max_durability,
+            durability_range: [max_durability; 2],
             range: None,
             required_level: None,
             biological_type: RefBiologicalType::Both,
@@ -924,6 +934,84 @@ mod tests {
             variance: Some(123),
             type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: None },
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2 and disposable SILKROAD_TEST_DATABASE_URL"]
+    async fn worn_gear_storage_transaction_and_reload() -> Result<(), sqlx::Error> {
+        use crate::comp::inventory::save_inventory;
+        use crate::game::damage::wear_hit;
+        use silkroad_game_base::ChangeTracked;
+
+        let items = crate::world::packed_test_items();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|conn, _| Box::pin(async move {
+                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                Ok(())
+            }))
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+            .await?;
+        // The last constraint deliberately fails after the inventory and wallet writes.
+        sqlx::raw_sql("
+            CREATE TEMP TABLE characters (id int PRIMARY KEY, gold bigint);
+            CREATE TEMP TABLE character_items (
+                character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+                variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
+            CREATE TEMP TABLE account_chest (
+                user_id int PRIMARY KEY, capacity smallint DEFAULT 150, gold bigint DEFAULT 0);
+            CREATE TEMP TABLE account_chest_items (
+                user_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+                variance bigint, amount smallint, durability int, PRIMARY KEY(user_id, slot),
+                CONSTRAINT fail_write CHECK (slot <> 2));
+            INSERT INTO characters VALUES(11, 150);
+        ").execute(&pool).await?;
+
+        let mut inv = PlayerInventory::for_test(30);
+        let weapon = inv.slot_from_raw(6).unwrap();
+        let bag = inv.slot_from_raw(17).unwrap();
+        let mut sword = equip_item(items.find_id(10775).unwrap());
+        sword.variance = Some(95);
+        assert_eq!(sword.durability(), 70);
+        inv.put_item_at(weapon, sword).unwrap();
+        save_inventory(&pool, 11, &inv.changes(), None).await?;
+        for _ in 0..9 {
+            assert!(wear_hit(&mut inv, true).is_none());
+        }
+        assert_eq!(wear_hit(&mut inv, true).unwrap().durability, 69);
+        inv.move_item(weapon, bag, 0).unwrap();
+        let mut storage = AccountChest::default();
+        let ops = storage.deposit_from_inventory(&mut inv, bag, 2).unwrap();
+        let changes = inv.changes();
+        let failed = save_storage_transfer(&pool, 7, 11, &changes, Some(50), &ops).await.unwrap_err();
+        assert_eq!(failed.as_database_error().unwrap().constraint(), Some("fail_write"));
+        let state = || sqlx::query_as::<_, (i64, i16, i32, i16, i64, Option<i32>)>(
+            "SELECT gold, slot, item_obj_id, upgrade_level, variance, durability
+             FROM characters JOIN character_items ON characters.id = character_id WHERE characters.id=11"
+        ).fetch_all(&pool);
+        assert_eq!(state().await?, [(150, 6, 10775, 3, 95, None)]);
+        assert!(load_account_chest(&pool, 7).await?.items.is_empty());
+
+        sqlx::query("ALTER TABLE pg_temp.account_chest_items DROP CONSTRAINT fail_write")
+            .execute(&pool).await?;
+        save_storage_transfer(&pool, 7, 11, &changes, Some(50), &ops).await?;
+        assert!(state().await?.is_empty());
+        let loaded = load_account_chest(&pool, 7).await?;
+        let mut storage = AccountChest::from_loaded_with_items(&loaded, items);
+        let snapshot = storage.to_protocol_payload();
+        assert_eq!(snapshot.items.len(), 1);
+        let row = &snapshot.items[0];
+        let gear = row.content_data.equipment_data.as_ref().unwrap();
+        assert_eq!((row.slot, row.content_data.res_id, gear.plus_level, gear.variance, gear.durability),
+                   (2, 10775, 3, 95, 69));
+        let mut fresh = PlayerInventory::for_test(30);
+        let ops = storage.withdraw_to_inventory(&mut fresh, 2, bag).unwrap();
+        save_storage_transfer(&pool, 7, 11, &fresh.changes(), None, &ops).await?;
+        assert_eq!(state().await?, [(50, 17, 10775, 3, 95, Some(69))]);
+        assert!(load_account_chest(&pool, 7).await?.items.is_empty());
+        assert!(storage.withdraw_to_inventory(&mut fresh, 2, bag).is_err());
+        assert!(fresh.changes().is_empty());
+        Ok(())
     }
 
     #[test]

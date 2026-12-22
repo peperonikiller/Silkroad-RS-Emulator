@@ -62,17 +62,28 @@ pub(crate) async fn save_inventory(
     balance: Option<u64>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    apply_inventory_tx(&mut tx, character_id, changes, balance).await?;
+    tx.commit().await
+}
+
+/// Use the caller's transaction when a second inventory is involved.
+pub(crate) async fn apply_inventory_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: u32,
+    changes: &[InventoryChange],
+    balance: Option<u64>,
+) -> Result<(), sqlx::Error> {
     for change in changes {
-        apply_change(change, character_id, &mut tx).await?;
+        apply_change(change, character_id, tx).await?;
     }
     if let Some(gold) = balance {
         sqlx::query("UPDATE characters SET gold = $1 WHERE id = $2 RETURNING id")
             .bind(gold as i64)
             .bind(character_id as i32)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
     }
-    tx.commit().await
+    Ok(())
 }
 
 async fn apply_change(

@@ -1,0 +1,403 @@
+//! Equipment checks for player inventory moves. Validate both destinations
+//! before mutating either slot or adding to the persistence change stream.
+use silkroad_data::itemdata::RefBiologicalType;
+use silkroad_definitions::inventory::EquipmentSlot;
+use silkroad_definitions::type_id::{
+    ObjectClothingType, ObjectConsumable, ObjectConsumableAmmo, ObjectEquippable, ObjectItem, ObjectRace, ObjectType,
+    ObjectWeaponType,
+};
+use silkroad_game_base::{
+    item_type_matches_equipment_slot, item_type_matches_race, Inventory, Item, MainInventorySlot, Race,
+};
+use silkroad_protocol::inventory::InventoryOperationError as Error;
+
+#[derive(Clone, Copy)]
+pub(super) struct Wearer {
+    pub level: u8,
+    pub race: Race,
+    pub female: Option<bool>,
+}
+
+impl Wearer {
+    pub(super) fn from_model(level: u8, race: Race, model: &str) -> Self {
+        let female = if model.contains("_WOMAN_") {
+            Some(true)
+        } else if model.contains("_MAN_") {
+            Some(false)
+        } else {
+            None
+        };
+        Self { level, race, female }
+    }
+
+    fn accepts(self, item: &Item, slot: EquipmentSlot) -> Result<ObjectType, Error> {
+        let kind = item_kind(item).ok_or(Error::EquipItemErr)?;
+        if !item_type_matches_equipment_slot(slot, kind) {
+            return Err(Error::EquipItemErr);
+        }
+        if !item_type_matches_race(self.race, kind) {
+            return Err(Error::DifferentRegion);
+        }
+        if item
+            .reference
+            .required_level
+            .is_some_and(|required| required.get() > self.level)
+        {
+            return Err(Error::TooLowLevel);
+        }
+        match item.reference.biological_type {
+            RefBiologicalType::Male if self.female != Some(false) => return Err(Error::DifferentSex),
+            RefBiologicalType::Female if self.female != Some(true) => return Err(Error::DifferentSex),
+            _ => {},
+        }
+        if item.broken() {
+            return Err(Error::BrokenEquipment);
+        }
+        Ok(kind)
+    }
+}
+
+fn item_kind(item: &Item) -> Option<ObjectType> {
+    ObjectType::from_type_id(&item.reference.common.type_id)
+}
+
+// Keep the hand combinations consistent with the starter-gear compiler.
+fn compatible(weapon: Option<ObjectType>, secondary: ObjectType) -> bool {
+    let Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Weapon(kind)))) = weapon else {
+        return false;
+    };
+    use ObjectWeaponType::*;
+    match secondary {
+        ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Shield(ObjectRace::Chinese))) => {
+            matches!(kind, Sword | Blade)
+        },
+        ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Shield(ObjectRace::European))) => {
+            matches!(kind, OneHandSword | WarlockStaff | ClericRod)
+        },
+        ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Ammo(ObjectConsumableAmmo::Arrows))) => kind == Bow,
+        ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Ammo(ObjectConsumableAmmo::Bolts))) => {
+            kind == Crossbow
+        },
+        _ => false,
+    }
+}
+
+fn cloth(kind: ObjectClothingType) -> bool {
+    matches!(kind, ObjectClothingType::Garment | ObjectClothingType::Robe)
+}
+
+fn check_destination(
+    inventory: &Inventory,
+    slot: MainInventorySlot,
+    incoming: Option<&Item>,
+    wearer: Wearer,
+) -> Result<(), Error> {
+    let MainInventorySlot::Equipment(slot) = slot else {
+        return Ok(());
+    };
+    let kind = incoming.map(|item| wearer.accepts(item, slot)).transpose()?;
+    // A weapon never fits the off-hand and vice versa. If the other slot
+    // changes in the same swap, its own slot check will reject that move.
+    match (slot, kind) {
+        (EquipmentSlot::Weapon, weapon) => {
+            if let Some(secondary) = inventory.get_equipment_item(EquipmentSlot::SecondaryWeapon) {
+                if !item_kind(secondary).is_some_and(|s| compatible(weapon, s)) {
+                    return Err(Error::EquipItemErr);
+                }
+            }
+        },
+        (EquipmentSlot::SecondaryWeapon, Some(secondary)) => {
+            if !compatible(inventory.weapon().and_then(item_kind), secondary) {
+                return Err(Error::EquipItemErr);
+            }
+        },
+        (_, Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Clothing(incoming, _))))) => {
+            for (other_slot, piece) in inventory.equipment_items() {
+                if other_slot == slot {
+                    continue;
+                }
+                if let Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Clothing(other, _)))) =
+                    item_kind(piece)
+                {
+                    if cloth(other) != cloth(incoming) {
+                        return Err(Error::IncompatibleArmor);
+                    }
+                }
+            }
+        },
+        _ => {},
+    }
+    Ok(())
+}
+
+pub(super) fn move_player_item(
+    inventory: &mut Inventory,
+    wearer: Wearer,
+    source: MainInventorySlot,
+    target: MainInventorySlot,
+    amount: u16,
+) -> Result<u16, Error> {
+    if source == target {
+        return Err(Error::InvalidTarget);
+    }
+    let outgoing = inventory.get_item_at(source).ok_or(Error::InvalidTarget)?;
+    let existing = inventory.get_item_at(target);
+    check_destination(inventory, target, Some(outgoing), wearer)?;
+    // A stack merge never equips the destination in the source slot. In
+    // particular, allow players to unload ammo from an old invalid pairing.
+    let merge = existing.is_some_and(|item| {
+        item.reference.common.ref_id == outgoing.reference.common.ref_id && outgoing.reference.max_stack_size > 1
+    });
+    if !merge {
+        check_destination(inventory, source, existing, wearer)?;
+    }
+    inventory
+        .move_item(source, target, amount.max(1))
+        .map_err(|_| Error::InvalidTarget)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::comp::inventory::PlayerInventory;
+    use crate::comp::player::StatPoints;
+    use crate::game::combat_stats::compute_player_combat_stats;
+    use silkroad_game_base::{ChangeTracked, ItemTypeData, Stats};
+
+    #[test]
+    fn offhand_matrix_includes_both_regions() {
+        use ObjectWeaponType::*;
+        let arrow = ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Ammo(
+            ObjectConsumableAmmo::Arrows,
+        )));
+        let bolt = ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Ammo(
+            ObjectConsumableAmmo::Bolts,
+        )));
+        let shield = |race| ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Shield(race)));
+        for kind in [
+            Sword,
+            Blade,
+            Spear,
+            Glavie,
+            Bow,
+            OneHandSword,
+            TwoHandSword,
+            Axe,
+            WarlockStaff,
+            Staff,
+            Crossbow,
+            Dagger,
+            Harp,
+            ClericRod,
+        ] {
+            let weapon = Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Weapon(kind))));
+            assert_eq!(compatible(weapon, arrow), kind == Bow);
+            assert_eq!(compatible(weapon, bolt), kind == Crossbow);
+            assert_eq!(
+                compatible(weapon, shield(ObjectRace::Chinese)),
+                matches!(kind, Sword | Blade)
+            );
+            assert_eq!(
+                compatible(weapon, shield(ObjectRace::European)),
+                matches!(kind, OneHandSword | WarlockStaff | ClericRod)
+            );
+        }
+        assert!(!compatible(Option::None, arrow));
+    }
+
+    fn slot(n: u8) -> MainInventorySlot {
+        MainInventorySlot::from_raw(n).unwrap()
+    }
+
+    fn stats(inv: &PlayerInventory) -> (u32, u16, u16) {
+        let points = StatPoints::new(Stats::new_preallocated(40, 40), 0);
+        let values = compute_player_combat_stats(40, &points, Some(inv), None, None);
+        (
+            values.display_phy_atk_max(),
+            values.display_phy_def(),
+            values.display_mag_def(),
+        )
+    }
+
+    fn rejected(inv: &mut PlayerInventory, who: Wearer, from: u8, to: u8, reason: Error) {
+        let snapshot = |inv: &Inventory| {
+            let mut rows: Vec<_> = inv
+                .items()
+                .map(|(s, i)| {
+                    (
+                        s.as_raw(),
+                        i.reference.common.ref_id,
+                        i.stack_size(),
+                        i.variance,
+                        i.upgrade_level(),
+                        i.durability(),
+                    )
+                })
+                .collect();
+            rows.sort();
+            rows
+        };
+        let before = (snapshot(inv), stats(inv));
+        let _ = inv.changes();
+        let err = move_player_item(inv, who, slot(from), slot(to), 1).unwrap_err();
+        assert_eq!(
+            std::mem::discriminant(&err),
+            std::mem::discriminant(&reason),
+            "{from} -> {to} produced {err:?}"
+        );
+        assert_eq!((snapshot(inv), stats(inv)), before);
+        assert!(inv.changes().is_empty());
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn packed_equipment_bonus_fields_match_1696() {
+        let items = crate::world::packed_test_items();
+        let at = |i| 31u64 << (5 * i);
+        let close = |a: f32, b: f32| assert!((a - b).abs() < 0.0001, "{a} != {b}");
+        let shield = items.find_id(251).unwrap();
+        let block = shield.bonuses(at(3), 0);
+        close(block.block, 20.);
+        close(block.physical_defense, 2.);
+        close(block.magical_defense, 3.2);
+        let defense = shield.bonuses(at(4) | at(5), 0);
+        close(defense.block, 10.);
+        close(defense.physical_defense, 2.5);
+        close(defense.magical_defense, 4.);
+        let cloth = items.find_id(905).unwrap().bonuses(at(1) | at(3) | at(5), 0);
+        close(cloth.physical_defense, 12.7);
+        close(cloth.magical_defense, 22.2);
+        close(cloth.physical_reinforce, 76.);
+        close(cloth.magical_reinforce, 132.);
+        close(cloth.parry, 16.);
+
+        let sword = items.find_id(71).unwrap().bonuses(at(1) | at(4) | (16u64 << 30), 2);
+        assert_eq!(sword.physical_attack, [21., 23.]);
+        assert_eq!(sword.magical_attack, [38., 42.]);
+        assert_eq!(sword.physical_attack_reinforce, [322., 366.]);
+        close(sword.hit, 24.);
+        close(sword.critical, 9.);
+
+        // The low bits of a ring affect absorption. Both slots contribute independently.
+        let ring = items.find_id(5742).unwrap();
+        let points = StatPoints::new(Stats::new_preallocated(40, 40), 0);
+        let compute = |inv: &PlayerInventory| compute_player_combat_stats(40, &points, Some(inv), None, None);
+        let mut inv = PlayerInventory::for_test(30);
+        for (position, variance) in [(11, at(0)), (12, at(1)), (7, at(3))] {
+            let item = Item {
+                reference: if position == 7 { shield } else { ring },
+                type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+                variance: Some(variance),
+            };
+            inv.put_item_at(slot(position), item).unwrap();
+        }
+        let stats = compute(&inv);
+        close(stats.phy_abs, 2.7);
+        close(stats.mag_abs, 2.7);
+        close(stats.block_ratio, 20.);
+        close(stats.phy_def, 40. * 0.190 + 2.);
+        assert!(inv.set_durability(slot(7), 0));
+        let broken = compute(&inv);
+        close(broken.block_ratio, 0.);
+        close(broken.phy_def, 40. * 0.190);
+        inv.remove_from_slot(slot(11)).unwrap();
+        let remaining = compute(&inv);
+        close(remaining.phy_abs, 1.2);
+        close(remaining.mag_abs, 1.5);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn packed_equipment_move_rules() {
+        let items = crate::world::packed_test_items();
+        let piece = |id| Item {
+            reference: items.find_id(id).unwrap(),
+            type_data: if matches!(id, 62 | 10376) {
+                ItemTypeData::Consumable { amount: 20 }
+            } else {
+                ItemTypeData::Equipment {
+                    upgrade_level: 3,
+                    durability: None,
+                }
+            },
+            variance: Some(27),
+        };
+        let mut inv = PlayerInventory::for_test(49);
+        let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST");
+        for (s, id) in [
+            (6, 71),
+            (7, 251),
+            (17, 215),
+            (18, 62),
+            (19, 10376),
+            (20, 10775),
+            (21, 3646),
+            (22, 3643),
+            (23, 3638),
+            (24, 3641),
+            (25, 3637),
+            (26, 5742),
+            (27, 5742),
+            (28, 5814),
+            (29, 107),
+            (30, 290),
+        ] {
+            inv.put_item_at(slot(s), piece(id)).unwrap();
+        }
+        rejected(&mut inv, who, 17, 6, Error::EquipItemErr);
+        rejected(&mut inv, who, 6, 17, Error::EquipItemErr);
+        rejected(&mut inv, who, 18, 7, Error::EquipItemErr);
+        rejected(&mut inv, who, 7, 18, Error::EquipItemErr);
+        rejected(&mut inv, who, 19, 7, Error::DifferentRegion);
+        rejected(&mut inv, who, 20, 6, Error::DifferentRegion);
+        rejected(&mut inv, who, 21, 1, Error::DifferentSex);
+        rejected(&mut inv, Wearer { level: 1, ..who }, 30, 0, Error::TooLowLevel);
+        rejected(&mut inv, who, 17, 17, Error::InvalidTarget);
+        let swap = |inv: &mut Inventory, from, to| move_player_item(inv, who, slot(from), slot(to), 1).unwrap();
+        swap(&mut inv, 7, 31);
+        let sword = stats(&inv);
+        swap(&mut inv, 6, 32);
+        let empty = stats(&inv);
+        assert!(sword.0 > empty.0);
+        swap(&mut inv, 32, 6);
+        assert_eq!(sword, stats(&inv));
+        assert!(inv.set_durability(slot(6), 0));
+        assert_eq!(empty, stats(&inv));
+        swap(&mut inv, 6, 29);
+        rejected(&mut inv, who, 29, 6, Error::BrokenEquipment);
+        rejected(&mut inv, who, 6, 29, Error::BrokenEquipment);
+        swap(&mut inv, 17, 6);
+        swap(&mut inv, 18, 7);
+        rejected(&mut inv, who, 17, 6, Error::EquipItemErr);
+        rejected(&mut inv, who, 31, 7, Error::EquipItemErr);
+        swap(&mut inv, 22, 1);
+        rejected(&mut inv, who, 23, 4, Error::IncompatibleArmor);
+        swap(&mut inv, 25, 1);
+        swap(&mut inv, 24, 4);
+        rejected(&mut inv, who, 1, 25, Error::IncompatibleArmor);
+        swap(&mut inv, 26, 11);
+        swap(&mut inv, 27, 12);
+        swap(&mut inv, 11, 12);
+        swap(&mut inv, 28, 10);
+        rejected(&mut inv, who, 10, 11, Error::EquipItemErr);
+        let mut eu = PlayerInventory::for_test(49);
+        let wearer = Wearer::from_model(40, Race::European, "CHAR_EU_WOMAN_TEST");
+        for (s, id) in [
+            (6, 10733),
+            (17, 10376),
+            (18, 10738),
+            (19, 11468),
+            (20, 11459),
+            (21, 10734),
+        ] {
+            eu.put_item_at(slot(s), piece(id)).unwrap();
+        }
+        move_player_item(&mut eu, wearer, slot(17), slot(7), 20).unwrap();
+        rejected(&mut eu, wearer, 18, 7, Error::EquipItemErr);
+        move_player_item(&mut eu, wearer, slot(7), slot(17), 20).unwrap();
+        move_player_item(&mut eu, wearer, slot(21), slot(6), 1).unwrap();
+        move_player_item(&mut eu, wearer, slot(18), slot(7), 1).unwrap();
+        move_player_item(&mut eu, wearer, slot(19), slot(1), 1).unwrap();
+        rejected(&mut eu, wearer, 1, 20, Error::DifferentSex);
+    }
+}

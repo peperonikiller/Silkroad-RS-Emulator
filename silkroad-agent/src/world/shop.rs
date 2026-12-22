@@ -62,13 +62,8 @@ mod tests {
     #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
     fn merchant_catalog_matches_packed_items() {
-        use pk2_sync::sync::readonly::Pk2;
-        use silkroad_data::itemdata::load_item_map;
         use silkroad_definitions::type_id::{ObjectItem, ObjectType};
-
-        let file = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
-        let archive = Pk2::open_readonly(file, crate::world::BLOWFISH_KEY).unwrap();
-        let items = load_item_map(&archive).unwrap();
+        let items = crate::world::packed_test_items();
         let catalog = catalog();
         for (key, offer) in &catalog {
             let product = items.find_id(offer.item_id).unwrap();

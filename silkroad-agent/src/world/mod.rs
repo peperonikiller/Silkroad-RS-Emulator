@@ -31,6 +31,17 @@ pub(crate) fn packed_test_skills() -> &'static silkroad_data::DataMap<silkroad_d
         silkroad_data::skilldata::load_skill_map(&archive).unwrap()
     })
 }
+#[cfg(test)]
+pub(crate) fn packed_test_items() -> &'static silkroad_data::DataMap<silkroad_data::itemdata::RefItemData> {
+    static ITEMS: std::sync::OnceLock<silkroad_data::DataMap<silkroad_data::itemdata::RefItemData>> =
+        std::sync::OnceLock::new();
+    ITEMS.get_or_init(|| {
+        let archive = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), BLOWFISH_KEY,
+        ).unwrap();
+        silkroad_data::itemdata::load_item_map(&archive).unwrap()
+    })
+}
 mod lookup;
 pub(crate) mod monster_data;
 mod spawning;

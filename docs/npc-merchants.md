@@ -35,7 +35,9 @@ Apply `migrations/20261222000001_equipment_durability.sql` before building and r
 
 Writer `00884D20` sends `703E` with the NPC ID followed by `81` and an absolute inventory slot or `82` for all. Quoting code at `00CC56B0` and `00CC9100` includes equipment slots 0 through 7 and bag gear (`00AE9890`, `00B4D520`). Companion repairs, `703F` and `7547` are separate and remain open. The agent validates the active nearby smith or armor shop and the entire bill before applying changes. A successful repair updates the affected slots with `3052` (slot byte and 32-bit current durability), reports gold and acknowledges the request with `B03E`.
 
-For each eligible damaged piece, `010636D0` uses the ordinary repair price divided by maximum durability, with a minimum rate of one. Multiply by the points missing above durability one, then truncate per piece using single-precision arithmetic. Broken gear also pays the additional repair fee. These prices come from zero-based PK2 fields 27 and 28. The server and Rust client currently use base durability. Bonus durability and variance need separate verification.
+For each eligible damaged piece, `010636D0` uses the ordinary repair price divided by maximum durability, with a minimum rate of one. Multiply by the points missing above durability one, then truncate per piece using single-precision arithmetic. Broken gear also pays the additional repair fee. These prices come from zero-based PK2 fields 27 and 28. The server and Rust client use the same rolled maximum for repair quotes, wear and tooltips.
+
+The 1.696 equipment path from `01060C00` through `0075E730` to `0075EF20`, `00760820` and `00760FB0` interpolates between zero-based PK2 fields 63 and 64 using the low five bits of the item variance. Truncate `low + (high - low) * ((variance & 31) / 31.0f)` after the single-precision calculation. For example, sword 10775 has a range of 47–70. Variance 95 at 63 current durability costs 19 gold to repair. NULL durability reconstructs the rolled maximum on reload. Percentage modifiers from magic options in `01061610` remain outside this calculation until the server models those options.
 
 The local wear rule spends one weapon point per ten landed direct attacks and one rotating armor or shield point per ten direct hits received. Partial counters reset on logout. Periodic ticks and extra splash targets do not multiply wear. Broken items lose their stat contribution and broken weapons block attacks. The wear interval is a server tuning choice.
 
@@ -44,9 +46,19 @@ The local wear rule spends one weapon point per ten landed direct attacks and on
 Use an isolated migrated development agent and disposable characters near Balbardo. The `npc_menu_probe` example takes the agent address and a scenario as arguments, using the normal join-probe environment. Its trade scenarios change the fixture inventory and wallet.
 
 - With 100,000 gold, a +3 weapon (10775, slot 6, 40/47) and a +2 dagger (10739, slot 17, 56/66), run `damaged`, then reconnect with `repaired`. Check rejection before opening and after closing the shop, sale and restore, duplicate rejection, single repair for 29 gold, Repair All for 33 gold, and a free retry. The final balance was 99,938 with both upgrades and full durability intact.
-- With the same damaged items and one gold, run `poor`, then `unchanged`. Insufficient funds left both items and the balance unchanged through reconnect.
+- For `broken-weapon`, use the same level 1 European fixture with 20 STR, a broken +3 sword (10775, variance zero), a full +2 dagger (10739) in slot 17 and 99,938 gold. Login maximum physical attack is 7. Repairing slot 6 restores 47 durability and raises maximum physical attack to 42. Check both values again with `fixed-weapon`. The repair costs 490 gold including the broken-item fee.
+- For `six-sales`, use 100,000 gold and a +3 sword (10775, slot 6, variance 95, durability 63). Put six daggers (10739, upgrades +1 through +6) in slots 17–22. Give +4 variance 528 and durability 77. Leave the others at variance zero and full durability. Sell all six, then recover the third and second entries of the remaining five. Reconnect with `restored-rolls` to check +4 and +3 in slots 17 and 18, a balance of 101,900, expired sale history, another sale and recovery, then two repairs. Reconnect with `repaired-rolls` to check 70/70, 83/83 and 66/66, all three upgrades and variances, and 101,866 gold.
+- With the same damaged items as the `damaged` case and one gold, run `poor`, then `unchanged`. Insufficient funds left both items and the balance unchanged through reconnect.
 
 These checks used the native protocol against a local agent. Live 1.696 and Rust UI checks remain open. Verify the merchant quotes, sale list order after six sales, partial stack restoration and wear from combat on both clients.
+
+### Personal storage regression
+
+The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.
+
+Use a disposable database URL in `SILKROAD_TEST_DATABASE_URL` and set `SILKROAD_MEDIA_PK2` to the local Media archive. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- worn_gear_storage_transaction_and_reload --ignored`. The test operates on temporary tables, wears a rolled sword, injects a failed chest write, checks rollback, and checks the successful snapshot and withdrawal.
+
+For the network check, use a disposable European character near NPC 7503 in region 26959 with 99,938 gold and empty 150-slot personal storage. Equip a full +3 sword (10775, variance zero) and place a +2 dagger (10739, variance 528, durability 77) in bag slot 17. Run `npc_menu_probe` on separate connections with `store-gear`, `retrieve-gear` and `retrieved-gear` in order. The expected chest slot is 2. Both duplicate requests must fail. Check the recovered dagger and 99,838 gold after the final login.
 
 ## Validation
 

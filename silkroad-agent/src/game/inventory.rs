@@ -17,7 +17,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::{
-    persist_character_gold, persist_chest_gold_transfer, persist_chest_ops, AccountChest,
+    persist_chest_gold_transfer, persist_chest_ops, save_storage_transfer, AccountChest, ChestSlotDbOp,
 };
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
@@ -25,23 +25,19 @@ use crate::game::recovery::{
     optional_teleport_to_id, player_return_point, start_scroll_teleport, teleport_to_id, Recovery, ReturnPointSave,
 };
 use crate::input::PlayerInputEvent;
-use crate::persistence::{flush_inventory, ProgressionWrites, VitalWrites};
+use crate::persistence::{ProgressionWrites, VitalWrites};
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
 use cgmath::MetricSpace;
 use silkroad_data::DataEntry;
 use silkroad_data::skilldata::SkillParam;
-use silkroad_definitions::inventory::EquipmentSlot;
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{
     ObjectConsumable, ObjectConsumableItemMall, ObjectConsumableRecovery, ObjectConsumableScroll, ObjectItem,
     ObjectType,
 };
-use silkroad_game_base::{
-    item_type_matches_equipment_slot, item_type_matches_race, Inventory, Item, ItemTypeData,
-    MainInventorySlot, Race,
-};
+use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::character::{MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL};
 use silkroad_protocol::inventory::{
     BuybackRequest, BuybackResponse, InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
@@ -52,7 +48,6 @@ use silkroad_protocol::world::{
     EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, EntityUpdateState, SingleBuffRemoved,
     TimedItemBuffAdded, UpdatedState, NPC_MENU_BIT_STORAGE,
 };
-use std::cmp::max;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "merchant.rs"]
@@ -73,26 +68,13 @@ pub(crate) fn current_unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn item_fits_equipment_slot(item: &Item, equipment_slot: EquipmentSlot, level: u8, race: Race) -> bool {
-    let type_id = item.reference.common.type_id;
-    let Some(object_type) = ObjectType::from_type_id(&type_id) else {
-        return false;
-    };
-    item_type_matches_equipment_slot(equipment_slot, object_type)
-        && item
-            .reference
-            .required_level
-            .map(|val| val.get() <= level)
-            .unwrap_or(true)
-        && item_type_matches_race(race, object_type)
-}
-
 pub(crate) fn handle_inventory_input(
     mut query: Query<(
         &Client,
         &Player,
         &Leveled,
         &CharacterRace,
+        &GameEntity,
         &mut PlayerInventory,
         &mut GoldPouch,
         &Position,
@@ -111,7 +93,7 @@ pub(crate) fn handle_inventory_input(
     pool: Res<DbPool>,
 ) {
     for event in reader.read() {
-        let Ok((client, player, level, race, mut inventory, mut gold, position, mut goal, chest, shop_context)) =
+        let Ok((client, player, level, race, model, mut inventory, mut gold, position, mut goal, chest, shop_context)) =
             query.get_mut(event.player)
         else {
             continue;
@@ -196,15 +178,9 @@ pub(crate) fn handle_inventory_input(
                 match chest.deposit_from_inventory(&mut inventory, inv_slot, chest_slot) {
                     Ok(ops) => {
                         gold.spend(STORAGE_DEPOSIT_FEE_GOLD);
-                        flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
-                        persist_chest_ops(&mut progression, &tasks, &pool, player.user.id, ops);
-                        persist_character_gold(
-                            &mut progression,
-                            &tasks,
-                            &pool,
-                            player.user.id,
-                            player.character.id,
-                            gold.amount(),
+                        save_storage(
+                            &mut progression, &mut vitals, &tasks, &pool, player,
+                            &mut inventory, Some(gold.amount()), ops,
                         );
                         client.send(InventoryOperationResult::Success(
                             InventoryOperationResponseData::DepositItem {
@@ -245,8 +221,10 @@ pub(crate) fn handle_inventory_input(
                 chest.set_open_npc(Some(npc_entity));
                 match chest.withdraw_to_inventory(&mut inventory, chest_slot, inv_slot) {
                     Ok(ops) => {
-                        flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
-                        persist_chest_ops(&mut progression, &tasks, &pool, player.user.id, ops);
+                        save_storage(
+                            &mut progression, &mut vitals, &tasks, &pool, player,
+                            &mut inventory, None, ops,
+                        );
                         client.send(InventoryOperationResult::Success(
                             InventoryOperationResponseData::WithdrawItem {
                                 chest_slot,
@@ -366,50 +344,13 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 };
 
-                if let Some(source_item) = inventory.get_item_at(source_slot) {
-                    if let MainInventorySlot::Equipment(target_equipment_slot) = target_slot {
-                        if !item_fits_equipment_slot(
-                            source_item,
-                            target_equipment_slot,
-                            level.current_level(),
-                            race.inner(),
-                        ) {
-                            client.send(InventoryOperationResult::Failure(InventoryOperationError::Indisposable));
-                            continue;
-                        }
-                    }
-                    if let MainInventorySlot::Equipment(source_equipment_slot) = source_slot {
-                        if let Some(target_item) = inventory.get_item_at(target_slot) {
-                            if !item_fits_equipment_slot(
-                                target_item,
-                                source_equipment_slot,
-                                level.current_level(),
-                                race.inner(),
-                            ) {
-                                client.send(InventoryOperationResult::Failure(InventoryOperationError::Indisposable));
-                                continue;
-                            }
-                        }
-                    }
-                    match inventory.move_item(source_slot, target_slot, max(1, amount)) {
-                        Err(err) => {
-                            tracing::warn!(source, target, ?err, "inventory move rejected");
-                            client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                        },
-                        Ok(amount_moved) => {
-                            client.send(InventoryOperationResult::Success(
-                                InventoryOperationResponseData::move_item(
-                                    source_slot.into(),
-                                    target_slot.into(),
-                                    amount_moved,
-                                ),
-                            ));
-                        },
-                    }
-                } else {
-                    client.send(InventoryOperationResult::Failure(
-                        InventoryOperationError::InvalidTarget,
-                    ));
+                let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
+                let wearer = super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name);
+                match super::equipment::move_player_item(&mut inventory, wearer, source_slot, target_slot, amount) {
+                    Err(err) => client.send(InventoryOperationResult::Failure(err)),
+                    Ok(amount_moved) => client.send(InventoryOperationResult::Success(
+                        InventoryOperationResponseData::move_item(source, target, amount_moved),
+                    )),
                 }
             },
             InventoryOperationRequest::BuyItem { npc_unique_id, .. }
@@ -441,6 +382,23 @@ pub(crate) fn handle_inventory_input(
             },
         }
     }
+}
+
+fn save_storage(
+    writes: &mut ProgressionWrites, vitals: &mut VitalWrites, tasks: &TaskCreator, pool: &sqlx::PgPool,
+    player: &Player, inventory: &mut PlayerInventory, balance: Option<u64>, ops: Vec<ChestSlotDbOp>,
+) {
+    let changes = inventory.changes();
+    let pool = pool.clone();
+    let user_id = player.user.id;
+    let character_id = player.character.id;
+    let previous = balance.and_then(|_| vitals.take_pending(character_id));
+    let _ = writes.enqueue(tasks, user_id, async move {
+        if let Some(task) = previous { let _ = task.await; }
+        if let Err(error) = save_storage_transfer(&pool, user_id, character_id, &changes, balance, &ops).await {
+            tracing::error!(%error, user_id, character_id, "Could not commit personal storage transfer");
+        }
+    });
 }
 
 fn save_trade(
@@ -478,10 +436,10 @@ fn repair(
             continue;
         }
         valid = true;
-        let price = item.reference.repair_price(item.durability());
+        let price = item.reference.repair_price(item.durability(), item.variance.unwrap_or_default());
         if price > 0 {
             cost = cost.checked_add(price).ok_or(0x180fu16)?;
-            updates.push(ItemDurabilityUpdate { slot, durability: item.reference.max_durability });
+            updates.push(ItemDurabilityUpdate { slot, durability: item.max_durability() });
         }
     }
     if !valid { return Err(0x03); }
@@ -1242,7 +1200,7 @@ pub(crate) fn expire_flower_buffs(
 fn repair_all_equipped_items(client: &Client, inventory: &mut PlayerInventory) {
     let targets: Vec<_> = inventory.equipment_items()
         .filter(|(slot, item)| u8::from(*slot) < 8 && item.repairable())
-        .map(|(slot, item)| (slot, item.reference.max_durability))
+        .map(|(slot, item)| (slot, item.max_durability()))
         .collect();
     for (slot, durability) in targets {
         if inventory.set_durability(slot.into(), durability) {
@@ -1276,7 +1234,7 @@ mod item_use_tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: 20,
-            max_durability: 0,
+            durability_range: [0; 2],
             range: None,
             required_level: None,
             biological_type: RefBiologicalType::Both,
