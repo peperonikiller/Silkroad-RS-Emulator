@@ -26,11 +26,17 @@ The common inventory writer at 00876300 and B034 reader at 00D9C7A0 via 00D97E60
 
 00881020 adds 17 to the visible bag cell for an offer. There is no quantity field. Use whole stacks. 3089 at 00DBF7C0 reads either 1 and an inventory item keyed by offer slot, or 2 and gold u64. 308C at 00DC4CA0 reads owner UID u32 and count u8. Each row includes the original bag slot **only for the owner**, then offer slot, rental data and item content. The item reader at 01062340 calls 01063120 for rental data before reading the reference. Use recipient-specific encoders. A reader must compare the UID before selecting the row layout. Do not install two competing decoders for 308C.
 
+### Destination slots at completion
+
+The sides in 00AFCEE0 and 00AFB5E0 are 0 for peer (offset 0x7F0) and 1 for self (offset 0x1FF0). In 00DC4CA0, self rows supply the original bag position, subtract 17 and disable that cell. In 00DC9C50 the client visits **peer rows first**, in ascending trade slot order. Each populated row calls 00B53250 with slot -1, which scans from index zero for the first unoccupied bag cell. Only then does it visit self rows using the stored bag index at offset 0x28 (01063320). Consumable rows have an additional amount comparison at 01063490 before removal or subtraction.
+
+A conservative server plan should require free space for every incoming row **before** counting outgoing items as free. Mirror the first-empty order, keep whole stacks separate and avoid optimistically merging into partial stacks. This policy still needs a live check with full bags, mismatched offer order and stackable items. On storage success update ownership and slot of the existing item rows inside the same transaction as the balances.
+
 ## Session rules under test
 
 The agent's `game/exchange.rs` is linked only for tests. The local policy reserves the two entities during invitation, releases on decline, expiry or cancellation, and rejects a competing session. The handler must check distance, preferences, other prompt types and item eligibility before entering the corresponding state. Each accepted offer change invalidates **both** confirmations and both approvals. Duplicate requests, an empty confirmation and unaffordable gold fail without changing terms. A second final approval produces one owned settlement ticket and leaves both players busy until the result is known. Cancellation cannot retract a ticket already handed to storage.
 
-These rules have no database or wire side effects yet. Exercise them with `cargo test --locked -p silkroad-agent --lib -- game::exchange::tests`.
+These rules have no database or wire side effects yet. Exercise them with `cargo test --locked -p silkroad-agent --bins -- game::exchange::tests`.
 
 ## Verification and release gate
 
