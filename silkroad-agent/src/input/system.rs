@@ -15,7 +15,7 @@ use silkroad_protocol::combat::PerformAction;
 use silkroad_protocol::world::BerserkRequest;
 use silkroad_protocol::gm::GmCommand;
 use silkroad_protocol::inventory::{
-    ConsignmentList, InventoryOperation, BuybackRequest, ItemRepairRequest, ItemUseRequest, OpenItemMall, StorageOpenRequest,
+    ConsignmentList, InventoryOperation, BuybackRequest, ItemRepairRequest, ItemUseRequest, ReverseList, ReverseSave, OpenItemMall, StorageOpenRequest,
 };
 use silkroad_protocol::item_chest::{
     ItemChestClaimRequest, ItemChestClose, ItemChestHistoryRequest, ItemChestListRequest,
@@ -176,6 +176,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             BuybackRequest,
             ItemRepairRequest,
             ItemUseRequest,
+            ReverseList,
+            ReverseSave,
             MacroRequest,
             OpenItemMall,
             ConsignmentList,

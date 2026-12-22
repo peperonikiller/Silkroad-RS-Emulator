@@ -344,7 +344,7 @@ pub(crate) fn tick_status_and_buffs(
                     goal.reset();
                 }
                 if let Some(player) = player_opt.as_deref_mut() {
-                    player.last_death_pos = Some(*position);
+                    player.reverse.death(*position);
                 }
                 let (had_bad, removed_tokens) = status.clear_all();
                 for token in removed_tokens {

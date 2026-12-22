@@ -148,8 +148,7 @@ mod tests {
                     skills: vec![],
                 },
                 return_teleport_id: None,
-                last_recall_pos: None,
-                last_death_pos: None,
+                reverse: Default::default(),
             })
             .id();
         app.update();

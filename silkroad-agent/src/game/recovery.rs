@@ -60,17 +60,9 @@ pub(crate) fn available_return_point(teleport_id: u16, navmesh: &Navmesh) -> Opt
     Some(teleport_position(gate))
 }
 
-pub(crate) fn teleport_to_id(teleport_id: u16, navmesh: &Navmesh) -> Option<Position> {
-    let gate = WorldData::teleports().get(&teleport_id)?;
-    if !gate.active || navmesh.mesh_ref_for(gate.spawn_region).is_none() {
-        return None;
-    }
-    Some(teleport_position(gate))
-}
-
-pub(crate) fn optional_teleport_to_id(teleport_id: u32, navmesh: &Navmesh) -> Option<Position> {
+pub(crate) fn optional_teleport_to_id(teleport_id: u32, level: u8, navmesh: &Navmesh) -> Option<Position> {
     let dest = WorldData::optional_teleports().get(&teleport_id)?;
-    if !dest.active || navmesh.mesh_ref_for(dest.region).is_none() {
+    if !dest.available(level) || navmesh.mesh_ref_for(dest.region).is_none() {
         return None;
     }
     let mut y = dest.y;
@@ -290,7 +282,7 @@ pub(crate) fn begin_gate_travel(
             continue;
         };
 
-        player.last_recall_pos = Some(*position);
+        player.reverse.recall(*position);
         player.character.state = SpawningState::Loading;
         *visibility = Visibility::with_radius(visibility.visibility_radius);
         goals.reset();

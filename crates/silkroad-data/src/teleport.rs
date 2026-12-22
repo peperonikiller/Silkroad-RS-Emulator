@@ -27,10 +27,21 @@ pub fn load_optional_teleport_map(
 pub struct OptionalTeleportLocation {
     pub active: bool,
     pub id: u32,
+    pub name_key: String,
+    pub min_level: u16,
+    pub max_level: u16,
     pub region: Region,
     pub x: f32,
     pub y: f32,
     pub z: f32,
+}
+
+impl OptionalTeleportLocation {
+    pub fn available(&self, level: u8) -> bool {
+        self.active && !self.region.is_dungeon() && self.name_key != "xxx"
+            && u16::from(level) >= self.min_level
+            && (self.max_level == 0 || u16::from(level) <= self.max_level)
+    }
 }
 
 impl FromStr for OptionalTeleportLocation {
@@ -47,6 +58,9 @@ impl FromStr for OptionalTeleportLocation {
         Ok(Self {
             active: active == 1,
             id,
+            name_key: elements[3].to_owned(),
+            min_level: elements.get(11).ok_or(ParseError::MissingColumn(11))?.parse()?,
+            max_level: elements.get(12).ok_or(ParseError::MissingColumn(12))?.parse()?,
             region: (region as u16).into(),
             x,
             y,

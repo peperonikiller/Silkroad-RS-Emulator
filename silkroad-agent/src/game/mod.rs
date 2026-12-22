@@ -52,6 +52,7 @@ pub(crate) mod hwan;
 mod hotbar;
 mod equipment;
 pub(crate) mod inventory;
+pub(crate) mod reverse;
 pub(crate) mod item_chest;
 mod join;
 pub(crate) mod logout;
@@ -126,7 +127,7 @@ impl Plugin for GamePlugin {
                 Update,
                 (
                     handle_inventory_input.after(open_npc_shop),
-                    chest::handle_storage_open_request,
+                    (reverse::handle.before(handle_item_use_input), chest::handle_storage_open_request),
                     (handle_repair_input, inventory::handle_buyback_input).chain().after(handle_inventory_input),
                     #[cfg(feature = "riding-horses")]
                     handle_item_use_input.before(handle_action),

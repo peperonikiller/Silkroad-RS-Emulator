@@ -22,7 +22,7 @@ use crate::game::chest::{
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
 use crate::game::recovery::{
-    optional_teleport_to_id, player_return_point, start_scroll_teleport, teleport_to_id, Recovery, ReturnPointSave,
+    optional_teleport_to_id, player_return_point, start_scroll_teleport, Recovery, ReturnPointSave,
 };
 use crate::input::PlayerInputEvent;
 use crate::persistence::{ProgressionWrites, VitalWrites};
@@ -52,6 +52,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "merchant.rs"]
 mod merchant;
+
+#[path = "public_drop.rs"]
+mod public_drop;
 
 use super::target::{OpenShop, Target};
 use silkroad_game_base::ChangeTracked;
@@ -83,6 +86,7 @@ pub(crate) fn handle_inventory_input(
         ShopContext<'_>,
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
+    mut drops: Local<public_drop::Pending>,
     mut reader: MessageReader<PlayerInputEvent<InventoryOperation>>,
     loot: Res<LootResource>,
     lookup: Res<EntityLookup>,
@@ -92,6 +96,20 @@ pub(crate) fn handle_inventory_input(
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) {
+    drops.finish(&mut item_spawn, |entity, character, slot, committed| {
+        let Ok((client, player, _, _, _, mut inventory, ..)) = query.get_mut(entity) else { return };
+        if player.character.id != character { return }
+        inventory.quest_pending = false;
+        if committed {
+            // The slot is locked from validation through the DELETE. Do not queue another removal.
+            let mut next = inventory.preview();
+            next.remove_from_slot(slot);
+            inventory.apply_quest_inventory(next);
+            client.send(InventoryOperationResult::Success(InventoryOperationResponseData::DropItem { slot: slot.into() }));
+        } else {
+            client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+        }
+    });
     for event in reader.read() {
         let Ok((client, player, level, race, model, mut inventory, mut gold, position, mut goal, chest, shop_context)) =
             query.get_mut(event.player)
@@ -389,15 +407,22 @@ pub(crate) fn handle_inventory_input(
                 }
             },
             InventoryOperationRequest::DropItem { slot } => {
-                let Ok(main_slot) = inventory.slot_from_raw(slot) else {
-                    continue;
-                };
-                if inventory.get_item_at(main_slot).is_some_and(crate::game::quest::is_quest_item) {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Indisposable));
+                if shop_context.0.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                     continue;
                 }
-                if let Ok(item) = inventory.take_from_slot(main_slot, 1) {
-                    item_spawn.write(SpawnDrop::new(item, position.location(), None));
+                match public_drop::validate(&inventory, slot) {
+                    Ok((source, item)) => {
+                        crate::persistence::flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
+                        inventory.quest_pending = true;
+                        let db = (**pool).clone();
+                        let character = player.character.id;
+                        let result = progression.enqueue(&tasks, player.user.id, async move {
+                            public_drop::commit(&db, character, slot, item).await
+                        });
+                        drops.push(event.player, character, source, item, *position, result);
+                    }
+                    Err(error) => { client.send(InventoryOperationResult::Failure(error)); }
                 }
             },
         }
@@ -681,7 +706,7 @@ pub(crate) fn handle_item_use_input(
     mut cmd: Commands,
     mut id_pool: ResMut<EntityIdPool>,
     navmesh: Res<Navmesh>,
-    lookup: Res<EntityLookup>,
+    parties: Res<super::party::Parties>,
     settings: Res<crate::config::GameConfig>,
     collector: Res<SynchronizationCollector>,
     tasks: Res<TaskCreator>,
@@ -711,17 +736,17 @@ pub(crate) fn handle_item_use_input(
     tokens: Res<ActionIdCounter>,
 ) {
     for event in reader.read() {
-        // Resolve party member destination for Reverse Return Scroll mode 8 before taking &mut on caller.
+        use silkroad_protocol::inventory::ReverseTarget;
         let extra = &event.input.extra;
-        let reverse_mode = extra.first().copied().unwrap_or(2);
-        let reverse_party_pos = if reverse_mode == 8 && extra.len() >= 5 {
-            let target_uid = u32::from_le_bytes([extra[1], extra[2], extra[3], extra[4]]);
-            lookup
-                .get_entity_for_id(target_uid)
-                .and_then(|target_ent| query.get(target_ent).ok().map(|row| *row.9))
-        } else {
-            None
-        };
+        let reverse = ReverseTarget::parse(extra, event.input.slot);
+        let reverse_party_pos = if let Some(ReverseTarget::Party(uid)) = reverse {
+            parties.members(event.player).into_iter().flatten()
+                .filter(|&&member| member != event.player)
+                .filter_map(|&member| query.get(member).ok())
+                .find(|row| row.1.unique_id == uid && !row.6.0.is_dead()
+                    && row.3.character.state == silkroad_game_base::SpawningState::Finished)
+                .map(|row| *row.9)
+        } else { None };
 
         let Ok((
             client,
@@ -753,31 +778,28 @@ pub(crate) fn handle_item_use_input(
         } else {
             player_return_point(player.character.race, player.return_teleport_id, &navmesh)
         };
-        let reverse_destination = if pending_return_point {
-            None
-        } else {
-            match reverse_mode {
-                // 2 = Last Recall Point
-                2 => player.last_recall_pos.or(destination),
-                // 3 = Last Death Point
-                3 => player.last_death_pos.or(destination),
-                // 7 = Designated Map Point (u32 _RefOptionalTeleport.ID in extra[1..5])
-                7 if extra.len() >= 5 => {
-                    let tp_id = u32::from_le_bytes([extra[1], extra[2], extra[3], extra[4]]);
-                    optional_teleport_to_id(tp_id, &navmesh).or_else(|| {
-                        u16::try_from(tp_id)
-                            .ok()
-                            .and_then(|id| teleport_to_id(id, &navmesh))
-                    })
-                },
-                // 8 = Party Member Recall (u32 member_uid in extra[1..5])
-                8 => reverse_party_pos,
-                _ => destination,
-            }
-        };
         let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|it.reference) else{
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
+        let reverse_destination = if matches!(ObjectType::from_type_id(&reference.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Reverse))))) {
+            if pending_return_point || channeling || status.is_action_blocked() || raw_slot < 17
+                || health.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished
+                || event.input.slot != raw_slot || event.input.type_id != reference.common.type_id.to_packed_le_bytes()
+                || position.position().region().is_dungeon()
+            {
+                client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+                continue;
+            }
+            let target = match reverse {
+                Some(ReverseTarget::Location(id)) => optional_teleport_to_id(id, level.current_level(), &navmesh),
+                Some(ReverseTarget::Party(_)) => reverse_party_pos,
+                Some(other) => player.reverse.destination(other),
+                None => None,
+            };
+            target.filter(|pos| super::reverse::allowed(pos, &navmesh)
+                && !settings.disabled_regions.contains(&pos.position().region().id()))
+        } else { None };
         let (family,ms,channel)=silkroad_data::itemdata::reuse(reference.common.type_id.to_packed_le_bytes(),reference.params,matches!(player.character.race,silkroad_game_base::Race::European));
         #[cfg(feature = "riding-horses")]
         if matches!(ObjectType::from_type_id(&reference.common.type_id),
@@ -963,7 +985,7 @@ pub(crate) fn handle_item_use_input(
                         start_hp: health.current_health,
                     });
                 } else {
-                    player.last_recall_pos = Some(*position);
+                    player.reverse.recall(*position);
                     start_scroll_teleport(
                         event.player,
                         client,
@@ -982,8 +1004,7 @@ pub(crate) fn handle_item_use_input(
                 let cast_ms = params[0].max(0) as u64;
                 tracing::info!(
                     player = ?event.player,
-                    reverse_mode,
-                    extra = ?extra,
+                    target = ?reverse,
                     cast_ms,
                     dest_region = target.position().region().id(),
                     "Reverse return scroll requested"
@@ -1201,7 +1222,7 @@ pub(crate) fn tick_pending_return_scrolls(
                 },
             ));
             if scroll.record_recall {
-                player.last_recall_pos = Some(*position);
+                player.reverse.recall(*position);
             }
             let destination = scroll.destination;
             cmd.entity(entity).try_remove::<PendingReturnScroll>();
@@ -1286,6 +1307,7 @@ mod item_use_tests {
             broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
+            public_drop: true,
             standard_exchange_flags: false,
             max_stack_size: 20,
             durability_range: [0; 2],
@@ -1310,6 +1332,81 @@ mod item_use_tests {
             .unwrap();
         inventory.changes();
         (inventory, slot)
+    }
+
+    #[tokio::test]
+    #[ignore = "requires local Postgres, uses temporary tables only"]
+    async fn public_drop_database() -> Result<(), sqlx::Error> {
+        use crate::comp::inventory::save_inventory;
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .connect(&std::env::var("DATABASE_URL").unwrap()).await?;
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING INDEXES);
+             ALTER TABLE pg_temp.character_items ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY;
+             SET search_path TO pg_temp;"
+        ).execute(&pool).await?;
+        let (inv, slot) = inventory_with(ObjectConsumable::Scroll(ObjectConsumableScroll::GlobalChat));
+        let raw = u8::from(slot);
+        let (_, item) = public_drop::validate(&inv, raw).unwrap();
+        let mut bag = Inventory::new(49);
+        bag.add_pickup(item).unwrap().for_each(drop);
+        save_inventory(&pool, 1, &bag.changes(), None).await?;
+        let stale = Item { type_data: ItemTypeData::Consumable { amount: 1 }, ..item };
+        assert!(!public_drop::commit(&pool, 1, raw, stale).await);
+        assert!(public_drop::commit(&pool, 1, raw, item).await);
+        assert!(!public_drop::commit(&pool, 1, raw, item).await);
+        let mut recipient = Inventory::new(49);
+        recipient.add_pickup(item).unwrap().for_each(drop);
+        save_inventory(&pool, 2, &recipient.changes(), None).await?;
+        let rows: Vec<(i32, i16)> = sqlx::query_as("SELECT character_id, amount FROM pg_temp.character_items")
+            .fetch_all(&pool).await?;
+        assert_eq!(rows, [(2, 2)]);
+        Ok(())
+    }
+
+    #[test]
+    fn public_drop_transfers_full_stack_once_and_preserves_equipment() {
+        let (mut from, slot) = inventory_with(ObjectConsumable::Scroll(ObjectConsumableScroll::GlobalChat));
+        let mut to = Inventory::new(49);
+        let raw = u8::from(slot);
+        let (_, stack) = public_drop::validate(&from, raw).unwrap();
+        assert_eq!(stack.stack_size(), 2);
+        assert!(from.changes().is_empty());
+        from.remove_from_slot(slot);
+        assert!(public_drop::validate(&from, raw).is_err());
+        assert_eq!(to.add_pickup(stack).unwrap().next().unwrap().1.stack_size(), 2);
+        let gear = Item {
+            reference: stack.reference,
+            variance: Some(45),
+            type_data: ItemTypeData::Equipment { upgrade_level: 7, durability: Some(18) },
+        };
+        from.set_item(slot, gear).unwrap();
+        let (_, received) = public_drop::validate(&from, raw).unwrap();
+        let (_, saved) = to.add_pickup(received).unwrap().next().unwrap();
+        assert_eq!(saved.variance, Some(45));
+        assert_eq!(saved.type_data.upgrade_level(), Some(7));
+        assert_eq!(saved.type_data.durability(), Some(18));
+    }
+
+    #[test]
+    fn public_drop_rejects_equipped_missing_quest_and_restricted_items() {
+        let (mut from, slot) = inventory_with(ObjectConsumable::Quest(
+            silkroad_definitions::type_id::ObjectConsumableQuest::General,
+        ));
+        let raw = u8::from(slot);
+        assert!(matches!(public_drop::validate(&from, raw), Err(InventoryOperationError::Indisposable)));
+        let mut item = *from.get_item_at(slot).unwrap();
+        let mut reference = item.reference.clone();
+        reference.public_drop = false;
+        reference.common.type_id = ObjectType::Item(ObjectItem::Consumable(
+            ObjectConsumable::Scroll(ObjectConsumableScroll::GlobalChat),
+        )).type_id();
+        item.reference = Box::leak(Box::new(reference));
+        from.set_item(slot, item).unwrap();
+        for index in [0, 6, raw, raw + 1, 255] {
+            assert!(public_drop::validate(&from, index).is_err());
+        }
+        assert_eq!(from.get_item_at(slot).unwrap().stack_size(), 2);
     }
 
     #[test]

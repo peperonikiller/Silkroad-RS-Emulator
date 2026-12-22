@@ -359,6 +359,14 @@ pub(super) async fn load_world_join(
 
     let mut character = world_join_character(row, items, masteries, skills, hotbar)?;
     character.guide_flags = guide_flags as u64;
+    let points: Vec<(i16, i32, f32, f32, f32)> = sqlx::query_as(
+        "SELECT point, region, x, y, z FROM character_reverse_points WHERE character_id=$1",
+    ).bind(character_id).fetch_all(&mut *transaction).await.map_err(CharacterReadError::from)?;
+    for (index, region, x, y, z) in points {
+        if let Some(point) = character.reverse_points.get_mut(index as usize) {
+            *point = Some(super::SavedLocation { region: region as u16, x, y, z, heading: 0 });
+        }
+    }
     character.quests = super::quest::load(&mut transaction, character_id).await?;
     character.macro_settings = sqlx::query_as(
         "SELECT section, config FROM character_macro_settings WHERE character_id = $1 ORDER BY section",
@@ -541,6 +549,7 @@ fn world_join_character(
         beginner_mark: row.beginner_mark,
         game_master: row.gm,
         return_teleport_id: None,
+        reverse_points: [None; 5],
         quests: Vec::new(),
         macro_settings: Vec::new(),
         guide_flags: 0,
