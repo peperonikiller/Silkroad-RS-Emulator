@@ -32,7 +32,12 @@ impl Preferences {
     }
 
     pub(crate) fn accepts_trades(&self) -> bool {
-        self.accepts_trades.unwrap_or(true)
+        // A missing response may mean this client has no trade UI.
+        self.accepts_trades == Some(true)
+    }
+
+    fn set_trades(&mut self, preference: TradesAllowedResponse) {
+        self.accepts_trades = Some(matches!(preference, TradesAllowedResponse::Allowed));
     }
 
     fn allow_emote(&mut self, action: u8, now: Duration) -> bool {
@@ -180,7 +185,7 @@ pub(crate) fn preferences(
     }
     for request in trades.read() {
         if let Ok((_, mut player)) = players.get_mut(request.player) {
-            player.preferences.accepts_trades = Some(matches!(request.input, TradesAllowedResponse::Allowed));
+            player.preferences.set_trades(request.input);
         }
     }
     for request in lists.read() {
@@ -228,6 +233,17 @@ mod tests {
         set.entities_in_radius.clear();
         assert!(!visible(other, &set, source));
     }
+}
+
+#[test]
+fn trade_prompts_wait_for_the_current_login_to_opt_in() {
+    let mut prefs = Preferences::new(0);
+    assert!(!prefs.accepts_trades());
+    prefs.set_trades(TradesAllowedResponse::Allowed);
+    assert!(prefs.accepts_trades());
+    prefs.set_trades(TradesAllowedResponse::Disallowed);
+    assert!(!prefs.accepts_trades());
+    assert!(!Preferences::new(prefs.guide_flags).accepts_trades());
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 use pk2_sync::sync::readonly::Pk2;
 use silkroad_data::{characterdata::load_character_map, itemdata::load_item_map};
 use silkroad_definitions::type_id::{ObjectItem, ObjectType};
-use silkroad_protocol::inventory::TradesAllowedResponse;
+use silkroad_protocol::inventory::{CheckTradesAllowed, TradesAllowedResponse};
 use silkroad_protocol::{
     auth::{AuthRequest, AuthResponse, AuthResult},
     character::{CharacterJoinRequest, CharacterJoinResponse, CharacterJoinResult, FinishLoading},
@@ -80,6 +80,7 @@ async fn join(east: bool, transferred: bool, full: bool) -> TestResult<Peer> {
         .register::<CharacterFinished>()
         .register_incoming::<PartyInvitation>()
         .register_outgoing::<InvitationAnswer>()
+        .register_incoming::<CheckTradesAllowed>()
         .register_outgoing::<TradesAllowedResponse>()
         .register::<InventoryOperation>()
         .register::<ResultPacket>()
@@ -156,6 +157,10 @@ async fn join(east: bool, transferred: bool, full: bool) -> TestResult<Peer> {
     let _: CharacterSpawnEnd = receive(&mut reader).await;
     writer.write_packet(FinishLoading).await?;
     let _: CharacterFinished = receive(&mut reader).await;
+    let _: CheckTradesAllowed = receive(&mut reader).await;
+    if east {
+        writer.write_packet(TradesAllowedResponse::Allowed).await?;
+    }
     println!("PASS {name} loaded with expected bag and {gold} gold");
     Ok(Peer {
         reader,
@@ -277,10 +282,14 @@ async fn main() -> TestResult<()> {
     let full = mode == "full" || mode == "verify-full";
     let mut a = join(true, mode == "verify", full).await?;
     let mut b = join(false, mode == "verify", full).await?;
-    if mode == "verify" || mode == "verify-full" {
-        return Ok(());
-    }
     tokio::time::sleep(Duration::from_millis(650)).await;
+    // West has not replied yet. Unanswered and explicit refusal must
+    // both keep the shared 3080 prompt closed.
+    a.writer.write_packet(ExchangeInvite { target: b.uid }).await?;
+    assert_eq!(
+        receive::<ExchangeInviteResponse>(&mut a.reader).await,
+        ExchangeInviteResponse::Failure { reason: 0x1828 }
+    );
     b.writer.write_packet(TradesAllowedResponse::Disallowed).await?;
     tokio::time::sleep(Duration::from_millis(200)).await;
     a.writer.write_packet(ExchangeInvite { target: b.uid }).await?;
@@ -291,6 +300,10 @@ async fn main() -> TestResult<()> {
     b.writer.write_packet(TradesAllowedResponse::Allowed).await?;
     tokio::time::sleep(Duration::from_millis(200)).await;
     start(&mut a, &mut b, 0).await?;
+    println!("PASS 3536 query, missing reply, 3537 refusal and opt-in");
+    if mode == "verify" || mode == "verify-full" {
+        return Ok(());
+    }
     start(&mut a, &mut b, 1).await?;
     println!("PASS disabled invitations, decline and acceptance");
     edit(&mut a, &mut b, Op::OfferItem { inventory_slot: 19 }).await?;
