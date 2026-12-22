@@ -500,7 +500,7 @@ async fn main() -> TestResult<()> {
             .filter(|item| {
                 matches!(
                     ObjectType::from_type_id(&item.common.type_id),
-                    Some(ObjectType::Item(ObjectItem::Equippable(_)))
+                    Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_)))
                 )
             })
             .map(|item| item.common.ref_id)

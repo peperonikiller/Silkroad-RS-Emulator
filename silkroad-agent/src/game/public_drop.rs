@@ -10,6 +10,8 @@ pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, I
     let reference = item.reference;
     if !reference.public_drop
         || !reference.common.service
+        // The ground spawn layout for Fellow gear has not been verified.
+        || matches!(ObjectType::from_type_id(&reference.common.type_id), Some(ObjectType::Item(ObjectItem::Pet(_))))
         || crate::game::quest::is_quest_item(&item)
         || !matches!(
             item.type_data,

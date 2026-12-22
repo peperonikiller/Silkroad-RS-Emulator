@@ -70,7 +70,7 @@ mod tests {
             assert!(product.common.service);
             let kind = ObjectType::from_type_id(&product.common.type_id);
             assert!(
-                matches!(kind, Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Consumable(_)))),
+                matches!(kind, Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Consumable(_)))),
                 "invalid product {} at {key:?}",
                 product.common.id
             );
@@ -89,7 +89,11 @@ mod tests {
     #[test]
     fn merchant_catalog_preserves_slots_and_package_costs() {
         let catalog = catalog();
-        assert_eq!(catalog.len(), 5224);
+        assert_eq!(catalog.len(), 5728);
+        for (tab, first) in [(2, 38417), (3, 38423), (4, 38429), (5, 38498)] {
+            assert_eq!(catalog[&(2009, tab, 0)].item_id, first);
+            assert!((0..24).all(|slot| catalog.contains_key(&(2009, tab, slot))));
+        }
         let gold = &catalog[&(2008, 1, 4)];
         assert_eq!((gold.item_id, gold.units, gold.gold), (33237, 100, 1000));
         let token = &catalog[&(2008, 1, 7)];

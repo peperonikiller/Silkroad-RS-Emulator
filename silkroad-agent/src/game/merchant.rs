@@ -64,7 +64,7 @@ impl Purchase {
             return Err(Error::NotEnoughGold);
         }
         let type_data = match ObjectType::from_type_id(&reference.common.type_id) {
-            Some(ObjectType::Item(ObjectItem::Equippable(_))) if quantity == 1 => ItemTypeData::Equipment {
+            Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_))) if quantity == 1 => ItemTypeData::Equipment {
                 durability: None,
                 upgrade_level: offer.upgrade,
             },
@@ -428,6 +428,30 @@ mod tests {
         repair(&mut inv, &mut gold, request(Some(6))).unwrap();
         assert!(!inv.get_equipment_item(EquipmentSlot::Weapon).unwrap().broken());
         assert_eq!(gold.amount(), 9);
+    }
+
+    #[test]
+    fn fellow_purchase_requires_a_free_slot_and_exactly_one_package() {
+        use silkroad_definitions::type_id::ObjectItemPet;
+        let mut def = stack(38417, 1, Some(165)).reference.clone();
+        def.common.type_id = ObjectType::Item(ObjectItem::Pet(ObjectItemPet::Charm)).type_id();
+        def.max_stack_size = 1;
+        def.durability_range = [61; 2];
+        let item = Box::leak(Box::new(def));
+        let offer = ShopOffer { item_id: 38417, gold: 495, units: 1, tokens: vec![], upgrade: 0 };
+        let mut inv = Inventory::new(18);
+        let mut gold = GoldPouch::new(1000);
+        assert!(Purchase::plan(&inv, 494, &offer, item, 1).is_err());
+        assert!(Purchase::plan(&inv, gold.amount(), &offer, item, 2).is_err());
+        assert!(inv.changes().is_empty());
+        let plan = Purchase::plan(&inv, gold.amount(), &offer, item, 1).unwrap();
+        assert_eq!(plan.apply(&mut inv, &mut gold, |_| unreachable!()), 17);
+        assert_eq!(gold.amount(), 505);
+        assert!(Purchase::plan(&inv, gold.amount(), &offer, item, 1).is_err());
+        let purchased = inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap();
+        let wire = crate::game::chest::build_item_content_data(purchased);
+        assert_eq!(wire.equipment_data.unwrap().durability, 61);
+        assert!(wire.expendable_data.is_none());
     }
 
     fn offer() -> ShopOffer {

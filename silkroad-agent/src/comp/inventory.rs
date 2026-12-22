@@ -207,11 +207,10 @@ impl PlayerInventory {
         let obj_type = ObjectType::from_type_id(&ref_data.common.type_id)?;
         if let ObjectType::Item(item_type) = obj_type {
             Some(match item_type {
-                ObjectItem::Equippable(_) => ItemTypeData::Equipment {
+                ObjectItem::Equippable(_) | ObjectItem::Pet(_) => ItemTypeData::Equipment {
                     durability: item.durability,
                     upgrade_level: item.upgrade_level,
                 },
-                ObjectItem::Pet(_) => ItemTypeData::COS,
                 _ => ItemTypeData::Consumable { amount: item.amount },
             })
         } else {
@@ -233,5 +232,20 @@ impl PlayerInventory {
             quest_pending: false,
             exchange_held: false,
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn fellow_equipment_reload_preserves_gear_fields() {
+    for id in [38417, 38435, 38453] {
+        let def = crate::world::packed_test_items().find_id(id).unwrap();
+        assert!(matches!(ObjectType::from_type_id(&def.common.type_id), Some(ObjectType::Item(ObjectItem::Pet(_)))));
+        let row = CharacterWorldItem {
+            slot: 17, reference_id: id, amount: 1, variance: Some(0), upgrade_level: 2, durability: Some(34),
+        };
+        let data = PlayerInventory::item_type_data_for(def, &row).unwrap();
+        assert!(matches!(data, ItemTypeData::Equipment { upgrade_level: 2, durability: Some(34) }));
     }
 }

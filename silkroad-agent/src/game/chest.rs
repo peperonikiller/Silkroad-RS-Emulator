@@ -305,11 +305,10 @@ impl AccountChest {
                 continue;
             };
             let type_data = match obj_type {
-                ObjectType::Item(ObjectItem::Equippable(_)) => ItemTypeData::Equipment {
+                ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_)) => ItemTypeData::Equipment {
                     durability: saved.durability,
                     upgrade_level: saved.upgrade_level,
                 },
-                ObjectType::Item(ObjectItem::Pet(_)) => ItemTypeData::COS,
                 ObjectType::Item(_) => ItemTypeData::Consumable {
                     amount: saved.amount.min(item_def.max_stack_size).max(1),
                 },
