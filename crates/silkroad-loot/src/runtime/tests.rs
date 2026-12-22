@@ -72,6 +72,7 @@ fn fake_stackable(ref_id: u32, max_stack: u16) -> &'static RefItemData {
         price: 100,
         npc_sell_price: None,
         repair_cost: 0,
+        broken_repair_cost: 0,
         rarity: RefItemRarity::General,
         can_drop: true,
         max_stack_size: max_stack,
@@ -305,7 +306,7 @@ fn upgrade_bonus_composition_applies_kind_then_party() {
     let items = tables.generate(100, champion_party, &mut ScriptedRandom::new(&[0, 0], &[], &[]));
     assert_eq!(items.len(), 1);
     match items[0].type_data {
-        ItemTypeData::Equipment { upgrade_level } => assert_eq!(upgrade_level, 6),
+        ItemTypeData::Equipment { upgrade_level, .. } => assert_eq!(upgrade_level, 6),
         _ => panic!("expected equipment item"),
     }
     assert!(items[0].variance.is_none());
@@ -351,7 +352,7 @@ fn identical_scripted_input_produces_identical_output() {
                     match item.type_data {
                         ItemTypeData::Consumable { amount } => format!("consumable {}", amount),
                         ItemTypeData::Gold { amount } => format!("gold {}", amount),
-                        ItemTypeData::Equipment { upgrade_level } => format!("equipment {}", upgrade_level),
+                        ItemTypeData::Equipment { upgrade_level, .. } => format!("equipment {}", upgrade_level),
                         ItemTypeData::COS => String::from("cos"),
                     },
                 )

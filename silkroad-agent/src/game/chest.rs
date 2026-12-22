@@ -30,6 +30,7 @@ const STORAGE_ERR_INVALID_NPC: u16 = 0x1C0B;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ChestSavedItem {
+    pub(crate) durability: Option<u32>,
     pub(crate) slot: u8,
     pub(crate) reference_id: u32,
     pub(crate) upgrade_level: u8,
@@ -66,8 +67,8 @@ pub(crate) async fn load_account_chest(pool: &PgPool, user_id: i32) -> Result<Lo
             .fetch_one(pool)
             .await?;
 
-    let rows: Vec<(i16, i32, i16, Option<i64>, i16)> = sqlx::query_as(
-        "SELECT slot, item_obj_id, upgrade_level, variance, amount \
+    let rows: Vec<(i16, i32, i16, Option<i64>, i16, Option<i32>)> = sqlx::query_as(
+        "SELECT slot, item_obj_id, upgrade_level, variance, amount, durability \
          FROM account_chest_items WHERE user_id = $1 ORDER BY slot ASC",
     )
     .bind(user_id)
@@ -77,12 +78,13 @@ pub(crate) async fn load_account_chest(pool: &PgPool, user_id: i32) -> Result<Lo
     let capacity = capacity.clamp(30, i16::from(MAX_CHEST_CAPACITY)) as u8;
     let items = rows
         .into_iter()
-        .filter_map(|(slot, item_obj_id, upgrade_level, variance, amount)| {
+        .filter_map(|(slot, item_obj_id, upgrade_level, variance, amount, durability)| {
             let slot = u8::try_from(slot).ok()?;
             if slot >= capacity {
                 return None;
             }
             Some(ChestSavedItem {
+                durability: durability.map(|d| d.max(0) as u32),
                 slot,
                 reference_id: u32::try_from(item_obj_id).ok()?,
                 upgrade_level: u8::try_from(upgrade_level).unwrap_or(0),
@@ -141,13 +143,13 @@ pub(crate) async fn apply_chest_ops_tx(
                 let amount = item.type_data.amount().clamp(1, i16::MAX as u32) as i16;
                 let variance = item.variance.map(|v| v as i64);
                 sqlx::query(
-                    "INSERT INTO account_chest_items (user_id, slot, item_obj_id, upgrade_level, variance, amount) \
-                     VALUES ($1, $2, $3, $4, $5, $6) \
+                    "INSERT INTO account_chest_items (user_id, slot, item_obj_id, upgrade_level, variance, amount, durability) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7) \
                      ON CONFLICT (user_id, slot) DO UPDATE SET \
                        item_obj_id = EXCLUDED.item_obj_id, \
                        upgrade_level = EXCLUDED.upgrade_level, \
                        variance = EXCLUDED.variance, \
-                       amount = EXCLUDED.amount",
+                       amount = EXCLUDED.amount, durability = EXCLUDED.durability",
                 )
                 .bind(user_id)
                 .bind(i16::from(*slot))
@@ -155,6 +157,7 @@ pub(crate) async fn apply_chest_ops_tx(
                 .bind(upgrade_level)
                 .bind(variance)
                 .bind(amount)
+                .bind(item.type_data.durability().map(|v| v as i32))
                 .execute(&mut *tx)
                 .await?;
             },
@@ -290,6 +293,7 @@ impl AccountChest {
             };
             let type_data = match obj_type {
                 ObjectType::Item(ObjectItem::Equippable(_)) => ItemTypeData::Equipment {
+                    durability: saved.durability,
                     upgrade_level: saved.upgrade_level,
                 },
                 ObjectType::Item(ObjectItem::Pet(_)) => ItemTypeData::COS,
@@ -778,12 +782,12 @@ impl AccountChest {
 
 pub(crate) fn build_item_content_data(item: &Item) -> ItemContentData {
     match item.type_data {
-        ItemTypeData::Equipment { upgrade_level } => ItemContentData::new_equipment(
+        ItemTypeData::Equipment { upgrade_level, .. } => ItemContentData::new_equipment(
             item.reference.ref_id(),
             EquipmentItemContentData::new(
                 upgrade_level,
                 item.variance.unwrap_or_default(),
-                item.reference.max_durability.max(1),
+                item.durability(),
                 vec![],
                 InventoryItemBindingData::new(1, 0),
                 InventoryItemBindingData::new(2, 0),
@@ -883,6 +887,7 @@ mod tests {
             price: 100,
             npc_sell_price: None,
             repair_cost: 0,
+            broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: max_stack,
@@ -917,7 +922,7 @@ mod tests {
         Item {
             reference: def,
             variance: Some(123),
-            type_data: ItemTypeData::Equipment { upgrade_level: 3 },
+            type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: None },
         }
     }
 

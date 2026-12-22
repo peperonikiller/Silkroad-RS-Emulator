@@ -584,12 +584,12 @@ pub(crate) fn send_spawn(
             slot: slot.into(),
             rent_data: RentInfo::Empty,
             content_data: match item.type_data {
-                ItemTypeData::Equipment { upgrade_level } => ItemContentData::new_equipment(
+                ItemTypeData::Equipment { upgrade_level, .. } => ItemContentData::new_equipment(
                     item.reference.ref_id(),
                     EquipmentItemContentData::new(
                         upgrade_level,
                         item.variance.unwrap_or_default(),
-                        item.reference.max_durability.max(1),
+                        item.durability(),
                         vec![],
                         InventoryItemBindingData::new(1, 0),
                         InventoryItemBindingData::new(2, 0),

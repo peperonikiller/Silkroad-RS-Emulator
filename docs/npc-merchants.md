@@ -21,9 +21,32 @@ Unsupported rows include pet equipment, summon layouts, honor and guild point co
 
 ## Packet checks
 
-Ghidra's 1.696 inventory dispatcher at `00876440` selects `00876FE0` for purchase and `00877D00` for sale. The purchase fields are tab and slot bytes, a 16-bit count and a 32-bit NPC ID on requests. The reply has a destination list in place of the NPC ID. The sale reply adds one byte after the NPC ID. The repurchase history and ordering are unresolved, so the server still supplies zero there.
+Ghidra's 1.696 inventory dispatcher at `00876440` selects `00876FE0` for purchase and `00877D00` for sale. The purchase fields are tab and slot bytes, a 16-bit count and a 32-bit NPC ID on requests. The reply has a destination list in place of the NPC ID. The sale reply adds one byte after the NPC ID. The byte gives the new sale history length, from one through five. The client at `00860AC0` drops the oldest entry at capacity and skips `FF`. The UI references the list by zero-based index (`0085F7A0`, `0085C810`).
 
-Repair at `00884D20` sends the NPC ID followed by `81` and an absolute inventory slot or `82` for all. The agent currently loads all gear at full durability and charges nothing for resending that full value.
+### Buyback
+
+The restore controls at `00B49F40` and `00B507E0` call `00884C40`. Request `7168` carries a 32-bit NPC ID and a one-byte index. The agent restores the sale with `B034 01 22` followed by destination slot, sale index and 16-bit amount. Dispatch at `00876440` leads to `00877C30`. Handler `00E050C0` reads `B168` success 1 or failure 2 with a 16-bit error.
+
+The agent keeps the last five sales per player for the login session, oldest first. The player needs a free bag slot and pays the exact proceeds of the sale. Restoring a sale returns the original item, including quantity, upgrade, variance and wear. Reopening a shop or visiting another merchant retains the list. Price, cross-merchant availability and lifetime are local policy pending official-client tests. A stale index outside the current list is rejected. The wire index carries no item identifier.
+
+### Repair and wear
+
+Apply `migrations/20261222000001_equipment_durability.sql` before building and restarting the agent. Character and account storage use NULL for full durability and zero for broken equipment. Inventory edits and the resulting merchant gold balance share one database transaction. The normal background save queue handles these writes.
+
+Writer `00884D20` sends `703E` with the NPC ID followed by `81` and an absolute inventory slot or `82` for all. Quoting code at `00CC56B0` and `00CC9100` includes equipment slots 0 through 7 and bag gear (`00AE9890`, `00B4D520`). Companion repairs, `703F` and `7547` are separate and remain open. The agent validates the active nearby smith or armor shop and the entire bill before applying changes. A successful repair updates the affected slots with `3052` (slot byte and 32-bit current durability), reports gold and acknowledges the request with `B03E`.
+
+For each eligible damaged piece, `010636D0` uses the ordinary repair price divided by maximum durability, with a minimum rate of one. Multiply by the points missing above durability one, then truncate per piece using single-precision arithmetic. Broken gear also pays the additional repair fee. These prices come from zero-based PK2 fields 27 and 28. The server and Rust client currently use base durability. Bonus durability and variance need separate verification.
+
+The local wear rule spends one weapon point per ten landed direct attacks and one rotating armor or shield point per ten direct hits received. Partial counters reset on logout. Periodic ticks and extra splash targets do not multiply wear. Broken items lose their stat contribution and broken weapons block attacks. The wear interval is a server tuning choice.
+
+### Reconnect regression
+
+Use an isolated migrated development agent and disposable characters near Balbardo. The `npc_menu_probe` example takes the agent address and a scenario as arguments, using the normal join-probe environment. Its trade scenarios change the fixture inventory and wallet.
+
+- With 100,000 gold, a +3 weapon (10775, slot 6, 40/47) and a +2 dagger (10739, slot 17, 56/66), run `damaged`, then reconnect with `repaired`. Check rejection before opening and after closing the shop, sale and restore, duplicate rejection, single repair for 29 gold, Repair All for 33 gold, and a free retry. The final balance was 99,938 with both upgrades and full durability intact.
+- With the same damaged items and one gold, run `poor`, then `unchanged`. Insufficient funds left both items and the balance unchanged through reconnect.
+
+These checks used the native protocol against a local agent. Live 1.696 and Rust UI checks remain open. Verify the merchant quotes, sale list order after six sales, partial stack restoration and wear from combat on both clients.
 
 ## Validation
 

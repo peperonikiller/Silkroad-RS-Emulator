@@ -33,6 +33,7 @@ pub(crate) fn compute_player_combat_stats(
     let equipped: Vec<(&silkroad_data::itemdata::RefItemData, u8, u64)> = inventory
         .map(|inv| {
             inv.equipment_items()
+                .filter(|(_, item)| !item.broken())
                 .map(|(_, item)| (item.reference, item.upgrade_level(), item.variance.unwrap_or(0)))
                 .collect()
         })

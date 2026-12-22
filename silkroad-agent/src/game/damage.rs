@@ -20,7 +20,36 @@ use silkroad_protocol::combat::{
 };
 use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, SingleBuffRemoved};
 
+use crate::comp::inventory::PlayerInventory;
+use silkroad_protocol::inventory::ItemDurabilityUpdate;
+
+// Local server policy. The client receives absolute condition from 3052.
+// Count direct hits, never periodic ticks, misses, or each victim of an AoE.
+const HITS_PER_POINT: u8 = 10;
+
+pub(super) fn wear_hit(inventory: &mut PlayerInventory, attacking: bool) -> Option<ItemDurabilityUpdate> {
+    if inventory.quest_pending { return None; }
+    let counter = if attacking { &mut inventory.wear.attacks } else { &mut inventory.wear.hits };
+    *counter += 1;
+    if *counter < HITS_PER_POINT { return None; }
+    *counter = 0;
+    let slots: &[u8] = if attacking { &[6] } else { &[0, 1, 2, 3, 4, 5, 7] };
+    for offset in 0..slots.len() {
+        let idx = (inventory.wear.next_armor + offset) % slots.len();
+        let slot = slots[idx];
+        let location = inventory.slot_from_raw(slot).ok()?;
+        let Some(item) = inventory.get_item_at(location) else { continue };
+        if !item.repairable() || item.broken() { continue; }
+        let durability = item.durability() - 1;
+        if !attacking { inventory.wear.next_armor = (idx + 1) % slots.len(); }
+        inventory.set_durability(location, durability);
+        return Some(ItemDurabilityUpdate { slot, durability });
+    }
+    None
+}
+
 pub(crate) fn handle_damage(
+    mut equipment: Query<(&mut PlayerInventory, &Client)>,
     mut pulses:ResMut<super::pulses::Pulses>,
     time:Res<Time>,
     mut reader: MessageReader<DamageReceiveEvent>,
@@ -119,6 +148,7 @@ pub(crate) fn handle_damage(
         // 2. Resolve each hit instance (1 for single-hit, 2 for Sword/Blade/Dual Axe/Dagger `mc` attacks, etc.)
         let hp_before = health.current_health;
         let mut total_applied = 0u64;
+        let mut landed = 0usize;
         let mut any_non_blocked = false;
         let mut any_knockdown = false;
         let mut hit_parts = Vec::with_capacity(damage_event.hits.len().max(1));
@@ -160,6 +190,7 @@ pub(crate) fn handle_damage(
                 any_knockdown = true;
             }
             if amount > 0 {
+                landed += 1;
                 total_applied = total_applied.saturating_add(u64::from(amount));
                 // Receiving damage breaks Sleep immediately (SR_GameServer.exe BadStatus rule)
                 target_status.bad_status.on_damage_received();
@@ -189,6 +220,20 @@ pub(crate) fn handle_damage(
             pulses.damage(time.elapsed(),damage_event);
         }
         // 3. Record total damage + threat (for 1.15x aggro switching and EXP share)
+        if !indirect && landed != 0 && damage_event.source.0 != damage_event.target.0 {
+            for (entity, attacking) in [(damage_event.source.0, true), (damage_event.target.0, false)] {
+                if attacking && secondary { continue; }
+                if let Ok((mut inventory, client)) = equipment.get_mut(entity) {
+                    for _ in 0..landed {
+                        if let Some(update) = wear_hit(inventory.bypass_change_detection(), attacking) {
+                            inventory.set_changed();
+                            tracing::debug!(?entity, ?update, "Combat wear");
+                            client.send(update);
+                        }
+                    }
+                }
+            }
+        }
         receiver.record_damage_with_threat(attacker_entity.unique_id, total_applied, damage_event.threat_pct);
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets

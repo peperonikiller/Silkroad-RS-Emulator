@@ -244,6 +244,13 @@ pub(crate) fn apply_goal(
                     continue;
                 };
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
+                if weapon.is_some_and(|item| item.broken()) {
+                    if let Some(client) = client.filter(|_| goal.should_notify()) {
+                        client.reject_action(PerformActionError::InvalidWeapon);
+                    }
+                    goal.reset();
+                    continue;
+                }
                 let range = AttackSkill::get_range_for_attack(skill, weapon.map(|item| item.reference)) + 15.0;
                 let range_squared = range.pow(2);
                 let range_to_target = position.distance_to(target_pos);

@@ -25,7 +25,7 @@ use crate::game::recovery::{
     optional_teleport_to_id, player_return_point, start_scroll_teleport, teleport_to_id, Recovery, ReturnPointSave,
 };
 use crate::input::PlayerInputEvent;
-use crate::persistence::{flush_inventory, ProgressionWrites};
+use crate::persistence::{flush_inventory, ProgressionWrites, VitalWrites};
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
@@ -44,7 +44,7 @@ use silkroad_game_base::{
 };
 use silkroad_protocol::character::{MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL};
 use silkroad_protocol::inventory::{
-    InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
+    BuybackRequest, BuybackResponse, InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
     InventoryOperationResult, ItemDurabilityUpdate, ItemRepairRequest, ItemRepairResponse, ItemUseRequest,
     ItemUseResponse,
 };
@@ -57,6 +57,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "merchant.rs"]
 mod merchant;
+
+use super::target::{OpenShop, Target};
+use silkroad_game_base::ChangeTracked;
+type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
 const INVALID_ITEM: u16 = 0x1803;
 const STORAGE_DEPOSIT_FEE_GOLD: u64 = 100;
@@ -94,6 +98,7 @@ pub(crate) fn handle_inventory_input(
         &Position,
         &mut GoalTracker,
         Option<&mut AccountChest>,
+        ShopContext<'_>,
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut reader: MessageReader<PlayerInputEvent<InventoryOperation>>,
@@ -101,11 +106,12 @@ pub(crate) fn handle_inventory_input(
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
     mut progression: ResMut<ProgressionWrites>,
+    mut vitals: ResMut<VitalWrites>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) {
     for event in reader.read() {
-        let Ok((client, player, level, race, mut inventory, mut gold, position, mut goal, chest)) =
+        let Ok((client, player, level, race, mut inventory, mut gold, position, mut goal, chest, shop_context)) =
             query.get_mut(event.player)
         else {
             continue;
@@ -408,20 +414,12 @@ pub(crate) fn handle_inventory_input(
             },
             InventoryOperationRequest::BuyItem { npc_unique_id, .. }
             | InventoryOperationRequest::SellItem { npc_unique_id, .. } => {
-                let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id)
+                let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
                     .and_then(|shop| merchant::trade(client, &mut inventory, &mut gold, shop, event.input.data));
                 match result {
                     Ok(response) => {
-                        flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
-                        persist_character_gold(
-                            &mut progression,
-                            &tasks,
-                            &pool,
-                            player.user.id,
-                            player.character.id,
-                            gold.amount(),
-                        );
+                        save_trade(&mut progression, &mut vitals, &tasks, &pool, player, &mut inventory, &gold);
                         client.send(InventoryOperationResult::Success(response));
                     },
                     Err(error) => {
@@ -445,54 +443,134 @@ pub(crate) fn handle_inventory_input(
     }
 }
 
+fn save_trade(
+    writes: &mut ProgressionWrites, vitals: &mut VitalWrites, tasks: &TaskCreator, pool: &sqlx::PgPool,
+    player: &Player, inventory: &mut PlayerInventory, gold: &GoldPouch,
+) {
+    let changes = inventory.changes();
+    let pool = pool.clone();
+    let character_id = player.character.id;
+    let balance = gold.amount();
+    // Older vital snapshots include gold and must finish before this transaction.
+    let previous = vitals.take_pending(character_id);
+    let _ = writes.enqueue(tasks, player.user.id, async move {
+        if let Some(task) = previous { let _ = task.await; }
+        if let Err(error) = crate::comp::inventory::save_inventory(&pool, character_id, &changes, Some(balance)).await {
+            tracing::error!(%error, character_id, "Could not commit NPC transaction");
+        }
+    });
+}
+
+fn repair(
+    inventory: &mut Inventory, gold: &mut GoldPouch, request: ItemRepairRequest,
+) -> Result<(u64, Vec<ItemDurabilityUpdate>), u16> {
+    let single = match (request.repair_type, request.slot) {
+        (0x81, Some(slot)) => Some(slot),
+        (0x82, None) => None,
+        _ => return Err(0x03),
+    };
+    let mut cost = 0u64;
+    let mut updates = Vec::new();
+    let mut valid = single.is_none();
+    for (location, item) in inventory.items() {
+        let slot = u8::from(location);
+        if !item.repairable() || !single.map_or(slot < 8 || slot >= 17, |wanted| slot == wanted) {
+            continue;
+        }
+        valid = true;
+        let price = item.reference.repair_price(item.durability());
+        if price > 0 {
+            cost = cost.checked_add(price).ok_or(0x180fu16)?;
+            updates.push(ItemDurabilityUpdate { slot, durability: item.reference.max_durability });
+        }
+    }
+    if !valid { return Err(0x03); }
+    if cost > gold.amount() { return Err(0x180f); }
+    updates.sort_by_key(|update| update.slot);
+    for update in &updates {
+        let slot = inventory.slot_from_raw(update.slot).expect("validated repair slot");
+        inventory.set_durability(slot, update.durability);
+    }
+    if cost != 0 { gold.spend(cost); }
+    Ok((cost, updates))
+}
+
+pub(crate) fn handle_buyback_input(
+    mut query: Query<(&Client, &Player, &mut PlayerInventory, &mut GoldPouch, &Position, ShopContext<'_>)>,
+    mut reader: MessageReader<PlayerInputEvent<BuybackRequest>>,
+    lookup: Res<EntityLookup>,
+    npcs: Query<(&Position, &NPC, &GameEntity)>,
+    mut progression: ResMut<ProgressionWrites>,
+    mut vitals: ResMut<VitalWrites>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+) {
+    for event in reader.read() {
+        let Ok((client, player, mut inventory, mut gold, position, context)) = query.get_mut(event.player) else {
+            continue;
+        };
+        let result = if inventory.quest_pending {
+            Err(InventoryOperationError::Busy)
+        } else {
+            merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
+                .ok_or(InventoryOperationError::InvalidTarget)
+                .and_then(|_| merchant::buyback(&mut inventory, &mut gold, event.input.index))
+        };
+        match result {
+            Ok(response) => {
+                save_trade(&mut progression, &mut vitals, &tasks, &pool, player, &mut inventory, &gold);
+                tracing::info!(character = player.character.id, ?response, balance = gold.amount(), "NPC buyback");
+                client.send(InventoryOperationResult::Success(response));
+                client.send(BuybackResponse::Success);
+            }
+            Err(error) => {
+                let error_code = match error {
+                    InventoryOperationError::InventoryFull => 0x1807,
+                    InventoryOperationError::NotEnoughGold => 0x180f,
+                    _ => 0x18d3,
+                };
+                client.send(BuybackResponse::Failure { error_code });
+            }
+        }
+    }
+}
+
 pub(crate) fn handle_repair_input(
-    query: Query<(&Client, &PlayerInventory, &Position)>,
+    mut query: Query<(&Client, &Player, &mut PlayerInventory, &mut GoldPouch, &Position, ShopContext<'_>)>,
     mut reader: MessageReader<PlayerInputEvent<ItemRepairRequest>>,
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
+    mut progression: ResMut<ProgressionWrites>,
+    mut vitals: ResMut<VitalWrites>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
 ) {
     for event in reader.read() {
-        let Ok((client, inventory, position)) = query.get(event.player) else {
+        let Ok((client, player, mut inventory, mut gold, position, context)) = query.get_mut(event.player) else {
             continue;
         };
-        let eligible = merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id)
+        let eligible = merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
             .and_then(|id| WorldData::characters().find_id(id))
             .is_some_and(|npc| merchant::can_repair(&npc.common.id));
-        if !eligible || inventory.quest_pending {
-            client.send(ItemRepairResponse::Failure { error_code: 0x03 });
-            continue;
-        }
-
-        // 703E uses 81 + absolute slot or 82 for all. The persistence model
-        // currently loads equipment at full durability. Do not charge a full
-        // repair fee for an intact item every time the user presses Repair All.
-        let slot = match (event.input.repair_type & 0x7F, event.input.slot) {
-            (1, Some(raw)) => Some(raw),
-            (2, None) => None,
-            _ => {
-                client.send(ItemRepairResponse::Failure { error_code: 0x03 });
-                continue;
-            },
+        let result = if !eligible || inventory.quest_pending {
+            Err(0x03)
+        } else {
+            repair(&mut inventory, &mut gold, event.input)
         };
-        let mut updates: Vec<_> = inventory.items().filter_map(|(location, item)| {
-            let raw = u8::from(location);
-            if slot.is_some_and(|wanted| raw != wanted)
-                || !matches!(item.type_data, ItemTypeData::Equipment { .. })
-                || item.reference.max_durability == 0
-            {
-                return None;
+        match result {
+            Ok((cost, updates)) => {
+                if !updates.is_empty() {
+                    save_trade(&mut progression, &mut vitals, &tasks, &pool, player, &mut inventory, &gold);
+                }
+                tracing::info!(character = player.character.id, ?event.input, cost, balance = gold.amount(), ?updates, "NPC repair");
+                for packet in updates { client.send(packet); }
+                client.send(ItemRepairResponse::Success);
             }
-            Some(ItemDurabilityUpdate { slot: raw, durability: item.reference.max_durability })
-        }).collect();
-        if slot.is_some() && updates.is_empty() {
-            client.send(ItemRepairResponse::Failure { error_code: 0x03 });
-            continue;
+            Err(error_code) => {
+                tracing::info!(?event.input, error_code, "NPC repair rejected");
+                client.send(ItemRepairResponse::Failure { error_code });
+            }
         }
-        updates.sort_unstable_by_key(|packet| packet.slot);
-        for packet in updates {
-            client.send(packet);
-        }
-        client.send(ItemRepairResponse::Success);
     }
 }
 
@@ -817,7 +895,7 @@ pub(crate) fn handle_item_use_input(
                     },
                 ));
             },
-            ItemUseEffect::Repair => repair_all_equipped_items(client, &inventory),
+            ItemUseEffect::Repair => repair_all_equipped_items(client, &mut inventory),
             ItemUseEffect::Speed { skill_id, duration_ms, bonus_percent } => {
                 let base_run_speed = if let Some(previous) = buffs.speed_drug.take() {
                     collector.send_update(Update::update_all(
@@ -1161,23 +1239,15 @@ pub(crate) fn expire_flower_buffs(
     }
 }
 
-fn repair_all_equipped_items(client: &Client, inventory: &PlayerInventory) {
-    let mut targets: Vec<(u8, u32)> = inventory
-        .items()
-        .filter_map(|(slot, item)| {
-            if matches!(item.type_data, ItemTypeData::Equipment { .. }) {
-                Some((u8::from(slot), item.reference.max_durability.max(1)))
-            } else {
-                None
-            }
-        })
+fn repair_all_equipped_items(client: &Client, inventory: &mut PlayerInventory) {
+    let targets: Vec<_> = inventory.equipment_items()
+        .filter(|(slot, item)| u8::from(*slot) < 8 && item.repairable())
+        .map(|(slot, item)| (slot, item.reference.max_durability))
         .collect();
-    targets.sort_by_key(|(raw_slot, _)| *raw_slot);
-    for (raw_slot, max_dur) in targets {
-        client.send(ItemDurabilityUpdate {
-            slot: raw_slot,
-            durability: max_dur,
-        });
+    for (slot, durability) in targets {
+        if inventory.set_durability(slot.into(), durability) {
+            client.send(ItemDurabilityUpdate { slot: slot.into(), durability });
+        }
     }
 }
 
@@ -1202,6 +1272,7 @@ mod item_use_tests {
             price: 0,
             npc_sell_price: None,
             repair_cost: 0,
+            broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
             max_stack_size: 20,

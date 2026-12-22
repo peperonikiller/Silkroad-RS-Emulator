@@ -100,7 +100,7 @@ pub(crate) fn handle_magic_pop_play(
                 let object_type = ObjectType::from_type_id(&target_def.common.type_id);
                 let is_equipment = matches!(object_type, Some(ObjectType::Item(ObjectItem::Equippable(_))));
                 let type_data = if is_equipment {
-                    ItemTypeData::Equipment { upgrade_level: 0 }
+                    ItemTypeData::Equipment { upgrade_level: 0, durability: None }
                 } else {
                     ItemTypeData::Consumable { amount: 1 }
                 };

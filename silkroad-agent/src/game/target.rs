@@ -26,6 +26,10 @@ pub(crate) const MAX_TARGET_DISTANCE: f32 = 500. * 500.;
 #[component(storage = "SparseSet")]
 pub(crate) struct Target(Entity);
 
+/// Present only while a validated NPC shop dialogue is open.
+#[derive(Component)]
+pub(crate) struct OpenShop(pub Entity);
+
 impl Target {
     pub fn entity(&self) -> Entity {
         self.0
@@ -68,6 +72,7 @@ pub(crate) fn player_update_target(
         if let Some(mut chest) = chest {
             chest.set_open_npc(None);
         }
+        cmd.entity(entity).try_remove::<OpenShop>();
         let target = &event.input;
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id) {
@@ -163,7 +168,7 @@ pub(crate) fn player_update_target(
             if let Some(mut chest) = chest {
                 chest.set_open_npc(None);
             }
-            cmd.entity(entity).remove::<Target>();
+            cmd.entity(entity).remove::<(Target, OpenShop)>();
             client.send(UnTargetEntityResponse::new(true));
         }
     }
@@ -192,6 +197,7 @@ pub(crate) fn open_npc_shop(
         let Ok((client, position, player, health, target, mut chest, quests)) = players.get_mut(event.player) else {
             continue;
         };
+        cmd.entity(event.player).try_remove::<OpenShop>();
         let option = event.input.option;
         if let Some(chest) = chest.as_mut() {
             chest.set_open_npc(None);
@@ -231,6 +237,9 @@ pub(crate) fn open_npc_shop(
                 client.send(NpcTalkResponse::Failure { error: 0 });
             }
         } else {
+            if option == NPC_SHOP_OPTION {
+                cmd.entity(event.player).try_insert(OpenShop(entity));
+            }
             client.send(NpcTalkResponse::Success { option });
         }
     }
@@ -248,7 +257,7 @@ fn npc_menu_requires_the_exact_advertised_option() {
 pub(crate) fn deselect_despawned(query: Query<(Entity, &Target)>, target_query: Query<()>, mut cmd: Commands) {
     for (entity, target) in &query {
         if target_query.get(target.0).is_err() {
-            cmd.entity(entity).remove::<Target>();
+            cmd.entity(entity).remove::<(Target, OpenShop)>();
         }
     }
 }

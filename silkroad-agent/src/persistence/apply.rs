@@ -45,7 +45,7 @@ impl ApplyToDatabase for VitalSnapshot {
         .bind(u16::from(self.heading) as i16)
         .bind(self.hp as i32)
         .bind(self.mp as i32)
-        .bind(self.gold as i32)
+        .bind(self.gold as i64)
         .bind(character_id as i32)
         .execute(pool)
         .await?;

@@ -172,7 +172,7 @@ impl LootTables {
                 items.push(Item {
                     reference,
                     variance: None,
-                    type_data: ItemTypeData::Equipment { upgrade_level: upgrade },
+                    type_data: ItemTypeData::Equipment { upgrade_level: upgrade, durability: None },
                 });
             },
         }

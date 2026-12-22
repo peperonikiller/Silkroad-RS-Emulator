@@ -21,7 +21,7 @@ pub(super) fn item(id: i32, n: i16) -> Option<Item> {
         return None;
     }
     let type_data = match ObjectType::from_type_id(&reference.common.type_id)? {
-        ObjectType::Item(ObjectItem::Equippable(_)) if n == 1 => ItemTypeData::Equipment { upgrade_level: 0 },
+        ObjectType::Item(ObjectItem::Equippable(_)) if n == 1 => ItemTypeData::Equipment { upgrade_level: 0, durability: None },
         ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Quest(_))) => return None,
         ObjectType::Item(ObjectItem::Consumable(_)) if n as u16 <= reference.max_stack_size.max(1) => {
             ItemTypeData::Consumable { amount: n as u16 }

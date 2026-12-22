@@ -15,7 +15,7 @@ use silkroad_game_base::{AttackSkill, EquipmentSlot, Item};
 use std::{collections::HashMap, time::Duration};
 
 pub(super) fn bow(inv: &PlayerInventory) -> Option<&Item> {
-    inv.get_equipment_item(EquipmentSlot::Weapon).filter(|w| {
+    inv.get_equipment_item(EquipmentSlot::Weapon).filter(|w| !w.broken()).filter(|w| {
         matches!(
             ObjectType::from_type_id(&w.reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Weapon(

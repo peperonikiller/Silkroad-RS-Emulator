@@ -220,6 +220,7 @@ pub struct SavedLocation {
 
 #[derive(Clone, Debug)]
 pub struct CharacterWorldItem {
+    pub durability: Option<u32>,
     pub reference_id: u32,
     pub upgrade_level: u8,
     pub variance: Option<u64>,

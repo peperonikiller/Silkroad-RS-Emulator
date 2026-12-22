@@ -1,6 +1,6 @@
 # Official client 1.696 request review
 
-This review follows the original 113 unmatched request IDs from the [request scan](official-request-review.md). The scan now matches 71 of 181 IDs by name, with 110 still requiring review. A name match is only a routing lead.
+This review follows the original 113 unmatched request IDs from the [request scan](official-request-review.md). The scan now matches 72 of 181 IDs by name, with 109 still requiring review. A name match is only a routing lead.
 
 The local x86 executable has SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. REA confirmed the PE identity. The integrated analysis timed out. Ghidra 12.2 headless ran a focused read-only pass across 243 distinct candidate functions. The 113 rows account for 173 send sites, 147 candidate writer functions and 97 associated reply handlers. One function can handle multiple IDs or directions.
 
@@ -57,7 +57,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7157 | 2 | 00D42860, 00D42940 | — | Crafting and dismantling | Open |
 | 715F | 1 | 00D3D590 | — | Companion commands | Open |
 | 7160 | 1 | 00D3D4C0 | 00DF94A0 | Unresolved | Open |
-| 7168 | 1 | 00884C40 | 00E050C0 | Unresolved | Open |
+| 7168 | 1 | 00884C40 | 00E050C0 | [NPC buyback](npc-merchants.md) by sale index | Agent and Rust implemented, official playtest pending |
 | 716A | 4 | 00D482B0, 00D483C0, 00D48C40, 00D48E20 | — | Crafting and dismantling | Open |
 | 7202 | 1 | 00D481D0 | 00DCBAC0 | Unresolved | Open |
 | 7203 | 1 | 00D42DE0 | 00DCB890 | Unresolved | Open |
