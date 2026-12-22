@@ -1,8 +1,12 @@
 //! Use empty copies of the migrated schema. No accounts, sequences or
 //! character records from the developer's play database are needed.
 use super::*;
+use crate::comp::{gold::GoldPouch, pos::Position, Health, Mana};
 use crate::game::exchange::settlement::storage::CommitError;
+use crate::persistence::{ProgressionWrites, VitalSnapshot, VitalWrites};
+use crate::tasks::TaskCreator;
 use silkroad_agent_persistence::{CharacterOwner, CharacterPersistence};
+use silkroad_game_base::{GlobalPosition, Heading};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
     Connection, Executor, PgConnection, PgPool,
@@ -35,9 +39,15 @@ async fn pool(options: &PgConnectOptions, schema: &str) -> PgPool {
         .unwrap()
 }
 
-#[tokio::test]
+#[test]
 #[ignore = "requires SILKROAD_MEDIA_PK2 and a migrated disposable loopback SILKROAD_TEST_DATABASE_URL"]
-async fn exchange_transaction_and_reconnect() {
+fn exchange_transaction_and_reconnect() {
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(fixture(tasks));
+}
+
+async fn fixture(tasks: TaskCreator) {
     let options: PgConnectOptions = std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap().parse().unwrap();
     assert!(matches!(options.get_host(), "127.0.0.1" | "::1" | "localhost"));
     assert_ne!(options.get_port(), 5432, "use a separate test service");
@@ -61,7 +71,7 @@ async fn exchange_transaction_and_reconnect() {
     }
     tx.commit().await.unwrap();
 
-    let test = tokio::spawn(run(options, schema.clone())).await;
+    let test = tokio::spawn(run(options, schema.clone(), tasks)).await;
     let tables = TABLES.map(|name| format!("{schema}.{name}")).join(",");
     control.execute(format!("DROP TABLE {tables}").as_str()).await.unwrap();
     control.execute(format!("DROP SCHEMA {schema}").as_str()).await.unwrap();
@@ -85,7 +95,7 @@ async fn snapshot(pool: &PgPool) -> (Vec<i64>, Vec<StoredRow>) {
     (gold, items)
 }
 
-async fn run(options: PgConnectOptions, schema: String) {
+async fn run(options: PgConnectOptions, schema: String, tasks: TaskCreator) {
     let db = pool(&options, &schema).await;
     db.execute(
         "INSERT INTO characters(id,user_id,server_id,charname,character_type,scale,race,gold)
@@ -238,5 +248,66 @@ async fn run(options: PgConnectOptions, schema: String) {
             );
         }
     }
+    queued_gold(&reconnected, &tasks, ids, applied).await;
     reconnected.close().await;
+    let check = pool(&options, &schema).await;
+    let (balances, final_rows) = snapshot(&check).await;
+    assert_eq!(balances, [215, 435]);
+    assert_eq!(final_rows, rows);
+    check.close().await;
+}
+
+async fn queued_gold(db: &PgPool, tasks: &TaskCreator, ids: [Entity; 2], applied: [Outcome; 2]) {
+    let mut sessions = start(ids);
+    sessions.gold(ids[1], 10, 225).unwrap();
+    let ticket = sign(&mut sessions, ids);
+    let inventories = applied.map(|state| state.inventory);
+    let plan = ticket.prepare(parties(ids, &inventories, [425, 225])).unwrap();
+    let mut writes = ProgressionWrites::default();
+    let mut vitals = VitalWrites::default();
+    let snapshot = |hp, gold| {
+        VitalSnapshot::new(
+            &Position::new(GlobalPosition(cgmath::Vector3::new(1000., 2., 300.)), Heading(0.0)),
+            &Health::new(hp),
+            &Mana::with_max(100),
+            &GoldPouch::new(gold),
+        )
+    };
+
+    // Both older snapshots must run before validation, so the stored gold
+    // goes back to the authoritative values used to construct this plan.
+    db.execute("UPDATE characters SET gold=1").await.unwrap();
+    vitals.enqueue(tasks, db, 11, snapshot(90, 225));
+    vitals.enqueue(tasks, db, 22, snapshot(90, 425));
+    let mut operation = plan.enqueue(db, tasks, &mut writes, &mut vitals).unwrap();
+    // Simulate logout now and a periodic snapshot after the transaction
+    // finished but before the world has consumed its result.
+    vitals.enqueue(tasks, db, 11, snapshot(75, 225));
+    let reloads = [101, 102].map(|user| {
+        let db = db.clone();
+        writes.enqueue(tasks, user, async move {
+            sqlx::query_scalar::<_, i64>("SELECT gold FROM characters WHERE user_id=$1")
+                .bind(user)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        })
+    });
+    let result = (&mut operation.result).await.unwrap().unwrap();
+    vitals.enqueue(tasks, db, 22, snapshot(60, 425));
+    assert_eq!(result.map(|outcome| outcome.gold), [435, 215]);
+    operation.release(&mut vitals);
+    sessions.finish(ticket);
+    for (read, expected) in reloads.into_iter().zip([435, 215]) {
+        assert_eq!(read.await.unwrap(), expected);
+    }
+    for id in [11, 22] {
+        vitals.take_pending(id).unwrap().await.unwrap();
+    }
+    let rows = sqlx::query_as::<_, (i32, i64)>("SELECT current_hp,gold FROM characters ORDER BY id")
+        .fetch_all(db)
+        .await
+        .unwrap();
+    assert_eq!(rows, [(75, 215), (60, 435)]);
+    tasks.drain().await;
 }

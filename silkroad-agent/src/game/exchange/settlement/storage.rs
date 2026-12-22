@@ -1,5 +1,7 @@
 //! All-or-nothing storage for a validated, mutually approved trade.
 use super::{OfferedItem, Outcome, Plan};
+use crate::persistence::{PairedWrite, ProgressionWrites, VitalWrites};
+use crate::tasks::TaskCreator;
 use sqlx::{PgPool, Postgres, Transaction};
 
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +37,25 @@ impl Stored {
 }
 
 impl Plan {
+    pub(crate) fn enqueue(
+        self,
+        pool: &PgPool,
+        tasks: &TaskCreator,
+        writes: &mut ProgressionWrites,
+        vitals: &mut VitalWrites,
+    ) -> Option<PairedWrite<Result<[Outcome; 2], CommitError>>> {
+        let accounts = self.before.each_ref().map(|party| party.account);
+        let characters = self.before.each_ref().map(|party| party.character as u32);
+        let pool = pool.clone();
+        writes.enqueue_pair(
+            vitals,
+            tasks,
+            accounts,
+            characters,
+            async move { self.commit(&pool).await },
+        )
+    }
+
     /// The caller must first drain older writes for *both* participants and
     /// prevent new snapshots or actions until the result is applied. Returning
     /// the new state before COMMIT would allow a second writer to duplicate it.

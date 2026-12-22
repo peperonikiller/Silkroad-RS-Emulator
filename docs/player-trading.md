@@ -54,6 +54,12 @@ The serializable transaction locks characters in ID order, verifies owners, shar
 
 The integration test changes one stored field at a time, forces a failure on the last of three item moves, races two identical submissions, retries after success and closes every connection. It then reopens the database and uses both production world-join reads to compare the results with the planned inventories. This covers storage-level reconnect only.
 
+### Save ordering
+
+The test-only paired queue installs the same completion signal for both account progression queues and both characters' vital writes. It waits for older work, then lets later saves and rejoin reads run. New vital snapshots skip gold while the balances are held, including snapshots captured between the database reply and the world applying the result. Release the hold only after reconciling both players or discarding their sessions. Do not reuse a player inventory snapshot after an uncertain commit.
+
+The database test follows the first transaction with a gold-only trade. It places old saves ahead of the trade and simulates a disconnect and a periodic save with out-of-date wallets. Health still updates. Both account reads and a new database connection must report the post-trade balances. Run `cargo test --locked -p silkroad-agent --bins -- persistence::paired::` for the queue ordering test without external fixtures.
+
 ## Verification and release gate
 
 Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The example error numbers are illustrative. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.
