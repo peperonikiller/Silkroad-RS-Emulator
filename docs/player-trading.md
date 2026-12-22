@@ -118,9 +118,15 @@ After the normal successful transfer, both players should be offline with 425 an
 
 | Mode | Interaction | Expected saved result |
 | --- | --- | --- |
-| `bundle` | Fill 12 cells out of bag order, attempt cell 13, remove cell 2, reuse it, remove cell 7 and take 77 gold from West. | East has 502 and keeps extra stacks 26 and 29. West has 148. The other stacks land separately in 17 and 20–29. |
+| `bundle` | Fill 12 cells out of bag order, try a thirteenth stack, remove cell 2, reuse it, remove cell 7 and take 77 gold from West. | East has 502 and keeps extra stacks 26 and 29. West has 148. The other stacks land separately in 17 and 20–29. |
 | `bundle-back` | Offer the 11 stacks back in order of their original bag positions. | All 17 rows are in the original slots with the same identities. Wallets stay at 502 and 148. |
 | `bundle-refund` | East offers only 77 gold. West offers nothing. | The balances return to 425 and 225. No item moves. |
 | `verify-bundle` | Read both bags and wallets on login. | The initial extended fixture is intact. |
 
 Use the zero-based trade cells here. West's first receipt must contain the stacks from East slots 31, 20, 19, 22, 23, 24, 25, 27, 28, 21 and 30 in that order. Both the 308C refresh and final placement were verified on the isolated agent. The official client's response to the sparse list still needs a visual check. Compare the database IDs as well as counts before removing only the temporary rows, with both characters offline. If interrupted, check saved owners, cells and wallets before choosing which step to resume.
+
+### Last-row rollback through the running agent
+
+Use only the disposable 25780 fixture with the same guarded loopback database as the disconnect tests. Start from the four post-transfer rows, with TradeWest holding the sword at slot 18. Record the exact item IDs and both wallet values. While both players and the isolated agent are offline, temporarily add a CHECK named `probe_reject_sword` to that fixture's `character_items` table. Scope it to reject only the combination of the test sword's row ID and TradeEast's character ID. No production schema change is needed.
+
+Restart only the fixture agent and run `rollback` with fresh reservations and `SILKROAD_TEST_DATABASE_URL`. The example verifies that the constraint exists. Both players offer their slot 18 item, East offers 25 gold and West offers 100. The last row move fails after both wallet updates and the first row move. Look for SQLSTATE 23514, a failed final B083 and 3088 on both connections with reason 182B. Both players can make the original offers immediately in a new exchange and then cancel. Use fresh logins with `verify` and check SQL for unchanged slot numbers, row IDs, durability and balances. Stop the fixture agent, remove only the temporary test constraint, and repeat a normal successful transfer to verify recovery. These are isolated test results. The official UI response still needs a playtest.

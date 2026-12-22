@@ -289,8 +289,11 @@ pub(super) fn reconcile(
                         }
                     }
                 },
-                Ok(Err(CommitError::Database(_))) => {
-                    // Known rollback. No local changes were applied.
+                Ok(Err(CommitError::Database(error))) => {
+                    // Known rollback. No local changes were applied. Report
+                    // only SQLSTATE, never database details or player data.
+                    let code = error.as_database_error().and_then(|db| db.code());
+                    tracing::warn!(sqlstate = code.as_deref().unwrap_or("unknown"), "Trade rolled back");
                     if let Ok(client) = clients.get(job.approver) {
                         client.send(ExchangeApproveResponse::Failure { reason: 0x182B });
                     }

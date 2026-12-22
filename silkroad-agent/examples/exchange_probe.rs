@@ -321,7 +321,7 @@ async fn wait_for_lock(pool: &sqlx::PgPool, blocker: i32, prefix: &str) -> TestR
     Ok(pid)
 }
 
-async fn disconnect_during_commit(mut east: Peer, mut west: Peer, restore: bool) -> TestResult<()> {
+async fn fixture_pool() -> TestResult<sqlx::PgPool> {
     let connect: sqlx::postgres::PgConnectOptions = std::env::var("SILKROAD_TEST_DATABASE_URL")?
         .parse()
         .map_err(|_| "Invalid disposable database address")?;
@@ -332,6 +332,56 @@ async fn disconnect_during_commit(mut east: Peer, mut west: Peer, restore: bool)
         .max_connections(2)
         .connect_with(connect)
         .await?;
+    Ok(pool)
+}
+
+// Deliberately fail the last item move after both wallet updates and the
+// first row move. The disposable fixture must install its own check first.
+async fn rollback(east: &mut Peer, west: &mut Peer) -> TestResult<()> {
+    let pool = fixture_pool().await?;
+    let installed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM pg_constraint WHERE conrelid='character_items'::regclass
+          AND conname='probe_reject_sword' AND contype='c')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    if !installed {
+        return Err("Missing isolated rollback fixture constraint".into());
+    }
+    start(east, west, 1).await?;
+    edit(east, west, Op::OfferItem { inventory_slot: 18 }).await?;
+    edit(west, east, Op::OfferItem { inventory_slot: 18 }).await?;
+    edit(east, west, Op::OfferGold { amount: 25 }).await?;
+    edit(west, east, Op::OfferGold { amount: 100 }).await?;
+    confirm(east, west).await?;
+    confirm(west, east).await?;
+    approve(east, true).await?;
+    west.writer.write_packet(ExchangeApprove).await?;
+    assert_eq!(
+        receive::<ExchangeApproveResponse>(&mut west.reader).await,
+        ExchangeApproveResponse::Failure { reason: 0x182B }
+    );
+    for peer in [&mut *east, &mut *west] {
+        assert_eq!(receive::<ExchangeCancelled>(&mut peer.reader).await.reason, 0x182B);
+    }
+
+    // A fresh invitation and both original item offers must work on the
+    // same sockets, without waiting for an account reload.
+    start(west, east, 1).await?;
+    edit(west, east, Op::OfferItem { inventory_slot: 18 }).await?;
+    edit(east, west, Op::OfferItem { inventory_slot: 18 }).await?;
+    east.writer.write_packet(ExchangeCancel).await?;
+    assert_eq!(
+        receive::<ExchangeCancelResponse>(&mut east.reader).await,
+        ExchangeCancelResponse::Success
+    );
+    let _: ExchangeCancelled = receive(&mut west.reader).await;
+    println!("PASS failed last row, both cancellations and both original offers on a fresh trade");
+    Ok(())
+}
+
+async fn disconnect_during_commit(mut east: Peer, mut west: Peer, restore: bool) -> TestResult<()> {
+    let pool = fixture_pool().await?;
     let mut gate = pool.begin().await?;
     sqlx::query("SET LOCAL idle_in_transaction_session_timeout = '20s'")
         .execute(&mut *gate)
@@ -430,6 +480,7 @@ async fn main() -> TestResult<()> {
                 "cancel"
                     | "disconnect"
                     | "settle"
+                    | "rollback"
                     | "preferences"
                     | "commit-drop"
                     | "commit-restore"
@@ -466,7 +517,8 @@ async fn main() -> TestResult<()> {
     );
 
     let full = mode == "full" || mode == "verify-full";
-    let transferred = bundle.is_some() || matches!(mode.as_str(), "verify" | "preferences" | "commit-drop");
+    let transferred =
+        bundle.is_some() || matches!(mode.as_str(), "verify" | "preferences" | "commit-drop" | "rollback");
     let mut a = join(true, transferred, full, bundle).await?;
     let mut b = join(false, transferred, full, bundle).await?;
     if let Some(step) = bundle {
@@ -495,6 +547,9 @@ async fn main() -> TestResult<()> {
     tokio::time::sleep(Duration::from_millis(200)).await;
     start(&mut a, &mut b, 0).await?;
     println!("PASS 3536 query, missing reply, 3537 refusal and opt-in");
+    if mode == "rollback" {
+        return rollback(&mut a, &mut b).await;
+    }
     if matches!(mode.as_str(), "commit-drop" | "commit-restore") {
         return disconnect_during_commit(a, b, mode == "commit-restore").await;
     }
