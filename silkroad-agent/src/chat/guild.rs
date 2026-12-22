@@ -24,7 +24,10 @@ pub(super) struct Native<'w, 's> {
     transfers: MessageReader<'w, 's, PlayerInputEvent<GuildTransfer>>,
     grants: MessageReader<'w, 's, PlayerInputEvent<GuildPermissions>>,
     kicks: MessageReader<'w, 's, PlayerInputEvent<GuildKick>>,
-    answers: MessageReader<'w, 's, PlayerInputEvent<InvitationAnswer>>,
+    answers: MessageReader<'w, 's, crate::game::prompts::Reply>,
+    exchanges: Res<'w, crate::game::exchange::Exchanges>,
+    revivals: Res<'w, crate::game::revival::Offers>,
+    clock: Res<'w, Time>,
     parties: Res<'w, crate::game::party::Parties>,
     objects: Query<'w, 's, &'static GameEntity>,
 }
@@ -179,6 +182,7 @@ pub(super) fn handle(
         &Position,
         &Leveled,
         &mut GoldPouch,
+        &crate::comp::inventory::PlayerInventory,
         Option<&Target>,
         &GameEntity,
     )>,
@@ -239,7 +243,7 @@ pub(super) fn handle(
     // The shared 3080 answer has no invitation ID. Only route it to the
     // owner of the open prompt. Party processing runs before this system.
     let mut requests = Vec::new();
-    for ev in native.answers.read() {
+    for ev in native.answers.read().filter(|ev| ev.owner == crate::game::prompts::Owner::Guild) {
         if let Some(guild) = directory.1.remove(&ev.player) {
             let op = if matches!(ev.input, InvitationAnswer::Accept { answer: 1 }) {
                 ACCEPT
@@ -297,7 +301,7 @@ pub(super) fn handle(
             continue;
         };
         let nearby = npc.is_none_or(|uid| {
-            founders.get(e).is_ok_and(|(hp, pos, _, _, target, _)| {
+            founders.get(e).is_ok_and(|(hp, pos, _, _, _, target, _)| {
                 !hp.is_dead()
                     && target.and_then(|t| npcs.get(t.entity()).ok()).is_some_and(|(n, loc, manager)| {
                         n.unique_id == uid
@@ -323,7 +327,7 @@ pub(super) fn handle(
         let Ok((client, player)) = players.get(actor) else {
             continue;
         };
-        let Ok((hp, pos, level, mut gold, selected, model)) = founders.get_mut(actor) else {
+        let Ok((hp, pos, level, mut gold, inventory, selected, model)) = founders.get_mut(actor) else {
             continue;
         };
         let req = &event.input;
@@ -342,6 +346,8 @@ pub(super) fn handle(
             Err((0x4c07, "Resurrect before founding a guild."))
         } else if level.current_level() < MIN_LEVEL {
             Err((0x4c0a, "Level 20 required."))
+        } else if inventory.busy() {
+            Err((0x4c06, "Please wait and try again."))
         } else if gold.amount() < FEE {
             Err((0x4c0c, "You need 500,000 gold."))
         } else if !(3..=16).contains(&req.name.len()) {
@@ -491,6 +497,8 @@ pub(super) fn handle(
             || q.local.contains(&e)
             || directory.has_prompt(e)
             || native.parties.has_prompt(e)
+            || native.exchanges.busy(e)
+            || native.revivals.has_prompt(e, native.clock.elapsed())
             || q.jobs.iter().any(|(actor, _)| *actor == e)
         {
             continue;

@@ -244,7 +244,7 @@ pub(crate) fn has_city_route(
 pub(crate) fn begin_gate_travel(
     mut requests: MessageReader<PlayerInputEvent<GateTravel>>,
     mut players: Query<(
-        &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &mut Visibility, Option<&Target>,
+        &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &PlayerInventory, &mut Visibility, Option<&Target>,
         &mut GoalTracker, &mut AgentStateQueue,
     ), (Without<Recovery>, Without<ReturnPointSave>)>,
     gates: Query<(&Position, &ReturnGate)>,
@@ -255,7 +255,7 @@ pub(crate) fn begin_gate_travel(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Ok((client, mut player, position, health, level, gold, mut visibility, target, mut goals, mut queue)) =
+        let Ok((client, mut player, position, health, level, gold, inventory, mut visibility, target, mut goals, mut queue)) =
             players.get_mut(request.player)
         else {
             continue;
@@ -264,6 +264,12 @@ pub(crate) fn begin_gate_travel(
             continue;
         }
 
+        // A successful request sets Loading in this same system. Exchange
+        // admission requires Finished, so the fare cannot overlap a trade.
+        if inventory.busy() {
+            client.send(GateTravelResult::Failure { code: 0x1C1C });
+            continue;
+        }
         let selected_route = match request.input.target {
             GateTravelTarget::City(destination_id) => target
                 .filter(|selected| Some(selected.entity()) == lookup.get_entity_for_id(request.input.unique_id))
@@ -334,7 +340,7 @@ impl Recovery {
 
 pub(crate) fn begin_recovery(
     mut requests: MessageReader<PlayerInputEvent<RebirthRequest>>,
-    mut answers: MessageReader<PlayerInputEvent<silkroad_protocol::party::InvitationAnswer>>,
+    mut answers: MessageReader<super::prompts::Reply>,
     mut offers: ResMut<super::revival::Offers>,
     game_time: Res<Time>,
     mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>)>,
@@ -345,7 +351,7 @@ pub(crate) fn begin_recovery(
 ) {
     use super::revival::{Restore, RevivalEffect};
     for (entity,req,answer) in requests.read().map(|r|(r.player,Some(&r.input),None))
-        .chain(answers.read().map(|r|(r.player,None,Some(r.input)))) {
+        .chain(answers.read().filter(|r| r.owner == super::prompts::Owner::Revival).map(|r|(r.player,None,Some(r.input)))) {
         let Ok((client,mut player,health,level,position,mut visibility))=players.get_mut(entity) else{continue};
         if !health.is_dead() || player.character.state!=SpawningState::Finished {continue;}
         let (present,restore)=if let Some(req)=req {

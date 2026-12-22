@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 resolver = "2"
 
+[features]
+# Opt-in during the two-client verification period. No default activation.
+player-exchange = []
+
 [dependencies]
 tracing-subscriber.workspace = true
 silkroad-protocol = { path = "../crates/silkroad-protocol", features = ["v657"] }

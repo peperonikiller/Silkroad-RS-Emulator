@@ -23,9 +23,13 @@ pub(super) struct RevivalEffect {
     pub followup: Option<u32>,
 }
 #[derive(Resource, Default)]
-pub(super) struct Offers(HashMap<Entity, (Duration, RevivalEffect)>);
+pub(crate) struct Offers(HashMap<Entity, (Duration, RevivalEffect)>);
 impl Offers {
-    pub fn answer(&mut self, e: Entity, now: Duration, response: InvitationAnswer) -> Option<RevivalEffect> {
+    pub(crate) fn has_prompt(&self, target: Entity, now: Duration) -> bool {
+        self.0.get(&target).is_some_and(|(deadline, _)| *deadline > now)
+    }
+
+    pub(super) fn answer(&mut self, e: Entity, now: Duration, response: InvitationAnswer) -> Option<RevivalEffect> {
         let (expiry, restore) = self.0.remove(&e)?;
         (now < expiry && matches!(response, InvitationAnswer::Accept { answer: 1 })).then_some(restore)
     }
@@ -78,6 +82,7 @@ impl Cast {
 #[derive(SystemParam)]
 pub(crate) struct Revival<'w, 's> {
     offers: ResMut<'w, Offers>,
+    exchanges: Res<'w, super::exchange::Exchanges>,
     dead: Query<'w, 's, (&'static Client, &'static Leveled), (With<Dead>, With<Player>, Without<Recovery>)>,
     parties: Res<'w, Parties>,
     guilds: Res<'w, crate::chat::guild::Directory>,
@@ -95,20 +100,21 @@ impl Revival<'_, '_> {
             target.into_iter().collect()
         }
     }
-    pub fn valid(&self, actor: Entity, e: Entity, cast: &Cast, pos: &Query<&mut Position>, nav: &Navmesh) -> bool {
+    pub(super) fn valid(&self, actor: Entity, e: Entity, cast: &Cast, pos: &Query<&mut Position>, nav: &Navmesh) -> bool {
         let (Ok(from), Ok(to), Ok((_, level))) = (pos.get(actor), pos.get(e), self.dead.get(e)) else {
             return false;
         };
         actor != e
             && level.current_level() <= cast.cap
             && !self.offers.0.contains_key(&e)
+            && !self.exchanges.busy(e)
             && !self.parties.has_prompt(e)
             && !self.guilds.has_prompt(e)
             && (!cast.group || self.parties.members(actor).is_some_and(|m| m.contains(&e)))
             && from.distance_to(to) <= f32::from(cast.radius).powi(2)
             && nav.clear_segment(from.location(), to.location(), |_| true)
     }
-    pub fn release(
+    pub(super) fn release(
         &mut self,
         actor: Entity,
         uid: u32,

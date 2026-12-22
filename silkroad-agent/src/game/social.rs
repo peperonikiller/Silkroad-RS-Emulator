@@ -31,6 +31,15 @@ impl Preferences {
         }
     }
 
+    pub(crate) fn accepts_trades(&self) -> bool {
+        // A missing response may mean this client has no trade UI.
+        self.accepts_trades == Some(true)
+    }
+
+    fn set_trades(&mut self, preference: TradesAllowedResponse) {
+        self.accepts_trades = Some(matches!(preference, TradesAllowedResponse::Allowed));
+    }
+
     fn allow_emote(&mut self, action: u8, now: Duration) -> bool {
         // Only actions actually produced by the 1.696 action window.
         if action > 6
@@ -109,10 +118,23 @@ pub(crate) struct GuideWrite {
     result: Receiver<Result<Option<u64>, sqlx::Error>>,
 }
 
+// First drains each socket independently. Apply the recipient's last
+// 3537 in this batch before testing any invitations or shared answers.
+// Processing this in Update used the previous frame's preference.
+pub(super) fn trade_preferences(
+    mut players: Query<&mut Player>,
+    mut trades: MessageReader<PlayerInputEvent<TradesAllowedResponse>>,
+) {
+    for request in trades.read() {
+        if let Ok(mut player) = players.get_mut(request.player) {
+            player.preferences.set_trades(request.input);
+        }
+    }
+}
+
 pub(crate) fn preferences(
     mut players: Query<(&Client, &mut Player)>,
     mut guides: MessageReader<PlayerInputEvent<UpdateGameGuide>>,
-    mut trades: MessageReader<PlayerInputEvent<TradesAllowedResponse>>,
     mut lists: MessageReader<PlayerInputEvent<ConsignmentList>>,
     mut pending: Local<Vec<GuideWrite>>,
     persistence: Res<CharacterPersistenceResource>,
@@ -174,11 +196,6 @@ pub(crate) fn preferences(
             result,
         });
     }
-    for request in trades.read() {
-        if let Ok((_, mut player)) = players.get_mut(request.player) {
-            player.preferences.accepts_trades = Some(matches!(request.input, TradesAllowedResponse::Allowed));
-        }
-    }
     for request in lists.read() {
         if let Ok((client, player)) = players.get(request.player) {
             if player.character.state == SpawningState::Finished {
@@ -224,6 +241,17 @@ mod tests {
         set.entities_in_radius.clear();
         assert!(!visible(other, &set, source));
     }
+}
+
+#[test]
+fn trade_prompts_wait_for_the_current_login_to_opt_in() {
+    let mut prefs = Preferences::new(0);
+    assert!(!prefs.accepts_trades());
+    prefs.set_trades(TradesAllowedResponse::Allowed);
+    assert!(prefs.accepts_trades());
+    prefs.set_trades(TradesAllowedResponse::Disallowed);
+    assert!(!prefs.accepts_trades());
+    assert!(!Preferences::new(prefs.guide_flags).accepts_trades());
 }
 
 #[tokio::test]

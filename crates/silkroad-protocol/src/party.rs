@@ -47,6 +47,8 @@ pub enum PartyAppointResponse {
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x3080)]
 pub enum PartyInvitation {
+    #[silkroad(value = 1)]
+    Exchange { inviter: u32 },
     #[silkroad(value = 2)]
     Create { inviter: u32, settings: u8 },
     #[silkroad(value = 3)]

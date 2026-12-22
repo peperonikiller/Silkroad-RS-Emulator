@@ -103,6 +103,12 @@ pub(crate) fn load_finished(
             minute: clock.minute,
         });
         client.send(CharacterFinished::default());
+        // 1.696 dispatches 3536 to 00DC6170 and answers with preference
+        // byte 3537. Query once on first world entry, not on a gate reset.
+        #[cfg(feature = "player-exchange")]
+        if recovery.is_none() {
+            client.send(silkroad_protocol::inventory::CheckTradesAllowed);
+        }
         let life = if health.is_dead() { AliveState::Dead } else { AliveState::Alive };
         // The owner may still have the recovery marker until deferred commands
         // run. Its life state belongs to the bootstrap, ahead of nearby updates.

@@ -19,7 +19,7 @@ use bevy::time::common_conditions::on_timer;
 use silkroad_game_base::{ChangeProvided, ChangeTracked, ToOptimizedChange};
 use sqlx::PgPool;
 use silkroad_agent_persistence::SavedProgression;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::mem;
 use tokio::task::JoinHandle;
@@ -53,7 +53,14 @@ struct PersistenceInfo {
 struct PersistedComponents(Vec<PersistenceInfo>);
 
 #[derive(Resource, Default)]
-pub(crate) struct VitalWrites(HashMap<u32, JoinHandle<()>>);
+pub(crate) struct VitalWrites {
+    pending: HashMap<u32, JoinHandle<()>>,
+    // Includes the interval between COMMIT and applying its result in the world.
+    held_balances: HashSet<u32>,
+}
+
+mod paired;
+pub(crate) use paired::PairedWrite;
 
 /// Quest transitions, progression checkpoints, and rejoin snapshots must
 /// observe the same order even when a socket closes with a write in flight.
@@ -61,6 +68,48 @@ pub(crate) struct VitalWrites(HashMap<u32, JoinHandle<()>>);
 pub(crate) struct ProgressionWrites(HashMap<i32, watch::Receiver<bool>>);
 
 impl ProgressionWrites {
+    /// Ground gold has no accompanying inventory row. Queue its balance on
+    /// the same account tail as trades, even when the periodic save is far
+    /// away. Never overwrite an unrelated balance to make a trade succeed.
+    pub(crate) fn ground_gold(
+        &mut self,
+        vitals: &mut VitalWrites,
+        tasks: &TaskCreator,
+        pool: &PgPool,
+        account: i32,
+        character: u32,
+        pouch: &mut GoldPouch,
+        after: u64,
+    ) -> bool {
+        let (Ok(old), Ok(new)) = (i64::try_from(pouch.amount()), i64::try_from(after)) else {
+            return false;
+        };
+        if old == new || vitals.held_balances.contains(&character) {
+            return false;
+        }
+        let previous = vitals.take_pending(character);
+        let pool = pool.clone();
+        let _ = self.enqueue(tasks, account, async move {
+            if let Some(task) = previous {
+                let _ = task.await;
+            }
+            let result = sqlx::query(
+                "UPDATE characters SET gold=$1 WHERE id=$2 AND user_id=$3 AND gold IN ($4, $1) RETURNING id",
+            )
+            .bind(new)
+            .bind(character as i32)
+            .bind(account)
+            .bind(old)
+            .fetch_one(&pool)
+            .await;
+            if let Err(error) = result {
+                error!(%error, character, "Ground gold save did not match the stored wallet");
+            }
+        });
+        *pouch = GoldPouch::new(after);
+        true
+    }
+
     pub(crate) fn enqueue<T: Send + 'static>(
         &mut self,
         tasks: &TaskCreator,
@@ -82,11 +131,16 @@ impl ProgressionWrites {
 
 impl VitalWrites {
     pub(crate) fn take_pending(&mut self, id: u32) -> Option<JoinHandle<()>> {
-        self.0.remove(&id)
+        self.pending.remove(&id)
     }
 
-    pub(crate) fn enqueue(&mut self, tasks: &TaskCreator, pool: &PgPool, id: u32, snapshot: VitalSnapshot) {
-        let previous = self.0.remove(&id);
+    pub(crate) fn enqueue(&mut self, tasks: &TaskCreator, pool: &PgPool, id: u32, mut snapshot: VitalSnapshot) {
+        // A periodic or disconnect save can capture the pre-exchange wallet
+        // while both inventory rows and balances are changing together.
+        if self.held_balances.contains(&id) {
+            snapshot.skip_balance();
+        }
+        let previous = self.pending.remove(&id);
         let pool = pool.clone();
         let task = tasks.spawn(async move {
             if let Some(previous) = previous {
@@ -96,7 +150,7 @@ impl VitalWrites {
                 error!(%error, character_id = id, "Could not save character location and vitals");
             }
         });
-        self.0.insert(id, task);
+        self.pending.insert(id, task);
     }
 }
 
@@ -334,7 +388,7 @@ fn apply_changes_periodically(
     mut progression_writes: ResMut<ProgressionWrites>,
     repository: Res<CharacterPersistenceResource>,
 ) {
-    vital_writes.0.retain(|_, task| !task.is_finished());
+    vital_writes.pending.retain(|_, task| !task.is_finished());
     progression_writes.0.retain(|_, task| !*task.borrow() && task.has_changed().is_ok());
     for (entity, player, position, health, mana, gold) in query.iter() {
         let character_id = player.character.id;

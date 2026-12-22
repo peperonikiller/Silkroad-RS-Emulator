@@ -165,6 +165,10 @@ pub(crate) fn pickup(
     mut target_query: Query<(&mut drop::Drop, &Position)>,
     mut parties: ResMut<Parties>,
     mut quest_pickups: MessageWriter<QuestPickup>,
+    mut writes: ResMut<crate::persistence::ProgressionWrites>,
+    mut vitals: ResMut<crate::persistence::VitalWrites>,
+    tasks: Res<crate::tasks::TaskCreator>,
+    pool: Res<crate::ext::DbPool>,
     mut cmd: Commands,
 ) {
     let delta = time.delta();
@@ -190,8 +194,8 @@ pub(crate) fn pickup(
             };
 
             pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
-            let Ok((_, _, _, _, mut inventory, mut gold)) = players.get_mut(entity) else { continue };
-            if drop.claimed || inventory.quest_pending {
+            let Ok((player, _, _, _, mut inventory, mut gold)) = players.get_mut(entity) else { continue };
+            if drop.claimed || inventory.busy() {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                 continue;
             }
@@ -205,7 +209,13 @@ pub(crate) fn pickup(
                 continue;
             }
             if let ItemTypeData::Gold { amount } = drop.item.type_data {
-                gold.gain(u64::from(amount));
+                let after = gold.amount().saturating_add(u64::from(amount));
+                if !writes.ground_gold(
+                    &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after,
+                ) {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+                    continue;
+                }
                 drop.claimed = true;
                 cmd.entity(pickup.parameter.target).despawn();
                 client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
@@ -222,7 +232,7 @@ pub(crate) fn pickup(
                     else { return false };
                     player.character.state == SpawningState::Finished
                         && !health.is_dead()
-                        && !inventory.quest_pending
+                        && !inventory.busy()
                         && position.distance_to(recipient_position) <= PARTY_PICKUP_RANGE_SQUARED
                         && receive_pickup(recipient, &mut inventory, drop.item)
                 })
@@ -403,6 +413,19 @@ pub(crate) fn action(
 
             let inventory = inventories.get(entity).ok();
             if matches!(next, SkillProgressState::Casting | SkillProgressState::Execution) {
+                // Check both before announcing a draw and at release. A save
+                // or exchange can start during preparation. Reject before
+                // spending MP, HP or ammo, and stop auto-attack retries.
+                if inventory.is_some_and(|bag| bag.exchange_held || (ammo.is_some() && bag.busy())) {
+                    if let Some(client) = client {
+                        client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                    }
+                    if let Some(goal) = goal_tracker.as_deref_mut() {
+                        goal.reset();
+                    }
+                    cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                    break;
+                }
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
                     AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference)) + 20.0;

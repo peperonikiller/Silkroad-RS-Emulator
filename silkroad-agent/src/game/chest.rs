@@ -200,6 +200,7 @@ async fn apply_chest_slots(
 
 pub(crate) fn persist_chest_gold_transfer(
     writes: &mut ProgressionWrites,
+    vitals: &mut crate::persistence::VitalWrites,
     tasks: &TaskCreator,
     pool: &PgPool,
     user_id: i32,
@@ -208,7 +209,9 @@ pub(crate) fn persist_chest_gold_transfer(
     new_char_gold: u64,
 ) {
     let pool = pool.clone();
+    let previous = vitals.take_pending(character_id);
     let _ = writes.enqueue(tasks, user_id, async move {
+        if let Some(task) = previous { let _ = task.await; }
         let result: Result<(), sqlx::Error> = async {
             let mut tx = pool.begin().await?;
             sqlx::query(
@@ -900,6 +903,7 @@ mod tests {
             broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
+            standard_exchange_flags: false,
             max_stack_size: max_stack,
             durability_range: [max_durability; 2],
             range: None,

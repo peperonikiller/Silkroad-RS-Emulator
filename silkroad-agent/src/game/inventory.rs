@@ -99,11 +99,17 @@ pub(crate) fn handle_inventory_input(
             continue;
         };
 
-        if inventory.quest_pending {
+        if inventory.busy() {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
             continue;
         }
         match event.input.data {
+            // Never reserve an item or gold without a validated two-party session.
+            InventoryOperationRequest::OfferItem { .. }
+            | InventoryOperationRequest::RemoveOffer { .. }
+            | InventoryOperationRequest::OfferGold { .. } => {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotTrade));
+            },
             InventoryOperationRequest::MoveChest {
                 source,
                 target,
@@ -257,6 +263,7 @@ pub(crate) fn handle_inventory_input(
                     Ok(new_chest_gold) => {
                         persist_chest_gold_transfer(
                             &mut progression,
+                            &mut vitals,
                             &tasks,
                             &pool,
                             player.user.id,
@@ -293,6 +300,7 @@ pub(crate) fn handle_inventory_input(
                     Ok(new_chest_gold) => {
                         persist_chest_gold_transfer(
                             &mut progression,
+                            &mut vitals,
                             &tasks,
                             &pool,
                             player.user.id,
@@ -321,9 +329,21 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 }
 
-                gold.spend(amount);
+                // The ground entity carries a u32. Never charge for a value
+                // that the world would silently truncate.
+                let Ok(drop_amount) = u32::try_from(amount) else {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
+                    continue;
+                };
+                let after = gold.amount() - amount;
+                if !progression.ground_gold(
+                    &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after,
+                ) {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
 
-                item_spawn.write(SpawnDrop::new(loot.gold_item(amount as u32), position.location(), None));
+                item_spawn.write(SpawnDrop::new(loot.gold_item(drop_amount), position.location(), None));
 
                 client.send(InventoryOperationResult::Success(
                     InventoryOperationResponseData::DropGold { amount },
@@ -467,7 +487,7 @@ pub(crate) fn handle_buyback_input(
         let Ok((client, player, mut inventory, mut gold, position, context)) = query.get_mut(event.player) else {
             continue;
         };
-        let result = if inventory.quest_pending {
+        let result = if inventory.busy() {
             Err(InventoryOperationError::Busy)
         } else {
             merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
@@ -510,7 +530,7 @@ pub(crate) fn handle_repair_input(
         let eligible = merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
             .and_then(|id| WorldData::characters().find_id(id))
             .is_some_and(|npc| merchant::can_repair(&npc.common.id));
-        let result = if !eligible || inventory.quest_pending {
+        let result = if !eligible || inventory.busy() {
             Err(0x03)
         } else {
             repair(&mut inventory, &mut gold, event.input)
@@ -722,7 +742,7 @@ pub(crate) fn handle_item_use_input(
             continue;
         };
 
-        if inventory.quest_pending {
+        if inventory.busy() {
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
             continue;
         }
@@ -1233,6 +1253,7 @@ mod item_use_tests {
             broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
+            standard_exchange_flags: false,
             max_stack_size: 20,
             durability_range: [0; 2],
             range: None,

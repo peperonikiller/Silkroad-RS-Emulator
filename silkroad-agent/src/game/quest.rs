@@ -1052,7 +1052,7 @@ pub(crate) fn select_dialogue(
             },
             DialoguePage::Gift { quest, options, selected } => {
                 let Some(rule) = rules.by_id(quest) else { input.reply(player.client, false); continue };
-                if inventory.quest_pending || quest_page(rule, &player, identity.ref_id).is_none() {
+                if inventory.busy() || quest_page(rule, &player, identity.ref_id).is_none() {
                     input.reply(player.client, false);
                     close_dialogue(player.client);
                     continue;
@@ -1116,7 +1116,7 @@ pub(crate) fn select_dialogue(
                     let action=if matches!(action,QuestTransition::Accept) && rule.definition.delivery(){QuestTransition::AcceptDelivery}else{action};
                     let write = if (matches!(action,QuestTransition::Complete) && (rule.gold_reward()>0 || rule.definition.collection.is_some() || rule.definition.item_reward.is_some() || !rule.definition.packages.is_empty()))
                         || (matches!(action,QuestTransition::AcceptDelivery) && !rule.definition.packages.is_empty()) {
-                        if inventory.quest_pending {
+                        if inventory.busy() {
                             input.reply(player.client, false);
                             continue;
                         }
@@ -1186,7 +1186,7 @@ pub(crate) fn abandon(
         );
         if player.player.character.state != SpawningState::Finished
             || player.health.is_dead()
-            || inventory.quest_pending
+            || inventory.busy()
             || rules.by_id(id).is_none()
             || !matches!(player.journal.state(id), Some(QuestState::Hunting | QuestState::Ready))
             || session
@@ -1234,7 +1234,7 @@ pub(crate) fn pickup(
             continue;
         }
         if drop.claimed || health.is_dead() || player.character.state != SpawningState::Finished
-            || inventory.quest_pending || !session.pending.is_empty()
+            || inventory.busy() || !session.pending.is_empty()
             || journal.state(id) != Some(QuestState::Hunting)
         {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));

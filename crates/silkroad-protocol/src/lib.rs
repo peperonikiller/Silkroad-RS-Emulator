@@ -7,6 +7,7 @@ pub mod mail;
 pub mod combat;
 pub mod community;
 pub mod gm;
+pub mod exchange;
 pub mod inventory;
 pub mod item_chest;
 pub mod magic_pop;

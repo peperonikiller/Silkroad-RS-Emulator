@@ -259,12 +259,15 @@ fn reject(client: &Client, existing: bool) {
 
 pub(crate) fn invitations(
     guilds: Res<Directory>,
+    exchanges: Res<super::exchange::Exchanges>,
+    revivals: Res<super::revival::Offers>,
+    clock: Res<Time>,
     mut parties: ResMut<Parties>,
     time: Res<Time<Real>>,
     players: Query<PartyPeer>,
     mut creates: MessageReader<PlayerInputEvent<PartyCreateRequest>>,
     mut invites: MessageReader<PlayerInputEvent<PartyInviteRequest>>,
-    mut answers: MessageReader<PlayerInputEvent<InvitationAnswer>>,
+    mut answers: MessageReader<super::prompts::Reply>,
 ) {
     let now = time.elapsed();
     parties.pending.retain(|&recipient, pending| {
@@ -280,65 +283,7 @@ pub(crate) fn invitations(
         false
     });
 
-    let requests = creates
-        .read()
-        .map(|event| (event.player, event.input.target, Some(event.input.settings)))
-        .chain(invites.read().map(|event| (event.player, event.input.target, None)));
-    for (sender, target_uid, requested_settings) in requests {
-        let Ok(inviter) = players.get(sender) else { continue };
-        let existing = requested_settings.is_none();
-        let group = parties.memberships.get(&sender).copied();
-        let Some(settings) = parties.direct_invite_settings(sender, group, requested_settings) else {
-            reject(inviter.client, existing);
-            continue;
-        };
-        let target = inviter
-            .visibility
-            .entities_in_radius
-            .iter()
-            .find(|entry| entry.1.unique_id == target_uid)
-            .map(|entry| entry.0);
-        let Some((recipient, target)) =
-            target.and_then(|entity| players.get(entity).ok().map(|player| (entity, player)))
-        else {
-            reject(inviter.client, existing);
-            continue;
-        };
-        if !inviter.ready()
-            || recipient == sender
-            || !target.ready()
-            || parties.memberships.contains_key(&recipient)
-            || guilds.has_prompt(recipient)
-            || parties.pending.contains_key(&recipient)
-            || parties.pending.contains_key(&sender)
-            || parties
-                .pending
-                .values()
-                .any(|invite| invite.inviter == sender || invite.inviter == recipient)
-        {
-            reject(inviter.client, existing);
-            continue;
-        }
-        parties.pending.insert(
-            recipient,
-            PendingInvite {
-                creates: !existing,
-                inviter: sender,
-                group,
-                settings,
-                expires_at: now + INVITE_TIMEOUT,
-            },
-        );
-        let inviter = inviter.object.unique_id;
-        target.client.send(if existing {
-            PartyInvitation::Join { inviter, settings }
-        } else {
-            PartyInvitation::Create { inviter, settings }
-        });
-    }
-
-    for event in answers.read() {
-        if guilds.has_prompt(event.player) {continue;}
+    for event in answers.read().filter(|event| event.owner == super::prompts::Owner::Party) {
         let Ok(joiner) = players.get(event.player) else {
             continue;
         };
@@ -379,6 +324,66 @@ pub(crate) fn invitations(
             inviter.client.send(PartyJoinResponse::Success { own_uid });
         }
         attach_member(&mut parties, &players, &guilds, id, &joiner);
+    }
+
+    let requests = creates
+        .read()
+        .map(|event| (event.player, event.input.target, Some(event.input.settings)))
+        .chain(invites.read().map(|event| (event.player, event.input.target, None)));
+    for (sender, target_uid, requested_settings) in requests {
+        let Ok(inviter) = players.get(sender) else { continue };
+        let existing = requested_settings.is_none();
+        let group = parties.memberships.get(&sender).copied();
+        let Some(settings) = parties.direct_invite_settings(sender, group, requested_settings) else {
+            reject(inviter.client, existing);
+            continue;
+        };
+        let target = inviter
+            .visibility
+            .entities_in_radius
+            .iter()
+            .find(|entry| entry.1.unique_id == target_uid)
+            .map(|entry| entry.0);
+        let Some((recipient, target)) =
+            target.and_then(|entity| players.get(entity).ok().map(|player| (entity, player)))
+        else {
+            reject(inviter.client, existing);
+            continue;
+        };
+        if !inviter.ready()
+            || recipient == sender
+            || !target.ready()
+            || parties.memberships.contains_key(&recipient)
+            || guilds.has_prompt(recipient)
+            || revivals.has_prompt(recipient, clock.elapsed())
+            || exchanges.busy(recipient)
+            || exchanges.busy(sender)
+            || parties.pending.contains_key(&recipient)
+            || parties.pending.contains_key(&sender)
+            || parties
+                .pending
+                .values()
+                .any(|invite| invite.inviter == sender || invite.inviter == recipient)
+        {
+            reject(inviter.client, existing);
+            continue;
+        }
+        parties.pending.insert(
+            recipient,
+            PendingInvite {
+                creates: !existing,
+                inviter: sender,
+                group,
+                settings,
+                expires_at: now + INVITE_TIMEOUT,
+            },
+        );
+        let inviter = inviter.object.unique_id;
+        target.client.send(if existing {
+            PartyInvitation::Join { inviter, settings }
+        } else {
+            PartyInvitation::Create { inviter, settings }
+        });
     }
 }
 

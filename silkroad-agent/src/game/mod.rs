@@ -61,7 +61,9 @@ pub(crate) mod macro_settings;
 mod mastery;
 mod movement;
 pub(crate) mod party;
-mod revival;
+pub(crate) mod revival;
+pub(crate) mod prompts;
+pub(crate) mod exchange;
 mod hawk;
 mod passive;
 mod pulses;
@@ -81,9 +83,13 @@ pub(crate) struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(feature = "player-exchange")]
+        exchange::install(app);
+        prompts::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
+            .init_resource::<exchange::Exchanges>()
             .init_resource::<pulses::Pulses>()
             .init_resource::<attendance::PendingAttendance>()
             .init_resource::<item_chest::PendingItemChest>()
