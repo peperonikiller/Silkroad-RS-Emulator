@@ -85,12 +85,11 @@ impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "player-exchange")]
         exchange::install(app);
+        prompts::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
             .init_resource::<exchange::Exchanges>()
-            .add_message::<prompts::Reply>()
-            .add_systems(PreUpdate, prompts::route)
             .init_resource::<pulses::Pulses>()
             .init_resource::<attendance::PendingAttendance>()
             .init_resource::<item_chest::PendingItemChest>()

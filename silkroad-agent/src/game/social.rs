@@ -118,10 +118,23 @@ pub(crate) struct GuideWrite {
     result: Receiver<Result<Option<u64>, sqlx::Error>>,
 }
 
+// First drains each socket independently. Apply the recipient's last
+// 3537 in this batch before testing any invitations or shared answers.
+// Processing this in Update used the previous frame's preference.
+pub(super) fn trade_preferences(
+    mut players: Query<&mut Player>,
+    mut trades: MessageReader<PlayerInputEvent<TradesAllowedResponse>>,
+) {
+    for request in trades.read() {
+        if let Ok(mut player) = players.get_mut(request.player) {
+            player.preferences.set_trades(request.input);
+        }
+    }
+}
+
 pub(crate) fn preferences(
     mut players: Query<(&Client, &mut Player)>,
     mut guides: MessageReader<PlayerInputEvent<UpdateGameGuide>>,
-    mut trades: MessageReader<PlayerInputEvent<TradesAllowedResponse>>,
     mut lists: MessageReader<PlayerInputEvent<ConsignmentList>>,
     mut pending: Local<Vec<GuideWrite>>,
     persistence: Res<CharacterPersistenceResource>,
@@ -182,11 +195,6 @@ pub(crate) fn preferences(
             flags,
             result,
         });
-    }
-    for request in trades.read() {
-        if let Ok((_, mut player)) = players.get_mut(request.player) {
-            player.preferences.set_trades(request.input);
-        }
     }
     for request in lists.read() {
         if let Ok((client, player)) = players.get(request.player) {

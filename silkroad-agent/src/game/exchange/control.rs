@@ -414,6 +414,34 @@ mod tests {
     }
 
     #[test]
+    fn withdrawal_beats_a_queued_answer_and_a_second_prompt_requires_a_fresh_reply() {
+        let mut pair = Pair::new();
+        let [sender, target] = pair.players;
+        let mut trades = Exchanges::default();
+        pair.step(&mut trades, 0, Invite(102));
+        pair.enabled = false;
+        let (out, _) = pair.step(&mut trades, 1, Answer(true));
+        assert!(matches!(out.as_slice(),
+            [(who, Out::Invitation(ExchangeInviteResponse::Failure { reason: DECLINED }))] if *who == sender));
+        assert!(!trades.busy(sender) && !trades.busy(target));
+        pair.enabled = true;
+        // Replies routed at the start of the frame run before invitations.
+        assert!(pair.step(&mut trades, 1, Answer(true)).0.is_empty());
+        pair.step(&mut trades, 0, Invite(102));
+        assert!(trades.has_prompt(target) && !trades.holds_inventory(target));
+        pair.step(&mut trades, 1, Answer(true));
+        assert!(trades.holds_inventory(target));
+        pair.enabled = false;
+        let (out, _) = pair.step(&mut trades, 0, Confirm);
+        assert!(matches!(out.as_slice(), [
+            (a, Out::Cancelled(ExchangeCancelled { reason: ABORTED })),
+            (b, Out::Cancelled(ExchangeCancelled { reason: ABORTED })),
+            (_, Out::Confirm(ExchangeConfirmResponse::Failure { .. })),
+        ] if *a == sender && *b == target));
+        assert!(trades.owner.is_empty());
+    }
+
+    #[test]
     fn ordered_messages_reconfirm_changed_terms_and_defer_final_acknowledgement() {
         let mut pair = Pair::new();
         let [a, b] = pair.players;

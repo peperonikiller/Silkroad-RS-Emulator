@@ -37,6 +37,7 @@ struct Peer {
     reader: Reader,
     writer: Writer,
     uid: u32,
+    weapon: bool,
 }
 
 async fn receive<T: Packet + 'static>(reader: &mut Reader) -> T {
@@ -166,6 +167,7 @@ async fn join(east: bool, transferred: bool, full: bool) -> TestResult<Peer> {
         reader,
         writer,
         uid: spawn.unique_id,
+        weapon: has_weapon,
     })
 }
 
@@ -212,7 +214,7 @@ async fn edit(a: &mut Peer, b: &mut Peer, data: Op) -> TestResult<()> {
                 panic!("missing item")
             };
             assert_eq!(item.slot, 0);
-            check_item(&item, s == 19);
+            check_item(&item, a.weapon);
         },
         (Op::OfferGold { amount }, Ack::OfferGold { amount: v }) if v == amount => {
             assert!(matches!(receive(&mut b.reader).await,ExchangePeerUpdate::Gold{amount:n} if n==amount));
@@ -243,14 +245,187 @@ async fn approve(a: &mut Peer, success: bool) -> TestResult<()> {
     Ok(())
 }
 
+// The two clients have independent TCP streams. Record which side actually
+// heard from the server, rather than treating a refused invitation as silence.
+// The scheduler test covers the deterministic same-frame case.
+async fn preference_race(a: &mut Peer, b: &mut Peer) -> TestResult<()> {
+    let mut prompted = [0; 2];
+    for _ in 0..6 {
+        for allow in [true, false] {
+            b.writer
+                .write_packet(if allow {
+                    TradesAllowedResponse::Allowed
+                } else {
+                    TradesAllowedResponse::Disallowed
+                })
+                .await?;
+            a.writer.write_packet(ExchangeInvite { target: b.uid }).await?;
+            let denied = ExchangeInviteResponse::Failure { reason: 0x1828 };
+            tokio::select! {
+                invitation = receive::<PartyInvitation>(&mut b.reader) => {
+                    assert!(matches!(invitation, PartyInvitation::Exchange { inviter } if inviter == a.uid));
+                    prompted[usize::from(allow)] += 1;
+                    b.writer.write_packet(InvitationAnswer::Accept { answer: 0 }).await?;
+                    assert_eq!(receive::<ExchangeInviteResponse>(&mut a.reader).await, denied);
+                },
+                response = receive::<ExchangeInviteResponse>(&mut a.reader) => {
+                    assert_eq!(response, denied);
+                },
+            }
+            // Let a late reply on the other socket drain before the next pair.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    }
+    println!("Preference changes immediately before invitations. 3080 after allow {}/6, after refusal {}/6. All 12 ended with B081 refusal.", prompted[1], prompted[0]);
+    Ok(())
+}
+
+// Block exactly the test sword row so that a real disconnect is observed
+// after both approvals but before COMMIT. The probe never writes to SQL.
+// Observe the actual lock chain instead of relying on sleeps.
+async fn wait_for_lock(pool: &sqlx::PgPool, blocker: i32, prefix: &str) -> TestResult<i32> {
+    let pid = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let blocked: Option<i32> = sqlx::query_scalar(
+                // The logout update can queue behind an earlier stat save
+                // already waiting for the same character. Follow the chain.
+                "WITH RECURSIVE blocked(pid) AS (
+                    SELECT $1::int
+                    UNION
+                    SELECT a.pid FROM pg_stat_activity a JOIN blocked b
+                      ON b.pid=ANY(pg_blocking_pids(a.pid))
+                    WHERE a.datname=current_database() AND a.wait_event_type='Lock'
+                 )
+                 SELECT pid FROM pg_stat_activity JOIN blocked USING(pid)
+                 WHERE pid<>$1 AND query LIKE $2 LIMIT 1",
+            )
+            .bind(blocker)
+            .bind(prefix)
+            .fetch_optional(pool)
+            .await?;
+            if let Some(pid) = blocked {
+                return Ok::<_, sqlx::Error>(pid);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| "Expected a blocked fixture operation")??;
+    Ok(pid)
+}
+
+async fn disconnect_during_commit(mut east: Peer, mut west: Peer, restore: bool) -> TestResult<()> {
+    let connect: sqlx::postgres::PgConnectOptions = std::env::var("SILKROAD_TEST_DATABASE_URL")?
+        .parse()
+        .map_err(|_| "Invalid disposable database address")?;
+    if connect.get_host() != "127.0.0.1" || connect.get_port() != 55432 || connect.get_socket().is_some() {
+        return Err("Use only the disposable loopback database on port 55432".into());
+    }
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(connect)
+        .await?;
+    let mut gate = pool.begin().await?;
+    sqlx::query("SET LOCAL idle_in_transaction_session_timeout = '20s'")
+        .execute(&mut *gate)
+        .await?;
+    sqlx::query("SET LOCAL lock_timeout = '2s'").execute(&mut *gate).await?;
+    let sword_owner = if restore { "TradeEast" } else { "TradeWest" };
+    let gate_pid: i32 = sqlx::query_scalar(
+        "SELECT pg_backend_pid() FROM character_items i
+         JOIN characters c ON c.id=i.character_id
+         JOIN servers s ON s.identifier=c.server_id
+         WHERE s.port=25780 AND s.rpc_port=25337 AND c.charname=$1
+         AND i.slot=$2 AND i.item_obj_id=10775 AND i.upgrade_level=3
+         AND i.durability=42 AND i.variance=528 FOR UPDATE OF i",
+    )
+    .bind(sword_owner)
+    .bind(if restore { 19_i16 } else { 18_i16 })
+    .fetch_one(&mut *gate)
+    .await?;
+
+    start(&mut east, &mut west, 1).await?;
+    edit(
+        &mut east,
+        &mut west,
+        Op::OfferItem {
+            inventory_slot: if restore { 19 } else { 18 },
+        },
+    )
+    .await?;
+    edit(
+        &mut west,
+        &mut east,
+        Op::OfferItem {
+            inventory_slot: if restore { 17 } else { 18 },
+        },
+    )
+    .await?;
+    edit(
+        &mut east,
+        &mut west,
+        Op::OfferGold {
+            amount: if restore { 100 } else { 25 },
+        },
+    )
+    .await?;
+    edit(
+        &mut west,
+        &mut east,
+        Op::OfferGold {
+            amount: if restore { 25 } else { 100 },
+        },
+    )
+    .await?;
+    confirm(&mut east, &mut west).await?;
+    confirm(&mut west, &mut east).await?;
+    approve(&mut east, true).await?;
+    west.writer.write_packet(ExchangeApprove).await?;
+    let agent_pid = wait_for_lock(&pool, gate_pid, "SELECT id, slot, item_obj_id%").await?;
+
+    println!("PASS observed the settlement waiting on the original sword row");
+    // Neither new submissions nor cancellation can undo the stored ticket.
+    // A premature completion or final acknowledgement also fails receive().
+    east.writer.write_packet(ExchangeCancel).await?;
+    assert!(matches!(
+        receive::<ExchangeCancelResponse>(&mut east.reader).await,
+        ExchangeCancelResponse::Failure { .. }
+    ));
+    approve(&mut west, false).await?;
+    let (mut survivor, leaving) = if restore { (east, west) } else { (west, east) };
+    drop(leaving);
+    wait_for_lock(&pool, agent_pid, "UPDATE characters SET last_logout%").await?;
+    gate.rollback().await?;
+    if !restore {
+        assert_eq!(
+            receive::<ExchangeApproveResponse>(&mut survivor.reader).await,
+            ExchangeApproveResponse::Success
+        );
+    }
+    let _: ExchangeCompleted = receive(&mut survivor.reader).await;
+    approve(&mut survivor, false).await?;
+    println!(
+        "PASS settlement held, cancel and duplicate rejected, logout blocked behind both approvals, survivor completed"
+    );
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> TestResult<()> {
     let mode = std::env::args()
         .nth(1)
-        .expect("cancel, disconnect, full, verify-full, settle, or verify");
+        .expect("cancel, disconnect, full, verify-full, settle, preferences, commit-drop, commit-restore or verify");
     assert!(matches!(
         mode.as_str(),
-        "cancel" | "disconnect" | "settle" | "verify" | "full" | "verify-full"
+        "cancel"
+            | "disconnect"
+            | "settle"
+            | "preferences"
+            | "commit-drop"
+            | "commit-restore"
+            | "verify"
+            | "full"
+            | "verify-full"
     ));
     let pk2 = Pk2::open_readonly(std::env::var("SR_JOIN_MEDIA")?, "169841")?;
     let items = load_item_map(&pk2)?;
@@ -280,9 +455,13 @@ async fn main() -> TestResult<()> {
     );
 
     let full = mode == "full" || mode == "verify-full";
-    let mut a = join(true, mode == "verify", full).await?;
-    let mut b = join(false, mode == "verify", full).await?;
+    let transferred = matches!(mode.as_str(), "verify" | "preferences" | "commit-drop");
+    let mut a = join(true, transferred, full).await?;
+    let mut b = join(false, transferred, full).await?;
     tokio::time::sleep(Duration::from_millis(650)).await;
+    if mode == "preferences" {
+        return preference_race(&mut a, &mut b).await;
+    }
     // West has not replied yet. Unanswered and explicit refusal must
     // both keep the shared 3080 prompt closed.
     a.writer.write_packet(ExchangeInvite { target: b.uid }).await?;
@@ -301,6 +480,9 @@ async fn main() -> TestResult<()> {
     tokio::time::sleep(Duration::from_millis(200)).await;
     start(&mut a, &mut b, 0).await?;
     println!("PASS 3536 query, missing reply, 3537 refusal and opt-in");
+    if matches!(mode.as_str(), "commit-drop" | "commit-restore") {
+        return disconnect_during_commit(a, b, mode == "commit-restore").await;
+    }
     if mode == "verify" || mode == "verify-full" {
         return Ok(());
     }

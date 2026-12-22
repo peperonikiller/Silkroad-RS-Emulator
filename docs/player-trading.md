@@ -95,6 +95,15 @@ Set `SR_JOIN_MEDIA` to the supplied media pack. For each run, give the probe fre
 
 All six modes and both post-transfer reconnect checks passed in the isolated fixture. The tests also check a disabled preference, refusal, bag lock, overspending, duplicate item, clearing the last offer and the peer's replacement list.
 
+### Preference timing and disconnect during settlement
+
+On the post-transfer fixture, use fresh reservations for each mode. Run `preferences` to alternate allow and refusal immediately before the other socket invites. The diagnostic waits for either the recipient prompt or the sender refusal. The agent consumes the last 3537 in a frame before handling that frame's invitations or shared answers. A test that uses two sockets cannot guarantee simultaneous arrival. Different frames still observe the preference available at dispatch. The Bevy schedule test covers the same-frame rule.
+
+For the following pair of modes, also set `SILKROAD_TEST_DATABASE_URL` to the isolated PostgreSQL instance on loopback port 55432. The probe holds a lock on just the fixture sword and observes the waiting settlement, then checks that cancel and duplicate approval fail. It disconnects a socket and waits for its logout write to block behind the settlement, including any intermediate stat saves. Only then does it release the row and check the surviving client's completion. This is a real transfer. If interrupted, inspect the saved rows before continuing.
+
+1. Run `commit-drop`. The first approver disconnects. Both reconnecting users should see the original pre-trade fixture, East with 500 gold and West with 150.
+2. Run `commit-restore`. The final approver disconnects. This restores the post-transfer fixture. Run `verify` with fresh connections. Confirm both original row IDs, wear, stack sizes and gold in SQL.
+
 ## Verification and release gate
 
 Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The error text is mapped above. The example choice of error for a particular request remains provisional. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.
