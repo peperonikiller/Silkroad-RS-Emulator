@@ -31,4 +31,8 @@ The 1.696 stable sells Ironclad at zero-based slot 3 on its first tab. A level 1
 
 Run `cargo test --locked -p silkroad-protocol mounts` and `cargo test --locked -p silkroad-agent --features riding-horses --bins`. With the local Media path set in `SILKROAD_MEDIA_PK2`, add `riding_scroll_consumption -- --ignored` to the latter command for the pack test. It checks under-level use, one scroll consumed, duplicate use, foreign commands, model, HP and speed. The isolated agent has also passed startup and shutdown with both trading and mounts enabled.
 
-For the pending official check, use the Jangan stable on a disposable character. Try the first horse at level 9 and again at 10. Inspect the scroll count, mounted pose, speed, a click across a region boundary, a second player's view, dismissal, reconnect and a repeated use. Confirm HP and packet order before enabling for mixed clients.
+### Official 1.696 playtest
+
+With the shop fix in `77d49cc` and agent `2a71769` running with both trading and riding, the tester reconnected and used the Ironclad scroll while stationary. The 704C type bytes were `30 0C 03 02` in hex. The server spawned model 3918 with 8,875 HP, accepted 15 mounted movement commands and handled 70CB for the same vehicle. The tester confirmed riding and dismount on screen. The saved quantity went from one to zero. No database migration was required.
+
+Still to check live are post-use reconnect, a second player's view, a region crossing, other tiers, exact speed and HP display. For the low-level boundary, try the Red Horse at levels 9 and 10 on a disposable character.
