@@ -127,6 +127,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|i| i.content_data.equipment_data.as_ref()).map(|e| (e.plus_level, e.durability));
         println!("3013 gold={} weapon={:?} bag={:?}", spawn.gold, slots(6), slots(17));
         match mode {
+            "broken-weapon" | "fixed-weapon" => {
+                let broken = mode == "broken-weapon";
+                assert_eq!(inventory.len(), 2);
+                assert_eq!(spawn.gold, if broken { 99938 } else { 99448 });
+                assert_eq!(slots(6), Some((3, if broken { 0 } else { 47 })));
+                assert_eq!(slots(17), Some((2, 66)));
+            }
             "store-gear" | "retrieve-gear" | "retrieved-gear" => {
                 assert_eq!(slots(6), Some((3, 47)));
                 assert_eq!(spawn.gold, if mode == "store-gear" { 99938 } else { 99838 });
@@ -215,6 +222,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(macro_mask, MACRO_POTION | MACRO_SKILL | MACRO_HUNT);
     println!("PASS 3555 MacroStatus::Possible(mask=0x{macro_mask:02x}) (Auto Potion | Auto Skill | Auto Hunt)");
     writer.write_packet(FinishLoading).await?;
+    let mut initial_attack = None;
     let mut finished = false;
     let mut merchant = None;
     let mut ordinary = None;
@@ -230,6 +238,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(err) => panic!("receiving world packets: {err:?}"),
             };
             match packet.opcode() {
+                CharacterStatsMessage::ID => {
+                    initial_attack = Some(packet.into_packet::<CharacterStatsMessage>().unwrap().phys_attack_max);
+                },
                 CharacterFinished::ID => finished = true,
                 GroupEntitySpawnStart::ID => { packet.into_packet::<GroupEntitySpawnStart>().unwrap(); },
                 GroupEntitySpawnEnd::ID => { packet.into_packet::<GroupEntitySpawnEnd>().unwrap(); },
@@ -248,6 +259,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }).await.expect("world entry and required Constantinople NPCs");
     println!("PASS world entry and NPCs visible");
 
+    if matches!(fixture.as_deref(), Some("broken-weapon" | "fixed-weapon")) {
+        let fixed = fixture.as_deref() == Some("fixed-weapon");
+        assert_eq!(initial_attack, Some(if fixed { 42 } else { 7 }));
+        println!("PASS 303D login maximum physical attack {}", initial_attack.unwrap());
+        if fixed { return Ok(()); }
+    }
     if storage {
         let npc_unique_id = warehouse.unwrap();
         let deposit = fixture.as_deref() == Some("store-gear");
@@ -348,6 +365,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(matches!(receive::<TargetEntityResponse>(&mut reader).await.result, TargetEntityResult::Success(_)));
         writer.write_packet(NpcTalkRequest { unique_id, option: NPC_SHOP_OPTION }).await?;
         assert!(matches!(receive::<NpcTalkResponse>(&mut reader).await, NpcTalkResponse::Success { .. }));
+        if fixture.as_deref() == Some("broken-weapon") {
+            writer.write_packet(request(Some(6))).await?;
+            let update = receive::<ItemDurabilityUpdate>(&mut reader).await;
+            assert_eq!((update.slot, update.durability), (6, 47));
+            assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Success));
+            let stats = receive::<CharacterStatsMessage>(&mut reader).await;
+            assert_eq!(stats.phys_attack_max, 42);
+            println!("PASS broken weapon repair restores 47 durability and 42 maximum physical attack");
+            return Ok(());
+        }
         if fixture.as_deref() == Some("six-sales") {
             for slot in 17..=22 {
                 writer.write_packet(InventoryOperation { data: InventoryOperationRequest::SellItem {
