@@ -1,5 +1,9 @@
 # Agent instructions for both Silkroad repositories
 
+## Read first
+
+Before planning or changing code, read [ROADMAP.md](ROADMAP.md) and check the [shared progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) when connected. For unassigned work, choose the highest-priority open feature and check for concurrent work. Follow the owner's explicit assignment when one is given. Include the roadmap priority and verification stage in the handoff.
+
 ## Order of work
 
 1. **Make the server work with the official iSRO 1.696 client first.** Start with the smallest reproducible interaction on the local test server. Record the client version, starting state, player action, expected response, observed response and any change after reconnecting.
@@ -18,7 +22,7 @@ The current development priority is official-client compatibility. Leave the F10
 
 ## Collaboration
 
-- Read the relevant README and existing tests first. Check the current branch, remotes and working tree. Fetch the team remote before starting connected work. Preserve other people's edits and avoid broad formatting changes.
+- After the roadmap, read the relevant README and existing tests. Check the current branch, remotes and working tree. Fetch the team remote before starting connected work. Preserve other people's edits and avoid broad formatting changes.
 - Use a small feature branch and focused commits. When both repositories change, link the two pull requests, name the server revision the client needs and merge the server change first. Update documentation and regression tests with behavior changes.
 - Add a new migration for schema changes. Keep applied migrations stable. Test on an empty or disposable database first. Keep ports bound locally and leave active player sessions, saved characters and running services alone unless the requested work authorizes a change.
 - Keep account credentials, service tokens, player exports, logs, private captures, local settings, SDK binaries, game executables and PK2 archives out of Git. Share sanitized reproductions. Inspect the staged files before pushing, especially generated content.

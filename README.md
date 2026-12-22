@@ -1,5 +1,9 @@
 # Silkroad RS Emulator
 
+> [!IMPORTANT]
+> **[Read the development roadmap first](ROADMAP.md)** · [Shared progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
+> Verify each server feature with the official iSRO 1.696 client before integrating it in the Rust client.
+
 A Rust server for local development against the official **iSRO 1.696** client. The companion [Rust client](https://github.com/peperonikiller/Silkroad-Rust-Client) uses the server's protocol and game-data crates.
 
 **Development priority** — get each interaction working with the official client, verify the result on the server, then bring the Rust client up to the same behavior. Read [AGENTS.md](AGENTS.md) before contributing. The F10 Item Mall is reserved for the final phase.
