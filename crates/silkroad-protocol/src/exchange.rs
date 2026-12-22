@@ -113,6 +113,28 @@ pub struct ExchangePeerItems {
     pub rows: Vec<InventoryItemData>,
 }
 
+/// Extend an agent registry that already owns 3080 (party) and 7034/B034
+/// (inventory). Only the peer layout is used for removal refreshes.
+pub fn register_agent_packets(
+    builder: skrillax_stream::registry::PacketRegistryBuilder,
+) -> skrillax_stream::registry::PacketRegistryBuilder {
+    builder
+        .register_incoming::<ExchangeInvite>()
+        .register_incoming::<ExchangeConfirm>()
+        .register_incoming::<ExchangeApprove>()
+        .register_incoming::<ExchangeCancel>()
+        .register_outgoing::<ExchangeInviteResponse>()
+        .register_outgoing::<ExchangeConfirmResponse>()
+        .register_outgoing::<ExchangeApproveResponse>()
+        .register_outgoing::<ExchangeCancelResponse>()
+        .register_outgoing::<ExchangeStarted>()
+        .register_outgoing::<ExchangePeerConfirmed>()
+        .register_outgoing::<ExchangeCompleted>()
+        .register_outgoing::<ExchangeCancelled>()
+        .register_outgoing::<ExchangePeerUpdate>()
+        .register_outgoing::<ExchangePeerItems>()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +144,14 @@ mod tests {
     };
     use crate::party::{InvitationAnswer, PartyInvitation};
     use skrillax_serde::SerdeContext;
+
+    #[test]
+    fn exchange_registry_coexists_with_shared_party_and_inventory_packets() {
+        use crate::inventory::InventoryPacketRegistryExt;
+        use skrillax_stream::registry::PacketRegistry;
+        let shared = crate::party::register_agent_packets(PacketRegistry::builder()).register_inventory_packets();
+        register_agent_packets(shared).build().expect("duplicate exchange registration");
+    }
 
     fn exact<T: Serialize + Deserialize + ByteSize + Packet>(op: u16, value: T, expected: &[u8]) {
         let ctx = SerdeContext::default();
