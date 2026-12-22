@@ -3,13 +3,74 @@ use std::io::Read;
 
 const MAX_SKILLS: usize = 64;
 
+// 1.696 writes a 72-byte v3 block (006EBF73). Only edit the player HP
+// and MP fields from ED43C0. Other slots and native padding must survive.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PotionConfig([u8; 72]);
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PotionRule {
+    pub item: u32,
+    pub percent: u8,
+    pub checked: bool,
+}
+
+impl Default for PotionConfig {
+    fn default() -> Self {
+        Self([0; 72])
+    }
+}
+
+impl PotionConfig {
+    pub fn rules(&self) -> [PotionRule; 2] {
+        std::array::from_fn(|i| {
+            let row = &self.0[i * 8..][..8];
+            PotionRule {
+                item: u32::from_le_bytes(row[..4].try_into().unwrap()),
+                percent: row[4],
+                checked: row[5] == 1,
+            }
+        })
+    }
+
+    pub fn update(mut self, rules: [PotionRule; 2]) -> Self {
+        for (row, rule) in self.0.chunks_exact_mut(8).zip(rules) {
+            row[..4].copy_from_slice(&rule.item.to_le_bytes());
+            row[4] = rule.percent;
+            row[5] = u8::from(rule.checked);
+        }
+        self
+    }
+
+    pub fn request(&self) -> crate::character::MacroRequest {
+        let mut config_bytes = vec![3, 0, self.0[68]];
+        config_bytes.extend_from_slice(&self.0);
+        crate::character::MacroRequest::SaveConfig { section: 0, config_bytes }
+    }
+
+    pub fn snapshot(self, enabled: bool) -> MacroSection {
+        let mut body = vec![3, 0, 72, 0];
+        body.extend_from_slice(&self.0);
+        MacroSection { section: 0, enabled, body }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MacroSection {
     section: u8,
+    enabled: bool,
     body: Vec<u8>,
 }
 
 impl MacroSection {
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn potion_config(&self) -> Option<PotionConfig> {
+        (self.section == 0).then(|| PotionConfig(self.body[4..].try_into().unwrap()))
+    }
+
     pub fn section(&self) -> u8 {
         self.section
     }
@@ -31,7 +92,7 @@ impl MacroSection {
             Some(expected) => take_word(&mut bytes)? as usize == expected && bytes.len() == expected,
             None => SkillSections::read(&mut bytes).is_some() && bytes.is_empty(),
         };
-        valid.then_some(Self { section, body })
+        valid.then_some(Self { section, body, enabled: false })
     }
 
     pub fn merge_update(section: u8, update: &[u8], previous: Option<&Self>) -> Option<Self> {
@@ -89,8 +150,7 @@ impl ByteSize for MacroSection {
 impl Serialize for MacroSection {
     fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
         self.section.write_to(writer, ctx)?;
-        // The original server switches the running macro off on logout.
-        0u8.write_to(writer, ctx)?;
+        u8::from(self.enabled).write_to(writer, ctx)?;
         writer.extend_from_slice(&self.body);
         Ok(())
     }
@@ -102,7 +162,7 @@ impl Deserialize for MacroSection {
         ctx: &SerdeContext,
     ) -> Result<Self, SerializationError> {
         let section = u8::read_from(reader, ctx)?;
-        let _enabled = u8::read_from(reader, ctx)?;
+        let enabled = u8::read_from(reader, ctx)? == 1;
         let version = u16::read_from(reader, ctx)?;
         let mut body = version.to_le_bytes().to_vec();
         match section {
@@ -116,7 +176,9 @@ impl Deserialize for MacroSection {
             },
             _ => return Err(invalid_settings().into()),
         }
-        Self::from_saved(section, body).ok_or_else(|| invalid_settings().into())
+        let mut settings = Self::from_saved(section, body).ok_or_else(invalid_settings)?;
+        settings.enabled = enabled;
+        Ok(settings)
     }
 }
 
@@ -196,6 +258,32 @@ fn take_list<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_potion_save_preserves_non_player_fields_and_master_switch() {
+        use crate::character::{MacroRequest, MacroStatus, MACRO_POTION};
+        let mut update = vec![3, 0, 1];
+        update.extend([8, 0, 0, 0, 61, 1, 0, 0, 15, 0, 0, 0, 45, 1, 0, 0]);
+        update.resize(75, 0);
+        update[35] = 29;
+        update[71] = 1;
+        assert!(MacroSection::merge_update(0, &update[..74], None).is_none());
+        let saved = MacroSection::merge_update(0, &update, None).unwrap().potion_config().unwrap();
+        let mut rules = saved.rules();
+        assert_eq!(rules[0], PotionRule { item: 8, percent: 61, checked: true });
+        assert_eq!(rules[1], PotionRule { item: 15, percent: 45, checked: true });
+        rules[1].percent = 72;
+        let changed = saved.update(rules);
+        update[15] = 72;
+        assert_eq!(changed.request(), MacroRequest::SaveConfig { section: 0, config_bytes: update });
+        let ctx = SerdeContext::default();
+        let mut bytes = bytes::BytesMut::new();
+        MacroStatus::Possible(MACRO_POTION, vec![changed.snapshot(true)]).write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..9], &[0, 1, 1, 0, 1, 3, 0, 72, 0]);
+        let MacroStatus::Possible(_, list) = MacroStatus::read_from(&mut &bytes[..], &ctx).unwrap() else { panic!() };
+        assert!(list[0].enabled());
+        assert_eq!(list[0].potion_config(), Some(changed));
+    }
 
     #[test]
     fn partial_skill_save_keeps_other_slots_and_lists() {

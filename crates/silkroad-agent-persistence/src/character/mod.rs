@@ -50,6 +50,27 @@ impl CharacterPersistence {
         Ok(mask.map(|value| value as u64))
     }
 
+    // Switch and config messages can arrive together. Independent conflict
+    // updates ensure that neither writer can revert the other one's fields.
+    pub async fn save_potion_switch(
+        &self, owner: CharacterOwner, character: u32, enabled: bool, empty_config: &[u8],
+    ) -> Result<bool, sqlx::Error> {
+        let update = sqlx::query(
+            "INSERT INTO character_macro_settings (character_id, section, config, potion_enabled)
+             SELECT id, 0, $4, $5 FROM characters
+             WHERE id = $1 AND user_id = $2 AND server_id = $3 AND deletion_end IS NULL
+             ON CONFLICT (character_id, section) DO UPDATE
+             SET potion_enabled = EXCLUDED.potion_enabled",
+        )
+        .bind(i64::from(character))
+        .bind(owner.user_id)
+        .bind(i32::from(owner.server_id))
+        .bind(empty_config)
+        .bind(enabled)
+        .execute(&self.pool).await?;
+        Ok(update.rows_affected() == 1)
+    }
+
     pub async fn save_macro_settings(
         &self, owner: CharacterOwner, character: u32, section: u8, header_option: Option<u8>, config: &[u8],
     ) -> Result<bool, sqlx::Error> {
@@ -206,7 +227,7 @@ pub struct WorldJoinCharacter {
     pub skills: Vec<(u32, u8)>,
     pub hotbar: Vec<(u8, u8, u32)>,
     pub quests: Vec<StoredQuest>,
-    pub macro_settings: Vec<(i16, Vec<u8>)>,
+    pub macro_settings: Vec<(i16, Vec<u8>, bool)>,
     pub guide_flags: u64,
 }
 
