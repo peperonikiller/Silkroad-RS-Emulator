@@ -1,0 +1,39 @@
+# Local 1.696 login and movement checks
+
+## Login
+
+The December 20 22:26:42 and December 21 00:50:29 local client dumps both show an access violation reading null at 0x0072E1B1. They share the same game startup stack through 0x00FE8F20, 0x007D6280 and 0x00905240. The row identifiers at the same caller frame differ (0x4C61 and 0x57FA). No single bad character, item, fortress record or packet has been established as the cause.
+
+REA identified the local x86 executable with SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. Its deep analysis timed out. The focused headless Ghidra output is in the Rust client's `target/day-ghidra` directory, especially LoadingPath, RosterCrash, MotionInput, RequestCallers, MentorPage, StateChange and PaceMode. The executable and PK2 files were left unchanged.
+
+The two login requests preceded the crashes by about a second. They reached the gateway 10.641 and 9.663 seconds after the TCP ping list request. Separate successful sessions logged in at 4.788 and 19.913 seconds. This is a small sample and loading time remains a hypothesis.
+
+The gateway now waits until 20 seconds after the first 0x6107 before reserving the agent slot for sessions authenticated between one and twenty seconds. Subsecond sessions keep the fast path. This timing heuristic can also delay a slow Rust login. Repeated pings do not extend the deadline. The current session's logs are in `logs/gateway-handoff.log` and `logs/agent-motion.err` under the workspace root. The first three roster checks are in `logs/agent-handoff.err`. Run `python tools/login_trace.py` from the emulator directory for a local timestamp summary, including any new client dump.
+
+The opt-in Rust test `session::local_roster_handoff` uses the existing local login and stops before world entry. With the account offline, set `SRO_ROSTER_TEST_PAUSE_MS` to 9663, 10641 or 0 and run `cargo test --locked --offline --bin silkroad-rust-client local_roster_handoff -- --ignored --nocapture` in the Rust client directory. Each timing returned three characters on the live server. This test exercises the server, not the native loading code.
+
+For native verification, use Play Local Silkroad and sign in at normal speed. Repeat on fresh launches, including one login around ten seconds after the server list appears. Confirm character selection and entry into the world. Check the timeline for any new exception. A crash before the gateway handoff would be evidence against the timing workaround.
+
+## Client requests
+
+| Request | Server behavior |
+| --- | --- |
+| 0x7023 | Reads a two-byte final heading, preserves movement input order, stops active motion and protects combat and pickup goals. |
+| 0x704F | Handles walk, run and sitting through the agent. Successful state changes use 0x30BF. The native 0xB04F handler treats success as unexpected. |
+| 0x747D | Returns an empty mentor page via 0xB47D. No mentor registration or recruitment database exists yet. |
+| Character list action 9 | Refreshes job distribution on startup and calculates both whole percentages from the actual counts. |
+| Character list action 0x10 | Reads a length-prefixed character name followed by 1 for Hunter or 2 for Thief. Validates roster ownership, stores the job for the account and shard, then acknowledges it. |
+
+## Hunter selection disconnect
+
+Two official logins reached character selection. The first Hunter confirmation disconnected on unknown action 0 and the second on 71 after consuming 0. The discarded bytes were the high byte of the name length and the G in GuildTest. The native request writer at 0xEC71B0 calls 0x876020 to write a 16-bit length and the character name before the one-byte job. The old decoder consumed only the length's low byte as the job. The corrected test checks the entire buffer, including truncation before the job. The zero-action workaround was removed. A confirmed choice affects the account on that shard. No job is assigned by the test on the live account.
+
+Confirm walk, run, sit, stand and stopping continuous movement in the official client. A second observer should see position and posture changes. The Rust movement extension remains available. Stall opening (0x70B1), settings (0x7402) and 0x3091 need further verification before implementing state changes.
+
+## Verification on December 21
+
+After the named job request fix, a third official session reached the roster at 01:37:40 local time. The agent confirmed Hunter at 01:37:47, and a separate database read confirmed job 1. GuildTest entered the world at 01:37:54. The agent recorded sit and stand at 01:38:05 and 01:38:07, followed by movement, combat and a region crossing. See `logs/agent-job.err`. These sessions did not reproduce the earlier null read. They do not establish its root cause.
+
+The final server suite passed 100 tests. Three additional PostgreSQL tests passed separately using temporary tables for mailbox privacy, attachment claims and quest progression. The Rust client passed 144 tests outside the login probe. After restarting the final agent, the probe returned all three characters in 20.07 seconds with a 9.663-second simulated user pause and 0.26 seconds without a pause. The account never entered the world in those checks.
+
+For logs, see `target/motion-suite.log`, `target/motion-db.log` and `target/motion-quest.log` in the emulator and `target/login-client-suite.log`, `target/motion-roster-9663.log` and `target/motion-roster-0.log` in the Rust client.

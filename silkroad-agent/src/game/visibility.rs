@@ -1,0 +1,328 @@
+use crate::agent::component::{Agent, MovementState};
+use crate::agent::state::{Dead, MovementTarget, Moving};
+use crate::game::recovery::{Recovery, ReturnGate};
+use crate::comp::drop::Drop;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::monster::Monster;
+use crate::comp::net::Client;
+use crate::comp::npc::NPC;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::visibility::{Invisible, Visibility};
+use crate::comp::{EntityReference, GameEntity};
+use crate::game::player_activity::PlayerActivity;
+use bevy::prelude::*;
+use cgmath::num_traits::Pow;
+use silkroad_data::DataEntry;
+use silkroad_definitions::Region;
+use silkroad_game_base::{ItemTypeData, MovementSpeed};
+use silkroad_navmesh::region::GridRegion;
+use silkroad_protocol::community::GuildInformation;
+use silkroad_protocol::inventory::CharacterSpawnEquipmentItem;
+use silkroad_protocol::movement::{EntityMovementState, MovementType};
+use silkroad_protocol::spawn::{
+    EntityTypeSpawnData, GroupEntitySpawnData, GroupEntitySpawnEnd, GroupEntitySpawnStart, GroupSpawnDataContent,
+    GroupSpawnType,
+};
+use silkroad_protocol::world::{
+    ActionState, ActiveBuffData, ActiveScroll, AliveState, BodyState, EntityState, InteractOptions, JobType,
+    PlayerKillState, PvpCape,
+};
+use std::collections::{BTreeMap, HashSet};
+use tracing::{instrument, trace};
+
+static EMPTY_VEC: Vec<(Entity, &Position, &GameEntity)> = vec![];
+
+#[instrument(level = "trace", skip_all)]
+pub(crate) fn visibility_update(
+    activity: Res<PlayerActivity>,
+    mut query: Query<(Entity, &GameEntity, &mut Visibility, &Position), Without<Recovery>>,
+    lookup: Query<(Entity, &Position, &GameEntity), (Without<Invisible>, Without<Recovery>)>,
+) {
+    let grouped = lookup.iter().fold(
+        BTreeMap::new(),
+        |mut acc: BTreeMap<Region, Vec<(Entity, &Position, &GameEntity)>>, (entity, pos, game_entity)| {
+            acc.entry(pos.position().region())
+                .or_default()
+                .push((entity, pos, game_entity));
+            acc
+        },
+    );
+
+    query.par_iter_mut().for_each(|(entity, game_entity, mut visibility, position)| {
+        let my_region = position.position().region();
+        let close_regions = my_region.with_grid_neighbours();
+        if close_regions.iter().any(|region| activity.is_region_active(region)) {
+            let entities_in_range: HashSet<EntityReference> = close_regions
+                    .iter()
+                    .flat_map(|region| grouped.get(region).unwrap_or(&EMPTY_VEC))
+                    .filter(|(other_entity, _, _)| other_entity.index() != entity.index())
+                    .filter(|(_, other_position, _)| {
+                        position.distance_to(other_position) < (visibility.visibility_radius.pow(2))
+                    })
+                .map(|(entity, _, game_entity)| EntityReference(*entity, **game_entity))
+                .collect();
+
+            let removed: Vec<EntityReference> = visibility
+                .entities_in_radius
+                .difference(&entities_in_range)
+                .copied()
+                .collect();
+            let added: Vec<EntityReference> = entities_in_range
+                .difference(&visibility.entities_in_radius)
+                .copied()
+                .collect();
+
+            for reference in removed.iter() {
+                trace!(player = ?game_entity.unique_id, "Removed entity {} from visibility.", reference.1.unique_id);
+                visibility.entities_in_radius.remove(reference);
+            }
+
+            for reference in added.iter() {
+                trace!(player = ?game_entity.unique_id, "Added entity {} to visibility.", reference.1.unique_id);
+                visibility.entities_in_radius.insert(*reference);
+            }
+
+            visibility.added_entities.extend(added);
+            visibility.removed_entities.extend(removed);
+        }
+    });
+}
+
+pub(crate) fn player_visibility_update(
+    guilds:Res<crate::chat::guild::Directory>,
+    mut query: Query<(&Client, &GameEntity, &mut Visibility), Without<Recovery>>,
+    lookup: Query<
+        (
+            &Position,
+            Option<&PlayerInventory>,
+            Option<&Agent>,
+            Option<&Player>,
+            Option<&Monster>,
+            Option<&Drop>,
+            Option<&NPC>,
+            Has<ReturnGate>,
+            Has<Dead>,
+            Option<&Moving>,
+            Has<crate::agent::state::Sitting>,
+            Option<&MovementState>,
+            Option<&ActiveStatusEffects>,
+            Option<&crate::comp::player::Buffed>,
+        ),
+        (Without<Invisible>, Without<Recovery>),
+    >,
+) {
+    for (client, player, mut visibility) in query.iter_mut() {
+        let mut spawns = Vec::new();
+        let mut appearances = Vec::new();
+        for reference in visibility.added_entities.iter() {
+            let added = reference.0;
+            let entity = reference.1;
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables)) =
+                lookup.get(added)
+            {
+                let spawn_motion = || {
+                    let mode = match speed.map(|speed| **speed) {
+                        Some(MovementSpeed::Walking) => MovementType::Walking,
+                        _ => MovementType::Running,
+                    };
+                    match moving.map(|moving| moving.parameter) {
+                        Some(MovementTarget::Location(destination)) if !dead => {
+                            let local = destination.to_local();
+                            EntityMovementState::moving(
+                                mode,
+                                local.0.id(),
+                                local.1.x.round().clamp(0.0, 1920.0) as u16,
+                                local.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
+                                local.1.z.round().clamp(0.0, 1920.0) as u16,
+                            )
+                        },
+                        _ => EntityMovementState::standing(mode, 0, pos.rotation().into()),
+                    }
+                };
+                if let Some(player) = player_opt {
+                    let Some(agent) = agent_opt else { continue };
+                    if let Some(flags) = player.preferences.appearance {
+                        appearances.push(silkroad_protocol::world::AppearanceUpdate { uid: entity.unique_id, flags });
+                    }
+                    let mut state = entity_state_from_agent(agent, dead, status_opt);
+                    if let Some(items)=consumables {
+                        if let Some(b)=&items.speed_drug {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
+                        if let Some(b)=&items.flower_buff {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
+                    }
+                    if seated && !dead {
+                        state.action_state = ActionState::Sitting;
+                    }
+                    let items = inventory_opt
+                        .map(|inv| {
+                            inv.equipment_items()
+                                .map(|(_, item)| {
+                                    CharacterSpawnEquipmentItem::new(
+                                        item.reference.ref_id(),
+                                        item.upgrade_level(),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::character(
+                        entity.ref_id,
+                        player.character.scale,
+                        0,
+                        PvpCape::None,
+                        player.character.beginner_mark,
+                        inventory_opt.map(|inv| inv.size() as u8).unwrap_or(0),
+                        items,
+                        5,
+                        vec![],
+                        None,
+                        entity.unique_id,
+                        pos.as_protocol(),
+                        spawn_motion(),
+                        state,
+                        player.character.name.clone(),
+                        PlayerKillState::None,
+                        String::new(),
+                        guilds.0.get(&added).map(|(id,name)| GuildInformation::new(*id,name.clone(),0,0,0,0)).unwrap_or_default(),
+                    )));
+                } else if let Some(monster) = monster_opt {
+                    let agent = agent_opt.unwrap();
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::monster(
+                        entity.ref_id,
+                        entity.unique_id,
+                        pos.as_protocol(),
+                        spawn_motion(),
+                        entity_state_from_agent(agent, dead, status_opt),
+                        // Somehow doesn't matter right now *shrug*
+                        InteractOptions::None,
+                        monster.rarity,
+                        0,
+                    )));
+                } else if let Some(drop) = item_opt {
+                    spawns.push(GroupSpawnDataContent::spawn(spawndata_from_item(
+                        entity, pos, drop, player,
+                    )));
+                } else if gate {
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::TeleportGate {
+                        ref_id: entity.ref_id,
+                        unique_id: entity.unique_id,
+                        position: pos.as_protocol(),
+                        structure_flags: [0; 3],
+                        state: 1,
+                        runtime_data: [0; 2],
+                    }));
+                } else if let Some(npc) = npc_opt {
+                    let agent = agent_opt.unwrap();
+                    let mut position = pos.as_protocol();
+                    position.heading = npc.raw_heading;
+                    let movement = EntityMovementState::standing(MovementType::Running, 0, npc.raw_heading);
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::npc(
+                        entity.ref_id,
+                        entity.unique_id,
+                        position,
+                        movement,
+                        entity_state_from_agent(agent, dead, None),
+                        InteractOptions::None,
+                    )));
+                }
+            }
+        }
+
+        send_group_spawn_packet(client, GroupSpawnType::Spawn, spawns);
+        // The native client resolves the actor immediately when reading B402.
+        for update in appearances {
+            client.send(update);
+        }
+
+        let mut despawns = Vec::new();
+        for reference in visibility.removed_entities.iter() {
+            despawns.push(GroupSpawnDataContent::despawn(reference.1.unique_id));
+        }
+
+        send_group_spawn_packet(client, GroupSpawnType::Despawn, despawns);
+
+        visibility.added_entities.clear();
+        visibility.removed_entities.clear();
+    }
+}
+
+fn entity_state_from_agent(
+    agent: &Agent,
+    dead: bool,
+    status: Option<&ActiveStatusEffects>,
+) -> EntityState {
+    let active_buffs = status
+        .map(|s| {
+            s.buffs
+                .iter()
+                .map(|b| ActiveBuffData::new(b.skill_id, b.token))
+                .collect()
+        })
+        .unwrap_or_default();
+    EntityState {
+        alive: if dead { AliveState::Dead } else { AliveState::Alive },
+        unknown1: 0,
+        action_state: ActionState::None,
+        body_state: if status.is_some_and(ActiveStatusEffects::is_berserk) { BodyState::Berserk { enhanced:false } } else {BodyState::None},
+        unknown2: 0,
+        walk_speed: agent.walking_speed,
+        run_speed: agent.running_speed,
+        berserk_speed: agent.berserk_speed,
+        active_buffs,
+    }
+}
+
+fn spawndata_from_item(
+    entity: GameEntity,
+    pos: &Position,
+    drop: &Drop,
+    for_player: &GameEntity,
+) -> EntityTypeSpawnData {
+    match drop.item.type_data {
+        ItemTypeData::Equipment { upgrade_level } => EntityTypeSpawnData::equipable_item(
+            entity.ref_id,
+            upgrade_level,
+            entity.unique_id,
+            pos.as_protocol(),
+            drop.owner
+                .map(|owner| owner.1.unique_id)
+                .filter(|id| *id != for_player.unique_id),
+            0,
+        ),
+        ItemTypeData::COS | ItemTypeData::Consumable { .. } => EntityTypeSpawnData::consumable_item(
+            entity.ref_id,
+            entity.unique_id,
+            pos.as_protocol(),
+            drop.owner
+                .map(|owner| owner.1.unique_id)
+                .filter(|id| *id != for_player.unique_id),
+            0,
+        ),
+        ItemTypeData::Gold { amount } => EntityTypeSpawnData::gold(
+            entity.ref_id,
+            amount,
+            entity.unique_id,
+            pos.as_protocol(),
+            drop.owner
+                .map(|owner| owner.1.unique_id)
+                .filter(|id| *id != for_player.unique_id),
+            0,
+        ),
+    }
+}
+
+pub(crate) fn clear_visibility(mut query: Query<&mut Visibility, Without<Player>>) {
+    for mut visibility in query.iter_mut() {
+        visibility.added_entities.clear();
+        visibility.removed_entities.clear();
+    }
+}
+
+fn send_group_spawn_packet(client: &Client, mode: GroupSpawnType, spawns: Vec<GroupSpawnDataContent>) {
+    if !spawns.is_empty() {
+        client.send(GroupEntitySpawnStart::new(mode, spawns.len() as u16));
+        client.send(GroupEntitySpawnData::new(spawns));
+        client.send(GroupEntitySpawnEnd);
+    }
+}

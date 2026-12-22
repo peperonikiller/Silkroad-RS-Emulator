@@ -1,0 +1,410 @@
+//! Server-authoritative NPC purchases. Validate the complete trade, including
+//! every token stack and destination, before changing the live inventory.
+use super::*;
+use crate::world::ShopOffer;
+use silkroad_data::itemdata::RefItemData;
+use silkroad_protocol::inventory::{ExpendableItemContentData, InventoryOperationError as Error, ItemContentData};
+use silkroad_protocol::world::NPC_MENU_BIT_SHOP;
+
+pub(super) fn shop_id(
+    lookup: &EntityLookup,
+    npcs: &Query<(&Position, &NPC, &GameEntity)>,
+    player: &Position,
+    uid: u32,
+) -> Option<u32> {
+    let (position, npc, entity) = npcs.get(lookup.get_entity_for_id(uid)?).ok()?;
+    (npc.menu == NpcMenu::Shop
+        && npc.option_mask & (1u64 << NPC_MENU_BIT_SHOP) != 0
+        && position.position().distance2(player.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ)
+        .then_some(entity.ref_id)
+}
+
+pub(super) fn can_repair(code: &str) -> bool {
+    code.ends_with("_SMITH") || code.ends_with("_ARMOR")
+}
+
+struct Purchase {
+    debits: Vec<(MainInventorySlot, Option<Item>)>,
+    destination: MainInventorySlot,
+    product: Item,
+    price: u64,
+}
+
+fn bag_slots(inventory: &Inventory) -> impl Iterator<Item = MainInventorySlot> + '_ {
+    (0..inventory.size() as u8).filter_map(|raw| match inventory.slot_from_raw(raw) {
+        Ok(slot @ MainInventorySlot::Bag(_)) => Some(slot),
+        _ => None,
+    })
+}
+
+impl Purchase {
+    fn plan(
+        inventory: &Inventory,
+        balance: u64,
+        offer: &ShopOffer,
+        reference: &'static RefItemData,
+        packages: u16,
+    ) -> Result<Self, Error> {
+        let quantity = packages.checked_mul(offer.units).ok_or(Error::InvalidTarget)?;
+        if quantity == 0
+            || quantity > i16::MAX as u16
+            || !reference.common.service
+            || reference.ref_id() != offer.item_id
+        {
+            return Err(Error::InvalidTarget);
+        }
+        let price = offer
+            .gold
+            .checked_mul(u64::from(packages))
+            .ok_or(Error::InvalidTarget)?;
+        if price > balance {
+            return Err(Error::NotEnoughGold);
+        }
+        let type_data = match ObjectType::from_type_id(&reference.common.type_id) {
+            Some(ObjectType::Item(ObjectItem::Equippable(_))) if quantity == 1 => ItemTypeData::Equipment {
+                upgrade_level: offer.upgrade,
+            },
+            Some(ObjectType::Item(ObjectItem::Consumable(_))) if quantity <= reference.max_stack_size => {
+                ItemTypeData::Consumable { amount: quantity }
+            },
+            _ => return Err(Error::InvalidTarget),
+        };
+        let mut product = Item {
+            reference,
+            variance: type_data.upgrade_level().map(|_| 0),
+            type_data,
+        };
+        let mut preview = inventory.preview();
+        let mut debits = Vec::new();
+        for &(id, unit_cost) in &offer.tokens {
+            let mut owed = unit_cost.checked_mul(u64::from(packages)).ok_or(Error::InvalidTarget)?;
+            for slot in bag_slots(inventory) {
+                let Some(item) = preview.get_item_at(slot) else {
+                    continue;
+                };
+                if item.reference.ref_id() != id || !matches!(item.type_data, ItemTypeData::Consumable { .. }) {
+                    continue;
+                }
+                let count = owed.min(u64::from(item.stack_size())) as u16;
+                if count == 0 || count > i16::MAX as u16 {
+                    return Err(Error::InvalidTarget);
+                }
+                preview.take_from_slot(slot, count).map_err(|_| Error::InvalidTarget)?;
+                debits.push((slot, preview.get_item_at(slot).copied()));
+                owed -= u64::from(count);
+                if owed == 0 {
+                    break;
+                }
+            }
+            if owed != 0 {
+                return Err(Error::InsufficientCoins);
+            }
+        }
+        // B034/08 describes packages and destination slots, not a split
+        // quantity per slot. Only merge when the full purchase fits.
+        let mut destination = None;
+        for slot in bag_slots(&preview) {
+            let Some(existing) = preview.get_item_at(slot) else {
+                destination.get_or_insert(slot);
+                continue;
+            };
+            if existing.reference.ref_id() != reference.ref_id()
+                || existing.variance != product.variance
+                || !matches!(product.type_data, ItemTypeData::Consumable { .. })
+                || !matches!(existing.type_data, ItemTypeData::Consumable { .. })
+            {
+                continue;
+            }
+            if let Some(amount) = existing
+                .stack_size()
+                .checked_add(quantity)
+                .filter(|&n| n <= reference.max_stack_size && n <= i16::MAX as u16)
+            {
+                product.type_data = ItemTypeData::Consumable { amount };
+                destination = Some(slot);
+                break;
+            }
+        }
+        Ok(Self {
+            debits,
+            destination: destination.ok_or(Error::InventoryFull)?,
+            product,
+            price,
+        })
+    }
+
+    fn apply(
+        self,
+        inventory: &mut Inventory,
+        gold: &mut GoldPouch,
+        mut send: impl FnMut(InventoryOperationResult),
+    ) -> u8 {
+        for (slot, after) in self.debits {
+            if let Some(item) = after {
+                inventory.put_item_at(slot, item).expect("validated payment slot");
+                send(InventoryOperationResult::success_gain_item(
+                    slot.into(),
+                    ItemContentData::new_expendable(
+                        item.reference.ref_id(),
+                        ExpendableItemContentData::new(item.stack_size()),
+                    ),
+                ));
+            } else {
+                inventory.remove_from_slot(slot);
+                send(InventoryOperationResult::Success(
+                    InventoryOperationResponseData::RemovedByServer { slot: slot.into() },
+                ));
+            }
+        }
+        inventory
+            .put_item_at(self.destination, self.product)
+            .expect("validated purchase slot");
+        gold.spend(self.price);
+        self.destination.into()
+    }
+}
+
+fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u16) -> Result<(), Error> {
+    let Ok(slot @ MainInventorySlot::Bag(_)) = inventory.slot_from_raw(raw_slot) else {
+        return Err(Error::InvalidTarget);
+    };
+    let item = inventory.get_item_at(slot).ok_or(Error::InvalidTarget)?;
+    if amount == 0 || amount > item.stack_size() || amount > i16::MAX as u16 {
+        return Err(Error::InvalidTarget);
+    }
+    if !item.reference.common.service
+        || crate::game::quest::is_quest_item(item)
+        || !matches!(
+            item.type_data,
+            ItemTypeData::Consumable { .. } | ItemTypeData::Equipment { .. }
+        )
+    {
+        return Err(Error::Indisposable);
+    }
+    let gain = item
+        .reference
+        .npc_sell_price
+        .and_then(|value| value.checked_mul(u64::from(amount)))
+        .filter(|&value| value > 0 && gold.amount().saturating_add(value) <= i64::MAX as u64)
+        .ok_or(Error::Indisposable)?;
+    inventory
+        .take_from_slot(slot, amount)
+        .map_err(|_| Error::InvalidTarget)?;
+    gold.gain(gain);
+    Ok(())
+}
+
+pub(super) fn trade(
+    client: &Client,
+    inventory: &mut Inventory,
+    gold: &mut GoldPouch,
+    shop: u32,
+    request: InventoryOperationRequest,
+) -> Result<InventoryOperationResponseData, Error> {
+    match request {
+        InventoryOperationRequest::BuyItem { tab, slot, amount, .. } => {
+            let offer = WorldData::get_npc_shop_item(shop, tab, slot).ok_or(Error::InvalidTarget)?;
+            let reference = WorldData::items().find_id(offer.item_id).ok_or(Error::InvalidTarget)?;
+            let plan = Purchase::plan(inventory, gold.amount(), offer, reference, amount)?;
+            let destination = plan.apply(inventory, gold, |packet| {
+                client.send(packet);
+            });
+            Ok(InventoryOperationResponseData::buy_item(
+                tab,
+                slot,
+                amount,
+                vec![destination],
+            ))
+        },
+        InventoryOperationRequest::SellItem {
+            slot,
+            amount,
+            npc_unique_id,
+        } => {
+            sell(inventory, gold, slot, amount)?;
+            Ok(InventoryOperationResponseData::sell_item(
+                slot,
+                amount,
+                npc_unique_id,
+                0,
+            ))
+        },
+        _ => Err(Error::InvalidTarget),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use silkroad_data::common::{RefCommon, RefOrigin};
+    use silkroad_data::itemdata::{RefBiologicalType, RefItemRarity};
+    use silkroad_game_base::ChangeTracked;
+
+    fn stack(id: u32, amount: u16, sale: Option<u64>) -> Item {
+        let kind = ObjectConsumable::Recovery(ObjectConsumableRecovery::HP);
+        let reference = Box::leak(Box::new(RefItemData {
+            common: RefCommon {
+                service: true,
+                ref_id: id,
+                id: format!("ITEM_TEST_{id}"),
+                type_id: ObjectType::Item(ObjectItem::Consumable(kind)).type_id(),
+                country: RefOrigin::General,
+                despawn_time: Duration::ZERO,
+            },
+            price: 100,
+            npc_sell_price: sale,
+            repair_cost: 0,
+            rarity: RefItemRarity::General,
+            can_drop: true,
+            max_stack_size: 250,
+            max_durability: 0,
+            range: None,
+            required_level: None,
+            biological_type: RefBiologicalType::Both,
+            params: [0; 4],
+            linked_skill: None,
+            combat: Default::default(),
+        }));
+        Item {
+            reference,
+            variance: None,
+            type_data: ItemTypeData::Consumable { amount },
+        }
+    }
+
+    fn offer() -> ShopOffer {
+        ShopOffer {
+            item_id: 1,
+            gold: 30,
+            tokens: vec![(2, 3), (3, 1)],
+            units: 100,
+            upgrade: 0,
+        }
+    }
+
+    fn bag(inventory: &mut Inventory, raw: u8, item: Item) {
+        let slot = inventory.slot_from_raw(raw).unwrap();
+        inventory.set_item(slot, item).unwrap();
+    }
+
+    #[test]
+    fn mixed_payment_spans_token_stacks_and_reuses_a_freed_slot() {
+        let mut inventory = Inventory::new(20);
+        bag(&mut inventory, 17, stack(2, 4, None));
+        bag(&mut inventory, 18, stack(2, 8, None));
+        bag(&mut inventory, 19, stack(3, 2, None));
+        let mut gold = GoldPouch::new(100);
+        let plan = Purchase::plan(&inventory, gold.amount(), &offer(), stack(1, 1, None).reference, 2).unwrap();
+        let mut updates = Vec::new();
+        let slot = plan.apply(&mut inventory, &mut gold, |update| updates.push(update));
+        assert_eq!(slot, 17);
+        assert_eq!(gold.amount(), 40);
+        assert_eq!(updates.len(), 3);
+        assert!(matches!(
+            updates[0],
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 17 })
+        ));
+        let at = |raw| {
+            inventory
+                .get_item_at(inventory.slot_from_raw(raw).unwrap())
+                .map(|i| (i.reference.ref_id(), i.stack_size()))
+        };
+        assert_eq!(at(17), Some((1, 200)));
+        assert_eq!(at(18), Some((2, 6)));
+        assert_eq!(at(19), None);
+        assert_eq!(inventory.changes().len(), 4);
+    }
+
+    #[test]
+    fn insufficient_currency_oversized_purchase_and_full_bag_have_no_side_effects() {
+        let mut inventory = Inventory::new(19);
+        let reference = stack(1, 1, None).reference;
+        bag(&mut inventory, 17, stack(2, 12, None));
+        bag(&mut inventory, 18, stack(3, 1, None));
+        let offer = offer();
+        for count in [0, 3, u16::MAX] {
+            assert!(matches!(
+                Purchase::plan(&inventory, 100, &offer, reference, count),
+                Err(Error::InvalidTarget)
+            ));
+        }
+        assert!(matches!(
+            Purchase::plan(&inventory, 29, &offer, reference, 1),
+            Err(Error::NotEnoughGold)
+        ));
+        assert!(matches!(
+            Purchase::plan(&inventory, 60, &offer, reference, 2),
+            Err(Error::InsufficientCoins)
+        ));
+        bag(&mut inventory, 18, stack(3, 10, None));
+        assert!(matches!(
+            Purchase::plan(&inventory, 60, &offer, reference, 2),
+            Err(Error::InventoryFull)
+        ));
+        assert!(inventory.changes().is_empty());
+        assert_eq!(inventory.items().map(|(_, i)| i.stack_size()).sum::<u16>(), 22);
+    }
+
+    #[test]
+    fn one_destination_gets_the_whole_package_without_silent_spill() {
+        let mut inventory = Inventory::new(20);
+        let item = stack(1, 180, Some(5));
+        bag(&mut inventory, 17, item);
+        let mut gold = GoldPouch::new(100);
+        let offer = ShopOffer {
+            tokens: Vec::new(),
+            ..offer()
+        };
+        for _ in 0..2 {
+            let plan = Purchase::plan(&inventory, gold.amount(), &offer, item.reference, 1).unwrap();
+            assert_eq!(plan.apply(&mut inventory, &mut gold, |_| panic!("no tokens")), 18);
+        }
+        assert_eq!(
+            inventory
+                .get_item_at(inventory.slot_from_raw(17).unwrap())
+                .unwrap()
+                .stack_size(),
+            180
+        );
+        assert_eq!(
+            inventory
+                .get_item_at(inventory.slot_from_raw(18).unwrap())
+                .unwrap()
+                .stack_size(),
+            200
+        );
+    }
+
+    #[test]
+    fn selling_uses_vendor_value_and_never_pays_for_unowned_units() {
+        let mut inventory = Inventory::new(20);
+        let mut gold = GoldPouch::new(1);
+        bag(&mut inventory, 17, stack(1, 3, Some(7)));
+        bag(&mut inventory, 18, stack(2, 10, None));
+        for (slot, count) in [(0, 1), (17, 0), (17, 4), (17, u16::MAX), (18, 1)] {
+            assert!(sell(&mut inventory, &mut gold, slot, count).is_err());
+        }
+        assert_eq!(gold.amount(), 1);
+        assert!(inventory.changes().is_empty());
+        sell(&mut inventory, &mut gold, 17, 2).unwrap();
+        assert_eq!(gold.amount(), 15);
+        assert_eq!(
+            inventory
+                .get_item_at(inventory.slot_from_raw(17).unwrap())
+                .unwrap()
+                .stack_size(),
+            1
+        );
+        sell(&mut inventory, &mut gold, 17, 1).unwrap();
+        assert_eq!(gold.amount(), 22);
+        assert!(inventory.get_item_at(inventory.slot_from_raw(17).unwrap()).is_none());
+    }
+
+    #[test]
+    fn repair_requires_an_equipment_vendor() {
+        assert!(can_repair("NPC_CH_SMITH"));
+        assert!(can_repair("NPC_SD_M_AREA_ARMOR"));
+        assert!(!can_repair("NPC_CH_POTION"));
+        assert!(!can_repair("NPC_CH_WAREHOUSE"));
+    }
+}

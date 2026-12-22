@@ -1,0 +1,6 @@
+# Keep migration checksums and packed text fixtures stable across operating systems.
+* text=auto eol=lf
+*.glb binary
+*.sql text eol=lf
+*.tsv text eol=lf
+*.rs text eol=lf

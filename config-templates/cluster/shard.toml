@@ -1,0 +1,12 @@
+shard_id = 64
+shard_name = "ISRO_1696"
+cluster_listen_addr = "127.0.0.1:15890"
+# SECURITY: Keep on 127.0.0.1 or WireGuard VPN interface ONLY (never public 0.0.0.0)
+admin_listen_addr = "127.0.0.1:15900"
+cluster_secret = "__CLUSTER_SECRET__"
+admin_token = "__ADMIN_TOKEN__"
+database_url = "postgresql://skrillax:__DB_PASSWORD__@127.0.0.1:__DB_PORT__/skrillax"
+
+[gold_observer]
+enabled = true
+alert_delta_threshold = 1000000

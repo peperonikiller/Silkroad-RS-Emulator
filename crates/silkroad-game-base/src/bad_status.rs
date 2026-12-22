@@ -1,0 +1,266 @@
+//! Complete 25-slot BadStatus (Debuffs, DoTs, Hard CC, Zombie Potion Inversion) engine
+//! recovered from SR_GameServer.exe (Phase 1G / Phase 1W-E `PHASE_1W_E_BADSTATUS_22_TABLE.csv`).
+
+use crate::combat_engine::CombatStatModifiers;
+use std::collections::BTreeMap;
+
+/// Exact 25 BadStatus bit slots matching SR_GameServer.exe (0x0056A750 / 0x3057 Status bitmask).
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum BadStatusType {
+    Freezing = 0,
+    Frostbite = 1,
+    ElectricShock = 2,
+    Burn = 3,
+    Poison = 4,
+    Zombie = 5, // Inverts HP potion healing into HP damage (0x0055C436 / 0x0056767A)
+    Sleep = 6,
+    Bind = 7,
+    Dull = 8,
+    Fear = 9,
+    ShortSight = 10,
+    Bleed = 11,
+    Petrify = 12,
+    Darkness = 13,
+    Stun = 14,
+    Disease = 15,
+    Confusion = 16,
+    Decay = 17,
+    Weaken = 18,
+    Impotent = 19,
+    Division = 20,
+    Panic = 21,
+    Combustion = 22,
+    Hidden = 23,
+    KnockDown = 24,
+}
+
+impl BadStatusType {
+    pub fn bit(self) -> u32 {
+        1u32 << (self as u8)
+    }
+
+    pub fn is_dot(self) -> bool {
+        matches!(
+            self,
+            Self::Burn | Self::Poison | Self::Bleed | Self::Combustion
+        )
+    }
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct ActiveBadStatus {
+    pub kind: BadStatusType,
+    pub remaining_ms: u32,
+    pub tick_damage: u32,
+    pub tick_interval_ms: u32,
+    pub tick_accum_ms: u32,
+    pub level: u8,
+    pub source_unique_id: u32,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct BadStatusTickOutcome {
+    pub dot_damage: u32,
+    pub dot_source_uid: u32,
+    pub mask_changed: bool,
+}
+
+/// Manages active debuffs/CC/DoTs on any living entity (Player or Monster).
+#[derive(Clone, Debug, Default)]
+pub struct BadStatusState {
+    active: BTreeMap<BadStatusType, ActiveBadStatus>,
+}
+
+impl BadStatusState {
+    /// Applies or refreshes a BadStatus. Returns true if the active bitmask changed.
+    pub fn apply(
+        &mut self,
+        kind: BadStatusType,
+        duration_ms: u32,
+        tick_damage: u32,
+        level: u8,
+        source_unique_id: u32,
+    ) -> bool {
+        if duration_ms == 0 {
+            return false;
+        }
+        let had = self.active.contains_key(&kind);
+        let interval = match kind {
+            BadStatusType::Burn | BadStatusType::Poison | BadStatusType::Bleed | BadStatusType::Combustion => 2000,
+            _ => 0,
+        };
+        self.active.insert(
+            kind,
+            ActiveBadStatus {
+                kind,
+                remaining_ms: duration_ms,
+                tick_damage,
+                tick_interval_ms: interval,
+                tick_accum_ms: 0,
+                level: level.max(1),
+                source_unique_id,
+            },
+        );
+        !had
+    }
+
+    /// Removes a specific BadStatus. Returns true if it was active.
+    pub fn cure(&mut self, kind: BadStatusType) -> bool {
+        self.active.remove(&kind).is_some()
+    }
+
+    /// Clears all active BadStatus effects (e.g., on death or purification pill).
+    pub fn clear_all(&mut self) -> bool {
+        let had = !self.active.is_empty();
+        self.active.clear();
+        had
+    }
+
+    pub fn has(&self, kind: BadStatusType) -> bool {
+        self.active.contains_key(&kind)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.active.is_empty()
+    }
+
+    /// Bitmask serialized into 0x3057 `EntityBarUpdates::Status.effects`.
+    pub fn bitmask_u32(&self) -> u32 {
+        self.active.keys().fold(0u32, |mask, &k| mask | k.bit())
+    }
+
+    /// Level vector ordered by ascending bit index (matches `effects.count_ones()` in 0x3057).
+    pub fn active_levels(&self) -> Vec<u8> {
+        self.active.values().map(|s| s.level).collect()
+    }
+
+    /// Hard CC that prevents initiating skills or basic attacks.
+    pub fn is_action_blocked(&self) -> bool {
+        self.has(BadStatusType::Stun)
+            || self.has(BadStatusType::Sleep)
+            || self.has(BadStatusType::Petrify)
+            || self.has(BadStatusType::Freezing)
+            || self.has(BadStatusType::KnockDown)
+    }
+
+    /// Hard CC or root that blocks movement.
+    pub fn is_movement_blocked(&self) -> bool {
+        self.is_action_blocked() || self.has(BadStatusType::Bind)
+    }
+
+    /// Receiving direct damage breaks Sleep. Returns true if bitmask changed.
+    pub fn on_damage_received(&mut self) -> bool {
+        self.cure(BadStatusType::Sleep)
+    }
+
+    /// Advances active timers and returns accumulated DoT damage and mask-change flag.
+    pub fn tick(&mut self, dt_ms: u32) -> BadStatusTickOutcome {
+        if self.active.is_empty() || dt_ms == 0 {
+            return BadStatusTickOutcome::default();
+        }
+        let mut dot_damage = 0u32;
+        let mut dot_source_uid = 0u32;
+        let mut expired = Vec::new();
+
+        for (&kind, entry) in self.active.iter_mut() {
+            if entry.tick_interval_ms > 0 && entry.tick_damage > 0 {
+                entry.tick_accum_ms = entry.tick_accum_ms.saturating_add(dt_ms);
+                while entry.tick_accum_ms >= entry.tick_interval_ms {
+                    entry.tick_accum_ms -= entry.tick_interval_ms;
+                    dot_damage = dot_damage.saturating_add(entry.tick_damage);
+                    dot_source_uid = entry.source_unique_id;
+                }
+            }
+            if dt_ms >= entry.remaining_ms {
+                expired.push(kind);
+            } else {
+                entry.remaining_ms -= dt_ms;
+            }
+        }
+
+        let mask_changed = !expired.is_empty();
+        for kind in expired {
+            self.active.remove(&kind);
+        }
+
+        BadStatusTickOutcome {
+            dot_damage,
+            dot_source_uid,
+            mask_changed,
+        }
+    }
+
+    /// Applies stat penalties from active debuffs into `CombatStatModifiers`.
+    pub fn apply_modifiers(&self, mods: &mut CombatStatModifiers) {
+        if self.has(BadStatusType::Division) {
+            mods.phy_def_pct -= 35.0;
+            mods.mag_def_pct -= 35.0;
+        }
+        if self.has(BadStatusType::Decay) {
+            mods.phy_def_pct -= 20.0;
+        }
+        if self.has(BadStatusType::Weaken) {
+            mods.phy_atk_pct -= 20.0;
+        }
+        if self.has(BadStatusType::Impotent) {
+            mods.mag_atk_pct -= 20.0;
+        }
+        if self.has(BadStatusType::ElectricShock) {
+            mods.parry_rate_pct -= 20.0;
+        }
+        if self.has(BadStatusType::Frostbite) || self.has(BadStatusType::Dull) {
+            mods.speed_pct -= 35.0;
+        }
+        if self.has(BadStatusType::Panic) {
+            mods.phy_atk_pct -= 10.0;
+            mods.mag_atk_pct -= 10.0;
+        }
+    }
+
+    /// Mirrors Zombie HP Potion Inversion (0x0055C436 / 0x0056767A):
+    /// Returns signed HP delta (`+heal` normally, `-heal` if `BadStatusType::Zombie` is active).
+    pub fn resolve_hp_potion_delta(&self, heal_amount: u32) -> i32 {
+        let amt = heal_amount.min(i32::MAX as u32) as i32;
+        if self.has(BadStatusType::Zombie) {
+            -amt
+        } else {
+            amt
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dot_ticks_and_expires_cleanly() {
+        let mut bs = BadStatusState::default();
+        assert!(bs.apply(BadStatusType::Burn, 5000, 40, 2, 99));
+        assert_eq!(bs.bitmask_u32(), 1 << 3);
+        assert_eq!(bs.active_levels(), vec![2]);
+
+        let t1 = bs.tick(2000);
+        assert_eq!(t1.dot_damage, 40);
+        assert_eq!(t1.dot_source_uid, 99);
+        assert!(!t1.mask_changed);
+
+        let t2 = bs.tick(3000);
+        assert_eq!(t2.dot_damage, 40);
+        assert!(t2.mask_changed);
+        assert_eq!(bs.bitmask_u32(), 0);
+    }
+
+    #[test]
+    fn zombie_inverts_hp_potion_and_sleep_breaks_on_damage() {
+        let mut bs = BadStatusState::default();
+        bs.apply(BadStatusType::Zombie, 10_000, 0, 1, 7);
+        bs.apply(BadStatusType::Sleep, 10_000, 0, 1, 7);
+        assert_eq!(bs.resolve_hp_potion_delta(500), -500);
+        assert!(bs.is_action_blocked());
+        assert!(bs.on_damage_received());
+        assert!(!bs.has(BadStatusType::Sleep));
+        assert!(!bs.is_action_blocked());
+    }
+}

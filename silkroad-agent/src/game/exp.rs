@@ -1,0 +1,349 @@
+use crate::comp::damage::DamageReceiver;
+use crate::comp::exp::{Experienced, Leveled, SP};
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::monster::Monster;
+use crate::comp::player::{Player, StatPoints};
+use crate::comp::pos::Position;
+use crate::comp::{EntityReference, GameEntity, Health, Mana};
+use crate::config::GameConfig;
+use crate::event::EntityDeath;
+use crate::game::combat_stats::highest_mastery_level;
+use crate::game::party::Parties;
+use crate::world::{EntityLookup, WorldData};
+use bevy::prelude::*;
+use silkroad_data::characterdata::RefCharacterData;
+use silkroad_definitions::rarity::EntityRarityType;
+use silkroad_game_base::{calc_level_diff_bonus, calc_mastery_gap_multipliers, SpawningState};
+use std::collections::HashMap;
+
+const EXP_RECEIVE_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
+
+#[derive(Message)]
+pub struct ReceiveExperienceEvent {
+    pub source: Option<EntityReference>,
+    pub target: EntityReference,
+    pub exp: u64,
+    pub sp: u64,
+}
+
+/// Computes authoritative RE-verified EXP and SP gain for a player from a monster kill:
+/// - Base EXP from `CharacterData.txt` (`monster.exp`, fallback `level * 60`)
+/// - Base SP-EXP derived from Silkroad 1:1 base pool scaled by Mastery Gap (`0x005B4860`)
+/// - Level-difference scaling (`0x004938F0` / smooth decay for grey mobs)
+/// - Damage contribution ratio & Party Auto-Share bonus (`+10%` per extra nearby party member)
+pub(crate) fn calculate_exp_and_sp(
+    monster: &RefCharacterData,
+    player_level: u8,
+    highest_mastery: u8,
+    rarity_mult: f32,
+    contribution_ratio: f32,
+    party_bonus_mult: f32,
+    exp_rate: f32,
+    sp_rate: f32,
+) -> (u64, u64) {
+    let base_exp = if monster.exp > 0 {
+        monster.exp as f32
+    } else {
+        f32::from(monster.level.max(1)) * 60.0
+    };
+    let (gap_exp_mult, gap_sp_mult) = calc_mastery_gap_multipliers(player_level, highest_mastery);
+    let level_diff_mult = calc_level_diff_bonus(i32::from(monster.level), i32::from(player_level)).clamp(0.10, 1.30);
+
+    let shared_base = base_exp * rarity_mult * contribution_ratio.clamp(0.05, 1.0) * party_bonus_mult * level_diff_mult;
+    let final_exp = (shared_base * gap_exp_mult * exp_rate).round().max(1.0) as u64;
+    // Silkroad base SP-EXP scales alongside monster EXP (~1.0x base, boosted up to 1.9x at Gap 9)
+    let final_sp = (shared_base * gap_sp_mult * sp_rate).round().max(1.0) as u64;
+    (final_exp, final_sp)
+}
+
+// A sharing party owns one contribution, even if every member dealt damage.
+// Pool damage before applying the existing 5% floor, mastery gap, and rounding.
+fn damage_pools(
+    distribution: &DamageReceiver,
+    mut owner: impl FnMut(u32) -> Option<Entity>,
+) -> HashMap<Entity, u64> {
+    let mut pools = HashMap::new();
+    for uid in distribution.all_attackers() {
+        let damage = distribution.total_damage_of(uid);
+        if damage > 0 {
+            if let Some(entity) = owner(uid) {
+                *pools.entry(entity).or_insert(0) += damage;
+            }
+        }
+    }
+    pools
+}
+
+// Preserve the sum for equal modifiers and keep the existing one-point minimum.
+// Resolve indivisible points in stable party order, independent of attacker order.
+fn member_share(total: u64, count: u64, index: u64) -> u64 {
+    (total / count + u64::from(index < total % count)).max(1)
+}
+
+pub(crate) fn distribute_experience(
+    mut death_events: MessageReader<EntityDeath>,
+    mut experience_writer: MessageWriter<ReceiveExperienceEvent>,
+    dead_query: Query<(&DamageReceiver, &Position, Option<&Monster>)>,
+    lookup: Res<EntityLookup>,
+    parties: Res<Parties>,
+    receiver_query: Query<(
+        &GameEntity,
+        &Position,
+        &Player,
+        &Leveled,
+        &Health,
+        Option<&MasteryKnowledge>,
+    )>,
+    config: Res<GameConfig>,
+) {
+    let characters = WorldData::characters();
+    for event in death_events.read() {
+        let Ok((damage_distribution, death_location, monster_opt)) = dead_query.get(event.died.0) else {
+            continue;
+        };
+
+        let Some(monster_data) = characters.find_id(event.died.1.ref_id) else {
+            continue;
+        };
+        let rarity_mult: f32 = monster_opt.map_or(1.0, |m| {
+            let base = match m.rarity.kind() {
+                EntityRarityType::Champion => 2.0,
+                EntityRarityType::Giant => 10.0,
+                EntityRarityType::Elite => 3.0,
+                EntityRarityType::Unique | EntityRarityType::Unique2 => 20.0,
+                _ => 1.0,
+            };
+            if m.rarity.is_party() { base * 3.0 } else { base }
+        });
+
+        let total_damage = damage_distribution.total_damage().max(1) as f32;
+        let pools = damage_pools(damage_distribution, |uid| {
+            let attacker = lookup.get_entity_for_id(uid)?;
+            let (_, _, player, _, _, _) = receiver_query.get(attacker).ok()?;
+            if player.character.state != SpawningState::Finished {
+                return None;
+            }
+            Some(parties.exp_share_members(attacker).map_or(attacker, |members| members[0]))
+        });
+        for (owner, damage) in pools {
+            let members = parties.exp_share_members(owner).unwrap_or(std::slice::from_ref(&owner));
+            let eligible: Vec<_> = members
+                .iter()
+                .filter_map(|&entity| {
+                    let (ge, pos, player, level, hp, masteries) = receiver_query.get(entity).ok()?;
+                    if player.character.state != SpawningState::Finished
+                        || hp.is_dead()
+                        || death_location.distance_to(pos) > EXP_RECEIVE_RANGE_SQUARED
+                    {
+                        return None;
+                    }
+                    Some((entity, *ge, level.current_level(), highest_mastery_level(masteries)))
+                })
+                .collect();
+            let count = eligible.len() as u64;
+            let party_bonus = 1.0 + 0.10 * (count as f32 - 1.0);
+            for (index, (entity, object, level, mastery)) in eligible.into_iter().enumerate() {
+                // Compute each member's effective pool at their own level/mastery.
+                let (exp, sp) = calculate_exp_and_sp(
+                    monster_data,
+                    level,
+                    mastery,
+                    rarity_mult,
+                    damage as f32 / total_damage,
+                    party_bonus,
+                    config.drop.experience,
+                    config.drop.sp_experience,
+                );
+                experience_writer.write(ReceiveExperienceEvent {
+                    source: Some(event.died),
+                    target: EntityReference(entity, object),
+                    exp: member_share(exp, count, index as u64),
+                    sp: member_share(sp, count, index as u64),
+                });
+            }
+        }
+    }
+}
+
+#[derive(Message)]
+pub(crate) struct LevelUpEvent {
+    pub target: EntityReference,
+    pub level: u8,
+}
+
+pub(crate) fn receive_experience(
+    mut experience_events: MessageReader<ReceiveExperienceEvent>,
+    mut level_up_events: MessageWriter<LevelUpEvent>,
+    mut query: Query<(&mut Leveled, &mut Experienced, &mut SP)>,
+    config: Res<GameConfig>,
+) {
+    for event in experience_events.read() {
+        let Ok((mut level, mut experienced, mut sp)) = query.get_mut(event.target.0) else {
+            continue;
+        };
+
+        apply_gain(
+            &mut level,
+            &mut experienced,
+            &mut sp,
+            config.max_level,
+            event.exp,
+            event.sp,
+            event.source,
+            |level| {
+                level_up_events.write(LevelUpEvent {
+                    target: event.target,
+                    level,
+                });
+            },
+        );
+    }
+}
+
+pub(crate) fn apply_gain(
+    level: &mut Leveled,
+    experienced: &mut Experienced,
+    sp: &mut SP,
+    cap: u8,
+    exp: u64,
+    sp_exp: u64,
+    source: Option<EntityReference>,
+    mut on_level: impl FnMut(u8),
+) {
+    let exp = if level.current_level() < cap { exp } else { 0 };
+    if exp == 0 && sp_exp == 0 {
+        return;
+    }
+    experienced.receive(exp, sp_exp, source);
+    let received_sp = experienced.convert_sp();
+    if received_sp > 0 {
+        sp.gain(received_sp);
+    }
+    while level.current_level() < cap {
+        let Some(required) = WorldData::levels().get_exp_for_level(level.current_level()) else {
+            break;
+        };
+        if !experienced.try_level_up(required) {
+            break;
+        }
+        level.level_up();
+        on_level(level.current_level());
+    }
+}
+
+pub(crate) fn reset_health_mana_on_level(
+    mut level_up_events: MessageReader<LevelUpEvent>,
+    mut query: Query<(&mut StatPoints, &mut Health, &mut Mana)>,
+) {
+    for event in level_up_events.read() {
+        let Ok((mut stats, mut health, mut mana)) = query.get_mut(event.target.0) else {
+            continue;
+        };
+        stats.apply_level_up();
+        if health.is_dead() {
+            health.increase_max(stats.stats().max_health(event.level));
+            mana.increase_max(stats.stats().max_mana(event.level));
+            continue;
+        }
+        health.upgrade(stats.stats().max_health(event.level));
+        mana.upgrade(stats.stats().max_mana(event.level));
+    }
+}
+
+pub(crate) fn update_max_hp_mp_on_stat_change(
+    mut query: Query<(&StatPoints, &Leveled, &mut Health, &mut Mana), Changed<StatPoints>>,
+) {
+    for (stats, leveled, mut health, mut mana) in query.iter_mut() {
+        if stats.has_spent_points() {
+            health.increase_max(stats.stats().max_health(leveled.current_level()));
+            mana.increase_max(stats.stats().max_mana(leveled.current_level()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use silkroad_data::common::{RefCommon, RefOrigin};
+    use silkroad_definitions::TypeId;
+
+    fn test_mob(level: u8, exp: u32) -> RefCharacterData {
+        RefCharacterData {
+            common: RefCommon {
+                service: true,
+                ref_id: 1933,
+                id: "MOB_CH_MANGNYANG".to_string(),
+                type_id: TypeId(1, 2, 1, 1),
+                country: RefOrigin::Chinese,
+                despawn_time: Default::default(),
+            },
+            level,
+            hp: 100,
+            phy_def: 10.0,
+            mag_def: 10.0,
+            hit_rate: 15.0,
+            parry_rate: 15.0,
+            exp,
+            rarity: EntityRarityType::Normal.into(),
+            walk_speed: 15,
+            run_speed: 45,
+            berserk_speed: 90,
+            base_range: 10,
+            pickup_range: None,
+            aggressive: false,
+            skills: vec![],
+        }
+    }
+
+    #[test]
+    fn auto_share_pools_all_eight_attackers_before_floor_and_rounding() {
+        let mob = test_mob(20, 1001);
+        let mut distribution = DamageReceiver::default();
+        for uid in 1..=8 {
+            distribution.record_damage(uid, 125);
+        }
+        let pools = damage_pools(&distribution, |_| Some(Entity::PLACEHOLDER));
+        assert_eq!(pools.len(), 1);
+        let ratio = pools[&Entity::PLACEHOLDER] as f32 / distribution.total_damage() as f32;
+        let (exp, sp) = calculate_exp_and_sp(&mob, 20, 20, 1.0, ratio, 1.7, 1.0, 1.0);
+        for pool in [exp, sp] {
+            assert_eq!(pool, 1702);
+            assert_eq!((0..8).map(|index| member_share(pool, 8, index)).sum::<u64>(), pool);
+        }
+        assert_eq!(member_share(1, 8, 7), 1);
+    }
+
+    #[test]
+    fn independent_damage_keeps_its_own_minimum_and_zero_damage_does_not_earn_exp() {
+        let mut world = World::new();
+        let party = world.spawn_empty().id();
+        let solo = world.spawn_empty().id();
+        let mut distribution = DamageReceiver::default();
+        for (uid, amount) in [(1, 20), (2, 975), (3, 5), (4, 0)] {
+            distribution.record_damage(uid, amount);
+        }
+        let pools = damage_pools(&distribution, |uid| Some(match uid {
+            1 | 2 => party,
+            3 => solo,
+            _ => Entity::PLACEHOLDER,
+        }));
+        assert_eq!(pools, HashMap::from([(party, 995), (solo, 5)]));
+        let ratio = pools[&solo] as f32 / distribution.total_damage() as f32;
+        assert_eq!(
+            calculate_exp_and_sp(&test_mob(20, 1000), 20, 20, 1.0, ratio, 1.0, 1.0, 1.0),
+            (50, 50)
+        );
+    }
+
+    #[test]
+    fn mastery_gap_9_shifts_monster_exp_into_sp() {
+        let mob = test_mob(20, 1000);
+        let (exp_gap0, sp_gap0) = calculate_exp_and_sp(&mob, 20, 20, 1.0, 1.0, 1.0, 1.0, 1.0);
+        let (exp_gap9, sp_gap9) = calculate_exp_and_sp(&mob, 20, 11, 1.0, 1.0, 1.0, 1.0, 1.0);
+
+        assert_eq!(exp_gap0, 1000);
+        assert_eq!(sp_gap0, 1000);
+        assert_eq!(exp_gap9, 100);
+        assert_eq!(sp_gap9, 1900);
+    }
+}

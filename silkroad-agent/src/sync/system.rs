@@ -1,0 +1,594 @@
+use crate::agent::component::MovementState;
+use crate::agent::state::{AgentState, Dead, Idle, MovementTarget, Moving, PickingUp, StateTransitionEvent};
+use crate::comp::damage::Invincible;
+use crate::comp::exp::{Experienced, Leveled, SP};
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::net::Client;
+use crate::comp::player::{Player, StatPoints};
+use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::visibility::{Invisible, Visibility};
+use crate::comp::{GameEntity, Health, Mana};
+use crate::game::combat_stats::build_character_stats_message;
+use crate::game::exp::LevelUpEvent;
+use crate::game::recovery::Recovery;
+use crate::sync::{SynchronizationCollector, Update};
+use bevy::prelude::*;
+use silkroad_game_base::{Heading, LocalPosition, MovementSpeed};
+use silkroad_protocol::character::CharacterStatsMessage;
+use silkroad_protocol::combat::ReceiveExperience;
+use silkroad_protocol::movement::{
+    EntityMovementInterrupt, MovementDestination, MovementSource, PlayerMovementResponse,
+};
+use silkroad_protocol::skill::LevelUpMasteryResponse;
+use silkroad_protocol::world::{
+    AliveState, BodyState, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
+    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, UpdatedState,
+};
+use std::ops::Deref;
+
+pub(crate) fn synchronize_updates(
+    mut update_collector: ResMut<SynchronizationCollector>,
+    source_query: Query<(Option<&Client>, &Visibility), Without<Recovery>>,
+    others: Query<(&Client, &Player), Without<Recovery>>,
+) {
+    for update in update_collector.collect_updates() {
+        if let Ok((client, visibility)) = source_query.get(update.source) {
+            if let Some(client) = client {
+                if let Some(self_packet) = update.change_self {
+                    client.send(self_packet);
+                }
+            }
+
+            if let Some(other_packet) = update.change_others {
+                // Both 30BF and B021 touch UI objects before the official client
+                // has built them. Hold nearby motion until FinishLoading.
+                use crate::sync::OtherUpdate;
+                let motion = matches!(&other_packet,
+                    OtherUpdate::EntityUpdateState(EntityUpdateState { update: UpdatedState::Movement(_), .. })
+                    | OtherUpdate::PlayerMovementResponse(_) | OtherUpdate::EntityMovementInterrupt(_) | OtherUpdate::ChangeSpeed(_)
+                );
+                for (client, player) in visibility
+                    .entities_in_radius
+                    .iter()
+                    .map(|reference| others.get(reference.0))
+                    .filter_map(|res| res.ok())
+                {
+                    if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
+                        continue;
+                    }
+                    client.send(other_packet.clone());
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn system_collect_bars_update(
+    collector: Res<SynchronizationCollector>,
+    mut query: Query<(Entity, &GameEntity, &Health, &Mana), Or<(Changed<Health>, Changed<Mana>)>>,
+) {
+    for (entity, game_entity, health, mana) in query.iter_mut() {
+        match (health.collect_change(), mana.collect_change()) {
+            (Some(change_hp), Some(change_mp)) if change_hp > 0 && change_mp > 0 => {
+                let update = EntityBarsUpdate {
+                    unique_id: game_entity.unique_id,
+                    source: EntityBarUpdateSource::Regen,
+                    updates: EntityBarUpdates::Both {
+                        hp: health.current_health,
+                        mp: mana.current_mana,
+                    },
+                };
+
+                collector.send_update(Update {
+                    source: entity,
+                    change_self: Some(update.clone().into()),
+                    change_others: Some(update.into()),
+                })
+            },
+            (None, None) => continue,
+            (change_hp, change_mp) => {
+                if let Some(change) = change_hp {
+                    let update = EntityBarsUpdate {
+                        unique_id: game_entity.unique_id,
+                        source: if change < 0 {
+                            EntityBarUpdateSource::Damage
+                        } else {
+                            EntityBarUpdateSource::Regen
+                        },
+                        updates: EntityBarUpdates::HP {
+                            amount: health.current_health,
+                        },
+                    };
+
+                    collector.send_update(Update::update_all(entity, update));
+                }
+
+                if let Some(change) = change_mp {
+                    let update = EntityBarsUpdate {
+                        unique_id: game_entity.unique_id,
+                        source: if change < 0 {
+                            EntityBarUpdateSource::Damage
+                        } else {
+                            EntityBarUpdateSource::Regen
+                        },
+                        updates: EntityBarUpdates::MP {
+                            amount: mana.current_mana,
+                        },
+                    };
+
+                    collector.send_update(Update::update_all(entity, update));
+                }
+            },
+        }
+    }
+}
+
+pub(crate) fn system_collect_sp_update(
+    collector: Res<SynchronizationCollector>,
+    query: Query<(Entity, Ref<SP>), Changed<SP>>,
+) {
+    for (entity, sp) in query.iter() {
+        if sp.is_added() {
+            continue;
+        }
+
+        let sp = sp.into_inner();
+        collector.send_update(Update {
+            source: entity,
+            change_self: Some(CharacterPointsUpdate::sp(sp.current()).into()),
+            change_others: None,
+        })
+    }
+}
+
+pub(crate) fn system_collect_exp_update(
+    collector: Res<SynchronizationCollector>,
+    mut query: Query<(Entity, &Leveled, &Experienced), Changed<Experienced>>,
+) {
+    for (entity, level, exp) in query.iter_mut() {
+        for event in exp.experience_gains() {
+            collector.send_update(Update::self_update(
+                entity,
+                ReceiveExperience {
+                    exp_origin: event.from.map(|source| source.1.unique_id).unwrap_or(0),
+                    experience: event.exp,
+                    sp: event.sp_exp,
+                    unknown: if event.trigged_level_up { 0x10 } else { 0 },
+                    bonus_exp: None,
+                    new_level: event.trigged_level_up.then(|| level.current_level() as u32),
+                    level_up_param: event.trigged_level_up.then_some(0),
+                },
+            ));
+        }
+    }
+}
+
+pub(crate) fn system_collect_level_up(
+    collector: Res<SynchronizationCollector>,
+    mut level_up_events: MessageReader<LevelUpEvent>,
+    mut query: Query<(
+        Entity,
+        &GameEntity,
+        Option<&Player>,
+        Option<&StatPoints>,
+        Option<&PlayerInventory>,
+        Option<&MasteryKnowledge>,
+        Option<&ActiveStatusEffects>,
+    )>,
+) {
+    for event in level_up_events.read() {
+        let Ok((entity, game_entity, maybe_player, maybe_stats, maybe_inv, maybe_masteries, maybe_status)) =
+            query.get_mut(event.target.0)
+        else {
+            continue;
+        };
+
+        let animation = LevelUpEffect {
+            entity: game_entity.unique_id,
+        };
+
+        collector.send_update(Update::update_all(entity, animation));
+
+        if let Some(stat_points) = maybe_stats {
+            let update = build_character_stats_message(
+                event.level,
+                stat_points,
+                maybe_inv,
+                maybe_masteries,
+                maybe_status,
+            );
+            collector.send_update(Update::self_update(entity, update));
+        } else if let Some(player) = maybe_player {
+            let stats = player.character.stats;
+            let update = CharacterStatsMessage::new(
+                1,
+                1,
+                1,
+                1,
+                0,
+                0,
+                10 + u16::from(event.level),
+                10 + u16::from(event.level),
+                stats.max_health(event.level),
+                stats.max_mana(event.level),
+                stats.strength(),
+                stats.intelligence(),
+            );
+            collector.send_update(Update::self_update(entity, update));
+        }
+    }
+}
+
+pub(crate) fn collect_movement_transitions(
+    mut state_events: MessageReader<StateTransitionEvent>,
+    collector: Res<SynchronizationCollector>,
+    query: Query<(&GameEntity, &Position)>,
+) {
+    for event in state_events.read() {
+        let Ok((game_entity, pos)) = query.get(event.entity) else {
+            continue;
+        };
+
+        let posture = match (event.from, event.to) {
+            (_, AgentState::Sitting) => Some(MovementTypeUpdate::Sitting),
+            (AgentState::Sitting, AgentState::Dead) => None,
+            (AgentState::Sitting, _) => Some(MovementTypeUpdate::Standing),
+            _ => None,
+        };
+        if let Some(mode) = posture {
+            tracing::debug!(uid = game_entity.unique_id, ?mode, "30BF posture changed");
+            collector.send_update(Update::update_all(event.entity, EntityUpdateState {
+                unique_id: game_entity.unique_id,
+                update: UpdatedState::Movement(mode),
+            }));
+        }
+        if let AgentState::Moving(from_target) = event.from {
+            if !matches!(event.to, AgentState::Moving(_)) {
+                let reached_destination = match from_target {
+                    MovementTarget::Location(dest) => {
+                        let dx = pos.location().0.x - dest.0.x;
+                        let dz = pos.location().0.y - dest.0.z;
+                        (dx * dx + dz * dz) <= 16.0
+                    },
+                    MovementTarget::Direction(_) => false,
+                };
+                if !reached_destination {
+                    // Verified in sro_client.exe v1.696 (0x00DCC93C & 0x00DCCB26..0x00DCCB48):
+                    // StopMove with hasSource=0 ONLY halts the local player and is ignored for monsters/other
+                    // entities, letting monsters keep walking away on screen while stopped on the server!
+                    // For observers, send a zero-distance Location move with MovementSource at the exact
+                    // stopped server coordinates so monsters halt immediately in sync with the server.
+                    let local_cur = pos.position().to_local();
+                    let self_stop = create_movement_packet(
+                        game_entity,
+                        MovementUpdate::StopMove(pos.rotation()),
+                    );
+                    let others_stop = create_movement_packet(
+                        game_entity,
+                        MovementUpdate::StartMove(local_cur, local_cur),
+                    );
+                    collector.send_update(Update {
+                        source: event.entity,
+                        change_self: Some(self_stop.into()),
+                        change_others: Some(others_stop.into()),
+                    });
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn collect_movement_starts(
+    collector: Res<SynchronizationCollector>,
+    navmesh: Res<crate::ext::Navmesh>,
+    mut query: Query<(Entity, &GameEntity, &Position, &Moving), Or<(Added<Moving>, Changed<Moving>)>>,
+) {
+    for (entity, game_entity, pos, moving) in query.iter_mut() {
+        let (self_packet, others_packet) = match moving.parameter {
+            MovementTarget::Location(dest) => {
+                let local_dest = dest.to_local();
+                let local_cur = pos.position().to_local();
+                let self_pkt = create_movement_packet(
+                    game_entity,
+                    MovementUpdate::StartMove(local_cur, local_dest),
+                );
+                let others_pkt = create_movement_packet(
+                    game_entity,
+                    MovementUpdate::StartMove(local_cur, local_dest),
+                );
+                (self_pkt, others_pkt)
+            },
+            MovementTarget::Direction(direction) => {
+                // Verified in sro_client.exe v1.696 (0x00DCCB08..0x00DCCB9D): 0xB021 with hasDest=0
+                // only stops the entity instead of walking. Project a 400-unit forward waypoint along
+                // `direction` as hasDest=1 (Location) and seamlessly refresh every 240 units so clicking
+                // the sky walks infinitely without stutter.
+                let dir_vec = {
+                    use cgmath::{Deg, InnerSpace, Quaternion, Rotation3, Vector3};
+                    use silkroad_game_base::Vector3Ext;
+                    (Quaternion::from_angle_y(Deg(direction.0)) * Vector3::unit_x())
+                        .to_flat_vec2()
+                        .normalize()
+                };
+                let proj_loc = silkroad_game_base::GlobalLocation(pos.location().0 + dir_vec * 400.0);
+                let proj_y = navmesh
+                    .height_for(proj_loc.to_local())
+                    .unwrap_or(pos.position().0.y);
+                let local_dest = proj_loc.with_y(proj_y).to_local();
+                let local_cur = pos.position().to_local();
+                let self_pkt = PlayerMovementResponse::new(
+                    game_entity.unique_id,
+                    MovementDestination::location(
+                        local_dest.0.id(),
+                        local_dest.1.x.round().clamp(0.0, 1920.0) as u16,
+                        local_dest.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
+                        local_dest.1.z.round().clamp(0.0, 1920.0) as u16,
+                    ),
+                    None,
+                );
+                let others_pkt = create_movement_packet(
+                    game_entity,
+                    MovementUpdate::StartMove(local_cur, local_dest),
+                );
+                (self_pkt, others_pkt)
+            },
+        };
+        collector.send_update(Update {
+            source: entity,
+            change_self: Some(self_packet.into()),
+            change_others: Some(others_packet.into()),
+        });
+    }
+}
+
+pub(crate) fn collect_movement_update(
+    collector: Res<SynchronizationCollector>,
+    mut query: Query<(Entity, &GameEntity, &Position), (Changed<Position>, With<Idle>)>,
+) {
+    for (entity, game_entity, pos) in query.iter_mut() {
+        let update = if pos.did_move() {
+            // We probably teleported or something else messed up us.
+            let packet = EntityMovementInterrupt {
+                entity_id: game_entity.unique_id,
+                position: pos.as_protocol(),
+            };
+            // debug!("Sending movement interrupt. {}", game_entity.unique_id);
+            collector.send_update(Update::update_all(entity, packet));
+            continue;
+        } else if pos.did_rotate() {
+            MovementUpdate::Turn(pos.rotation())
+        } else {
+            continue;
+        };
+
+        let packet = create_movement_packet(game_entity, update);
+        collector.send_update(Update::update_all(entity, packet));
+    }
+}
+
+fn create_movement_packet(entity: &GameEntity, update: MovementUpdate) -> PlayerMovementResponse {
+    match update {
+        MovementUpdate::StartMove(current, target) => PlayerMovementResponse::new(
+            entity.unique_id,
+            MovementDestination::location(
+                target.0.id(),
+                target.1.x.round().clamp(0.0, 1920.0) as u16,
+                target.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
+                target.1.z.round().clamp(0.0, 1920.0) as u16,
+            ),
+            Some(MovementSource::new(
+                current.0.id(),
+                (current.1.x * 10.).round().clamp(0.0, 19200.0) as u16,
+                current.1.y,
+                (current.1.z * 10.).round().clamp(0.0, 19200.0) as u16,
+            )),
+        ),
+        MovementUpdate::StartMoveTowards(current, direction) => PlayerMovementResponse::new(
+            entity.unique_id,
+            MovementDestination::direction(true, direction.into()),
+            Some(MovementSource::new(
+                current.0.id(),
+                (current.1.x * 10.).round().clamp(0.0, 19200.0) as u16,
+                current.1.y,
+                (current.1.z * 10.).round().clamp(0.0, 19200.0) as u16,
+            )),
+        ),
+        MovementUpdate::StopMove(heading) | MovementUpdate::Turn(heading) => PlayerMovementResponse::new(
+            entity.unique_id,
+            MovementDestination::direction(false, heading.into()),
+            None,
+        ),
+    }
+}
+
+enum MovementUpdate {
+    /// This entity has started moving from the given location towards the given target location.
+    StartMove(LocalPosition, LocalPosition),
+    /// This entity has started moving from the given location towards the given direction.
+    StartMoveTowards(LocalPosition, Heading),
+    /// This entity has finished its movement and stopped at the given location with the given rotation.
+    StopMove(Heading),
+    /// This entity has turned and is now facing the given direction.
+    Turn(Heading),
+}
+
+pub(crate) fn collect_movement_speed_change(
+    collector: Res<SynchronizationCollector>,
+    query: Query<(Entity, &GameEntity, Ref<MovementState>), Changed<MovementState>>,
+) {
+    for (entity, game_entity, state) in query.iter() {
+        if state.is_added() {
+            continue;
+        }
+
+        let state = state.into_inner();
+
+        let update = EntityUpdateState {
+            unique_id: game_entity.unique_id,
+            update: UpdatedState::Movement(match state.deref() {
+                MovementSpeed::Running | MovementSpeed::Berserk => MovementTypeUpdate::Running,
+                MovementSpeed::Walking => MovementTypeUpdate::Walking,
+            }),
+        };
+        tracing::debug!(uid = game_entity.unique_id, pace = ?update.update, "30BF movement speed changed");
+        collector.send_update(Update::update_all(entity, update));
+    }
+}
+
+pub(crate) fn collect_pickup_animation(
+    collector: Res<SynchronizationCollector>,
+    query: Query<(Entity, &GameEntity, &Position, &PickingUp), Or<(Added<PickingUp>, Changed<PickingUp>)>>,
+) {
+    for (entity, game_entity, pos, pickup) in query.iter() {
+        if let Some(cooldown) = &pickup.cooldown {
+            // Maybe we could do better instead of relying on this being zero?
+            if cooldown.elapsed().is_zero() {
+                let update = PlayerPickupAnimation {
+                    entity: game_entity.unique_id,
+                    rotation: pos.rotation().into(),
+                };
+                collector.send_update(Update::update_all(entity, update));
+            }
+        }
+    }
+}
+
+pub(crate) fn collect_deaths(
+    collector: Res<SynchronizationCollector>,
+    query: Query<(Entity, &GameEntity, Option<&Player>), Added<Dead>>,
+) {
+    for (entity, game_entity, player) in query.iter() {
+        if player.is_some_and(|player| player.character.state != silkroad_game_base::SpawningState::Finished) {
+            continue;
+        }
+        let update = EntityUpdateState::life(game_entity.unique_id, AliveState::Dead);
+        collector.send_update(Update {
+            source: entity,
+            change_self: Some(update.into()),
+            change_others: Some(update.into()),
+        });
+    }
+}
+
+pub(crate) fn collect_body_states(
+    collector: Res<SynchronizationCollector>,
+    invisible_query: Query<(Entity, &GameEntity), Added<Invisible>>,
+    invincible_query: Query<(Entity, &GameEntity), Added<Invincible>>,
+    mut visible: RemovedComponents<Invisible>,
+    mut vulnerable: RemovedComponents<Invincible>,
+    bodies: Query<(&GameEntity, Option<&Invisible>, Option<&Invincible>)>,
+) {
+    for (entity, game_entity) in invisible_query.iter() {
+        let update = EntityUpdateState::body(game_entity.unique_id, BodyState::GMInvisible);
+        collector.send_update(Update {
+            source: entity,
+            change_self: Some(update.into()),
+            change_others: None, // TODO: we may need a way to include other players here
+        });
+    }
+
+    for (entity, game_entity) in invincible_query.iter() {
+        let update = EntityUpdateState::body(game_entity.unique_id, BodyState::GMInvincible);
+        collector.send_update(Update {
+            source: entity,
+            change_self: Some(update.into()),
+            change_others: Some(update.into()),
+        });
+    }
+
+    for entity in visible.read().chain(vulnerable.read()) {
+        if let Ok((game_entity, invisible, invincible)) = bodies.get(entity) {
+            let state = if invisible.is_some() {
+                BodyState::GMInvisible
+            } else if invincible.is_some() {
+                BodyState::GMInvincible
+            } else {
+                BodyState::None
+            };
+            let update = EntityUpdateState::body(game_entity.unique_id, state);
+            let update = if invisible.is_some() {
+                Update::self_update(entity, update)
+            } else {
+                Update::update_all(entity, update)
+            };
+            collector.send_update(update);
+        }
+    }
+}
+
+pub(crate) fn collect_stat_changes(
+    collector: Res<SynchronizationCollector>,
+    query: Query<
+        (
+            Entity,
+            &Leveled,
+            &StatPoints,
+            Option<&PlayerInventory>,
+            Option<&MasteryKnowledge>,
+            Option<&ActiveStatusEffects>,
+        ),
+        Changed<StatPoints>,
+    >,
+) {
+    for (entity, level, stats, maybe_inv, maybe_masteries, maybe_status) in query.iter() {
+        if stats.has_spent_points() {
+            collector.send_update(Update {
+                source: entity,
+                change_self: Some(
+                    build_character_stats_message(
+                        level.current_level(),
+                        stats,
+                        maybe_inv,
+                        maybe_masteries,
+                        maybe_status,
+                    )
+                    .into(),
+                ),
+                change_others: None,
+            })
+        }
+
+        if stats.has_gained_points() || stats.has_spent_points() {
+            collector.send_update(Update {
+                source: entity,
+                change_self: Some(CharacterPointsUpdate::StatPoints(stats.remaining_points()).into()),
+                change_others: None,
+            });
+        }
+    }
+}
+
+pub(crate) fn collect_gold_changes(
+    collector: Res<SynchronizationCollector>,
+    query: Query<(Entity, &GoldPouch), Changed<GoldPouch>>,
+) {
+    for (entity, gold) in query.iter() {
+        collector.send_update(Update::self_update(
+            entity,
+            CharacterPointsUpdate::Gold {
+                amount: gold.amount(),
+                display: true, // TODO: figure out when this should true and when false
+            },
+        ));
+    }
+}
+
+pub(crate) fn collect_mastery_changes(
+    collector: Res<SynchronizationCollector>,
+    query: Query<(Entity, &MasteryKnowledge), Changed<MasteryKnowledge>>,
+) {
+    for (entity, mastery) in query.iter() {
+        for mastery_ref in mastery.updated() {
+            collector.send_update(Update::self_update(
+                entity,
+                LevelUpMasteryResponse::Success {
+                    mastery: *mastery_ref,
+                    new_level: mastery.level_of(*mastery_ref).unwrap_or(1),
+                },
+            ));
+        }
+    }
+}

@@ -1,0 +1,41 @@
+# Personal mail on 1.696
+
+The local agent handles text messages in both clients. Apply migrations/20261220000001_personal_mail.sql and migrations/20261220000002_mail_items.sql to the character database before starting the agent. The Rust UI is under Community > Mail. A second click confirms deletion. Open messages are marked read on the server. The original client can submit an empty subject.
+
+## Evidence
+
+The local 32-bit sro_client.exe had SHA-256 52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34. Addresses below are virtual addresses for that build. REA identified the file. Focused Ghidra decompilation and instruction inspection established the following layouts. Tests use constructed byte sequences.
+
+* 0xDF4C61 registers 0xB0DE at 0xDFE7C0. The reply starts with result and command bytes. Failure has a 16-bit error.
+* 0xDF4CC0 registers 0x38DD at 0xDFF510. A 1 byte precedes a new header read at 0x708D80. The client displays UIIT_MSG_NEW_POST_GET.
+* 0xED8530 checks for a name and message. 0xD42EE0 writes personal mail. 0xD3B490 writes a UTF-16 string with a 16-bit code unit count. 0x876020 writes a narrow name. 0xD44E20 uses other kinds for group sends.
+* 0x708A10 reads each header. 0x713E30 reads a message and sets bit 0 in its flags. 0xEDE690 paginates six rows in the original UI. 0xEDDA50 interprets a reserved localization prefix, so personal mail cannot use that prefix.
+
+| 0x70DE command | Request after command | Success after result and command |
+| --- | --- | --- |
+| 1 | empty | state byte, 16-bit count |
+| 2 | 64-bit ID | ID, wide text, byte count, ItemContentData entries without a rent prefix |
+| 3 | kind, wide subject, wide body, byte count, narrow names | kind, success count, rejected list |
+| 4 | byte count, IDs | byte count, ID and 16-bit result pairs, extra header list |
+| 5 | empty | 16-bit total, byte flag, byte count, headers |
+| 6 | 16-bit count, IDs | 16-bit total, 16-bit count, ID and presence byte pairs |
+
+Local choices include a 30-message inbox, 40 UTF-16 units for subjects and 512 for bodies. Mail stays until deleted. Timestamp units, expiry, unread indicator behavior, list flag semantics and error text still require live official-client verification. ## Guild mail
+
+In Community > Mail, choose Guild mail and enter comma-separated character names. The agent accepts kind 2 for named members of the sender's guild. It normalizes duplicate names and checks current membership in the same transaction as delivery. It does not implicitly broadcast. The Rust input currently holds 56 UTF-16 units for guild names combined. Failed recipients remain in the draft after partial success. Kind 3 (union) is unsupported.
+
+## Server-issued items
+
+1.696 writes 0x70DF at 0xED9FF0 with a byte count and one or more 64-bit mail IDs. 0xDFE570 reads 0xB0DF with a success byte and a byte count of (ID, 32-bit field) pairs. 0x713FD0 sets opened and claimed flags and updates the same field as the second time value in the header. Its exact time semantics are unverified. 0x713E30 uses 0x1062340 for message items. The header lists only reference IDs.
+
+Each server-issued post can carry one stack of an eligible consumable or one plain equipment item via item_ref and quantity. No item fields are trusted from the text composer. There is no player item sending, currency or enhanced equipment. Claims require one free bag slot per post. Database reservation, bag insertion and claim marking share one transaction. Unclaimed posts cannot be deleted. The Rust client claims one open post at a time. The agent also accepts batched IDs for the official client.
+
+
+## Checks
+
+* Run cargo test -p silkroad-protocol --features v657 --test personal_mail for wire fixtures.
+* With DATABASE_URL set, run cargo test -p silkroad-agent personal_mail_is_private -- --ignored for isolated temporary tables and rollback.
+* Run the local Rust client with --mail-check to log in as SilkyTest, request counts and headers, then log out without opening or changing mail.
+
+* Run cargo test -p silkroad-agent mail -- --ignored with DATABASE_URL set for the temporary-table claim and guild membership checks.
+* The official-client send, claim, inventory notification ordering and guild-specific error messages still require in-game confirmation.

@@ -1,0 +1,1168 @@
+use crate::community::GuildInformation;
+use crate::inventory::{BagContent, CharacterSpawnEquipmentItem, CharacterSpawnItemData};
+use crate::movement::{EntityMovementState, Position};
+use crate::skill::{HotbarItem, MasteryData, SkillData};
+use crate::wire_entity::{WireEntityCatalog, WireEntityKind};
+use crate::world::{EntityState, InteractOptions, JobType, PlayerKillState, PvpCape};
+use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
+use silkroad_definitions::rarity::EntityRarity;
+use silkroad_definitions::type_id::{
+    ObjectConsumable, ObjectEntity, ObjectItem, ObjectNonPlayer, ObjectNpc, ObjectType,
+};
+use skrillax_packet::Packet;
+use skrillax_serde::*;
+use skrillax_stream::registry::PacketRegistryBuilder;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+#[derive(Clone, Eq, PartialEq, Copy, Serialize, ByteSize, Deserialize, Debug)]
+pub enum GroupSpawnType {
+    #[silkroad(value = 1)]
+    Spawn,
+    #[silkroad(value = 2)]
+    Despawn,
+}
+
+#[derive(Copy, Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub enum DroppedItemSource {
+    #[silkroad(value = 0)]
+    None,
+    #[silkroad(value = 5)]
+    Monster,
+    #[silkroad(value = 6)]
+    Player,
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x34A5)]
+pub struct CharacterSpawnStart;
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Copy, Debug)]
+pub struct ServiceEndTime {
+    day: u8,
+    year: u8,
+    month: u8,
+    hour: u8,
+    minute: u8,
+}
+
+impl<T: TimeZone> From<DateTime<T>> for ServiceEndTime {
+    fn from(value: DateTime<T>) -> Self {
+        ServiceEndTime {
+            day: value.day() as u8,
+            year: (value.year() - 2000) as u8,
+            month: value.month0() as u8,
+            hour: value.hour() as u8,
+            minute: value.minute() as u8,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct CollectionBookTheme {
+    pub index: u32,
+    pub start: PackedSilkroadTime,
+    pub pages: u32,
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct JobInformation {
+    pub job_rank: u8,
+    pub job_title: u8,
+    pub job_name: String,
+    pub job_type: JobType,
+    pub job_level: u8,
+    pub job_exp: u64,
+}
+
+impl JobInformation {
+    pub fn empty() -> Self {
+        Self {
+            job_name: String::new(),
+            job_rank: 0,
+            job_title: 0,
+            job_type: JobType::None,
+            job_level: 0,
+            job_exp: 0,
+        }
+    }
+}
+
+/// Packs a UTC timestamp into the exact `u32` bit layout decoded by `sro_client.exe v1.696`
+/// (`0x00DD870E..0x00DD8756`):
+/// - bits `0..=5`: `year - 2000` (client adds `100` for `tm_year`)
+/// - bits `6..=9`: 1-based `month` (`1..=12`; client subtracts `1` for `tm_mon`)
+/// - bits `10..=14`: 1-based `day` (`1..=31`; client writes directly to `tm_mday`)
+/// - bits `15..=19`: `hour` (`0..=23`)
+/// - bits `20..=25`: `minute` (`0..=59`)
+/// - bits `26..=31`: `second` (`0..=59`)
+pub fn pack_client_server_time(now: DateTime<Utc>) -> u32 {
+    let year = (now.year() - 2000).clamp(0, 63) as u32;
+    let month = now.month() & 0x0f;
+    let day = now.day() & 0x1f;
+    let hour = now.hour() & 0x1f;
+    let minute = now.minute() & 0x3f;
+    let second = now.second() & 0x3f;
+    year | (month << 6) | (day << 10) | (hour << 15) | (minute << 20) | (second << 26)
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x3013)]
+#[silkroad(
+    after_serialize = "track_character_spawn",
+    after_deserialize = "track_character_spawn"
+)]
+pub struct CharacterSpawn {
+    pub time: u32,
+    pub ref_id: u32,
+    pub scale: u8,
+    pub level: u8,
+    pub max_level: u8,
+    pub exp: u64,
+    pub sp_exp: u32,
+    pub gold: u64,
+    pub sp: u32,
+    pub stat_points: u16,
+    pub berserk_points: u8,
+    pub unknown_1: u32,
+    pub hp: u32,
+    pub mp: u32,
+    pub beginner: bool,
+    pub player_kills_today: u8,
+    pub player_kills_total: u16,
+    pub player_kills_penalty: u32,
+    pub berserk_level: u8,
+    pub free_pvp: u8,
+    pub fortress_war_mark: u8,
+    #[cfg(feature = "v657")]
+    pub service_end: ServiceEndTime,
+    #[cfg(feature = "v594")]
+    pub service_end: ExpandedSilkroadTime,
+    #[cfg(feature = "v594")]
+    pub user_type: u8,
+    pub server_max_level: u8,
+    pub unknown_2_1: u8,
+    pub unknown_2_2: u8,
+    pub inventory: BagContent,
+    pub avatar_items: BagContent,
+    #[cfg(feature = "v594")]
+    pub job_bag: BagContent,
+    pub specialty_bag: BagContent,
+    #[cfg(feature = "v657")]
+    pub job_bag: BagContent,
+    #[cfg(feature = "v657")]
+    pub unknown_5: u8,
+    #[cfg(feature = "v594")]
+    pub unknown_5: u16,
+    #[silkroad(list_type = "break")]
+    pub masteries: Vec<MasteryData>,
+    pub unknown_6: u8,
+    #[silkroad(list_type = "break")]
+    pub skills: Vec<SkillData>,
+    #[silkroad(size = 2)]
+    pub completed_quests: Vec<u32>,
+    pub active_quests: Vec<ActiveQuestData>,
+    #[cfg(feature = "v657")]
+    pub quest_markers: Vec<crate::quest::QuestMapMarker>,
+    #[cfg(not(feature = "v657"))]
+    pub unknown_8: u8,
+    #[silkroad(size = 4)]
+    pub collection_book: Vec<CollectionBookTheme>,
+    pub unique_id: u32,
+    pub position: Position,
+    pub movement: EntityMovementState,
+    pub entity_state: EntityState,
+    pub character_name: String,
+    pub job_information: JobInformation,
+    pub job_reward: u32,
+    pub pvp_state: u8,
+    pub transport_flag: bool,
+    pub in_combat: u8,
+    pub unknown_15: u8,
+    pub unknown_16: u8,
+    pub pvp_flag: u8,
+    pub unknown_17: u8,
+    pub unknown_18: u64,
+    pub jid: u32,
+    pub gm: bool,
+    pub unknown_19: u32,
+    pub hotkeys: Vec<HotbarItem>,
+    pub unknown_20: u8,
+    pub auto_hp: u16,
+    pub auto_mp: u16,
+    pub auto_pill: u16,
+    pub potion_delay: u8,
+    pub blocked_players: Vec<String>,
+    pub unknown_21: u32,
+    /// Active Attendance Event milestones (`sro_client.exe v1.696 @ 0x00DD8BEF -> 0x006D7A70`).
+    /// When `time` (server clock) falls within `[start_date..=end_date]` of an active entry,
+    /// the client automatically enables the Attendance HUD icon (`0xA9`) and populates `0xAA`.
+    #[silkroad(size = 1)]
+    pub attendance_events: Vec<AttendanceEventEntry>,
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+pub struct AttendanceEventEntry {
+    pub id: u32,
+    pub required_days: u32,
+    pub active: u8,
+    pub kind: u8,
+    pub start_date: String,
+    pub end_date: String,
+    pub name_key: String,
+    pub icon_path: String,
+}
+
+fn track_character_spawn(packet: &CharacterSpawn, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    WireEntityCatalog::for_context(ctx).record_spawn(packet.unique_id, packet.ref_id, wire_entity_kind(packet.ref_id));
+    Ok(())
+}
+
+impl CharacterSpawn {
+    #[allow(clippy::useless_conversion)]
+    pub fn new(
+        time: u32,
+        ref_id: u32,
+        scale: u8,
+        level: u8,
+        max_level: u8,
+        exp: u64,
+        sp_exp: u32,
+        gold: u64,
+        sp: u32,
+        stat_points: u16,
+        berserk_points: u8,
+        hp: u32,
+        mp: u32,
+        beginner: bool,
+        player_kills_today: u8,
+        player_kills_total: u16,
+        player_kills_penalty: u32,
+        berserk_level: u8,
+        free_pvp: u8,
+        fortress_war_mark: u8,
+        service_end: DateTime<Utc>,
+        _user_type: u8,
+        server_max_level: u8,
+        inventory: BagContent,
+        avatar_items: BagContent,
+        masteries: Vec<MasteryData>,
+        skills: Vec<SkillData>,
+        completed_quests: Vec<u32>,
+        active_quests: Vec<ActiveQuestData>,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        character_name: String,
+        job_information: JobInformation,
+        job_reward: u32,
+        pvp_state: u8,
+        transport_flag: bool,
+        in_combat: u8,
+        pvp_flag: u8,
+        jid: u32,
+        gm: bool,
+        hotkeys: Vec<HotbarItem>,
+        auto_hp: u16,
+        auto_mp: u16,
+        auto_pill: u16,
+        potion_delay: u8,
+        blocked_players: Vec<String>,
+    ) -> Self {
+        CharacterSpawn {
+            time,
+            ref_id,
+            scale,
+            level,
+            max_level,
+            exp,
+            sp_exp,
+            gold,
+            sp,
+            stat_points,
+            berserk_points,
+            unknown_1: 0,
+            hp,
+            mp,
+            beginner,
+            player_kills_today,
+            player_kills_total,
+            player_kills_penalty,
+            berserk_level,
+            free_pvp,
+            fortress_war_mark,
+            service_end: service_end.try_into().expect("Should be able to expand date time"),
+            #[cfg(feature = "v594")]
+            user_type: _user_type,
+            server_max_level,
+            unknown_2_1: 0x07,
+            unknown_2_2: 0x01,
+            inventory,
+            avatar_items,
+            specialty_bag: BagContent::empty(),
+            job_bag: BagContent::new(0xb, Vec::new()),
+            unknown_5: 0,
+            unknown_6: 1,
+            masteries,
+            skills,
+            completed_quests,
+            active_quests,
+            #[cfg(feature = "v657")]
+            quest_markers: Vec::new(),
+            #[cfg(not(feature = "v657"))]
+            unknown_8: 0,
+            collection_book: Vec::new(),
+            unique_id,
+            position,
+            movement,
+            entity_state,
+            character_name,
+            job_information,
+            job_reward,
+            pvp_state,
+            transport_flag,
+            in_combat,
+            unknown_15: 0,
+            unknown_16: 0,
+            pvp_flag,
+            unknown_17: 0xFF,
+            unknown_18: 0x8000d7,
+            jid,
+            gm,
+            unknown_19: HotbarItem::wire_size(&hotkeys),
+            hotkeys,
+            unknown_20: 0,
+            auto_hp,
+            auto_mp,
+            auto_pill,
+            potion_delay,
+            blocked_players,
+            unknown_21: 0x9f000000,
+            attendance_events: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x34A6)]
+pub struct CharacterSpawnEnd;
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x3016)]
+#[silkroad(after_serialize = "track_entity_despawn", after_deserialize = "track_entity_despawn")]
+pub struct EntityDespawn {
+    pub entity_id: u32,
+}
+
+fn track_entity_despawn(packet: &EntityDespawn, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    WireEntityCatalog::for_context(ctx).retire(packet.entity_id);
+    Ok(())
+}
+
+impl EntityDespawn {
+    pub fn new(entity_id: u32) -> Self {
+        EntityDespawn { entity_id }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x3015)]
+#[silkroad(after_serialize = "track_entity_spawn", after_deserialize = "track_entity_spawn")]
+pub struct EntitySpawn {
+    pub data: EntityTypeSpawnData,
+}
+
+fn track_entity_spawn(packet: &EntitySpawn, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    let (unique_id, ref_id) = packet.data.wire_identity();
+    WireEntityCatalog::for_context(ctx).record_spawn(unique_id, ref_id, wire_entity_kind(ref_id));
+    Ok(())
+}
+
+impl EntitySpawn {
+    pub fn new(spawn_data: EntityTypeSpawnData) -> Self {
+        EntitySpawn { data: spawn_data }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x3017)]
+#[silkroad(
+    after_serialize = "spawn_start_serialize",
+    after_deserialize = "spawn_start_deserialize"
+)]
+pub struct GroupEntitySpawnStart {
+    pub kind: GroupSpawnType,
+    pub amount: u16,
+    pub unknown_1: u32,
+    pub unknown_2: u16,
+}
+
+fn spawn_start_serialize(spawn: &GroupEntitySpawnStart, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    ctx.set(GroupEntitySpawnCount(spawn.amount as usize));
+    ctx.set(match spawn.kind {
+        GroupSpawnType::Spawn => GroupEntityType::Spawn,
+        GroupSpawnType::Despawn => GroupEntityType::Despawn,
+    });
+    Ok(())
+}
+
+fn spawn_start_deserialize(spawn: &GroupEntitySpawnStart, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    ctx.set(GroupEntitySpawnCount(spawn.amount as usize));
+    ctx.set(match spawn.kind {
+        GroupSpawnType::Spawn => GroupEntityType::Spawn,
+        GroupSpawnType::Despawn => GroupEntityType::Despawn,
+    });
+    Ok(())
+}
+
+impl GroupEntitySpawnStart {
+    pub fn new(kind: GroupSpawnType, amount: u16) -> Self {
+        GroupEntitySpawnStart {
+            kind,
+            amount,
+            unknown_1: 0,
+            unknown_2: 0,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Default)]
+pub struct GroupEntitySpawnCount(pub usize);
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum GroupEntityType {
+    Spawn,
+    Despawn,
+}
+
+impl From<GroupSpawnType> for GroupEntityType {
+    fn from(value: GroupSpawnType) -> Self {
+        match value {
+            GroupSpawnType::Spawn => GroupEntityType::Spawn,
+            GroupSpawnType::Despawn => GroupEntityType::Despawn,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x3019)]
+#[silkroad(
+    after_serialize = "track_group_entity_data",
+    after_deserialize = "track_group_entity_data"
+)]
+pub struct GroupEntitySpawnData {
+    #[silkroad(
+        list_type = "calculated",
+        calculate = "ctx.get::<GroupEntitySpawnCount>().unwrap_or_default().0"
+    )]
+    pub content: Vec<GroupSpawnDataContent>,
+}
+
+fn track_group_entity_data(packet: &GroupEntitySpawnData, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    let catalog = WireEntityCatalog::for_context(ctx);
+    for content in &packet.content {
+        match content {
+            GroupSpawnDataContent::Spawn { data } => {
+                let (unique_id, ref_id) = data.wire_identity();
+                catalog.record_spawn(unique_id, ref_id, wire_entity_kind(ref_id));
+            },
+            GroupSpawnDataContent::Despawn { id } => catalog.retire(*id),
+        }
+    }
+    Ok(())
+}
+
+impl GroupEntitySpawnData {
+    pub fn new(content: Vec<GroupSpawnDataContent>) -> Self {
+        GroupEntitySpawnData { content }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x3018)]
+#[silkroad(after_serialize = "spawn_end_serialize", after_deserialize = "spawn_end_deserialize")]
+pub struct GroupEntitySpawnEnd;
+
+fn spawn_end_serialize(_packet: &GroupEntitySpawnEnd, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    ctx.unset::<GroupEntitySpawnCount>();
+    ctx.unset::<GroupEntityType>();
+    Ok(())
+}
+
+fn spawn_end_deserialize(_packet: &GroupEntitySpawnEnd, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    ctx.unset::<GroupEntitySpawnCount>();
+    ctx.unset::<GroupEntityType>();
+    Ok(())
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[silkroad(size = 0)]
+pub enum GroupSpawnDataContent {
+    #[silkroad(when = "ctx.get::<GroupEntityType>().filter(|t| *t == GroupEntityType::Despawn).is_some()")]
+    Despawn { id: u32 },
+    #[silkroad(when = "ctx.get::<GroupEntityType>().filter(|t| *t == GroupEntityType::Spawn).is_some()")]
+    Spawn { data: EntityTypeSpawnData },
+}
+
+impl GroupSpawnDataContent {
+    pub fn despawn(id: u32) -> Self {
+        GroupSpawnDataContent::Despawn { id }
+    }
+
+    pub fn spawn(spawn_data: EntityTypeSpawnData) -> Self {
+        GroupSpawnDataContent::Spawn { data: spawn_data }
+    }
+}
+
+#[cfg(feature = "v657")]
+pub use crate::quest::QuestProgress as ActiveQuestData;
+
+#[cfg(not(feature = "v657"))]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct ActiveQuestData {
+    pub id: u32,
+    pub repeat_count: u8,
+    pub unknown_1: u8,
+    pub unknown_2: u16,
+    pub kind: u8,
+    pub status: u8,
+    pub objectives: Vec<ActiveQuestObjectData>,
+}
+
+#[cfg(not(feature = "v657"))]
+impl ActiveQuestData {
+    pub fn new(id: u32, repeat_count: u8, kind: u8, status: u8, objectives: Vec<ActiveQuestObjectData>) -> Self {
+        ActiveQuestData {
+            id,
+            repeat_count,
+            unknown_1: 1,
+            unknown_2: 0,
+            kind,
+            status,
+            objectives,
+        }
+    }
+}
+
+#[cfg(not(feature = "v657"))]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct ActiveQuestObjectData {
+    pub index: u8,
+    pub incomplete: bool,
+    pub name: String,
+    pub tasks: Vec<u32>,
+    pub task_ids: Vec<u32>,
+}
+
+#[cfg(not(feature = "v657"))]
+impl ActiveQuestObjectData {
+    pub fn new(index: u8, incomplete: bool, name: String, tasks: Vec<u32>, task_ids: Vec<u32>) -> Self {
+        ActiveQuestObjectData {
+            index,
+            incomplete,
+            name,
+            tasks,
+            task_ids,
+        }
+    }
+}
+
+static REF_ID_TO_OBJ: OnceLock<HashMap<u32, ObjectType>> = OnceLock::new();
+static TELEPORT_GATES: OnceLock<HashMap<u32, bool>> = OnceLock::new();
+
+pub fn register_ref_id(map: HashMap<u32, ObjectType>) {
+    let _ = REF_ID_TO_OBJ.set(map);
+}
+
+pub fn register_teleport_gate_refs(gates: HashMap<u32, bool>) {
+    let _ = TELEPORT_GATES.set(gates);
+}
+
+fn is_teleport_gate_ref(id: u32) -> bool {
+    TELEPORT_GATES.get().is_some_and(|gates| gates.contains_key(&id))
+}
+
+fn wire_entity_kind(ref_id: u32) -> WireEntityKind {
+    if let Some(&has_tax) = TELEPORT_GATES.get().and_then(|gates| gates.get(&ref_id)) {
+        return WireEntityKind::TeleportGate { has_tax };
+    }
+    match REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&ref_id)) {
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(_)))) => WireEntityKind::Monster,
+        #[cfg(feature = "v657")]
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(ObjectNpc::Standard)))) => {
+            WireEntityKind::StandardNpc
+        },
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))) => WireEntityKind::Npc,
+        _ => WireEntityKind::Other,
+    }
+}
+
+fn is_item_ref(id: u32) -> bool {
+    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
+    found_ref
+        .map(|obj| matches!(obj, ObjectType::Item(ObjectItem::Consumable(_) | ObjectItem::Summon(_))))
+        .unwrap_or(false)
+}
+
+fn is_gold_ref(id: u32) -> bool {
+    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
+    found_ref
+        .map(|obj| {
+            matches!(
+                obj,
+                ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Currency(
+                    silkroad_definitions::type_id::ObjectConsumableCurrency::Gold,
+                )))
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn is_equipment_ref(id: u32) -> bool {
+    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
+    found_ref
+        .map(|obj| matches!(obj, ObjectType::Item(ObjectItem::Equippable(_))))
+        .unwrap_or(false)
+}
+
+fn is_character_ref(id: u32) -> bool {
+    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
+    found_ref
+        .map(|obj| matches!(obj, ObjectType::Entity(ObjectEntity::Player)))
+        .unwrap_or(false)
+}
+
+fn is_monster_ref(id: u32) -> bool {
+    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
+    found_ref
+        .map(|obj| {
+            matches!(
+                obj,
+                ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(_)))
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn is_npc_ref(id: u32) -> bool {
+    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
+    found_ref
+        .map(|obj| {
+            matches!(
+                obj,
+                ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(ObjectNpc::Standard)))
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn is_portal_ref(id: u32) -> bool {
+    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
+    found_ref
+        .map(|obj| {
+            matches!(
+                obj,
+                ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(ObjectNpc::GateStructure)))
+            )
+        })
+        .unwrap_or(false)
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[silkroad(size = 4)]
+pub enum EntityTypeSpawnData {
+    #[silkroad(when = "is_gold_ref(tag)")]
+    GoldItem {
+        #[silkroad(tag)]
+        ref_id: u32,
+        amount: u32,
+        unique_id: u32,
+        position: Position,
+        owner: Option<u32>,
+        rarity: u8,
+    },
+    #[silkroad(when = "is_equipment_ref(tag)")]
+    EquipmentItem {
+        #[silkroad(tag)]
+        ref_id: u32,
+        upgrade: u8,
+        unique_id: u32,
+        position: Position,
+        owner: Option<u32>,
+        rarity: u8,
+    },
+    #[silkroad(when = "is_item_ref(tag)")]
+    ConsumableItem {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        owner: Option<u32>,
+        rarity: u8,
+    },
+    #[silkroad(when = "is_character_ref(tag)")]
+    Character {
+        #[silkroad(tag)]
+        ref_id: u32,
+        scale: u8,
+        berserk_level: u8,
+        pvp_cape: PvpCape,
+        beginner: bool,
+        unknown_flag: u8,
+        inventory_size: u8,
+        equipment: Vec<CharacterSpawnEquipmentItem>,
+        avatar_inventory_size: u8,
+        avatar_items: Vec<CharacterSpawnItemData>,
+        mask: Option<u32>,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        name: String,
+        pk_state: PlayerKillState,
+        unknown_33e: u8,
+        unknown_8a6: u8,
+        unknown_8aa: u8,
+        stall_flag: u8,
+        guild_title: String,
+        guild: GuildInformation,
+        unknown_8a4: u8,
+        unknown_336: u8,
+        unknown_344: u32,
+        unknown_3b8: u32,
+        unknown_8fa: u8,
+        unknown_8f9: u8,
+    },
+    #[silkroad(when = "is_npc_ref(tag)")]
+    NPC {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+    },
+    #[silkroad(when = "is_monster_ref(tag)")]
+    Monster {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        rarity: EntityRarity,
+        unknown: u32,
+    },
+    #[silkroad(when = "is_teleport_gate_ref(tag)")]
+    TeleportGate {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        structure_flags: [u8; 3],
+        state: u8,
+        runtime_data: [u32; 2],
+    },
+    #[silkroad(when = "is_portal_ref(tag)")]
+    Portal {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        unknown_1: u8,
+        unknown_2: u8,
+        unknown_3: u32,
+        unknown_4: u8,
+        unknown_5: u8,
+        data: PortalData,
+    },
+}
+
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
+pub enum PortalData {
+    #[silkroad(value = 1)]
+    General { unknown_1: u32, unknown_2: u32 },
+}
+
+impl EntityTypeSpawnData {
+    fn wire_identity(&self) -> (u32, u32) {
+        match self {
+            EntityTypeSpawnData::GoldItem { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::EquipmentItem { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::ConsumableItem { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Character { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::NPC { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),
+        }
+    }
+
+    pub fn gold(ref_id: u32, amount: u32, unique_id: u32, position: Position, owner: Option<u32>, rarity: u8) -> Self {
+        EntityTypeSpawnData::GoldItem {
+            ref_id,
+            amount,
+            unique_id,
+            position,
+            owner,
+            rarity,
+        }
+    }
+
+    pub fn character(
+        ref_id: u32,
+        scale: u8,
+        berserk_level: u8,
+        pvp_cape: PvpCape,
+        beginner: bool,
+        inventory_size: u8,
+        equipment: Vec<CharacterSpawnEquipmentItem>,
+        avatar_inventory_size: u8,
+        avatar_items: Vec<CharacterSpawnItemData>,
+        mask: Option<u32>,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        name: String,
+        pk_state: PlayerKillState,
+        guild_title: String,
+        guild: GuildInformation,
+    ) -> Self {
+        EntityTypeSpawnData::Character {
+            ref_id,
+            scale,
+            berserk_level,
+            pvp_cape,
+            beginner,
+            unknown_flag: 0,
+            inventory_size,
+            equipment,
+            avatar_inventory_size,
+            avatar_items,
+            mask,
+            unique_id,
+            position,
+            movement,
+            entity_state,
+            name,
+            pk_state,
+            unknown_33e: 0,
+            unknown_8a6: 0,
+            unknown_8aa: 0,
+            stall_flag: 0,
+            guild_title,
+            guild,
+            unknown_8a4: 0,
+            unknown_336: 0,
+            unknown_344: 0,
+            unknown_3b8: 0,
+            unknown_8fa: 0,
+            unknown_8f9: 0,
+        }
+    }
+
+    pub fn monster(
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        rarity: EntityRarity,
+        unknown: u32,
+    ) -> Self {
+        EntityTypeSpawnData::Monster {
+            ref_id,
+            unique_id,
+            position,
+            movement,
+            entity_state,
+            interaction_options,
+            rarity,
+            unknown,
+        }
+    }
+
+    pub fn npc(
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+    ) -> Self {
+        EntityTypeSpawnData::NPC {
+            ref_id,
+            unique_id,
+            position,
+            movement,
+            entity_state,
+            interaction_options,
+        }
+    }
+
+    pub fn consumable_item(
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        owner: Option<u32>,
+        rarity: u8,
+    ) -> Self {
+        EntityTypeSpawnData::ConsumableItem {
+            ref_id,
+            unique_id,
+            position,
+            owner,
+            rarity,
+        }
+    }
+
+    pub fn equipable_item(
+        ref_id: u32,
+        upgrade: u8,
+        unique_id: u32,
+        position: Position,
+        owner: Option<u32>,
+        rarity: u8,
+    ) -> Self {
+        EntityTypeSpawnData::EquipmentItem {
+            ref_id,
+            upgrade,
+            unique_id,
+            position,
+            owner,
+            rarity,
+        }
+    }
+}
+
+pub trait SpawnPacketRegistryExt {
+    fn register_spawn_packets(self) -> Self;
+}
+
+impl SpawnPacketRegistryExt for PacketRegistryBuilder {
+    fn register_spawn_packets(self) -> Self {
+        self.register::<CharacterSpawnStart>()
+            .register::<CharacterSpawn>()
+            .register::<CharacterSpawnEnd>()
+            .register::<EntityDespawn>()
+            .register::<EntitySpawn>()
+            .register::<GroupEntitySpawnStart>()
+            .register::<GroupEntitySpawnData>()
+            .register::<GroupEntitySpawnEnd>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire_entity::{WireEntityRecord, WireEntityStatus};
+
+    fn item_spawn(unique_id: u32) -> EntityTypeSpawnData {
+        EntityTypeSpawnData::gold(9000, 1, unique_id, Position::new(1, 2.0, 3.0, 4.0, 5), None, 0)
+    }
+
+    #[test]
+    fn grouped_spawns_are_tracked_and_despawns_become_tombstones() {
+        let context = SerdeContext::default();
+        let catalog = WireEntityCatalog::install(&context);
+        let spawn = GroupEntitySpawnData::new(vec![GroupSpawnDataContent::spawn(item_spawn(77))]);
+
+        track_group_entity_data(&spawn, &context).unwrap();
+        assert_eq!(
+            catalog.lookup(77),
+            Some(WireEntityRecord {
+                ref_id: 9000,
+                kind: WireEntityKind::Other,
+                status: WireEntityStatus::Active,
+            })
+        );
+
+        let despawn = GroupEntitySpawnData::new(vec![GroupSpawnDataContent::despawn(77)]);
+        track_group_entity_data(&despawn, &context).unwrap();
+        assert_eq!(catalog.lookup(77).unwrap().status, WireEntityStatus::Retired);
+    }
+
+    #[test]
+    fn a_visibility_respawn_reactivates_a_tombstone() {
+        let context = SerdeContext::default();
+        let catalog = WireEntityCatalog::install(&context);
+        let despawn = EntityDespawn::new(77);
+        let spawn = EntitySpawn::new(item_spawn(77));
+
+        track_entity_spawn(&spawn, &context).unwrap();
+        track_entity_despawn(&despawn, &context).unwrap();
+        assert_eq!(catalog.lookup(77).unwrap().status, WireEntityStatus::Retired);
+
+        track_entity_spawn(&spawn, &context).unwrap();
+        assert_eq!(catalog.lookup(77).unwrap().status, WireEntityStatus::Active);
+    }
+
+    #[test]
+    fn entity_despawn_hooks_retire_on_encode_and_decode() {
+        let encode_context = SerdeContext::default();
+        let encode_catalog = WireEntityCatalog::install(&encode_context);
+        encode_catalog.record_spawn(77, 9000, WireEntityKind::Other);
+        let mut bytes = bytes::BytesMut::new();
+
+        EntityDespawn::new(77).write_to(&mut bytes, &encode_context).unwrap();
+
+        assert_eq!(bytes.as_ref(), &[77, 0, 0, 0]);
+        assert_eq!(encode_catalog.lookup(77).unwrap().status, WireEntityStatus::Retired);
+
+        let decode_context = SerdeContext::default();
+        let decode_catalog = WireEntityCatalog::install(&decode_context);
+        decode_catalog.record_spawn(77, 9000, WireEntityKind::Other);
+        EntityDespawn::read_from(&mut std::io::Cursor::new(bytes), &decode_context).unwrap();
+
+        assert_eq!(decode_catalog.lookup(77).unwrap().status, WireEntityStatus::Retired);
+    }
+
+    fn ensure_test_ref_ids() {
+        let mut map = HashMap::new();
+        map.insert(14717, ObjectType::Entity(ObjectEntity::Player));
+        map.insert(
+            1,
+            ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Currency(
+                silkroad_definitions::type_id::ObjectConsumableCurrency::Gold,
+            ))),
+        );
+        map.insert(
+            3632,
+            ObjectType::Item(ObjectItem::Equippable(
+                silkroad_definitions::type_id::ObjectEquippable::Weapon(
+                    silkroad_definitions::type_id::ObjectWeaponType::Sword,
+                ),
+            )),
+        );
+        map.insert(
+            5,
+            ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Recovery(
+                silkroad_definitions::type_id::ObjectConsumableRecovery::HP,
+            ))),
+        );
+        register_ref_id(map);
+    }
+
+    #[test]
+    fn multi_item_group_spawn_roundtrip_matches_v1696_cicitem() {
+        ensure_test_ref_ids();
+        let context = SerdeContext::default();
+        let _catalog = WireEntityCatalog::install(&context);
+        let start = GroupEntitySpawnStart::new(GroupSpawnType::Spawn, 3);
+        let mut start_bytes = bytes::BytesMut::new();
+        start.write_to(&mut start_bytes, &context).unwrap();
+
+        let gold = EntityTypeSpawnData::gold(1, 250, 1001, Position::new(25000, 100.0, 10.0, 200.0, 0), None, 0);
+        let equip = EntityTypeSpawnData::equipable_item(
+            3632,
+            3,
+            1002,
+            Position::new(25000, 102.0, 10.0, 200.0, 0),
+            Some(500),
+            0,
+        );
+        let potion = EntityTypeSpawnData::consumable_item(
+            5,
+            1003,
+            Position::new(25000, 104.0, 10.0, 200.0, 0),
+            None,
+            0,
+        );
+
+        let group = GroupEntitySpawnData::new(vec![
+            GroupSpawnDataContent::spawn(gold),
+            GroupSpawnDataContent::spawn(equip),
+            GroupSpawnDataContent::spawn(potion),
+        ]);
+        let mut bytes = bytes::BytesMut::new();
+        group.write_to(&mut bytes, &context).unwrap();
+        // Matches CICItem::ReadSpawn (0x00D38280) with no 0x3015-only source/source_id trailer:
+        // Gold(None)=30B, Equipment(Some)=31B, Consumable(None)=26B -> 87B total.
+        assert_eq!(bytes.len(), 30 + 31 + 26);
+
+        let decode_ctx = SerdeContext::default();
+        let _decode_catalog = WireEntityCatalog::install(&decode_ctx);
+        GroupEntitySpawnStart::read_from(&mut std::io::Cursor::new(start_bytes.as_ref()), &decode_ctx).unwrap();
+        let mut cursor = std::io::Cursor::new(bytes.as_ref());
+        let decoded = GroupEntitySpawnData::read_from(&mut cursor, &decode_ctx).unwrap();
+        assert_eq!(cursor.position() as usize, bytes.len());
+        assert_eq!(decoded.content.len(), 3);
+    }
+
+    #[test]
+    fn character_spawn_wire_roundtrip_matches_v1696_cicuser() {
+        ensure_test_ref_ids();
+
+        let equipped_gear = [10955, 12053, 12089, 14501, 12161, 12125, 12017, 12197];
+        crate::runtime::initialize_equipment_ids(equipped_gear.into_iter().collect::<std::collections::HashSet<_>>());
+        let equipment = equipped_gear.into_iter().map(|id| CharacterSpawnEquipmentItem::new(id, 0)).collect();
+        let mut char_spawn = EntityTypeSpawnData::character(
+            14717,
+            68,
+            0,
+            PvpCape::None,
+            true,
+            49,
+            equipment,
+            5,
+            vec![],
+            None,
+            1514,
+            Position::new(25000, 887.0, -35.498436, 1055.0, 65535),
+            EntityMovementState::standing(crate::movement::MovementType::Running, 0, 65535),
+            EntityState::new(
+                crate::world::AliveState::Alive,
+                crate::world::ActionState::None,
+                crate::world::BodyState::None,
+                16.0,
+                50.0,
+                100.0,
+                vec![],
+            ),
+            "Tester".to_string(),
+            PlayerKillState::None,
+            String::new(),
+            GuildInformation::empty(),
+        );
+
+        let context = SerdeContext::default();
+        let mut bytes = bytes::BytesMut::new();
+        char_spawn.write_to(&mut bytes, &context).unwrap();
+
+        assert_eq!(bytes.len(), 144);
+
+        let mut cursor = std::io::Cursor::new(bytes.as_ref());
+        let decoded = EntityTypeSpawnData::read_from(&mut cursor, &context).unwrap();
+        assert_eq!(cursor.position(), 144);
+
+        if let EntityTypeSpawnData::Character { ref_id, name, unique_id, beginner, .. } = decoded {
+            assert_eq!(ref_id, 14717);
+            assert_eq!(name, "Tester");
+            assert_eq!(unique_id, 1514);
+            assert!(beginner);
+        } else {
+            panic!("Expected EntityTypeSpawnData::Character");
+        }
+
+        let EntityTypeSpawnData::Character { equipment, .. } = &mut char_spawn else { unreachable!() };
+        equipment.push(CharacterSpawnEquipmentItem::new(62, 0));
+        let mut bytes = bytes::BytesMut::new();
+        char_spawn.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes.len(), 148);
+        assert_eq!(bytes[10], 9);
+        // Arrow ID, avatar size and count, mask flag, and the observing client's next UID read.
+        assert_eq!(&bytes[51..62], &[62, 0, 0, 0, 5, 0, 0, 234, 5, 0, 0]);
+        bytes.extend_from_slice(&14717u32.to_le_bytes());
+        let mut cursor = std::io::Cursor::new(bytes.as_ref());
+        let decoded = EntityTypeSpawnData::read_from(&mut cursor, &context).unwrap();
+        assert_eq!(cursor.position(), 148);
+        assert_eq!(u32::read_from(&mut cursor, &context).unwrap(), 14717);
+        let EntityTypeSpawnData::Character { equipment, .. } = decoded else { panic!("Expected character") };
+        assert_eq!(equipment.last(), Some(&CharacterSpawnEquipmentItem { item_id: 62, upgrade_level: None }));
+    }
+}

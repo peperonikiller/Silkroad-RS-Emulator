@@ -1,0 +1,236 @@
+use skrillax_packet::Packet;
+use skrillax_serde::*;
+
+// Local extension, only emitted after a client subscribes.
+pub const REFRESH: u8 = 0;
+pub const CREATE: u8 = 1;
+pub const INVITE: u8 = 2;
+pub const ACCEPT: u8 = 3;
+pub const DECLINE: u8 = 4;
+pub const PROMOTE: u8 = 5;
+pub const DEMOTE: u8 = 6;
+pub const REMOVE: u8 = 7;
+pub const LEAVE: u8 = 8;
+pub const TRANSFER: u8 = 9;
+pub const DISBAND: u8 = 10;
+pub const PERMISSIONS: u8 = 11;
+pub const CAN_INVITE: u8 = 1;
+pub const CAN_REMOVE: u8 = 2;
+pub const ALL_RIGHTS: u8 = 31;
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x7f71)]
+pub struct GuildRequest {
+    pub op: u8,
+    pub guild: u32,
+    pub argument: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Default, PartialEq, Eq)]
+pub struct Member {
+    pub id: u32,
+    pub rights: u8,
+    pub name: String,
+    pub grade: u8,
+    pub level: u8,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, Default, PartialEq, Eq)]
+#[packet(opcode = 0xbf71)]
+pub struct GuildState {
+    pub rights: u8,
+    pub status: String,
+    pub guild: u32,
+    pub name: String,
+    pub grade: u8,
+    pub inviter: String,
+    pub members: Vec<Member>,
+}
+
+pub const MANAGER: u32 = 2021;
+
+/// Manager titles in the 1.696 textdata_object tables. Exclude fortress NPCs,
+/// mission doubles and guild agents who are not guild managers.
+pub fn is_guild_manager(code: &str) -> bool {
+    matches!(code, "NPC_CH_GENARAL_SP" | "NPC_WC_GUILD" | "NPC_KT_GUILD" |
+        "NPC_EU_GUILD" | "NPC_CA_GUILD" | "NPC_SD_M_AREA_GUILD" |
+        "NPC_SD_T_AREA_GUILD2" | "NPC_AR_GUILD")
+}
+// 1.696 dispatches service 13 to action 18 for unaffiliated players.
+pub const CREATE_MASK: u64 = 1 << 13;
+pub const MIN_LEVEL: u8 = 20;
+pub const FEE: u64 = 500_000;
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x70f0)]
+pub struct GuildCreate {
+    pub npc: u32,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xb0f0)]
+pub struct GuildCreated {
+    pub result: Creation,
+}
+
+// 1.696 reads a single master record for a newly founded guild.
+// Empty notices are two zero-length UTF-16 strings. No alliance entries.
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub enum Creation {
+    #[silkroad(value = 2)]
+    Failure { error: u16 },
+    #[silkroad(value = 1)]
+    Success {
+        guild: u32,
+        name: String,
+        level: u8,
+        points: u32,
+        title_len: u16,
+        notice_len: u16,
+        emblem: u32,
+        flags: u8,
+        count: u8,
+        id: u32,
+        master: String,
+        rank: u8,
+        character_level: u8,
+        contribution: u32,
+        permissions: u32,
+        model: u32,
+        online: u32,
+        donation: u32,
+        nickname: String,
+        remaining: u32,
+        siege: u8,
+        region: u16,
+        last_seen: u32,
+        reserved: u32,
+        status: u8,
+        alliance_count: u8,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x34b3)]
+pub struct GuildBegin;
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x34b4)]
+pub struct GuildEnd;
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x3101)]
+pub struct GuildRoster {
+    pub id: u32,
+    pub name: String,
+    pub level: u8,
+    pub points: u32,
+    pub title_len: u16,
+    pub notice_len: u16,
+    pub emblem: u32,
+    pub flags: u8,
+    #[silkroad(size = 1)]
+    pub members: Vec<GuildRow>,
+    pub alliances: u8,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, ByteSize)]
+pub struct GuildRow {
+    pub id: u32,
+    pub name: String,
+    pub rank: u8,
+    pub level: u8,
+    pub contribution: u32,
+    pub permissions: u32,
+    pub model: u32,
+    pub online: u32,
+    pub donation: u32,
+    pub nickname: String,
+    pub remaining: u32,
+    pub siege: u8,
+    pub region: u16,
+    pub last_seen: u32,
+    pub reserved: u32,
+    pub status: u8,
+}
+
+// 1.696 guild officer and Guild Manager requests.
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub enum GuildAck {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { error: u16 },
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x38f5)]
+pub enum GuildChange {
+    #[silkroad(value = 1)]
+    Disband,
+    #[silkroad(value = 3)]
+    Removed { id: u32, reason: u8 },
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x70f1)]
+pub struct GuildBreak {
+    pub npc: u32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xb0f1)]
+pub struct GuildBreakReply {
+    pub result: GuildAck,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x70f2)]
+pub struct GuildLeave {
+    pub npc: u32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xb0f2)]
+pub struct GuildLeaveReply {
+    pub result: GuildAck,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x70f3)]
+pub struct GuildInvite {
+    pub name: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xb0f3)]
+pub struct GuildInviteReply {
+    pub result: GuildAck,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x70f4)]
+pub struct GuildKick {
+    pub name: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xb0f4)]
+pub struct GuildKickReply {
+    pub result: GuildAck,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x7103)]
+pub struct GuildTransfer {
+    pub npc: u32,
+    pub member: u32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xb103)]
+pub struct GuildTransferReply {
+    pub result: GuildAck,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct Grant {
+    pub member: u32,
+    pub rights: u32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x7104)]
+pub struct GuildPermissions {
+    #[silkroad(size = 1)]
+    pub changes: Vec<Grant>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xb104)]
+pub struct GuildPermissionsReply {
+    pub result: GuildAck,
+}

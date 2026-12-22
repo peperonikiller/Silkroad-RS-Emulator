@@ -1,0 +1,291 @@
+use pk2_sync::sync::readonly::Pk2;
+use silkroad_data::{characterdata::load_character_map, itemdata::load_item_map};
+
+
+use silkroad_protocol::spawn::{EntityTypeSpawnData, GroupEntitySpawnData, GroupEntitySpawnEnd, GroupEntitySpawnStart, GroupSpawnDataContent, register_ref_id};
+use silkroad_protocol::world::{
+    NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityResponse, TargetEntityResult, UnTargetEntity,
+    UnTargetEntityResponse, NPC_MENU_BIT_AVATAR_MAGIC, NPC_MENU_BIT_SHOP, NPC_MENU_BIT_TALK_END,
+    NPC_MENU_BIT_TALK_START, NPC_OPTION_AVATAR_MAGIC, NPC_OPTION_TALK_START, NPC_SHOP_OPTION,
+};
+use silkroad_definitions::type_id::{ObjectItem, ObjectType};
+use silkroad_protocol::inventory::{
+    InventoryOperation, InventoryOperationRequest, InventoryOperationResponseData,
+    InventoryOperationResult, ItemDurabilityUpdate, ItemRepairRequest, ItemRepairResponse, RentInfo,
+};
+use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult};
+use silkroad_protocol::character::{
+    CharacterJoinRequest, CharacterJoinResponse, CharacterJoinResult, FinishLoading,
+    MacroRequest, MacroResponse, MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL,
+};
+use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart};
+use silkroad_protocol::world::CharacterFinished;
+use silkroad_protocol::IdentityInformation;
+use skrillax_packet::Packet;
+use skrillax_stream::handshake::{HandshakePacketRegistryExt, PassiveSecuritySetup};
+use skrillax_stream::registry::PacketRegistry;
+use skrillax_stream::stream::{InStreamError, SilkroadStreamRead, SilkroadTcpExt};
+use std::time::Duration;
+use tokio::net::{tcp::OwnedReadHalf, TcpStream};
+
+async fn receive<T: Packet + 'static>(reader: &mut SilkroadStreamRead<OwnedReadHalf>) -> T {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        for _ in 0..128 {
+            match reader.next_packet().await {
+                Ok(packet) if packet.opcode() == T::ID => return packet.into_packet::<T>().unwrap(),
+                Ok(_) | Err(InStreamError::UnmatchedOpcode(_)) => continue,
+                Err(err) => panic!("reading opcode {:04x}: {err:?}", T::ID),
+            }
+        }
+        panic!("opcode {:04x} not received", T::ID);
+    })
+    .await.expect("response timed out")
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let addr = std::env::args().nth(1).ok_or("Agent address required")?;
+    let token = std::env::var("SR_JOIN_PROBE_TOKEN")?.parse()?;
+    let username = std::env::var("SR_JOIN_PROBE_USER")?;
+    let name = std::env::var("SR_JOIN_PROBE_CHAR")?;
+    let pk2 = Pk2::open_readonly(std::env::var("SR_JOIN_MEDIA")?, "169841")?;
+    let items = load_item_map(&pk2)?;
+    silkroad_protocol::runtime::initialize_stone_ids(
+        items.iter().map(|item| (item.common.ref_id, item.common.type_id)),
+    );
+    silkroad_protocol::runtime::initialize_equipment_ids(items.iter().filter(|item| {
+        matches!(ObjectType::from_type_id(&item.common.type_id), Some(ObjectType::Item(ObjectItem::Equippable(_))))
+    }).map(|item| item.common.ref_id).collect::<std::collections::HashSet<_>>());
+    let chars = load_character_map(&pk2)?;
+    register_ref_id(items.iter().map(|entry| &entry.common).chain(chars.iter().map(|entry| &entry.common))
+        .filter_map(|entry| ObjectType::from_type_id(&entry.type_id).map(|kind| (entry.ref_id, kind))).collect());
+    let registry = PacketRegistry::builder()
+        .register_passive_handshake()
+        .register::<IdentityInformation>()
+        .register::<AuthRequest>()
+        .register::<AuthResponse>()
+        .register::<CharacterJoinRequest>()
+        .register::<CharacterJoinResponse>()
+        .register::<CharacterSpawnStart>()
+        .register::<CharacterSpawn>()
+        .register::<CharacterSpawnEnd>()
+        .register::<FinishLoading>()
+        .register::<CharacterFinished>()
+        .register::<GroupEntitySpawnStart>()
+        .register::<GroupEntitySpawnData>()
+        .register::<GroupEntitySpawnEnd>()
+        .register::<TargetEntity>()
+        .register::<TargetEntityResponse>()
+        .register::<UnTargetEntity>()
+        .register::<UnTargetEntityResponse>()
+        .register::<NpcTalkRequest>()
+        .register::<NpcTalkResponse>()
+        .register::<InventoryOperation>()
+        .register::<InventoryOperationResult>()
+        .register::<ItemRepairRequest>()
+        .register::<ItemRepairResponse>()
+        .register::<ItemDurabilityUpdate>()
+        .register::<MacroStatus>()
+        .register::<MacroRequest>()
+        .register::<MacroResponse>()
+        .build()?;
+    let (mut reader, mut writer) = TcpStream::connect(addr).await?.into_silkroad_stream(registry);
+    silkroad_protocol::wire_entity::WireEntityCatalog::install(&reader.context());
+    PassiveSecuritySetup::handle(&mut reader, &mut writer).await?;
+    writer.write_packet(IdentityInformation::new("SR_Client".into(), 0)).await?;
+    let _: IdentityInformation = receive(&mut reader).await;
+    writer.write_packet(AuthRequest {
+        token, username, password: String::new(), unknown: 0, mac_bytes: [0; 6],
+    }).await?;
+    let auth: AuthResponse = receive(&mut reader).await;
+    assert!(matches!(auth.result, AuthResult::Success { .. }));
+    writer.write_packet(CharacterJoinRequest { character_name: name.clone() }).await?;
+    let join: CharacterJoinResponse = receive(&mut reader).await;
+    assert!(matches!(join.result, CharacterJoinResult::Success));
+    let _: CharacterSpawnStart = receive(&mut reader).await;
+    println!("PASS B001 and 34A5 for {name}");
+    let spawn: CharacterSpawn = receive(&mut reader).await;
+    assert_eq!(spawn.character_name, name);
+    let expected_region = if name.starts_with("Eu") { 26959 } else { 25000 };
+    assert_eq!(spawn.position.region, expected_region);
+    assert_eq!(spawn.specialty_bag.size, 0);
+    assert_eq!(spawn.job_bag.size, 11);
+    let inventory = &spawn.inventory.items.as_ref().unwrap().inner;
+    assert_eq!(inventory.len(), if name.starts_with("Eu") { 4 } else { 5 });
+    assert_eq!(inventory.iter().filter(|item| item.content_data.equipment_data.is_some()).count(), 4);
+    assert!(inventory.iter().filter_map(|item| item.content_data.equipment_data.as_ref()).all(|item| item.data64 == 0));
+    assert!(
+        inventory
+            .iter()
+            .filter_map(|item| item.content_data.equipment_data.as_ref())
+            .all(|item| item.durability > 1),
+        "expected spawned equipment durability > 1 (max_durability)"
+    );
+    println!("PASS 3013 decoded {name}, region {}, items {}, starter bags aligned, full durability verified", spawn.position.region, inventory.len());
+    let _: CharacterSpawnEnd = receive(&mut reader).await;
+    let macro_status: MacroStatus = receive(&mut reader).await;
+    let MacroStatus::Possible(macro_mask, _) = macro_status else {
+        panic!("unexpected MacroStatus: {macro_status:?}");
+    };
+    assert_eq!(macro_mask, MACRO_POTION | MACRO_SKILL | MACRO_HUNT);
+    println!("PASS 3555 MacroStatus::Possible(mask=0x{macro_mask:02x}) (Auto Potion | Auto Skill | Auto Hunt)");
+    writer.write_packet(FinishLoading).await?;
+    let mut finished = false;
+    let mut merchant = None;
+    let mut ordinary = None;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !finished || merchant.is_none() || ordinary.is_none() {
+            let packet = match reader.next_packet().await {
+                Ok(packet) => packet,
+                Err(InStreamError::UnmatchedOpcode(_)) => continue,
+                Err(err) => panic!("receiving world packets: {err:?}"),
+            };
+            match packet.opcode() {
+                CharacterFinished::ID => finished = true,
+                GroupEntitySpawnStart::ID => { packet.into_packet::<GroupEntitySpawnStart>().unwrap(); },
+                GroupEntitySpawnEnd::ID => { packet.into_packet::<GroupEntitySpawnEnd>().unwrap(); },
+                GroupEntitySpawnData::ID => {
+                    for entry in packet.into_packet::<GroupEntitySpawnData>().unwrap().content {
+                        if let GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::NPC { ref_id, unique_id, .. } } = entry {
+                            if ref_id == 7495 { merchant = Some(unique_id); }
+                            if ref_id == 38657 { ordinary = Some(unique_id); }
+                        }
+                    }
+                },
+                _ => {},
+            }
+        }
+    }).await.expect("world entry and both Constantinople NPCs");
+    println!("PASS world entry and NPCs visible");
+
+    let mut potion = vec![3, 0, 0];
+    potion.extend([0; 72]);
+    writer.write_packet(MacroRequest::SaveConfig {
+        section: 0,
+        config_bytes: potion,
+    }).await?;
+    let macro_save: MacroResponse = receive(&mut reader).await;
+    assert!(matches!(macro_save, MacroResponse::SaveConfig { section: 0, result: 1 }));
+    println!("PASS 7554 -> B554 Macro SaveConfig(section=0, result=1)");
+
+    writer.write_packet(MacroRequest::SwitchOnOff {
+        section: 0,
+        enabled: 1,
+    }).await?;
+    let macro_switch: MacroResponse = receive(&mut reader).await;
+    assert!(matches!(macro_switch, MacroResponse::SwitchOnOff { section: 0, result: 1, enabled: 1 }));
+    println!("PASS 7554 -> B554 Macro SwitchOnOff(section=0, result=1, enabled=1)");
+
+    for (unique_id, is_shop) in [(merchant.unwrap(), true), (ordinary.unwrap(), false)] {
+        writer.write_packet(TargetEntity { unique_id }).await?;
+        let response: TargetEntityResponse = receive(&mut reader).await;
+        let TargetEntityResult::Success(success) = response.result else { panic!("target rejected: {response:?}"); };
+        let menu = success.standard_npc_menu().expect("expected v1.696 NPC menu");
+        let expected_mask = (1u64 << NPC_MENU_BIT_TALK_END)
+            | (1u64 << NPC_MENU_BIT_TALK_START)
+            | if is_shop {
+                (1u64 << NPC_MENU_BIT_SHOP) | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC)
+            } else {
+                0
+            };
+        assert_eq!(menu.option_mask, expected_mask);
+        assert_eq!(menu.flag_war, 0);
+        assert_eq!(menu.fortress_tax, 0);
+        println!("PASS B045: shop={is_shop} mask=0x{:x} tax={}", menu.option_mask, menu.fortress_tax);
+        if is_shop {
+            writer.write_packet(NpcTalkRequest { unique_id, option: NPC_SHOP_OPTION }).await?;
+            let reply: NpcTalkResponse = receive(&mut reader).await;
+            assert!(matches!(reply, NpcTalkResponse::Success { option: NPC_SHOP_OPTION }));
+            println!("PASS Balbardo 7046 → B046 (shop open)");
+
+            writer.write_packet(InventoryOperation {
+                data: InventoryOperationRequest::BuyItem {
+                    tab: 0,
+                    slot: 9,
+                    amount: 1,
+                    npc_unique_id: unique_id,
+                },
+            }).await?;
+            let buy_reply: InventoryOperationResult = receive(&mut reader).await;
+            let InventoryOperationResult::Success(InventoryOperationResponseData::BuyItem {
+                tab,
+                slot,
+                amount,
+                destinations,
+                rent_info,
+            }) = buy_reply else {
+                panic!("BuyItem failed: {buy_reply:?}");
+            };
+            assert_eq!(tab, 0);
+            assert_eq!(slot, 9);
+            assert_eq!(amount, 1);
+            assert!(!destinations.is_empty());
+            assert!(matches!(rent_info, RentInfo::Empty));
+            let dest_slot = destinations[0];
+            assert!(dest_slot >= 17, "expected bag slot >= 17, got {dest_slot}");
+            println!("PASS Balbardo 7034 → B034 BuyItem (slot {dest_slot}, RentInfo::Empty)");
+
+            writer.write_packet(ItemRepairRequest {
+                npc_unique_id: unique_id,
+                repair_type: 0x81,
+                slot: Some(dest_slot),
+            }).await?;
+            let dur_update: ItemDurabilityUpdate = receive(&mut reader).await;
+            assert_eq!(dur_update.slot, dest_slot);
+            assert!(dur_update.durability > 0);
+            let repair_reply: ItemRepairResponse = receive(&mut reader).await;
+            assert!(matches!(repair_reply, ItemRepairResponse::Success));
+            println!("PASS Balbardo 703E(0x81) → 3052(slot={}, dur={}) + B03E Repair Single", dur_update.slot, dur_update.durability);
+
+            writer.write_packet(ItemRepairRequest {
+                npc_unique_id: unique_id,
+                repair_type: 0x82,
+                slot: None,
+            }).await?;
+            let repair_all_reply: ItemRepairResponse = receive(&mut reader).await;
+            assert!(matches!(repair_all_reply, ItemRepairResponse::Success));
+            println!("PASS Balbardo 703E(0x82) → B03E Repair All");
+
+            writer.write_packet(InventoryOperation {
+                data: InventoryOperationRequest::SellItem {
+                    slot: dest_slot,
+                    amount: 1,
+                    npc_unique_id: unique_id,
+                },
+            }).await?;
+            let sell_reply: InventoryOperationResult = receive(&mut reader).await;
+            let InventoryOperationResult::Success(InventoryOperationResponseData::SellItem {
+                slot: sold_slot,
+                amount: sold_amount,
+                npc_unique_id: sold_npc,
+                buyback_slot: _,
+            }) = sell_reply else {
+                panic!("SellItem failed: {sell_reply:?}");
+            };
+            assert_eq!(sold_slot, dest_slot);
+            assert_eq!(sold_amount, 1);
+            assert_eq!(sold_npc, unique_id);
+            println!("PASS Balbardo 7034 → B034 SellItem (slot {sold_slot})");
+
+            writer.write_packet(NpcTalkRequest { unique_id, option: NPC_OPTION_TALK_START }).await?;
+            let reply: NpcTalkResponse = receive(&mut reader).await;
+            assert!(matches!(reply, NpcTalkResponse::Success { option: NPC_OPTION_TALK_START }));
+            println!("PASS Balbardo 7046 → B046 (talk start option=2)");
+
+            writer.write_packet(NpcTalkRequest { unique_id, option: NPC_OPTION_AVATAR_MAGIC }).await?;
+            let reply: NpcTalkResponse = receive(&mut reader).await;
+            assert!(matches!(reply, NpcTalkResponse::Success { option: NPC_OPTION_AVATAR_MAGIC }));
+            println!("PASS Balbardo 7046 → B046 (avatar magic option=30)");
+
+            writer.write_packet(UnTargetEntity { unique_id: 0 }).await?;
+            let close_reply: UnTargetEntityResponse = receive(&mut reader).await;
+            assert!(close_reply.success);
+            println!("PASS Balbardo 704B(0) → B04B(true) (shop/NPC close)");
+            continue;
+        }
+        writer.write_packet(UnTargetEntity { unique_id }).await?;
+        let reply: UnTargetEntityResponse = receive(&mut reader).await;
+        assert!(reply.success);
+    }
+    Ok(())
+}

@@ -1,0 +1,898 @@
+use crate::agent::component::Agent;
+use crate::agent::state::Dead;
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
+use crate::comp::player::{Player, PlayerBundle};
+use crate::comp::pos::Position;
+use crate::comp::skill::Hotbar;
+use crate::comp::visibility::Visibility;
+use crate::comp::{GameEntity, Playing};
+use crate::config::{ConfiguredMastery, GameConfig, MasteryConfig};
+use crate::ext::{CharacterPersistenceResource, DbPool, EntityIdPool, Navmesh};
+use crate::game::chest::{load_account_chest, AccountChest};
+use crate::game::macro_settings::MacroSession;
+use crate::game::starter_gear::StarterGearResource;
+use crate::input::PlayerInputEvent;
+use crate::login::job_distribution::JobDistribution;
+use crate::login::{
+    CharacterCheckName, CharacterCreate, CharacterDelete, CharacterJoining, CharacterRestore, CharacterSelect,
+    CharactersLoading,
+};
+use crate::population::{LoginQueue, ReservationError};
+use crate::server_plugin::ServerId;
+use crate::sync::LastSynchronizedEquipment;
+use crate::tasks::TaskCreator;
+use crate::game::quest::{QuestJournal, QuestSession, StarterQuests};
+use crate::persistence::ProgressionWrites;
+use crate::world::WorldData;
+use bevy::prelude::*;
+use cgmath::{Vector2, Vector3};
+use chrono::{TimeZone, Utc};
+use silkroad_agent_persistence::{CharacterOwner, CharacterRace, NewCharacter, NewCharacterItem, WorldJoinError};
+use silkroad_data::common::RefOrigin;
+use silkroad_data::masterydata::RefMasteryData;
+use silkroad_data::DataEntry;
+use silkroad_definitions::type_id::{ObjectEntity, ObjectRace, ObjectType};
+use silkroad_game_base::{Character, Heading, ItemTypeData, LocalLocation, LocalPosition, Race};
+use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult, AuthResultError, UnknownLargePacket};
+use silkroad_protocol::character::{
+    CharacterJoinRequest, CharacterJoinResponse, CharacterListAction, CharacterListContent, CharacterListError,
+    CharacterListRequest, CharacterListRequestAction, CharacterListResponse, CharacterListResult,
+    UnknownPacket, UnknownPacket2,
+};
+use silkroad_protocol::inventory::{
+    BagContent, EquipmentItemContentData, ExpendableItemContentData, InventoryItemBindingData, InventoryItemData,
+    ItemContentData, RentInfo,
+};
+use silkroad_protocol::skill::{HotbarItem, MasteryData, SkillData};
+use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart, JobInformation};
+use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState};
+use silkroad_protocol::PackedSilkroadTime;
+use silkroad_starter_gear::{StarterGear, StarterGearSelectionError, StarterSelection};
+use std::collections::HashSet;
+use tokio::sync::oneshot::error::TryRecvError;
+use tracing::{debug, warn};
+
+pub(crate) fn handle_list_request(
+    pool: Res<DbPool>,
+    mut query: Query<(Entity, &Client, &Playing, &mut CharacterSelect)>,
+    task_creator: Res<TaskCreator>,
+    character_persistence: Res<CharacterPersistenceResource>,
+    mut cmd: Commands,
+    job_distribution: Res<JobDistribution>,
+    server_id: Res<ServerId>,
+    settings: Res<GameConfig>,
+    starter_gear: Res<StarterGearResource>,
+    mut reader: MessageReader<PlayerInputEvent<CharacterListRequest>>,
+) {
+    for event in reader.read() {
+        let Ok((entity, client, playing, mut character_list)) = query.get_mut(event.player) else {
+            tracing::warn!(player = ?event.player, "Skipped stale character selection input");
+            continue;
+        };
+        match &event.input.action {
+            CharacterListRequestAction::Create {
+                character_name,
+                ref_id,
+                scale,
+                chest,
+                pants,
+                boots,
+                weapon,
+            } => {
+                if !can_create_character_with_name(&character_list, &character_name) {
+                    debug!(id = ?client.0.id(), "Tried to create character without checking name first.");
+                    client.send(CharacterListResponse::new(
+                        CharacterListAction::Create,
+                        CharacterListResult::error(CharacterListError::InvalidCharacterData),
+                    ));
+                    continue;
+                }
+
+                character_list.checked_name = None;
+                let character = match create_character_from(
+                    playing.0.id,
+                    server_id.0,
+                    character_name.clone(),
+                    *ref_id,
+                    *scale,
+                    *chest,
+                    *pants,
+                    *boots,
+                    *weapon,
+                    &starter_gear.0,
+                ) {
+                    Ok(character) => character,
+                    Err(error) => {
+                        warn!(
+                            ?error,
+                            reference_id = ref_id,
+                            "Rejected invalid character creation data"
+                        );
+                        client.send(CharacterListResponse::new(
+                            CharacterListAction::Create,
+                            CharacterListResult::error(CharacterListError::InvalidCharacterData),
+                        ));
+                        continue;
+                    },
+                };
+                if settings.disabled_regions.contains(&character.region) {
+                    warn!(region = character.region, "Starting region is closed");
+                    client.send(CharacterListResponse::new(
+                        CharacterListAction::Create,
+                        CharacterListResult::error(CharacterListError::InvalidCharacterData),
+                    ));
+                    continue;
+                }
+                let character_persistence = (*character_persistence).clone();
+                let task = task_creator.create_task(async move { character_persistence.create(character).await });
+                cmd.entity(entity).insert(CharacterCreate(task));
+            },
+            CharacterListRequestAction::List => {
+                tracing::info!(id = ?client.id(), "Roster requested");
+                let owner = CharacterOwner {
+                    user_id: playing.0.id,
+                    server_id: server_id.0,
+                };
+                let character_persistence = (*character_persistence).clone();
+                let receiver =
+                    task_creator.create_task(async move { character_persistence.character_list(owner).await });
+                cmd.entity(entity).insert(CharactersLoading(receiver));
+            },
+            CharacterListRequestAction::Delete { character_name } => {
+                if !has_user_character_with_name(&character_list, character_name) {
+                    client.send(CharacterListResponse::new(
+                        CharacterListAction::Delete,
+                        CharacterListResult::error(CharacterListError::InvalidName),
+                    ));
+                    continue;
+                }
+
+                let owner = CharacterOwner {
+                    user_id: playing.0.id,
+                    server_id: server_id.0,
+                };
+                let name = character_name.clone();
+                let deletion_minutes = settings.deletion_time;
+                let character_persistence = (*character_persistence).clone();
+                let task = task_creator.create_task(async move {
+                    character_persistence
+                        .start_deletion(owner, &name, deletion_minutes)
+                        .await
+                });
+                cmd.entity(entity).insert(CharacterDelete(task));
+            },
+            CharacterListRequestAction::CheckName { character_name } => {
+                character_list.checked_name = None;
+                let server_id = server_id.0;
+                let name = character_name.clone();
+                let character_persistence = (*character_persistence).clone();
+                let task = task_creator.create_task(async move {
+                    let available = character_persistence.is_name_available(server_id, &name).await?;
+                    Ok((name, available))
+                });
+                cmd.entity(entity).insert(CharacterCheckName(task));
+            },
+            CharacterListRequestAction::Restore { character_name } => {
+                if !has_user_character_with_name(&character_list, character_name) {
+                    client.send(CharacterListResponse::new(
+                        CharacterListAction::Delete,
+                        CharacterListResult::error(CharacterListError::InvalidName),
+                    ));
+                    continue;
+                }
+
+                let owner = CharacterOwner {
+                    user_id: playing.0.id,
+                    server_id: server_id.0,
+                };
+                let name = character_name.clone();
+                let character_persistence = (*character_persistence).clone();
+                let task = task_creator.create_task(async move { character_persistence.restore(owner, &name).await });
+                cmd.entity(entity).insert(CharacterRestore(task));
+            },
+            CharacterListRequestAction::ShowJobSpread => {
+                let (hunter_perc, thief_perc) = job_distribution.spread();
+                send_job_spread(client, hunter_perc, thief_perc);
+            },
+            CharacterListRequestAction::AssignJob { character_name, job } => {
+                let job = i16::from(*job);
+                if character_list.job_write.is_some() {
+                    continue;
+                }
+                if !matches!(job, 1 | 2) || !has_user_character_with_name(&character_list, character_name) {
+                    client.send(CharacterListResponse::new(CharacterListAction::AssignJob,
+                        CharacterListResult::error(CharacterListError::JobConfirmationFailed)));
+                    continue;
+                }
+                let db = (*pool).clone();
+                let user = playing.0.id;
+                let shard = i32::from(server_id.0);
+                character_list.job_write = Some(task_creator.create_task(async move {
+                    super::jobs::save_job(&db, user, shard, job).await
+                }));
+            },
+        }
+    }
+}
+
+pub(crate) fn handle_join(
+    query: Query<(Entity, &Client, &Playing, Option<&CharacterJoining>), With<CharacterSelect>>,
+    active: Query<&Player>,
+    character_persistence: Res<CharacterPersistenceResource>,
+    pool: Res<DbPool>,
+    task_creator: Res<TaskCreator>,
+    mut progression: ResMut<ProgressionWrites>,
+    server_id: Res<ServerId>,
+    mut cmd: Commands,
+    mut reader: MessageReader<PlayerInputEvent<CharacterJoinRequest>>,
+) {
+    if reader.is_empty() {
+        return;
+    }
+    // Two sessions for the same character would have competing progression
+    // snapshots, including a reward that was committed but not yet settled.
+    let mut in_use: HashSet<_> = active.iter()
+        .map(|player| (player.user.id, player.character.name.clone()))
+        .chain(query.iter().filter_map(|(_, _, playing, joining)| {
+            Some((playing.0.id, joining?.name.clone()))
+        }))
+        .collect();
+    for event in reader.read() {
+        let Ok((entity, client, playing, joining)) = query.get(event.player) else {
+            continue;
+        };
+        if joining.is_some() {
+            continue;
+        }
+
+        let owner = CharacterOwner {
+            user_id: playing.0.id,
+            server_id: server_id.0,
+        };
+        let name = event.input.character_name.clone();
+        tracing::info!(id = ?client.id(), "Character join requested");
+        if !in_use.insert((owner.user_id, name.clone())) {
+            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            continue;
+        }
+        let pending_name = name.clone();
+        let character_persistence = (*character_persistence).clone();
+        let pool = (*pool).clone();
+        let receiver = progression.enqueue(&task_creator, owner.user_id, async move {
+            let character = character_persistence.world_join(owner, &name).await?;
+            let chest = match load_account_chest(&pool, owner.user_id).await {
+                Ok(chest) => chest,
+                Err(error) => {
+                    warn!(user_id = owner.user_id, %error, "Failed to load account chest; using empty default");
+                    Default::default()
+                },
+            };
+            Ok((character, chest))
+        });
+        cmd.entity(entity).insert(CharacterJoining { name: pending_name, result: receiver });
+    }
+}
+
+pub(crate) fn handle_character_join_received(
+    mut query: Query<(Entity, &Client, &Playing, &mut CharacterJoining)>,
+    mut cmd: Commands,
+    mut allocator: ResMut<EntityIdPool>,
+    settings: Res<GameConfig>,
+    starter_quests: Res<StarterQuests>,
+    navmesh: Res<Navmesh>,
+) {
+    for (entity, client, playing, mut joining) in query.iter_mut() {
+        let (mut loaded, loaded_chest) = match joining.result.try_recv() {
+            Ok(Ok(data)) => data,
+            Ok(Err(WorldJoinError::NotFound)) => {
+                client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+                cmd.entity(entity).remove::<CharacterJoining>();
+                continue;
+            },
+            Ok(Err(WorldJoinError::PendingDeletion)) => {
+                client.send(CharacterJoinResponse::error(CharacterListError::InvalidName));
+                cmd.entity(entity).remove::<CharacterJoining>();
+                continue;
+            },
+            Ok(Err(error)) => {
+                warn!(
+                    user_id = playing.0.id,
+                    ?error,
+                    "Could not load character for world join"
+                );
+                client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+                cmd.entity(entity).remove::<CharacterJoining>();
+                continue;
+            },
+            Err(TryRecvError::Empty) => continue,
+            Err(error) => {
+                warn!(
+                    user_id = playing.0.id,
+                    ?error,
+                    "Character world-join task was cancelled"
+                );
+                client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+                cmd.entity(entity).remove::<CharacterJoining>();
+                continue;
+            },
+        };
+
+        if settings.disabled_regions.contains(&loaded.location.region) {
+            warn!(
+                character_id = loaded.id,
+                region = loaded.location.region,
+                "Character is in a closed region"
+            );
+            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            cmd.entity(entity).remove::<CharacterJoining>();
+            continue;
+        }
+
+        let Some(character_data) = WorldData::characters().find_id(loaded.reference_id) else {
+            warn!(
+                reference_id = loaded.reference_id,
+                "Character references unknown world data"
+            );
+            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            cmd.entity(entity).remove::<CharacterJoining>();
+            continue;
+        };
+        let Some(inventory) = PlayerInventory::from_loaded(&loaded.items, crate::game::quest::inventory_size(&loaded.quests)) else {
+            warn!(
+                character_id = loaded.id,
+                "Character inventory contains unknown item data"
+            );
+            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            cmd.entity(entity).remove::<CharacterJoining>();
+            continue;
+        };
+        let Some(unique_id) = allocator.request_id() else {
+            client.send(CharacterJoinResponse::error(CharacterListError::ReachedCapacity));
+            cmd.entity(entity).remove::<CharacterJoining>();
+            continue;
+        };
+
+        let quest_journal = QuestJournal::restore(&mut loaded, &starter_quests, settings.max_level);
+        let macro_session = MacroSession::restore(std::mem::take(&mut loaded.macro_settings));
+        let player = Player::from_loaded(playing.0.clone(), &loaded);
+        let gold = GoldPouch::new(loaded.gold);
+        // Normalize legacy Rust shortcuts without discarding unknown client actions.
+        for (_, kind, data) in &mut loaded.hotbar {
+            if *kind == 2 {
+                *kind = HotbarItem::SKILL;
+            } else if *kind == 1 {
+                if let Some(item) = loaded.items.iter().find(|it| it.slot >= 17 && it.reference_id == *data) {
+                    *kind = HotbarItem::INVENTORY;
+                    *data = u32::from(item.slot);
+                }
+            }
+        }
+        let hotbar = Hotbar::from_list(&loaded.hotbar);
+        let location = loaded.location;
+        let spawn_xy = LocalLocation((location.region).into(), Vector2::new(location.x, location.z));
+        let spawn_y = match navmesh.height_for(spawn_xy) {
+            Some(terrain_y) if location.y < terrain_y - 5.0 => terrain_y,
+            _ => location.y,
+        };
+        let position = Position::new(
+            LocalPosition(
+                (location.region).into(),
+                Vector3::new(location.x, spawn_y, location.z),
+            )
+            .to_global(),
+            Heading::from(location.heading),
+        );
+        let agent = Agent::from_character_data(character_data);
+        let game_entity = GameEntity {
+            ref_id: loaded.reference_id,
+            unique_id,
+        };
+        let last_synchronized_equipment = LastSynchronizedEquipment::from_inventory(&inventory);
+
+        let dead = player.character.current_hp == 0;
+        client.send(CharacterJoinResponse::success());
+        let markers = send_spawn(
+            client,
+            &game_entity,
+            &player.character,
+            &player.user,
+            player.preferences.guide_flags,
+            &inventory,
+            &position,
+            &agent,
+            settings.max_level,
+            &settings.masteries,
+            &hotbar,
+            &quest_journal,
+            &starter_quests,
+        );
+        send_spawn_extras(client, game_entity.unique_id, &macro_session);
+        let mut quest_session = QuestSession::default();
+        quest_session.reset_projection(markers);
+
+        cmd.entity(entity)
+            .insert((
+                PlayerBundle::new(
+                    player,
+                    game_entity,
+                    inventory,
+                    gold,
+                    agent,
+                    position,
+                    Visibility::with_radius(500.),
+                    hotbar,
+                ),
+                last_synchronized_equipment,
+                quest_journal,
+                quest_session,
+                macro_session,
+                AccountChest::from_loaded(&loaded_chest),
+            ))
+            .remove::<CharacterSelect>()
+            .remove::<CharacterJoining>();
+        if dead {
+            cmd.entity(entity).insert(Dead);
+        }
+    }
+}
+
+pub(crate) fn handle_auth(
+    query: Query<(Entity, &Client), Without<Playing>>,
+    mut cmd: Commands,
+    login_queue: Res<LoginQueue>,
+    mut reader: MessageReader<PlayerInputEvent<AuthRequest>>,
+) {
+    // Playing is inserted through deferred commands. Process each connection
+    // at most once per tick, without holding up unrelated connections.
+    let mut accepted = HashSet::new();
+    for event in reader.read() {
+        let Ok((entity, client)) = query.get(event.player) else {
+            continue;
+        };
+        if accepted.contains(&entity) {
+            continue;
+        }
+        match login_queue.hand_in_reservation(event.input.token) {
+            Ok((token, user)) => {
+                accepted.insert(entity);
+                tracing::info!(id = ?client.id(), "Agent authentication accepted");
+                cmd.entity(entity)
+                    .insert(Playing(user, token))
+                    .insert(CharacterSelect::default());
+                send_login_result(client, AuthResult::success());
+            },
+            Err(err) => match err {
+                ReservationError::NoSuchToken | ReservationError::AlreadyHasReservation => {
+                    send_login_result(client, AuthResult::error(AuthResultError::InvalidData));
+                },
+                ReservationError::NoSpotsAvailable | ReservationError::AllTokensTaken => {
+                    send_login_result(client, AuthResult::error(AuthResultError::ServerFull));
+                },
+            },
+        }
+    }
+}
+
+fn send_login_result(client: &Client, result: AuthResult) {
+    client.send(AuthResponse::new(result))
+}
+
+fn has_user_character_with_name(charselect: &CharacterSelect, character_name: &str) -> bool {
+    charselect
+        .characters
+        .as_ref()
+        .map(|chars| chars.iter().any(|character| character.name == character_name))
+        .unwrap_or(false)
+}
+
+fn can_create_character_with_name(charselect: &CharacterSelect, name: &str) -> bool {
+    if let Some(ref checked_name) = charselect.checked_name {
+        if checked_name != name {
+            return false;
+        }
+        true
+    } else {
+        false
+    }
+}
+
+fn send_job_spread(client: &Client, hunters: u8, thieves: u8) {
+    client.send(CharacterListResponse::new(
+        CharacterListAction::ShowJobSpread,
+        CharacterListResult::ok(CharacterListContent::jobspread(hunters, thieves)),
+    ));
+}
+
+fn configured_mastery_matches(configured: &ConfiguredMastery, mastery: &RefMasteryData) -> bool {
+    if configured.ref_id != mastery.ref_id {
+        return false;
+    }
+
+    match configured.secondary_id {
+        None => mastery.secondary.is_none(),
+        Some(secondary_id) => mastery.secondary.map_or(0, |id| id.get()) == secondary_id,
+    }
+}
+
+fn mastery_data_for_spawn(
+    race: Race,
+    persisted_masteries: &[(u32, u8)],
+    mastery_references: &[RefMasteryData],
+    config: &MasteryConfig,
+) -> Vec<MasteryData> {
+    let configured_masteries = match race {
+        Race::Chinese => &config.chinese,
+        Race::European => &config.european,
+    };
+
+    configured_masteries
+        .iter()
+        .filter_map(|configured| {
+            mastery_references
+                .iter()
+                .find(|mastery| configured_mastery_matches(configured, mastery))
+        })
+        .map(|mastery| {
+            let id = mastery.ref_id();
+            let level = persisted_masteries
+                .iter()
+                .find_map(|(persisted_id, level)| (*persisted_id == id).then_some(*level))
+                .unwrap_or(0);
+            MasteryData::new(id, level)
+        })
+        .collect()
+}
+
+pub(crate) fn send_spawn(
+    client: &Client,
+    entity: &GameEntity,
+    character_data: &Character,
+    user: &silkroad_agent_persistence::ServerUser,
+    guide_flags: u64,
+    inventory: &PlayerInventory,
+    position: &Position,
+    agent: &Agent,
+    max_level: u8,
+    mastery_config: &MasteryConfig,
+    hotbar: &Hotbar,
+    journal: &QuestJournal,
+    starter_quests: &StarterQuests,
+) -> Vec<silkroad_protocol::quest::QuestMapMarker> {
+    client.send(CharacterSpawnStart);
+
+    let entity_state = EntityState {
+        alive: if character_data.current_hp == 0 {
+            AliveState::Dead
+        } else {
+            AliveState::Spawning
+        },
+        unknown1: 0,
+        action_state: ActionState::None,
+        body_state: BodyState::None,
+        unknown2: 0,
+        walk_speed: agent.walking_speed,
+        run_speed: agent.running_speed,
+        berserk_speed: agent.berserk_speed,
+        active_buffs: vec![],
+    };
+
+    let inventory_items = inventory
+        .items()
+        .map(|(slot, item)| InventoryItemData {
+            slot: slot.into(),
+            rent_data: RentInfo::Empty,
+            content_data: match item.type_data {
+                ItemTypeData::Equipment { upgrade_level } => ItemContentData::new_equipment(
+                    item.reference.ref_id(),
+                    EquipmentItemContentData::new(
+                        upgrade_level,
+                        item.variance.unwrap_or_default(),
+                        item.reference.max_durability.max(1),
+                        vec![],
+                        InventoryItemBindingData::new(1, 0),
+                        InventoryItemBindingData::new(2, 0),
+                        InventoryItemBindingData::new(3, 0),
+                        InventoryItemBindingData::new(4, 0),
+                    ),
+                ),
+                ItemTypeData::Consumable { amount } => {
+                    ItemContentData::new_expendable(item.reference.ref_id(), ExpendableItemContentData::new(amount))
+                },
+                _ => panic!("Missing inventory type representation."),
+            },
+        })
+        .collect();
+
+    let skill_data = WorldData::skills();
+
+    let now = Utc::now();
+    let mut spawn = CharacterSpawn::new(
+        silkroad_protocol::spawn::pack_client_server_time(now),
+        entity.ref_id,
+        character_data.scale,
+        character_data.level,
+        character_data.max_level,
+        character_data.exp,
+        character_data.sp_exp,
+        character_data.gold,
+        character_data.sp,
+        character_data.stat_points,
+        character_data.berserk_points,
+        character_data.current_hp,
+        character_data.current_mp,
+        character_data.beginner_mark,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap(),
+        0,
+        max_level,
+        BagContent::new(inventory.size() as u8, inventory_items),
+        BagContent::new(5, Vec::new()),
+        mastery_data_for_spawn(
+            character_data.race,
+            &character_data.masteries,
+            WorldData::masteries(),
+            mastery_config,
+        ),
+        character_data
+            .skills
+            .iter()
+            .flat_map(|(group, level)| {
+                let skills_of_group = skill_data
+                    .iter()
+                    .filter(|skill_ref| skill_ref.group == *group)
+                    .collect::<Vec<_>>();
+
+                let max = skills_of_group
+                    .iter()
+                    .map(|skill_ref| skill_ref.level)
+                    .max()
+                    .unwrap_or(1);
+                let reached_max = max == *level;
+
+                skills_of_group
+                    .into_iter()
+                    .filter(|skill_ref| skill_ref.level <= *level)
+                    .map(|skill_ref| SkillData {
+                        id: skill_ref.ref_id,
+                        flag: !reached_max as u8,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect(),
+        journal.completed(),
+        starter_quests.active(journal),
+        entity.unique_id,
+        position.as_protocol(),
+        position.as_standing(),
+        entity_state,
+        character_data.name.clone(),
+        JobInformation::empty(),
+        0,
+        0,
+        false,
+        0,
+        0xFF,
+        user.id as u32,
+        user.permissions.can_open_console(),
+        hotbar
+            .used_entries()
+            .map(|(slot, kind, data)| HotbarItem {
+                slot,
+                action_flag: kind,
+                action_data: data,
+            })
+            .collect(),
+        0,
+        1,
+        1,
+        2,
+        Vec::new(),
+    );
+    spawn.unknown_18 = guide_flags;
+    spawn.quest_markers = starter_quests.markers(
+        character_data.race, character_data.level, journal, position.as_protocol().region,
+    );
+    spawn.attendance_events = crate::game::attendance::active_events(now.date_naive());
+    let markers = spawn.quest_markers.clone();
+    client.send(spawn);
+
+    client.send(CharacterSpawnEnd);
+    markers
+}
+
+pub(crate) fn send_spawn_extras(client: &Client, unique_id: u32, macro_session: &MacroSession) {
+    client.send(macro_session.projection());
+    client.send(UnknownLargePacket::known());
+    client.send(UnknownPacket::new());
+    client.send(UnknownPacket2::new(unique_id));
+}
+
+pub(crate) fn create_character_from(
+    user_id: i32,
+    server_id: u16,
+    character_name: String,
+    ref_id: u32,
+    scale: u8,
+    chest: u32,
+    pants: u32,
+    boots: u32,
+    weapon: u32,
+    starter_gear: &StarterGear,
+) -> Result<NewCharacter, CharacterCreationError> {
+    let character_reference = WorldData::characters()
+        .find_id(ref_id)
+        .ok_or(CharacterCreationError::UnknownCharacter(ref_id))?;
+    if !character_reference.common.service
+        || !matches!(
+            ObjectType::from_type_id(&character_reference.common.type_id),
+            Some(ObjectType::Entity(ObjectEntity::Player))
+        )
+    {
+        return Err(CharacterCreationError::InvalidCharacter(ref_id));
+    }
+
+    let (race, object_race) = match character_reference.common.country {
+        RefOrigin::Chinese => (CharacterRace::Chinese, ObjectRace::Chinese),
+        RefOrigin::European => (CharacterRace::European, ObjectRace::European),
+        RefOrigin::General => return Err(CharacterCreationError::InvalidCharacter(ref_id)),
+    };
+    let gate = starter_gate(match race {
+        CharacterRace::Chinese => Race::Chinese,
+        CharacterRace::European => Race::European,
+    })?;
+    let items = starter_gear.prepare(StarterSelection {
+        race: object_race,
+        chest,
+        pants,
+        boots,
+        weapon,
+    })?;
+
+    Ok(NewCharacter {
+        owner: CharacterOwner { user_id, server_id },
+        name: character_name,
+        race,
+        reference_id: ref_id,
+        scale,
+        level: 1,
+        max_level: 1,
+        strength: 20,
+        intelligence: 20,
+        stat_points: 0,
+        current_hp: 200,
+        current_mp: 200,
+        x: f32::from(gate.spawn_x),
+        y: f32::from(gate.spawn_y),
+        z: f32::from(gate.spawn_z),
+        region: gate.spawn_region.id(),
+        beginner_mark: true,
+        gold: 5_000_000,
+        items: items
+            .into_iter()
+            .map(|item| NewCharacterItem {
+                reference_id: item.reference_id,
+                upgrade_level: item.upgrade_level,
+                variance: None,
+                slot: item.slot,
+                amount: item.amount,
+            })
+            .collect(),
+    })
+}
+
+pub(crate) fn starter_gate(race: Race) -> Result<&'static silkroad_data::teleport::TeleportLocation, CharacterCreationError> {
+    let (gate_id, gate_code) = match race {
+        Race::Chinese => (1, "GATE_CH"),
+        Race::European => (20, "GATE_EU"),
+    };
+    WorldData::teleports()
+        .get(&gate_id)
+        .filter(|gate| gate.active && gate.code == gate_code)
+        .ok_or(CharacterCreationError::MissingStartGate(gate_code))
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CharacterCreationError {
+    #[error("unknown character reference {0}")]
+    UnknownCharacter(u32),
+    #[error("character reference {0} is not an active playable character")]
+    InvalidCharacter(u32),
+    #[error(transparent)]
+    StarterGear(#[from] StarterGearSelectionError),
+    #[error("missing active starter gate {0}")]
+    MissingStartGate(&'static str),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::num::NonZeroU8;
+
+    fn mastery(ref_id: u16, secondary_id: Option<u8>) -> RefMasteryData {
+        RefMasteryData {
+            enabled: true,
+            ref_id,
+            secondary: secondary_id.and_then(NonZeroU8::new),
+            id: format!("mastery-{ref_id}-{secondary_id:?}"),
+            weapons: Vec::new(),
+        }
+    }
+
+    fn mastery_config(chinese: &[(u16, Option<u8>)], european: &[(u16, Option<u8>)]) -> MasteryConfig {
+        let configured = |(ref_id, secondary_id): &(u16, Option<u8>)| ConfiguredMastery {
+            ref_id: *ref_id,
+            secondary_id: *secondary_id,
+        };
+
+        MasteryConfig {
+            chinese: chinese.iter().map(configured).collect(),
+            european: european.iter().map(configured).collect(),
+            ..Default::default()
+        }
+    }
+
+    fn mastery_levels(masteries: Vec<MasteryData>) -> Vec<(u32, u8)> {
+        masteries
+            .into_iter()
+            .map(|mastery| (mastery.id, mastery.level))
+            .collect()
+    }
+
+    #[test]
+    fn chinese_spawn_uses_configured_masteries_at_persisted_or_zero_level() {
+        let references = vec![
+            mastery(257, None),
+            mastery(258, None),
+            mastery(259, None),
+            mastery(277, Some(0)),
+            mastery(277, Some(1)),
+            mastery(277, Some(2)),
+            mastery(277, Some(3)),
+            mastery(267, None),
+            mastery(513, None),
+        ];
+
+        let config = mastery_config(
+            &[(267, None), (277, Some(2)), (257, None), (277, Some(0))],
+            &[(513, None)],
+        );
+        let actual = mastery_levels(mastery_data_for_spawn(
+            Race::Chinese,
+            &[(257, 4), (277, 7), (513, 9)],
+            &references,
+            &config,
+        ));
+
+        assert_eq!(actual, vec![(267, 0), (277, 7), (257, 4), (277, 7)]);
+    }
+
+    #[test]
+    fn european_spawn_uses_only_the_european_configuration() {
+        let references = vec![
+            mastery(257, None),
+            mastery(513, None),
+            mastery(514, None),
+            mastery(515, None),
+            mastery(516, None),
+            mastery(517, None),
+            mastery(518, None),
+        ];
+
+        let config = mastery_config(&[(257, None)], &[(518, None), (515, None)]);
+        let actual = mastery_levels(mastery_data_for_spawn(
+            Race::European,
+            &[(515, 3)],
+            &references,
+            &config,
+        ));
+
+        assert_eq!(actual, vec![(518, 0), (515, 3)]);
+    }
+}

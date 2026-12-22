@@ -1,0 +1,510 @@
+use crate::agent::component::Agent;
+use crate::agent::goal::GoalTracker;
+use crate::agent::state::{AgentStateQueue, Dead, Idle, Moving, PerformingAction, PerformingSkill, PickingUp, Sitting};
+use crate::comp::damage::DamageReceiver;
+use crate::comp::exp::{Experienced, Leveled, SP};
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::net::Client;
+use crate::comp::player::{Buffed, Player, StatPoints};
+use crate::comp::pos::Position;
+use crate::comp::skill::{Hotbar, SkillBook};
+use crate::comp::visibility::Visibility;
+use crate::comp::{GameEntity, Health, Mana};
+use crate::config::GameConfig;
+use crate::event::ClientDisconnectedEvent;
+use crate::ext::{CharacterPersistenceResource, DbPool, Navmesh};
+use crate::game::target::{Target, MAX_TARGET_DISTANCE};
+use crate::input::PlayerInputEvent;
+use crate::login::charselect::{send_spawn, send_spawn_extras, starter_gate};
+use crate::game::macro_settings::MacroSession;
+use crate::persistence::{VitalSnapshot, VitalWrites};
+use crate::server_plugin::ServerId;
+use crate::tasks::TaskCreator;
+use crate::game::quest::{QuestJournal, QuestSession, StarterQuests};
+use crate::world::{EntityLookup, WorldData};
+use bevy::ecs::query::QueryData;
+use bevy::prelude::*;
+use cgmath::{MetricSpace, Vector3};
+use silkroad_agent_persistence::{CharacterOwner, CharacterWriteError};
+use silkroad_game_base::{Heading, LocalLocation, LocalPosition, MovementSpeed, Race, SpawningState};
+use silkroad_protocol::character::FinishLoading;
+use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget, RebirthRequest, SetReturnPoint, SetReturnPointResult, WorldReset, WorldResetReady};
+use skrillax_packet::Packet;
+use std::collections::HashSet;
+use std::time::Duration;
+use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+use tracing::warn;
+
+#[derive(Component)]
+pub(crate) struct ReturnGate {
+    pub(crate) teleport_id: u16,
+    pub(crate) has_tax: bool,
+}
+
+#[derive(Component)]
+pub(crate) struct ReturnPointSave {
+    teleport_id: u16,
+    result: Receiver<Result<bool, CharacterWriteError>>,
+}
+
+// The target client reads the failure word without displaying it.
+const RETURN_POINT_REJECTED: SetReturnPointResult = SetReturnPointResult::Failure { code: 1 };
+
+pub(crate) fn available_return_point(teleport_id: u16, navmesh: &Navmesh) -> Option<Position> {
+    let gate = WorldData::teleports().get(&teleport_id)?;
+    if !gate.active || !gate.respawn_point || navmesh.mesh_ref_for(gate.spawn_region).is_none() {
+        return None;
+    }
+    Some(teleport_position(gate))
+}
+
+pub(crate) fn teleport_to_id(teleport_id: u16, navmesh: &Navmesh) -> Option<Position> {
+    let gate = WorldData::teleports().get(&teleport_id)?;
+    if !gate.active || navmesh.mesh_ref_for(gate.spawn_region).is_none() {
+        return None;
+    }
+    Some(teleport_position(gate))
+}
+
+pub(crate) fn optional_teleport_to_id(teleport_id: u32, navmesh: &Navmesh) -> Option<Position> {
+    let dest = WorldData::optional_teleports().get(&teleport_id)?;
+    if !dest.active || navmesh.mesh_ref_for(dest.region).is_none() {
+        return None;
+    }
+    let mut y = dest.y;
+    if let Some(snapped) = navmesh.walkable_height_near(
+        LocalLocation(dest.region, cgmath::Vector2::new(dest.x, dest.z)).to_global(),
+        dest.y,
+    ) {
+        y = snapped;
+    }
+    let local = LocalPosition(dest.region, Vector3::new(dest.x, y, dest.z));
+    Some(Position::new(local.to_global(), Heading::from(0u16)))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn start_scroll_teleport(
+    entity: Entity,
+    client: &Client,
+    player: &mut Player,
+    visibility: &mut Visibility,
+    goals: &mut GoalTracker,
+    queue: &mut AgentStateQueue,
+    destination: Position,
+    timeout_secs: u64,
+    now: Duration,
+    commands: &mut Commands,
+) {
+    let region = destination.position().region().id();
+    player.character.state = SpawningState::Loading;
+    *visibility = Visibility::with_radius(visibility.visibility_radius);
+    goals.reset();
+    queue.clear();
+    commands
+        .entity(entity)
+        .try_remove::<(Target, Moving, PerformingSkill, PerformingAction, PickingUp, Sitting)>()
+        .try_insert(Recovery {
+            phase: Phase::AwaitingReset {
+                destination,
+                fare: None,
+                restore_vitals: None,
+            },
+            deadline: now + Duration::from_secs(timeout_secs),
+        });
+    client.send(WorldReset { region });
+}
+
+fn teleport_position(gate: &silkroad_data::teleport::TeleportLocation) -> Position {
+    let local = LocalPosition(
+        gate.spawn_region,
+        Vector3::new(gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into()),
+    );
+    Position::new(local.to_global(), Heading::from(0u16))
+}
+
+pub(crate) fn player_return_point(race: Race, saved: Option<u16>, navmesh: &Navmesh) -> Option<Position> {
+    let teleport_id = match saved.and_then(|id| WorldData::teleports().get(&id)) {
+        Some(gate) if gate.active && gate.respawn_point => gate.ref_id,
+        _ => starter_gate(race).ok()?.ref_id,
+    };
+    available_return_point(teleport_id, navmesh)
+}
+
+pub(crate) fn appoint_return_point(
+    mut requests: MessageReader<PlayerInputEvent<SetReturnPoint>>,
+    players: Query<(&Client, &Player, &Position, Option<&Target>), (Without<Dead>, Without<Recovery>, Without<ReturnPointSave>)>,
+    gates: Query<(&Position, &ReturnGate)>,
+    lookup: Res<EntityLookup>,
+    navmesh: Res<Navmesh>,
+    persistence: Res<CharacterPersistenceResource>,
+    server: Res<ServerId>,
+    tasks: Res<TaskCreator>,
+    mut commands: Commands,
+) {
+    let mut pending = HashSet::new();
+    for request in requests.read() {
+        let Ok((client, player, position, target)) = players.get(request.player) else {
+            continue;
+        };
+        if player.character.state != SpawningState::Finished || pending.contains(&request.player) {
+            continue;
+        }
+        let gate = target
+            .filter(|target| Some(target.entity()) == lookup.get_entity_for_id(request.input.unique_id))
+            .and_then(|target| gates.get(target.entity()).ok())
+            .filter(|(gate_pos, _)| position.position().distance2(gate_pos.position().0) < MAX_TARGET_DISTANCE)
+            .map(|(_, gate)| gate);
+        let Some(gate) = gate.filter(|gate| available_return_point(gate.teleport_id, &navmesh).is_some()) else {
+            client.send(RETURN_POINT_REJECTED);
+            continue;
+        };
+
+        let owner = CharacterOwner { user_id: player.user.id, server_id: server.0 };
+        let id = player.character.id;
+        let previous = player.return_teleport_id;
+        let teleport_id = gate.teleport_id;
+        let persistence = (*persistence).clone();
+        let result = tasks.create_task(async move {
+            persistence.set_return_point(owner, id, previous, teleport_id).await
+        });
+        commands.entity(request.player).insert(ReturnPointSave { teleport_id, result });
+        pending.insert(request.player);
+    }
+}
+
+pub(crate) fn finish_return_point(
+    mut players: Query<(Entity, &Client, &mut Player, &mut ReturnPointSave)>,
+    mut commands: Commands,
+) {
+    for (entity, client, mut player, mut save) in &mut players {
+        let result = match save.result.try_recv() {
+            Ok(Ok(true)) => {
+                player.return_teleport_id = Some(save.teleport_id);
+                SetReturnPointResult::Success
+            },
+            Ok(Ok(false)) => RETURN_POINT_REJECTED,
+            Ok(Err(error)) => {
+                warn!(%error, character_id = player.character.id, "Could not save return point");
+                RETURN_POINT_REJECTED
+            },
+            Err(TryRecvError::Empty) => continue,
+            Err(TryRecvError::Closed) => RETURN_POINT_REJECTED,
+        };
+        client.send(result);
+        commands.entity(entity).remove::<ReturnPointSave>();
+    }
+}
+
+fn city_route(
+    link: &silkroad_data::teleport::TeleportLink,
+    level: u8,
+    max_level: u8,
+    navmesh: &Navmesh,
+    disabled_regions: &HashSet<u16>,
+) -> Option<Position> {
+    let source = WorldData::teleports().get(&link.source_id)?;
+    let destination = WorldData::teleports().get(&link.target_id)?;
+    if !link.active
+        || !source.active
+        || !destination.active
+        || link.bind_method != 0
+        || link.runtime_method > 1
+        || u16::from(max_level) < link.division_level
+        || disabled_regions.contains(&destination.spawn_region.id())
+        || navmesh.mesh_ref_for(destination.spawn_region).is_none()
+    {
+        return None;
+    }
+
+    // Validate level restrictions from _RefTeleLink (kind 1 = level range, 0/2 = unrestricted/town).
+    if !link.restrictions.iter().all(|&(kind, min, max)| match (kind, min, max) {
+        (0 | 2, 0, 0) => true,
+        (1, min, max) => (min..=max).contains(&i32::from(level)),
+        _ => true,
+    }) {
+        return None;
+    }
+    Some(teleport_position(destination))
+}
+
+pub(crate) fn has_city_route(
+    source_id: u16,
+    level: u8,
+    max_level: u8,
+    navmesh: &Navmesh,
+    disabled_regions: &HashSet<u16>,
+) -> bool {
+    WorldData::gate_links().iter().any(|link| {
+        link.source_id == source_id && city_route(link, level, max_level, navmesh, disabled_regions).is_some()
+    })
+}
+
+pub(crate) fn begin_gate_travel(
+    mut requests: MessageReader<PlayerInputEvent<GateTravel>>,
+    mut players: Query<(
+        &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &mut Visibility, Option<&Target>,
+        &mut GoalTracker, &mut AgentStateQueue,
+    ), (Without<Recovery>, Without<ReturnPointSave>)>,
+    gates: Query<(&Position, &ReturnGate)>,
+    lookup: Res<EntityLookup>,
+    navmesh: Res<Navmesh>,
+    settings: Res<GameConfig>,
+    time: Res<Time<Real>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let Ok((client, mut player, position, health, level, gold, mut visibility, target, mut goals, mut queue)) =
+            players.get_mut(request.player)
+        else {
+            continue;
+        };
+        if health.is_dead() || player.character.state != SpawningState::Finished {
+            continue;
+        }
+
+        let selected_route = match request.input.target {
+            GateTravelTarget::City(destination_id) => target
+                .filter(|selected| Some(selected.entity()) == lookup.get_entity_for_id(request.input.unique_id))
+                .and_then(|selected| gates.get(selected.entity()).ok())
+                .filter(|(gate_pos, _)| position.position().distance2(gate_pos.position().0) < MAX_TARGET_DISTANCE)
+                .and_then(|(_, gate)| {
+                    WorldData::gate_links().iter().find_map(|link| {
+                        if link.source_id != gate.teleport_id || u32::from(link.target_id) != destination_id
+                            || gold.amount() < link.cost
+                        {
+                            return None;
+                        }
+                        city_route(
+                            link,
+                            level.current_level(),
+                            settings.max_level,
+                            &navmesh,
+                            &settings.disabled_regions,
+                        )
+                        .map(|destination| (destination, link.cost))
+                    })
+                }),
+            _ => None,
+        };
+        let Some((destination, fare)) = selected_route else {
+            client.send(GateTravelResult::Failure { code: 0x1C1C });
+            continue;
+        };
+
+        player.last_recall_pos = Some(*position);
+        player.character.state = SpawningState::Loading;
+        *visibility = Visibility::with_radius(visibility.visibility_radius);
+        goals.reset();
+        queue.clear();
+        commands.entity(request.player)
+            .try_remove::<(Target, Moving, PerformingSkill, PerformingAction, PickingUp, Sitting)>()
+            .try_insert(Recovery {
+            phase: Phase::AwaitingReset { destination, fare: Some(fare), restore_vitals: None },
+            deadline: time.elapsed() + Duration::from_secs(settings.client_timeout.into()),
+        });
+        client.send(GateTravelResult::Success);
+        client.send(WorldReset { region: destination.position().region().id() });
+    }
+}
+
+enum Phase {
+    AwaitingReset { destination: Position, fare: Option<u64>, restore_vitals: Option<super::revival::RevivalEffect> },
+    AwaitingFinish,
+}
+
+#[derive(Component)]
+pub(crate) struct Recovery {
+    phase: Phase,
+    deadline: Duration,
+}
+
+impl Recovery {
+    pub(crate) fn accepts(&self, opcode: u16, now: Duration) -> bool {
+        if now >= self.deadline {
+            return false;
+        }
+        match self.phase {
+            Phase::AwaitingReset { .. } => opcode == WorldResetReady::ID,
+            Phase::AwaitingFinish => opcode == FinishLoading::ID,
+        }
+    }
+}
+
+pub(crate) fn begin_recovery(
+    mut requests: MessageReader<PlayerInputEvent<RebirthRequest>>,
+    mut answers: MessageReader<PlayerInputEvent<silkroad_protocol::party::InvitationAnswer>>,
+    mut offers: ResMut<super::revival::Offers>,
+    game_time: Res<Time>,
+    mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>)>,
+    settings: Res<GameConfig>,
+    navmesh: Res<Navmesh>,
+    time: Res<Time<Real>>,
+    mut commands: Commands,
+) {
+    use super::revival::{Restore, RevivalEffect};
+    for (entity,req,answer) in requests.read().map(|r|(r.player,Some(&r.input),None))
+        .chain(answers.read().map(|r|(r.player,None,Some(r.input)))) {
+        let Ok((client,mut player,health,level,position,mut visibility))=players.get_mut(entity) else{continue};
+        if !health.is_dead() || player.character.state!=SpawningState::Finished {continue;}
+        let (present,restore)=if let Some(req)=req {
+            if !req.available_at(level.current_level()){continue;}
+            (req.mode == RebirthRequest::PRESENT_POINT, RevivalEffect { vitals: Restore(0,100,0,0), followup: None })
+        }else if let Some(restore)=answer.and_then(|reply|offers.answer(entity,game_time.elapsed(),reply)){
+            (true,restore)
+        }else{continue};
+        let destination = if present {
+            *position
+        } else {
+            let Some(point) = player_return_point(player.character.race, player.return_teleport_id, &navmesh) else {
+                warn!(character_id = player.character.id, "Unavailable return point");
+                continue;
+            };
+            point
+        };
+        let region = destination.position().region().id();
+        player.character.state = SpawningState::Loading;
+        *visibility = Visibility::with_radius(visibility.visibility_radius);
+        offers.clear(entity);
+        commands.entity(entity).try_remove::<Target>().try_insert(Recovery {
+            phase: Phase::AwaitingReset { destination, fare: None, restore_vitals: Some(restore) },
+            deadline: time.elapsed() + Duration::from_secs(settings.client_timeout.into()),
+        });
+        client.send(WorldReset { region });
+    }
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(crate) struct RecoveringPlayer {
+    client: &'static Client,
+    player: &'static Player,
+    entity: &'static GameEntity,
+    recovery: &'static mut Recovery,
+    position: &'static mut Position,
+    health: &'static mut Health,
+    mana: &'static mut Mana,
+    goals: &'static mut GoalTracker,
+    queue: &'static mut AgentStateQueue,
+    damage: &'static mut DamageReceiver,
+    status: &'static mut crate::comp::status::ActiveStatusEffects,
+    buffs: &'static mut Buffed,
+    agent: &'static mut Agent,
+    level: &'static Leveled,
+    exp: &'static Experienced,
+    sp: &'static SP,
+    stats: &'static StatPoints,
+    gold: &'static mut GoldPouch,
+    masteries: &'static MasteryKnowledge,
+    skills: &'static SkillBook,
+    inventory: &'static PlayerInventory,
+    hotbar: &'static Hotbar,
+    journal: &'static QuestJournal,
+    quest_session: &'static mut QuestSession,
+    macro_session: &'static mut MacroSession,
+}
+
+pub(crate) fn finish_reset(
+    mut requests: MessageReader<PlayerInputEvent<WorldResetReady>>,
+    mut players: Query<RecoveringPlayer>,
+    tokens: Res<crate::ext::ActionIdCounter>,
+    settings: Res<GameConfig>,
+    time: Res<Time<Real>>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+    mut vital_writes: ResMut<VitalWrites>,
+    mut commands: Commands,
+    starter_quests: Res<StarterQuests>,
+) {
+    for request in requests.read() {
+        let Ok(mut player) = players.get_mut(request.player) else {
+            continue;
+        };
+        if time.elapsed() >= player.recovery.deadline {
+            continue;
+        }
+        let Phase::AwaitingReset { destination, fare, restore_vitals } = player.recovery.phase else {
+            continue;
+        };
+
+        *player.position = destination;
+        if let Some(fare) = fare {
+            player.gold.spend(fare);
+        }
+        if let Some(effect) = restore_vitals {
+            let super::revival::Restore(h, hp, m, mp) = effect.vitals;
+            player.health.current_health=super::revival::Restore::points(h,hp,player.health.max_health).max(1);
+            if m!=0 || mp!=0 {
+                player.mana.current_mana=super::revival::Restore::points(m,mp,player.mana.max_mana);
+                player.mana.change=None;
+            }
+            player.health.change = None;
+            if let Some(skill) = effect.followup
+                .and_then(|id| crate::world::WorldData::skills().find_id(id))
+                .filter(|s| super::revival::is_followup(&s.id))
+            {
+                let token = match tokens.next() { 0 => tokens.next(), n => n };
+                let buff = super::status::build_skill_buff(skill, token, player.health.max_health, player.mana.max_mana);
+                player.status.add_or_replace_buff(buff);
+            }
+        }
+        player.goals.reset();
+        player.queue.clear();
+        *player.damage = DamageReceiver::default();
+        commands.entity(request.player).remove::<Dead>().insert(Idle);
+
+        let mut character = player.player.character.clone();
+        character.level = player.level.current_level();
+        character.max_level = player.level.max_level_reached();
+        character.exp = player.exp.experience();
+        character.sp = player.sp.current();
+        character.sp_exp = player.exp.sp_experience() as u32;
+        character.stats = player.stats.stats();
+        character.stat_points = player.stats.remaining_points();
+        character.gold = player.gold.amount();
+        character.current_hp = player.health.current_health;
+        character.current_mp = player.mana.current_mana;
+        character.masteries = player.masteries.entries().collect();
+        character.skills = player.skills.entries().collect();
+
+        player.recovery.phase = Phase::AwaitingFinish;
+        player.recovery.deadline = time.elapsed() + Duration::from_secs(settings.client_timeout.into());
+        vital_writes.enqueue(
+            &tasks,
+            &pool,
+            character.id,
+            VitalSnapshot::new(&player.position, &player.health, &player.mana, &player.gold),
+        );
+        let markers = send_spawn(
+            player.client,
+            player.entity,
+            &character,
+            &player.player.user,
+            player.player.preferences.guide_flags,
+            player.inventory,
+            &player.position,
+            &player.agent,
+            settings.max_level,
+            &settings.masteries,
+            player.hotbar,
+            player.journal,
+            &starter_quests,
+        );
+        player.quest_session.reset_projection(markers);
+        player.macro_session.stop();
+        send_spawn_extras(player.client, player.entity.unique_id, &player.macro_session);
+    }
+}
+
+pub(crate) fn expire_recovery(
+    recovering: Query<(Entity, &Recovery)>,
+    time: Res<Time<Real>>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+) {
+    for (entity, recovery) in &recovering {
+        if time.elapsed() >= recovery.deadline {
+            disconnect.write(ClientDisconnectedEvent(entity));
+        }
+    }
+}

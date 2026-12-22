@@ -1,0 +1,56 @@
+"""Correlate packed quest route test output with extracted 1.696 metadata."""
+import argparse
+import collections
+import csv
+import re
+from pathlib import Path
+from npc_shops import rows
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def export(directory, report, output):
+    def table(name):
+        for (file,) in rows(directory, name + ".txt"):
+            for row in rows(directory, file):
+                if row[0] == "1":
+                    yield row
+
+    quests = {int(r[1]): r for r in table("questdata")}
+    contents = {r[0]: r for r in rows(directory, "questcontentsdata.txt")}
+    names = {r[2]: r[9] for r in table("textquest_speech&name") if len(r) > 9 and r[9] != "0"}
+    rewards = collections.Counter(int(r[0]) for r in rows(directory, "refquestrewarditems.txt"))
+    supported = set()
+    for name in ["regional_quests", "egypt_data", "supplier_data"]:
+        src = (ROOT / "silkroad-agent/src/game" / (name + ".rs")).read_text()
+        for raw_id, code in re.findall(r'id: (\d+), code: "([^"]+)"', src):
+            qid = int(raw_id)
+            if quests[qid][2] != code or qid in supported:
+                raise ValueError((qid, code))
+            supported.add(qid)
+    log = report.read_text(encoding="utf-8-sig")
+    reached = re.search(r"^REACHABLE (\d+) total", log, re.M)
+    blocked = {int(k): v for v, k in re.findall(r"^(MISSING|ROUTE|REQUIRES) (\d+) ", log, re.M)}
+    if not reached or "test result: ok." not in log or not blocked.keys() <= supported or (
+            len(supported) - len(blocked) != int(reached[1])):
+        raise ValueError("Run the packed_quest_routes test against this build first")
+    with output.open("w", encoding="utf-8", newline="") as stream:
+        out = csv.writer(stream, delimiter="\t", lineterminator="\n")
+        out.writerow(["id", "code", "level", "name", "status", "giver", "turn_in", "objectives", "item_reward_rows"])
+        counts = collections.Counter()
+        for qid, row in sorted(quests.items()):
+            info = contents[row[2]]
+            status = blocked.get(qid, "AVAILABLE" if qid in supported else "NO_RULE")
+            counts[status] += 1
+            out.writerow([qid, row[2], row[3], names.get(row[5], row[5]), status, info[17], info[18],
+                          ", ".join(x for x in info[5:13] if x not in ("xxx", "0", "")), rewards[qid]])
+    print(len(quests), dict(counts))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--report", type=Path, default=ROOT / "target/npc-routes.log")
+    parser.add_argument("--output", type=Path, default=ROOT / "docs/quest-coverage.tsv")
+    args = parser.parse_args()
+    export(args.directory, args.report, args.output)

@@ -1,0 +1,243 @@
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { isIPv4 } from "node:net";
+import { resolve, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { agentOverlay, fields, validateSettings } from "./settings.mjs";
+import { systems } from "./systems.mjs";
+import { agentStatus, checkEndpoint, localListeners, Supervisor } from "./supervisor.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, "../..");
+const { values: args } = parseArgs({ options: {
+    profile: { type: "string" },
+    open: { type: "boolean" },
+    port: { type: "string", default: "17888" },
+} });
+
+function port(value, label) {
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) throw new Error("Invalid " + label);
+    return parsed;
+}
+
+function endpoint(host, value, label) {
+    if (!isIPv4(host)) throw new Error(label + " requires an IPv4 address");
+    return { host, port: port(value, label) };
+}
+
+function readJson(path) {
+    return JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+}
+
+function profileFromFile(path) {
+    const raw = readJson(path);
+    if (typeof raw.directory !== "string" || !raw.directory) throw new Error("Set directory in the SMC profile.");
+    const directory = resolve(dirname(resolve(path)), raw.directory);
+    for (const name of ["agent", "gateway"]) {
+        if (!existsSync(join(directory, "configs", name + "_server.toml"))) {
+            throw new Error("Missing configs/" + name + "_server.toml in " + directory);
+        }
+    }
+    const suffix = process.platform === "win32" ? ".exe" : "";
+    const executable = (name) => raw.executables?.[name]
+        ? resolve(dirname(resolve(path)), raw.executables[name])
+        : join(repo, "target", "debug", "silkroad-" + name + suffix);
+    const host = raw.listenHost ?? "127.0.0.1";
+    const profile = {
+        directory,
+        name: raw.name ?? "Managed",
+        agent: endpoint(host, raw.agentPort, "Agent port"),
+        gateway: endpoint(host, raw.gatewayPort, "Gateway port"),
+        rpc: endpoint("127.0.0.1", raw.rpcPort, "Agent RPC port"),
+        database: endpoint("127.0.0.1", raw.postgresPort, "PostgreSQL port"),
+        executables: { agent: executable("agent"), gateway: executable("gateway") },
+    };
+    const ports = [profile.agent.port, profile.gateway.port, profile.rpc.port, profile.database.port];
+    if (new Set(ports).size !== ports.length) throw new Error("Choose distinct service ports.");
+    return profile;
+}
+
+function observedDeployment() {
+    const receiptPath = join(repo, "target", "public-client-test", "runtime-state.json");
+    if (!existsSync(receiptPath)) return null;
+    const receipt = readJson(receiptPath);
+    return {
+        name: "السيرفر الحالي",
+        agent: endpoint(receipt.ip, receipt.agentPort, "Agent port"),
+        gateway: endpoint(receipt.ip, receipt.gatewayPort, "Gateway port"),
+        rpc: endpoint("127.0.0.1", receipt.rpcPort, "Agent RPC port"),
+        database: endpoint("127.0.0.1", receipt.postgresPort, "PostgreSQL port"),
+    };
+}
+
+function statusOf(profile) {
+    let cached;
+    let refresh;
+    return () => {
+        if (cached && Date.now() - cached.checked < 4000) return Promise.resolve(cached);
+        refresh ??= (async () => {
+            const listeners = await localListeners();
+            const [gateway, agent, database, rpc] = await Promise.all([
+                checkEndpoint(profile.gateway, listeners),
+                checkEndpoint(profile.agent, listeners),
+                checkEndpoint(profile.database, listeners),
+                agentStatus(profile.rpc),
+            ]);
+            cached = {
+                gateway: gateway.reachable, agent: agent.reachable, database: database.reachable,
+                pids: { gateway: gateway.pid, agent: agent.pid, database: database.pid },
+                rpc, checked: Date.now(),
+            };
+            return cached;
+        })().finally(() => { refresh = null; });
+        return refresh;
+    };
+}
+
+const observed = observedDeployment();
+const managed = args.profile ? profileFromFile(args.profile) : null;
+const overlayPath = managed && join(managed.directory, "smc-settings.json");
+
+function audit(event, detail) {
+    try {
+        appendFileSync(join(managed.directory, "smc-audit.jsonl"),
+            JSON.stringify({ at: new Date().toISOString(), event, ...detail }) + "\n");
+    } catch (error) {
+        console.error("Could not write SMC audit:", error.message);
+    }
+}
+
+function writeSettings(settings) {
+    const stored = { ...settings, revision: randomBytes(12).toString("hex") };
+    const temporary = overlayPath + "." + process.pid + ".tmp";
+    const document = { ...agentOverlay(settings), smc: stored };
+    writeFileSync(temporary, JSON.stringify(document, null, 2) + "\n");
+    renameSync(temporary, overlayPath);
+    return stored;
+}
+
+let settings = null;
+if (managed) {
+    if (existsSync(overlayPath)) {
+        const stored = readJson(overlayPath).smc;
+        settings = { ...validateSettings(stored), revision: stored.revision };
+    } else {
+        settings = writeSettings({ overrides: {}, zones: [] });
+    }
+}
+
+const supervisor = managed && new Supervisor(managed, overlayPath, audit);
+const observedStatus = observed && statusOf(observed);
+const managedStatus = managed && statusOf(managed);
+
+const secret = randomBytes(32).toString("hex");
+const host = "127.0.0.1:" + port(args.port, "SMC port");
+const staticFiles = new Map([
+    ["/", ["index.html", "text/html; charset=utf-8"]],
+    ["/smc.css", ["smc.css", "text/css; charset=utf-8"]],
+    ["/smc.js", ["smc.js", "text/javascript; charset=utf-8"]],
+]);
+
+function reply(response, status, data, type = "application/json; charset=utf-8") {
+    response.writeHead(status, {
+        "Content-Type": type,
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    });
+    response.end(type.startsWith("application/json") ? JSON.stringify(data) : data);
+}
+
+function authorized(request) {
+    const header = request.headers.authorization ?? "";
+    const expected = "Bearer " + secret;
+    return header.length === expected.length
+        && timingSafeEqual(Buffer.from(header, "latin1"), Buffer.from(expected));
+}
+
+async function jsonBody(request) {
+    if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
+        throw new Error("Expected JSON.");
+    }
+    let length = 0;
+    const chunks = [];
+    for await (const chunk of request) {
+        length += chunk.length;
+        if (length > 262144) throw new Error("Request too large.");
+        chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+const server = createServer(async (request, response) => {
+    try {
+        if (request.headers.host !== host) return reply(response, 403, { error: "Invalid host" });
+        const route = request.url;
+        if (request.method === "GET" && staticFiles.has(route)) {
+            const [file, type] = staticFiles.get(route);
+            return reply(response, 200, readFileSync(join(here, "ui", file)), type);
+        }
+        if (!route.startsWith("/api/")) return reply(response, 404, { error: "Not found" });
+        if (!authorized(request)) return reply(response, 401, { error: "افتح رابط اللوحة من نافذة التشغيل." });
+        if (request.method === "GET" && route === "/api/config") {
+            return reply(response, 200, { fields, systems, observed, managed: managed && {
+                name: managed.name, agent: managed.agent, gateway: managed.gateway, database: managed.database,
+            }, settings });
+        }
+        if (request.method === "GET" && route === "/api/status") {
+            const [current, controlled] = await Promise.all([observedStatus?.(), managedStatus?.()]);
+            return reply(response, 200, {
+                observed: current,
+                managed: managed && {
+                    ...controlled,
+                    services: supervisor.snapshot(),
+                    job: supervisor.job,
+                    error: supervisor.error,
+                    revision: settings.revision,
+                },
+            });
+        }
+        if (request.method === "GET" && route === "/api/logs") {
+            return reply(response, 200, supervisor?.log ?? []);
+        }
+        if (!supervisor) return reply(response, 409, { error: "لا يوجد ملف تشغيل مُدار." });
+        if (request.method === "PUT" && route === "/api/settings") {
+            const body = await jsonBody(request);
+            if (supervisor.job || body.revision !== settings.revision) {
+                return reply(response, 409, { error: "الإعدادات تغيّرت أو فيه أمر تشغيل شغال. حدّث الصفحة وحاول مرة تانية." });
+            }
+            settings = writeSettings(validateSettings(body));
+            audit("settings-saved", { revision: settings.revision });
+            return reply(response, 200, settings);
+        }
+        if (request.method === "POST" && route === "/api/action") {
+            const { action, target } = await jsonBody(request);
+            if (!["start", "stop", "restart"].includes(action) || !["stack", "agent", "gateway"].includes(target)) {
+                return reply(response, 400, { error: "أمر غير صالح." });
+            }
+            if (supervisor.job) return reply(response, 409, { error: "يوجد أمر تشغيل قيد التنفيذ." });
+            supervisor.dispatch(action, target, settings.revision);
+            return reply(response, 202, { action, target });
+        }
+        return reply(response, 404, { error: "Not found" });
+    } catch (error) {
+        if (!response.headersSent) reply(response, 400, { error: error.message });
+        else response.end();
+    }
+});
+server.listen(Number(args.port), "127.0.0.1", () => {
+    const url = "http://" + host + "/#" + secret;
+    console.log(url);
+    if (args.open && process.platform === "win32") {
+        const opener = spawn("rundll32.exe", ["url.dll,FileProtocolHandler", url], {
+            stdio: "ignore", windowsHide: true,
+        });
+        opener.on("error", () => console.error("Open the URL shown above."));
+        opener.unref();
+    }
+});

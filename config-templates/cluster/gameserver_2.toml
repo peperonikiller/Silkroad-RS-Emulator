@@ -1,0 +1,29 @@
+# Numeric GameServer ID (2 => loads every Area with assoc_server = 2 in region_bind_assoc.toml)
+gs_id = 2
+node_id = "gs-2"
+shard_addr = "127.0.0.1:15890"
+agent_ingress_addr = "127.0.0.1:16002"
+cluster_secret = "__CLUSTER_SECRET__"
+ai_stagger_buckets = 10
+
+[owned_regions]
+Explicit = [23687, 23688, 23689, 23431, 23432]
+
+[rates]
+exp_ratio = 1.0
+party_exp_ratio = 1.0
+sp_exp_ratio = 1.0
+drop_item_ratio = 1.0
+drop_gold_ratio = 1.0
+job_exp_ratio = 1.0
+job_gold_ratio = 1.0
+hwan_gain_factor = 1.0
+enchant_success_ratio = 30
+consignment_register_fee_pct = 1
+consignment_sell_fee_pct = 3
+
+[perf]
+tick_interval_ms = 50
+slow_tick_warn_ms = 10
+slow_db_job_warn_ms = 100
+heartbeat_interval_secs = 1

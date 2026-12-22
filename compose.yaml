@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: skrillax
+      POSTGRES_DB: skrillax
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python tools/setup_local.py first}
+    ports:
+      - "127.0.0.1:${DB_PORT:?Missing DB_PORT}:5432"
+    volumes:
+      - devdb:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U skrillax -d skrillax"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  devdb:

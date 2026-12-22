@@ -1,0 +1,334 @@
+use super::{invalid_value, CharacterOwner, CharacterReadError};
+use sqlx::{PgPool, Postgres, Transaction};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i16)]
+pub enum QuestState {
+    Hunting = 1,
+    Ready = 2,
+    Completed = 3,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredQuest {
+    pub id: u32,
+    pub state: QuestState,
+    pub reward_pending: bool,
+    pub objective_counts: Vec<u16>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum QuestTransition {
+    Accept,
+    CreditKill { index: u8, needed: u16, total: u16 },
+    AcceptDelivery,
+    ClaimGift,
+    Collect { index: u8, needed: u16, total: u16 },
+    Complete,
+    CompletePaid { balance: u64, price: u64 },
+    CompleteReward { balance: u64, gold: u64 },
+    Abandon,
+}
+
+#[derive(Debug)]
+pub enum QuestWriteResult {
+    Saved(StoredQuest),
+    Abandoned,
+    Rejected,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct QuestInventorySlot {
+    pub slot: u8,
+    pub before: Option<(u32, u16)>,
+    pub after: Option<(u32, u16)>,
+}
+
+type QuestRow = (i32, i16, bool, Vec<i16>);
+
+#[derive(Clone, Debug)]
+pub struct SavedProgression {
+    pub level: u8,
+    pub max_level: u8,
+    pub exp: u64,
+    pub sp_exp: u64,
+    pub sp: u32,
+    pub settled_quests: Vec<u32>,
+}
+
+pub(super) async fn load(
+    transaction: &mut Transaction<'_, Postgres>,
+    character_id: i32,
+) -> Result<Vec<StoredQuest>, CharacterReadError> {
+    let rows: Vec<QuestRow> = sqlx::query_as(
+        "SELECT quest_id, state, reward_pending, objective_counts FROM character_quests
+         WHERE character_id = $1 ORDER BY quest_id",
+    )
+    .bind(character_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    rows.into_iter().map(|row| decode(character_id, row)).collect()
+}
+
+pub(super) async fn transition(
+    pool: &PgPool,
+    owner: CharacterOwner,
+    character: u32,
+    quest: u32,
+    action: QuestTransition,
+    inventory: Vec<QuestInventorySlot>,
+) -> Result<QuestWriteResult, CharacterReadError> {
+    let character_id = character as i32;
+    let mut tx = pool.begin().await?;
+    let owned: Option<i32> = sqlx::query_scalar(
+        "SELECT id FROM characters
+         WHERE id = $1 AND user_id = $2 AND server_id = $3 AND deletion_end IS NULL FOR UPDATE",
+    )
+    .bind(character_id)
+    .bind(owner.user_id)
+    .bind(i32::from(owner.server_id))
+    .fetch_optional(&mut *tx)
+    .await?;
+    if owned.is_none() {
+        return Ok(QuestWriteResult::Rejected);
+    }
+
+    match action {
+        QuestTransition::Accept | QuestTransition::AcceptDelivery => {
+            let delivery = matches!(action, QuestTransition::AcceptDelivery);
+            let inserted = sqlx::query(
+                "INSERT INTO character_quests (character_id, quest_id, state) VALUES ($1, $2, $3)
+                 ON CONFLICT (character_id, quest_id) DO NOTHING",
+            )
+            .bind(character_id)
+            .bind(quest as i32)
+            .bind(if delivery { QuestState::Ready } else { QuestState::Hunting } as i16)
+            .execute(&mut *tx)
+            .await?;
+            if inserted.rows_affected() != 1 || !apply_inventory(&mut tx, character_id, &inventory).await? {
+                return Ok(QuestWriteResult::Rejected);
+            }
+        },
+        QuestTransition::ClaimGift => {
+            // Supplier gear and the one-time claim are inseparable, even on
+            // disconnect or if the last free bag slot changed while saving.
+            if !(1052..=1115).contains(&quest)
+                || !(1..=6).contains(&inventory.len())
+                || inventory.iter().any(|slot| slot.before.is_some() || !matches!(slot.after, Some((_, 1))))
+            {
+                return Ok(QuestWriteResult::Rejected);
+            }
+            let inserted = sqlx::query(
+                "INSERT INTO character_quests (character_id, quest_id, state, reward_pending)
+                 VALUES ($1, $2, 3, false) ON CONFLICT (character_id, quest_id) DO NOTHING",
+            )
+            .bind(character_id)
+            .bind(quest as i32)
+            .execute(&mut *tx)
+            .await?;
+            if inserted.rows_affected() != 1 || !apply_inventory(&mut tx, character_id, &inventory).await? {
+                return Ok(QuestWriteResult::Rejected);
+            }
+        },
+        QuestTransition::Complete | QuestTransition::CompletePaid { .. } | QuestTransition::CompleteReward { .. } => {
+            let updated = sqlx::query(
+                "UPDATE character_quests SET state = 3, reward_pending = true
+                 WHERE character_id = $1 AND quest_id = $2 AND state = 2",
+            )
+            .bind(character_id)
+            .bind(quest as i32)
+            .execute(&mut *tx)
+            .await?;
+            if updated.rows_affected() != 1 || !apply_inventory(&mut tx, character_id, &inventory).await? {
+                return Ok(QuestWriteResult::Rejected);
+            }
+            let next_balance = match action {
+                QuestTransition::CompletePaid { balance, price } => Some(balance.checked_sub(price)),
+                QuestTransition::CompleteReward { balance, gold } => Some(balance.checked_add(gold)),
+                _ => None,
+            };
+            if let Some(updated) = next_balance {
+                let Some(remaining) = updated.and_then(|value| i32::try_from(value).ok()) else {
+                    return Ok(QuestWriteResult::Rejected);
+                };
+                sqlx::query("UPDATE characters SET gold = $2 WHERE id = $1")
+                    .bind(character_id)
+                    .bind(remaining)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        },
+        QuestTransition::Collect { index, needed, total } => {
+            let Some(mut row) = load_one(&mut tx, character_id, quest).await? else {
+                return Ok(QuestWriteResult::Rejected);
+            };
+            if row.state != QuestState::Hunting || !credit(&mut row, index, needed, total)
+                || inventory.is_empty() || !apply_inventory(&mut tx, character_id, &inventory).await?
+            {
+                return Ok(QuestWriteResult::Rejected);
+            }
+            update_counts(&mut tx, character_id, quest, &row).await?;
+            tx.commit().await?;
+            return Ok(QuestWriteResult::Saved(row));
+        },
+        QuestTransition::CreditKill { index, needed, total } => {
+            let Some(mut row) = load_one(&mut tx, character_id, quest).await? else {
+                return Ok(QuestWriteResult::Rejected);
+            };
+            if row.state == QuestState::Hunting && credit(&mut row, index, needed, total) {
+                update_counts(&mut tx, character_id, quest, &row).await?;
+            }
+            tx.commit().await?;
+            return Ok(QuestWriteResult::Saved(row));
+        },
+        QuestTransition::Abandon => {
+            let deleted = sqlx::query(
+                "DELETE FROM character_quests WHERE character_id = $1 AND quest_id = $2 AND state IN (1, 2)",
+            )
+            .bind(character_id)
+            .bind(quest as i32)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                == 1;
+            if !deleted || !apply_inventory(&mut tx, character_id, &inventory).await? {
+                return Ok(QuestWriteResult::Rejected);
+            }
+            tx.commit().await?;
+            return Ok(QuestWriteResult::Abandoned);
+        },
+    }
+    let row = load_one(&mut tx, character_id, quest).await?;
+    tx.commit().await?;
+    Ok(row.map_or(QuestWriteResult::Rejected, QuestWriteResult::Saved))
+}
+
+async fn update_counts(
+    tx: &mut Transaction<'_, Postgres>,
+    character_id: i32,
+    quest: u32,
+    row: &StoredQuest,
+) -> Result<(), sqlx::Error> {
+    let counts: Vec<i16> = row.objective_counts.iter().map(|&count| count as i16).collect();
+    sqlx::query(
+        "UPDATE character_quests SET objective_counts = $3, state = $4
+         WHERE character_id = $1 AND quest_id = $2",
+    )
+    .bind(character_id)
+    .bind(quest as i32)
+    .bind(counts)
+    .bind(row.state as i16)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn apply_inventory(
+    tx: &mut Transaction<'_, Postgres>,
+    character_id: i32,
+    changes: &[QuestInventorySlot],
+) -> Result<bool, sqlx::Error> {
+    for change in changes {
+        let slot = i16::from(crate::storage_slot(change.slot));
+        let previous: Option<(i32, i16)> = sqlx::query_as(
+            "SELECT item_obj_id, amount FROM character_items WHERE character_id = $1 AND slot = $2 FOR UPDATE",
+        )
+        .bind(character_id).bind(slot).fetch_optional(&mut **tx).await?;
+        if previous != change.before.map(|(id, amount)| (id as i32, amount as i16)) {
+            return Ok(false);
+        }
+
+        if let Some((id, amount)) = change.after {
+            sqlx::query(
+                "INSERT INTO character_items (character_id, slot, item_obj_id, amount, upgrade_level)
+                 VALUES ($1, $2, $3, $4, 0) ON CONFLICT (character_id, slot)
+                 DO UPDATE SET item_obj_id = EXCLUDED.item_obj_id, amount = EXCLUDED.amount,
+                               upgrade_level = 0, variance = NULL",
+            )
+            .bind(character_id).bind(slot).bind(id as i32).bind(amount as i16)
+            .execute(&mut **tx).await?;
+        } else {
+            sqlx::query("DELETE FROM character_items WHERE character_id = $1 AND slot = $2")
+                .bind(character_id).bind(slot).execute(&mut **tx).await?;
+        }
+    }
+    Ok(true)
+}
+
+fn credit(row: &mut StoredQuest, index: u8, needed: u16, total: u16) -> bool {
+    let index = usize::from(index);
+    if index >= row.objective_counts.len() {
+        row.objective_counts.resize(index + 1, 0);
+    }
+    let count = &mut row.objective_counts[index];
+    if *count >= needed {
+        return false;
+    }
+    *count += 1;
+    if row.objective_counts.iter().map(|&count| u32::from(count)).sum::<u32>() >= u32::from(total) {
+        row.state = QuestState::Ready;
+    }
+    true
+}
+
+async fn load_one(
+    tx: &mut Transaction<'_, Postgres>,
+    character_id: i32,
+    quest: u32,
+) -> Result<Option<StoredQuest>, CharacterReadError> {
+    let row: Option<QuestRow> = sqlx::query_as(
+        "SELECT quest_id, state, reward_pending, objective_counts FROM character_quests
+         WHERE character_id = $1 AND quest_id = $2",
+    )
+    .bind(character_id)
+    .bind(quest as i32)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|row| decode(character_id, row)).transpose()
+}
+
+pub(super) async fn save_progression(
+    pool: &PgPool,
+    character: u32,
+    progress: SavedProgression,
+) -> Result<(), CharacterReadError> {
+    let character_id = character as i32;
+    let mut tx = pool.begin().await?;
+    sqlx::query("UPDATE characters SET level = $2, max_level = $3, exp = $4, sp_exp = $5, sp = $6 WHERE id = $1")
+        .bind(character_id)
+        .bind(i16::from(progress.level))
+        .bind(i16::from(progress.max_level))
+        .bind(i64::try_from(progress.exp).map_err(|_| invalid_value(character_id, "exp", progress.exp))?)
+        .bind(i32::try_from(progress.sp_exp).map_err(|_| invalid_value(character_id, "sp_exp", progress.sp_exp))?)
+        .bind(i32::try_from(progress.sp).map_err(|_| invalid_value(character_id, "sp", progress.sp))?)
+        .execute(&mut *tx)
+        .await?;
+    if !progress.settled_quests.is_empty() {
+        let ids: Vec<i32> = progress.settled_quests.into_iter().map(|id| id as i32).collect();
+        sqlx::query(
+            "UPDATE character_quests SET reward_pending = false
+             WHERE character_id = $1 AND quest_id = ANY($2) AND reward_pending",
+        )
+        .bind(character_id)
+        .bind(ids)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+fn decode(character_id: i32, (id, state, reward_pending, counts): QuestRow) -> Result<StoredQuest, CharacterReadError> {
+    let state = match state {
+        1 => QuestState::Hunting,
+        2 => QuestState::Ready,
+        3 => QuestState::Completed,
+        _ => return Err(invalid_value(character_id, "quest state", state)),
+    };
+    Ok(StoredQuest {
+        id: id as u32,
+        state,
+        reward_pending,
+        objective_counts: counts.into_iter().map(|count| count as u16).collect(),
+    })
+}

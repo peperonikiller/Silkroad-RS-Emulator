@@ -1,0 +1,16 @@
+[package]
+name = "silkroad-gameserver"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { workspace = true }
+silkroad-cluster-proto = { path = "../crates/silkroad-cluster-proto" }
+tokio = { workspace = true }
+tokio-util = { version = "0.7", features = ["rt"] }
+toml = "0.8"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+silkroad-shard = { path = "../silkroad-shard" }

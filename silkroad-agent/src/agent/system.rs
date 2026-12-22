@@ -1,0 +1,1114 @@
+use crate::agent::component::{Agent, MovementState};
+use crate::agent::goal::{AgentGoal, GoalTracker};
+use crate::agent::state::{
+    Dead, Idle, MovementTarget as AgentMovementTarget, Moving, PerformingSkill, PickingUp, SkillParameter,
+    SkillProgressState, StateTransitionEvent, AgentState,
+};
+use crate::comp::exp::Leveled;
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::net::Client;
+use crate::comp::monster::Monster;
+use crate::comp::player::{Player, StatPoints};
+use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::{drop, EntityReference, GameEntity, Health, Mana};
+use rand::RngExt;
+use silkroad_definitions::rarity::EntityRarityType;
+use crate::sync::{SynchronizationCollector, Update};
+use silkroad_protocol::combat::{ActionType, PerformActionUpdate, SkillRelease};
+use crate::event::{ DamageHitInstance, DamageReceiveEvent, SkillDefinition};
+use crate::ext::{ActionIdCounter, Navmesh};
+use crate::game::combat_stats::compute_player_combat_stats;
+use crate::game::party::Parties;
+use crate::game::quest::QuestPickup;
+use crate::game::recovery::Recovery;
+use crate::input::PlayerInputEvent;
+use crate::world::WorldData;
+use crate::world::monster_data::is_town;
+use bevy::ecs::query::QueryEntityError;
+use bevy::prelude::*;
+use cgmath::{Array, Deg, InnerSpace, Quaternion, Rotation3, Vector2, Vector3, Zero};
+use silkroad_data::skilldata::SkillParam;
+use silkroad_definitions::type_id::{ObjectItem, ObjectType};
+use silkroad_game_base::{
+    calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
+    calc_phy_str_balance, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
+    OrdinaryDamageInput, SpawningState, Vector3Ext, HIT_FLAG_BERSERK, HIT_FLAG_CRITICAL, HIT_FLAG_NONE,
+    HIT_FLAG_SKILL_FLAT_ADD,
+};
+use silkroad_protocol::combat::{DoActionResponseCode, PerformActionError, PerformActionResponse};
+use silkroad_protocol::inventory::{
+    InventoryOperationError, InventoryOperationResult,
+};
+use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest, Rotation};
+use std::ops::Deref;
+use std::time::Duration;
+use tracing::{debug, error, warn};
+
+const EPSYLON: f32 = 1.0;
+const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
+
+pub(crate) fn movement_mode(
+    mut query: Query<&mut MovementState, With<Client>>,
+    mut reader: MessageReader<PlayerInputEvent<silkroad_protocol::movement::SetMovementMode>>,
+    mut native: MessageReader<PlayerInputEvent<silkroad_protocol::movement::StanceRequest>>,
+    mut posture: Query<(
+        &GoalTracker, &mut crate::agent::state::AgentStateQueue, Has<Idle>,
+        Has<crate::agent::state::Sitting>, Option<&ActiveStatusEffects>,
+    ), (With<Client>, Without<Dead>)>,
+) {
+    use silkroad_game_base::MovementSpeed;
+    use silkroad_protocol::movement::MovementType;
+    let local = reader.read().map(|event| (event.player, event.input.mode));
+    let official = native.read().filter_map(|event| {
+        tracing::debug!(player = ?event.player, action = event.input.action, "704F stance requested");
+        if event.input.action == 4 {
+            let (goal, mut queue, idle, sitting, status) = posture.get_mut(event.player).ok()?;
+            if !goal.has_goal() && !status.is_some_and(ActiveStatusEffects::is_action_blocked) {
+                use crate::agent::state::Transition;
+                if sitting {
+                    queue.push(Transition::force(AgentState::Idle));
+                } else if idle {
+                    queue.push(Transition::new(AgentState::Sitting));
+                }
+            }
+        }
+        event.input.pace().map(|mode| (event.player, mode))
+    });
+    for (player, mode) in local.chain(official) {
+        let Ok(mut state) = query.get_mut(player) else { continue };
+        if **state == MovementSpeed::Berserk {
+            continue;
+        }
+        let next = match mode {
+            MovementType::Walking => MovementSpeed::Walking,
+            MovementType::Running => MovementSpeed::Running,
+        };
+        if **state != next {
+            **state = next;
+        }
+    }
+}
+
+pub(crate) fn movement_input(
+    settings: Res<crate::config::GameConfig>,
+    mut query: Query<(&Client, &mut Position, &mut GoalTracker, Option<&ActiveStatusEffects>)>,
+    mut moving: Query<&mut crate::agent::state::AgentStateQueue, With<Moving>>,
+    navmesh: Res<Navmesh>,
+    mut reader: MessageReader<PlayerInputEvent<PlayerMovementRequest>>,
+) {
+    for event in reader.read() {
+        let Ok((client, mut position, mut goal, status)) = query.get_mut(event.player) else {
+            continue;
+        };
+        if status.is_some_and(ActiveStatusEffects::is_movement_blocked) {
+            continue;
+        }
+        match event.input.kind {
+            MovementTarget::TargetLocation { region, x, y, z } => {
+                if settings.disabled_regions.contains(&region) {
+                    continue;
+                }
+                let local_position = position.position().to_local();
+                let target_loc = LocalLocation(region.into(), Vector2::new(x.into(), z.into()));
+                let client_y = f32::from(y);
+                // Preserve client vertical coordinates on bridges, stairs, city walls, and elevated meshes
+                // where the terrain-only heightmap reports the ground below the object.
+                let target_height = match navmesh.height_for(target_loc) {
+                    Some(terrain_y) if (terrain_y - 40.0..=terrain_y + 1500.0).contains(&client_y) => client_y,
+                    Some(terrain_y) => terrain_y,
+                    None => client_y,
+                };
+                let target_pos = target_loc.with_y(target_height);
+                debug!(
+                    identifier = ?client.id(),
+                    region,
+                    x,
+                    y,
+                    z,
+                    target_height,
+                    "Movement: {} -> {}",
+                    local_position,
+                    target_pos
+                );
+                goal.switch_goal_notified(AgentGoal::moving_to(target_pos.to_global()));
+            },
+            MovementTarget::Direction { unknown, angle } => {
+                let direction = Heading::from(angle);
+                debug!(identifier = ?client.id(), "Movement: {} / {}({})", unknown, direction.0, angle);
+                if unknown == 0 {
+                    // A late key release must not cancel a cast or pickup.
+                    if !goal.can_stop_movement() {
+                        continue;
+                    }
+                    goal.reset();
+                    position.rotate(direction);
+                    // Idle has lower priority than Moving. Resetting the goal
+                    // alone leaves continuous directional movement running.
+                    if let Ok(mut queue) = moving.get_mut(event.player) {
+                        queue.push(crate::agent::state::Transition::force(AgentState::Idle));
+                    }
+                } else {
+                    goal.switch_goal_notified(AgentGoal::moving_in_direction(direction));
+                }
+            },
+        }
+    }
+}
+
+pub(crate) fn pickup(
+    mut query: Query<(Entity, &Client, &mut PickingUp)>,
+    mut players: Query<(&Player, &Client, &Position, &Health, &mut PlayerInventory, &mut GoldPouch)>,
+    time: Res<Time>,
+    mut target_query: Query<(&mut drop::Drop, &Position)>,
+    mut parties: ResMut<Parties>,
+    mut quest_pickups: MessageWriter<QuestPickup>,
+    mut cmd: Commands,
+) {
+    let delta = time.delta();
+    for (entity, client, mut pickup) in query.iter_mut() {
+        if let Some(cooldown) = pickup.cooldown.as_mut() {
+            if cooldown.tick(delta).just_finished() {
+                client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                cmd.entity(entity).remove::<PickingUp>().try_insert(Idle);
+            }
+        } else {
+            let (mut drop, position) = match target_query.get_mut(pickup.parameter.target) {
+                Ok(drop) => drop,
+                Err(QueryEntityError::NotSpawned(_)) => {
+                    client.reject_action(PerformActionError::InvalidTarget);
+                    cmd.entity(entity).remove::<PickingUp>();
+                    continue;
+                },
+                Err(e) => {
+                    error!("Could not load target pickup item: {:?}", e);
+                    cmd.entity(entity).remove::<PickingUp>();
+                    continue;
+                },
+            };
+
+            pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
+            let Ok((_, _, _, _, mut inventory, mut gold)) = players.get_mut(entity) else { continue };
+            if drop.claimed || inventory.quest_pending {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                continue;
+            }
+            if drop.quest_id.is_some() {
+                quest_pickups.write(QuestPickup { player: entity, drop: pickup.parameter.target });
+                continue;
+            }
+
+            if crate::game::quest::is_quest_item(&drop.item) {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+                continue;
+            }
+            if let ItemTypeData::Gold { amount } = drop.item.type_data {
+                gold.gain(u64::from(amount));
+                drop.claimed = true;
+                cmd.entity(pickup.parameter.target).despawn();
+                client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+                continue;
+            }
+
+            let received = if let Some(party) = drop.shared_party.filter(|&party| parties.active_loot_party(party)) {
+                if parties.loot_party(entity) != Some(party) {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+                    continue;
+                }
+                parties.assign_shared_item(party, |member| {
+                    let Ok((player, recipient, recipient_position, health, mut inventory, _)) = players.get_mut(member)
+                    else { return false };
+                    player.character.state == SpawningState::Finished
+                        && !health.is_dead()
+                        && !inventory.quest_pending
+                        && position.distance_to(recipient_position) <= PARTY_PICKUP_RANGE_SQUARED
+                        && receive_pickup(recipient, &mut inventory, drop.item)
+                })
+            } else {
+                receive_pickup(client, &mut inventory, drop.item)
+            };
+            if received {
+                drop.claimed = true;
+                cmd.entity(pickup.parameter.target).despawn();
+            } else {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::InventoryFull));
+            }
+            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+        }
+    }
+}
+
+fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
+    let Some(stacks) = inventory.add_pickup(item) else { return false };
+    for (slot, stack) in stacks {
+        let content = crate::game::chest::build_item_content_data(&stack);
+        tracing::info!(slot = u8::from(slot), item = content.res_id, total = stack.stack_size(), "B034 pickup");
+        client.send(InventoryOperationResult::success_gain_item(slot.into(), content));
+    }
+    true
+}
+
+// A state transition, death or invalid target can remove a drawn bow before release.
+pub(crate) fn cancel_draw(
+    event: On<bevy::ecs::lifecycle::Discard, PerformingSkill>,
+    actions: Query<&PerformingSkill>,
+    collector: Res<SynchronizationCollector>,
+) {
+    if let Some(instance) = actions.get(event.entity).ok().and_then(|a| a.pending_release) {
+        collector.send_update(Update::update_all(
+            event.entity,
+            SkillRelease::Failure { error: 0, instance },
+        ));
+        tracing::info!(instance, "B071 attack interrupted");
+    }
+}
+
+pub(crate) fn action(
+    mut players: Query<&mut crate::comp::player::Player>,
+    mut query: Query<
+        (
+            Entity,
+            &GameEntity,
+            &mut PerformingSkill,
+            Option<&mut Mana>,
+            &mut Health,
+            &Position,
+            Option<&Monster>,
+            Option<&Leveled>,
+            Option<&StatPoints>,
+            Option<&MasteryKnowledge>,
+            Option<&ActiveStatusEffects>,
+            Option<&mut GoalTracker>,
+            Option<&Client>,
+        ),
+        Without<Dead>,
+    >,
+    visibility: Query<&crate::comp::visibility::Visibility>,
+    nav: Res<Navmesh>,
+    target_query: Query<
+        (
+            &GameEntity,
+            &Position,
+            Option<&Monster>,
+            Option<&Leveled>,
+            Option<&StatPoints>,
+            Option<&MasteryKnowledge>,
+            Option<&ActiveStatusEffects>,
+        ),
+        (With<Health>, Without<Dead>, Without<Recovery>),
+    >,
+    mut inventories: Query<&mut PlayerInventory>,
+    collector: Res<SynchronizationCollector>,
+    time: Res<Time>,
+    attack_instance_counter: Res<ActionIdCounter>,
+    mut cmd: Commands,
+) {
+    let delta = time.delta();
+    for (
+        entity,
+        game_entity,
+        mut action,
+        mut mana,
+        mut health,
+        position,
+        monster_opt,
+        attacker_level,
+        attacker_stats,
+        attacker_masteries,
+        attacker_status,
+        mut goal_tracker,
+        client,
+    ) in query.iter_mut()
+    {
+        if health.is_dead() || attacker_status.is_some_and(ActiveStatusEffects::is_action_blocked) {
+            if let Some(client) = client {
+                client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+            }
+            if let Some(goal) = goal_tracker.as_deref_mut() {
+                goal.reset();
+            }
+            cmd.entity(entity).try_remove::<PerformingSkill>();
+            if !health.is_dead() {
+                cmd.entity(entity).try_insert(Idle);
+            }
+            continue;
+        }
+        let monster = monster_opt.is_some();
+        let Some(target) = action.parameter.target.entity() else {
+            if let Some(client) = client {
+                client.reject_action(PerformActionError::InvalidTarget);
+            }
+            if let Some(goal) = goal_tracker.as_deref_mut() {
+                goal.reset();
+            }
+            cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+            continue;
+        };
+        if !action.timer.tick(delta).just_finished() {
+            continue;
+        }
+        let Ok((
+            target_entity,
+            target_pos,
+            target_monster_opt,
+            _, _, _, _,
+        )) = target_query.get(target)
+        else {
+            // The action timer has elapsed. A newer command must not receive the old stop.
+            let still_targeting_dead = goal_tracker
+                .as_deref()
+                .is_some_and(|g| g.attack_target() == Some(target));
+            if still_targeting_dead {
+                if let Some(client) = client {
+                    tracing::info!(source = game_entity.unique_id, skill = action.parameter.skill.ref_id, "B074 recovery complete");
+                    client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                }
+                if let Some(goal) = goal_tracker.as_deref_mut() {
+                    goal.reset();
+                }
+            }
+            cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+            continue;
+        };
+        let target_monster = target_monster_opt.is_some();
+        let skill = action.parameter.skill;
+        let prepared = client.is_some() && skill.mastery.is_some()
+            && (skill.timings.preparation_time > 0 || skill.timings.cast_time > 0);
+        let ammo = skill.params.iter().find_map(|p| match *p {
+            SkillParam::ConsumeItem { kind, amount } if amount > 0 => Some((
+                ObjectType::Item(ObjectItem::Consumable(kind)).type_id(),
+                u16::from(amount),
+            )),
+            _ => None,
+        });
+        loop {
+            let Some(next) = action.progress.next() else {
+                let still_targeting = goal_tracker
+                    .as_deref()
+                    .is_none_or(|g| g.attack_target() == Some(target));
+                let follow_up = skill.next_in_chain.filter(|_| still_targeting)
+                    .and_then(|id| WorldData::skills().find_id(id.into()))
+                    .and_then(|link| super::chain::advance(action.chain_depth, skill.group, link.group)
+                        .map(|depth| (link, depth)));
+                if let Some((link, depth)) = follow_up {
+                    *action = PerformingSkill::new(SkillParameter::new(action.parameter.target, link));
+                    action.chain_depth = depth;
+                    break;
+                }
+                cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                break;
+            };
+
+            let inventory = inventories.get(entity).ok();
+            if matches!(next, SkillProgressState::Casting | SkillProgressState::Execution) {
+                let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
+                let range =
+                    AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference)) + 20.0;
+                let monster_combat = monster || target_monster;
+                if position.distance_to(target_pos) > range * range
+                    || (monster_combat
+                        && (is_town(position.location().region()) || is_town(target_pos.location().region())))
+                {
+                    if client.is_some() {
+                        if let Some(goal) = goal_tracker.as_deref_mut() {
+                            goal.reset();
+                        }
+                        if let Some(client) = client {
+                            client.reject_action(PerformActionError::InvalidDistance);
+                        }
+                    }
+                    cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                    break;
+                }
+                if let (Some(client), Some((kind, amount))) = (client, ammo) {
+                    let equipped = inventory.and_then(|i| i.get_equipment_item(EquipmentSlot::SecondaryWeapon));
+                    if !equipped
+                        .is_some_and(|item| item.reference.common.type_id == kind && item.stack_size() >= amount)
+                    {
+                        tracing::info!(source = game_entity.unique_id, expected = ?kind.to_packed_le_bytes(), actual = ?equipped.map(|item| (item.reference.common.type_id.to_packed_le_bytes(), item.stack_size())), "ammunition mismatch");
+                        client.reject_action(PerformActionError::InsufficientAmmunition);
+                        if let Some(goal) = goal_tracker.as_deref_mut() {
+                            goal.reset();
+                        }
+                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                        break;
+                    }
+                }
+            }
+
+            if matches!(next,SkillProgressState::Casting|SkillProgressState::Execution)
+                && action.chain_depth == 0 && skill.mastery.is_some() && players.get(entity).is_ok_and(|p|p.timers.blocked(skill.group,time.elapsed())){
+                if let Some(client)=client{client.reject_action(PerformActionError::Cooldown);}
+                if let Some(goal)=goal_tracker.as_deref_mut(){goal.reset();}
+                cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                break;
+            }
+            if next == SkillProgressState::Casting {
+                if skill.directed_damage().is_none() && !action
+                    .parameter
+                    .skill
+                    .params
+                    .iter()
+                    .any(|param| matches!(param, SkillParam::Attack { .. }))
+                {
+                    if let Some(client) = client {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                    }
+                    if let Some(goal) = goal_tracker.as_deref_mut() {
+                        goal.switch_goal(AgentGoal::attacking(target));
+                    }
+                    cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                    break;
+                }
+                if prepared {
+                    // Never announce a draw we already know cannot be paid for.
+                    // Recheck at release as mana can change during the wind-up.
+                    let available = mana.as_deref().map_or(0, |m| m.current_mana);
+                    if available < skill.consumed_mp {
+                        tracing::info!(source = game_entity.unique_id, available, required = skill.consumed_mp, "attack insufficient MP");
+                        if let Some(client) = client {
+                            client.reject_action(PerformActionError::InsufficientMP);
+                        }
+                        if let Some(goal) = goal_tracker.as_deref_mut() {
+                            goal.reset();
+                        }
+                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                        break;
+                    }
+                    let instance = attack_instance_counter.next();
+                    let delay = skill.timings.preparation_time.saturating_add(skill.timings.cast_time);
+                    action.pending_release = Some(instance);
+                    action.progress = next;
+                    action.timer = Timer::new(Duration::from_millis(delay.into()), TimerMode::Once);
+                    collector.send_update(Update::update_all(
+                        entity,
+                        PerformActionUpdate::success(
+                            skill.ref_id,
+                            game_entity.unique_id,
+                            target_entity.unique_id,
+                            instance,
+                            ActionType::None,
+                        ),
+                    ));
+                    tracing::info!(
+                        instance,
+                        skill = skill.ref_id,
+                        source = game_entity.unique_id,
+                        target = target_entity.unique_id,
+                        delay,
+                        "B070 prepared attack"
+                    );
+                    break;
+                }
+                action.progress = next;
+                continue;
+            }
+
+            if next == SkillProgressState::Execution {
+                if action.parameter.skill.consumed_mp > 0 {
+                    let Some(mana_ref) = mana.as_deref_mut() else {
+                        if let Some(client) = client {
+                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                        }
+                        if let Some(goal) = goal_tracker.as_deref_mut() {
+                            goal.switch_goal(AgentGoal::attacking(target));
+                        }
+                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                        warn!("Tried to execute action consuming mana without having mana.");
+                        break;
+                    };
+
+                    if mana_ref.current_mana < action.parameter.skill.consumed_mp {
+                        if let Some(client) = client {
+                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                        }
+                        if let Some(goal) = goal_tracker.as_deref_mut() {
+                            goal.switch_goal(AgentGoal::attacking(target));
+                        }
+                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                        debug!("Cancelling attack due to insufficient mana.");
+                        break;
+                    }
+                    mana_ref.spend(action.parameter.skill.consumed_mp);
+                }
+
+                if action.parameter.skill.consumed_hp > 0 {
+                    if health.current_health < action.parameter.skill.consumed_hp {
+                        if let Some(client) = client {
+                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                        }
+                        if let Some(goal) = goal_tracker.as_deref_mut() {
+                            goal.switch_goal(AgentGoal::attacking(target));
+                        }
+                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                        debug!("Cancelling attack due to insufficient health.");
+                        break;
+                    }
+
+                    health.reduce(action.parameter.skill.consumed_hp);
+                }
+
+                let mut requirement_failed = false;
+                for param in &action.parameter.skill.params {
+                    match param {
+                        SkillParam::RequiredItem(item) => {
+                            let type_id = ObjectType::Item(ObjectItem::Equippable(*item)).type_id();
+                            let Some(inventory) = inventory else {
+                                if let Some(client) = client {
+                                    client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                                }
+                                cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                                warn!("Tried to use skill with item, but doesn't have inventory.");
+                                requirement_failed = true;
+                                break;
+                            };
+                            if !inventory
+                                .equipment_items()
+                                .any(|(_, equip_item)| type_id == equip_item.reference.common.type_id)
+                            {
+                                warn!("Missing requirement equipment");
+                            }
+                        },
+                        _ => {},
+                    };
+                }
+                if requirement_failed {
+                    break;
+                }
+
+                if let (Some(client), Some((_, amount))) = (client, ammo) {
+                    // Checked above, with exclusive access for this entire system tick.
+                    let mut inv = inventories.get_mut(entity).unwrap();
+                    let slot = silkroad_game_base::MainInventorySlot::Equipment(EquipmentSlot::SecondaryWeapon);
+                    if inv.take_from_slot(slot, amount).is_err() {
+                        client.reject_action(PerformActionError::InsufficientAmmunition);
+                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                        break;
+                    }
+                    let remaining_amount = inv.get_item_at(slot).map_or(0, Item::stack_size);
+                    // 1.696 B04C indexes the bag from slot 17. Equipped ammunition
+                    // uses 3201 (DB8940 -> AEF830), a count without a slot byte.
+                    client.send(silkroad_protocol::inventory::AmmunitionUpdate {
+                        remaining: remaining_amount,
+                    });
+                    tracing::info!(source = game_entity.unique_id, remaining_amount, "3201 ammunition");
+                }
+            }
+
+            let step_ms = next.get_time_for(action.parameter.skill).unwrap_or(0) as u64;
+            action.progress = next;
+
+            if next == SkillProgressState::Execution {
+                let inventory = inventories.get(entity).ok();
+
+                // Read official Silkroad `mc` (Multi-Hit Count) from RefSkill params (e.g. SKILL_CH_SWORD_BASE_01 = 2 hits,
+                // SKILL_EU_AXE_BASE_01 = 2 hits, SKILL_EU_DAGGER_BASE_01 = 2 hits) so 2nd/3rd swings play sound & deal damage.
+                let hit_count = action
+                    .parameter
+                    .skill
+                    .params
+                    .iter()
+                    .find_map(|p| match *p {
+                        SkillParam::Chain { unknown, .. } if unknown > 1 => Some(unknown.min(8) as usize),
+                        _ => None,
+                    })
+                    .unwrap_or(1);
+                if action.chain_depth == 0 && skill.mastery.is_some(){
+                    if let Ok(mut player)=players.get_mut(entity){
+                        player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
+                    }
+                }
+                let instance = action.pending_release.take().unwrap_or_else(|| attack_instance_counter.next());
+                let primary = EntityReference(target,*target_entity);
+                let mut victims = Vec::new();
+                if client.is_some() && target_monster {
+                    if let (Some(area),Ok(visible)) = (super::area::Area::from_params(&skill.params), visibility.get(entity)) {
+                        for reference in &visible.entities_in_radius {
+                            if reference.0 == target || reference.0 == entity { continue; }
+                            let Ok((identity,pos,Some(_),..)) = target_query.get(reference.0) else { continue; };
+                            if *identity != reference.1 || is_town(pos.location().region()) { continue; }
+                            if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
+                                if nav.clear_segment(position.location(),pos.location(), |_| true) {
+                                    victims.push((score,*reference,area.multiplier));
+                                }
+                            }
+                        }
+                        victims.sort_by(|x,y| x.0.total_cmp(&y.0).then(x.1.1.unique_id.cmp(&y.1.1.unique_id)));
+                        victims.truncate(area.limit);
+                    }
+                }
+                // Secondary events stage damage before the primary flushes one wire packet.
+                for (_,victim,percent) in victims.into_iter().chain(std::iter::once((0.,primary,100))) {
+                    let Ok((target_entity,_,target_monster_opt,target_level,target_stats,target_masteries,target_status)) =
+                        target_query.get(victim.0) else { continue; };
+                    let target_inventory = inventories.get(victim.0).ok();
+                    let mut hits = Vec::with_capacity(hit_count);
+                    let mut threat_pct = 100u64;
+                    for _ in 0..hit_count {
+                        let hit = compute_combat_damage(
+                            game_entity,
+                            action.parameter.skill,
+                            inventory,
+                            monster_opt,
+                            attacker_level,
+                            attacker_stats,
+                            attacker_masteries,
+                            attacker_status,
+                            target_entity,
+                            target_monster_opt,
+                            target_level,
+                            target_stats,
+                            target_inventory,
+                            target_masteries,
+                            target_status,
+                        );
+                        threat_pct = hit.threat_pct;
+                        hits.push(DamageHitInstance {
+                            amount: (u64::from(hit.amount) * u64::from(percent) / 100) as u32,
+                            is_crit: hit.is_crit,
+                            is_blocked: hit.is_blocked,
+                            is_knockdown: hit.is_knockdown,
+                            is_knockback: hit.is_knockback,
+                        });
+                    }
+                    cmd.write_message(DamageReceiveEvent {
+                        primary,
+                        source: EntityReference(entity, *game_entity),
+                        target: victim,
+                        attack: SkillDefinition { skill, instance, prepared, secondary_effect:false },
+                        hits,
+                        threat_pct,
+                    });
+                }
+                // Account for both cast_time and swing duration while guarding against 0ms machine-gun swings.
+                let cast_ms = if prepared {
+                    0
+                } else {
+                    u64::from(skill.timings.cast_time)
+                };
+                let exec_ms = super::chain::recovery_ms(
+                    skill.ref_id, skill.next_in_chain.is_some(), cast_ms.saturating_add(step_ms),
+                );
+                action.timer = Timer::new(Duration::from_millis(exec_ms), TimerMode::Once);
+                break;
+            }
+
+            if step_ms > 0 {
+                action.timer = Timer::new(Duration::from_millis(step_ms), TimerMode::Once);
+                break;
+            }
+        }
+    }
+}
+
+// The final att operand is often zero for wizard spells. The second
+// operand scales each hit, including sub-100% hits in a chain.
+fn attack_profile(kind:u32,coefficient:u32)->(bool,u32){
+    (matches!(kind,8..=10),if coefficient==0 {100} else {coefficient})
+}
+#[test]
+fn physical_and_magical_scaling(){
+    assert_eq!(attack_profile(5,46),(false,46));
+    assert_eq!(attack_profile(6,84),(false,84));
+    assert_eq!(attack_profile(8,44),(true,44));
+    assert_eq!(attack_profile(10,167),(true,167));
+}
+struct ComputedHit {
+    amount: u32,
+    is_crit: bool,
+    is_blocked: bool,
+    is_knockdown: bool,
+    is_knockback: bool,
+    threat_pct: u64,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_combat_damage(
+    attacker_entity: &GameEntity,
+    skill: &silkroad_data::skilldata::RefSkillData,
+    attacker_inventory: Option<&PlayerInventory>,
+    attacker_monster: Option<&Monster>,
+    attacker_level: Option<&Leveled>,
+    attacker_stats: Option<&StatPoints>,
+    attacker_masteries: Option<&MasteryKnowledge>,
+    attacker_status: Option<&ActiveStatusEffects>,
+    target_entity: &GameEntity,
+    target_monster: Option<&Monster>,
+    target_level: Option<&Leveled>,
+    target_stats: Option<&StatPoints>,
+    target_inventory: Option<&PlayerInventory>,
+    target_masteries: Option<&MasteryKnowledge>,
+    target_status: Option<&ActiveStatusEffects>,
+) -> ComputedHit {
+    let mut rng = rand::rng();
+    if let Some(amount) = skill.directed_damage() {
+        return ComputedHit {
+            amount, is_crit: false, is_blocked: false, is_knockdown: false,
+            is_knockback: false, threat_pct: 100,
+        };
+    }
+    let (kind, coefficient, skill_min, skill_max) = skill
+        .params
+        .iter()
+        .find_map(|p| match *p {
+            SkillParam::Attack { kind, phys, min, max, .. } => Some((kind, phys, min, max)),
+            _ => None,
+        })
+        .unwrap_or((5, 100, 0, 0));
+
+    let mut threat_pct: u64 = 100;
+    let mut kd_chance = 0u8;
+    let mut kb_chance = 0u8;
+    for param in &skill.params {
+        match *param {
+            SkillParam::IncreaseTaunt { aggro_percent, .. } => {
+                threat_pct = threat_pct.saturating_add(u64::from(aggro_percent.max(50)));
+            },
+            SkillParam::Knockdown { chance, .. } => kd_chance = kd_chance.max(chance),
+            SkillParam::Knockback { chance, .. } => kb_chance = kb_chance.max(chance),
+            _ => {},
+        }
+    }
+
+    let (is_magical,desc_pct)=attack_profile(kind,coefficient);
+
+    // 1. Target defensive profile (Player RE-verified stats vs Monster Media.pk2 stats)
+    let (target_lvl, target_def, target_abs, target_parry, target_block) = if let Some(mob) = target_monster {
+        let mob_def = WorldData::characters().find_id(target_entity.ref_id);
+        let lvl = mob_def.map_or(1, |c| c.level);
+        let rarity_mult = match mob.rarity.kind() {
+            EntityRarityType::Champion => 1.15,
+            EntityRarityType::Giant => 1.25,
+            EntityRarityType::Elite => 1.20,
+            EntityRarityType::Unique | EntityRarityType::Unique2 => 1.45,
+            _ => 1.0,
+        };
+        let base_def = mob_def
+            .map(|c| {
+                let d = if is_magical { c.mag_def } else { c.phy_def };
+                if d > 0.0 {
+                    d
+                } else {
+                    6.0 + f32::from(lvl) * 3.0
+                }
+            })
+            .unwrap_or(6.0 + f32::from(lvl) * 3.0);
+        let parry = mob_def
+            .map(|c| if c.parry_rate > 0.0 { c.parry_rate } else { 10.0 + f32::from(lvl) })
+            .unwrap_or(10.0 + f32::from(lvl));
+        let t_mods = target_status
+            .map(ActiveStatusEffects::aggregate_modifiers)
+            .unwrap_or_default();
+        let def_pct = if is_magical { t_mods.mag_def_pct } else { t_mods.phy_def_pct };
+        let def_flat = if is_magical { t_mods.mag_def_flat } else { t_mods.phy_def_flat };
+        let eff_def = ((base_def * rarity_mult + def_flat) * (1.0 + def_pct / 100.0)).max(0.0);
+        let eff_parry = ((parry + t_mods.parry_rate_flat) * (1.0 + t_mods.parry_rate_pct / 100.0)).max(1.0);
+        (i32::from(lvl), eff_def, 0.0f32, eff_parry, 0.0f32)
+    } else {
+        let lvl = target_level.map_or(1, Leveled::current_level);
+        if let Some(stats) = target_stats {
+            let computed =
+                compute_player_combat_stats(lvl, stats, target_inventory, target_masteries, target_status);
+            let def = if is_magical { computed.mag_def } else { computed.phy_def };
+            let abs = if is_magical { computed.mag_abs } else { computed.phy_abs };
+            (i32::from(lvl), def, abs, computed.parry_rate, computed.block_ratio)
+        } else {
+            (i32::from(lvl), 10.0 + f32::from(lvl) * 2.0, 0.0, 10.0 + f32::from(lvl), 0.0)
+        }
+    };
+
+    // Shield block roll (Physical & Magical block check against target shield BR)
+    if target_block > 0.0 && rng.random_range(0.0f32..100.0f32) < target_block.clamp(0.0, 75.0) {
+        return ComputedHit {
+            amount: 0,
+            is_crit: false,
+            is_blocked: true,
+            is_knockdown: false,
+            is_knockback: false,
+            threat_pct,
+        };
+    }
+
+    // 2. Attacker offensive profile (RE-verified 0x005B4960 + 0x00495670 / 0x00495B30)
+    let (attacker_lvl, rolled_v, skill_flat_add, balance, crit_ratio, is_berserk, berserk_bonus) =
+        if let Some(mob) = attacker_monster {
+            let mob_def = WorldData::characters().find_id(attacker_entity.ref_id);
+            let lvl = mob_def.map_or(1, |c| c.level);
+            let rarity_mult = match mob.rarity.kind() {
+                EntityRarityType::Champion => 1.35,
+                EntityRarityType::Giant => 1.70,
+                EntityRarityType::Elite => 1.50,
+                EntityRarityType::Unique | EntityRarityType::Unique2 => 2.20,
+                _ => 1.0,
+            };
+            let lvl_f = f32::from(lvl);
+            let min_atk = (12.0 + lvl_f * 6.0 + lvl_f * lvl_f * 0.12) * rarity_mult;
+            let max_atk = min_atk * 1.25;
+            let hit_rate = mob_def
+                .map(|c| if c.hit_rate > 0.0 { c.hit_rate } else { 10.0 + lvl_f })
+                .unwrap_or(10.0 + lvl_f);
+            let ratio = calc_attack_parry_ratio(hit_rate, target_parry, i32::from(lvl), target_lvl);
+            let a_mods = attacker_status
+                .map(ActiveStatusEffects::aggregate_modifiers)
+                .unwrap_or_default();
+            let atk_pct = if is_magical { a_mods.mag_atk_pct } else { a_mods.phy_atk_pct };
+            let rolled = (min_atk + (max_atk - min_atk) * ratio) * (1.0 + atk_pct / 100.0).max(0.1);
+            (i32::from(lvl), rolled, 0u32, 0.85f32, 3.0f32, false, 0.0f32)
+        } else {
+            let lvl = attacker_level.map_or(1, Leveled::current_level);
+            let default_stats = StatPoints::new(silkroad_game_base::Stats::new_preallocated(20, 20), 0);
+            let stats = attacker_stats.unwrap_or(&default_stats);
+            let computed = compute_player_combat_stats(
+                lvl,
+                stats,
+                attacker_inventory,
+                attacker_masteries,
+                attacker_status,
+            );
+
+            let (atk_min, atk_max, bal) = if is_magical {
+                (
+                    computed.mag_atk_min,
+                    computed.mag_atk_max,
+                    calc_mag_int_balance(true, lvl, i32::from(stats.stats().intelligence())),
+                )
+            } else {
+                (
+                    computed.phy_atk_min,
+                    computed.phy_atk_max,
+                    calc_phy_str_balance(true, lvl, i32::from(stats.stats().strength())),
+                )
+            };
+
+            let ratio = calc_attack_parry_ratio(computed.hit_rate, target_parry, i32::from(lvl), target_lvl);
+            let jitter = rng.random_range(0.95f32..=1.05f32);
+            let mut rolled = (atk_min + (atk_max - atk_min) * ratio) * jitter;
+
+            // Add active Weapon Imbue bonus damage (Cold/Lightning/Fire)
+            if let Some(imbue) = attacker_status.and_then(ActiveStatusEffects::active_imbue) {
+                let imbue_bonus = if imbue.imbue_max > imbue.imbue_min {
+                    rng.random_range(imbue.imbue_min..=imbue.imbue_max) as f32
+                } else {
+                    imbue.imbue_min as f32
+                };
+                rolled += imbue_bonus;
+            }
+
+            let flat = if skill_max > skill_min {
+                rng.random_range(skill_min..=skill_max)
+            } else {
+                skill_min
+            };
+            let is_z = attacker_status.is_some_and(ActiveStatusEffects::is_berserk);
+            let z_bonus = attacker_status
+                .map(|s| s.aggregate_modifiers().berserk_bonus)
+                .unwrap_or(0.0);
+
+            (
+                i32::from(lvl),
+                rolled,
+                flat,
+                bal,
+                computed.crit_ratio,
+                is_z,
+                z_bonus,
+            )
+        };
+
+    // Physical-only critical roll (mirrors SR_GameServer.exe 0x00495670 vs 0x00495B30)
+    let crit_ratio = crit_ratio
+        + skill
+            .params
+            .iter()
+            .filter_map(|p| match p {
+                SkillParam::IncreaseCrit { amount, .. } => Some(f32::from(*amount)),
+                _ => None,
+            })
+            .sum::<f32>();
+    let is_crit = !is_magical && rng.random_range(0.0f32..100.0f32) < crit_ratio.clamp(0.0, 90.0);
+    let mut flags = HIT_FLAG_NONE;
+    if is_crit {
+        flags |= HIT_FLAG_CRITICAL;
+    }
+    if is_berserk {
+        flags |= HIT_FLAG_BERSERK;
+    }
+    if skill_flat_add > 0 {
+        flags |= HIT_FLAG_SKILL_FLAT_ADD;
+    }
+
+    let input = OrdinaryDamageInput {
+        rolled_v,
+        flags,
+        skill_flat_add,
+        target_def,
+        target_abs,
+        desc_pct,
+        attacker_level: attacker_lvl,
+        target_level: target_lvl,
+        attacker_balance: balance,
+        berserk_bonus_p189: berserk_bonus,
+        ..Default::default()
+    };
+
+    let amount = if is_magical {
+        calc_ordinary_magical_damage(&input)
+    } else {
+        calc_ordinary_physical_damage(&input)
+    };
+
+    let is_knockdown = kd_chance > 0 && rng.random_range(0u8..100) < kd_chance.min(100);
+    let is_knockback = !is_knockdown && kb_chance > 0 && rng.random_range(0u8..100) < kb_chance.min(100);
+
+    ComputedHit {
+        amount,
+        is_crit,
+        is_blocked: false,
+        is_knockdown,
+        is_knockback,
+        threat_pct,
+    }
+}
+
+pub(crate) fn movement(
+    settings: Res<crate::config::GameConfig>,
+    mut query: Query<
+        (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Option<&Health>, Option<&mut GoalTracker>),
+        Without<Dead>,
+    >,
+    time: Res<Time>,
+    mut cmd: Commands,
+    navmesh: Res<Navmesh>,
+    mut transitions: MessageWriter<StateTransitionEvent>,
+) {
+    let delta = time.delta_secs();
+    for (entity, mut pos, agent, mut movement, speed_state, monster, health, goal) in query.iter_mut() {
+        if health.is_some_and(Health::is_dead) {
+            cmd.entity(entity).try_remove::<Moving>();
+            continue;
+        }
+        let speed = agent.get_speed_value(*speed_state.deref());
+        let (next_location, target_y, heading, finished) = match movement.parameter {
+            AgentMovementTarget::Location(location) => {
+                let (next_loc, angle, done) = get_next_step(delta, pos.location(), speed, location.to_location());
+                let cur_y = pos.position().0.y;
+                let dest_y = location.0.y;
+                let next_y = if done {
+                    dest_y
+                } else {
+                    let total_dist = (location.to_location().0 - pos.location().0).magnitude();
+                    let step_dist = (next_loc.0 - pos.location().0).magnitude();
+                    if total_dist > 0.001 {
+                        cur_y + (dest_y - cur_y) * (step_dist / total_dist).clamp(0.0, 1.0)
+                    } else {
+                        dest_y
+                    }
+                };
+                (next_loc, Some(next_y), angle, done)
+            },
+            AgentMovementTarget::Direction(direction) => {
+                let current_location_2d = pos.location().0;
+                let direction_vec = Quaternion::from_angle_y(Deg(direction.0)) * Vector3::unit_x();
+                let direction_vec = direction_vec.to_flat_vec2().normalize();
+                let step_len = speed * delta;
+                let movement_vec = direction_vec * step_len;
+                // Periodically trigger Changed<Moving> without touching anything until the player nears
+                // the end of the projected 400-unit sky-walk leg, seamlessly sending the next 0xB021 leg.
+                let next_rem = movement.bypass_change_detection().direction_leg_remaining - step_len;
+                if next_rem <= 0.0 {
+                    movement.direction_leg_remaining = 240.0;
+                } else {
+                    movement.bypass_change_detection().direction_leg_remaining = next_rem;
+                }
+                (GlobalLocation(current_location_2d + movement_vec), None, direction, false)
+            },
+        };
+
+        let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id());
+        if !blocked && monster {
+            if let Some(height) = navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region())) {
+                pos.step(next_location.with_y(height), heading);
+            } else {
+                blocked = true;
+            }
+        } else if !blocked {
+            move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+        }
+
+        if finished || blocked {
+            transitions.write(StateTransitionEvent {
+                entity,
+                from: AgentState::Moving(movement.parameter),
+                to: AgentState::Idle,
+            });
+            if blocked {
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
+            }
+            cmd.entity(entity).remove::<Moving>().try_insert(Idle);
+        }
+    }
+}
+
+fn get_next_step(
+    time_delta: f32,
+    current_location: GlobalLocation,
+    speed: f32,
+    target: GlobalLocation,
+) -> (GlobalLocation, Heading, bool) {
+    let direction = target.0 - current_location.0;
+    if !direction.is_finite() || direction.is_zero() {
+        return (current_location, Heading(0.), true);
+    }
+    let distance_travelled = speed * time_delta * direction.normalize();
+    let angle = Heading::from(direction);
+    if direction.magnitude2() < EPSYLON || distance_travelled.magnitude2() >= direction.magnitude2() {
+        (target, angle, true)
+    } else {
+        let new_location = current_location + distance_travelled;
+        (new_location, angle, false)
+    }
+}
+
+fn move_with_step(
+    navmesh: &Navmesh,
+    pos: &mut Position,
+    target: GlobalLocation,
+    interpolated_y: Option<f32>,
+    heading: Heading,
+) {
+    let target_location = target.to_local();
+    let cur_y = pos.position().0.y;
+    let height = match (interpolated_y, navmesh.height_for(target_location)) {
+        (Some(y), Some(terrain_y)) => y.max(terrain_y - 40.0),
+        (Some(y), None) => y,
+        (None, Some(terrain_y)) => {
+            // Never snap an elevated player (on a 3D plaza/stairs/bridge mesh) down to the terrain
+            // heightmap underneath; only lift if currently below terrain.
+            if cur_y < terrain_y - 5.0 {
+                terrain_y
+            } else {
+                cur_y
+            }
+        },
+        (None, None) => cur_y,
+    };
+
+    let position = target.with_y(height);
+    pos.step(position, heading);
+}
+
+pub(crate) fn turning(
+    mut query: Query<(&mut Position), With<Idle>>,
+    mut reader: MessageReader<PlayerInputEvent<Rotation>>,
+) {
+    for event in reader.read() {
+        let Ok(mut pos) = query.get_mut(event.player) else {
+            continue;
+        };
+        pos.rotate(Heading::from(event.input.heading));
+    }
+}

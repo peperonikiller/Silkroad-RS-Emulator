@@ -1,0 +1,229 @@
+use crate::agent::AgentSet;
+use crate::chat::ChatPlugin;
+
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::player::StatPoints;
+use crate::comp::skill::{Hotbar, SkillBook};
+use crate::event::{DamageReceiveEvent, EntityDeath, PlayerLevelUp, SpawnMonster, UniqueKilledEvent};
+use crate::ext::ActionIdCounter;
+use crate::game::action::handle_action;
+use crate::game::combat_stats::sync_combat_stats_on_change;
+use crate::game::damage::{attack_player, handle_damage, handle_monster_death};
+use crate::game::status::tick_status_and_buffs;
+use crate::game::daylight::{advance_daylight, DaylightCycle};
+use crate::game::drop::{create_drops, tick_drop, SpawnDrop};
+use crate::game::exp::{
+    distribute_experience, receive_experience, reset_health_mana_on_level, update_max_hp_mp_on_stat_change,
+    ReceiveExperienceEvent,
+};
+use crate::game::hotbar::update_hotbar;
+use crate::game::inventory::{
+    expire_flower_buffs, expire_speed_drugs, handle_inventory_input, handle_item_use_input,
+    handle_repair_input, tick_pending_return_scrolls,
+};
+use crate::game::join::{finish_speed_drug_restore, load_finished};
+use crate::game::logout::{handle_logout, tick_logout};
+use crate::game::magic_pop::{handle_magic_pop_open, handle_magic_pop_play};
+use crate::game::mastery::{handle_mastery_levelup, learn_skill};
+use crate::game::movement::movement_monster;
+use crate::game::player_activity::{update_player_activity, PlayerActivity};
+use crate::game::spawn::do_spawn_mobs;
+use crate::game::stats::{increase_stats_int, increase_stats_str};
+use crate::game::target::{deselect_despawned, open_npc_shop, player_update_target};
+use crate::game::unique::{setup_unique_timers, unique_killed, unique_minion_waves, unique_spawned, update_timers};
+use crate::game::visibility::{clear_visibility, player_visibility_update, visibility_update};
+use crate::persistence::AppPersistanceExt;
+use crate::sync::SynchronizationStage;
+use bevy::prelude::*;
+use exp::LevelUpEvent;
+
+mod action;
+pub(crate) mod attendance;
+pub(crate) mod attack;
+pub(crate) mod chest;
+pub(crate) mod combat_stats;
+mod damage;
+mod daylight;
+mod friends;
+pub(crate) mod social;
+pub(crate) mod drop;
+pub(crate) mod exp;
+pub(crate) mod hwan;
+mod hotbar;
+pub(crate) mod inventory;
+pub(crate) mod item_chest;
+mod join;
+pub(crate) mod logout;
+pub(crate) mod loot;
+pub(crate) mod magic_pop;
+pub(crate) mod macro_settings;
+mod mastery;
+mod movement;
+pub(crate) mod party;
+mod revival;
+mod hawk;
+mod passive;
+mod pulses;
+pub(crate) mod player_activity;
+pub(crate) mod quest;
+pub(crate) mod recovery;
+mod scroll;
+mod spawn;
+pub(crate) mod starter_gear;
+mod stats;
+pub(crate) mod status;
+pub(crate) mod target;
+mod unique;
+mod visibility;
+
+pub(crate) struct GamePlugin;
+
+impl Plugin for GamePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ChatPlugin)
+            .init_resource::<party::Parties>()
+            .init_resource::<revival::Offers>()
+            .init_resource::<pulses::Pulses>()
+            .init_resource::<attendance::PendingAttendance>()
+            .init_resource::<item_chest::PendingItemChest>()
+            .insert_resource(PlayerActivity::default())
+            .insert_resource(DaylightCycle::now())
+            .insert_resource(ActionIdCounter::default())
+            .add_message::<PlayerLevelUp>()
+            .add_message::<UniqueKilledEvent>()
+            .add_message::<SpawnDrop>()
+            .add_message::<quest::QuestPickup>()
+            .add_message::<DamageReceiveEvent>()
+            .add_message::<EntityDeath>()
+            .add_message::<ReceiveExperienceEvent>()
+            .add_message::<SpawnMonster>()
+            .add_message::<LevelUpEvent>()
+            .add_systems(Startup, setup_unique_timers)
+            .add_systems(Update,hwan::update.after(handle_damage))
+            .add_systems(Update, social::preferences)
+            .add_systems(
+                PreUpdate,
+                (
+                    update_player_activity,
+                    update_timers,
+                    expire_speed_drugs,
+                    expire_flower_buffs,
+                    finish_speed_drug_restore,
+                ),
+            )
+            .add_systems(
+                Update,
+                (
+                    handle_inventory_input,
+                    chest::handle_storage_open_request,
+                    handle_repair_input,
+                    handle_item_use_input,
+                    scroll::cancel_return.after(handle_item_use_input),
+                    tick_pending_return_scrolls.after(scroll::cancel_return),
+                    (macro_settings::finish_writes, macro_settings::handle_input).chain(),
+                    increase_stats_int,
+                    increase_stats_str,
+                    visibility_update,
+                    movement_monster.before(AgentSet::Transition),
+                    tick_drop,
+                    (handle_logout, tick_logout).chain(),
+                    handle_action,
+                    party::invitations,
+                    party::appoint.after(party::invitations).before(party::matching),
+                    party::matching.after(party::invitations),
+                    party::matching_joins.after(party::matching),
+                    (attendance::finish, attendance::input).chain(),
+                    (
+                        item_chest::finish,
+                        item_chest::handle_list_request,
+                        item_chest::handle_claim_request,
+                        item_chest::handle_history_request,
+                        item_chest::handle_close_request,
+                    )
+                        .chain(),
+                ),
+            )
+            .add_systems(
+                Update,
+                (
+                    player_update_target,
+                    open_npc_shop.after(player_update_target),
+                    deselect_despawned,
+                    attack_player,
+                    handle_mastery_levelup,
+                    learn_skill,
+                    do_spawn_mobs,
+                    handle_magic_pop_open,
+                    handle_magic_pop_play,
+                ),
+            )
+            .add_systems(
+                Update,
+                (
+                    (pulses::auras,pulses::tick,tick_status_and_buffs).chain().before(AgentSet::Execute),
+                    (hawk::strike,handle_damage).chain().after(AgentSet::Execute),
+                    (unique::initialize_summoners,unique_minion_waves,unique::cleanup_escorts).chain().after(handle_damage),
+                    (
+                        quest::apply_writes,
+                        quest::open_dialogue,
+                        quest::select_dialogue,
+                        quest::abandon,
+                        quest::pickup,
+                        quest::credit_kills,
+                    )
+                        .chain()
+                        .after(handle_damage)
+                        .after(open_npc_shop)
+                        .after(receive_experience)
+                        .before(reset_health_mana_on_level),
+                    (
+                        recovery::finish_return_point,
+                        recovery::appoint_return_point,
+                        recovery::begin_recovery,
+                        recovery::begin_gate_travel,
+                        recovery::finish_reset,
+                        recovery::expire_recovery,
+                    )
+                        .chain()
+                        .after(handle_damage)
+                        .after(player_update_target)
+                        .after(reset_health_mana_on_level)
+                        .before(visibility_update),
+                    handle_monster_death.after(handle_damage),
+                    distribute_experience.after(handle_damage),
+                    loot::generate_loot.after(handle_damage),
+                    receive_experience.after(distribute_experience),
+                    reset_health_mana_on_level.after(receive_experience),
+                    update_max_hp_mp_on_stat_change
+                        .after(increase_stats_str)
+                        .after(increase_stats_int),
+                ),
+            )
+            .add_systems(
+                PostUpdate,
+                (
+                    friends::update.after(load_finished),
+                    social::relay.after(player_visibility_update).after(load_finished),
+                    player_visibility_update.before(SynchronizationStage::Distribution),
+                    status::sync_run_speed.before(SynchronizationStage::Distribution),
+                    (passive::refresh,passive::sync_limits,sync_combat_stats_on_change).chain().before(SynchronizationStage::Distribution),
+                    load_finished.before(SynchronizationStage::Distribution),
+                    quest::refresh_hunt_guidance
+                        .after(player_visibility_update)
+                        .after(load_finished),
+                    unique_spawned,
+                    unique_killed,
+                    advance_daylight.before(load_finished),
+                    create_drops,
+                    update_hotbar,
+                    party::refresh,
+                ),
+            )
+            .track_change_component::<StatPoints>()
+            .track_change_component::<MasteryKnowledge>()
+
+            .track_component::<SkillBook>()
+            .track_component::<Hotbar>()
+            .add_systems(Last, (clear_visibility, party::departures.before(crate::net::despawn_disconnected)));
+    }
+}

@@ -1,0 +1,83 @@
+# Silkroad RS Emulator
+
+A Rust server for local development against the official **iSRO 1.696** client. The companion [Rust client](https://github.com/peperonikiller/Silkroad-Rust-Client) uses the server's protocol and game-data crates.
+
+**Development priority** — get each interaction working with the official client, verify the result on the server, then bring the Rust client up to the same behavior. Read [AGENTS.md](AGENTS.md) before contributing. The F10 Item Mall is reserved for the final phase.
+
+## Start here
+
+| If you're working on | Start with |
+| --- | --- |
+| Login, roster and world entry | [Gateway](silkroad-gateway/src), [agent login](silkroad-agent/src/login), [login notes](docs/official-login-and-movement.md) |
+| Packet layouts and pending requests | [Shared protocol](crates/silkroad-protocol), [request review](docs/official-request-review.md), [triage](docs/official-request-triage.md) |
+| NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |
+| Combat, skills and parties | [Gameplay systems](silkroad-agent/src/game), [skill coverage](docs/skill-parity.md) |
+| Character saves and schema | [Persistence](crates/silkroad-agent-persistence), [migrations](migrations) |
+
+This is a work in progress. The last local quest audit found 454 available quests out of 1,248 records. A character sees a subset based on location, level, origin and prerequisites. See [quest coverage](docs/npc-quests.md) for outstanding routes and rules.
+
+## First run on Windows
+
+Install current stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and Windows SDK, Python 3.11 or newer, Git, and Docker Desktop with Compose. Supply your own compatible 1.696 game data. Use a local development machine. The services and database are meant to stay on loopback.
+
+### 1. Clone the projects
+
+```powershell
+git clone https://github.com/peperonikiller/Silkroad-RS-Emulator.git
+git clone https://github.com/peperonikiller/Silkroad-Rust-Client.git
+cd Silkroad-RS-Emulator
+```
+
+The second clone is optional for server-only work. Keep the directory names above when building the Rust client.
+
+### 2. Create an empty development database
+
+Run these commands from the server root. Start with a clean shell without a pre-existing `DATABASE_URL` override.
+
+```powershell
+python tools/setup_local.py
+docker compose up -d --wait db
+cargo run --locked -p silkroad-migrate
+```
+
+The setup script generates ignored local configuration from [templates](config-templates), with a random database password, cluster secret and administration token. It refuses to overwrite any existing file. If port 55432 is busy, choose another with `python tools/setup_local.py --db-port 55433` on the first run.
+
+PostgreSQL 16 uses a named Docker volume. SQLx checks queries against the schema at compile time, so apply the migrations **before** building the services. On later starts, reuse the configuration, start the database and rerun the migration command. It reads this checkout's generated `.env`. Keep the file with its volume. `docker compose stop db` stops the database and preserves progress.
+
+### 3. Provide local data and build
+
+Place compatible `Media.pk2`, `Data.pk2`, `Map.pk2` and `Particles.pk2` in the ignored `Silkroad/` directory, or configure `[game].data-location` in the generated `configs/agent_server.toml`. Keep the official game installation separate. No live database, game client or archives are distributed here.
+
+```powershell
+cargo build --locked -p silkroad-shard -p silkroad-gameserver -p silkroad-gateway -p silkroad-agent --bins
+```
+
+The gateway build includes the local registration helper used by the Rust launcher. Keep the default debug output location for that workflow.
+
+### 4. Start services in order
+
+Use one terminal per row, with the server checkout as the working directory. Wait for each service to start.
+
+| Order | Command | Local ports | Purpose |
+| --- | --- | --- | --- |
+| 1 | `cargo run --locked --bin silkroad-shard` | 15890, 15900 | Cluster coordination and administration |
+| 2 | `cargo run --locked --bin silkroad-gameserver` | 16001 | Region simulation |
+| 3 | `cargo run --locked --bin silkroad-gateway` | 15779 | Account login and server selection |
+| 4 | `cargo run --locked --bin silkroad-agent` | 15780, 15337 | World sessions, gameplay and local status |
+
+Check the agent with `Invoke-RestMethod http://127.0.0.1:15337/status`. Use an official test client already configured for `127.0.0.1:15779`. For a new account, the companion launcher's **Register** action calls the local helper. Never reuse a production password. Stop services in reverse order after players log out.
+
+## Testing and contributions
+
+```powershell
+cargo check --locked --workspace
+cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-agent-persistence --lib --bins
+```
+
+Some additional tests depend on local archives or a disposable database. Review each ignored test before opting in. Include the request or action, expected result, actual result and reconnect behavior in a bug report. Keep player identifiers and credentials out of logs shared with others.
+
+Use a branch and a pull request. For changes affecting the companion client, link its PR and include the tested server commit. See [agent and contributor rules](AGENTS.md) for the full verification order.
+
+## Origins and license
+
+Based on [A-Ekko/Silkroad-RS-Emulator](https://github.com/A-Ekko/Silkroad-RS-Emulator/tree/fd88c0b4ba323f3a2c4f289821970e465b14abcb) and the [Skrillax ecosystem](https://github.com/kumpelblase2/skrillax-network). This private source snapshot includes local changes to the protocol, gameplay, persistence, tests and development tooling. The original [license](LICENSE) is included.

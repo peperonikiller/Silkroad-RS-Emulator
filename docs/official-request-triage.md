@@ -1,0 +1,123 @@
+# Official client 1.696 request review
+
+This review follows the original 113 unmatched request IDs from the [request scan](official-request-review.md). The scan now matches 71 of 181 IDs by name, with 110 still requiring review. A name match is only a routing lead.
+
+The local x86 executable has SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. REA confirmed the PE identity. The integrated analysis timed out. Ghidra 12.2 headless ran a focused read-only pass across 243 distinct candidate functions. The 113 rows account for 173 send sites, 147 candidate writer functions and 97 associated reply handlers. One function can handle multiple IDs or directions.
+
+Addresses are image virtual addresses. The sender column uses nearby x86 function prologues. The reply column uses handler registration for the paired reply ID. A dash means the pass found no paired registration. Text references may belong to adjacent paths. Every unimplemented label is provisional. No generic success responses were added. F10 is reserved for a later walkthrough.
+
+| ID | Sites | Candidate writers | Paired reply handler | Evidence or lead | Routing |
+|---|---:|---|---|---|---|
+| 30C4 | 1 | 00864140 | — | Unresolved | Open |
+| 347F | 1 | 00D41780 | — | Crest registration | Open |
+| 34A9 | 1 | 00D3E340 | — | Equipment magic options | Open |
+| 7031 | 1 | 00D404A0 | 00DE4C00 | Unresolved | Open |
+| 703F | 1 | 00884D20 | 00DC6230 | NPC item action, mode 3 in repair writer | Open |
+| 705B | 2 | 00D3CE20 | 00D99A60 | Return channel cancellation · `UIIT_MSG_TRANSITION_CANCEL_RESULT` | Implemented with checks |
+| 705D | 1 | 00D3F980 | 00DEB1C0 | Unresolved | Open |
+| 705E | 4 | 00D3F1E0 | — | Multiple subcommands, purpose unresolved | Open |
+| 7081 | 1 | 00D3EC60 | 00DBF6A0 | Trade window | Open |
+| 7082 | 1 | 00D3EBC0 | 00DB9750 | Trade window | Open |
+| 7083 | 1 | 00D3F000 | 00DC99F0 | Trade window | Open |
+| 7084 | 1 | 00D3EB20 | 00DB6E40 | Trade window | Open |
+| 70B1 | 1 | 00D45DE0 | 00DA30C0 | Stall management | Open |
+| 70B2 | 1 | 00D3D380 | 00D9B4E0 | Stall management | Open |
+| 70B3 | 1 | 00D41AA0 | 00D9E280 | Stall management | Open |
+| 70B4 | 1 | 00D484D0 | 00D99810 | Stall management | Open |
+| 70B5 | 1 | 00D41DD0 | 00DA27C0 | Stall management | Open |
+| 70BA | 1 | 00D48580 | 00DA2AA0 | Stall management · `UIIT_STT_STALL_CONDITION_END` | Open |
+| 70C0 | 1 | 00893BD0 | 00DB8990 | Unresolved | Open |
+| 70C5 | 16 | 00741120, 0075D5D0, 0087A5D0, 00880030, 00AA8410, 00AC7440, 00C0ADD0, 00C893D0, 00D89590, 00D89740, 00D89930, 00DCF190 | 00D998C0 | Companion commands | Open |
+| 70C6 | 1 | 00D3E1F0 | 00DD78F0 | Crest registration | Open |
+| 70C7 | 1 | 00D3BF90 | 00DD4B60 | Unresolved | Open |
+| 70CB | 1 | 00D47EC0 | 00DD4C60 | Unresolved | Open |
+| 70D8 | 1 | 00D46F00 | 00DC1CF0 | Current quest confirmation · `snd_quest` | Implemented with checks |
+| 70DB | 1 | 00D3CE20 | — | Other timer cancel branch with a four-byte identifier | Open |
+| 70ED | 1 | 00D47DA0 | — | Seasonal red socks NPC menu action | Open |
+| 70F6 | 1 | 00D3E120 | 00DB9630 | Guild contribution · `UIIT_MSG_GUILD_GP_SUBSCRIPION_RESULT` | Open |
+| 70F9 | 1 | 00D3FFE0 | 00DBC2A0 | Guild notice · `UIIT_MSG_GUILD_COMMON_KNOW_REMIND_UPDATE` | Open |
+| 70FA | 1 | 00D3FF20 | 00DBC200 | Unresolved | Open |
+| 70FB | 1 | 00D3D870 | 00DB9850 | Unresolved | Open |
+| 70FC | 1 | 00D3FE80 | 00DBC1A0 | Unresolved | Open |
+| 70FD | 1 | 00D3FCF0 | 00DB97F0 | Unresolved | Open |
+| 70FF | 1 | 00D3C070 | 00DE37F0 | Guild or fortress role · `UIIT_STT_FORT_GUILD_COMMANDER` | Open |
+| 7105 | 1 | 00D40160 | 00DBC320 | Guild vote · `UIIT_MSG_MRELEASEERR_NOTVOTETIME` | Open |
+| 7106 | 1 | 00D49E70 | 00DCB110 | Guild vote | Open |
+| 7107 | 1 | 00D49F20 | 00DCB0B0 | Unresolved | Open |
+| 7110 | 1 | 00D3DCD0 | 00DB8EE0 | Guild war | Open |
+| 7112 | 1 | 00D3DB30 | 00DB8F60 | Unresolved | Open |
+| 7113 | 1 | 00D40580 | 00DBC990 | Unresolved | Open |
+| 7114 | 1 | 00D40630 | 00DBC9F0 | Guild war · `UIIT_CTL_GUILDWAR_NOTCOMPENSATION` | Open |
+| 7116 | 1 | 00D3CD70 | 00DD3C10 | Unresolved | Open |
+| 7117 | 2 | 00ACA900, 00E587D0 | 00DD3C70 | Unresolved | Open |
+| 7121 | 1 | 00D48D70 | 00E0A5B0 | F10 deferred | Deferred |
+| 7150 | 3 | 00D47850, 00D47940, 00D47A90 | — | Unresolved | Open |
+| 7151 | 3 | 00D3E450, 00D3E570, 00D47940 | — | Unresolved | Open |
+| 7155 | 4 | 00D42550, 00D426B0, 00D42AB0, 00D42C30 | — | Crafting and dismantling | Open |
+| 7157 | 2 | 00D42860, 00D42940 | — | Crafting and dismantling | Open |
+| 715F | 1 | 00D3D590 | — | Companion commands | Open |
+| 7160 | 1 | 00D3D4C0 | 00DF94A0 | Unresolved | Open |
+| 7168 | 1 | 00884C40 | 00E050C0 | Unresolved | Open |
+| 716A | 4 | 00D482B0, 00D483C0, 00D48C40, 00D48E20 | — | Crafting and dismantling | Open |
+| 7202 | 1 | 00D481D0 | 00DCBAC0 | Unresolved | Open |
+| 7203 | 1 | 00D42DE0 | 00DCB890 | Unresolved | Open |
+| 7250 | 1 | 00D4A000 | 00DE5910 | Guild storage · `UIIT_MSG_GUILD_WAREHOUSE_USE` | Open |
+| 7251 | 1 | 00D4A000 | 00DE6BD0 | Unresolved | Open |
+| 7252 | 1 | 00D3C140 | 00DE3190 | Guild storage | Open |
+| 7256 | 1 | 00D40210 | 00DE4590 | Guild name grant · `UIIT_MSG_GUILD_NAME_GRANT_RESULT` | Open |
+| 7258 | 1 | 00D403F0 | 00DE4E40 | Guild contribution · `UIIT_MSG_GUILD_GP_SUBSCRIPION_RESULT` | Open |
+| 7259 | 1 | 00D2B060 | 00DE30A0 | Unresolved | Open |
+| 725A | 1 | 00D43260 | 00DE6CF0 | Unresolved | Open |
+| 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Open |
+| 7420 | 1 | 00D3D790 | 00DD48B0 | Companion commands | Open |
+| 7421 | 1 | 00E56D40 | 00DD69B0 | Companion commands | Open |
+| 7425 | 1 | 00E5D5B0 | 00DD6930 | Companion commands | Open |
+| 7427 | 2 | 00E5BC10, 00E5EFA0 | 00DD62C0 | Companion commands | Open |
+| 7450 | 3 | 00FE6800, 00FE8BE0 | — | Unresolved | Open |
+| 7451 | 1 | 00D2B060 | — | Unresolved | Open |
+| 7461 | 1 | 00D48AC0 | 00DEB330 | Unresolved | Open |
+| 7462 | 1 | 00D48BA0 | 00DEB5F0 | Unresolved | Open |
+| 7463 | 1 | 00D48990 | 00DEB240 | Unresolved | Open |
+| 7470 | 1 | 00D421C0 | 00E002B0 | Academy · `UIIT_MSG_TC_OPEN_SUCCESS` | Open |
+| 7471 | 1 | 00D3DFC0 | 00E003C0 | Academy | Open |
+| 7472 | 1 | 00D407B0 | 00DFD820 | Academy | Open |
+| 7473 | 1 | 00D3C850 | 00DF5770 | Academy | Open |
+| 7474 | 1 | 00D41C70 | 00DFE510 | Academy | Open |
+| 7475 | 1 | 00D3FB90 | 00E004A0 | Academy | Open |
+| 7476 | 1 | 00D3F0A0 | 00E00440 | Academy | Open |
+| 7477 | 1 | 00D3C3D0 | 00E02740 | Academy · `UIIT_MSG_TC_COMMON_KNOW_REMIND_UPDATE` | Open |
+| 7478 | 1 | 00D3C550 | 00E00500 | Academy | Open |
+| 747A | 1 | 00D47590 | 00DE68B0 | Academy · `UIIT_STT_TC_MACHING_ENTRY` | Open |
+| 747B | 1 | 00D49D00 | 00DEBA40 | Academy · `UIIT_STT_TC_MACHING_CORRECT` | Open |
+| 747C | 1 | 00D3DE60 | 00DE23C0 | Academy · `UIIT_STT_TC_MACHING_PULL_DELETE` | Open |
+| 747E | 1 | 00D41860 | 00DE6A30 | Academy · `UIIT_STT_TC_MACHING_COMPLETE` | Open |
+| 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Open |
+| 74B2 | 1 | 00D2B060 | — | Unresolved | Open |
+| 74D3 | 2 | 00D2B060, 00E40350 | — | Unresolved | Open |
+| 74DF | 1 | 00D47CD0 | 00E05240 | Unresolved | Open |
+| 74E0 | 1 | 00D47C30 | 00E051B0 | Unresolved | Open |
+| 74F6 | 1 | 00D3E950 | 00DFABC0 | Event entry · `UIIT_MSG_ENTER_FOR_EVENT_SUCCESS` | Open |
+| 74F8 | 1 | 00885220 | 00DE4DE0 | Crest registration | Open |
+| 7501 | 1 | 00D40340 | 00DBC6D0 | Unresolved | Open |
+| 7504 | 2 | 00A728C0, 00CFCC50 | 00DBDE10 | Companion commands | Open |
+| 7505 | 1 | 00C893D0 | 00DBDFA0 | Unresolved | Open |
+| 7506 | 2 | 00F25BC0, 00F25DA0 | 00E02CA0 | Consignment market | Open |
+| 7507 | 1 | 00D452B0 | 00E02C40 | Consignment market | Open |
+| 7508 | 3 | 00D45360, 00D45410, 00F103F0 | 00E03F30 | Consignment market | Open |
+| 7509 | 3 | 00D45510, 00F10160 | 00E042B0 | Consignment market | Open |
+| 750A | 1 | 00D451A0 | 00E02A40 | Consignment market · `UIIT_STT_OPEN_MARKET_SELL_COMMODITY` | Open |
+| 750B | 2 | 00D455E0, 00F07FF0 | 00E04460 | Consignment market | Open |
+| 750C | 1 | 00D45C80 | 00E04570 | Consignment market | Open |
+| 750D | 2 | 00D45690 | 00E04570 | Consignment market | Open |
+| 7515 | 1 | 00D47060 | 00DC3260 | Offer-bound reward selection · `UIIT_STT_QUESTREWARD_ERROR` | Implemented with checks |
+| 7516 | 1 | 00D3FA30 | 00DE2920 | Free PvP · `UIIT_MGS_ERR_FRPVP_ON` | Open |
+| 7517 | 9 | 00D29F20, 00D2A770, 00D2B060 | 00DB7560 | Rename · `UIIT_MSG_ITEM_CHANGE_NAME_CONFIRM` | Open |
+| 7519 | 1 | 00D48EF0 | 00E0B0D0 | Unresolved | Open |
+| 751A | 1 | 00D48FA0 | 00E054B0 | Unresolved | Open |
+| 751C | 1 | 00D3C2F0 | 00DF8620 | Unresolved | Open |
+| 751D | 1 | 00D491B0 | 00E0DE00 | Unresolved | Open |
+| 7533 | 8 | 00D41050, 00D41120, 00D41210, 00D412E0, 00D413B0, 00D41510, 00D415E0, 00D416B0 | 00DC89C0 | Job and alias · `UIIT_STT_CONFLICT_SECESSION_SUCCESS` | Open |
+| 7534 | 1 | 00D42430 | 00DFE1E0 | Learn recipe · `UIIT_STT_MK_RC_LEARN_CONFIRM` | Open |
+| 7538 | 2 | 00D42270, 00EE1460 | 00DFF680 | Ultra Smith · `UIIT_MSG_ULTRA_SMITH_PRODUCT_FAIL` | Open |
+| 7539 | 2 | 00F98560, 00FB0980 | 00DC1CB0 | Unresolved | Open |
+| 7547 | 1 | 00884D20 | 00DDA240 | Special item repair branch | Open |

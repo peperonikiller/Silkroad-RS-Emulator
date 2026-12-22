@@ -1,0 +1,76 @@
+server-id = 1
+name = "Skrillax"
+rpc-address = "localhost"
+rpc-port = 1337
+region = "EU"
+max-player-count = 10
+listen-address = "0.0.0.0"
+listen-port = 15780
+
+[game]
+max-level = 110
+logout-duration = 2
+desired-ticks = 128
+client-timeout = 30
+deletion-time = 10080
+max-follow-distance = 300.0
+persist-interval = 60
+
+[game.spawner]
+radius = 500
+amount = 10
+
+# Zero selects the matched world nest respawn interval.
+[game.spawner.unique.tiger-woman]
+min = 0
+max = 0
+
+[game.spawner.unique.uruchi]
+min = 0
+max = 0
+
+[game.spawner.unique.isyutaru]
+min = 0
+max = 0
+
+[game.spawner.unique.bonelord]
+min = 0
+max = 0
+
+[game.masteries]
+european-per-level = 2
+chinese-per-level = 2
+chinese = [
+    { ref-id = 257 },
+    { ref-id = 258 },
+    { ref-id = 259 },
+    { ref-id = 277, secondary-id = 0 },
+    { ref-id = 277, secondary-id = 1 },
+    { ref-id = 277, secondary-id = 2 },
+    { ref-id = 267 },
+]
+european = [
+    { ref-id = 513 },
+    { ref-id = 514 },
+    { ref-id = 515 },
+    { ref-id = 516 },
+    { ref-id = 517 },
+    { ref-id = 518 },
+]
+
+[database]
+host = "localhost"
+user = "skrillax"
+password = ""
+database = "skrillax"
+
+[game.drop]
+experience = 1.0
+sp-experience = 1.0
+
+[game.loot]
+directory = "configs/loot"
+rate = 1.0
+
+[game.starter-gear]
+directory = "configs/starter-gear"

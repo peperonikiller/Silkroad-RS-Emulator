@@ -1,0 +1,397 @@
+use crate::common::RefCommon;
+use crate::{DataEntry, DataMap, FileError, ParseError};
+use num_enum::TryFromPrimitive;
+use pk2_sync::sync::Pk2;
+use std::fmt::{Debug, Formatter};
+use std::num::{NonZeroU16, NonZeroU8};
+use std::str::FromStr;
+
+pub fn load_item_map(pk2: &Pk2<impl std::io::Read + std::io::Seek>) -> Result<DataMap<RefItemData>, FileError> {
+    DataMap::from(pk2, "/server_dep/silkroad/textdata/ItemData.txt")
+}
+
+#[derive(TryFromPrimitive, Copy, Clone, Eq, PartialEq, Debug)]
+#[repr(u8)]
+pub enum RefItemRarity {
+    General = 0,
+    Blue = 1,
+    Seal = 2,
+    Set = 3,
+    Roc = 6,
+    Legend = 8,
+}
+
+#[derive(TryFromPrimitive, Copy, Clone)]
+#[repr(u8)]
+pub enum RefBiologicalType {
+    Female = 0,
+    Male = 1,
+    Both = 2,
+    Pet1 = 3,
+    Pet2 = 4,
+    Pet3 = 5,
+}
+
+impl FromStr for RefBiologicalType {
+    type Err = ParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let value: u8 = s.parse()?;
+        Ok(RefBiologicalType::try_from(value)?)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ItemCombatStats {
+    pub item_class: u8,          // col 61
+    pub dur_l: f32,              // col 63
+    pub dur_u: f32,              // col 64
+    pub pd_l: f32,               // col 65
+    pub pd_u: f32,               // col 66
+    pub pd_inc: f32,             // col 67
+    pub er_l: f32,               // col 68
+    pub er_u: f32,               // col 69
+    pub er_inc: f32,             // col 70
+    pub par_l: f32,              // col 71
+    pub par_u: f32,              // col 72
+    pub par_inc: f32,            // col 73
+    pub br_l: f32,               // col 74
+    pub br_u: f32,               // col 75
+    pub md_l: f32,               // col 76
+    pub md_u: f32,               // col 77
+    pub md_inc: f32,             // col 78
+    pub mar_l: f32,              // col 79
+    pub mar_u: f32,              // col 80
+    pub mar_inc: f32,            // col 81
+    pub pd_str_l: f32,           // col 82
+    pub pd_str_u: f32,           // col 83
+    pub md_int_l: f32,           // col 84
+    pub md_int_u: f32,           // col 85
+    pub p_atk_min_l: f32,        // col 95
+    pub p_atk_min_u: f32,        // col 96
+    pub p_atk_max_l: f32,        // col 97
+    pub p_atk_max_u: f32,        // col 98
+    pub p_atk_inc: f32,          // col 99
+    pub m_atk_min_l: f32,        // col 100
+    pub m_atk_min_u: f32,        // col 101
+    pub m_atk_max_l: f32,        // col 102
+    pub m_atk_max_u: f32,        // col 103
+    pub m_atk_inc: f32,          // col 104
+    pub pa_str_min_l: f32,       // col 105
+    pub pa_str_min_u: f32,       // col 106
+    pub pa_str_max_l: f32,       // col 107
+    pub pa_str_max_u: f32,       // col 108
+    pub ma_int_min_l: f32,       // col 109
+    pub ma_int_min_u: f32,       // col 110
+    pub ma_int_max_l: f32,       // col 111
+    pub ma_int_max_u: f32,       // col 112
+    pub hr_l: f32,               // col 113
+    pub hr_u: f32,               // col 114
+    pub hr_inc: f32,             // col 115
+    pub chr_l: f32,              // col 116
+    pub chr_u: f32,              // col 117
+    pub max_sockets: u8,         // col 156
+}
+
+impl ItemCombatStats {
+    /// Item degree computed identically to SR_GameServer.exe (0x005E9578):
+    /// `(ItemClass - 1) / 3 + 1` for equipment with `item_class > 0`.
+    pub fn degree(&self) -> u8 {
+        if self.item_class == 0 {
+            1
+        } else {
+            (self.item_class - 1) / 3 + 1
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct RefItemData {
+    pub common: RefCommon,
+    pub price: u64,
+    /// PK2 vendor value. None for restricted or zero-value items.
+    pub npc_sell_price: Option<u64>,
+    pub repair_cost: u64,
+    pub rarity: RefItemRarity,
+    pub can_drop: bool,
+    pub max_stack_size: u16,
+    pub max_durability: u32,
+    pub range: Option<NonZeroU16>,
+    pub required_level: Option<NonZeroU8>,
+    pub biological_type: RefBiologicalType,
+    pub params: [isize; 4],
+    pub linked_skill: Option<String>,
+    pub combat: ItemCombatStats,
+}
+
+/// Shared item reuse family, delay and channel duration in milliseconds.
+/// Potion timing is race dependent. Scroll cast length is Param1 in Media.
+pub fn reuse(kind:[u8;4],params:[isize;4],european:bool)->(u32,u32,u32){
+    let [_,_,category,sub]=kind;
+    let key=u32::from_le_bytes(kind);
+    match (category,sub){
+        (1,1..=3)=>{
+            let grain=params[1]>0||params[3]>0;
+            (key,if grain{4000}else if european{15000}else{1000},0)
+        }
+        (3,1|3)=> (0xffff_0001,1000,params[0].clamp(0,600_000) as u32),
+        _=>(key,1000,0)
+    }
+}
+
+impl Debug for RefItemData {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RefItemData")
+            .field("ref_id", &self.common.ref_id)
+            .field("id", &self.common.id)
+            .finish()
+    }
+}
+
+impl PartialEq for RefItemData {
+    fn eq(&self, other: &Self) -> bool {
+        self.ref_id() == other.ref_id()
+    }
+}
+
+impl DataEntry for RefItemData {
+    fn ref_id(&self) -> u32 {
+        self.common.ref_id
+    }
+
+    fn code(&self) -> &str {
+        &self.common.id
+    }
+}
+
+impl FromStr for RefItemData {
+    type Err = ParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let elements = s.split('\t').collect::<Vec<&str>>();
+        let common = RefCommon::from_columns(&elements)?;
+        let range: u16 = elements.get(94).ok_or(ParseError::MissingColumn(94))?.parse()?;
+        let required_level: u8 = elements.get(33).ok_or(ParseError::MissingColumn(33))?.parse()?;
+        let rarity: u8 = elements.get(15).ok_or(ParseError::MissingColumn(15))?.parse()?;
+        let can_drop = elements.get(21).ok_or(ParseError::MissingColumn(21))?.parse::<u8>()?;
+        if can_drop > 1 {
+            return Err(ParseError::InvalidBoolean(can_drop));
+        }
+
+        let repair_cost = elements
+            .get(27)
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(0.0)
+            .round() as u64;
+        let max_durability = elements
+            .get(63)
+            .and_then(|s| s.parse::<f32>().ok())
+            .unwrap_or(0.0)
+            .round() as u32;
+
+        let col_f32 = |idx: usize| -> f32 {
+            elements
+                .get(idx)
+                .and_then(|s| s.parse::<f32>().ok())
+                .unwrap_or(0.0)
+        };
+        let col_u8 = |idx: usize| -> u8 {
+            elements
+                .get(idx)
+                .and_then(|s| s.parse::<u8>().ok())
+                .unwrap_or(0)
+        };
+
+        let combat = ItemCombatStats {
+            item_class: col_u8(61),
+            dur_l: col_f32(63),
+            dur_u: col_f32(64),
+            pd_l: col_f32(65),
+            pd_u: col_f32(66),
+            pd_inc: col_f32(67),
+            er_l: col_f32(68),
+            er_u: col_f32(69),
+            er_inc: col_f32(70),
+            par_l: col_f32(71),
+            par_u: col_f32(72),
+            par_inc: col_f32(73),
+            br_l: col_f32(74),
+            br_u: col_f32(75),
+            md_l: col_f32(76),
+            md_u: col_f32(77),
+            md_inc: col_f32(78),
+            mar_l: col_f32(79),
+            mar_u: col_f32(80),
+            mar_inc: col_f32(81),
+            pd_str_l: col_f32(82),
+            pd_str_u: col_f32(83),
+            md_int_l: col_f32(84),
+            md_int_u: col_f32(85),
+            p_atk_min_l: col_f32(95),
+            p_atk_min_u: col_f32(96),
+            p_atk_max_l: col_f32(97),
+            p_atk_max_u: col_f32(98),
+            p_atk_inc: col_f32(99),
+            m_atk_min_l: col_f32(100),
+            m_atk_min_u: col_f32(101),
+            m_atk_max_l: col_f32(102),
+            m_atk_max_u: col_f32(103),
+            m_atk_inc: col_f32(104),
+            pa_str_min_l: col_f32(105),
+            pa_str_min_u: col_f32(106),
+            pa_str_max_l: col_f32(107),
+            pa_str_max_u: col_f32(108),
+            ma_int_min_l: col_f32(109),
+            ma_int_min_u: col_f32(110),
+            ma_int_max_l: col_f32(111),
+            ma_int_max_u: col_f32(112),
+            hr_l: col_f32(113),
+            hr_u: col_f32(114),
+            hr_inc: col_f32(115),
+            chr_l: col_f32(116),
+            chr_u: col_f32(117),
+            max_sockets: col_u8(156),
+        };
+
+        Ok(Self {
+            common,
+            price: elements.get(26).ok_or(ParseError::MissingColumn(26))?.parse()?,
+            npc_sell_price: if elements.get(16) == Some(&"1") && elements.get(17) == Some(&"1") {
+                elements.get(31).and_then(|v| v.parse::<u64>().ok()).filter(|&p| p != 0)
+            } else {
+                None
+            },
+            repair_cost,
+            rarity: RefItemRarity::try_from(rarity)?,
+            can_drop: can_drop == 1,
+            params: [
+                elements.get(118).ok_or(ParseError::MissingColumn(118))?.parse()?,
+                elements.get(120).ok_or(ParseError::MissingColumn(120))?.parse()?,
+                elements.get(122).ok_or(ParseError::MissingColumn(122))?.parse()?,
+                elements.get(124).ok_or(ParseError::MissingColumn(124))?.parse()?,
+            ],
+            linked_skill: elements
+                .get(119)
+                .filter(|value| value.starts_with("SKILL_"))
+                .map(|value| (*value).to_owned()),
+            range: NonZeroU16::new(range),
+            required_level: NonZeroU8::new(required_level),
+            biological_type: elements.get(58).ok_or(ParseError::MissingColumn(58))?.parse()?,
+            max_stack_size: elements.get(57).ok_or(ParseError::MissingColumn(57))?.parse()?,
+            max_durability,
+            combat,
+        })
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    const COLUMN_COUNT: usize = 125;
+
+    fn item_row() -> Vec<String> {
+        let mut elements = vec![String::from("0"); COLUMN_COUNT];
+        elements[0] = String::from("1"); // service
+        elements[1] = String::from("55"); // ref id
+        elements[2] = String::from("ITEM_ETC_HP_POTION_01");
+        elements[9] = String::from("3"); // TypeID1
+        elements[10] = String::from("3"); // TypeID2
+        elements[11] = String::from("1"); // TypeID3
+        elements[12] = String::from("1"); // TypeID4
+        elements[13] = String::from("300000"); // despawn time
+        elements[14] = String::from("0"); // country
+        elements[26] = String::from("150"); // price
+        elements[33] = String::from("5"); // required level
+        elements[57] = String::from("50"); // max stack size
+        elements[58] = String::from("2"); // biological type
+        elements[94] = String::from("0"); // range
+        for column in [118, 120, 122, 124] {
+            elements[column] = String::from("0");
+        }
+        elements
+    }
+
+    fn parse_row(elements: Vec<String>) -> Result<RefItemData, ParseError> {
+        let joined = elements.join("\t");
+        RefItemData::from_str(&joined)
+    }
+
+    #[test]
+    fn merchant_sale_value_uses_pk2_flags_and_sell_column() {
+        let mut row = item_row();
+        row[16] = "1".into();
+        row[17] = "1".into();
+        row[31] = "7".into();
+        let item = parse_row(row.clone()).unwrap();
+        assert_eq!(item.price, 150);
+        assert_eq!(item.npc_sell_price, Some(7));
+        for col in [16, 17, 31] {
+            let mut restricted = row.clone();
+            restricted[col] = "0".into();
+            assert_eq!(parse_row(restricted).unwrap().npc_sell_price, None);
+        }
+    }
+
+    #[test]
+    fn parse_item_metadata() {
+        let mut row = item_row();
+        row[15] = String::from("2");
+        row[21] = String::from("1");
+
+        let item = parse_row(row).unwrap();
+        assert!(item.common.service);
+        assert_eq!(item.rarity, RefItemRarity::Seal);
+        assert!(item.can_drop);
+        assert_eq!(item.max_stack_size, 50);
+    }
+
+    #[test]
+    fn reads_the_item_buff_skill_from_param1_description() {
+        let mut row = item_row();
+        row[118] = "2".to_owned();
+        row[119] = "SKILL_ETC_ARCHEMY_POTION_SPEED_02_01".to_owned();
+
+        let item = parse_row(row).unwrap();
+        assert_eq!(item.params[0], 2);
+        assert_eq!(item.linked_skill.as_deref(), Some("SKILL_ETC_ARCHEMY_POTION_SPEED_02_01"));
+    }
+
+    #[test]
+    fn inactive_item_without_drop_support() {
+        let mut row = item_row();
+        row[0] = String::from("0");
+        row[15] = String::from("0");
+        row[21] = String::from("0");
+
+        let item = parse_row(row).unwrap();
+        assert!(!item.common.service);
+        assert_eq!(item.rarity, RefItemRarity::General);
+        assert!(!item.can_drop);
+    }
+
+    #[test]
+    fn reject_invalid_rarity_and_flags() {
+        let mut row = item_row();
+        row[15] = String::from("4");
+        assert!(parse_row(row.clone()).is_err());
+
+        row[15] = String::from("0");
+        row[21] = String::from("2");
+        assert!(parse_row(row).is_err());
+    }
+
+    #[test]
+    fn combat_stats_degree_matches_gameserver_formula() {
+        let mut stats = ItemCombatStats::default();
+        assert_eq!(stats.degree(), 1);
+        stats.item_class = 1;
+        assert_eq!(stats.degree(), 1);
+        stats.item_class = 3;
+        assert_eq!(stats.degree(), 1);
+        stats.item_class = 4;
+        assert_eq!(stats.degree(), 2);
+        stats.item_class = 31;
+        assert_eq!(stats.degree(), 11);
+    }
+}

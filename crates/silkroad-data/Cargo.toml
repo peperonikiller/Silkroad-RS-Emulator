@@ -1,0 +1,16 @@
+[package]
+name = "silkroad-data"
+version = "0.1.0"
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+pk2 = { workspace = true }
+pk2-sync = { workspace = true }
+thiserror = { workspace = true }
+encoding_rs = "0.8"
+num_enum = "0.7"
+num_enum_derive = "0.7"
+bitflags = "2.4"
+silkroad-definitions = { path = "../silkroad-definitions" }

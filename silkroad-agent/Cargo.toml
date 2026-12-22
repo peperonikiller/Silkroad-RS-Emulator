@@ -1,0 +1,51 @@
+[package]
+name = "silkroad-agent"
+version = "0.1.0"
+edition = "2021"
+resolver = "2"
+
+[dependencies]
+tracing-subscriber.workspace = true
+silkroad-protocol = { path = "../crates/silkroad-protocol", features = ["v657"] }
+silkroad-cluster-proto = { path = "../crates/silkroad-cluster-proto" }
+silkroad-rpc = { path = "../crates/silkroad-rpc" }
+silkroad-navmesh = { path = "../crates/silkroad-navmesh", features = ["pk2"] }
+silkroad-data = { path = "../crates/silkroad-data" }
+silkroad-game-base = { path = "../crates/silkroad-game-base" }
+silkroad-definitions = { path = "../crates/silkroad-definitions" }
+silkroad-loot = { path = "../crates/silkroad-loot" }
+silkroad-starter-gear = { path = "../crates/silkroad-starter-gear" }
+silkroad-agent-persistence = { path = "../crates/silkroad-agent-persistence" }
+skrillax-server = { path = "../crates/skrillax-server" }
+skrillax-stream.workspace = true
+skrillax-packet.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["rt"] }
+axum = { version = "0.8", default-features = false, features = [
+    "http1",
+    "json",
+    "tokio",
+    "tower-log",
+    "macros",
+] }
+once_cell.workspace = true
+rand.workspace = true
+tracing.workspace = true
+config.workspace = true
+sqlx.workspace = true
+log.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+bevy = { version = "0.19.0", default-features = false, features = ["trace"] }
+cgmath = "0.18"
+pk2.workspace = true
+pk2-sync.workspace = true
+id-pool = { version = "0.2", features = ["u32"], default-features = false }
+derive_more = { version = "2", features = ["deref", "deref_mut", "from", "constructor"] }
+futures = "0.3"
+async-trait = "0.1"
+gumdrop = "0.8.1"
+
+[dev-dependencies]
+tempfile = "3"

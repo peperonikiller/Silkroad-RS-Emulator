@@ -1,0 +1,54 @@
+# Joymax `_RefRegionBindAssocServer` equivalent for silkroad-shard
+# 0 = DISABLED / UNLOADED (saves RAM, skips NavMesh loading & mob spawning completely!)
+# 1 = GameServer #1
+# 2 = GameServer #2
+# N = GameServer #N
+#
+# In Dev: assign active areas to 1 (single GameServer).
+# In Prod: split heavy continents/fortresses/dungeons across 1, 2, 3, ... with zero code changes!
+
+[areas]
+# --- Core Overworld (Enabled on GS #1 by default) ---
+CHINA = 1
+West_China = 1
+Oasis_Kingdom = 1
+Roc = 1
+Eu = 1
+Am = 1
+Ca = 1
+SD = 1
+KingsValley = 1
+DELTA = 1
+Pharaoh = 1
+
+# --- Classic Dungeons & Caves (Move to GS #2 in production) ---
+TQ = 1
+TEMPLE = 1
+
+# --- Fortress War Areas (Move to dedicated GS #3 during Siege!) ---
+FORT_JA_AREA = 1
+FORT_BJ_AREA = 1
+FORT_HT_AREA = 1
+FORT_CT_AREA = 1
+
+# --- PvP & Event Arenas ---
+ARENA_FLAG = 1
+ARENA_SCORE = 1
+ARENA_OCCUPY = 1
+ARENA_JOB_WAR = 1
+SURVIVAL_DESERT = 0
+SURVIVAL_PALACE = 0
+EVENT_GHOST = 0
+
+# --- High-Cap / Unused Continents (0 = UNLOADED to save RAM & CPU!) ---
+ARABIA_TOWN = 0
+ARABIA_FIELD_01 = 0
+ARABIA_FIELD_02 = 0
+ARABIA_FIELD_03 = 0
+ARABIA_DUNGEON = 0
+JUPITER_FIELD = 0
+JUPITER_A = 0
+JUPITER_B = 0
+GOD_TOGUI = 0
+GOD_WRECK_OUT = 0
+GOD_WRECK_IN = 0

@@ -1,0 +1,26 @@
+listen-address = "127.0.0.1"
+listen-port = 15780
+external-address = "127.0.0.1:15780"
+rpc-address = "127.0.0.1"
+rpc-listen-address = "127.0.0.1"
+rpc-port = 15337
+
+[database]
+host = "127.0.0.1"
+port = __DB_PORT__
+user = "skrillax"
+password = "__DB_PASSWORD__"
+database = "skrillax"
+
+[game]
+# Path to your iSRO v1.696 client directory containing Media.pk2, Data.pk2, Map.pk2, Particles.pk2
+data-location = "./Silkroad"
+
+# Loot table definitions are loaded from [game.loot].directory (default:
+# "configs/loot"); see docs/loot-tables.md for the full schema.
+# [game.loot]
+# rate = 1.0
+# Starter gear definitions default to "configs/starter-gear"; see
+# docs/starter-gear.md.
+# [game.starter-gear]
+# directory = "configs/starter-gear"

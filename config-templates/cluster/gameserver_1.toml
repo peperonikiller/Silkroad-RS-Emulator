@@ -1,0 +1,28 @@
+# Numeric GameServer ID (1 => loads every Area with assoc_server = 1 in region_bind_assoc.toml)
+gs_id = 1
+node_id = "gs-1"
+shard_addr = "127.0.0.1:15890"
+agent_ingress_addr = "127.0.0.1:16001"
+cluster_secret = "__CLUSTER_SECRET__"
+# Local Dev: "All" handles entire world. Production: change to { Explicit = [25000, 25001, ...] }
+owned_regions = "All"
+ai_stagger_buckets = 10
+
+[rates]
+exp_ratio = 1.0
+party_exp_ratio = 1.0
+sp_exp_ratio = 1.0
+drop_item_ratio = 1.0
+drop_gold_ratio = 1.0
+job_exp_ratio = 1.0
+job_gold_ratio = 1.0
+hwan_gain_factor = 1.0
+enchant_success_ratio = 30
+consignment_register_fee_pct = 1
+consignment_sell_fee_pct = 3
+
+[perf]
+tick_interval_ms = 50
+slow_tick_warn_ms = 10
+slow_db_job_warn_ms = 100
+heartbeat_interval_secs = 1

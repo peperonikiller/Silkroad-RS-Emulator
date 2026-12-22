@@ -1,0 +1,582 @@
+use crate::agent::goal::GoalTracker;
+use crate::agent::state::{AgentState, AgentStateQueue, Dead, Idle, Moving, PerformingSkill, Transition};
+use crate::comp::damage::{DamageReceiver, Invincible};
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::status::{ActiveSkillBuff, ActiveStatusEffects};
+use crate::comp::{EntityReference, GameEntity, Health};
+use crate::event::EntityDeath;
+use crate::sync::{SynchronizationCollector, Update};
+use crate::world::EntityLookup;
+use bevy::prelude::*;
+use rand::RngExt;
+use silkroad_data::skilldata::{RefSkillData, SkillParam, SkillType};
+use silkroad_game_base::{BadStatusType, CombatStatModifiers};
+use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, SingleBuffRemoved};
+
+/// Returns true if the skill should be executed as a Buff / Weapon Imbue / Heal / Cure / Debuff
+/// rather than a direct physical/magical attack swing.
+pub(crate) fn is_buff_or_imbue_skill(skill: &RefSkillData) -> bool {
+    matches!(skill.type_, SkillType::Imbue)
+        || (skill.directed_damage().is_none() && !skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. })))
+}
+
+/// Extracts `(BadStatusType, chance_pct, level, duration_ms, dot_damage)` entries from `skill.params`.
+pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType, u8, u8, u32, u32)> {
+    let mut out = Vec::new();
+    let default_lvl = skill.level.max(1);
+    for param in &skill.params {
+        match *param {
+            SkillParam::Freeze { chance, .. } => {
+                out.push((BadStatusType::Freezing, chance, default_lvl, 5_000, 0));
+            },
+            SkillParam::Frostbite { chance, .. } => {
+                out.push((BadStatusType::Frostbite, chance, default_lvl, 8_000, 0));
+            },
+            SkillParam::EffectLightning { unknown_2, .. } => {
+                out.push((BadStatusType::ElectricShock, unknown_2.max(15), default_lvl, 8_000, 0));
+            },
+            SkillParam::Burn { max, chance, min } => {
+                let tick = min.saturating_add(max) / 2;
+                out.push((BadStatusType::Burn, chance, default_lvl, 10_000, tick.max(5)));
+            },
+            SkillParam::Poison { chance, damage, .. } => {
+                out.push((BadStatusType::Poison, chance, default_lvl, 12_000, damage.max(5)));
+            },
+            SkillParam::Stun { duration, chance, level } => {
+                out.push((BadStatusType::Stun, chance, level.max(1), duration.max(2_000), 0));
+            },
+            SkillParam::Sleep { duration, chance, level } => {
+                out.push((BadStatusType::Sleep, chance, level.max(1), duration.max(4_000), 0));
+            },
+            SkillParam::DullDebuff { duration, chance, level } => {
+                out.push((BadStatusType::Dull, chance, level.max(1), duration.max(6_000), 0));
+            },
+            SkillParam::FearDebuff { duration, chance, level } => {
+                out.push((BadStatusType::Fear, chance, level.max(1), duration.max(4_000), 0));
+            },
+            SkillParam::BleedDebuff {
+                duration,
+                chance,
+                level,
+                damage,
+                ..
+            } => {
+                out.push((
+                    BadStatusType::Bleed,
+                    chance,
+                    level.max(1),
+                    duration.max(8_000),
+                    damage.max(5),
+                ));
+            },
+            SkillParam::Restrain { duration, chance, level } => {
+                out.push((BadStatusType::Bind, chance, level.max(1), duration.max(4_000), 0));
+            },
+            SkillParam::ShortSight { duration, chance, level, .. } => {
+                out.push((BadStatusType::ShortSight, chance, level.max(1), duration.max(6_000), 0));
+            },
+            SkillParam::Impotent { duration, chance, level, .. } => {
+                out.push((BadStatusType::Impotent, chance, level.max(1), duration.max(8_000), 0));
+            },
+            SkillParam::Darkness { duration, chance, level, .. } => {
+                out.push((BadStatusType::Darkness, chance, level.max(1), duration.max(8_000), 0));
+            },
+            SkillParam::DecreaseMagicalDefense { duration, chance, level, .. } => {
+                out.push((BadStatusType::Decay, chance, level.max(1), duration.max(10_000), 0));
+            },
+            SkillParam::DecreasePhysicalDefense { duration, chance, level, .. } => {
+                out.push((BadStatusType::Weaken, chance, level.max(1), duration.max(10_000), 0));
+            },
+            SkillParam::Disease { duration, chance, level, .. } => {
+                out.push((BadStatusType::Disease, chance, level.max(1), duration.max(10_000), 0));
+            },
+            SkillParam::Division { duration, chance, level, .. } => {
+                out.push((BadStatusType::Division, chance, level.max(1), duration.max(10_000), 0));
+            },
+            SkillParam::Panic { duration, chance, level, .. } => {
+                out.push((BadStatusType::Panic, chance, level.max(1), duration.max(10_000), 0));
+            },
+            _ => {},
+        }
+    }
+    out
+}
+
+/// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
+/// Returns true if the target's BadStatus bitmask changed.
+pub(crate) fn roll_and_apply_debuffs(
+    skill: &RefSkillData,
+    attacker_imbue: Option<&ActiveSkillBuff>,
+    source_uid: u32,
+    target_status: &mut ActiveStatusEffects,
+) -> bool {
+    let mut rng = rand::rng();
+    let mut changed = false;
+
+    for (kind, chance, level, duration_ms, dot_damage) in extract_skill_debuffs(skill) {
+        if chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
+            if target_status
+                .bad_status
+                .apply(kind, duration_ms, dot_damage, level, source_uid)
+            {
+                changed = true;
+            }
+        }
+    }
+
+    if let Some(imbue) = attacker_imbue {
+        if let Some((kind, chance, duration_ms, dot_damage)) = imbue.imbue_status {
+            if chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
+                if target_status
+                    .bad_status
+                    .apply(kind, duration_ms, dot_damage, 1, source_uid)
+                {
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    changed
+}
+
+/// Constructs an `ActiveSkillBuff` from a buff or imbue `RefSkillData`.
+pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, max_mp: u32) -> ActiveSkillBuff {
+    // Type 1 also includes instant utility buffs such as Grass Walk.
+    let is_imbue = matches!(skill.type_, SkillType::Imbue)
+        && skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. }));
+    let mut duration_ms = if skill.timings.duration > 0 {
+        skill.timings.duration as u32
+    } else if is_imbue {
+        15_000
+    } else {
+        30_000
+    };
+    let mut mods = CombatStatModifiers::default();
+    let mut imbue_min = 0u32;
+    let mut imbue_max = 0u32;
+    let mut is_berserk = false;
+    let mut bonus_hp = 0u32;
+    let mut bonus_mp = 0u32;
+
+    for param in &skill.params {
+        match *param {
+            SkillParam::Duration(ms) if ms > 0 => duration_ms = ms,
+            SkillParam::Attack { min, max, .. } if is_imbue => {
+                imbue_min = imbue_min.max(min);
+                imbue_max = imbue_max.max(max);
+            },
+            SkillParam::IncreaseDefense { phys, mag, .. } => {
+                mods.phy_def_flat += phys as f32;
+                mods.mag_def_flat += mag as f32;
+            },
+            SkillParam::IncreaseDamage { phys, mag } => {
+                mods.phy_atk_pct += f32::from(phys);
+                mods.mag_atk_pct += f32::from(mag);
+            },
+            SkillParam::IncreaseAttackPower { physical, magical } => {
+                mods.phy_atk_pct += f32::from(physical);
+                mods.mag_atk_pct += f32::from(magical);
+            },
+            SkillParam::IncreaseCrit { amount, .. } => {
+                mods.crit_flat += f32::from(amount);
+            },
+            SkillParam::IncreaseHitRate { attack_rate, hit_rate } => {
+                mods.hit_rate_flat += f32::from(attack_rate.max(hit_rate));
+            },
+            SkillParam::IncreaseEvasion { evasion, parry } => {
+                mods.parry_rate_flat += f32::from(evasion.max(parry));
+            },
+            SkillParam::BlockRatio { percent, .. } => {
+                mods.block_flat += f32::from(percent);
+            },
+            SkillParam::AbsorbDamage { percent, .. } => {
+                mods.snow_shield_absorb_pct = mods.snow_shield_absorb_pct.max(f32::from(percent));
+            },
+            SkillParam::IncreaseSpeed(pct) => {
+                mods.speed_pct += pct as f32;
+            },
+            SkillParam::IncreaseBerserk(val) => {
+                is_berserk = true;
+                mods.berserk_bonus += f32::from(val) / 100.0;
+            },
+            SkillParam::IncreaseHP { absolute, percent } => {
+                bonus_hp = bonus_hp
+                    .saturating_add(absolute)
+                    .saturating_add((u64::from(max_hp) * u64::from(percent) / 100) as u32);
+            },
+            SkillParam::IncreaseMP { absolute, percent } => {
+                bonus_mp = bonus_mp
+                    .saturating_add(absolute)
+                    .saturating_add((u64::from(max_mp) * u64::from(percent) / 100) as u32);
+            },
+            _ => {},
+        }
+    }
+
+    let imbue_status = if is_imbue {
+        extract_skill_debuffs(skill)
+            .into_iter()
+            .next()
+            .map(|(kind, chance, _lvl, dur, dot)| (kind, chance, dur, dot))
+    } else {
+        None
+    };
+
+    ActiveSkillBuff {
+        skill_id: skill.ref_id,
+        group_id: skill.group,
+        token,
+        buff_interference: skill.buff_interference,
+        remaining_ms: duration_ms.max(1_000),
+        mods,
+        imbue_min,
+        imbue_max,
+        imbue_status,
+        is_imbue,
+        is_berserk,
+        bonus_hp,
+        bonus_mp,
+    }
+}
+
+fn effective_run_speed(base: f32, effects: &ActiveStatusEffects, drug_percent: u32) -> f32 {
+    // Always recompute from the unmodified rate so replacement and expiry are reversible.
+    let bonus = effects.buffs.iter().map(|buff| buff.mods.speed_pct)
+        .fold(drug_percent as f32, f32::max);
+    base * (1.0 + bonus / 100.0)
+}
+
+pub(crate) fn sync_run_speed(
+    mut players: Query<(Entity, &GameEntity, &mut crate::agent::component::Agent,
+        &ActiveStatusEffects, Option<&crate::comp::player::Buffed>), With<crate::comp::net::Client>>,
+    collector: Res<SynchronizationCollector>,
+) {
+    for (entity, actor, mut agent, effects, items) in &mut players {
+        let drug = items.and_then(|b| b.speed_drug.as_ref()).map_or(0, |d| d.bonus_percent);
+        let speed = effective_run_speed(agent.base_run_speed, effects, drug);
+        if speed == agent.running_speed {
+            continue;
+        }
+        agent.running_speed = speed;
+        agent.berserk_speed = speed * 2.0;
+        tracing::info!(source = actor.unique_id, speed, drug, "30D0 run speed changed");
+        collector.send_update(Update::update_all(entity, silkroad_protocol::movement::ChangeSpeed {
+            entity: actor.unique_id,
+            walk_speed: agent.walking_speed,
+            running_speed: speed,
+        }));
+    }
+}
+
+/// Ticks BadStatus DoTs/CC/expirations and timed skill buffs for all living entities (players and monsters).
+pub(crate) fn tick_status_and_buffs(
+    time: Res<Time>,
+    collector: Res<SynchronizationCollector>,
+    lookup: Res<EntityLookup>,
+    mut entity_died: MessageWriter<EntityDeath>,
+    mut cmd: Commands,
+    mut query: Query<
+        (
+            Entity,
+            &GameEntity,
+            &Position,
+            &mut Health,
+            &mut ActiveStatusEffects,
+            &mut DamageReceiver,
+            &mut AgentStateQueue,
+            Option<&mut GoalTracker>,
+            Option<&mut Player>,
+            Option<&Invincible>,
+            Has<PerformingSkill>,
+            Has<Moving>,
+        ),
+        Without<Dead>,
+    >,
+) {
+    let dt_ms = time.delta().as_millis().min(u32::MAX as u128) as u32;
+    if dt_ms == 0 {
+        return;
+    }
+
+    for (
+        entity,
+        game_entity,
+        position,
+        mut health,
+        mut status,
+        mut damage_receiver,
+        mut state_queue,
+        mut goal_tracker,
+        mut player_opt,
+        invincible,
+        is_performing_skill,
+        is_moving,
+    ) in query.iter_mut()
+    {
+        if health.is_dead() {
+            continue;
+        }
+
+        // 1. Tick timed skill buffs & imbues
+        let expired_buffs = status.tick_buffs(dt_ms);
+        for expired in expired_buffs {
+            collector.send_update(Update::update_all(
+                entity,
+                SingleBuffRemoved {
+                    count: 1,
+                    token: expired.token,
+                },
+            ));
+        }
+
+        // 2. Tick BadStatus DoTs & durations
+        let outcome = status.bad_status.tick(dt_ms);
+        if outcome.dot_damage > 0 && invincible.is_none() {
+            let dot_dmg = outcome.dot_damage;
+            if outcome.dot_source_uid != 0 {
+                damage_receiver.record_damage(outcome.dot_source_uid, u64::from(dot_dmg));
+            }
+            health.reduce(dot_dmg);
+            if health.is_dead() {
+                if let Some(goal) = goal_tracker.as_deref_mut() {
+                    goal.reset();
+                }
+                if let Some(player) = player_opt.as_deref_mut() {
+                    player.last_death_pos = Some(*position);
+                }
+                let (had_bad, removed_tokens) = status.clear_all();
+                for token in removed_tokens {
+                    collector.send_update(Update::update_all(entity, SingleBuffRemoved { count: 1, token }));
+                }
+                if had_bad || status.last_sent_bad_status_mask != 0 {
+                    status.last_sent_bad_status_mask = 0;
+                    collector.send_update(Update::update_all(
+                        entity,
+                        EntityBarsUpdate {
+                            unique_id: game_entity.unique_id,
+                            source: EntityBarUpdateSource::Damage,
+                            updates: EntityBarUpdates::Status {
+                                effects: 0,
+                                levels: Vec::new(),
+                            },
+                        },
+                    ));
+                }
+                let killer = if outcome.dot_source_uid != 0 {
+                    lookup
+                        .get_entity_for_id(outcome.dot_source_uid)
+                        .map(|killer_ent| EntityReference(killer_ent, GameEntity { unique_id: outcome.dot_source_uid, ref_id: 0 }))
+                } else {
+                    None
+                };
+                entity_died.write(EntityDeath {
+                    died: EntityReference(entity, *game_entity),
+                    killer,
+                });
+                state_queue.clear();
+                state_queue.push(Transition::force(AgentState::Dead));
+                continue;
+            }
+        }
+
+        // 3. Enforce Hard CC (Stun / Freeze / Sleep / Petrify / Fear / Bind)
+        if status.is_action_blocked() && is_performing_skill {
+            if let Some(goal) = goal_tracker.as_deref_mut() {
+                goal.reset();
+            }
+            if player_opt.is_some() {
+                use silkroad_protocol::combat::{PerformActionError, PerformActionResponse};
+                collector.send_update(Update::self_update(entity,
+                    PerformActionResponse::Stop(PerformActionError::Completed)));
+            }
+            cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+        }
+        if status.is_movement_blocked() && is_moving {
+            cmd.entity(entity).try_remove::<Moving>().try_insert(Idle);
+        }
+
+        // 4. Broadcast 0x3057 Status bitmask whenever active debuffs change
+        let current_mask = status.bad_status.bitmask_u32();
+        if current_mask != status.last_sent_bad_status_mask {
+            status.last_sent_bad_status_mask = current_mask;
+            let levels = status.bad_status.active_levels();
+            collector.send_update(Update::update_all(
+                entity,
+                EntityBarsUpdate {
+                    unique_id: game_entity.unique_id,
+                    source: EntityBarUpdateSource::Damage,
+                    updates: EntityBarUpdates::Status {
+                        effects: current_mask,
+                        levels,
+                    },
+                },
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use silkroad_data::skilldata::{AutoAttack, SkillTimings, TargetOption};
+
+    fn dummy_skill(type_: SkillType, params: Vec<SkillParam>) -> RefSkillData {
+        RefSkillData {
+            ref_id: 9001,
+            group: 100,
+            id: "SKILL_TEST".to_string(),
+            original: None,
+            level: 1,
+            type_,
+            next_in_chain: None,
+            timings: SkillTimings {
+                preparation_time: 0,
+                cast_time: 0,
+                duration: 15_000,
+                cooldown: 1_000,
+                next_delay: 0,
+            },
+            projectile_speed: 0,
+            buff_interference: 0,
+            auto_attack: AutoAttack::No,
+            range: 0,
+            requires_target: false,
+            target: TargetOption::SELF,
+            mastery: None,
+            mastery_level: None,
+            required_skills: Vec::new(),
+            sp: 0,
+            race: 0,
+            weapon_requirements: [None, None],
+            consumed_hp: 0,
+            consumed_mp: 10,
+            usage_chance: 100,
+            usage_type: 0,
+            params,
+        }
+    }
+
+    #[test]
+    fn passive_limits_survive_buff_expiration_and_death() {
+        let passive=dummy_skill(SkillType::Passive,vec![SkillParam::IncreaseHP{absolute:102,percent:0},SkillParam::IncreaseHitRate{attack_rate:9,hit_rate:0}]);
+        let mut status=ActiveStatusEffects::default();
+        status.passives.push(build_skill_buff(&passive,0,1000,200));
+        assert!(status.tick_buffs(999999).is_empty());
+        status.clear_all();
+        assert_eq!(status.total_bonus_hp(),102);
+        assert_eq!(status.aggregate_modifiers().hit_rate_flat,9.);
+        status.passives.clear();
+        assert_eq!(status.total_bonus_hp(),0);
+    }
+    #[test]
+    fn fixed_damage_requires_direct_enemy_target() {
+        let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(623)]);
+        skill.requires_target = false;
+        skill.target = TargetOption::ENEMY_MONSTER;
+        assert!(is_buff_or_imbue_skill(&skill));
+        skill.requires_target = true;
+        assert_eq!(skill.directed_damage(), Some(623));
+        assert!(!is_buff_or_imbue_skill(&skill));
+        skill.target = TargetOption::SELF;
+        assert!(is_buff_or_imbue_skill(&skill));
+    }
+
+    #[test]
+    fn grass_walk_is_reversible_across_other_buffs_potions_and_recasts() {
+        let mut row = vec!["0"; 129];
+        for (index, value) in [(1, "1284"), (2, "260"), (3, "SKILL_CH_LIGHTNING_GYEONGGONG_A_10"),
+            (7, "10"), (8, "1"), (18, "6"), (50, "255"), (51, "255"), (53, "407"),
+            (68, "3"), (69, "1685418593"), (70, "491597"), (71, "1752396901"), (72, "47")] {
+            row[index] = value;
+        }
+        let grass = row.join("\t").parse::<RefSkillData>().unwrap();
+        assert!(!build_skill_buff(&grass, 1, 100, 100).is_imbue);
+        let mut status = ActiveStatusEffects::default();
+        status.add_or_replace_buff(build_skill_buff(&grass, 1, 100, 100));
+        assert_eq!(effective_run_speed(50., &status, 0), 73.5);
+        let mut fire = dummy_skill(SkillType::Action, vec![]);
+        fire.ref_id += 1;
+        fire.group += 1;
+        fire.buff_interference = 103;
+        assert!(status.add_or_replace_buff(build_skill_buff(&fire, 2, 100, 100)).is_empty());
+        assert_eq!(effective_run_speed(50., &status, 25), 73.5);
+        assert_eq!(effective_run_speed(50., &status, 100), 100.);
+        assert_eq!(status.add_or_replace_buff(build_skill_buff(&grass, 3, 100, 100)), vec![1]);
+        assert_eq!(effective_run_speed(50., &status, 0), 73.5);
+        status.cancel_buff(3).unwrap();
+        assert_eq!(effective_run_speed(50., &status, 50), 75.);
+        status.add_or_replace_buff(build_skill_buff(&grass, 4, 100, 100));
+        status.tick_buffs(491596);
+        assert_eq!(effective_run_speed(50., &status, 0), 73.5);
+        status.tick_buffs(1);
+        assert_eq!(effective_run_speed(50., &status, 0), 50.);
+    }
+
+    #[test]
+    fn imbue_and_snow_shield_buffs_parse_and_replace_cleanly() {
+        let fire_imbue = dummy_skill(
+            SkillType::Imbue,
+            vec![
+                SkillParam::Duration(15_000),
+                SkillParam::Attack {
+                    kind: 2,
+                    phys: 0,
+                    min: 40,
+                    max: 60,
+                    mag: 100,
+                },
+                SkillParam::Burn {
+                    max: 24,
+                    chance: 20,
+                    min: 16,
+                },
+            ],
+        );
+        let snow_shield = dummy_skill(
+            SkillType::Action,
+            vec![
+                SkillParam::Duration(300_000),
+                SkillParam::AbsorbDamage { level: 1, percent: 45 },
+                SkillParam::IncreaseDefense {
+                    phys: 30,
+                    mag: 40,
+                    unknown: 0,
+                },
+            ],
+        );
+
+        assert!(is_buff_or_imbue_skill(&fire_imbue));
+        assert!(is_buff_or_imbue_skill(&snow_shield));
+
+        let mut status = ActiveStatusEffects::default();
+        let b1 = build_skill_buff(&fire_imbue, 10, 1000, 1000);
+        assert!(b1.is_imbue);
+        assert_eq!(b1.imbue_min, 40);
+        assert_eq!(b1.imbue_max, 60);
+        assert_eq!(b1.imbue_status.map(|s| s.0), Some(BadStatusType::Burn));
+
+        let mut b2 = build_skill_buff(&snow_shield, 20, 1000, 1000);
+        b2.skill_id = 9002;
+        b2.group_id = 200;
+
+        assert!(status.add_or_replace_buff(b1).is_empty());
+        assert!(status.add_or_replace_buff(b2).is_empty());
+        assert_eq!(status.snow_shield_pct(), 45.0);
+        let mods = status.aggregate_modifiers();
+        assert_eq!(mods.phy_def_flat, 30.0);
+        assert_eq!(mods.mag_def_flat, 40.0);
+
+        // Replacing fire imbue with another imbue evicts token 10 cleanly
+        let mut ice_imbue = build_skill_buff(&fire_imbue, 30, 1000, 1000);
+        ice_imbue.skill_id = 9003;
+        ice_imbue.group_id = 300;
+        let evicted = status.add_or_replace_buff(ice_imbue);
+        assert_eq!(evicted, vec![10]);
+
+        // Cancel snow shield by token or skill_id
+        assert!(status.cancel_buff(9002).is_some());
+        assert_eq!(status.snow_shield_pct(), 0.0);
+    }
+}

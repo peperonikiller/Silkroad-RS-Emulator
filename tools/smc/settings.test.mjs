@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { agentOverlay, validateSettings } from "./settings.mjs";
+
+test("agent overlays retain zero rates and close the union of closed groups", () => {
+    const settings = validateSettings({
+        overrides: { "game.drop.experience": 0, "game.drop.sp-experience": 2.5, "game.max-level": 80 },
+        zones: [
+            { name: "City", regions: [10, 11, 10], closed: true },
+            { name: "Road", regions: [11, 12], closed: false },
+            { name: "Fort", regions: [11, 13], closed: true },
+        ],
+    });
+    assert.deepEqual(agentOverlay(settings), {
+        game: { drop: { experience: 0, "sp-experience": 2.5 }, "max-level": 80, "disabled-regions": [10, 11, 13] },
+    });
+});
+
+test("reopened groups explicitly clear the disabled list", () => {
+    const settings = validateSettings({ overrides: {}, zones: [{ name: "City", regions: [25000], closed: false }] });
+    assert.deepEqual(agentOverlay(settings), { game: { "disabled-regions": [] } });
+    assert.deepEqual(agentOverlay(validateSettings({ overrides: {}, zones: [] })), {});
+});
+
+test("invalid rates, identifiers and arbitrary config keys are rejected", () => {
+    for (const overrides of [
+        { "game.drop.experience": -1 }, { "game.drop.sp-experience": Infinity },
+        { "game.max-level": 1.5 }, { "game.loot.rate": "2" }, { "database.host": "remote" },
+    ]) assert.throws(() => validateSettings({ overrides, zones: [] }));
+    assert.throws(() => validateSettings({ overrides: {}, zones: [{ name: "City", regions: [65536], closed: true }] }));
+});

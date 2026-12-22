@@ -1,0 +1,180 @@
+use bevy::prelude::*;
+use cgmath::{MetricSpace, Vector2};
+use derive_more::{Deref, DerefMut, From};
+use id_pool::IdPool;
+use silkroad_agent_persistence::{CharacterPersistence, UserPersistence};
+use silkroad_data::npc_pos::NpcPosition;
+use silkroad_game_base::{GlobalLocation, LocalLocation};
+use silkroad_navmesh::GlobalNavmesh;
+use skrillax_server::Server;
+use sqlx::PgPool;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[derive(Resource, Deref, DerefMut, From)]
+pub struct EntityIdPool(IdPool);
+
+impl Default for EntityIdPool {
+    fn default() -> Self {
+        EntityIdPool(IdPool::new())
+    }
+}
+
+#[derive(Resource, Deref, DerefMut, From)]
+pub struct DbPool(PgPool);
+
+#[derive(Resource, Deref, Clone, From)]
+pub struct CharacterPersistenceResource(CharacterPersistence);
+
+#[derive(Resource, Deref, Clone, From)]
+pub struct UserPersistenceResource(UserPersistence);
+
+#[derive(Resource, Deref, From)]
+pub struct Navmesh(GlobalNavmesh);
+
+impl Navmesh {
+    fn height_for_location(&self, local: LocalLocation) -> Option<f32> {
+        self.0
+            .resolve_height(local.0, local.1.x, local.1.y, None)
+            .or_else(|| {
+                self.0
+                    .mesh_for(local.0)
+                    .and_then(|mesh| mesh.heightmap().height_at_position(local.1.x, local.1.y))
+            })
+    }
+
+    pub fn walkable_height(&self, location: GlobalLocation) -> Option<f32> {
+        let local = location.to_local();
+        self.0.resolve_height(local.0, local.1.x, local.1.y, None)
+    }
+
+    pub fn walkable_height_near(&self, location: GlobalLocation, reference_y: f32) -> Option<f32> {
+        let local = location.to_local();
+        self.0
+            .resolve_height(local.0, local.1.x, local.1.y, Some(reference_y))
+    }
+
+    pub fn clear_segment(
+        &self, from: GlobalLocation, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> bool {
+        let length = from.0.distance(to.0);
+        if !length.is_finite() || length > 3840.0 {
+            return false;
+        }
+        let segments = (length / 8.0).ceil().max(1.0) as u32;
+        let mut prev = from;
+        let mut prev_y = match self.walkable_height(from) {
+            Some(y) => y,
+            None => return false,
+        };
+        for index in 1..=segments {
+            let point = GlobalLocation(from.0 + (to.0 - from.0) * (index as f32 / segments as f32));
+            if !allowed(point) {
+                return false;
+            }
+            let Some(next_y) = self.walkable_height_near(point, prev_y) else {
+                return false;
+            };
+            let prev_local = prev.to_local();
+            let next_local = point.to_local();
+            if prev_local.0 == next_local.0
+                && self.0.segment_blocked(
+                    prev_local.0,
+                    (prev_local.1.x, prev_local.1.y),
+                    (next_local.1.x, next_local.1.y),
+                    prev_y,
+                )
+            {
+                return false;
+            }
+            prev = point;
+            prev_y = next_y;
+        }
+        true
+    }
+
+    pub fn next_waypoint(
+        &self, from: GlobalLocation, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<GlobalLocation> {
+        if self.clear_segment(from, to, &allowed) {
+            return Some(to);
+        }
+        // Search the same 20-unit tiles used by the outdoor collision map.
+        use std::cmp::Reverse;
+        use std::collections::{BinaryHeap, HashMap};
+        let cell = |p: GlobalLocation| ((p.0.x / 20.0) as i32, (p.0.y / 20.0) as i32);
+        let center = |(x, z): (i32, i32)| GlobalLocation(Vector2::new(x as f32 * 20.0 + 10.0, z as f32 * 20.0 + 10.0));
+        let start = cell(from);
+        let objective = cell(to);
+        let distance = |(x, z): (i32, i32)| x.abs_diff(objective.0) + z.abs_diff(objective.1);
+        if distance(start) > 120 {
+            return None;
+        }
+        let mut open = BinaryHeap::from([Reverse((distance(start), 0, start))]);
+        let mut visited = HashMap::from([(start, (0, start))]);
+        let mut found = None;
+        while let Some(Reverse((_, cost, tile))) = open.pop() {
+            if visited.len() >= 1024 {
+                break;
+            }
+            if tile == objective && self.clear_segment(center(tile), to, &allowed) {
+                found = Some(tile);
+                break;
+            }
+            let origin = if tile == start { from } else { center(tile) };
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let neighbor = (tile.0 + dx, tile.1 + dz);
+                let next_cost = cost + 1;
+                if visited.get(&neighbor).is_some_and(|(best, _)| *best <= next_cost)
+                    || !self.clear_segment(origin, center(neighbor), &allowed)
+                {
+                    continue;
+                }
+                visited.insert(neighbor, (next_cost, tile));
+                open.push(Reverse((next_cost + distance(neighbor), next_cost, neighbor)));
+            }
+        }
+        let mut tile = found?;
+        if tile == start {
+            return None;
+        }
+        while !self.clear_segment(from, center(tile), &allowed) {
+            tile = visited.get(&tile)?.1;
+            if tile == start {
+                return None;
+            }
+        }
+        Some(center(tile))
+    }
+
+    pub fn height_for<T: Into<LocalLocation>>(&self, location: T) -> Option<f32> {
+        let local = location.into();
+        self.height_for_location(local)
+    }
+}
+
+#[derive(Resource, Deref, DerefMut, From)]
+pub struct ServerResource(Server);
+
+#[derive(Resource, Deref, DerefMut, From)]
+pub struct NpcPositionList(Vec<NpcPosition>);
+
+impl NpcPositionList {
+    pub fn positions_of(&self, ref_id: u32) -> impl Iterator<Item = &NpcPosition> {
+        self.0.iter().filter(move |pos| pos.npc_id == ref_id)
+    }
+}
+
+#[derive(Default, Resource)]
+pub struct ActionIdCounter(AtomicU32);
+
+impl ActionIdCounter {
+    pub fn next(&self) -> u32 {
+        // sro_client.exe treats cast instance ID 0 as "no active cast", so always yield non-zero IDs.
+        loop {
+            let next = self.0.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+            if next != 0 {
+                return next;
+            }
+        }
+    }
+}

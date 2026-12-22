@@ -1,0 +1,193 @@
+// Base loot configuration & rarity modifiers.
+// Probabilities and +upgrade weights derived from SILKROAD_R_SHARD (_RefDropGold,
+// _RefDropOptLvlSel, _RefDropClassSel_*) and validated against iSRO v1.696 Media.pk2.
+(
+    version: 1,
+    default_profile: Some("world-default"),
+
+    pools: [
+        (
+            name: "gold",
+            entries: [
+                (weight: 1, generator: Gold),
+            ],
+        ),
+        (
+            name: "equipment-general",
+            entries: [
+                (
+                    weight: 1,
+                    generator: Equipment((
+                        required_level: AroundMonster(min: -10, max: 3),
+                        origins: [Chinese, European],
+                        kinds: [Weapon, Shield, Clothing, Jewelry],
+                        item_rarities: [General],
+                        // Exact SILKROAD_R_SHARD._RefDropOptLvlSel cumulative distribution (+0..+8)
+                        upgrade: Weighted([
+                            (weight: 88333, value: 0),
+                            (weight: 8333, value: 1),
+                            (weight: 2381, value: 2),
+                            (weight: 680, value: 3),
+                            (weight: 194, value: 4),
+                            (weight: 56, value: 5),
+                            (weight: 16, value: 6),
+                            (weight: 5, value: 7),
+                            (weight: 2, value: 8),
+                        ]),
+                    )),
+                ),
+            ],
+        ),
+        (
+            name: "equipment-rare-seal",
+            entries: [
+                (
+                    weight: 1,
+                    generator: Equipment((
+                        required_level: AroundMonster(min: -10, max: 4),
+                        origins: [Chinese, European],
+                        kinds: [Weapon, Shield, Clothing, Jewelry],
+                        item_rarities: [Seal],
+                        upgrade: Weighted([
+                            (weight: 88333, value: 0),
+                            (weight: 8333, value: 1),
+                            (weight: 2381, value: 2),
+                            (weight: 680, value: 3),
+                            (weight: 194, value: 4),
+                            (weight: 56, value: 5),
+                            (weight: 16, value: 6),
+                            (weight: 5, value: 7),
+                            (weight: 2, value: 8),
+                        ]),
+                    )),
+                ),
+            ],
+        ),
+        (
+            name: "elixirs-reinforce",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_WEAPON_B", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ARMOR_B", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_SHIELD_B", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_ACCESSARY_B", amount: Fixed(1)))),
+            ],
+        ),
+        (
+            name: "scrolls-return",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_ETC_SCROLL_RETURN_01", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_SCROLL_RETURN_02", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_SCROLL_RETURN_03", amount: Fixed(1)))),
+            ],
+        ),
+        (
+            name: "ammo-arrows-bolts",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_ETC_AMMO_ARROW_01", amount: Uniform(min: 25, max: 50)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_AMMO_BOLT_01", amount: Uniform(min: 25, max: 50)))),
+            ],
+        ),
+        (
+            name: "potions-low",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_ETC_HP_POTION_01", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_MP_POTION_01", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_HP_POTION_02", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_MP_POTION_02", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ALL_POTION_01", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_CURE_ALL_01", amount: Uniform(min: 1, max: 3)))),
+            ],
+        ),
+        (
+            name: "potions-mid",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_ETC_HP_POTION_03", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_MP_POTION_03", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_HP_POTION_04", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_MP_POTION_04", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ALL_POTION_03", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_CURE_ALL_03", amount: Uniform(min: 1, max: 3)))),
+            ],
+        ),
+        (
+            name: "potions-high",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_ETC_HP_POTION_04", amount: Uniform(min: 1, max: 5)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_MP_POTION_04", amount: Uniform(min: 1, max: 5)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_HP_POTION_05", amount: Uniform(min: 1, max: 5)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_MP_POTION_05", amount: Uniform(min: 1, max: 5)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ALL_POTION_04", amount: Uniform(min: 1, max: 5)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ALL_POTION_05", amount: Uniform(min: 1, max: 5)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_CURE_ALL_04", amount: Uniform(min: 1, max: 5)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_CURE_ALL_05", amount: Uniform(min: 1, max: 5)))),
+            ],
+        ),
+    ],
+
+    profiles: [
+        (
+            name: "world-default",
+            rolls: [
+                (pool: "gold", attempts: 1, chance: 0.90),
+                (pool: "potions-high", attempts: 1, chance: 0.11),
+                (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.10),
+                (pool: "scrolls-return", attempts: 1, chance: 0.016),
+                (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
+            ],
+        ),
+    ],
+
+    level_assignments: [],
+    monster_assignments: [],
+
+    rarity_modifiers: [
+        (
+            rarity: Champion,
+            attempts_multiplier: 2,
+            chance_multiplier: 1.25,
+            gold_amount_multiplier: 2.0,
+            stack_amount_multiplier: 1.5,
+            equipment_upgrade_bonus: Weighted([(weight: 85, value: 0), (weight: 15, value: 1)]),
+        ),
+        (
+            rarity: Giant,
+            attempts_multiplier: 3,
+            chance_multiplier: 1.5,
+            gold_amount_multiplier: 3.5,
+            stack_amount_multiplier: 2.0,
+            equipment_upgrade_bonus: Weighted([(weight: 70, value: 0), (weight: 25, value: 1), (weight: 5, value: 2)]),
+        ),
+        (
+            rarity: Elite,
+            attempts_multiplier: 2,
+            chance_multiplier: 1.35,
+            gold_amount_multiplier: 2.5,
+            stack_amount_multiplier: 1.5,
+            equipment_upgrade_bonus: Weighted([(weight: 80, value: 0), (weight: 20, value: 1)]),
+        ),
+        (
+            rarity: Unique,
+            attempts_multiplier: 3,
+            chance_multiplier: 2.5,
+            gold_amount_multiplier: 10.0,
+            stack_amount_multiplier: 3.0,
+            equipment_upgrade_bonus: Weighted([(weight: 50, value: 1), (weight: 35, value: 2), (weight: 15, value: 3)]),
+        ),
+        (
+            rarity: Unique2,
+            attempts_multiplier: 3,
+            chance_multiplier: 2.5,
+            gold_amount_multiplier: 10.0,
+            stack_amount_multiplier: 3.0,
+            equipment_upgrade_bonus: Weighted([(weight: 50, value: 1), (weight: 35, value: 2), (weight: 15, value: 3)]),
+        ),
+    ],
+
+    party_modifier: Some((
+        attempts_multiplier: 2,
+        chance_multiplier: 1.2,
+        gold_amount_multiplier: 2.0,
+        stack_amount_multiplier: 1.5,
+        equipment_upgrade_bonus: Fixed(0),
+    )),
+)

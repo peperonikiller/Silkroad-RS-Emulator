@@ -1,0 +1,11 @@
+.git
+.env*
+Silkroad
+target
+database
+configs/agent_server.toml
+configs/gateway_server.toml
+configs/cluster/shard.toml
+configs/cluster/gameserver_*.toml
+**/*.pk2
+**/*.log

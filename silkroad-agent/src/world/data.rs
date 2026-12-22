@@ -1,0 +1,238 @@
+use once_cell::sync::OnceCell;
+use pk2_sync::sync::Pk2;
+use silkroad_data::characterdata::{load_character_map, RefCharacterData};
+use silkroad_data::datamap::DataMap;
+use silkroad_data::gold::{load_gold_map, GoldMap};
+use silkroad_data::itemdata::{load_item_map, RefItemData};
+use silkroad_data::level::{load_level_map, LevelMap};
+use silkroad_data::masterydata::{load_mastery_map, RefMasteryData};
+use silkroad_data::quest::QuestCatalog;
+use silkroad_data::skilldata::{load_skill_map, RefSkillData};
+use silkroad_data::teleport::{
+    load_fortress_gates, load_optional_teleport_map, load_teleport_buildings, load_teleport_links, load_teleport_map,
+    OptionalTeleportLocation, TeleportBuilding, TeleportLink, TeleportLocation,
+};
+use silkroad_data::{DataEntry, FileError};
+use silkroad_protocol::world::{
+    NPC_MENU_BIT_AVATAR_MAGIC, NPC_MENU_BIT_GACHA, NPC_MENU_BIT_GACHA_GUIDE, NPC_MENU_BIT_GACHA_PRE,
+    NPC_MENU_BIT_SHOP, NPC_MENU_BIT_STORAGE, NPC_MENU_BIT_TALK_END, NPC_MENU_BIT_TALK_START,
+    NPC_MENU_BIT_WITHDRAW_SKILL,
+};
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+
+static SHOP_NPCS: OnceCell<HashSet<u32>> = OnceCell::new();
+#[path = "shop.rs"]
+mod shop;
+pub(crate) use shop::ShopOffer;
+static NPC_SHOP_ITEMS: OnceCell<shop::Catalog> = OnceCell::new();
+static ITEMS: OnceCell<DataMap<RefItemData>> = OnceCell::new();
+static CHARACTERS: OnceCell<DataMap<RefCharacterData>> = OnceCell::new();
+static SKILLS: OnceCell<DataMap<RefSkillData>> = OnceCell::new();
+static LEVELS: OnceCell<LevelMap> = OnceCell::new();
+static GOLD: OnceCell<GoldMap> = OnceCell::new();
+static MASTERIES: OnceCell<DataMap<RefMasteryData>> = OnceCell::new();
+static QUESTS: OnceCell<QuestCatalog> = OnceCell::new();
+static TELEPORTS: OnceCell<HashMap<u16, TeleportLocation>> = OnceCell::new();
+static OPTIONAL_TELEPORTS: OnceCell<HashMap<u32, OptionalTeleportLocation>> = OnceCell::new();
+static TELEPORT_LINKS: OnceCell<Vec<TeleportLink>> = OnceCell::new();
+static TELEPORT_BUILDINGS: OnceCell<DataMap<TeleportBuilding>> = OnceCell::new();
+static FORTRESS_GATES: OnceCell<HashSet<String>> = OnceCell::new();
+
+pub struct WorldData;
+
+impl WorldData {
+    pub(crate) fn load_data_from(media_pk2: &Pk2<impl std::io::Read + std::io::Seek>) -> Result<(), FileError> {
+        let levels = load_level_map(media_pk2)?;
+        let gold = load_gold_map(media_pk2)?;
+        let characters = load_character_map(media_pk2)?;
+        let items = load_item_map(media_pk2)?;
+        let mut shop_group = Vec::new();
+        media_pk2
+            .open_file("/server_dep/silkroad/textdata/refshopgroup.txt")
+            .map_err(FileError::from)?
+            .read_to_end(&mut shop_group)?;
+        let shop_group = if let Some(utf16) = shop_group.strip_prefix(&[0xFF, 0xFE]) {
+            let units = utf16
+                .chunks_exact(2)
+                .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
+                .collect::<Vec<_>>();
+            String::from_utf16_lossy(&units)
+        } else {
+            String::from_utf8_lossy(&shop_group)
+                .trim_start_matches('\u{feff}')
+                .to_owned()
+        };
+        let shop_npcs = shop_group
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split('\t');
+                if fields.next() != Some("1") {
+                    return None;
+                }
+                let npc = characters.find_code(fields.nth(3)?)?;
+                npc.common.service.then_some(npc.ref_id())
+            })
+            .collect();
+        let skills = load_skill_map(media_pk2)?;
+        let masteries = load_mastery_map(media_pk2)?;
+        let quests = QuestCatalog::load(media_pk2)?;
+        let teleports = load_teleport_map(media_pk2)?;
+        let optional_teleports = load_optional_teleport_map(media_pk2)?;
+        let teleport_links = load_teleport_links(media_pk2)?;
+        let teleport_buildings = load_teleport_buildings(media_pk2)?;
+        let fortress_gates = load_fortress_gates(media_pk2)?;
+
+        let _ = LEVELS.set(levels);
+        let _ = GOLD.set(gold);
+        let _ = CHARACTERS.set(characters);
+        let _ = ITEMS.set(items);
+        let _ = SHOP_NPCS.set(shop_npcs);
+        let _ = SKILLS.set(skills);
+        let _ = MASTERIES.set(masteries);
+        let _ = QUESTS.set(quests);
+        let _ = TELEPORTS.set(teleports);
+        let _ = OPTIONAL_TELEPORTS.set(optional_teleports);
+        let _ = TELEPORT_LINKS.set(teleport_links);
+        let _ = TELEPORT_BUILDINGS.set(teleport_buildings);
+        let _ = FORTRESS_GATES.set(fortress_gates);
+        let _ = NPC_SHOP_ITEMS.set(shop::catalog());
+        Ok(())
+    }
+
+    pub(crate) fn get_npc_shop_item(npc_ref_id: u32, tab: u8, slot: u8) -> Option<&'static ShopOffer> {
+        NPC_SHOP_ITEMS
+            .get()
+            .and_then(|shops| shops.get(&(npc_ref_id, tab, slot)))
+    }
+
+    pub fn has_npc_shop(ref_id: u32) -> bool {
+        SHOP_NPCS
+            .get()
+            .expect("Shop groups should have been set")
+            .contains(&ref_id)
+    }
+
+    pub fn compute_npc_option_mask(has_shop: bool, code_name: &str) -> u64 {
+        if silkroad_protocol::local_guild::is_guild_manager(code_name) {
+            return 5 | silkroad_protocol::local_guild::CREATE_MASK;
+        }
+        let is_warehouse = code_name.contains("_WAREHOUSE");
+        let is_gacha_machine = code_name.contains("_GACHA_MACHINE");
+        let is_gacha = code_name.contains("_GACHA") || code_name.contains("_LOTTERY");
+
+        let mut mask = 1u64 << NPC_MENU_BIT_TALK_END;
+        if !is_gacha_machine {
+            mask |= 1u64 << NPC_MENU_BIT_TALK_START;
+        }
+        if has_shop && !is_warehouse && !is_gacha_machine {
+            mask |= 1u64 << NPC_MENU_BIT_SHOP;
+            if code_name.contains("_POTION") {
+                mask |= 1u64 << NPC_MENU_BIT_WITHDRAW_SKILL;
+            }
+            if code_name.contains("_SMITH") {
+                mask |= 1u64 << NPC_MENU_BIT_AVATAR_MAGIC;
+            }
+        }
+        if is_warehouse {
+            mask |= 1u64 << NPC_MENU_BIT_STORAGE;
+        }
+        if is_gacha {
+            mask |= (1u64 << NPC_MENU_BIT_GACHA)
+                | (1u64 << NPC_MENU_BIT_GACHA_PRE)
+                | (1u64 << NPC_MENU_BIT_GACHA_GUIDE);
+        }
+        mask
+    }
+
+    pub fn npc_option_mask(ref_id: u32, code_name: &str) -> u64 {
+        Self::compute_npc_option_mask(Self::has_npc_shop(ref_id), code_name)
+    }
+
+    pub fn items() -> &'static DataMap<RefItemData> {
+        ITEMS.get().expect("Items should have been set")
+    }
+
+    pub fn characters() -> &'static DataMap<RefCharacterData> {
+        CHARACTERS.get().expect("Characters should have been set")
+    }
+
+    pub fn skills() -> &'static DataMap<RefSkillData> {
+        SKILLS.get().expect("Skills should have been set")
+    }
+
+    pub fn levels() -> &'static LevelMap {
+        LEVELS.get().expect("Levels should have been set")
+    }
+
+    pub fn quests() -> &'static QuestCatalog {
+        QUESTS.get().expect("Quests should have been set")
+    }
+
+    pub fn gold() -> &'static GoldMap {
+        GOLD.get().expect("Gold should have been set")
+    }
+
+    pub(crate) fn teleports() -> &'static HashMap<u16, TeleportLocation> {
+        TELEPORTS.get().expect("Teleports should have been set")
+    }
+
+    pub(crate) fn optional_teleports() -> &'static HashMap<u32, OptionalTeleportLocation> {
+        OPTIONAL_TELEPORTS
+            .get()
+            .expect("Optional teleports should have been set")
+    }
+
+    pub(crate) fn gate_links() -> &'static [TeleportLink] {
+        TELEPORT_LINKS.get().expect("Teleport links loaded")
+    }
+
+    pub(crate) fn city_gate(code: &str) -> bool {
+        matches!(code, "GATE_CH" | "GATE_WC" | "GATE_KT" | "GATE_EU" | "GATE_CA" | "GATE_SD1" | "GATE_SD2" |
+            "GATE_AR" | "GATE_AR_M" | "GATE_AR_N" | "GATE_AR_W" | "GATE_AR_S")
+    }
+
+    pub(crate) fn return_gates() -> impl Iterator<Item = (&'static TeleportLocation, &'static TeleportBuilding, bool)> {
+        let buildings = TELEPORT_BUILDINGS.get().expect("Teleport buildings loaded");
+        let fortresses = FORTRESS_GATES.get().expect("Fortress data loaded");
+        Self::teleports().values().filter_map(move |gate| {
+            let building = buildings.find_id(u32::from(gate.npc_id?.get()))?;
+            (gate.active
+                && (gate.respawn_point || Self::city_gate(&gate.code))
+                && building.common.service
+                && building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0))
+                .then(|| (gate, building, fortresses.contains(&gate.code)))
+        })
+    }
+
+    pub fn masteries() -> &'static DataMap<RefMasteryData> {
+        MASTERIES.get().expect("Masteries should have been set")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorldData;
+
+    #[test]
+    fn smith_npc_option_mask_matches_client_menu_order() {
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_GENARAL_SP"), 0x2005);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_EU_GUILD"), 0x2005);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_QT_GENARAL_SP"), 5);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_SD_GUILD_AGENT3"), 5);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_SMITH"), 0x4000_0007);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_SMITH"), 0x4000_0007);
+    }
+
+    #[test]
+    fn potion_warehouse_and_standard_npc_option_masks_match_client() {
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_POTION"), 0x0407);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_WAREHOUSE_M"), 0x0D);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_ARMOR"), 0x07);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_SOLDIER_EAST1"), 0x05);
+        assert_eq!(
+            WorldData::compute_npc_option_mask(false, "NPC_KT_GACHA_MACHINE"),
+            (1u64 << 0) | (1u64 << 15) | (1u64 << 16) | (1u64 << 62)
+        );
+    }
+}

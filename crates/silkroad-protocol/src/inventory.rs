@@ -1,0 +1,1090 @@
+use skrillax_packet::Packet;
+use skrillax_serde::*;
+use skrillax_stream::registry::PacketRegistryBuilder;
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Debug)]
+pub enum InventoryOperationRequest {
+    #[silkroad(value = 0x00)]
+    Move { source: u8, target: u8, amount: u16 },
+    #[silkroad(value = 0x01)]
+    MoveChest {
+        source: u8,
+        target: u8,
+        amount: u16,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x02)]
+    DepositItem {
+        inventory_slot: u8,
+        chest_slot: u8,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x03)]
+    WithdrawItem {
+        chest_slot: u8,
+        inventory_slot: u8,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x0A)]
+    DropGold { amount: u64 },
+    #[silkroad(value = 0x0B)]
+    DepositGold { amount: u64 },
+    #[silkroad(value = 0x0C)]
+    WithdrawGold { amount: u64 },
+    #[silkroad(value = 0x06)]
+    PickupItem { unique_id: u32 },
+    #[silkroad(value = 0x08)]
+    BuyItem {
+        tab: u8,
+        slot: u8,
+        amount: u16,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x09)]
+    SellItem {
+        slot: u8,
+        amount: u16,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x07)]
+    DropItem { slot: u8 },
+}
+
+impl InventoryOperationRequest {
+    pub fn dropgold(amount: u64) -> Self {
+        InventoryOperationRequest::DropGold { amount }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, ByteSize, Debug)]
+#[silkroad(size = 4)]
+pub enum RentInfo {
+    #[silkroad(value = 0)]
+    Empty,
+    #[silkroad(value = 1)]
+    First { can_delete: u16, start: u64, end: u64 },
+    #[silkroad(value = 2)]
+    Second {
+        can_delete: u16,
+        can_recharge: u16,
+        meter_rate: u32,
+    },
+    #[silkroad(value = 3)]
+    Third {
+        can_delete: u16,
+        can_recharge: u16,
+        start: u64,
+        end: u64,
+        pickup: u64,
+    },
+}
+
+impl RentInfo {
+    pub fn first(can_delete: u16, start: u64, end: u64) -> Self {
+        RentInfo::First { can_delete, start, end }
+    }
+
+    pub fn second(can_delete: u16, can_recharge: u16, meter_rate: u32) -> Self {
+        RentInfo::Second {
+            can_delete,
+            can_recharge,
+            meter_rate,
+        }
+    }
+
+    pub fn third(can_delete: u16, can_recharge: u16, start: u64, end: u64, pickup: u64) -> Self {
+        RentInfo::Third {
+            can_delete,
+            can_recharge,
+            start,
+            end,
+            pickup,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, ByteSize, Debug)]
+pub struct ItemInfo {
+    pub rent: RentInfo,
+    pub content: ItemContentData,
+}
+
+#[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
+pub struct ItemPickupData {
+    slot: u8,
+    #[silkroad(when = "slot == 0xFE")]
+    gold: Option<u32>,
+    #[silkroad(when = "slot < 0xFE")]
+    item: Option<ItemInfo>,
+}
+
+impl ItemPickupData {
+    pub fn gold(amount: u32) -> Self {
+        ItemPickupData {
+            slot: 0xFE,
+            gold: Some(amount),
+            item: None,
+        }
+    }
+
+    pub fn item(slot: u8, rent: RentInfo, content: ItemContentData) -> Self {
+        ItemPickupData {
+            slot,
+            gold: None,
+            item: Some(ItemInfo { rent, content }),
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
+pub struct ItemAddData {
+    slot: u8,
+    unknown: u8,
+    #[silkroad(when = "slot == 0xFE")]
+    gold: Option<u32>,
+    #[silkroad(when = "slot < 0xFE")]
+    item: Option<ItemInfo>,
+}
+
+#[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
+pub enum InventoryOperationResponseData {
+    #[silkroad(value = 0x00)]
+    UpdateSlots {
+        source_slot: u8,
+        target_slot: u8,
+        amount: u16,
+        unknown: Option<u8>,
+    },
+    #[silkroad(value = 0x01)]
+    MoveChest {
+        source_slot: u8,
+        target_slot: u8,
+        amount: u16,
+    },
+    #[silkroad(value = 0x02)]
+    DepositItem {
+        inventory_slot: u8,
+        chest_slot: u8,
+    },
+    #[silkroad(value = 0x03)]
+    WithdrawItem {
+        chest_slot: u8,
+        inventory_slot: u8,
+    },
+    #[silkroad(value = 0x0A)]
+    DropGold { amount: u64 },
+    #[silkroad(value = 0x0B)]
+    DepositGold { amount: u64 },
+    #[silkroad(value = 0x0C)]
+    WithdrawGold { amount: u64 },
+    #[silkroad(value = 0x06)]
+    PickupItem(ItemPickupData),
+    #[silkroad(value = 0x08)]
+    BuyItem {
+        tab: u8,
+        slot: u8,
+        amount: u16,
+        destinations: Vec<u8>,
+        rent_info: RentInfo,
+    },
+    #[silkroad(value = 0x09)]
+    SellItem {
+        slot: u8,
+        amount: u16,
+        npc_unique_id: u32,
+        buyback_slot: u8,
+    },
+    #[silkroad(value = 0x0e)]
+    AddedByServer(ItemAddData),
+    #[silkroad(value = 0x0f)]
+    RemovedByServer { slot: u8 },
+}
+
+impl InventoryOperationResponseData {
+    pub fn dropgold(amount: u64) -> Self {
+        InventoryOperationResponseData::DropGold { amount }
+    }
+
+    pub fn pickupitem(item: ItemPickupData) -> Self {
+        InventoryOperationResponseData::PickupItem(item)
+    }
+
+    pub fn buy_item(tab: u8, slot: u8, amount: u16, destinations: Vec<u8>) -> Self {
+        InventoryOperationResponseData::BuyItem {
+            tab,
+            slot,
+            amount,
+            destinations,
+            rent_info: RentInfo::Empty,
+        }
+    }
+
+    pub fn sell_item(slot: u8, amount: u16, npc_unique_id: u32, buyback_slot: u8) -> Self {
+        InventoryOperationResponseData::SellItem {
+            slot,
+            amount,
+            npc_unique_id,
+            buyback_slot,
+        }
+    }
+
+    pub fn move_item(source: u8, dest: u8, amount: u16) -> Self {
+        InventoryOperationResponseData::UpdateSlots {
+            source_slot: source,
+            target_slot: dest,
+            amount,
+            unknown: None,
+        }
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Copy, Serialize, ByteSize, Deserialize, Debug)]
+#[silkroad(size = 2)]
+pub enum ConsignmentErrorCode {
+    #[silkroad(value = 0x700D)]
+    NotEnoughGold,
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub enum ConsignmentResult {
+    #[silkroad(value = 1)]
+    Success { items: Vec<ConsignmentItem> },
+    #[silkroad(value = 2)]
+    Failure { code: ConsignmentErrorCode },
+}
+
+impl ConsignmentResult {
+    pub fn success(items: Vec<ConsignmentItem>) -> Self {
+        ConsignmentResult::Success { items }
+    }
+
+    pub fn error(code: ConsignmentErrorCode) -> Self {
+        ConsignmentResult::Failure { code }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct ItemContentData {
+    pub res_id: u32,
+    #[silkroad(when = "crate::runtime::is_equipment_id(res_id)")]
+    pub equipment_data: Option<EquipmentItemContentData>,
+    #[silkroad(when = "!crate::runtime::is_equipment_id(res_id)")]
+    pub expendable_data: Option<ExpendableItemContentData>,
+    // v1.696 item reader 0x10627A6..0x1062859 consumes a raw byte
+    // after the u16 count for attribute and magic stones only.
+    #[cfg(feature = "v657")]
+    #[silkroad(when = "crate::runtime::is_stone_id(res_id)")]
+    pub stone_assimilation: Option<u8>,
+}
+
+impl ItemContentData {
+    pub fn new_equipment(res_id: u32, equipment: EquipmentItemContentData) -> Self {
+        ItemContentData {
+            res_id,
+            equipment_data: Some(equipment),
+            expendable_data: None,
+            #[cfg(feature = "v657")]
+            stone_assimilation: None,
+        }
+    }
+
+    pub fn new_expendable(res_id: u32, expendable: ExpendableItemContentData) -> Self {
+        ItemContentData {
+            res_id,
+            equipment_data: None,
+            expendable_data: Some(expendable),
+            // The local item store currently has no per-stone assimilation value.
+            #[cfg(feature = "v657")]
+            stone_assimilation: crate::runtime::is_stone_id(res_id).then_some(0),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct EquipmentItemContentData {
+    #[cfg(feature = "v657")]
+    pub data64: u64,
+    pub plus_level: u8,
+    pub variance: u64,
+    pub durability: u32,
+    pub magic: Vec<InventoryItemMagicData>,
+    pub bindings_1: InventoryItemBindingData,
+    pub bindings_2: InventoryItemBindingData,
+    pub bindings_3: InventoryItemBindingData,
+    pub bindings_4: InventoryItemBindingData,
+}
+
+impl EquipmentItemContentData {
+    pub fn new(
+        plus_level: u8,
+        variance: u64,
+        durability: u32,
+        magic: Vec<InventoryItemMagicData>,
+        bindings_1: InventoryItemBindingData,
+        bindings_2: InventoryItemBindingData,
+        bindings_3: InventoryItemBindingData,
+        bindings_4: InventoryItemBindingData,
+    ) -> Self {
+        Self {
+            #[cfg(feature = "v657")]
+            data64: 0,
+            plus_level,
+            variance,
+            durability,
+            magic,
+            bindings_1,
+            bindings_2,
+            bindings_3,
+            bindings_4,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct ExpendableItemContentData {
+    pub stack_size: u16,
+}
+
+impl ExpendableItemContentData {
+    pub fn new(stack_size: u16) -> Self {
+        ExpendableItemContentData { stack_size }
+    }
+}
+
+#[derive(Copy, Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[silkroad(size = 2)]
+pub enum InventoryOperationError {
+    #[silkroad(value = 0x03)]
+    InvalidTarget,
+    #[silkroad(value = 0x1807)]
+    InventoryFull,
+    #[silkroad(value = 0x1808)]
+    SomethingMallLevelLimit,
+    // ??? TODO
+    #[silkroad(value = 0x180B)]
+    CannotBeStored,
+    #[silkroad(value = 0x180E)]
+    EquipItemErr,
+    // ??? TODO
+    #[silkroad(value = 0x180F)]
+    NotEnoughGold,
+    #[silkroad(value = 0x1810)]
+    TooLowLevel,
+    #[silkroad(value = 0x1812)]
+    LockedByOthers,
+    #[silkroad(value = 0x1816)]
+    DifferentSex,
+    #[silkroad(value = 0x181E)]
+    Busy,
+    #[silkroad(value = 0x1826)]
+    Timeout,
+    #[silkroad(value = 0x182B)]
+    ExchangeCancelled,
+    #[silkroad(value = 0x182F)]
+    DifferentRegion,
+    #[silkroad(value = 0x1830)]
+    MoreStrengthRequired,
+    #[silkroad(value = 0x1831)]
+    MoreIntellectRequired,
+    #[silkroad(value = 0x1838)]
+    Indisposable,
+    #[silkroad(value = 0x1839)]
+    CannotBePicked,
+    #[silkroad(value = 0x183A)]
+    CannotTrade,
+    #[silkroad(value = 0x183e)]
+    Unusable,
+    #[silkroad(value = 0x184A)]
+    InsufficientCoins,
+    #[silkroad(value = 0x18DC)]
+    RequiresSpecialtyBag,
+}
+
+#[derive(Clone, Deserialize, Serialize, ByteSize, Packet, Debug)]
+#[packet(opcode = 0xB034)]
+pub enum InventoryOperationResult {
+    #[silkroad(value = 2)]
+    Failure(InventoryOperationError),
+    #[silkroad(value = 1)]
+    Success(InventoryOperationResponseData),
+}
+
+impl InventoryOperationResult {
+    pub fn success_gain_gold(amount: u32) -> Self {
+        InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(ItemPickupData::gold(amount)))
+    }
+
+    pub fn success_gain_item(slot: u8, content: ItemContentData) -> Self {
+        InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(ItemPickupData::item(
+            slot,
+            RentInfo::Empty,
+            content,
+        )))
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct BagContent {
+    pub size: u8,
+    #[silkroad(when = "size > 0")]
+    pub items: Option<BagItems>,
+}
+
+impl BagContent {
+    pub fn new(size: u8, items: Vec<InventoryItemData>) -> Self {
+        BagContent {
+            size,
+            items: Some(BagItems { inner: items }),
+        }
+    }
+
+    pub fn empty() -> Self {
+        BagContent { size: 0, items: None }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct BagItems {
+    pub inner: Vec<InventoryItemData>,
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct InventoryItemData {
+    pub slot: u8,
+    pub rent_data: RentInfo,
+    pub content_data: ItemContentData,
+}
+
+impl InventoryItemData {
+    pub fn new(slot: u8, rent_data: RentInfo, content_data: ItemContentData) -> Self {
+        InventoryItemData {
+            slot,
+            rent_data,
+            content_data,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct InventoryItemMagicData;
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct InventoryItemBindingData {
+    pub kind: u8,
+    pub value: u8,
+}
+
+impl InventoryItemBindingData {
+    pub fn new(kind: u8, value: u8) -> Self {
+        InventoryItemBindingData { kind, value }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+pub struct CharacterSpawnEquipmentItem {
+    pub item_id: u32,
+    // CICUser reads a plus byte only for equipment references. Ammo in the offhand is an ID alone.
+    #[silkroad(when = "crate::runtime::is_equipment_id(item_id)")]
+    pub upgrade_level: Option<u8>,
+}
+
+impl CharacterSpawnEquipmentItem {
+    pub fn new(item_id: u32, upgrade_level: u8) -> Self {
+        Self {
+            item_id,
+            upgrade_level: crate::runtime::is_equipment_id(item_id).then_some(upgrade_level),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct CharacterSpawnItemData {
+    pub item_id: u32,
+    pub upgrade_level: u8,
+}
+
+impl CharacterSpawnItemData {
+    pub fn new(item_id: u32, upgrade_level: u8) -> Self {
+        CharacterSpawnItemData { item_id, upgrade_level }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
+pub struct ConsignmentItem {
+    pub personal_id: u32,
+    pub status: u8,
+    pub ref_item_id: u32,
+    pub sell_count: u32,
+    pub price: u64,
+    pub deposit: u64,
+    pub fee: u64,
+    pub end_date: u32,
+}
+
+impl ConsignmentItem {
+    pub fn new(
+        personal_id: u32,
+        status: u8,
+        ref_item_id: u32,
+        sell_count: u32,
+        price: u64,
+        deposit: u64,
+        fee: u64,
+        end_date: u32,
+    ) -> Self {
+        ConsignmentItem {
+            personal_id,
+            status,
+            ref_item_id,
+            sell_count,
+            price,
+            deposit,
+            fee,
+            end_date,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x750E)]
+pub struct ConsignmentList;
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0xB50E)]
+pub struct ConsignmentResponse {
+    pub result: ConsignmentResult,
+}
+
+impl ConsignmentResponse {
+    pub fn new(result: ConsignmentResult) -> Self {
+        ConsignmentResponse { result }
+    }
+
+    pub fn success_empty() -> Self {
+        ConsignmentResponse {
+            result: ConsignmentResult::Success { items: vec![] },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, ByteSize, Serialize, Packet)]
+#[packet(opcode = 0x7034)]
+pub struct InventoryOperation {
+    pub data: InventoryOperationRequest,
+}
+
+#[derive(Copy, Clone, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x755D)]
+pub struct OpenItemMall;
+
+#[derive(Serialize, ByteSize, Deserialize, Clone, Packet, Debug)]
+#[packet(opcode = 0xB55D)]
+pub struct OpenItemMallResponse(pub OpenItemMallResult);
+
+#[derive(Serialize, ByteSize, Deserialize, Clone, Debug)]
+pub enum OpenItemMallResult {
+    #[silkroad(value = 2)]
+    Failure,
+    #[silkroad(value = 1)]
+    Success { jid: u32, token: String },
+}
+
+#[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Packet, Debug)]
+#[packet(opcode = 0x3536)]
+pub struct CheckTradesAllowed;
+
+#[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Packet, Debug)]
+#[packet(opcode = 0x3537)]
+pub enum TradesAllowedResponse {
+    #[silkroad(value = 1)]
+    Allowed,
+    #[silkroad(value = 0)]
+    Disallowed,
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x703E)]
+pub struct ItemRepairRequest {
+    pub npc_unique_id: u32,
+    pub repair_type: u8,
+    #[silkroad(when = "(repair_type & 0x7F) == 1")]
+    pub slot: Option<u8>,
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0xB03E)]
+pub enum ItemRepairResponse {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { error_code: u16 },
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x3201)]
+pub struct AmmunitionUpdate {
+    pub remaining: u16,
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x3052)]
+pub struct ItemDurabilityUpdate {
+    pub slot: u8,
+    pub durability: u32,
+}
+
+#[derive(Clone, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x704C)]
+pub struct ItemUseRequest {
+    pub slot: u8,
+    pub type_id: [u8; 4],
+    pub extra: Vec<u8>,
+}
+
+impl ByteSize for ItemUseRequest {
+    fn byte_size(&self) -> usize {
+        1 + 4 + self.extra.len()
+    }
+}
+
+impl Serialize for ItemUseRequest {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.slot.write_to(writer, ctx)?;
+        self.type_id.write_to(writer, ctx)?;
+        writer.extend_from_slice(&self.extra);
+        Ok(())
+    }
+}
+
+impl Deserialize for ItemUseRequest {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let slot = u8::read_from(reader, ctx)?;
+        let type_id = <[u8; 4]>::read_from(reader, ctx)?;
+        let mut extra = Vec::new();
+        let _ = reader.read_to_end(&mut extra);
+        Ok(Self { slot, type_id, extra })
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0xB04C)]
+pub enum ItemUseResponse {
+    #[silkroad(value = 1)]
+    Success {
+        slot: u8,
+        remaining_amount: u16,
+        type_id: [u8; 4],
+    },
+    #[silkroad(value = 2)]
+    Failure { error_code: u16 },
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x703C)]
+pub struct StorageOpenRequest {
+    pub npc_unique_id: u32,
+    pub flag: u8,
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0xB03C)]
+pub enum StorageOpenResponse {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { error_code: u16 },
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x3047)]
+pub struct StorageOpenBegin {
+    pub gold: u64,
+}
+
+/// Complete reassembled personal storage payload read by `sro_client.exe` v1.696 (`0x00DD6E10`).
+#[derive(Clone, Serialize, Deserialize, ByteSize, Debug)]
+pub struct StorageDataPayload {
+    pub capacity: u8,
+    pub items: Vec<InventoryItemData>,
+}
+
+/// Raw chunk streamed via `0x3049` (`0x00DD6250`) between `0x3047` and `0x3048`.
+#[derive(Clone, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x3049)]
+pub struct StorageDataChunk {
+    pub data: Vec<u8>,
+}
+
+impl StorageDataChunk {
+    pub const MAX_CHUNK_BYTES: usize = 2048;
+
+    pub fn chunks_from_payload(payload: &StorageDataPayload) -> Result<Vec<Self>, SerializationError> {
+        let mut buf = bytes::BytesMut::with_capacity(payload.byte_size());
+        payload.write_to(&mut buf, &SerdeContext::default())?;
+        if buf.is_empty() {
+            return Ok(vec![Self { data: Vec::new() }]);
+        }
+        Ok(buf
+            .chunks(Self::MAX_CHUNK_BYTES)
+            .map(|slice| Self { data: slice.to_vec() })
+            .collect())
+    }
+}
+
+impl ByteSize for StorageDataChunk {
+    fn byte_size(&self) -> usize {
+        self.data.len()
+    }
+}
+
+impl Serialize for StorageDataChunk {
+    fn write_to(&self, writer: &mut bytes::BytesMut, _ctx: &SerdeContext) -> Result<(), SerializationError> {
+        writer.extend_from_slice(&self.data);
+        Ok(())
+    }
+}
+
+impl Deserialize for StorageDataChunk {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        _ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let mut data = Vec::new();
+        let _ = reader.read_to_end(&mut data);
+        Ok(Self { data })
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x3048)]
+pub struct StorageOpenEnd;
+
+/// Verified in `sro_client.exe` v1.696 (`0x00DDC550`):
+/// `storage_kind == 1` expands inventory (`new_capacity - 17` bag slots),
+/// `storage_kind == 2` expands personal chest (`new_capacity` chest slots).
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x3092)]
+pub struct StorageExpansionUpdate {
+    pub storage_kind: u8,
+    pub new_capacity: u8,
+}
+
+pub trait InventoryPacketRegistryExt {
+    fn register_inventory_packets(self) -> Self;
+}
+
+impl InventoryPacketRegistryExt for PacketRegistryBuilder {
+    fn register_inventory_packets(self) -> Self {
+        self.register::<OpenItemMall>()
+            .register::<InventoryOperation>()
+            .register::<ConsignmentList>()
+            .register::<OpenItemMallResponse>()
+            .register::<ConsignmentResponse>()
+            .register::<InventoryOperationResult>()
+            .register::<CheckTradesAllowed>()
+            .register::<TradesAllowedResponse>()
+            .register::<ItemRepairRequest>()
+            .register::<ItemRepairResponse>()
+            .register::<ItemDurabilityUpdate>()
+            .register::<AmmunitionUpdate>()
+            .register::<ItemUseRequest>()
+            .register::<ItemUseResponse>()
+            .register::<StorageOpenRequest>()
+            .register::<StorageOpenResponse>()
+            .register::<StorageOpenBegin>()
+            .register::<StorageDataChunk>()
+            .register::<StorageOpenEnd>()
+            .register::<StorageExpansionUpdate>()
+    }
+}
+
+#[cfg(all(test, feature = "v657"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(feature = "v657")]
+    fn stone_before_bag_headers_keeps_skill_data_aligned() {
+        use silkroad_definitions::type_id::TypeId;
+        crate::runtime::initialize_stone_ids([
+            (6907, TypeId(3, 3, 11, 2)), (6906, TypeId(3, 3, 11, 1)),
+            (7101, TypeId(3, 3, 11, 4)), (7100, TypeId(3, 3, 13, 1)),
+        ].into_iter());
+        for (id, stone) in [(6907u32, true), (6906, true), (7101, false), (7100, false)] {
+            let item = ItemContentData::new_expendable(id, ExpendableItemContentData::new(1));
+            let mut wire = bytes::BytesMut::new();
+            item.write_to(&mut wire, &SerdeContext::default()).unwrap();
+            let mut expected = id.to_le_bytes().to_vec();
+            expected.extend([1, 0]);
+            if stone { expected.push(0); }
+            assert_eq!(&wire[..], expected.as_slice());
+            assert_eq!(item.byte_size(), expected.len());
+            if stone { wire[6] = 25; }
+            let tail = [5, 0, 0, 0, 11, 0, 0, 1, 3, 1, 0, 0, 20, 2, 1, 1, 183, 3, 0, 0, 1, 2];
+            wire.extend_from_slice(&tail);
+            let mut input = &wire[..];
+            let decoded = ItemContentData::read_from(&mut input, &SerdeContext::default()).unwrap();
+            assert_eq!(decoded.stone_assimilation, stone.then_some(25));
+            assert_eq!(input, tail);
+        }
+    }
+
+    #[test]
+    fn test_buy_item_request_roundtrip() {
+        let req = InventoryOperationRequest::BuyItem {
+            tab: 0,
+            slot: 9,
+            amount: 1,
+            npc_unique_id: 151,
+        };
+        let mut wire = bytes::BytesMut::new();
+        req.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[0x08, 0x00, 0x09, 0x01, 0x00, 151, 0, 0, 0]);
+        let mut slice: &[u8] = &wire[..];
+        let decoded = InventoryOperationRequest::read_from(&mut slice, &SerdeContext::default()).unwrap();
+        match decoded {
+            InventoryOperationRequest::BuyItem { tab, slot, amount, npc_unique_id } => {
+                assert_eq!(tab, 0);
+                assert_eq!(slot, 9);
+                assert_eq!(amount, 1);
+                assert_eq!(npc_unique_id, 151);
+            }
+            _ => panic!("Expected BuyItem"),
+        }
+    }
+
+    #[test]
+    fn test_buy_item_response_roundtrip() {
+        let resp = InventoryOperationResult::Success(InventoryOperationResponseData::buy_item(0, 9, 1, vec![17]));
+        let mut wire = bytes::BytesMut::new();
+        resp.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[0x01, 0x08, 0x00, 0x09, 0x01, 0x00, 0x01, 17, 0, 0, 0, 0]);
+        let mut slice: &[u8] = &wire[..];
+        let decoded = InventoryOperationResult::read_from(&mut slice, &SerdeContext::default()).unwrap();
+        match decoded {
+            InventoryOperationResult::Success(InventoryOperationResponseData::BuyItem {
+                tab,
+                slot,
+                amount,
+                destinations,
+                rent_info,
+            }) => {
+                assert_eq!(tab, 0);
+                assert_eq!(slot, 9);
+                assert_eq!(amount, 1);
+                assert_eq!(destinations, vec![17]);
+                assert!(matches!(rent_info, RentInfo::Empty));
+            }
+            _ => panic!("Expected BuyItem success"),
+        }
+    }
+
+    #[test]
+    fn test_item_repair_request_roundtrip() {
+        let single = ItemRepairRequest {
+            npc_unique_id: 151,
+            repair_type: 0x81,
+            slot: Some(17),
+        };
+        let mut wire = bytes::BytesMut::new();
+        single.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[151, 0, 0, 0, 0x81, 17]);
+        let mut slice: &[u8] = &wire[..];
+        let decoded = ItemRepairRequest::read_from(&mut slice, &SerdeContext::default()).unwrap();
+        assert_eq!(decoded.npc_unique_id, 151);
+        assert_eq!(decoded.repair_type, 0x81);
+        assert_eq!(decoded.slot, Some(17));
+
+        let repair_all = ItemRepairRequest {
+            npc_unique_id: 151,
+            repair_type: 0x82,
+            slot: None,
+        };
+        wire.clear();
+        repair_all.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[151, 0, 0, 0, 0x82]);
+        let mut slice: &[u8] = &wire[..];
+        let decoded_all = ItemRepairRequest::read_from(&mut slice, &SerdeContext::default()).unwrap();
+        assert_eq!(decoded_all.npc_unique_id, 151);
+        assert_eq!(decoded_all.repair_type, 0x82);
+        assert_eq!(decoded_all.slot, None);
+    }
+
+    #[test]
+    fn target_equipment_prefix_precedes_upgrade_and_variance() {
+        let equipment = EquipmentItemContentData::new(
+            3,
+            0x0807_0605_0403_0201,
+            48,
+            vec![],
+            InventoryItemBindingData::new(1, 0),
+            InventoryItemBindingData::new(2, 0),
+            InventoryItemBindingData::new(3, 0),
+            InventoryItemBindingData::new(4, 0),
+        );
+        let mut wire = bytes::BytesMut::new();
+        equipment.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..17], &[0, 0, 0, 0, 0, 0, 0, 0, 3, 1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn test_item_use_request_and_response_roundtrip() {
+        let req = ItemUseRequest {
+            slot: 17 | 0x80,
+            type_id: [3, 3, 1, 1],
+            extra: vec![],
+        };
+        let mut wire = bytes::BytesMut::new();
+        req.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[17 | 0x80, 3, 3, 1, 1]);
+        let mut slice: &[u8] = &wire[..];
+        let decoded = ItemUseRequest::read_from(&mut slice, &SerdeContext::default()).unwrap();
+        assert_eq!(decoded, req);
+
+        let resp = ItemUseResponse::Success {
+            slot: 17,
+            remaining_amount: 49,
+            type_id: [3, 3, 1, 1],
+        };
+        wire.clear();
+        resp.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[1, 17, 49, 0, 3, 3, 1, 1]);
+        let mut slice: &[u8] = &wire[..];
+        let decoded_resp = ItemUseResponse::read_from(&mut slice, &SerdeContext::default()).unwrap();
+        assert_eq!(decoded_resp, resp);
+    }
+
+    #[test]
+    fn test_storage_open_and_data_packets_roundtrip() {
+        let req = StorageOpenRequest {
+            npc_unique_id: 42,
+            flag: 0,
+        };
+        let mut wire = bytes::BytesMut::new();
+        req.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[42, 0, 0, 0, 0]);
+        let mut slice: &[u8] = &wire[..];
+        assert_eq!(StorageOpenRequest::read_from(&mut slice, &SerdeContext::default()).unwrap(), req);
+
+        wire.clear();
+        StorageOpenResponse::Success
+            .write_to(&mut wire, &SerdeContext::default())
+            .unwrap();
+        assert_eq!(&wire[..], &[1]);
+
+        wire.clear();
+        StorageOpenBegin { gold: 0x0102_0304_0506_0708 }
+            .write_to(&mut wire, &SerdeContext::default())
+            .unwrap();
+        assert_eq!(&wire[..], &[8, 7, 6, 5, 4, 3, 2, 1]);
+
+        let payload = StorageDataPayload {
+            capacity: 150,
+            items: vec![InventoryItemData::new(
+                0,
+                RentInfo::Empty,
+                ItemContentData::new_expendable(12, ExpendableItemContentData::new(50)),
+            )],
+        };
+        let chunks = StorageDataChunk::chunks_from_payload(&payload).unwrap();
+        assert_eq!(chunks.len(), 1);
+        // [capacity=150, count=1, slot=0, rent=0u32, ref_id=12u32, stack=50u16]
+        assert_eq!(&chunks[0].data[..], &[150, 1, 0, 0, 0, 0, 0, 12, 0, 0, 0, 50, 0]);
+
+        wire.clear();
+        StorageOpenEnd.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert!(wire.is_empty());
+
+        wire.clear();
+        StorageExpansionUpdate {
+            storage_kind: 2,
+            new_capacity: 180,
+        }
+        .write_to(&mut wire, &SerdeContext::default())
+        .unwrap();
+        assert_eq!(&wire[..], &[2, 180]);
+    }
+
+    #[test]
+    fn test_chest_item_and_gold_operations_roundtrip() {
+        let mut wire = bytes::BytesMut::new();
+        let ctx = SerdeContext::default();
+
+        // 0x01 MoveChest C->S includes npc_unique_id; S->C omits it.
+        InventoryOperationRequest::MoveChest {
+            source: 0,
+            target: 5,
+            amount: 25,
+            npc_unique_id: 99,
+        }
+        .write_to(&mut wire, &ctx)
+        .unwrap();
+        assert_eq!(&wire[..], &[0x01, 0, 5, 25, 0, 99, 0, 0, 0]);
+
+        wire.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::MoveChest {
+            source_slot: 0,
+            target_slot: 5,
+            amount: 25,
+        })
+        .write_to(&mut wire, &ctx)
+        .unwrap();
+        assert_eq!(&wire[..], &[0x01, 0x01, 0, 5, 25, 0]);
+
+        // 0x02 DepositItem C->S includes npc_unique_id; S->C omits it.
+        wire.clear();
+        InventoryOperationRequest::DepositItem {
+            inventory_slot: 17,
+            chest_slot: 3,
+            npc_unique_id: 99,
+        }
+        .write_to(&mut wire, &ctx)
+        .unwrap();
+        assert_eq!(&wire[..], &[0x02, 17, 3, 99, 0, 0, 0]);
+
+        wire.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::DepositItem {
+            inventory_slot: 17,
+            chest_slot: 3,
+        })
+        .write_to(&mut wire, &ctx)
+        .unwrap();
+        assert_eq!(&wire[..], &[0x01, 0x02, 17, 3]);
+
+        // 0x03 WithdrawItem C->S includes npc_unique_id; S->C omits it.
+        wire.clear();
+        InventoryOperationRequest::WithdrawItem {
+            chest_slot: 3,
+            inventory_slot: 17,
+            npc_unique_id: 99,
+        }
+        .write_to(&mut wire, &ctx)
+        .unwrap();
+        assert_eq!(&wire[..], &[0x03, 3, 17, 99, 0, 0, 0]);
+
+        wire.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::WithdrawItem {
+            chest_slot: 3,
+            inventory_slot: 17,
+        })
+        .write_to(&mut wire, &ctx)
+        .unwrap();
+        assert_eq!(&wire[..], &[0x01, 0x03, 3, 17]);
+
+        // 0x0B DepositGold & 0x0C WithdrawGold
+        wire.clear();
+        InventoryOperationRequest::DepositGold { amount: 5000 }
+            .write_to(&mut wire, &ctx)
+            .unwrap();
+        assert_eq!(&wire[..], &[0x0B, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+
+        wire.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::WithdrawGold { amount: 5000 })
+            .write_to(&mut wire, &ctx)
+            .unwrap();
+        assert_eq!(&wire[..], &[0x01, 0x0C, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+    }
+}

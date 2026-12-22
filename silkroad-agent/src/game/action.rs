@@ -1,0 +1,475 @@
+use crate::agent::state::{AgentState, AgentStateQueue, Transition};
+use crate::comp::pos::Position;
+use crate::ext::Navmesh;
+use silkroad_protocol::combat::{SkillPoint, SkillRelease};
+use std::time::Duration;
+use crate::agent::goal::{AgentGoal, GoalTracker};
+use crate::comp::net::Client;
+use crate::comp::player::{Buffed, Player};
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::visibility::Visibility;
+use crate::comp::{GameEntity, Health, Mana};
+use crate::ext::{ActionIdCounter, DbPool};
+use crate::game::inventory::clear_persisted_speed_drug;
+use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, roll_and_apply_debuffs};
+use crate::input::PlayerInputEvent;
+use crate::sync::{SynchronizationCollector, Update};
+use crate::tasks::TaskCreator;
+use crate::world::{EntityLookup, WorldData};
+use bevy::prelude::*;
+use silkroad_data::skilldata::SkillParam;
+use silkroad_protocol::combat::{
+    ActionTarget, ActionType, DoActionResponseCode, DoActionType, PerformAction, PerformActionError,
+    PerformActionResponse, PerformActionUpdate, SkillCastType,
+};
+use silkroad_protocol::world::{SingleBuffRemoved, TimedItemBuffAdded};
+use tracing::warn;
+
+#[path="support.rs"]
+mod support;
+type Actors<'w,'s>=Query<'w,'s,(
+        Option<&'static Client>,
+        &'static GameEntity,
+        Option<&'static mut GoalTracker>,
+        Option<&'static Visibility>,
+        Option<&'static mut Player>,
+        &'static mut Health,
+        Option<&'static mut Mana>,
+        &'static mut ActiveStatusEffects,
+        Option<&'static mut Buffed>,
+        Option<&'static mut AgentStateQueue>,
+    )>;
+
+pub(crate) struct PendingBuff {
+    actor: Entity,
+    source: u32,
+    instance: u32,
+    due: Duration,
+    effect: Support,
+}
+enum Support { Players(support::Cast), Revive(super::revival::Cast) }
+
+fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
+              buff: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
+    let packet = TimedItemBuffAdded {
+        entity: source, skill_id: buff.skill_id, token: buff.token,
+        timer_mode: 0, remaining_ms: buff.remaining_ms,
+    };
+    for token in status.add_or_replace_buff(buff) {
+        collector.send_update(Update::update_all(actor, SingleBuffRemoved { count: 1, token }));
+    }
+    collector.send_update(Update::update_all(actor, packet));
+}
+
+fn finish(actor: Entity, collector: &SynchronizationCollector) {
+    collector.send_update(Update::self_update(actor, PerformActionResponse::Stop(PerformActionError::Completed)));
+}
+
+fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Navmesh)
+    -> Option<silkroad_game_base::GlobalPosition> {
+    let ActionTarget::Area(point) = target else { return None };
+    if !(0..1920).contains(&point.x) || !(0..1920).contains(&point.z) {
+        return None;
+    }
+    let end = silkroad_game_base::LocalLocation(point.region.into(),
+        cgmath::Vector2::new(point.x as f32, point.z as f32)).to_global();
+    let start = pos.location();
+    let delta = end.0 - start.0;
+    let length = delta.x.hypot(delta.y);
+    if length < 1.0 || length > 3840.0 || range == 0 {
+        return None;
+    }
+    let end = start + delta * (f32::from(range) / length).min(1.0);
+    if !nav.clear_segment(start, end, |_| true) {
+        return None;
+    }
+    Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn handle_action(
+    mut actors: Actors,
+    time: Res<Time>,
+    navmesh: Res<Navmesh>,
+    mut positions: Query<&mut Position>,
+    mut revival: super::revival::Revival,
+    parties: Res<super::party::Parties>,
+    mut pulses:ResMut<super::pulses::Pulses>,
+    weapons: Query<&crate::comp::inventory::PlayerInventory>,
+    mut pending: Local<Vec<PendingBuff>>,
+    knowledge: Query<&crate::comp::skill::SkillBook>,
+    lookup: Res<EntityLookup>,
+    collector: Res<SynchronizationCollector>,
+    action_ids: Res<ActionIdCounter>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+    mut reader: MessageReader<PlayerInputEvent<PerformAction>>,
+) {
+    revival.expire(time.elapsed());
+    pending.retain_mut(|cast| {
+        let Ok((Some(_), actor, _, _, _, hp, _, status, ..)) = actors.get(cast.actor) else {
+            return false;
+        };
+        if actor.unique_id != cast.source { return false; }
+        let interrupted = hp.is_dead() || status.is_action_blocked();
+        if !interrupted && time.elapsed() < cast.due { return true; }
+        let targets=match &cast.effect {
+            Support::Players(c) if !interrupted=>c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok(),
+            _=>None,
+        };
+        // An ally may leave the party, accept a different resurrection or
+        // return to town during wind-up. Only report success if an offer
+        // can still be delivered to at least one original recipient.
+        let interrupted = interrupted || match &cast.effect {
+            Support::Players(_) => targets.is_none(),
+            Support::Revive(c) => !c.recipients.iter().any(|&target|
+                revival.valid(cast.actor, target, c, &positions, &navmesh)),
+        };
+        let instance = cast.instance;
+        let release = if interrupted {
+            SkillRelease::Failure { error: 0, instance }
+        } else {
+            SkillRelease::Success { instance, target: match &cast.effect {Support::Revive(c)=>c.target,Support::Players(c)=>c.target}, kind: ActionType::None }
+        };
+        collector.send_update(Update::update_all(cast.actor, release));
+        if !interrupted {
+            match &cast.effect {
+                Support::Players(c)=>c.release(cast.actor,targets.as_deref().unwrap_or_default(),&mut actors,
+                    &action_ids,&collector,&mut pulses),
+                Support::Revive(c)=>revival.release(cast.actor,cast.source,c,&positions,&navmesh,time.elapsed()),
+            }
+        }
+        finish(cast.actor, &collector);
+        tracing::info!(instance, interrupted, "B071 buff release and B074 completion");
+        false
+    });
+    for event in reader.read() {
+        if let Some(i) = pending.iter().position(|c| c.actor == event.player) {
+            if matches!(event.input, PerformAction::Stop) {
+                let cast = pending.swap_remove(i);
+                collector.send_update(Update::update_all(event.player,
+                    SkillRelease::Failure { error: 0, instance: cast.instance }));
+                finish(event.player, &collector);
+            } else if let Ok((Some(client), ..)) = actors.get(event.player) {
+                client.reject_action(PerformActionError::Cooldown);
+            }
+            continue;
+        }
+        tracing::info!(player = ?event.player, action = ?event.input, "7074 action request");
+        // Read-only pre-check for Trace target (avoids borrowing two entities simultaneously)
+        if let PerformAction::Do(DoActionType::Trace { target }) = &event.input {
+            let target_entity = match target {
+                ActionTarget::Entity(uid) => lookup.get_entity_for_id(*uid),
+                _ => None,
+            };
+            let target_is_alive_player = target_entity.is_some_and(|ent| {
+                actors
+                    .get(ent)
+                    .is_ok_and(|row| row.4.is_some() && !row.5.is_dead())
+            });
+            let Ok((Some(client), _, Some(mut mind), Some(visibility), _, _, _, _, _, _)) =
+                actors.get_mut(event.player)
+            else {
+                continue;
+            };
+            let Some(target_ent) = target_entity.filter(|&ent| {
+                target_is_alive_player && visibility.entities_in_radius.iter().any(|entry| entry.0 == ent)
+            }) else {
+                client.reject_action(PerformActionError::InvalidTarget);
+                continue;
+            };
+            mind.switch_goal(AgentGoal::follow(target_ent, 30.0));
+            client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+            continue;
+        }
+
+        // Handle Buff / Imbue / Heal / Cure / Enemy Debuff skills with possible non-self target
+        if let PerformAction::Do(DoActionType::UseSkill { ref_id, target }) = &event.input {
+            let Some(skill) = WorldData::skills().find_id(*ref_id) else {
+                if let Ok((Some(client), ..)) = actors.get(event.player) {
+                    client.reject_action(PerformActionError::NotLearned);
+                }
+                continue;
+            };
+
+            // Normal attacks use DoActionType::Attack. Explicit casts require
+            // a learned active rank, even when the skill has a self target.
+            tracing::info!(skill = *ref_id, learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level)), "skill check");
+            if matches!(skill.type_, silkroad_data::skilldata::SkillType::Passive)
+                || !knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level))
+            {
+                if let Ok((Some(client), ..)) = actors.get(event.player) {
+                    client.reject_action(PerformActionError::NotLearned);
+                }
+                continue;
+            }
+
+            if let Ok((Some(client),_,_,_,Some(player),..))=actors.get(event.player) {
+                if player.timers.blocked(skill.group,time.elapsed()){
+                    client.reject_action(PerformActionError::Cooldown);
+                    continue;
+                }
+            }
+            if skill.params.iter().any(|p|matches!(p,SkillParam::SummonBird{..}))
+                && !weapons.get(event.player).is_ok_and(|inv|super::hawk::bow(inv).is_some()){
+                if let Ok((Some(client),..))=actors.get(event.player){client.reject_action(PerformActionError::InvalidTarget);}
+                continue;
+            }
+            let cap=skill.params.iter().find_map(|p| match *p{SkillParam::Resurrect{max_level,..}=>Some(max_level),_=>None});
+            if cap.is_some() || is_buff_or_imbue_skill(skill) {
+                let mut revive=None;
+                let mut friendly=None;
+                if let Some(limit)=cap {
+                    let Ok((Some(client),actor,..))=actors.get(event.player) else {continue};
+                    let uid=match target {ActionTarget::Entity(uid) if *uid!=0=>*uid,_=>actor.unique_id};
+                    let Some(mut cast)=super::revival::Cast::new(skill,uid,limit) else {
+                        client.reject_action(PerformActionError::InvalidTarget);continue;
+                    };
+                    if cast.group {cast.target=actor.unique_id;}
+                    cast.recipients=revival.candidates(event.player,lookup.get_entity_for_id(uid),cast.group)
+                        .into_iter().filter(|&e|revival.valid(event.player,e,&cast,&positions,&navmesh)).collect();
+                    if cast.recipients.is_empty(){client.reject_action(PerformActionError::InvalidTarget);continue;}
+                    revive=Some(cast);
+                }
+                let blink = skill.params.iter().find_map(|p| match p {
+                    SkillParam::Teleport { distance, .. } => Some(*distance),
+                    SkillParam::Extension{tag,values} if tag=="tel2" => values.get(1).and_then(|v|u16::try_from(*v).ok()),
+                    _ => None,
+                });
+                if blink.is_none() && revive.is_none(){
+                    use silkroad_data::skilldata::TargetOption as T;
+                    let Ok((Some(client),actor,..))=actors.get(event.player) else{continue};
+                    let uid=match target{ ActionTarget::Entity(id) if *id!=0=>*id,_=>actor.unique_id };
+                    let main=if uid==actor.unique_id {Some(event.player)} else {lookup.get_entity_for_id(uid)};
+                    let Some(main)=main else {client.reject_action(PerformActionError::InvalidTarget);continue};
+                    if actors.get(main).is_ok_and(|row|row.4.is_some()){
+                        let cast=support::Cast{skill,target:uid,main};
+                        match cast.resolve(event.player,&actors,&positions,&parties,&navmesh){
+                            Ok(recipients)=>friendly=Some((cast,recipients)),
+                            Err(err)=>{client.reject_action(err);continue}
+                        }
+                    } else if !skill.target.intersects(T::ENEMY_MONSTER){
+                        client.reject_action(PerformActionError::InvalidTarget);continue
+                    }
+                }
+                let mut result = ActionType::None;
+                let (caster_uid, resolved_target_uid) = {
+                    let Ok((Some(client), game_entity, mind, _, Some(_), mut health, mut mana, status, _, queue)) =
+                        actors.get_mut(event.player)
+                    else {
+                        continue;
+                    };
+                    if health.is_dead() || status.is_action_blocked() {
+                        client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                        continue;
+                    }
+                    if let ActionTarget::Entity(uid) = target {
+                        if *uid != 0 && *uid != game_entity.unique_id && lookup.get_entity_for_id(*uid).is_none() {
+                            client.reject_action(PerformActionError::InvalidTarget);
+                            continue;
+                        }
+                    }
+                    if health.current_health <= skill.consumed_hp {
+                        client.reject_action(PerformActionError::InsufficientHP);
+                        continue;
+                    }
+                    let destination = if let Some(range) = blink {
+                        let Some(dest) = positions.get(event.player).ok()
+                            .filter(|_| !status.is_movement_blocked())
+                            .and_then(|pos| blink_destination(pos, target, range, &navmesh)) else {
+                            client.reject_action(PerformActionError::InvalidDistance);
+                            continue;
+                        };
+                        Some(dest)
+                    } else { None };
+                    if skill.consumed_mp > 0 {
+                        let Some(ref mut mana_ref) = mana else {
+                            client.reject_action(PerformActionError::InsufficientMP);
+                            continue;
+                        };
+                        if mana_ref.current_mana < skill.consumed_mp {
+                            client.reject_action(PerformActionError::InsufficientMP);
+                            continue;
+                        }
+                        mana_ref.spend(skill.consumed_mp);
+                    }
+                    if skill.consumed_hp > 0 {
+                        health.reduce(skill.consumed_hp);
+                    }
+                    if let Some(dest) = destination {
+                        if let Some(mut mind) = mind { mind.reset(); }
+                        if let Some(mut queue) = queue {
+                            queue.clear();
+                            queue.push(Transition::force(AgentState::Idle));
+                        }
+                        positions.get_mut(event.player).unwrap().move_to(dest);
+                        let local = dest.to_local();
+                        result = ActionType::Teleport { destination: SkillPoint {
+                            region: local.0.id(), x: local.1.x.round() as i32,
+                            y: local.1.y.round() as i32, z: local.1.z.round() as i32,
+                        }};
+                    }
+                    let target_uid = match target {
+                        ActionTarget::Entity(uid) if *uid != 0 => *uid,
+                        _ => game_entity.unique_id,
+                    };
+                    (game_entity.unique_id, target_uid)
+                };
+
+                let instance = match action_ids.next() {
+                    0 => action_ids.next(),
+                    id => id,
+                };
+
+                if friendly.is_none() && revive.is_none() && blink.is_none() {
+                    if let Some(e)=lookup.get_entity_for_id(resolved_target_uid) {
+                        if let Ok((_,_,_,_,None,hp,_,mut status,..))=actors.get_mut(e) {
+                            if !hp.is_dead() {
+                                roll_and_apply_debuffs(skill,None,caster_uid,&mut status);
+                            }
+                        }
+                    }
+                }
+                if let Ok((Some(client), _, _, _, Some(mut player), ..)) = actors.get_mut(event.player) {
+                    player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
+                    let delay = skill.timings.preparation_time.saturating_add(skill.timings.cast_time);
+                    tracing::info!(instance, skill = skill.ref_id, delay, ?result, "B070 support cast");
+                    client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+                    collector.send_update(Update::update_all(
+                        event.player,
+                        PerformActionUpdate::Success {
+                            cast_type: SkillCastType::Buff,
+                            unknown: 0x30,
+                            skill_id: skill.ref_id,
+                            source: caster_uid,
+                            instance,
+                            unknown_4: 0,
+                            target: revive.as_ref().map_or(resolved_target_uid,|c|c.target),
+                            unknown_5: 1,
+                            kind: result,
+                        },
+                    ));
+                    if let Some(cast)=revive {
+                        pending.push(PendingBuff{actor:event.player,source:caster_uid,instance,
+                            effect:Support::Revive(cast),due:time.elapsed()+Duration::from_millis(delay.into())});
+                        continue;
+                    }
+                    if let Some((cast,recipients))=friendly {
+                        if delay>0 {
+                            pending.push(PendingBuff{actor:event.player,source:caster_uid,instance,
+                                effect:Support::Players(cast),due:time.elapsed()+Duration::from_millis(delay.into())});
+                            continue;
+                        }
+                        cast.release(event.player,&recipients,&mut actors,&action_ids,&collector,&mut pulses);
+                    }
+                    finish(event.player, &collector);
+                }
+                continue;
+            }
+        }
+
+        let Ok((Some(client), _, Some(mut mind), _, player, health, _, mut status, mut buffs, _)) =
+            actors.get_mut(event.player)
+        else {
+            continue;
+        };
+        match &event.input {
+            PerformAction::Do(action) => match action {
+                DoActionType::Attack { target } => match target {
+                    ActionTarget::Entity(unique_id) => {
+                        if health.is_dead() || status.is_action_blocked() {
+                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                            continue;
+                        }
+                        let Some(target) = lookup.get_entity_for_id(*unique_id) else {
+                            client.reject_action(PerformActionError::InvalidTarget);
+                            continue;
+                        };
+
+                        mind.switch_goal_notified(AgentGoal::attacking(target));
+                    },
+                    _ => client.reject_action(PerformActionError::InvalidTarget),
+                },
+                DoActionType::PickupItem { target } => match target {
+                    ActionTarget::Entity(unique_id) => {
+                        let Some(target) = lookup.get_entity_for_id(*unique_id) else {
+                            client.reject_action(PerformActionError::InvalidTarget);
+                            continue;
+                        };
+
+                        mind.switch_goal_notified(AgentGoal::picking_up(target));
+                    },
+                    _ => client.reject_action(PerformActionError::InvalidTarget),
+                },
+                DoActionType::Trace { .. } => {},
+                DoActionType::UseSkill { ref_id, target } => {
+                    if health.is_dead() || status.is_action_blocked() {
+                        client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                        continue;
+                    }
+                    match target {
+                        ActionTarget::Entity(unique_id) => {
+                            let Some(target) = lookup.get_entity_for_id(*unique_id) else {
+                                client.reject_action(PerformActionError::InvalidTarget);
+                                continue;
+                            };
+
+                            let Some(skill) = WorldData::skills().find_id(*ref_id) else {
+                                client.reject_action(PerformActionError::NotLearned);
+                                continue;
+                            };
+
+                            mind.switch_goal_notified(AgentGoal::attacking_with(target, skill));
+                        },
+                        _ => {
+                            warn!("Tried to use an attack skill on unsupported target.");
+                            client.reject_action(PerformActionError::InvalidTarget);
+                        },
+                    }
+                },
+                DoActionType::CancelBuff { ref_id, .. } => {
+                    if let Some(removed) = status.cancel_buff(*ref_id) {
+                        collector.send_update(Update::update_all(
+                            event.player,
+                            SingleBuffRemoved {
+                                count: 1,
+                                token: removed.token,
+                            },
+                        ));
+                        client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+                        client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                    } else if let Some(buffed) = buffs.as_deref_mut() {
+                        let matches_speed = buffed
+                            .speed_drug
+                            .as_ref()
+                            .is_some_and(|sd| sd.skill_id == *ref_id || sd.token == *ref_id);
+                        if matches_speed {
+                            if let Some(sd) = buffed.speed_drug.take() {
+                                collector.send_update(Update::update_all(
+                                    event.player,
+                                    SingleBuffRemoved {
+                                        count: 1,
+                                        token: sd.token,
+                                    },
+                                ));
+                                if let Some(p) = player {
+                                    clear_persisted_speed_drug(&tasks, &pool, p.character.id);
+                                }
+                            }
+                            client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                        } else {
+                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                        }
+                    } else {
+                        client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                    }
+                },
+            },
+            PerformAction::Stop => {
+                mind.reset();
+                finish(event.player, &collector);
+            },
+        }
+    }
+}

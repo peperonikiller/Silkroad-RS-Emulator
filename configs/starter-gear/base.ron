@@ -1,0 +1,20 @@
+// Grants shared by every new Character (mirrored from original SILKROAD_R_SHARD _AddNewChar_Channel
+// using verified active iSRO v1.696 Media.pk2 item codes and stack limits).
+(
+    version: 1,
+    sets: [
+        (
+            name: "all-characters",
+            applies_to: All,
+            grants: [
+                (code: "ITEM_ETC_HP_POTION_01", amount: 50),
+                (code: "ITEM_ETC_MP_POTION_01", amount: 50),
+                (code: "ITEM_ETC_SCROLL_RETURN_03", amount: 50),
+                (code: "ITEM_MALL_REVERSE_RETURN_SCROLL", amount: 10),
+                (code: "ITEM_MALL_REPAIR_HAMMER", amount: 10),
+                (code: "ITEM_MALL_SKILLPOINT_SCROLL", amount: 5),
+                (code: "ITEM_ETC_ARCHEMY_POTION_SPEED_11", amount: 10),
+            ],
+        ),
+    ],
+)

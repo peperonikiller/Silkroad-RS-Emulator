@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Silkroad SMC</title>
+    <link rel="stylesheet" href="/smc.css">
+    <script src="/smc.js" defer></script>
+</head>
+<body>
+    <aside class="sidebar">
+        <div class="brand"><span class="logo" aria-hidden="true">S</span><div><b>Silkroad SMC</b><small>iSRO v1.696</small></div></div>
+        <nav aria-label="صفحات اللوحة">
+            <button data-view="overview" aria-current="page"><span aria-hidden="true">◈</span> التشغيل والمراقبة</button>
+            <button data-view="rates"><span aria-hidden="true">≋</span> المعدلات والإعدادات</button>
+            <button data-view="world"><span aria-hidden="true">▥</span> المدن والمناطق</button>
+            <button data-view="systems"><span aria-hidden="true">▦</span> الأنظمة</button>
+            <button data-view="logs"><span aria-hidden="true">›_</span> سجل الخدمات</button>
+        </nav>
+        <div class="sidebar-footer"><i class="dot"></i> إدارة محلية <span dir="ltr">127.0.0.1</span></div>
+    </aside>
+    <main>
+        <header class="top">
+            <div class="profile"><label for="profile">بيئة السيرفر</label><select id="profile" disabled></select></div>
+            <div id="mode" class="tag">جارٍ الاتصال</div>
+        </header>
+        <div class="content">
+            <p id="feedback" role="status" hidden></p>
+            <section id="overview" class="page">
+                <div class="heading">
+                    <div><h1>التشغيل والمراقبة</h1><p id="checked">جارٍ فحص الخدمات</p></div>
+                    <div id="stack-actions" class="actions" hidden></div>
+                </div>
+                <div class="metrics" id="metrics"></div>
+                <div class="panel">
+                    <div class="panel-heading"><h2>الخدمات</h2><span id="operation"></span></div>
+                    <div class="table-wrap"><table>
+                        <thead><tr><th>الخدمة</th><th>العنوان</th><th>الحالة</th><th>PID</th><th>التحكم</th></tr></thead>
+                        <tbody id="service-rows"></tbody>
+                    </table></div>
+                </div>
+                <div class="panel status-notes">
+                    <h2>حالة الـ Agent</h2>
+                    <dl id="agent-details"></dl>
+                </div>
+            </section>
+            <section id="rates" class="page" hidden>
+                <div class="heading"><div><h1>المعدلات والإعدادات</h1><p>اترك القيمة فارغة لاستخدام إعداد السيرفر الأساسي. التغييرات تطبّق عند تشغيل Agent.</p></div></div>
+                <form id="rates-form">
+                    <div id="rates-fields" class="fields"></div>
+                    <div class="form-actions"><button type="submit" class="primary">حفظ المعدلات</button></div>
+                </form>
+            </section>
+            <section id="world" class="page" hidden>
+                <div class="heading"><div><h1>المدن والمناطق</h1><p>مجموعة واحدة ممكن تمثّل مدينة أو جزءًا من الخريطة باستخدام Region IDs من إصدار 1.696.</p></div></div>
+                <form id="world-form">
+                    <div class="panel">
+                        <div class="panel-heading"><h2>مجموعات المناطق</h2><button type="button" id="add-zone">＋ مجموعة</button></div>
+                        <p class="panel-note">الإغلاق عند تشغيل Agent يستبعد ملفات NavMesh والسباون لهذه المناطق. انقل الشخصيات منها قبل الإغلاق حتى تقدر تدخل العالم.</p>
+                        <div id="zone-rows"></div>
+                    </div>
+                    <div id="world-fields" class="fields world-fields"></div>
+                    <div class="form-actions"><button class="primary" type="submit">حفظ إعدادات العالم</button></div>
+                </form>
+                <div class="panel status-notes">
+                    <h2>Fortress وEvents</h2>
+                    <p>مفاتيح تشغيل الحروب والإيفنتات هتتاح بعد تنفيذ أنظمتها في السيرفر. مؤقتات الـ Uniques لها إعداد مستقل فوق.</p>
+                </div>
+            </section>
+            <section id="systems" class="page" hidden>
+                <div class="heading"><div><h1>الأنظمة</h1><p>الأنظمة الموجودة في المشروع وحالة إدارتها من اللوحة.</p></div><input id="system-search" type="search" placeholder="بحث بالاسم أو المجموعة" aria-label="بحث في الأنظمة"></div>
+                <div class="panel table-wrap"><table>
+                    <thead><tr><th>النظام</th><th>المجموعة</th><th>التحكم</th><th>التفاصيل</th></tr></thead>
+                    <tbody id="system-rows"></tbody>
+                </table></div>
+            </section>
+            <section id="logs" class="page" hidden>
+                <div class="heading"><div><h1>سجل الخدمات</h1><p>آخر 600 سطر من العمليات المشغلة باللوحة.</p></div>
+                <select id="log-filter" aria-label="تصفية الخدمات"><option value="">كل الخدمات</option><option value="agent">Agent</option><option value="gateway">Gateway</option></select></div>
+                <pre id="log-output" class="panel console" dir="ltr" tabindex="0"></pre>
+            </section>
+        </div>
+    </main>
+</body>
+</html>

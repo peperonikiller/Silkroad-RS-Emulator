@@ -1,0 +1,40 @@
+# Agent instructions for both Silkroad repositories
+
+## Order of work
+
+1. **Make the server work with the official iSRO 1.696 client first.** Start with the smallest reproducible interaction on the local test server. Record the client version, starting state, player action, expected response, observed response and any change after reconnecting.
+2. **Fix the server and shared protocol.** Trace the request from decoding through validation, state changes, persistence and outgoing messages. Cover success, rejection and interrupted or duplicate requests. Include messages to other players when relevant.
+3. **Verify with the official client.** Check the visible result and server state. Reconnect for durable changes. For multiplayer mechanics check both participants. If a live test cannot run, report it as pending. A passing packet test alone does not establish official compatibility.
+4. **Connect the Rust client to that same behavior.** Use the shared Rust crates, existing wire format and server acknowledgements. Test the same scenario and record any differences. If a feature already works officially, start from that evidence and address the Rust gap directly.
+
+The current development priority is official-client compatibility. Leave the F10 Item Mall for the final phase, after the owner provides a reference walkthrough. Preserve existing handling while it is deferred.
+
+## Project boundaries
+
+- Keep `Silkroad-RS-Emulator` and `Silkroad-Rust-Client` as siblings. The server repository owns packet definitions, authoritative simulation, validation, rewards and persistence. The Rust client owns input, presentation, playback and reconciliation.
+- Follow the actual 1.696 packet layout and order. Preserve existing clients when extending a shared type. Reuse a verified native interaction before adding a private extension. Never send experimental Rust-only messages to the official client.
+- For quests, shops, inventory, skills and progression, validate identifiers, range, permissions, costs, timing and eligibility on the server as applicable. Keep related inventory, currency and reward changes atomic. Check failed requests for unintended side effects.
+- Use project data and authorized local test observations. Mark guesses and local balancing decisions. A discovered request ID, a decoded asset or an empty success response does not prove a working feature.
+
+## Collaboration
+
+- Read the relevant README and existing tests first. Check the current branch, remotes and working tree. Fetch the team remote before starting connected work. Preserve other people's edits and avoid broad formatting changes.
+- Use a small feature branch and focused commits. When both repositories change, link the two pull requests, name the server revision the client needs and merge the server change first. Update documentation and regression tests with behavior changes.
+- Add a new migration for schema changes. Keep applied migrations stable. Test on an empty or disposable database first. Keep ports bound locally and leave active player sessions, saved characters and running services alone unless the requested work authorizes a change.
+- Keep account credentials, service tokens, player exports, logs, private captures, local settings, SDK binaries, game executables and PK2 archives out of Git. Share sanitized reproductions. Inspect the staged files before pushing, especially generated content.
+
+## Verification and handoff
+
+Run the relevant checks from the repository root. The server needs a migrated development database for SQLx. The client needs the sibling server checkout. Tests that require assets, accounts or a running host are separate from the default checks.
+
+```powershell
+# Server
+cargo check --locked --workspace
+cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-agent-persistence --lib --bins
+
+# Client
+cargo check --locked --all-targets
+cargo test --locked --bin silkroad-rust-client
+```
+
+For every handoff, state what changed, how to reproduce it, which checks ran, official-client results, Rust-client results and remaining unknowns. Call out any migration, restart, matched revision or manual test that is still required.

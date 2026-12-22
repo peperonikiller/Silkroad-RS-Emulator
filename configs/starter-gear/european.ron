@@ -1,0 +1,33 @@
+// European Starter Gear. Every matching set is additive.
+(
+    version: 1,
+    sets: [
+        (
+            name: "european-characters",
+            applies_to: Race(European),
+            grants: [],
+        ),
+
+        (name: "european-robe", applies_to: Clothing(Robe), grants: []),
+        (name: "european-light-armor", applies_to: Clothing(LightArmor), grants: []),
+        (name: "european-heavy-armor", applies_to: Clothing(HeavyArmor), grants: []),
+
+        (name: "european-one-hand-sword", applies_to: Weapon(OneHandSword), grants: [
+            (code: "ITEM_EU_SHIELD_01_A_DEF", placement: Equip(SecondaryWeapon)),
+        ]),
+        (name: "european-two-hand-sword", applies_to: Weapon(TwoHandSword), grants: []),
+        (name: "european-axe", applies_to: Weapon(Axe), grants: []),
+        (name: "european-warlock-staff", applies_to: Weapon(WarlockStaff), grants: [
+            (code: "ITEM_EU_SHIELD_01_A_DEF", placement: Equip(SecondaryWeapon)),
+        ]),
+        (name: "european-staff", applies_to: Weapon(Staff), grants: []),
+        (name: "european-crossbow", applies_to: Weapon(Crossbow), grants: [
+            (code: "ITEM_ETC_AMMO_BOLT_01", amount: 250, placement: Equip(SecondaryWeapon)),
+        ]),
+        (name: "european-dagger", applies_to: Weapon(Dagger), grants: []),
+        (name: "european-harp", applies_to: Weapon(Harp), grants: []),
+        (name: "european-cleric-rod", applies_to: Weapon(ClericRod), grants: [
+            (code: "ITEM_EU_SHIELD_01_A_DEF", placement: Equip(SecondaryWeapon)),
+        ]),
+    ],
+)

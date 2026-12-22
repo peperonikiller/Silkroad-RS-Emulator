@@ -1,0 +1,12 @@
+listen-address = "127.0.0.1"
+listen-port = 15779
+news-cache-duration = 2
+agent-healthcheck-interval = 5
+farms = ["JOYMAX"]
+
+[database]
+host = "127.0.0.1"
+port = __DB_PORT__
+user = "skrillax"
+password = "__DB_PASSWORD__"
+database = "skrillax"

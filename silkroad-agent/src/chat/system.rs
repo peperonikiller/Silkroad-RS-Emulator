@@ -1,0 +1,280 @@
+use crate::cmd::{CommandExecutionExt, Sender};
+use crate::comp::damage::Invincible;
+use crate::comp::monster::SpawnedBy;
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::visibility::{Invisible, Visibility};
+use crate::comp::GameEntity;
+use crate::event::SpawnMonster;
+use crate::game::drop::SpawnDrop;
+use crate::game::party::Parties;
+use crate::input::PlayerInputEvent;
+use crate::world::{EntityLookup, WorldData};
+use bevy::prelude::*;
+use silkroad_definitions::type_id::{
+    ObjectConsumable, ObjectConsumableCurrency, ObjectEntity, ObjectItem, ObjectNonPlayer, ObjectType,
+};
+use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_protocol::chat::{
+    ChatErrorCode, ChatMessage, ChatMessageResponse, ChatMessageResult, ChatSource, ChatTarget, ChatUpdate,
+};
+use silkroad_protocol::gm::{GmCommand, GmResponse};
+use tracing::{debug, info};
+
+fn can_send_message(message: &ChatMessage, player: &Player) -> bool {
+    match message.target {
+        ChatTarget::AllGm => player.user.permissions.can_open_console(),
+        ChatTarget::NPC | ChatTarget::Notice | ChatTarget::Global => false,
+        _ => true,
+    }
+}
+
+pub(crate) fn handle_chat(
+    mut query: Query<(Entity, &Client, &GameEntity, &Visibility, &Player)>,
+    lookup: Res<EntityLookup>,
+    others: Query<(&Client, &Player)>,
+    mut cmds: Commands,
+    mut reader: MessageReader<PlayerInputEvent<ChatMessage>>,
+    guilds: Res<super::guild::Directory>,
+    parties: Res<Parties>,
+) {
+    for event in reader.read() {
+        let Ok((entity, client, game_entity, visibility, player)) = query.get_mut(event.player) else {
+            continue;
+        };
+
+        let message = &event.input;
+
+        debug!(identifier = ?client.id(), "Received chat message: {} @ {}", message.message, message.index);
+        if !can_send_message(message, player) {
+            client.send(ChatMessageResponse::new(
+                ChatMessageResult::error(ChatErrorCode::InvalidTarget),
+                message.target,
+                message.index,
+            ));
+            continue;
+        }
+
+        match message.target {
+            ChatTarget::Guild => {
+                let result=if let Some((id,_))=guilds.0.get(&entity) {
+                    let update=ChatUpdate::new(ChatSource::guild(player.character.name.clone()),message.message.clone());
+                    for (other,(guild,_)) in &guilds.0 {
+                        if other!=&entity && guild==id {
+                            if let Ok((recipient,_))=others.get(*other){recipient.send(update.clone());}
+                        }
+                    }
+                    ChatMessageResult::Success
+                } else {ChatMessageResult::error(ChatErrorCode::InvalidTarget)};
+                client.send(ChatMessageResponse::new(result,message.target,message.index));
+            },
+            ChatTarget::All => {
+                if player.user.permissions.is_developer() && message.message.starts_with('.') {
+                    let message_without_dot = message.message.trim_start_matches('.');
+                    cmds.enqueue_chat_command(Sender::Player(entity), message_without_dot.to_string());
+                    continue;
+                }
+
+                visibility
+                    .entities_in_radius
+                    .iter()
+                    .filter_map(|entity| others.get(entity.0).ok())
+                    .for_each(|(client, _)| {
+                        client.send(ChatUpdate::new(
+                            ChatSource::all(game_entity.unique_id),
+                            message.message.clone(),
+                        ));
+                    });
+                client.send(ChatMessageResponse::new(
+                    ChatMessageResult::Success,
+                    message.target,
+                    message.index,
+                ));
+            },
+            ChatTarget::AllGm => {
+                if message.message.starts_with('.') {
+                    let message_without_dot = message.message.trim_start_matches('.');
+                    cmds.enqueue_chat_command(Sender::Player(entity), message_without_dot.to_string());
+                    continue;
+                }
+
+                others
+                    .iter()
+                    .filter(|(_, player)| player.user.permissions.can_open_console())
+                    .filter(|(_, other)| other.user.id != player.user.id)
+                    .for_each(|(client, _)| {
+                        client.send(ChatUpdate::new(
+                            ChatSource::allgm(game_entity.unique_id),
+                            message.message.clone(),
+                        ));
+                    });
+                client.send(ChatMessageResponse::new(
+                    ChatMessageResult::Success,
+                    message.target,
+                    message.index,
+                ));
+            },
+            ChatTarget::PrivateMessage => {
+                match message
+                    .recipient
+                    .as_ref()
+                    .and_then(|target| lookup.get_entity_for_name(target))
+                    .and_then(|entity| others.get(entity).ok())
+                {
+                    Some((other, _)) => {
+                        other.send(ChatUpdate::new(
+                            ChatSource::privatemessage(player.character.name.clone()),
+                            message.message.clone(),
+                        ));
+                        client.send(ChatMessageResponse::new(
+                            ChatMessageResult::Success,
+                            message.target,
+                            message.index,
+                        ));
+                    },
+                    None => {
+                        client.send(ChatMessageResponse::new(
+                            ChatMessageResult::error(ChatErrorCode::InvalidTarget),
+                            message.target,
+                            message.index,
+                        ));
+                    },
+                }
+            },
+            ChatTarget::Party => {
+                let result = if let Some(members) = parties.members(entity) {
+                    let update = ChatUpdate::new(ChatSource::party(player.character.name.clone()), message.message.clone());
+                    for (target, _) in members.iter().filter(|&&member| member != entity).filter_map(|&member| others.get(member).ok()) {
+                        target.send(update.clone());
+                    }
+                    ChatMessageResult::Success
+                } else {
+                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            _ => {},
+        }
+    }
+}
+
+pub(crate) fn handle_gm_commands(
+    query: Query<(Entity, &Client, &Position, &Player, Option<&Invincible>, Option<&Invisible>)>,
+    mut commands: Commands,
+    mut item_spawn: MessageWriter<SpawnDrop>,
+    mut monster_spawn: MessageWriter<SpawnMonster>,
+    mut reader: MessageReader<PlayerInputEvent<GmCommand>>,
+) {
+    for event in reader.read() {
+        let Ok((entity, client, position, player, invincible, invisible)) = query.get(event.player) else {
+            continue;
+        };
+        let command_id = event.input.command_id();
+        if !matches!(command_id, 6 | 7 | 14 | 15) || !player.user.permissions.can_execute(command_id as i16) {
+            warn!(user_id = player.user.id, command_id, "Rejected GM command: unauthorized or unsupported");
+            client.send(GmResponse::success_message(format!(
+                "Command {} not authorized or not supported.",
+                command_id
+            )));
+            continue;
+        }
+        info!(user_id = player.user.id, command_id, "Authorized staff command");
+
+        match &event.input {
+            GmCommand::SpawnMonster { ref_id, amount, rarity } => {
+                let valid = WorldData::characters().find_id(*ref_id).is_some_and(|entry| {
+                    entry.common.service
+                        && matches!(ObjectType::from_type_id(&entry.common.type_id),
+                            Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(_)))))
+                        && (u8::from(*rarity) == 0
+                            || *rarity == entry.rarity
+                            || (u8::from(entry.rarity) == 0 && matches!(u8::from(*rarity), 1 | 4 | 6 | 0x10 | 0x11 | 0x14 | 0x16)))
+                });
+                if !valid || !(1..=32).contains(amount) {
+                    warn!(user_id = player.user.id, ref_id, amount, "SpawnMonster rejected: invalid monster ID or count");
+                    client.send(GmResponse::success_message(format!(
+                        "Invalid monster ref_id {} or amount {} (must be 1..=32)",
+                        ref_id, amount
+                    )));
+                    continue;
+                }
+                for _ in 0..*amount {
+                    monster_spawn.write(SpawnMonster {
+                        ref_id: *ref_id,
+                        location: position.location(),
+                        spawner: Some(SpawnedBy::Player(entity)),
+                        rarity: (u8::from(*rarity) != 0).then_some(*rarity),
+                    });
+                }
+                client.send(GmResponse::success_message(format!(
+                    "Spawned {} of {}",
+                    *amount, ref_id
+                )));
+            },
+            GmCommand::MakeItem { ref_id, upgrade } => {
+                let Some(item) = WorldData::items().find_id(*ref_id).filter(|item| item.common.service) else {
+                    warn!(user_id = player.user.id, ref_id, "MakeItem rejected: item not found or disabled");
+                    client.send(GmResponse::success_message(format!(
+                        "Invalid item ref_id {}",
+                        ref_id
+                    )));
+                    continue;
+                };
+                let object_type = ObjectType::from_type_id(&item.common.type_id);
+                let item_type = if matches!(object_type, Some(ObjectType::Item(ObjectItem::Equippable(_)))) {
+                    ItemTypeData::Equipment {
+                        upgrade_level: *upgrade,
+                    }
+                } else if matches!(
+                    object_type,
+                    Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Currency(
+                        ObjectConsumableCurrency::Gold
+                    ))))
+                ) {
+                    ItemTypeData::Gold { amount: 1 }
+                } else if matches!(object_type, Some(ObjectType::Item(ObjectItem::Consumable(_)))) {
+                    ItemTypeData::Consumable { amount: 1 }
+                } else {
+                    warn!(user_id = player.user.id, ref_id, "MakeItem rejected: unsupported item type");
+                    client.send(GmResponse::success_message(format!(
+                        "Unsupported item type for ref_id {}",
+                        ref_id
+                    )));
+                    continue;
+                };
+                item_spawn.write(SpawnDrop::new(
+                    Item {
+                        reference: item,
+                        variance: None,
+                        type_data: item_type,
+                    },
+                    position.location(),
+                    None,
+                ));
+                client.send(GmResponse::success_message(format!("Dropped 1 of {}", item.common.id)));
+            },
+            GmCommand::Invincible => {
+                let text = if invincible.is_some_and(Invincible::gm_invincible) {
+                    commands.entity(entity).remove::<Invincible>();
+                    "Disabled invincibility"
+                } else {
+                    commands.entity(entity).try_insert(Invincible::from_command());
+                    "Enabled invincibility"
+                };
+                client.send(GmResponse::success_message(text.to_owned()));
+            },
+            GmCommand::Invisible => {
+                let text = if invisible.is_some_and(Invisible::gm_invisible) {
+                    commands.entity(entity).remove::<Invisible>();
+                    "Disabled invisibility"
+                } else {
+                    commands.entity(entity).try_insert(Invisible::from_command());
+                    "Enabled invisibility"
+                };
+                client.send(GmResponse::success_message(text.to_owned()));
+            },
+            _ => {},
+        }
+    }
+}

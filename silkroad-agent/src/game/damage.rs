@@ -1,0 +1,384 @@
+use crate::agent::goal::{AgentGoal, GoalTracker};
+use crate::agent::state::{AgentState, AgentStateQueue, Dead, Idle, PerformingSkill, Transition};
+use crate::comp::damage::{DamageReceiver, Invincible};
+use crate::comp::monster::{Monster, RandomStroll};
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::{Despawn, GameEntity, Health, Mana};
+use crate::event::{DamageReceiveEvent, EntityDeath};
+use crate::game::recovery::Recovery;
+use crate::game::status::roll_and_apply_debuffs;
+use crate::sync::{SynchronizationCollector, Update};
+use crate::world::EntityLookup;
+use bevy::prelude::*;
+use silkroad_game_base::{apply_snow_shield, BadStatusType};
+use silkroad_protocol::combat::{
+    ActionType, DamageContent, DamageKind, DamageValue, PerEntityDamage, PerformActionError, PerformActionResponse,
+    PerformActionUpdate, SkillRelease, SkillPartDamage,
+};
+use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, SingleBuffRemoved};
+
+pub(crate) fn handle_damage(
+    mut pulses:ResMut<super::pulses::Pulses>,
+    time:Res<Time>,
+    mut reader: MessageReader<DamageReceiveEvent>,
+    mut entities: Query<
+        (
+            &mut Health,
+            Option<&mut Mana>,
+            &mut AgentStateQueue,
+            &mut DamageReceiver,
+            &mut ActiveStatusEffects,
+            &GameEntity,
+            &Position,
+            Option<&mut GoalTracker>,
+            Option<&mut Player>,
+            Option<&Client>,
+            Option<&Invincible>,
+            Option<&PerformingSkill>,
+        ),
+        Without<Recovery>,
+    >,
+    collector: Res<SynchronizationCollector>,
+    mut entity_died: MessageWriter<EntityDeath>,
+    mut cmd: Commands,
+) {
+    let mut splash = Vec::new();
+    let mut batch = None;
+    for damage_event in reader.read() {
+        let key = (damage_event.source.0, damage_event.attack.instance,damage_event.primary.0);
+        if batch != Some(key) {
+            splash.clear();
+            batch = Some(key);
+        }
+        let indirect=damage_event.attack.secondary_effect;
+        let secondary = damage_event.target != damage_event.primary;
+        if secondary && !entities.get(damage_event.primary.0).is_ok_and(|(hp,_,_,_,_,id,..)| {
+            *id == damage_event.primary.1 && !hp.is_dead()
+        }) { continue; }
+        // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
+        let (attacker_entity, attacker_has_client, attacker_targeting_this, attacker_imbue) = {
+            let Ok((_, _, _, _, attacker_status, attacker, _, _, _, attacker_client, _, attacker_skill)) =
+                entities.get(damage_event.source.0)
+            else {
+                continue;
+            };
+            (
+                *attacker,
+                attacker_client.is_some(),
+                attacker_skill.is_some_and(|s| s.parameter.target.is_entity(damage_event.target.0)),
+                attacker_status.active_imbue().cloned(),
+            )
+        };
+
+        let Ok((
+            mut health,
+            mut mana,
+            mut controller,
+            mut receiver,
+            mut target_status,
+            target,
+            target_pos,
+            mut target_goal,
+            mut target_player,
+            _maybe_client,
+            invincible,
+            _,
+        )) = entities.get_mut(damage_event.target.0)
+        else {
+            continue;
+        };
+
+        if attacker_entity != damage_event.source.1 || *target != damage_event.target.1 {
+            continue;
+        }
+
+        if health.is_dead() {
+            if secondary || indirect { continue; }
+            if damage_event.attack.prepared {
+                collector.send_update(Update::update_all(damage_event.source.0, SkillRelease::Failure {
+                    instance: damage_event.attack.instance, error: 0,
+                }));
+            }
+            if attacker_has_client {
+                collector.send_update(Update::self_update(
+                    damage_event.source.0,
+                    PerformActionResponse::Stop(PerformActionError::Completed),
+                ));
+            }
+            if attacker_targeting_this {
+                cmd.entity(damage_event.source.0)
+                    .try_remove::<PerformingSkill>()
+                    .try_insert(Idle);
+            }
+            continue;
+        }
+
+        // 2. Resolve each hit instance (1 for single-hit, 2 for Sword/Blade/Dual Axe/Dagger `mc` attacks, etc.)
+        let hp_before = health.current_health;
+        let mut total_applied = 0u64;
+        let mut any_non_blocked = false;
+        let mut any_knockdown = false;
+        let mut hit_parts = Vec::with_capacity(damage_event.hits.len().max(1));
+
+        for hit in &damage_event.hits {
+            if health.is_dead() {
+                hit_parts.push(SkillPartDamage::Default(DamageValue::new(DamageKind::Standard, 0)));
+                continue;
+            }
+            let raw_amount = if invincible.is_some() || hit.is_blocked {
+                0
+            } else {
+                hit.amount
+            };
+
+            let amount = if raw_amount > 0 {
+                let snow_pct = target_status.snow_shield_pct();
+                if snow_pct > 0.0 {
+                    if let Some(ref mut target_mana) = mana {
+                        let outcome = apply_snow_shield(raw_amount, snow_pct, target_mana.current_mana);
+                        if outcome.mp_drained > 0 {
+                            target_mana.spend(outcome.mp_drained);
+                        }
+                        outcome.hp_damage_final
+                    } else {
+                        raw_amount
+                    }
+                } else {
+                    raw_amount
+                }
+            } else {
+                0
+            };
+
+            if !hit.is_blocked {
+                any_non_blocked = true;
+            }
+            if hit.is_knockdown {
+                any_knockdown = true;
+            }
+            if amount > 0 {
+                total_applied = total_applied.saturating_add(u64::from(amount));
+                // Receiving damage breaks Sleep immediately (SR_GameServer.exe BadStatus rule)
+                target_status.bad_status.on_damage_received();
+                health.reduce(amount);
+            }
+
+            let damage_kind = if hit.is_crit {
+                DamageKind::Critical
+            } else {
+                DamageKind::Standard
+            };
+            let damage_data = if hit.is_blocked {
+                SkillPartDamage::Block
+            } else if health.is_dead() {
+                SkillPartDamage::KillingBlow(DamageValue::new(damage_kind, amount))
+            } else if hit.is_knockdown {
+                SkillPartDamage::KnockDown(DamageValue::new(damage_kind, amount))
+            } else if hit.is_knockback {
+                SkillPartDamage::Knockback(DamageValue::new(damage_kind, amount))
+            } else {
+                SkillPartDamage::Default(DamageValue::new(damage_kind, amount))
+            };
+            hit_parts.push(damage_data);
+        }
+
+        if !indirect && !health.is_dead() && total_applied>0 && attacker_has_client {
+            pulses.damage(time.elapsed(),damage_event);
+        }
+        // 3. Record total damage + threat (for 1.15x aggro switching and EXP share)
+        receiver.record_damage_with_threat(attacker_entity.unique_id, total_applied, damage_event.threat_pct);
+
+        // 4. Roll skill & imbue debuffs on living non-blocked targets
+        if !indirect && any_non_blocked && !health.is_dead() {
+            roll_and_apply_debuffs(
+                damage_event.attack.skill,
+                attacker_imbue.as_ref(),
+                attacker_entity.unique_id,
+                &mut target_status,
+            );
+            if any_knockdown {
+                target_status
+                    .bad_status
+                    .apply(BadStatusType::KnockDown, 2_500, 0, 1, attacker_entity.unique_id);
+            }
+        }
+
+        let part = PerEntityDamage { target: target.unique_id, damage:hit_parts };
+        if indirect {
+            // HP sync carries the loss. Replaying B070 here would restart the summon animation.
+        } else if secondary {
+            splash.push(part);
+        } else {
+            let mut parts = vec![part];
+            parts.append(&mut splash);
+            let kind = ActionType::Attack { damage: DamageContent {
+                damage_instances: parts[0].damage.len().clamp(1,u8::MAX as usize) as u8,
+                entities:parts,
+            }};
+            let instance = damage_event.attack.instance;
+            if damage_event.attack.prepared {
+                tracing::info!(
+                    instance,
+                    damage = total_applied,
+                    lethal = health.is_dead(),
+                    "B071 bow release"
+                );
+                collector.send_update(Update::update_all(
+                    damage_event.source.0,
+                    SkillRelease::Success {
+                        instance,
+                        target: target.unique_id,
+                        kind,
+                    },
+                ));
+            } else {
+                let packet = PerformActionUpdate::success(
+                    damage_event.attack.skill.ref_id,
+                    attacker_entity.unique_id,
+                    target.unique_id,
+                    instance,
+                    kind,
+                );
+                collector.send_update(Update::update_all(damage_event.source.0, packet));
+            }
+    
+        }
+
+        if health.is_dead() {
+            if let Some(goal) = target_goal.as_deref_mut() {
+                goal.reset();
+            }
+            if let Some(player) = target_player.as_deref_mut() {
+                player.last_death_pos = Some(*target_pos);
+            }
+            let (had_bad, removed_tokens) = target_status.clear_all();
+            for token in removed_tokens {
+                collector.send_update(Update::update_all(
+                    damage_event.target.0,
+                    SingleBuffRemoved { count: 1, token },
+                ));
+            }
+            if had_bad || target_status.last_sent_bad_status_mask != 0 {
+                target_status.last_sent_bad_status_mask = 0;
+                collector.send_update(Update::update_all(
+                    damage_event.target.0,
+                    EntityBarsUpdate {
+                        unique_id: target.unique_id,
+                        source: EntityBarUpdateSource::Damage,
+                        updates: EntityBarUpdates::Status {
+                            effects: 0,
+                            levels: Vec::new(),
+                        },
+                    },
+                ));
+            }
+            // Queue Stop(Completed) into SynchronizationCollector strictly AFTER 0xB070 KillingBlow
+            // so the client processes the killing blow first and then cleanly resets its attack state.
+            if !indirect && !secondary && attacker_has_client && !damage_event.attack.prepared {
+                collector.send_update(Update::self_update(
+                    damage_event.source.0,
+                    PerformActionResponse::Stop(PerformActionError::Completed),
+                ));
+            }
+            if !indirect && attacker_targeting_this && !damage_event.attack.prepared {
+                cmd.entity(damage_event.source.0)
+                    .try_remove::<PerformingSkill>()
+                    .try_insert(Idle);
+            }
+            entity_died.write(EntityDeath {
+                died: damage_event.target,
+                killer: Some(damage_event.source),
+            });
+            controller.clear();
+            controller.push(Transition::force(AgentState::Dead));
+        }
+        // Bard damage transfer only credits actual HP loss, excluding overkill and shields.
+        let removed = hp_before.saturating_sub(health.current_health);
+        if removed > 0 && damage_event.attack.skill.directed_damage().is_some() {
+            let params=&damage_event.attack.skill.params;
+            use silkroad_data::skilldata::SkillParam;
+            if params.iter().any(|p|matches!(p,SkillParam::Extension{tag,..} if tag=="lfst")) {
+                if let Some(pct)=params.iter().find_map(|p|match p {
+                    SkillParam::Extension{tag,values} if tag=="mwhs"=>values.first(),_=>None
+                }) {
+                    if let Ok((mut hp,..))=entities.get_mut(damage_event.source.0) {
+                        if !hp.is_dead(){hp.regenerate(super::revival::Restore::points(0,(*pct).min(100) as u8,removed));}
+                    }
+                }
+            }
+            for param in params {
+                if let silkroad_data::skilldata::SkillParam::DamageTransfer { hp: 0, mp } = *param {
+                    if let Ok((_, Some(mut mana), ..)) = entities.get_mut(damage_event.source.0) {
+                        mana.regenerate((u64::from(removed) * u64::from(mp.min(100)) / 100) as u32);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn attack_player(
+    mut query: Query<
+        (
+            &Health,
+            &DamageReceiver,
+            &mut GoalTracker,
+            &mut AgentStateQueue,
+            &RandomStroll,
+        ),
+        (With<Monster>, Without<Dead>),
+    >,
+    players: Query<(&GameEntity, &Position), (With<Player>, Without<Dead>, Without<Recovery>)>,
+    lookup: Res<EntityLookup>,
+    mut events: MessageReader<DamageReceiveEvent>,
+) {
+    for event in events.read() {
+        let Ok((health, receiver, mut goal, mut state, stroll)) = query.get_mut(event.target.0) else {
+            continue;
+        };
+        if health.is_dead() || stroll.returning {
+            continue;
+        }
+
+        // Resolve current target's unique_id (if any) for 1.15x threat hysteresis (0x0066C790)
+        let current_target_entity = goal.attack_target();
+        let current_target_uid = current_target_entity
+            .and_then(|ent| players.get(ent).ok())
+            .map(|(ge, _)| ge.unique_id);
+
+        let preferred_entity = receiver
+            .highest_threat_attacker(current_target_uid)
+            .and_then(|uid| lookup.get_entity_for_id(uid))
+            .filter(|&ent| {
+                players
+                    .get(ent)
+                    .is_ok_and(|(_, pos)| stroll.in_pursuit_area(pos.location()))
+            })
+            .or_else(|| {
+                players
+                    .get(event.source.0)
+                    .ok()
+                    .filter(|(_, pos)| stroll.in_pursuit_area(pos.location()))
+                    .map(|_| event.source.0)
+            });
+
+        let Some(chosen) = preferred_entity else {
+            continue;
+        };
+
+        if current_target_entity != Some(chosen) {
+            goal.switch_goal(AgentGoal::attacking(chosen));
+            state.push(Transition::force(AgentState::Idle));
+        }
+    }
+}
+
+pub(crate) fn handle_monster_death(query: Query<Entity, (Added<Dead>, With<Monster>)>, mut cmd: Commands) {
+    for entity in query.iter() {
+        cmd.entity(entity).try_insert(Despawn::despawn_after_seconds(5));
+    }
+}
