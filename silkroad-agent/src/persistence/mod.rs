@@ -49,8 +49,8 @@ struct PersistedComponents(Vec<PersistenceInfo>);
 
 mod paired;
 mod queue;
-pub(crate) use paired::{BalanceHold, BalanceWrite, PairedWrite};
-pub(crate) use queue::ProgressionWrites;
+pub(crate) use paired::{BalanceHold, BalanceWrite, HeldForReload, PairedWrite};
+pub(crate) use queue::{ProgressionWrites, WriteOutcome};
 
 #[derive(Resource, Default)]
 pub(crate) struct VitalWrites {

@@ -1,6 +1,6 @@
 //! Publish a public pile only after the matching wallet has paid for it.
 use super::*;
-use crate::persistence::BalanceWrite;
+use crate::persistence::{BalanceHold, BalanceWrite, WriteOutcome};
 use silkroad_protocol::inventory::{InventoryOperationError as Error, GOLD_DROP_MAX};
 use tokio::sync::oneshot::error::TryRecvError;
 
@@ -15,7 +15,7 @@ pub(super) struct Request {
 
 struct Transfer {
     request: Request,
-    write: BalanceWrite<bool, 1>,
+    write: BalanceWrite<WriteOutcome, 1>,
 }
 
 #[derive(Default)]
@@ -47,49 +47,44 @@ impl Pending {
         let write = writes
             .enqueue_wallet(vitals, tasks, account, character, async move {
                 // A stale wallet, wrong owner or replay must never produce another pile.
-                match sqlx::query("UPDATE characters SET gold=$1 WHERE id=$2 AND user_id=$3 AND gold=$4")
+                let result = sqlx::query("UPDATE characters SET gold=$1 WHERE id=$2 AND user_id=$3 AND gold=$4")
                     .bind(after)
                     .bind(character as i32)
                     .bind(account)
                     .bind(balance as i64)
                     .execute(&db)
-                    .await
-                {
-                    Ok(result) => result.rows_affected() == 1,
-                    Err(error) => {
-                        tracing::error!(%error, character, "Gold drop debit failed");
-                        false
-                    },
-                }
+                    .await;
+                WriteOutcome::of(result.map(|row| row.rows_affected()), character, "gold drop")
             })
             .ok_or(Error::Busy)?;
         self.0.push(Transfer { request, write });
         Ok(())
     }
 
+    /// `reconcile` receives the hold on the wallet. Keep it with the player
+    /// if the outcome is unknown.
     pub(super) fn finish(
         &mut self,
-        vitals: &mut VitalWrites,
         mut publish: impl FnMut(Position, u32),
-        mut reconcile: impl FnMut(Request, bool),
+        mut reconcile: impl FnMut(Request, WriteOutcome, BalanceHold),
     ) {
         let mut index = 0;
         while index < self.0.len() {
-            let paid = match self.0[index].write.result.try_recv() {
+            let outcome = match self.0[index].write.result.try_recv() {
                 Err(TryRecvError::Empty) => {
                     index += 1;
                     continue;
                 },
-                result => result.unwrap_or(false),
+                result => result.unwrap_or(WriteOutcome::Uncertain),
             };
             let Transfer { request, write } = self.0.swap_remove(index);
             // A player may have disconnected since the debit. Use the original
             // position and keep publication independent of the client handle.
-            if paid {
+            if outcome == WriteOutcome::Stored {
                 publish(request.position, request.amount as u32);
             }
-            reconcile(request, paid);
-            write.release(vitals);
+            let (_, hold) = write.into_parts();
+            reconcile(request, outcome, hold);
         }
     }
 }
@@ -110,6 +105,37 @@ mod tests {
         ));
         assert_eq!(debit(1, 1).unwrap(), 0);
         assert_eq!(debit(GOLD_DROP_MAX + 7, GOLD_DROP_MAX).unwrap(), 7);
+    }
+
+    #[test]
+    fn an_unknown_debit_publishes_no_pile_and_keeps_the_wallet_held() {
+        let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let tasks = TaskCreator::from(runtime.clone());
+        let mut vitals = VitalWrites::default();
+        let mut writes = ProgressionWrites::default();
+        let mut pending = Pending::default();
+        let request = Request {
+            player: Entity::PLACEHOLDER,
+            account: 1,
+            character: 11,
+            amount: 25,
+            position: Position::new(GlobalPosition(cgmath::Vector3::new(1., 2., 3.)), Heading(0.)),
+        };
+        for outcome in [WriteOutcome::Uncertain, WriteOutcome::Rejected, WriteOutcome::Stored] {
+            let write = writes.enqueue_wallet(&mut vitals, &tasks, 1, 11, async move { outcome }).unwrap();
+            runtime.block_on(writes.enqueue(&tasks, 1, async {})).unwrap();
+            // The reply is sent right after the queue moves on.
+            pending.0.push(Transfer { request, write });
+            let (mut piles, mut replies) = (0, vec![]);
+            while replies.is_empty() {
+                pending.finish(|_, _| piles += 1, |_, outcome, hold| replies.push((outcome, hold)));
+            }
+            assert_eq!(replies[0].0, outcome);
+            assert_eq!(piles, usize::from(outcome == WriteOutcome::Stored));
+            assert!(vitals.held(11));
+            drop(replies);
+            assert!(!vitals.held(11));
+        }
     }
 
     #[test]
@@ -184,17 +210,16 @@ mod tests {
                 let mut replies = vec![];
                 tokio::time::timeout(Duration::from_secs(5), async {
                     while replies.is_empty() {
-                        pending.finish(&mut vitals, |_, n| piles.push(n), |_, ok| replies.push(ok));
+                        pending.finish(|_, n| piles.push(n), |_, outcome, _| replies.push(outcome));
                         tokio::task::yield_now().await;
                     }
                 })
                 .await
                 .unwrap();
-                assert_eq!(replies, [paid]);
+                assert_eq!(replies, [if paid { WriteOutcome::Stored } else { WriteOutcome::Rejected }]);
                 pending.finish(
-                    &mut vitals,
                     |_, _| panic!("duplicate pile"),
-                    |_, _| panic!("duplicate reply"),
+                    |_, _, _| panic!("duplicate reply"),
                 );
                 assert_eq!(piles, [25]);
             }

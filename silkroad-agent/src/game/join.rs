@@ -14,6 +14,7 @@ use crate::game::inventory::current_unix_ms;
 use crate::game::item_chest::{queue_login_notify_check, PendingItemChest};
 use crate::game::recovery::Recovery;
 use crate::input::PlayerInputEvent;
+use crate::persistence::ProgressionWrites;
 use crate::sync::{SynchronizationCollector, Update};
 use crate::tasks::TaskCreator;
 use bevy::prelude::*;
@@ -57,6 +58,7 @@ pub(crate) fn load_finished(
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
     mut pending_item_chest: ResMut<PendingItemChest>,
+    mut writes: ResMut<ProgressionWrites>,
 ) {
     for event in reader.read() {
         let (
@@ -162,25 +164,31 @@ pub(crate) fn load_finished(
             let db = (**pool).clone();
             let char_id = player.character.id as i32;
             let now_unix = current_unix_ms();
-            let rx = tasks.create_task(async move {
-                let row: Option<(i32, i32, i32, i64)> = sqlx::query_as(
+            // Behind every queued change of this buff, from this session or the last.
+            let rx = writes.enqueue(&tasks, player.user.id, async move {
+                let row: Result<Option<(i32, i32, i32, i64)>, _> = sqlx::query_as(
                     "SELECT skill_id, bonus_percent, duration_ms, expires_at_ms \
                      FROM public.character_active_buffs WHERE character_id = $1",
                 )
                 .bind(char_id)
                 .fetch_optional(&db)
-                .await
-                .ok()
-                .flatten();
+                .await;
+                let row = row.unwrap_or_else(|error| {
+                    tracing::error!(%error, character_id = char_id, "Could not load the saved speed drug");
+                    None
+                });
                 match row {
                     Some((skill_id, bonus_percent, duration_ms, expires_at_ms)) if expires_at_ms > now_unix => {
                         Some((skill_id as u32, bonus_percent as u32, duration_ms as u32, expires_at_ms))
                     },
                     Some(_) => {
-                        let _ = sqlx::query("DELETE FROM public.character_active_buffs WHERE character_id = $1")
+                        let result = sqlx::query("DELETE FROM public.character_active_buffs WHERE character_id = $1")
                             .bind(char_id)
                             .execute(&db)
                             .await;
+                        if let Err(error) = result {
+                            tracing::error!(%error, character_id = char_id, "Could not remove the saved speed drug");
+                        }
                         None
                     },
                     None => None,

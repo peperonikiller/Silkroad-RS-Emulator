@@ -136,6 +136,16 @@ fn only_temporary_errors_are_retried() {
 }
 
 #[test]
+fn only_a_lost_connection_leaves_a_write_uncertain() {
+    let of = |result| WriteOutcome::of(result, 11, "test");
+    assert_eq!(of(Ok(1)), WriteOutcome::Stored);
+    assert_eq!(of(Ok(0)), WriteOutcome::Rejected);
+    assert_eq!(of(Err(sqlx::Error::PoolTimedOut)), WriteOutcome::Rejected);
+    assert_eq!(of(Err(sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into()))), WriteOutcome::Uncertain);
+    assert_eq!(of(Err(sqlx::Error::WorkerCrashed)), WriteOutcome::Uncertain);
+}
+
+#[test]
 fn a_lost_save_ends_the_session_and_then_frees_the_account() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let tasks = TaskCreator::from(runtime.clone());
