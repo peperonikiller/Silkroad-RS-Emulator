@@ -2,7 +2,7 @@
 
 ## Read first
 
-Before planning or changing code, read [ROADMAP.md](ROADMAP.md) and check the [shared progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) when connected. For unassigned work, choose the highest-priority open feature and check for concurrent work. Follow the owner's explicit assignment when one is given. Include the roadmap priority and verification stage in the handoff.
+Before planning or changing code, read [ROADMAP.md](ROADMAP.md) and check the [shared progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) when connected. For unassigned work, choose the highest-priority open feature and check for concurrent work in the [agent notes](Notes/README.md) of both repositories. Follow the owner's explicit assignment when one is given. Include the roadmap priority and verification stage in the handoff.
 
 ## Order of work
 
@@ -22,6 +22,7 @@ The current development priority is official-client compatibility. Leave the F10
 
 ## Collaboration
 
+- Before editing, add a note for the task by following [Notes/README.md](Notes/README.md). Keep its status current and set it to Handoff or Done before merging.
 - After the roadmap, read the relevant README and existing tests. Check the current branch, remotes and working tree. Fetch the team remote before starting connected work. Preserve other people's edits and avoid broad formatting changes.
 - Use a small feature branch and focused commits. When both repositories change, link the two pull requests, name the server revision the client needs and merge the server change first. Update documentation and regression tests with behavior changes.
 - Add a new migration for schema changes. Keep applied migrations stable. Test on an empty or disposable database first. Keep ports bound locally and leave active player sessions, saved characters and running services alone unless the requested work authorizes a change.
@@ -41,4 +42,4 @@ cargo check --locked --all-targets
 cargo test --locked --bin silkroad-rust-client
 ```
 
-For every handoff, state what changed, how to reproduce it, which checks ran, official-client results, Rust-client results and remaining unknowns. Call out any migration, restart, matched revision or manual test that is still required.
+For every handoff, use the task's note to state what changed, how to reproduce it, which checks ran, official-client results, Rust-client results and remaining unknowns. Call out any migration, restart, matched revision or manual test that is still required.
