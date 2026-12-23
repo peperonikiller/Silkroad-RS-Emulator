@@ -12,7 +12,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 347F | 1 | 00D41780 | — | Crest registration | Open |
 | 34A9 | 1 | 00D3E340 | — | Avatar magic option grant · `CIFGrantMagicAttributeWnd` caller `00B33770` | Open |
 | 7031 | 1 | 00D404A0 | 00DE4C00 | Guild recall answer · `CIFGuildSummonReq` sends two u32 fields, then 0 or 1 from `00B3C6F0` or `00B3C740` respectively | Open |
-| 703F | 1 | 00884D20 | 00DC6230 | NPC item action, mode 3 in repair writer | Open |
+| 703F | 1 | 00884D20 | 00DC6230 | Mode 3 asserts false before writing NPC u32 and slot u8. The two direct calls at `00C89ABB` and `00BAAEF5` pass modes 1 and 2. No mode 3 action confirmed. | No reachable caller identified |
 | 705B | 2 | 00D3CE20 | 00D99A60 | Return channel cancellation · `UIIT_MSG_TRANSITION_CANCEL_RESULT` | Implemented with checks |
 | 705D | 1 | 00D3F980 | 00DEB1C0 | One u32 from `0087B20C` near message codes `7C07` and `7C08`, purpose unresolved | Open |
 | 705E | 4 | 00D3F1E0 | — | Multiple subcommands, purpose unresolved | Open |
@@ -120,4 +120,4 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7534 | 1 | 00D42430 | 00DFE1E0 | Learn recipe · `UIIT_STT_MK_RC_LEARN_CONFIRM` | Open |
 | 7538 | 2 | 00D42270, 00EE1460 | 00DFF680 | Ultra Smith · `UIIT_MSG_ULTRA_SMITH_PRODUCT_FAIL` | Open |
 | 7539 | 2 | 00F98560, 00FB0980 | 00DC1CB0 | Unresolved | Open |
-| 7547 | 1 | 00884D20 | 00DDA240 | Special item repair branch | Open |
+| 7547 | 1 | 00884D20 | 00DDA240 | Pet window repair candidate. Mode 1 with window `7C` sends three u32 fields for NPC, window value at `+75C` and item index. `0088B8D0` looks up that window in both COS management (`00AD4110`) and the separate durability update (`00DC34C0`, kind 9, flag 10 hex). Reply 2 reads an error u16. | Open pending pet equipment and live confirmation |
