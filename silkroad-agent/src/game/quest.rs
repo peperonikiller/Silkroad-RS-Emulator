@@ -1276,7 +1276,7 @@ pub(crate) fn pickup(
         let Ok(mut drop) = drops.get_mut(event.drop) else { continue };
         let Some(id) = drop.quest_id else { continue };
         let Some(rule) = rules.by_id(id).filter(|rule| rule.definition.allowed(player.character.race)) else { continue };
-        if drop.owner != Some(EntityReference(event.player, *actor)) {
+        if !drop.owned_by(actor, player.character.id) {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::LockedByOthers));
             continue;
         }
@@ -1453,7 +1453,7 @@ pub(crate) fn apply_writes(
                     if let Some(plan) = inventory {
                         plan.apply(&mut player.inventory, player.client);
                     }
-                    clear_collection_drops(&mut drops, &mut commands, EntityReference(player.entity, *player.identity), id);
+                    clear_collection_drops(&mut drops, &mut commands, player.identity, player.player.character.id, id);
                     None
                 },
                 Ok(Ok(QuestWriteResult::Saved(row))) => {
@@ -1474,7 +1474,7 @@ pub(crate) fn apply_writes(
                         plan.apply(&mut player.inventory, player.client);
                     }
                     if state != QuestState::Hunting && quest.definition.collection.is_some() {
-                        clear_collection_drops(&mut drops, &mut commands, EntityReference(player.entity, *player.identity), id);
+                        clear_collection_drops(&mut drops, &mut commands, player.identity, player.player.character.id, id);
                     }
                     if row.reward_pending && !player.journal.settled.contains(&id) {
                         let target = EntityReference(player.entity, *player.identity);
@@ -1545,11 +1545,12 @@ pub(crate) fn apply_writes(
 fn clear_collection_drops(
     drops: &mut Query<(Entity, &mut Drop)>,
     commands: &mut Commands,
-    owner: EntityReference,
+    owner: &GameEntity,
+    character: u32,
     id: u32,
 ) {
     for (entity, mut drop) in drops {
-        if drop.owner == Some(owner) && drop.quest_id == Some(id) && !drop.claimed {
+        if drop.owned_by(owner, character) && drop.quest_id == Some(id) && !drop.claimed {
             drop.claimed = true;
             commands.entity(entity).try_despawn();
         }

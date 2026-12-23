@@ -91,6 +91,17 @@ impl Parties {
         self.next_id
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_test(members: &[Entity], settings: u8) -> Self {
+        let mut parties = Self::default();
+        let id = parties.create(members[0], settings);
+        for &member in &members[1..] {
+            parties.memberships.insert(member, id);
+            parties.groups.get_mut(&id).unwrap().members.push(member);
+        }
+        parties
+    }
+
     pub(crate) fn members(&self, member: Entity) -> Option<&[Entity]> {
         let id = self.memberships.get(&member)?;
         let party = self.groups.get(id)?;

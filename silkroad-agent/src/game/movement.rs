@@ -147,3 +147,69 @@ pub(crate) fn movement_monster(
         stroll.check_timer = Timer::new(Duration::from_secs(seconds), TimerMode::Once);
     }
 }
+
+#[test]
+fn a_monster_stunned_in_mid_swing_keeps_its_target_and_does_not_walk_home() {
+    use crate::agent::{component::AgentGoalReachedEvent, goal::apply_goal, state::*};
+    use crate::comp::{status::ActiveStatusEffects, GameEntity};
+    use silkroad_data::skilldata::{SkillParam, SkillType, TargetOption};
+    use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+    use silkroad_game_base::{BadStatusType, GlobalPosition, Heading};
+    for mid_swing in [true, false] {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<crate::config::GameConfig>()
+            .init_resource::<crate::sync::SynchronizationCollector>()
+            .init_resource::<crate::world::EntityLookup>()
+            .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+            .add_message::<StateTransitionEvent>()
+            .add_message::<AgentGoalReachedEvent>()
+            .add_message::<crate::input::PlayerInputEvent<silkroad_protocol::combat::PerformAction>>()
+            .add_message::<crate::event::EntityDeath>()
+            .add_systems(
+                Update,
+                (movement_monster, apply_goal, run_transitions, super::status::tick_status_and_buffs).chain(),
+            );
+        let at = || Position::new(GlobalPosition(cgmath::Vector3::new(10_000., 0., 10_000.)), Heading(0.));
+        let player = app
+            .world_mut()
+            .spawn((GameEntity { unique_id: 1, ref_id: 1 }, at(), Health::new(100), Player::for_test("player")))
+            .id();
+        let mut skill = super::status::tests::dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(1)]);
+        skill.target = TargetOption::ENEMY_PLAYER;
+        let skill = Box::leak(Box::new(skill));
+        let mut stroll = RandomStroll::new(at().location(), 500., 1..2);
+        stroll.leash = 500.;
+        stroll.home = GlobalLocation(cgmath::Vector2::new(10_100., 10_000.));
+        let mut goal = GoalTracker::default();
+        goal.switch_goal(AgentGoal::attacking_with(player, skill));
+        let mut status = ActiveStatusEffects::default();
+        status.bad_status.apply(BadStatusType::Stun, 2_000, 0, 1, 1);
+        let mut monster = app.world_mut().spawn((
+            GameEntity { unique_id: 2, ref_id: 2 },
+            at(),
+            Health::new(100),
+            stroll,
+            goal,
+            AgentStateQueue::default(),
+            MovementState::default_monster(),
+            Monster { target: Some(player), rarity: EntityRarity::new(false, EntityRarityType::Normal) },
+            DamageReceiver::default(),
+            status,
+        ));
+        if mid_swing {
+            monster.insert(PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(player), skill)));
+        } else {
+            monster.insert(Idle);
+        }
+        let monster = monster.id();
+        for _ in 0..4 {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(16));
+            app.update();
+        }
+        let monster = app.world().entity(monster);
+        assert!(monster.contains::<Idle>() && !monster.contains::<PerformingSkill>());
+        assert!(!monster.get::<RandomStroll>().unwrap().returning, "mid_swing={mid_swing}");
+        assert_eq!(monster.get::<GoalTracker>().unwrap().attack_target(), Some(player), "mid_swing={mid_swing}");
+    }
+}

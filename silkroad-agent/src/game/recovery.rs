@@ -543,7 +543,7 @@ mod tests {
                 Recovery { phase: Phase::AwaitingFinish, deadline: Duration::MAX },
             ))
             .id();
-        let mut tick = |app: &mut App| {
+        let tick = |app: &mut App| {
             app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(2));
             app.update();
             let deaths = app.world_mut().resource_mut::<Messages<EntityDeath>>().drain().count();

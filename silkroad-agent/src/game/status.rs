@@ -387,8 +387,9 @@ pub(crate) fn tick_status_and_buffs(
         }
 
         // 3. Enforce Hard CC (Stun / Freeze / Sleep / Petrify / Fear / Bind)
+        // A monster keeps its goal, or it would give up and walk home to heal.
         if status.is_action_blocked() && is_performing_skill {
-            if let Some(goal) = goal_tracker.as_deref_mut() {
+            if let Some(goal) = goal_tracker.as_deref_mut().filter(|_| player_opt.is_some()) {
                 goal.reset();
             }
             if player_opt.is_some() {
