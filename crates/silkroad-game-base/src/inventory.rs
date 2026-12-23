@@ -605,7 +605,8 @@ impl Inventory {
         }
         // 1.696 sends the full count for a regular bag drag. A smaller count
         // into an empty bag cell splits the stack (native 00D990E0).
-        if matches!((source, target), (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_))) {
+        let bag_pair = matches!((source, target), (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)));
+        if bag_pair {
             let item = self.items.get(&source).ok_or(MoveError::ItemDoesNotExist)?;
             let count = item.stack_size();
             if amount == 0 || amount > count {
@@ -615,7 +616,7 @@ impl Inventory {
                 if let Some(other) = self.items.get(&target) {
                     // A populated destination can only receive a standard capped
                     // merge. Never turn a stale split request into an item swap.
-                    if item.reference != other.reference
+                    if item.reference != other.reference || other.is_max_stacked()
                         || amount < other.reference.max_stack_size.saturating_sub(other.stack_size()).min(count)
                     {
                         return Err(MoveError::Impossible);
@@ -635,15 +636,25 @@ impl Inventory {
             }
         }
 
-        if let Some(mut source_item) = self.items.remove(&source) {
-            if let Some(mut target_item) = self.items.remove(&target) {
+        // Compute on copies. A rejected count or stack type must leave both
+        // slots and their queued database changes intact.
+        if let Some(mut source_item) = self.items.get(&source).copied() {
+            if let Some(mut target_item) = self.items.get(&target).copied() {
+                let max = source_item.reference.max_stack_size;
                 if source_item.reference.ref_id() == target_item.reference.ref_id()
-                    && source_item.reference.max_stack_size > 1
+                    && max > 1
                 {
-                    let available_on_target_stack = target_item.reference.max_stack_size - target_item.stack_size();
+                    if !(1..=max).contains(&target_item.stack_size()) || !(1..=max).contains(&source_item.stack_size()) {
+                        return Err(MoveError::Impossible);
+                    }
+                    let available_on_target_stack = max - target_item.stack_size();
                     if available_on_target_stack == 0 {
-                        self.items.insert(source, source_item);
-                        self.items.insert(target, target_item);
+                        // 1.696 00D9940E exchanges counts for a full bag target.
+                        // Keep equipped ammunition on its own validation path.
+                        if bag_pair && source_item.stack_size() < max {
+                            self.swap_occupied(source, target, source_item, target_item);
+                            return Ok(amount);
+                        }
                         return Ok(0);
                     }
 
@@ -652,6 +663,7 @@ impl Inventory {
                     target_item.change_stack_size(i16::try_from(moved).map_err(|_| MoveError::Impossible)?)?;
                     let new_type_data = target_item.type_data;
                     if moved == source_item.stack_size() {
+                        self.items.remove(&source);
                         self.changes.push(InventoryChange::RemoveItem { slot: source });
                     } else {
                         let old_data = source_item.type_data;
@@ -672,14 +684,10 @@ impl Inventory {
                     self.items.insert(target, target_item);
                     return Ok(moved);
                 } else {
-                    self.changes.push(InventoryChange::Swap {
-                        first_slot: source,
-                        second_slot: target,
-                    });
-                    self.items.insert(target, source_item);
-                    self.items.insert(source, target_item);
+                    self.swap_occupied(source, target, source_item, target_item);
                 }
             } else {
+                self.items.remove(&source);
                 self.changes.push(InventoryChange::MoveItem {
                     source_slot: source,
                     target_slot: target,
@@ -691,6 +699,12 @@ impl Inventory {
         }
 
         Ok(amount)
+    }
+
+    fn swap_occupied(&mut self, source: MainInventorySlot, target: MainInventorySlot, from: Item, to: Item) {
+        self.changes.push(InventoryChange::Swap { first_slot: source, second_slot: target });
+        self.items.insert(target, from);
+        self.items.insert(source, to);
     }
 
     pub fn get_equipment_item(&self, slot: EquipmentSlot) -> Option<&Item> {
@@ -1113,6 +1127,37 @@ mod test {
         assert_eq!(inv.move_item(bag(0), bag(1), 10).unwrap(), 10);
         assert!(inv.get_item_at(bag(0)).is_none());
         assert_eq!(inv.get_item_at(bag(1)).unwrap().stack_size(), 10);
+    }
+
+    #[test]
+    fn bag_full_stack_swaps_only_on_whole_drags_and_keeps_capped_merges() {
+        let stack = |amount| Item {
+            reference: &FIRST_ITEM_DATA,
+            variance: None,
+            type_data: ItemTypeData::Consumable { amount },
+        };
+        let mut inv = Inventory::new(19);
+        let counts = |inv: &Inventory| [0, 1].map(|i| inv.get_item_at(bag(i)).unwrap().stack_size());
+        inv.set_item(bag(0), stack(12)).unwrap();
+        inv.set_item(bag(1), stack(50)).unwrap();
+        for n in [0, 5, 13] {
+            assert!(inv.move_item(bag(0), bag(1), n).is_err());
+            assert_eq!(counts(&inv), [12, 50]);
+            assert!(inv.changes().is_empty());
+        }
+        assert_eq!(inv.move_item(bag(0), bag(1), 12).unwrap(), 12);
+        assert_eq!(counts(&inv), [50, 12]);
+        assert!(matches!(inv.changes().as_slice(), [InventoryChange::Swap { .. }]));
+        assert_eq!(inv.move_item(bag(0), bag(1), 50).unwrap(), 38);
+        assert_eq!(counts(&inv), [12, 50]);
+        assert_eq!(inv.changes().len(), 2);
+        inv.set_item(bag(0), stack(50)).unwrap();
+        assert_eq!(inv.move_item(bag(0), bag(1), 50).unwrap(), 0);
+        assert!(inv.changes().is_empty());
+        inv.set_item(bag(1), stack(51)).unwrap();
+        assert!(inv.move_item(bag(0), bag(1), 50).is_err());
+        assert_eq!(counts(&inv), [50, 51]);
+        assert!(inv.changes().is_empty());
     }
 
     #[test]

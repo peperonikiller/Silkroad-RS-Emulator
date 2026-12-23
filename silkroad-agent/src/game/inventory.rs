@@ -1513,6 +1513,47 @@ mod item_use_tests {
 
     #[tokio::test]
     #[ignore = "requires local Postgres, uses temporary tables only"]
+    async fn bag_full_stack_swap_commits_both_cells_or_neither() -> Result<(), sqlx::Error> {
+        use crate::comp::inventory::save_inventory;
+        use crate::game::equipment::{move_player_item, Wearer};
+        let (mut bag, from) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
+        let to = bag.slot_from_raw(18).unwrap();
+        let stack = *bag.get_item_at(from).unwrap();
+        bag.put_item_at(from, stack).unwrap();
+        bag.put_item_at(to, Item { type_data: ItemTypeData::Consumable { amount: 20 }, ..stack }).unwrap();
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .after_connect(|conn, _| Box::pin(async move {
+                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                Ok(())
+            }))
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
+        sqlx::raw_sql("CREATE TEMP TABLE character_items (
+            character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot),
+            CONSTRAINT reject_swap CHECK (slot <> 17 OR amount <> 20))")
+            .execute(&pool).await?;
+        save_inventory(&pool, 1, &bag.changes(), None).await?;
+        let state = || sqlx::query_as::<_, (i16, i16)>(
+            "SELECT slot, amount FROM pg_temp.character_items ORDER BY slot").fetch_all(&pool);
+        let wearer = Wearer::from_model(40, silkroad_game_base::Race::Chinese, "CHAR_CH_MAN_TEST", None);
+        assert!(move_player_item(&mut bag, wearer, from, to, 1).is_err());
+        assert!(bag.changes().is_empty());
+        assert_eq!(move_player_item(&mut bag, wearer, from, to, 2).unwrap(), 2);
+        let changes = bag.changes();
+        let error = save_inventory(&pool, 1, &changes, None).await.unwrap_err();
+        assert_eq!(error.as_database_error().unwrap().constraint(), Some("reject_swap"));
+        assert_eq!(state().await?, [(17, 2), (18, 20)]);
+        sqlx::query("ALTER TABLE pg_temp.character_items DROP CONSTRAINT reject_swap").execute(&pool).await?;
+        save_inventory(&pool, 1, &changes, None).await?;
+        assert_eq!(state().await?, [(17, 20), (18, 2)]);
+        assert_eq!(move_player_item(&mut bag, wearer, from, to, 20).unwrap(), 18);
+        save_inventory(&pool, 1, &bag.changes(), None).await?;
+        assert_eq!(state().await?, [(17, 2), (18, 20)]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires local Postgres, uses temporary tables only"]
     async fn stack_split_database_rejects_stale_source_and_occupied_target() -> Result<(), sqlx::Error> {
         let (mut bag, from) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
         let mut item = *bag.get_item_at(from).unwrap();
