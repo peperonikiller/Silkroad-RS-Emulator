@@ -144,7 +144,7 @@ impl Plugin for GamePlugin {
                     movement_monster.before(AgentSet::Transition),
                     tick_drop,
                     (handle_logout, tick_logout).chain(),
-                    handle_action,
+                    handle_action.before(AgentSet::Transition),
                     party::invitations,
                     party::appoint.after(party::invitations).before(party::matching),
                     party::matching.after(party::invitations),
