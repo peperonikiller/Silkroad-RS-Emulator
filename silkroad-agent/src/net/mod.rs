@@ -42,6 +42,7 @@ impl Plugin for NetworkPlugin {
             #[cfg(feature = "riding-horses")]
             let packets = silkroad_protocol::mounts::register_agent_packets(packets);
             let packets = silkroad_protocol::stall::register_agent_packets(packets);
+            let packets = silkroad_protocol::consignment::register_agent_packets(packets);
             Server::new_with_context_initializer(
                 self.server,
                 packets

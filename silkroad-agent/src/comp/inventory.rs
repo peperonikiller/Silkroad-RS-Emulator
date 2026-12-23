@@ -232,24 +232,22 @@ impl PlayerInventory {
 
         for item in items {
             let item_def = item_map.find_id(item.reference_id)?;
-            let type_data = Self::item_type_data_for(item_def, item)?;
             let slot = inventory.slot_from_raw(item.slot).ok()?;
-            inventory
-                .set_item(
-                    slot,
-                    Item {
-                        magic: item.magic,
-                        advanced: item.advanced,
-                        sockets: item.sockets,
-                        reference: item_def,
-                        variance: item.variance,
-                        type_data,
-                    },
-                )
-                .ok()?;
+            inventory.set_item(slot, Self::stored_item(item_def, item)?).ok()?;
         }
 
         Some(inventory)
+    }
+
+    pub(crate) fn stored_item(reference: &'static RefItemData, item: &CharacterWorldItem) -> Option<Item> {
+        Some(Item {
+            magic: item.magic,
+            advanced: item.advanced,
+            sockets: item.sockets,
+            reference,
+            variance: item.variance,
+            type_data: Self::item_type_data_for(reference, item)?,
+        })
     }
 
     fn item_type_data_for(ref_data: &RefItemData, item: &CharacterWorldItem) -> Option<ItemTypeData> {

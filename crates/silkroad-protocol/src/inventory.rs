@@ -281,6 +281,8 @@ impl InventoryOperationResponseData {
 pub enum ConsignmentErrorCode {
     #[silkroad(value = 0x700D)]
     NotEnoughGold,
+    #[silkroad(value = 0x701B)]
+    ListUnavailable,
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]

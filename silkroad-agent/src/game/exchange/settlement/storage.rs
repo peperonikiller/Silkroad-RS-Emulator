@@ -29,6 +29,10 @@ pub(in crate::game) struct Stored {
 }
 
 impl Stored {
+    pub(in crate::game) fn id(&self) -> i32 {
+        self.id
+    }
+
     fn matches(&self, item: &OfferedItem) -> bool {
         self.slot == i16::from(item.raw())
             && u32::try_from(self.item_obj_id).ok() == Some(item.reference)

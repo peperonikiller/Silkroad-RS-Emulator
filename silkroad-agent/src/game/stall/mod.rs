@@ -3,7 +3,7 @@
 mod settlement;
 mod state;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod world;
 
 use crate::config::GameConfig;

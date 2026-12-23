@@ -43,6 +43,7 @@ pub(crate) mod attack;
 pub(crate) mod chest;
 pub(crate) mod combat_stats;
 mod damage;
+pub(crate) mod consignment;
 mod daylight;
 mod friends;
 pub(crate) mod social;
@@ -93,6 +94,7 @@ impl Plugin for GamePlugin {
         mounts::install(app);
         prompts::install(app);
         stall::install(app);
+        consignment::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

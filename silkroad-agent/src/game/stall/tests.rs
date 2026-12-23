@@ -1,3 +1,5 @@
+pub(in crate::game) mod database;
+
 use super::state::{Stall, PRICE_LIMIT, REOPEN_DELAY, VISITOR_LIMIT};
 use super::{blocked_for_owner, settlement::Sale, world, Command, StallBanner, Stalls};
 use crate::comp::{

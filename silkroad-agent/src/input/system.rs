@@ -83,6 +83,13 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
         },
         Err(other) => other,
     };
+    let packet = match crate::game::consignment::classify(packet) {
+        Ok(request) => {
+            cmd.write_message(PlayerInputEvent::new(entity, request));
+            return Ok(());
+        },
+        Err(other) => other,
+    };
     use silkroad_protocol::community::*;
     #[cfg(feature = "riding-horses")]
     if matches!(packet.opcode(), silkroad_protocol::mounts::RideRequest::ID | silkroad_protocol::mounts::CompanionRequest::ID) {
