@@ -6,11 +6,13 @@ use crate::agent::state::{
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::monster::{Monster, RandomStroll};
 use crate::comp::net::Client;
+use crate::comp::player::Player;
 use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
 use crate::comp::GameEntity;
 use crate::config::GameConfig;
 use crate::ext::Navmesh;
-use crate::game::attack::Attack;
+use crate::game::attack::{hostile_action_allowed, Attack};
 use crate::game::recovery::Recovery;
 use crate::game::macro_settings::MacroSession;
 use crate::world::monster_data::is_town;
@@ -180,14 +182,21 @@ pub(crate) fn apply_goal(
             Option<&RandomStroll>,
             Option<&MacroSession>,
             Option<&Client>,
+            Has<Player>,
+            Option<&ActiveStatusEffects>,
         ),
         Without<Dead>,
     >,
-    target_query: Query<(&Position, Option<&Dead>, Has<Monster>), Without<Recovery>>,
+    target_query: Query<(&Position, Option<&Dead>, Has<Monster>, Has<Player>), Without<Recovery>>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
 ) {
-    for (game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, macro_session, client) in query.iter_mut() {
+    for (game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, macro_session, client, is_player, status) in query.iter_mut() {
+        // Hold the goal while stunned. A rooted agent may still act in place.
+        if goal.has_goal() && status.is_some_and(ActiveStatusEffects::is_action_blocked) {
+            continue;
+        }
+        let rooted = status.is_some_and(ActiveStatusEffects::is_movement_blocked);
         let auto_hunt = macro_session.is_some_and(MacroSession::hunt_active);
         match &goal.goal {
             AgentGoal::Attacking(args) => {
@@ -198,7 +207,7 @@ pub(crate) fn apply_goal(
                 {
                     continue;
                 }
-                let Ok((target_pos, dead, target_monster)) = target_query.get(args.target) else {
+                let Ok((target_pos, dead, target_monster, target_player)) = target_query.get(args.target) else {
                     if let Some(client) = client.filter(|_| goal.should_notify()) {
                         client.reject_action(PerformActionError::InvalidTarget);
                     }
@@ -208,7 +217,7 @@ pub(crate) fn apply_goal(
 
                 let zone_allows = !(stroll.is_some() || target_monster)
                     || (!is_town(position.location().region()) && !is_town(target_pos.location().region()));
-                if dead.is_some() || !zone_allows {
+                if dead.is_some() || !zone_allows || !hostile_action_allowed(is_player, target_player) {
                     if inventory.is_some() {
                         tracing::info!(source = game_entity.unique_id, dead = dead.is_some(), zone_allows, "attack cancelled");
                     }
@@ -264,7 +273,7 @@ pub(crate) fn apply_goal(
                     let target_state =
                         AgentState::PerformSkill(SkillParameter::new(SkillTarget::Entity(args.target), skill));
                     state.push(Transition::create(target_state, TransitionPriority::Default, true));
-                } else {
+                } else if !rooted {
                     let approach_range = (range - 5.0).max(5.0);
                     let destination = if range_to_target <= range_squared {
                         target_pos.location()
@@ -305,6 +314,9 @@ pub(crate) fn apply_goal(
                 }
             },
             AgentGoal::Moving(target) => {
+                if rooted {
+                    continue;
+                }
                 let mut next_state: Option<AgentState> = None;
                 match target {
                     MovingGoal::Direction(dir) => {
@@ -343,7 +355,7 @@ pub(crate) fn apply_goal(
                 }
             },
             AgentGoal::PickingUp(args) => {
-                let Ok((target_pos, _, _)) = target_query.get(args.target) else {
+                let Ok((target_pos, _, _, _)) = target_query.get(args.target) else {
                     goal.reset();
                     continue;
                 };
@@ -365,7 +377,7 @@ pub(crate) fn apply_goal(
                         let next_state = AgentState::PickingUp((*args).into());
                         state.push(Transition::create(next_state, TransitionPriority::Default, true));
                     }
-                } else {
+                } else if !rooted {
                     let my_location = position.location();
                     let target_movement_pos = my_location.point_in_line_with_range(target_pos.location(), range - 0.1);
 
@@ -385,7 +397,7 @@ pub(crate) fn apply_goal(
                 }
             },
             AgentGoal::Following(args) => {
-                let Ok((target_pos, _, _)) = target_query.get(args.target) else {
+                let Ok((target_pos, _, _, _)) = target_query.get(args.target) else {
                     goal.reset();
                     continue;
                 };
@@ -393,7 +405,7 @@ pub(crate) fn apply_goal(
                 let distance_to_target = position.distance_to(target_pos);
                 if distance_to_target > settings.max_follow_distance.pow(2) {
                     goal.reset();
-                } else if distance_to_target > args.distance_squared {
+                } else if !rooted && distance_to_target > args.distance_squared {
                     let target_location = position.location().point_in_line_with_range(
                         target_pos.location(),
                         args.distance_squared.sqrt(),
