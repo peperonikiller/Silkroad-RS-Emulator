@@ -11,7 +11,7 @@ use cgmath::MetricSpace;
 use silkroad_protocol::local_guild::*;
 use crate::comp::inventory::PlayerInventory;
 use crate::event::ClientDisconnectedEvent;
-use crate::persistence::{BalanceWrite, ProgressionWrites, VitalWrites};
+use crate::persistence::{BalanceWrite, ProgressionWrites, VitalWrites, WriteOutcome};
 use sqlx::PgConnection;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -244,7 +244,11 @@ async fn found(pool: sqlx::PgPool, account: i32, actor: i32, name: String, gold:
             return Ok(outcome);
         }
         // A connection loss at COMMIT cannot safely be treated as a rollback.
-        Ok(if tx.commit().await.is_ok() { outcome } else { Founded::Reload })
+        Ok(match WriteOutcome::of(tx.commit().await.map(|()| 1), actor as u32, "guild creation") {
+            WriteOutcome::Stored => outcome,
+            WriteOutcome::Rejected => Founded::RolledBack,
+            WriteOutcome::Uncertain => Founded::Reload,
+        })
     };
     attempt.await.unwrap_or_else(|error: sqlx::Error| {
         tracing::error!(%error, "Guild creation rolled back");
