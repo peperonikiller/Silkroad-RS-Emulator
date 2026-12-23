@@ -1,4 +1,6 @@
 //! Private launcher service. Bind on loopback and terminate remote TLS at the host's proxy.
+mod login;
+
 use anyhow::{Context, Result};
 use axum::{
     body::{Body, Bytes},
@@ -59,6 +61,7 @@ struct Service {
     files: tokio::sync::Mutex<Vec<Arc<Source>>>,
     db: Option<PgPool>,
     registrations: Mutex<(Instant, u32)>,
+    login: login::Relay,
     hashing: Arc<Semaphore>,
     reads: Semaphore,
 }
@@ -231,7 +234,7 @@ async fn register(State(s): State<Shared>, Json(r): Json<Registration>) -> Code 
     }
 }
 
-fn app(root: PathBuf, db: Option<PgPool>) -> Router {
+fn app(root: PathBuf, db: Option<PgPool>, gateway_port: u16) -> Router {
     Router::new()
         .route("/v1/manifest", get(manifest))
         .route("/v1/watch/{generation}", get(watch))
@@ -239,12 +242,14 @@ fn app(root: PathBuf, db: Option<PgPool>) -> Router {
         .route("/v1/pack/{name}/{sha}", get(download))
         .route("/v1/parts/{name}/{sha}", post(batch))
         .route("/v1/register", post(register).layer(DefaultBodyLimit::max(1024)))
+        .route("/v1/login", post(login::sign_in).layer(DefaultBodyLimit::max(1024)))
         .layer(DefaultBodyLimit::max(16384))
         .with_state(Arc::new(Service {
             root,
             files: Default::default(),
             db,
             registrations: Mutex::new((Instant::now(), 0)),
+            login: login::Relay::new(gateway_port),
             hashing: Arc::new(Semaphore::new(2)),
             reads: Semaphore::new(6),
         }))
@@ -270,7 +275,10 @@ async fn main() -> Result<()> {
         .context("Apply the launcher email migration first")?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     println!("Launcher service on {}", listener.local_addr()?);
-    axum::serve(listener, app(root, Some(db))).await?;
+    let gateway_port = env::var("SILKROAD_LAUNCHER_GATEWAY_PORT")
+        .unwrap_or_else(|_| "15779".into())
+        .parse::<u16>()?;
+    axum::serve(listener, app(root, Some(db), gateway_port)).await?;
     Ok(())
 }
 
@@ -290,7 +298,7 @@ mod tests {
         })).connect(&env::var("DATABASE_URL")?).await?;
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let url = format!("http://{}/v1/register", listener.local_addr()?);
-        let service = app(PathBuf::new(), Some(pool.clone()));
+        let service = app(PathBuf::new(), Some(pool.clone()), 0);
         let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
         let http = reqwest::Client::builder().no_proxy().build()?;
         let mut r = Registration {
@@ -346,7 +354,7 @@ mod publication {
         }
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let base = format!("http://{}/v1", listener.local_addr()?);
-        let service = app(dir.path().into(), None);
+        let service = app(dir.path().into(), None, 0);
         let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
         let http = reqwest::Client::builder().no_proxy().build()?;
         let initial: Vec<Pack> = http.get(format!("{base}/manifest")).send().await?.json().await?;

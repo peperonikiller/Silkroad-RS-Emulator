@@ -8,6 +8,14 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 
 **Development priority** — get each interaction working with the official client, verify the result on the server, then bring the Rust client up to the same behavior. Read [AGENTS.md](AGENTS.md) before contributing. The F10 Item Mall is reserved for the final phase.
 
+## Current status
+
+Remote Rust sign-in now uses the [HTTPS launcher service](docs/launcher-service.md#remote-sign-in). Deploy the service and allow `POST /v1/login` through the HTTPS proxy before distributing the new client. No new migration is required for login or cooldowns. Existing official clients keep their native login path.
+
+HP, MP and Vigor each have a separate cooldown. The item consumed sets the timer for its whole group, even if the player switches stacks. See [cooldown durations, status effects and test cases](docs/auto-potion.md#recovery-item-cooldowns).
+
+The [roadmap](ROADMAP.md#current-progress) tracks open live checks for repairs, player exchange, riding and alchemy. The Rust alchemy window is still pending.
+
 ## Start here
 
 | If you're working on | Start with |
@@ -15,6 +23,7 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 | Login, roster and world entry | [Gateway](silkroad-gateway/src), [agent login](silkroad-agent/src/login), [login notes](docs/official-login-and-movement.md) |
 | Packet layouts and pending requests | [Shared protocol](crates/silkroad-protocol), [request review](docs/official-request-review.md), [triage](docs/official-request-triage.md) |
 | Equipment | [Slot checks and test scenarios](docs/equipment-moves.md) |
+| Trading and mounts | [Exchange settlement](docs/player-trading.md), [riding and dismount](docs/riding-horses.md) |
 | Alchemy | [1.696 requests, rates, item storage and verification](docs/alchemy.md) |
 | Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |

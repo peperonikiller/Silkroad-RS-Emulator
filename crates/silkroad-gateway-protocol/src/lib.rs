@@ -148,7 +148,7 @@ impl SecurityError {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
+#[derive(Clone, Deserialize, Serialize, ByteSize)]
 pub enum LoginResult {
     #[silkroad(value = 1)]
     Success {
@@ -161,6 +161,16 @@ pub enum LoginResult {
     LoginError { error: SecurityError },
     #[silkroad(value = 3)]
     Unknown,
+}
+
+impl std::fmt::Debug for LoginResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Success { .. } => f.write_str("Success([REDACTED])"),
+            Self::LoginError { error } => f.debug_tuple("LoginError").field(error).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
 }
 
 impl LoginResult {
@@ -319,13 +329,19 @@ impl PatchResponse {
 }
 
 #[derive(Clone, Serialize, Deserialize, ByteSize, Packet)]
-#[packet(opcode = 0x610A)]
+#[packet(opcode = 0x610A, encrypted = true)]
 pub struct LoginRequest {
     pub unknown_1: u8,
     pub username: String,
     pub password: String,
     pub shard_id: u16,
     pub unknown_2: u8,
+}
+
+impl LoginRequest {
+    pub fn new(username: String, password: String, shard_id: u16) -> Self {
+        Self { unknown_1: 18, username, password, shard_id, unknown_2: 0 }
+    }
 }
 
 impl std::fmt::Debug for LoginRequest {
@@ -617,6 +633,13 @@ mod tests {
             bytes.as_ref(),
             &[2, 9, 0, b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'1', 0xbd, 0x32]
         );
+    }
+
+    #[test]
+    fn login_packets_require_encryption_and_hide_session() {
+        assert!(LoginRequest::ENCRYPTED && LoginResponse::ENCRYPTED);
+        let response = LoginResponse::new(LoginResult::success(123456789, "127.0.0.1".into(), 15780));
+        assert!(!format!("{response:?}").contains("123456789"));
     }
 
     #[test]

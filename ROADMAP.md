@@ -5,7 +5,21 @@
 
 [Server roadmap](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/ROADMAP.md) · [Rust client roadmap](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/ROADMAP.md) · [Agent rules](AGENTS.md)
 
-## First milestone
+## Current progress
+
+The next priority is still a live repair and buyback comparison. The server already implements those operations. Capture any difference between the price shown, the amount charged and the saved state before changing the rules.
+
+| Area | Implemented or observed | Next verification |
+| --- | --- | --- |
+| Access and updates | Each server has a separate pack installation. Remote Rust sign-in uses the [HTTPS launcher service](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/launcher-service.md#remote-sign-in). The agent consumes a session reservation. | Check a fresh remote install, registration, roster and reconnect from a second machine. |
+| 1 · Equipment | Single repair, Repair All, five-entry buyback and slot validation have automated coverage. Local tuning removes one point per 100 direct hits dealt or received, counted separately. | Run the checklist below, then compare paired rings, off-hands and broken equipment bonuses. |
+| 2 · Trading | Opt-in `player-exchange` handles offers, gold, cancellation and atomic settlement. The owner-side slot display and inventory refresh have been corrected in code. | Repeat the reported bow handoff with two official windows, then mixed clients. Confirm one item across both inventories after reconnect. |
+| 3 · Mounts | The official client successfully summoned, rode and dismissed an Ironclad Horse. The Rust client renders riders. The agent requires `riding-horses`. | Verify a second observer, region crossings, reconnect, other horse tiers and remaining pet interactions. |
+| 4 · Alchemy | The agent handles [six request families](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/alchemy.md). The official window submitted enhancement and stone requests. | Check that the result waits for the yellow progress bar and verify saved item changes. The Rust alchemy window remains open work. |
+| 5 · Combat | HP, MP and Vigor use independent [cooldown groups](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/auto-potion.md#recovery-item-cooldowns). Both clients were reported to restore the expected amounts. | Time grain and potion swaps on both origins, including Panic and Combustion, with the official client first. |
+| 6 · Quests | The last audit counted 454 of 1,248 records available. | Re-run the audit after changes and test a blocked chain through turn-in. |
+
+## Priority 1 playtest
 
 **Make equipment wear and repair work from combat through reconnect.** The agent and Rust client now handle wear, paid repairs and NPC buyback. The [merchant notes](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) separate packet tests from open gameplay checks. Start with one weapon and one repair NPC in the official client.
 

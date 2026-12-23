@@ -69,7 +69,7 @@ impl AuthResult {
 }
 
 #[derive(Clone, ByteSize, Deserialize, Serialize, Packet)]
-#[packet(opcode = 0x6103)]
+#[packet(opcode = 0x6103, encrypted = true)]
 pub struct AuthRequest {
     pub token: u32,
     pub username: String,
@@ -78,10 +78,24 @@ pub struct AuthRequest {
     pub mac_bytes: [u8; 6],
 }
 
+impl AuthRequest {
+    /// The agent consumes a gateway reservation. Keep the legacy password field
+    /// on the wire for compatibility, but never forward the account secret.
+    pub fn for_session(token: u32, username: String) -> Self {
+        Self {
+            token,
+            username,
+            password: String::new(),
+            unknown: 18,
+            mac_bytes: [0; 6],
+        }
+    }
+}
+
 impl std::fmt::Debug for AuthRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AuthRequest")
-            .field("token", &self.token)
+            .field("token", &"[REDACTED]")
             .field("username", &self.username)
             .field("password", &"[REDACTED]")
             .field("unknown", &self.unknown)
@@ -347,6 +361,14 @@ mod tests {
         bytes.clear();
         CancelLogoutResponse::Failure { reason: 0x804 }.write_to(&mut bytes, &ctx).unwrap();
         assert_eq!(bytes.as_ref(), &[2, 4, 8]);
+    }
+
+    #[test]
+    fn agent_handoff_uses_only_the_encrypted_reservation() {
+        assert!(AuthRequest::ENCRYPTED);
+        let request = AuthRequest::for_session(123456789, "test-user".into());
+        assert!(request.password.is_empty());
+        assert!(!format!("{request:?}").contains("123456789"));
     }
 
     #[test]
