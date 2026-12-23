@@ -1,0 +1,67 @@
+# Union party
+
+Switch: `party-extras` under `[game.systems]`. No migration.
+
+Two to four parties can form a union. All members see each other in the union window, with level and position. The leader of the party that starts it is the host.
+
+## Messages
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| 7597 | Client to server | `u32 target, u8 options` | Read from the client | 00D49260 |
+| 7598 | Client to server | `u32 target` | Read from the client | 00D497A0 |
+| 7599 | Client to server | Empty | Read from the client | 00D49C60 |
+| B597, B598, B59A | Server to client | `u8 1`, or `u8 2, u16 error` | Read from the client | 00DB8DC0, 00DBCCF0, 00DBD560 |
+| 3080 | Server to client | `u8 12` (new union) or `u8 13` (existing union), `u32 inviter, u8 options` | Read from the client | See `union_party.rs` |
+| 359C | Server to client | `u8 3, u32 union, u32 host party, u8 options, u8 count`, then per party `u8 2, u32 party, u32 leader, u8 settings, u8 count, members` | Read from the client | 00DCA2A0 |
+| 3864 | Server to client | `u8 type`, see below | Read from the client | 00DBFC00 |
+
+Members have the same layout as in the party list 3065.
+
+| 3864 type | Meaning | Layout after the type |
+| --- | --- | --- |
+| 1F | Union closed | `u32 union, u16 reason` |
+| 20 | Party joined | One party as in 359C |
+| 21 | Member joined another party | `u32 union, u32 party, member` |
+| 22 | Party left | `u32 union, u32 party, u16 reason` |
+| 23 | Member left another party | `u32 union, u32 party, u32 member, u16 reason` |
+| 25 | New host leader | `u32 union, u32 leader` |
+| 27 | Level and position | `u32 union, u32 party, u32 member, u8 22, u8 level, position` |
+| 28 | New party leader | `u32 union, u32 party, u32 leader` |
+
+The client stops with an error if 23, 25 or 28 name somebody who is not in its list. The server therefore compares each union with what every client already shows. Members of a party that changed get the whole list again. A client that was loading gets 22 for its own party, which clears its list, and then a new 359C.
+
+## Rules
+
+From the client text:
+
+- Only party leaders can ask, and only a party leader can be asked.
+- Both parties need experience and item share.
+- One Union Party Ticket is needed (`ITEM_ETC_UNION_PARTY_TICKET_GUILD` or `ITEM_ETC_UNION_PARTY_TICKET_GOLD`).
+- At most four parties. A party can be in one union only.
+- The union ends when the host leaves, when the host party ends or when one party is left.
+
+## Local choices
+
+- The ticket is taken when the other leader accepts, for a new union and for each further party. The players are linked after the database has stored it. If a party ends in that moment, the ticket is used up.
+- Only the host leader can invite. The three option bits are kept and shown, but have no effect.
+- An invitation ends after 30 seconds. The target must be in view.
+- Positions are sent once per second.
+- A dead leader cannot ask, accept or leave.
+
+## Not handled
+
+- 751A asks to bring a party member into an instance dungeon. The member gets a question with three numbers and a text, and answers it with 751C. The layouts are known (00D48FA0, 00D3C2F0). The server has no instance dungeons, so both requests stay unanswered.
+- The effect of the option bits 1, 2 and 8.
+- The Rust client does not know the union types of 3864. Leave the switch off for it.
+
+## Test with the official client
+
+1. Turn the switch on. Form two parties, both with experience and item share. Give one leader a ticket.
+2. The leader asks the other leader for a union. Accept. One ticket is gone, and all four players see both parties in the union window.
+3. Move one player. The others see the new position.
+4. Let a member of the second party leave and join again. Every window follows.
+5. Teleport one player and change a party meanwhile. The list is right after loading.
+6. Make somebody else the leader of each party.
+7. The second leader leaves the union. The window closes for everybody.
+8. Repeat with the host closing the union, and with the host party being disbanded.

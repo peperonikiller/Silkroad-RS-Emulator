@@ -57,6 +57,10 @@ pub enum PartyInvitation {
     Resurrection { inviter: u32 },
     #[silkroad(value = 5)]
     Guild { uid: u32, sender: String, guild: String },
+    #[silkroad(value = 12)]
+    UnionCreate { inviter: u32, options: u8 },
+    #[silkroad(value = 13)]
+    UnionInvite { inviter: u32, options: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
@@ -295,7 +299,7 @@ pub enum PartyMatchingMembers {
 }
 
 pub fn register_agent_packets(builder: PacketRegistryBuilder) -> PacketRegistryBuilder {
-    builder
+    crate::union_party::register(builder)
         .register_incoming::<PartyCreateRequest>()
         .register_incoming::<PartyInviteRequest>()
         .register_incoming::<PartyLeaveRequest>()
@@ -315,7 +319,6 @@ pub fn register_agent_packets(builder: PacketRegistryBuilder) -> PacketRegistryB
         .register_outgoing::<PartyJoinResponse>()
         .register_outgoing::<PartyAppointResponse>()
         .register_outgoing::<PartySnapshot>()
-        .register_outgoing::<PartyUpdate>()
         .register_outgoing::<PartyMatchingList>()
         .register_outgoing::<PartyMatchingPublished>()
         .register_outgoing::<PartyMatchingEdited>()

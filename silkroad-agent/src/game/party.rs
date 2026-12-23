@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::block_list::BlockKind;
 use silkroad_protocol::party::*;
+use silkroad_protocol::union_party::GroupUpdate;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
@@ -43,6 +44,10 @@ pub(crate) struct Parties {
     matching_requests: HashMap<Entity, MatchingRequest>,
     next_matching_request: u32,
     next_refresh: Duration,
+    /// Questions of systems that share the answer packet with the party.
+    pub(super) other_prompts: HashSet<Entity>,
+    /// Who left a party, and why, until the union party has read it.
+    pub(super) left: Vec<(Entity, u8)>,
 }
 
 struct Party {
@@ -79,7 +84,20 @@ struct MatchingRequest {
 }
 
 impl Parties {
-    pub(crate) fn has_prompt(&self, e: Entity) -> bool { self.pending.contains_key(&e) }
+    /// Any open question of the party, union party or academy.
+    pub(crate) fn has_prompt(&self, e: Entity) -> bool { self.owns_prompt(e) || self.other_prompts.contains(&e) }
+    pub(super) fn owns_prompt(&self, e: Entity) -> bool { self.pending.contains_key(&e) }
+
+    /// ID, members with the leader first, and settings of a formed party.
+    pub(super) fn formed(&self, member: Entity) -> Option<(u32, &[Entity], u8)> {
+        let id = *self.memberships.get(&member)?;
+        self.roster(id).map(|(members, settings)| (id, members, settings))
+    }
+
+    pub(super) fn roster(&self, id: u32) -> Option<(&[Entity], u8)> {
+        self.groups.get(&id).filter(|party| party.formed()).map(|party| (party.members.as_slice(), party.settings))
+    }
+
     fn create(&mut self, leader: Entity, settings: u8) -> u32 {
         self.next_id = self.next_id.checked_add(1).expect("party IDs exhausted");
         self.groups.insert(
@@ -98,12 +116,23 @@ impl Parties {
     #[cfg(test)]
     pub(crate) fn for_test(members: &[Entity], settings: u8) -> Self {
         let mut parties = Self::default();
-        let id = parties.create(members[0], settings);
-        for &member in &members[1..] {
-            parties.memberships.insert(member, id);
-            parties.groups.get_mut(&id).unwrap().members.push(member);
-        }
+        parties.form_for_test(members, settings);
         parties
+    }
+
+    #[cfg(test)]
+    pub(super) fn form_for_test(&mut self, members: &[Entity], settings: u8) -> u32 {
+        let id = self.create(members[0], settings);
+        for &member in &members[1..] {
+            self.join_for_test(id, member);
+        }
+        id
+    }
+
+    #[cfg(test)]
+    pub(super) fn join_for_test(&mut self, id: u32, member: Entity) {
+        self.memberships.insert(member, id);
+        self.groups.get_mut(&id).unwrap().members.push(member);
     }
 
     pub(crate) fn members(&self, member: Entity) -> Option<&[Entity]> {
@@ -185,26 +214,26 @@ impl Parties {
 
 #[derive(QueryData)]
 pub(crate) struct PartyPeer {
-    entity: Entity,
-    client: &'static Client,
-    player: &'static Player,
-    object: &'static GameEntity,
-    level: &'static Leveled,
-    health: &'static Health,
-    mana: &'static Mana,
-    position: &'static Position,
-    masteries: &'static MasteryKnowledge,
-    visibility: &'static Visibility,
-    blocks: Option<&'static BlockList>,
+    pub(super) entity: Entity,
+    pub(super) client: &'static Client,
+    pub(super) player: &'static Player,
+    pub(super) object: &'static GameEntity,
+    pub(super) level: &'static Leveled,
+    pub(super) health: &'static Health,
+    pub(super) mana: &'static Mana,
+    pub(super) position: &'static Position,
+    pub(super) masteries: &'static MasteryKnowledge,
+    pub(super) visibility: &'static Visibility,
+    pub(super) blocks: Option<&'static BlockList>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct MemberDisplay {
+pub(super) struct MemberDisplay {
     guild_id: Option<u32>,
     masteries: [u32; 2],
-    level: u8,
+    pub(super) level: u8,
     vitals: u8,
-    position: PartyPosition,
+    pub(super) position: PartyPosition,
 }
 
 impl MemberDisplay {
@@ -221,11 +250,11 @@ fn leading_masteries(knowledge: &MasteryKnowledge) -> [u32; 2] {
 }
 
 impl PartyPeerItem<'_, '_> {
-    fn ready(&self) -> bool {
+    pub(super) fn ready(&self) -> bool {
         self.player.character.state == SpawningState::Finished && !self.health.is_dead()
     }
 
-    fn display(&self, guilds: &Directory) -> MemberDisplay {
+    pub(super) fn display(&self, guilds: &Directory) -> MemberDisplay {
         let location = self.position.as_protocol();
         let [x, z, y] = [location.pos_x, location.pos_z, location.pos_y];
         let dungeon = location.region & 0x8000 != 0;
@@ -246,7 +275,7 @@ impl PartyPeerItem<'_, '_> {
         }
     }
 
-    fn member(&self, guilds: &Directory) -> PartyMember {
+    pub(super) fn member(&self, guilds: &Directory) -> PartyMember {
         let display = self.display(guilds);
         PartyMember {
             mask: 0xff,
@@ -374,8 +403,8 @@ pub(crate) fn invitations(
             || revivals.has_prompt(recipient, clock.elapsed())
             || exchanges.busy(recipient)
             || exchanges.busy(sender)
-            || parties.pending.contains_key(&recipient)
-            || parties.pending.contains_key(&sender)
+            || parties.has_prompt(recipient)
+            || parties.has_prompt(sender)
             || parties
                 .pending
                 .values()
@@ -433,7 +462,7 @@ fn attach_member(
     }
     joiner.client.send(PartyJoinResponse::Success { own_uid: joiner.object.unique_id });
     if !becoming_formed {
-        let update = PartyUpdate::Add { member: joiner.member(guilds) };
+        let update = GroupUpdate::from(PartyUpdate::Add { member: joiner.member(guilds) });
         for peer in party.members.iter().filter_map(|&member| players.get(member).ok()) {
             if peer.player.character.state == SpawningState::Finished {
                 peer.client.send(update.clone());
@@ -744,7 +773,7 @@ fn notify_leader(party: &Party, players: &Query<PartyPeer>) {
     let Ok(leader) = players.get(party.members[0]) else { return };
     for member in party.members.iter().filter_map(|&entity| players.get(entity).ok()) {
         if member.player.character.state == SpawningState::Finished {
-            member.client.send(PartyUpdate::SetLeader { uid: leader.object.unique_id });
+            member.client.send(GroupUpdate::from(PartyUpdate::SetLeader { uid: leader.object.unique_id }));
         }
     }
 }
@@ -773,14 +802,15 @@ fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed: Entity, re
     let Some(id) = parties.memberships.remove(&removed) else {
         return;
     };
+    parties.left.push((removed, reason));
     let party = parties.groups.get_mut(&id).unwrap();
     let was_formed = party.formed();
     if was_formed {
         if let Ok(player) = players.get(removed) {
-            let packet = PartyUpdate::Remove {
+            let packet = GroupUpdate::from(PartyUpdate::Remove {
                 uid: player.object.unique_id,
                 reason,
-            };
+            });
             for member in party.members.iter().filter_map(|&entity| players.get(entity).ok()) {
                 if member.player.character.state == SpawningState::Finished {
                     member.client.send(packet.clone());
@@ -805,7 +835,7 @@ fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed: Entity, re
             if was_formed {
                 if let Ok(player) = players.get(member) {
                     if player.player.character.state == SpawningState::Finished {
-                        player.client.send(PartyUpdate::Disband { reason: 0 });
+                        player.client.send(GroupUpdate::from(PartyUpdate::Disband { reason: 0 }));
                     } else {
                         parties.disband_after_load.insert(member);
                     }
@@ -814,8 +844,14 @@ fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed: Entity, re
         }
         parties.groups.remove(&id);
         parties.listings.remove(&id);
-    } else if leader_left && was_formed {
-        notify_leader(party, players);
+    } else if was_formed {
+        if leader_left {
+            notify_leader(party, players);
+        }
+        // A client that is loading missed its own removal.
+        if players.get(removed).is_ok_and(|peer| peer.player.character.state != SpawningState::Finished) {
+            parties.disband_after_load.insert(removed);
+        }
     }
 }
 
@@ -877,7 +913,7 @@ pub(crate) fn refresh(
                 player.client.send(roster);
             }
         } else if disband {
-            player.client.send(PartyUpdate::Disband { reason: 0 });
+            player.client.send(GroupUpdate::from(PartyUpdate::Disband { reason: 0 }));
         }
     }
 
@@ -904,13 +940,13 @@ pub(crate) fn refresh(
                 }
                 full_update |= display.needs_snapshot(&prior);
             }
-            changes.push(PartyUpdate::Refresh {
+            changes.push(GroupUpdate::from(PartyUpdate::Refresh {
                 uid: player.object.unique_id,
                 mask: 0x26,
                 level: display.level,
                 vitals: display.vitals,
                 position: display.position,
-            });
+            }));
         }
         if changes.is_empty() {
             continue;

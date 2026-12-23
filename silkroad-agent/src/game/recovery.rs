@@ -311,6 +311,11 @@ pub(crate) struct Recovery {
 }
 
 impl Recovery {
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self { phase: Phase::AwaitingFinish, deadline: Duration::MAX }
+    }
+
     pub(crate) fn accepts(&self, opcode: u16, now: Duration) -> bool {
         if now >= self.deadline {
             return false;

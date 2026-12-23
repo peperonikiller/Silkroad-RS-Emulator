@@ -1,6 +1,6 @@
 //! A 3080 reply has no invitation identifier. Route it once, from the state
 //! at the start of the frame, before an Update system can open a new prompt.
-use super::{exchange::Exchanges, party::Parties, revival::Offers};
+use super::{exchange::Exchanges, party::Parties, revival::Offers, union::Unions};
 use crate::{chat::guild::Directory, input::PlayerInputEvent};
 use bevy::prelude::*;
 use silkroad_protocol::party::InvitationAnswer;
@@ -12,6 +12,7 @@ pub(crate) enum Owner {
     Guild,
     Revival,
     Exchange,
+    Union,
 }
 
 #[derive(Message)]
@@ -21,8 +22,8 @@ pub(crate) struct Reply {
     pub input: InvitationAnswer,
 }
 
-fn unique(active: [bool; 4]) -> Option<Owner> {
-    let mut owners = [Owner::Party, Owner::Guild, Owner::Revival, Owner::Exchange]
+fn unique(active: [bool; 5]) -> Option<Owner> {
+    let mut owners = [Owner::Party, Owner::Guild, Owner::Revival, Owner::Exchange, Owner::Union]
         .into_iter()
         .zip(active)
         .filter_map(|(owner, enabled)| enabled.then_some(owner));
@@ -42,6 +43,7 @@ pub(super) fn route(
     guilds: Res<Directory>,
     offers: Res<Offers>,
     exchanges: Res<Exchanges>,
+    unions: Res<Unions>,
     time: Res<Time>,
 ) {
     let mut handled = HashSet::new();
@@ -51,10 +53,11 @@ pub(super) fn route(
             continue;
         }
         let Some(owner) = unique([
-            parties.has_prompt(player),
+            parties.owns_prompt(player),
             guilds.has_prompt(player),
             offers.has_prompt(player, time.elapsed()),
             exchanges.has_prompt(player),
+            unions.has_prompt(player),
         ]) else {
             continue;
         };
@@ -73,13 +76,14 @@ mod tests {
 
     #[test]
     fn ambiguity_and_unsolicited_answers_have_no_owner() {
-        for mask in 0..16usize {
+        for mask in 0..32usize {
             let active = std::array::from_fn(|i| mask & (1 << i) != 0);
             let expected = match mask {
                 1 => Some(Owner::Party),
                 2 => Some(Owner::Guild),
                 4 => Some(Owner::Revival),
                 8 => Some(Owner::Exchange),
+                16 => Some(Owner::Union),
                 _ => None,
             };
             assert_eq!(unique(active), expected);
@@ -108,6 +112,7 @@ mod tests {
             .init_resource::<Directory>()
             .init_resource::<Offers>()
             .init_resource::<Exchanges>()
+            .init_resource::<Unions>()
             .init_resource::<Seen>()
             .add_message::<PlayerInputEvent<InvitationAnswer>>()
             .add_message::<PlayerInputEvent<TradesAllowedResponse>>()
@@ -174,6 +179,7 @@ mod tests {
             .init_resource::<Directory>()
             .init_resource::<Offers>()
             .init_resource::<Exchanges>()
+            .init_resource::<Unions>()
             .add_message::<PlayerInputEvent<InvitationAnswer>>()
             .add_message::<Reply>()
             .add_systems(PreUpdate, route);

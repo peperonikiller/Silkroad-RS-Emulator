@@ -76,10 +76,12 @@ pub(crate) mod quest;
 pub(crate) mod recovery;
 mod scroll;
 mod spawn;
+mod spend_item;
 pub(crate) mod starter_gear;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
+pub(crate) mod union;
 mod unique;
 mod visibility;
 
@@ -93,6 +95,7 @@ impl Plugin for GamePlugin {
         mounts::install(app);
         prompts::install(app);
         block_list::install(app);
+        union::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

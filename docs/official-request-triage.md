@@ -115,8 +115,8 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7516 | 1 | 00D3FA30 | 00DE2920 | Free PvP · `UIIT_MGS_ERR_FRPVP_ON` | Open |
 | 7517 | 9 | 00D29F20, 00D2A770, 00D2B060 | 00DB7560 | Rename · `UIIT_MSG_ITEM_CHANGE_NAME_CONFIRM` | Open |
 | 7519 | 1 | 00D48EF0 | 00E0B0D0 | Unresolved | Open |
-| 751A | 1 | 00D48FA0 | 00E054B0 | Unresolved | Open |
-| 751C | 1 | 00D3C2F0 | 00DF8620 | Unresolved | Open |
+| 751A | 1 | 00D48FA0 | 00E054B0 | Party summon into an instance dungeon | Not handled, no such dungeons. See [party extras](systems/party_extras.md) |
+| 751C | 1 | 00D3C2F0 | 00DF8620 | Party summon into an instance dungeon | Not handled, no such dungeons. See [party extras](systems/party_extras.md) |
 | 751D | 1 | 00D491B0 | 00E0DE00 | Unresolved | Open |
 | 7533 | 8 | 00D41050, 00D41120, 00D41210, 00D412E0, 00D413B0, 00D41510, 00D415E0, 00D416B0 | 00DC89C0 | Job and alias · `UIIT_STT_CONFLICT_SECESSION_SUCCESS` | Open |
 | 7534 | 1 | 00D42430 | 00DFE1E0 | Learn recipe · `UIIT_STT_MK_RC_LEARN_CONFIRM` | Open |
