@@ -150,6 +150,78 @@ fn merchant_holds_inventory_and_wallet_until_reconciliation_or_final_disconnect(
     }
 }
 
+#[test]
+fn alchemy_holds_even_an_already_saved_result_until_the_bar_finishes() {
+    use crate::game::alchemy::Reply;
+    use silkroad_protocol::alchemy::{AlchemyItem, ReinforceResult};
+    use silkroad_protocol::inventory::RentInfo;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    let _guard = runtime.enter();
+    for success in [0, 1] {
+        let mut app = app();
+        let mut inv = fixture();
+        let gold = GoldPouch::new(500);
+        let mut draft = Draft::new(&inv, gold);
+        let slot = inv.slot_from_raw(17).unwrap();
+        let item = if success == 1 {
+            let replacement = weapon(59);
+            let data = crate::game::chest::build_item_content_data(&replacement);
+            draft.inventory.put_item_at(slot, replacement).unwrap();
+            Some(AlchemyItem {
+                rent: RentInfo::Empty,
+                res_id: data.res_id,
+                equipment: data.equipment_data.unwrap(),
+            })
+        } else {
+            draft.inventory.remove_from_slot(slot).unwrap();
+            None
+        };
+        inv.quest_pending = true;
+        let entity = app.world_mut().spawn((inv, gold)).id();
+        let receipt = Receipt::Alchemy {
+            reply: Box::new(Reply::Reinforce(ReinforceResult::Finished {
+                success,
+                method: 3,
+                slot: 17,
+                destroyed: (success == 0).then_some(1),
+                item,
+            })),
+            reveal_at: Duration::from_millis(2600),
+        };
+        let mut writes = ProgressionWrites::default();
+        let write = writes
+            .enqueue_wallet(&mut app.world_mut().resource_mut::<VitalWrites>(), &tasks, 1, 11, async {
+                Outcome::Saved
+            })
+            .unwrap();
+        let start = std::time::Instant::now();
+        while write.result.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::yield_now();
+        }
+        app.world_mut().resource_mut::<Pending>().0.push(Order {
+            entity,
+            draft,
+            receipt,
+            write,
+            discarding: false,
+        });
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(2599));
+        app.update();
+        let bag = app.world().get::<PlayerInventory>(entity).unwrap();
+        assert!(bag.busy());
+        assert_eq!(bag.get_item_at(slot).unwrap().durability(), 60);
+        assert_eq!(app.world().resource::<Pending>().0.len(), 1);
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(1));
+        app.update();
+        let bag = app.world().get::<PlayerInventory>(entity).unwrap();
+        assert!(!bag.busy());
+        assert_eq!(bag.get_item_at(slot).map(Item::durability), (success == 1).then_some(59));
+        assert!(app.world().resource::<Pending>().0.is_empty());
+    }
+}
+
 async fn settle(app: &mut App) {
     tokio::time::timeout(Duration::from_secs(5), async {
         while !app.world().resource::<Pending>().0.is_empty() {

@@ -15,7 +15,10 @@ use tokio::sync::oneshot::error::TryRecvError;
 mod tests;
 
 pub(in crate::game) enum Receipt {
-    Alchemy(Box<crate::game::alchemy::Reply>),
+    Alchemy {
+        reply: Box<crate::game::alchemy::Reply>,
+        reveal_at: Duration,
+    },
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
@@ -29,7 +32,7 @@ pub(in crate::game) enum Receipt {
 
 impl Receipt {
     fn start_cooldown(&self, timers: &mut crate::game::hwan::Timers, now: Duration) {
-        if matches!(self, Self::Alchemy(_)) {
+        if matches!(self, Self::Alchemy { .. }) {
             // Bound repeated submissions after completion as the wire has no request ID.
             timers.alchemy_until = now + Duration::from_millis(750);
         }
@@ -40,7 +43,7 @@ impl Receipt {
 
     fn send(self, client: &Client) {
         match self {
-            Self::Alchemy(reply) => reply.send(client),
+            Self::Alchemy { reply, .. } => reply.send(client),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
                 client.send(InventoryOperationResult::Success(reply));
@@ -63,7 +66,7 @@ impl Receipt {
 
     fn reject(&self, client: &Client) {
         match self {
-            Self::Alchemy(reply) => reply.reject(client),
+            Self::Alchemy { reply, .. } => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -406,6 +409,14 @@ pub(crate) fn finish(
             if !entities.contains(entity) {
                 pending.0.swap_remove(i).write.release(&mut vitals);
             }
+            continue;
+        }
+        // The write runs immediately. Hold its single result, the inventory
+        // lock and all debit packets together until the yellow bar completes.
+        // A disconnected entity needs no animation, just reconciliation.
+        if matches!(&job.receipt, Receipt::Alchemy { reveal_at, .. } if time.elapsed() < *reveal_at)
+            && entities.contains(entity)
+        {
             continue;
         }
         let result = match job.write.result.try_recv() {
