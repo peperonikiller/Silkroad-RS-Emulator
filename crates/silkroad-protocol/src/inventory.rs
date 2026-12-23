@@ -159,6 +159,14 @@ pub struct ItemAddData {
     item: Option<ItemInfo>,
 }
 
+/// Each supplementary B034/00 row carries its operation byte, two absolute
+/// positions and the overlap count. There is no nested list on the row.
+#[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Debug, PartialEq, Eq)]
+pub enum AdditionalMove {
+    #[silkroad(value = 0x00)]
+    Slots { source: u8, target: u8, amount: u16 },
+}
+
 #[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
 pub enum InventoryOperationResponseData {
     #[silkroad(value = 0x00)]
@@ -166,7 +174,7 @@ pub enum InventoryOperationResponseData {
         source_slot: u8,
         target_slot: u8,
         amount: u16,
-        unknown: Option<u8>,
+        additional: Vec<AdditionalMove>,
     },
     #[silkroad(value = 0x01)]
     MoveChest {
@@ -263,7 +271,7 @@ impl InventoryOperationResponseData {
             source_slot: source,
             target_slot: dest,
             amount,
-            unknown: None,
+            additional: Vec::new(),
         }
     }
 }
@@ -1115,6 +1123,43 @@ mod tests {
         let reply = InventoryOperationResponseData::move_item(17, 48, 300);
         InventoryOperationResult::Success(reply).write_to(&mut buf, &ctx).unwrap();
         assert_eq!(&buf[..], &[1, 0, 17, 48, 44, 1, 0]);
+    }
+
+    #[test]
+    fn equipment_followups_use_one_count_and_five_bytes_per_row() {
+        let ctx = SerdeContext::default();
+        let mut buf = bytes::BytesMut::new();
+        let additional = vec![
+            AdditionalMove::Slots {
+                source: 7,
+                target: 22,
+                amount: 300,
+            },
+            AdditionalMove::Slots {
+                source: 23,
+                target: 7,
+                amount: 1,
+            },
+        ];
+        let reply = InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots {
+            source_slot: 17,
+            target_slot: 6,
+            amount: 1,
+            additional: additional.clone(),
+        });
+        reply.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[1, 0, 17, 6, 1, 0, 2, 0, 7, 22, 44, 1, 0, 23, 7, 1, 0]);
+        assert_eq!(reply.byte_size(), buf.len());
+        let mut reader = std::io::Cursor::new(&buf[..]);
+        assert!(matches!(InventoryOperationResult::read_from(&mut reader,&ctx).unwrap(),
+            InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots {
+                source_slot:17, target_slot:6, amount:1, additional:rows
+            }) if rows==additional
+        ));
+        assert_eq!(reader.position(), buf.len() as u64);
+        for size in 6..buf.len() {
+            assert!(InventoryOperationResult::read_from(&mut std::io::Cursor::new(&buf[..size]), &ctx).is_err());
+        }
     }
 
     #[test]

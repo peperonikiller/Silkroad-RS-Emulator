@@ -1,6 +1,6 @@
 # Equipping items in 1.696
 
-When a player submits a slot move, the agent checks the item entering each equipment slot before calling the inventory mutator. This includes the item moving back when the player starts by dragging equipped gear into an occupied bag slot. A rejected move keeps both items and produces no inventory changes. The movement handler has no wallet access. A broken piece can be removed or repaired in place.
+When a player submits a slot move, the agent checks the item entering each equipment slot. This includes the item moving back when the player drags equipped gear into an occupied bag slot. A rejected move keeps both items and produces no live inventory changes. Moves check the current wallet without changing it. A broken piece can be removed or repaired in place.
 
 ## Native evidence and server policy
 
@@ -31,7 +31,15 @@ The shared reader uses Media columns 32–39 in pairs. An explicit character lev
 
 The packed move test uses a level 110 character with Warrior 12 and Rogue 13. Try both directions of a swap with 11588. The server should reject it with `1810`, keep both slots and queue no writes. Equip 11840 successfully. Try 12092 before and after raising Cleric to 13, with other clothing slots empty. Confirm it works only after the promotion. Native UI, the choice of error on a live server and persistence across reconnect still need a live check. This change validates new moves and leaves existing inventories intact.
 
-The hand combinations follow the existing starter gear rules. Sword and blade accept a Chinese shield. One-handed sword, warlock staff and cleric rod accept a European shield. Bow and crossbow take arrows and bolts respectively. Unload an incompatible off-hand item before changing the weapon. This last step is the current server policy. Verify whether the native interface requests automatic removal. Garment and robe currently exclude the other two apparel families in their respective regions. The light and heavy families may mix. Confirm the exact combinations in live play.
+The hand combinations follow the existing starter gear rules. Sword and blade accept a Chinese shield. One-handed sword, warlock staff and cleric rod accept a European shield. Bow and crossbow take arrows and bolts respectively. Garment and robe currently exclude the other two apparel families in their respective regions. The light and heavy families may mix. Confirm the exact combinations in live play.
+
+### Changing weapons with a shield or ammunition
+
+REA located the inventory slot assertions near `014A5BC8`. In the read-only 1.696 Ghidra review, `00881020` sends a single `7034/00` request. On success `008780B0` reads the primary source, destination and 16-bit quantity. The reply continues with a one-byte count at `00876120`. Each supplementary inventory move has an operation byte of zero, two absolute slot bytes and a 16-bit quantity. The writer at `00878600` agrees. The receiver at `00D97E60` applies the primary move first, then calls `00D986B0` for the additional rows.
+
+Our server uses this list to put an incompatible shield or ammunition stack in the first free backpack position after a weapon change. It keeps compatible off-hands equipped. Directly equipping an incompatible off-hand still fails with `180E`. No space for the displaced item means `1807` and no changes. This is a server policy. The native packet layout alone does not establish the official server's choice of slot or which drag gestures the live client permits.
+
+Whole moves, swaps and capped merges run on a draft. The database transaction checks ownership, wallet and every affected slot, including empty destinations. Only a successful commit updates the live inventory and sends the receipt. Run the `equipment_followups` tests with the 1.696 agent and protocol packages enabled together, `--include-ignored`, local Media and a disposable `SILKROAD_TEST_DATABASE_URL`. They cover both races, complete ammo stacks, explicit refusal, full bags, stale slots, rollback and retry.
 
 ## Reproduction
 
@@ -50,7 +58,7 @@ For an isolated native protocol check use the [merchant probe](npc-merchants.md)
 | 24 | 14573 | 1 | Full |
 | 25 and 26 | 14501 | 1 and 2 | Full |
 
-Run `npc_menu_probe` with the isolated agent address and `equip`, then reconnect with `equipped`. The probe asserts error codes, compares the 303D attack values without and with the weapon, equips the shield and jewelry, swaps the rings and checks all eleven items and the balance on reconnect. Public slots 9 to 12 correspond to persisted positions 8 to 11. Only the persistence layer translates these positions.
+Run `npc_menu_probe` with the isolated agent address and `equip`, then reconnect with `equipped`. The probe checks a dagger swap that stows the shield in slot 18, a rejected shield equip, and a return to the one-handed weapon. It also compares 303D attack values, equips jewelry, swaps the rings and checks all eleven items and the balance on reconnect. Public slots 9 to 12 correspond to persisted positions 8 to 11. Only the persistence layer translates these positions.
 
 For the live comparison, exercise the same moves in the official client and Rust. Check the two different ring upgrades after reconnect, verify the broken item can still be taken off, and compare the failure messages and displayed attack. The automated scenarios do not establish native UI behavior.
 
@@ -81,4 +89,4 @@ Run the `bag_split` tests in game-base and protocol. Run `stack_split_database_r
 
 For a backpack pair, the 1.696 handler `00DAC660` passes the source and target into `00D990E0`. REA found the matching-item and maximum-count assertions at `014A5A8C` and `014A5B70`. Ghidra and the instructions at `00D9940E` show the second item's count compared to the maximum. When the destination is full the source count goes to the destination, and the source becomes full. A destination with space takes as many as fit.
 
-The server reports the source count on a swap, the number transferred on a merge and zero if both matching stacks are already full. An ordinary move uses the inventory save queue. Both sides of a swap share a database transaction. Run `bag_full_stack` with the disposable database and `--include-ignored` for success, refusal and rollback tests. Live verification is pending. Drag 12 potions onto 50 of the same kind with a limit of 50, confirm 50 and 12, then drag the 50 onto the 12 to get 12 and 50. Check both slots after reconnecting in each client.
+The server reports the source count on a swap, the number transferred on a merge and zero if both matching stacks are already full. Both sides of a swap share a database transaction. Run `bag_full_stack` with the disposable database and `--include-ignored` for success, refusal and rollback tests. Live verification is pending. Drag 12 potions onto 50 of the same kind with a limit of 50, confirm 50 and 12, then drag the 50 onto the 12 to get 12 and 50. Check both slots after reconnecting in each client.

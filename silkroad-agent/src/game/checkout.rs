@@ -1,4 +1,4 @@
-//! Hold merchant, portable repair and storage replies until all changes commit.
+//! Hold inventory moves, merchant, portable repair and storage replies until all changes commit.
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
 use crate::event::ClientDisconnectedEvent;
@@ -178,17 +178,29 @@ impl Commit {
         // A payment may remove a token and reuse the same cell. Check its
         // pre-payment value once, then apply both changes in their original order.
         let mut slots = std::collections::BTreeMap::new();
-        for change in &changes {
-            let slot = match change {
-                InventoryChange::AddItem { slot, .. }
-                | InventoryChange::ChangeTypeData { slot, .. }
-                | InventoryChange::RemoveItem { slot } => *slot,
-                _ => return None,
-            };
+        let mut remember = |slot: MainInventorySlot| {
             let raw = i16::from(storage_slot(u8::from(slot)));
             slots
                 .entry(raw)
                 .or_insert_with(|| live.get_item_at(slot).map(|item| Stored::at(raw, item)));
+        };
+        for change in &changes {
+            match *change {
+                InventoryChange::AddItem { slot, .. }
+                | InventoryChange::ChangeTypeData { slot, .. }
+                | InventoryChange::RemoveItem { slot } => remember(slot),
+                InventoryChange::MoveItem {
+                    source_slot,
+                    target_slot,
+                }
+                | InventoryChange::Swap {
+                    first_slot: source_slot,
+                    second_slot: target_slot,
+                } => {
+                    remember(source_slot);
+                    remember(target_slot);
+                },
+            }
         }
         let bag: Vec<_> = slots.keys().copied().collect();
         if let Some(transfer) = &draft.storage {

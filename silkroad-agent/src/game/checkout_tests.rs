@@ -162,6 +162,124 @@ async fn settle(app: &mut App) {
 }
 
 #[test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+fn equipment_followups_atomic_swap_stow_and_retry() {
+    use crate::game::equipment::{plan_move, Wearer};
+    use silkroad_game_base::Race;
+
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                    Ok(())
+                })
+            })
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint);
+             CREATE TEMP TABLE character_items (
+                character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+                variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
+             INSERT INTO characters VALUES (11, 7, NULL, 1000);
+             INSERT INTO character_items VALUES
+                (11,6,71,3,27,1,16), (11,7,251,4,28,1,17), (11,17,215,5,29,1,18)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let items = crate::world::packed_test_items();
+        let mut bag = PlayerInventory::for_test(19);
+        let slot = |n| MainInventorySlot::from_raw(n).unwrap();
+        for (n, id, plus) in [(6, 71, 3), (7, 251, 4), (17, 215, 5)] {
+            bag.set_item(
+                slot(n),
+                Item {
+                    reference: items.find_id(id).unwrap(),
+                    type_data: ItemTypeData::Equipment {
+                        upgrade_level: plus,
+                        durability: Some(13 + u32::from(plus)),
+                    },
+                    variance: Some(24 + u64::from(plus)),
+                },
+            )
+            .unwrap();
+        }
+        let plan = |bag: &PlayerInventory| {
+            let mut draft = Draft::new(bag, GoldPouch::new(1000));
+            let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+            let reply = plan_move(&mut draft.inventory, who, slot(17), slot(6), 1).unwrap();
+            (draft, Receipt::Trade(reply))
+        };
+        let (mut draft, _) = plan(&bag);
+        let stale = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+        assert_eq!(stale.slots, [6, 7, 17, 18]);
+        for sql in [
+            "UPDATE character_items SET variance=99 WHERE slot=7",
+            "UPDATE character_items SET variance=28 WHERE slot=7;
+             INSERT INTO character_items VALUES (11,18,71,1,1,1,1)",
+        ] {
+            sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+            assert!(matches!(stale.write(&pool).await.unwrap(), Outcome::Reload));
+        }
+        sqlx::raw_sql(
+            "DELETE FROM character_items WHERE slot=18;
+             ALTER TABLE character_items ADD CONSTRAINT reject_stow CHECK(slot <> 18)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut app = app();
+        app.insert_resource(DbPool::from(pool.clone())).insert_resource(tasks);
+        let e = app.world_mut().spawn((bag, GoldPouch::new(1000))).id();
+        let mut state = SystemState::<(Store, Query<&mut PlayerInventory>)>::new(app.world_mut());
+        for retry in [false, true] {
+            if retry {
+                sqlx::query("ALTER TABLE character_items DROP CONSTRAINT reject_stow")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            let (mut store, mut players) = state.get_mut(app.world_mut()).unwrap();
+            let mut live = players.get_mut(e).unwrap();
+            let (draft, receipt) = plan(&live);
+            assert!(store.start(e, 7, 11, &mut live, draft, receipt).is_ok());
+            assert!(live.busy());
+            assert_eq!(live.weapon().unwrap().reference.common.ref_id, 71);
+            settle(&mut app).await;
+            let mut live = app.world_mut().get_mut::<PlayerInventory>(e).unwrap();
+            assert!(!live.busy() && live.changes().is_empty());
+            let actual = sqlx::query_as::<_, (i16, i32, i16, i64, i32)>(
+                "SELECT slot,item_obj_id,upgrade_level,variance,durability FROM character_items ORDER BY slot",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            if retry {
+                assert_eq!(actual, [(6, 215, 5, 29, 18), (17, 71, 3, 27, 16), (18, 251, 4, 28, 17)]);
+                assert!(live.get_item_at(slot(7)).is_none());
+            } else {
+                assert_eq!(actual, [(6, 71, 3, 27, 16), (7, 251, 4, 28, 17), (17, 215, 5, 29, 18)]);
+                assert!(live.get_item_at(slot(18)).is_none());
+            }
+            for (s, id, ..) in actual {
+                assert_eq!(
+                    live.get_item_at(slot(s as u8)).unwrap().reference.common.ref_id,
+                    id as u32
+                );
+            }
+            assert_eq!(app.world().get::<GoldPouch>(e).unwrap().amount(), 1000);
+        }
+        assert!(matches!(stale.write(&pool).await.unwrap(), Outcome::Reload));
+    });
+}
+
+#[test]
 #[ignore = "requires SILKROAD_TEST_DATABASE_URL, temporary tables only"]
 fn merchant_atomic_repair_sale_buyback_and_rejoin() {
     let runtime = Arc::new(Runtime::new().unwrap());

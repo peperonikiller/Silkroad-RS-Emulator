@@ -229,6 +229,10 @@ pub(crate) fn handle_inventory_input(
                 }
             },
             InventoryOperationRequest::Move { source, target, amount } => {
+                if player.character.state != silkroad_game_base::SpawningState::Finished {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
                 let (Ok(source_slot), Ok(target_slot)) =
                     (inventory.slot_from_raw(source), inventory.slot_from_raw(target))
                 else {
@@ -259,11 +263,16 @@ pub(crate) fn handle_inventory_input(
                 let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
                 let wearer =
                     super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name, masteries);
-                match super::equipment::move_player_item(&mut inventory, wearer, source_slot, target_slot, amount) {
+                let mut draft = checkout::Draft::new(&inventory, *gold);
+                match super::equipment::plan_move(&mut draft.inventory, wearer, source_slot, target_slot, amount) {
                     Err(err) => client.send(InventoryOperationResult::Failure(err)),
-                    Ok(amount_moved) => client.send(InventoryOperationResult::Success(
-                        InventoryOperationResponseData::move_item(source, target, amount_moved),
-                    )),
+                    // Two full matching stacks leave every slot untouched.
+                    Ok(reply @ InventoryOperationResponseData::UpdateSlots { amount: 0, .. }) => {
+                        client.send(InventoryOperationResult::Success(reply));
+                    },
+                    Ok(reply) => store.submit(
+                        event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client,
+                    ),
                 }
             },
             InventoryOperationRequest::BuyItem { npc_unique_id, .. }

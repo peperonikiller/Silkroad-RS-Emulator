@@ -325,8 +325,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             (6, 27, None),
             (27, 6, None),
             (18, 7, None),
-            (17, 6, Some(Error::EquipItemErr)),
-            (6, 17, Some(Error::EquipItemErr)),
+            (17, 6, None),
+            (18, 7, Some(Error::EquipItemErr)),
+            (6, 17, None),
+            (18, 7, None),
             (23, 9, None),
             (24, 10, None),
             (25, 11, None),
@@ -344,9 +346,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     assert_eq!(std::mem::discriminant(&actual), std::mem::discriminant(&expected));
                 }
                 (InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots {
-                    source_slot, target_slot, amount, ..
+                    source_slot, target_slot, amount, additional
                 }), None) => {
                     assert_eq!((source_slot, target_slot, amount), (source, target, 1));
+                    if (source, target) == (17, 6) {
+                        assert_eq!(additional, [silkroad_protocol::inventory::AdditionalMove::Slots {
+                            source: 7, target: 18, amount: 1,
+                        }]);
+                    } else {
+                        assert!(additional.is_empty());
+                    }
                     let stats = receive::<CharacterStatsMessage>(&mut reader).await;
                     if target == 27 { unarmed = stats.phys_attack_max; }
                     if source == 27 {
