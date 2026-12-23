@@ -678,6 +678,10 @@ pub struct ItemDurabilityUpdate {
     pub durability: u32,
 }
 
+/// Native 1.696 item-use writer 00885220, consumable category 13, subtype 7.
+pub const REPAIR_HAMMER_TYPE: [u8; 4] = [0x30, 0x0c, 13, 7];
+pub const NOTHING_TO_REPAIR: u16 = 0x1888;
+
 #[derive(Clone, Packet, Debug, PartialEq, Eq)]
 #[packet(opcode = 0x704C)]
 pub struct ItemUseRequest {
@@ -1127,6 +1131,22 @@ mod tests {
         let mut wire = bytes::BytesMut::new();
         equipment.write_to(&mut wire, &SerdeContext::default()).unwrap();
         assert_eq!(&wire[..17], &[0, 0, 0, 0, 0, 0, 0, 0, 3, 1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn portable_repair_wire() {
+        let ctx = SerdeContext::default();
+        let mut input = &[0x91, 0x30, 0x0c, 0x0d, 7][..];
+        let req = ItemUseRequest::read_from(&mut input, &ctx).unwrap();
+        assert_eq!(req.slot & 0x7f, 17);
+        assert_eq!(req.type_id, REPAIR_HAMMER_TYPE);
+        assert!(req.extra.is_empty());
+        let mut bytes = bytes::BytesMut::new();
+        ItemUseResponse::Failure { error_code: NOTHING_TO_REPAIR }.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[2, 0x88, 0x18]);
+        bytes.clear();
+        ItemDurabilityUpdate { slot: 18, durability: 270 }.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[18, 14, 1, 0, 0]);
     }
 
     #[test]

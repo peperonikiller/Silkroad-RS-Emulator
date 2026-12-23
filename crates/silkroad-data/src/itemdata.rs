@@ -135,6 +135,13 @@ pub struct RefItemData {
 }
 
 impl RefItemData {
+    /// Several quest objects share the portable hammer type in Media 1.696.
+    pub fn is_repair_hammer(&self) -> bool {
+        self.common.type_id == silkroad_definitions::type_id::TypeId(3, 3, 13, 7)
+            && matches!(self.code(), "ITEM_MALL_REPAIR_HAMMER" | "ITEM_PRE_MALL_REPAIR_HAMMER"
+                | "ITEM_EVENT_REPAIR_HAMMER" | "ITEM_EVENT_REPAIR_HAMMER_SUPPORT")
+    }
+
     /// 1.696 item builders 0075EF20, 00760820 and 00760FB0 use the low
     /// five variance bits and truncate the single-precision result.
     pub fn max_durability(&self, variance: u64) -> u32 {
@@ -146,6 +153,10 @@ impl RefItemData {
     /// iSRO 1.696 quotes each item separately with single-precision math.
     /// Restoring a broken item to one point incurs the extra PK2 fee.
     pub fn repair_price(&self, current: u32, variance: u64) -> u64 {
+        // 006E2B50 excludes both jewelry families, even when carried in the bag.
+        if matches!(self.common.type_id, silkroad_definitions::type_id::TypeId(3, 1, 5 | 12, _)) {
+            return 0;
+        }
         let max = self.max_durability(variance);
         if max <= 1 || current >= max || self.repair_cost == 0 {
             return 0;

@@ -60,6 +60,18 @@ Use an isolated migrated development agent and disposable characters near Balbar
 
 These checks used the native protocol against a local agent. Live 1.696 and Rust UI checks remain open. Verify the merchant quotes, sale list order after six sales, partial stack restoration and wear from combat on both clients.
 
+### Portable Repair Hammer
+
+The hammer is a bag consumable. Use it while away from a merchant with a damaged weapon equipped and a damaged piece in the bag. Both should return to their rolled maximum at the cost of one hammer and zero gold. Check the remaining count and durability after reconnecting. Repeat with only damaged bag gear, with all items intact and with a broken weapon.
+
+REA identified the same 1.696 executable as the request review and the message key `UIIT_MSG_STRGERR_THERE_IS_NO_ITEM_TO_REPAIR` at file offset `0108A540`. Focused read-only Ghidra inspection found the following behavior.
+
+- The `00885220` item-use path for category 13, subtype 7 totals the equipped and bag quotes using `00AE9890` and `00B4D520`. Both exclude jewelry through `006E2B50`. Zero cost produces a local `B04C` failure with code `1888`. The agent also rejects such requests before consuming a hammer.
+- For bag slot 17 the `704C` payload is `91 30 0C 0D 07`. The agent accepts the earlier Rust client's unflagged slot too. The `B04C` handler at `00DAABA0` reads the plain slot, remaining quantity and type. Handler `00DDB4C0` applies each `3052` durability update using the absolute slot.
+- Media lists four hammer variants. Quest objects can share their numeric type. Fortress kits belong to a separate type. Neither can repair personal gear. The native companion branch and magic option restrictions still need their own implementation.
+
+Run `cargo test --locked -p silkroad-agent -p silkroad-protocol --lib --bins -- portable_repair`. With local `SILKROAD_MEDIA_PK2` and disposable `SILKROAD_TEST_DATABASE_URL`, append `--include-ignored` to exercise real gear and a failed write on temporary tables. The agent queues hammer consumption and all durability changes as one transaction. A failed save rolls back the database batch and logs the error. Confirmation still precedes background persistence. Native UI and reconnect checks remain open.
+
 ### Personal storage regression
 
 The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.
