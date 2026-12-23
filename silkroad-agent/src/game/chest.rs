@@ -459,16 +459,26 @@ impl AccountChest {
             return Err(InventoryOperationError::InvalidTarget);
         }
 
-        let Some(mut src_item) = self.items.remove(&source) else {
+        let Some(mut src_item) = self.items.get(&source).copied() else {
             return Err(InventoryOperationError::InvalidTarget);
         };
 
         let src_stack = src_item.stack_size();
-        let amount = if requested_amount == 0 {
-            src_stack
-        } else {
-            requested_amount.min(src_stack)
+        let amount = match src_item.type_data {
+            // Equipment can carry zero in its native overlap field.
+            ItemTypeData::Equipment { .. } if requested_amount <= 1 => 1,
+            ItemTypeData::Consumable { .. }
+                if requested_amount > 0 && requested_amount <= src_stack
+                    && src_stack <= src_item.reference.max_stack_size && src_stack <= i16::MAX as u16 =>
+                requested_amount,
+            _ => return Err(InventoryOperationError::InvalidTarget),
         };
+        // 1.696 combines occupied cells by capacity, ignoring a partial count.
+        // Never interpret a split whose destination filled up as a merge or swap.
+        if amount < src_stack && self.items.contains_key(&target) {
+            return Err(InventoryOperationError::InvalidTarget);
+        }
+        self.items.remove(&source);
 
         match self.items.remove(&target) {
             None => {
@@ -1071,16 +1081,35 @@ mod tests {
         assert_eq!(chest.get_item(0).unwrap().stack_size(), 25);
         assert_eq!(chest.get_item(2).unwrap().stack_size(), 15);
 
-        // Merge 10 back from slot 2 to slot 0.
-        let (moved, _) = chest.move_within(2, 0, 10).unwrap();
-        assert_eq!(moved, 10);
-        assert_eq!(chest.get_item(0).unwrap().stack_size(), 35);
-        assert_eq!(chest.get_item(2).unwrap().stack_size(), 5);
+        for (from, to, amount) in [(2, 0, 10), (2, 1, 10), (2, 2, 15), (2, 4, 0), (2, 4, 16),
+            (2, 150, 15), (3, 4, 1), (1, 3, 2)] {
+            assert!(chest.move_within(from, to, amount).is_err());
+            assert_eq!(chest.items.len(), 3);
+            assert_eq!(chest.get_item(0).unwrap().stack_size(), 25);
+            assert_eq!(chest.get_item(1).unwrap().reference.ref_id(), 71);
+            assert_eq!(chest.get_item(2).unwrap().stack_size(), 15);
+        }
+
+        // Whole-stack drag, including a merge that can fit only part of the source.
+        let (moved, _) = chest.move_within(2, 0, 15).unwrap();
+        assert_eq!(moved, 15);
+        assert_eq!(chest.get_item(0).unwrap().stack_size(), 40);
+        assert!(chest.get_item(2).is_none());
+        chest.items.insert(32, stack_item(potion, 25));
+        assert_eq!(chest.move_within(32, 0, 25).unwrap().0, 10);
+        assert_eq!(chest.get_item(0).unwrap().stack_size(), 50);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 15);
+        assert_eq!(chest.move_within(32, 0, 15).unwrap().0, 15);
+        assert_eq!(chest.get_item(0).unwrap().stack_size(), 15);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 50);
 
         // Swap slot 0 (potion) and slot 1 (sword).
-        let (_, _) = chest.move_within(0, 1, 35).unwrap();
+        let (_, _) = chest.move_within(0, 1, 15).unwrap();
         assert_eq!(chest.get_item(0).unwrap().reference.ref_id(), 71);
         assert_eq!(chest.get_item(1).unwrap().reference.ref_id(), 5);
+        assert_eq!(chest.move_within(0, 149, 0).unwrap().0, 1);
+        assert_eq!(chest.get_item(149).unwrap().reference.ref_id(), 71);
+        assert!(chest.get_item(0).is_none());
     }
 
     #[test]

@@ -82,6 +82,12 @@ Run `test_chest_item_and_gold_operations_roundtrip` and `gold_deposit_and_withdr
 
 The storage save requires the wallet to belong to the same account. A missing character rolls back the storage update. Run the opt-in `storage_gold_transaction_and_reload` test with a disposable `SILKROAD_TEST_DATABASE_URL`. It uses temporary tables, verifies the balances above, and exercises a missing wallet, wrong owner and failed wallet update. The test reads the stored total through the agent's login loader.
 
+### Moving items inside personal storage
+
+Native 1.696 writes operation 1 through `00881020` and `00877FA0` with absolute source and destination bytes, a 16-bit count and the NPC ID. The reply omits the NPC ID. Storage uses 30 cells per page at `00CC2360`. The reply at `00DAC660` uses the same stack helper as the backpack. Whole stacks can merge up to capacity or swap with a full stack. A partial amount is safe only on an empty destination. The agent now rejects a partial transfer onto an occupied cell, oversized amounts and zero consumable counts before removing any item. Equipment still accepts a zero overlap count.
+
+Run `move_within_supports_move_split_merge_and_swap`. Live verification is pending. Move a stored weapon across pages, swap it with another item, split and recombine a stack, and check both slots after reopening. Backpack items and both balances should remain unchanged. These writes share the background save limitation below.
+
 ### Personal storage regression
 
 The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.
