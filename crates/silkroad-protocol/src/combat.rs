@@ -376,7 +376,7 @@ mod tests {
         let ctx = SerdeContext::default();
         for (reason, code) in [(InsufficientMP, 4), (Cooldown, 5), (NotLearned, 3),
             (InvalidTarget, 6), (InvalidDistance, 7), (InvalidWeapon, 13),
-            (InsufficientAmmunition, 14), (InsufficientHP, 19)] {
+            (InsufficientAmmunition, 14), (WeaponBroken, 15), (InsufficientHP, 19)] {
             let (error, release) = rejected_action(reason);
             let mut data = BytesMut::new();
             error.write_to(&mut data, &ctx).unwrap();

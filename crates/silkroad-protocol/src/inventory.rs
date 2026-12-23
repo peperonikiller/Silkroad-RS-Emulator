@@ -1126,6 +1126,20 @@ mod tests {
     }
 
     #[test]
+    fn ammunition_update_is_an_absolute_u16_including_zero() {
+        let ctx = SerdeContext::default();
+        for remaining in [0u16, 1, 249, 300] {
+            let mut wire = bytes::BytesMut::new();
+            AmmunitionUpdate { remaining }.write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], &remaining.to_le_bytes());
+            let mut input = &wire[..];
+            let decoded = AmmunitionUpdate::read_from(&mut input, &ctx).unwrap();
+            assert_eq!(decoded.remaining, remaining);
+            assert!(input.is_empty());
+        }
+    }
+
+    #[test]
     fn equipment_followups_use_one_count_and_five_bytes_per_row() {
         let ctx = SerdeContext::default();
         let mut buf = bytes::BytesMut::new();

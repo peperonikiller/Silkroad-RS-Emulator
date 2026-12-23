@@ -41,6 +41,18 @@ Our server uses this list to put an incompatible shield or ammunition stack in t
 
 Whole moves, swaps and capped merges run on a draft. The database transaction checks ownership, wallet and every affected slot, including empty destinations. Only a successful commit updates the live inventory and sends the receipt. Run the `equipment_followups` tests with the 1.696 agent and protocol packages enabled together, `--include-ignored`, local Media and a disposable `SILKROAD_TEST_DATABASE_URL`. They cover both races, complete ammo stacks, explicit refusal, full bags, stale slots, rollback and retry.
 
+### Weapons, shields and the last shot
+
+In the local 1.696 executable, REA found the ammunition, weapon and HP/MP failure keys in the range starting at `01497F78`. Read-only Ghidra inspection of `00CDD5A0` confirmed `300D` for wrong equipment, `300E` for insufficient ammunition (arrow or bolt text by origin), `300F` for a broken weapon, `3004` for low MP and `3013` for low HP. The server pairs a rejected `B070` with `B074` completion. A previously announced draw also gets the existing `B071` interruption.
+
+`00DB8940` reads the two-byte `3201` count. `00AEF830` sets the quantity in slot 7. `00AE90B0` and `00AEF8D0` clear the exhausted slot and refresh the display. This path did not establish an automatic reload request. The agent leaves reserve stacks in the bag until equipped.
+
+The agent checks active skill weapon columns 50 and 51, weapon and shield `reqi` parameters, and the `cnsm` ammunition type and quantity from Media. We treat repeated weapons as alternatives and check a required shield separately. Player attacks recheck the hands, ammunition and both vitals at draw and release. A failed check spends nothing and stops retrying the attack. As with support skills, the caster must survive the HP cost. Passive equipment conditions and non-hand requirements are separate.
+
+Run the `attack_ammunition`, `attack_equipment`, `attack_cost`, `ammunition_update` and `rejected_cast` tests with local Media and a disposable test database. The temporary-table test checks the last two three-bolt shots, deletion of only slot 7 and rejection of the third shot.
+
+The live comparison remains open. Equip bow 215 with one arrow and a reserve stack. Fire skill 70, verify a single zero count and try to fire again. Repeat with crossbow 10733, six bolts and skill 8130. Expect three then zero. Verify the refusal on a short stack, check the reserve and reconnect. Try switching to a sword during preparation and test a broken weapon. Compare the displayed messages, costs, absence of damage on rejection and ability to attack again after re-equipping.
+
 ## Reproduction
 
 Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- game::equipment:: --include-ignored` with `SILKROAD_MEDIA_PK2` set to the local Media archive. The test uses real equipment definitions, including separate ring slots and European off-hands. It verifies that rejected moves preserve inventory metadata, combat stats and the pending write list.

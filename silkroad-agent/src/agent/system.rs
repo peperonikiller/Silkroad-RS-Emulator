@@ -31,7 +31,7 @@ use bevy::ecs::query::QueryEntityError;
 use bevy::prelude::*;
 use cgmath::{Array, Deg, InnerSpace, Quaternion, Rotation3, Vector2, Vector3, Zero};
 use silkroad_data::skilldata::SkillParam;
-use silkroad_definitions::type_id::{ObjectItem, ObjectType};
+use crate::game::attack::{check_hands, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
     calc_phy_str_balance, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
@@ -45,7 +45,7 @@ use silkroad_protocol::inventory::{
 use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest, Rotation};
 use std::ops::Deref;
 use std::time::Duration;
-use tracing::{debug, error, warn};
+use tracing::{debug, error};
 
 const EPSYLON: f32 = 1.0;
 const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
@@ -386,13 +386,7 @@ pub(crate) fn action(
         let skill = action.parameter.skill;
         let prepared = client.is_some() && skill.mastery.is_some()
             && (skill.timings.preparation_time > 0 || skill.timings.cast_time > 0);
-        let ammo = skill.params.iter().find_map(|p| match *p {
-            SkillParam::ConsumeItem { kind, amount } if amount > 0 => Some((
-                ObjectType::Item(ObjectItem::Consumable(kind)).type_id(),
-                u16::from(amount),
-            )),
-            _ => None,
-        });
+        let cost = Cost::for_attack(skill, client.is_some());
         loop {
             let Some(next) = action.progress.next() else {
                 let still_targeting = goal_tracker
@@ -416,7 +410,7 @@ pub(crate) fn action(
                 // Check both before announcing a draw and at release. A save
                 // or exchange can start during preparation. Reject before
                 // spending MP, HP or ammo, and stop auto-attack retries.
-                if inventory.is_some_and(|bag| bag.exchange_held || (ammo.is_some() && bag.busy())) {
+                if inventory.is_some_and(|bag| bag.exchange_held || (cost.uses_ammo() && bag.busy())) {
                     if let Some(client) = client {
                         client.send(PerformActionResponse::Stop(PerformActionError::Completed));
                     }
@@ -425,6 +419,20 @@ pub(crate) fn action(
                     }
                     cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
                     break;
+                }
+                // A weapon may have changed or broken while drawing or chasing.
+                if let Some(client) = client {
+                    let ready = inventory.ok_or(PerformActionError::InvalidWeapon)
+                        .and_then(|bag| check_hands(skill, bag))
+                        .and_then(|_| cost.check(&health, mana.as_deref(), inventory));
+                    if let Err(reason) = ready {
+                        client.reject_action(reason);
+                        if let Some(goal) = goal_tracker.as_deref_mut() {
+                            goal.reset();
+                        }
+                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                        break;
+                    }
                 }
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
@@ -444,20 +452,6 @@ pub(crate) fn action(
                     }
                     cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
                     break;
-                }
-                if let (Some(client), Some((kind, amount))) = (client, ammo) {
-                    let equipped = inventory.and_then(|i| i.get_equipment_item(EquipmentSlot::SecondaryWeapon));
-                    if !equipped
-                        .is_some_and(|item| item.reference.common.type_id == kind && item.stack_size() >= amount)
-                    {
-                        tracing::info!(source = game_entity.unique_id, expected = ?kind.to_packed_le_bytes(), actual = ?equipped.map(|item| (item.reference.common.type_id.to_packed_le_bytes(), item.stack_size())), "ammunition mismatch");
-                        client.reject_action(PerformActionError::InsufficientAmmunition);
-                        if let Some(goal) = goal_tracker.as_deref_mut() {
-                            goal.reset();
-                        }
-                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
-                        break;
-                    }
                 }
             }
 
@@ -486,20 +480,7 @@ pub(crate) fn action(
                     break;
                 }
                 if prepared {
-                    // Never announce a draw we already know cannot be paid for.
-                    // Recheck at release as mana can change during the wind-up.
-                    let available = mana.as_deref().map_or(0, |m| m.current_mana);
-                    if available < skill.consumed_mp {
-                        tracing::info!(source = game_entity.unique_id, available, required = skill.consumed_mp, "attack insufficient MP");
-                        if let Some(client) = client {
-                            client.reject_action(PerformActionError::InsufficientMP);
-                        }
-                        if let Some(goal) = goal_tracker.as_deref_mut() {
-                            goal.reset();
-                        }
-                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
-                        break;
-                    }
+                    // The hands and all costs have been checked before announcing the draw.
                     let instance = attack_instance_counter.next();
                     let delay = skill.timings.preparation_time.saturating_add(skill.timings.cast_time);
                     action.pending_release = Some(instance);
@@ -530,93 +511,26 @@ pub(crate) fn action(
             }
 
             if next == SkillProgressState::Execution {
-                if action.parameter.skill.consumed_mp > 0 {
-                    let Some(mana_ref) = mana.as_deref_mut() else {
+                // Only borrow the inventory mutably for shots that spend ammunition.
+                let mut bag = if cost.uses_ammo() { inventories.get_mut(entity).ok() } else { None };
+                match cost.pay(&mut health, mana.as_deref_mut(), bag.as_deref_mut()) {
+                    Ok(Some(remaining)) => {
                         if let Some(client) = client {
-                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                            client.send(silkroad_protocol::inventory::AmmunitionUpdate { remaining });
+                            tracing::info!(source = game_entity.unique_id, remaining, "3201 ammunition");
+                        }
+                    },
+                    Ok(None) => {},
+                    Err(reason) => {
+                        if let Some(client) = client {
+                            client.reject_action(reason);
                         }
                         if let Some(goal) = goal_tracker.as_deref_mut() {
-                            goal.switch_goal(AgentGoal::attacking(target));
+                            goal.reset();
                         }
                         cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
-                        warn!("Tried to execute action consuming mana without having mana.");
                         break;
-                    };
-
-                    if mana_ref.current_mana < action.parameter.skill.consumed_mp {
-                        if let Some(client) = client {
-                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
-                        }
-                        if let Some(goal) = goal_tracker.as_deref_mut() {
-                            goal.switch_goal(AgentGoal::attacking(target));
-                        }
-                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
-                        debug!("Cancelling attack due to insufficient mana.");
-                        break;
-                    }
-                    mana_ref.spend(action.parameter.skill.consumed_mp);
-                }
-
-                if action.parameter.skill.consumed_hp > 0 {
-                    if health.current_health < action.parameter.skill.consumed_hp {
-                        if let Some(client) = client {
-                            client.send(PerformActionResponse::Stop(PerformActionError::Completed));
-                        }
-                        if let Some(goal) = goal_tracker.as_deref_mut() {
-                            goal.switch_goal(AgentGoal::attacking(target));
-                        }
-                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
-                        debug!("Cancelling attack due to insufficient health.");
-                        break;
-                    }
-
-                    health.reduce(action.parameter.skill.consumed_hp);
-                }
-
-                let mut requirement_failed = false;
-                for param in &action.parameter.skill.params {
-                    match param {
-                        SkillParam::RequiredItem(item) => {
-                            let type_id = ObjectType::Item(ObjectItem::Equippable(*item)).type_id();
-                            let Some(inventory) = inventory else {
-                                if let Some(client) = client {
-                                    client.send(PerformActionResponse::Stop(PerformActionError::Completed));
-                                }
-                                cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
-                                warn!("Tried to use skill with item, but doesn't have inventory.");
-                                requirement_failed = true;
-                                break;
-                            };
-                            if !inventory
-                                .equipment_items()
-                                .any(|(_, equip_item)| type_id == equip_item.reference.common.type_id)
-                            {
-                                warn!("Missing requirement equipment");
-                            }
-                        },
-                        _ => {},
-                    };
-                }
-                if requirement_failed {
-                    break;
-                }
-
-                if let (Some(client), Some((_, amount))) = (client, ammo) {
-                    // Checked above, with exclusive access for this entire system tick.
-                    let mut inv = inventories.get_mut(entity).unwrap();
-                    let slot = silkroad_game_base::MainInventorySlot::Equipment(EquipmentSlot::SecondaryWeapon);
-                    if inv.take_from_slot(slot, amount).is_err() {
-                        client.reject_action(PerformActionError::InsufficientAmmunition);
-                        cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
-                        break;
-                    }
-                    let remaining_amount = inv.get_item_at(slot).map_or(0, Item::stack_size);
-                    // 1.696 B04C indexes the bag from slot 17. Equipped ammunition
-                    // uses 3201 (DB8940 -> AEF830), a count without a slot byte.
-                    client.send(silkroad_protocol::inventory::AmmunitionUpdate {
-                        remaining: remaining_amount,
-                    });
-                    tracing::info!(source = game_entity.unique_id, remaining_amount, "3201 ammunition");
+                    },
                 }
             }
 

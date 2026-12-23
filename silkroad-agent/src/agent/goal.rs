@@ -244,9 +244,9 @@ pub(crate) fn apply_goal(
                     continue;
                 };
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
-                if weapon.is_some_and(|item| item.broken()) {
-                    if let Some(client) = client.filter(|_| goal.should_notify()) {
-                        client.reject_action(PerformActionError::InvalidWeapon);
+                if let Some(error) = inventory.and_then(|bag| crate::game::attack::check_hands(skill, bag).err()) {
+                    if let Some(client) = client {
+                        client.reject_action(error);
                     }
                     goal.reset();
                     continue;

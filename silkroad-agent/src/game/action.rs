@@ -222,6 +222,17 @@ pub(crate) fn handle_action(
                     continue;
                 }
             }
+            // Support skills bypass the attack goal. Enforce the same weapon
+            // and shield requirements before starting a cooldown or charging MP.
+            if let Err(error) = weapons.get(event.player)
+                .map_err(|_| PerformActionError::InvalidWeapon)
+                .and_then(|bag| super::attack::check_hands(skill, bag))
+            {
+                if let Ok((Some(client), ..)) = actors.get(event.player) {
+                    client.reject_action(error);
+                }
+                continue;
+            }
             if skill.params.iter().any(|p|matches!(p,SkillParam::SummonBird{..}))
                 && !weapons.get(event.player).is_ok_and(|inv|super::hawk::bow(inv).is_some()){
                 if let Ok((Some(client),..))=actors.get(event.player){client.reject_action(PerformActionError::InvalidTarget);}
