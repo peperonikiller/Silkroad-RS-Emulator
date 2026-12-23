@@ -2,10 +2,12 @@
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
 use crate::event::ClientDisconnectedEvent;
-use crate::game::chest::ChestGold;
+#[path = "storage_checkout.rs"]
+mod storage;
 use crate::persistence::BalanceWrite;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
+use storage::StorageEdit;
 use tokio::sync::oneshot::error::TryRecvError;
 
 #[cfg(test)]
@@ -68,7 +70,7 @@ pub(super) struct Draft {
     pub gold: GoldPouch,
     pub debits: Vec<InventoryOperationResult>,
     before: u64,
-    chest_gold: Option<ChestGold>,
+    storage: Option<StorageEdit>,
 }
 
 impl Draft {
@@ -88,7 +90,7 @@ impl Draft {
             _ => return Err(InventoryOperationError::InvalidTarget),
         };
         let mut draft = Self::new(inventory, gold);
-        draft.chest_gold = Some(chest.plan_gold(&mut draft.gold, deposit, amount)?);
+        draft.storage = Some(StorageEdit::Gold(chest.plan_gold(&mut draft.gold, deposit, amount)?));
         Ok((draft, Receipt::Trade(reply)))
     }
 
@@ -121,12 +123,12 @@ impl Draft {
             gold,
             debits: Vec::new(),
             before: gold.amount(),
-            chest_gold: None,
+            storage: None,
         }
     }
 }
 
-#[derive(sqlx::FromRow, PartialEq, Eq)]
+#[derive(Clone, sqlx::FromRow, PartialEq, Eq)]
 struct Stored {
     slot: i16,
     item_obj_id: i32,
@@ -154,7 +156,7 @@ struct Commit {
     character: u32,
     before: i64,
     after: u64,
-    chest_gold: Option<ChestGold>,
+    storage: Option<StorageEdit>,
     slots: Vec<i16>,
     expected: Vec<Stored>,
     changes: Vec<InventoryChange>,
@@ -173,13 +175,6 @@ impl Commit {
         if draft.gold.amount() > i64::MAX as u64 {
             return None;
         }
-        if let Some(transfer) = draft.chest_gold {
-            if !changes.is_empty() || !transfer.conserves(draft.before, draft.gold.amount()) {
-                return None;
-            }
-        } else if changes.is_empty() {
-            return None;
-        }
         // A payment may remove a token and reuse the same cell. Check its
         // pre-payment value once, then apply both changes in their original order.
         let mut slots = std::collections::BTreeMap::new();
@@ -195,13 +190,21 @@ impl Commit {
                 .entry(raw)
                 .or_insert_with(|| live.get_item_at(slot).map(|item| Stored::at(raw, item)));
         }
+        let bag: Vec<_> = slots.keys().copied().collect();
+        if let Some(transfer) = &draft.storage {
+            if !transfer.valid(&bag, draft.before, draft.gold.amount()) {
+                return None;
+            }
+        } else if changes.is_empty() {
+            return None;
+        }
         Some(Self {
             account,
             character,
             before: i64::try_from(draft.before).ok()?,
             after: draft.gold.amount(),
-            chest_gold: draft.chest_gold,
-            slots: slots.keys().copied().collect(),
+            storage: draft.storage.clone(),
+            slots: bag,
             expected: slots.into_values().flatten().collect(),
             changes,
         })
@@ -224,9 +227,7 @@ impl Commit {
             tx.rollback().await?;
             return Ok(Outcome::Reload);
         }
-        let matches = if let Some(transfer) = self.chest_gold {
-            transfer.write(&mut tx, self.account).await?
-        } else {
+        if !self.slots.is_empty() {
             let actual = sqlx::query_as::<_, Stored>(
                 "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability FROM character_items
                  WHERE character_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
@@ -235,11 +236,16 @@ impl Commit {
             .bind(&self.slots)
             .fetch_all(&mut *tx)
             .await?;
-            actual == self.expected
-        };
-        if !matches {
-            tx.rollback().await?;
-            return Ok(Outcome::Reload);
+            if actual != self.expected {
+                tx.rollback().await?;
+                return Ok(Outcome::Reload);
+            }
+        }
+        if let Some(transfer) = &self.storage {
+            if !transfer.write(&mut tx, self.account).await? {
+                tx.rollback().await?;
+                return Ok(Outcome::Reload);
+            }
         }
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
@@ -360,7 +366,7 @@ pub(crate) fn finish(
             Ok(outcome) => outcome,
         };
         let stale_chest = matches!(result, Outcome::Saved)
-            && job.draft.chest_gold.is_some_and(
+            && job.draft.storage.as_ref().is_some_and(
                 |transfer| !matches!(players.get(entity), Ok((.., Some(chest))) if transfer.matches(chest)),
             );
         if (matches!(result, Outcome::Reload) || stale_chest) && entities.contains(entity) {
@@ -376,7 +382,10 @@ pub(crate) fn finish(
         if let Ok((mut bag, mut wallet, client, player, chest)) = players.get_mut(entity) {
             bag.quest_pending = false;
             if matches!(result, Outcome::Saved) {
-                if let Some(transfer) = draft.chest_gold {
+                if let Some(transfer) = draft.storage {
+                    if matches!(transfer, StorageEdit::Items { bag_slot: Some(_), .. }) {
+                        bag.accept_merchant(draft.inventory);
+                    }
                     if let Some(mut chest) = chest {
                         transfer.apply(&mut chest);
                     }

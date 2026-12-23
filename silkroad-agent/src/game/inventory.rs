@@ -17,9 +17,7 @@ use crate::comp::{Despawn, GameEntity, Health, Mana};
 use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
-use crate::game::chest::{
-    persist_chest_ops, save_storage_transfer, AccountChest, ChestSlotDbOp,
-};
+use crate::game::chest::AccountChest;
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
 use crate::game::recovery::{
@@ -151,7 +149,7 @@ pub(crate) fn handle_inventory_input(
     });
     for event in reader.read() {
         let Ok((
-            client, player, level, race, model, mut inventory, mut gold, position, mut goal, chest, shop_context, masteries,
+            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries,
         )) = query.get_mut(event.player)
         else {
             continue;
@@ -180,105 +178,21 @@ pub(crate) fn handle_inventory_input(
             | InventoryOperationRequest::OfferGold { .. } => {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotTrade));
             },
-            InventoryOperationRequest::MoveChest {
-                source,
-                target,
-                amount,
-                npc_unique_id,
-            } => {
-                let Some(mut chest) = chest else {
+            InventoryOperationRequest::MoveChest { npc_unique_id, .. }
+            | InventoryOperationRequest::DepositItem { npc_unique_id, .. }
+            | InventoryOperationRequest::WithdrawItem { npc_unique_id, .. } => {
+                let Some(chest) = chest.filter(|c| storage_open(c, Some(npc_unique_id))) else {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                if !storage_open(&chest, Some(npc_unique_id)) {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
+                if player.character.state != silkroad_game_base::SpawningState::Finished {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                     continue;
                 }
-                match chest.move_within(source, target, amount) {
-                    Ok((moved, ops)) => {
-                        persist_chest_ops(&mut store.progression, &store.tasks, &store.pool, player.user.id, ops);
-                        client.send(InventoryOperationResult::Success(
-                            InventoryOperationResponseData::MoveChest {
-                                source_slot: source,
-                                target_slot: target,
-                                amount: moved,
-                            },
-                        ));
-                    },
-                    Err(err) => {
-                        client.send(InventoryOperationResult::Failure(err));
-                    },
-                }
-            },
-            InventoryOperationRequest::DepositItem {
-                inventory_slot,
-                chest_slot,
-                npc_unique_id,
-            } => {
-                let Some(mut chest) = chest else {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                };
-                if !storage_open(&chest, Some(npc_unique_id)) {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                }
-                let Ok(inv_slot) = inventory.slot_from_raw(inventory_slot) else {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                };
                 let highest_level = level.max_level_reached().max(level.current_level());
-                match chest.deposit_with_fee(&mut inventory, inv_slot, chest_slot, &mut gold, highest_level) {
-                    Ok(ops) => {
-                        save_storage(
-                            &mut store.progression, &mut store.vitals, &store.tasks, &store.pool, player,
-                            &mut inventory, Some(gold.amount()), ops,
-                        );
-                        client.send(InventoryOperationResult::Success(
-                            InventoryOperationResponseData::DepositItem {
-                                inventory_slot,
-                                chest_slot,
-                            },
-                        ));
-                    },
-                    Err(err) => {
-                        client.send(InventoryOperationResult::Failure(err));
-                    },
-                }
-            },
-            InventoryOperationRequest::WithdrawItem {
-                chest_slot,
-                inventory_slot,
-                npc_unique_id,
-            } => {
-                let Some(mut chest) = chest else {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                };
-                if !storage_open(&chest, Some(npc_unique_id)) {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                }
-                let Ok(inv_slot) = inventory.slot_from_raw(inventory_slot) else {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                };
-                match chest.withdraw_to_inventory(&mut inventory, chest_slot, inv_slot) {
-                    Ok(ops) => {
-                        save_storage(
-                            &mut store.progression, &mut store.vitals, &store.tasks, &store.pool, player,
-                            &mut inventory, None, ops,
-                        );
-                        client.send(InventoryOperationResult::Success(
-                            InventoryOperationResponseData::WithdrawItem {
-                                chest_slot,
-                                inventory_slot,
-                            },
-                        ));
-                    },
-                    Err(err) => {
-                        client.send(InventoryOperationResult::Failure(err));
-                    },
+                match checkout::Draft::storage_items(&inventory, *gold, &chest, event.input.data, highest_level) {
+                    Ok((draft, receipt)) => store.submit(event.player, player, &mut inventory, draft, receipt, client),
+                    Err(error) => client.send(InventoryOperationResult::Failure(error)),
                 }
             },
             InventoryOperationRequest::DepositGold { .. } | InventoryOperationRequest::WithdrawGold { .. } => {
@@ -394,24 +308,6 @@ pub(crate) fn handle_inventory_input(
         }
     }
 }
-
-fn save_storage(
-    writes: &mut ProgressionWrites, vitals: &mut VitalWrites, tasks: &TaskCreator, pool: &sqlx::PgPool,
-    player: &Player, inventory: &mut PlayerInventory, balance: Option<u64>, ops: Vec<ChestSlotDbOp>,
-) {
-    let changes = inventory.changes();
-    let pool = pool.clone();
-    let user_id = player.user.id;
-    let character_id = player.character.id;
-    let previous = balance.and_then(|_| vitals.take_pending(character_id));
-    let _ = writes.enqueue(tasks, user_id, async move {
-        if let Some(task) = previous { let _ = task.await; }
-        if let Err(error) = save_storage_transfer(&pool, user_id, character_id, &changes, balance, &ops).await {
-            tracing::error!(%error, user_id, character_id, "Could not commit personal storage transfer");
-        }
-    });
-}
-
 
 fn repair_quote(
     inventory: &Inventory, single: Option<u8>,

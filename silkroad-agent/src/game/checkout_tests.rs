@@ -4,6 +4,9 @@ use bevy::ecs::system::SystemState;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
 
+#[path = "storage_checkout_tests.rs"]
+mod storage_items;
+
 fn fixture() -> PlayerInventory {
     let mut inventory = PlayerInventory::for_test(20);
     inventory.wear.hits = 4;

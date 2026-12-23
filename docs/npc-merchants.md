@@ -117,7 +117,7 @@ Run `test_chest_item_and_gold_operations_roundtrip`, `gold_deposit_and_withdraw_
 
 Native 1.696 writes operation 1 through `00881020` and `00877FA0` with absolute source and destination bytes, a 16-bit count and the NPC ID. The reply omits the NPC ID. Storage uses 30 cells per page at `00CC2360`. The reply at `00DAC660` uses the same stack helper as the backpack. Whole stacks can merge up to capacity or swap with a full stack. A partial amount is safe only on an empty destination. The agent now rejects a partial transfer onto an occupied cell, oversized amounts and zero consumable counts before removing any item. Equipment still accepts a zero overlap count.
 
-Run `move_within_supports_move_split_merge_and_swap`. Live verification is pending. Move a stored weapon across pages, swap it with another item, split and recombine a stack, and check both slots after reopening. Backpack items and both balances should remain unchanged. These writes share the background save limitation below.
+Run `move_within_supports_move_split_merge_and_swap` and `storage_reorder_cannot_truncate_merged_quantities`. Live verification is pending. Move a stored weapon across pages, swap it with another item, split and recombine a stack, and check both slots after reopening. Backpack items and both balances should remain unchanged.
 
 ### Choosing a bag or storage destination
 
@@ -135,9 +135,9 @@ The character must be alive and in range of the open storage NPC. Item requests 
 
 The opt-in worn gear test below also forces a failed move from storage slot 2 to slot 63. It checks that the original survives the rollback, then repeats successfully and withdraws the same rolled sword from slot 63.
 
-The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.
+For personal storage operations `01`, `02` and `03`, the agent confirms only after both inventories and any fee commit. It checks account ownership, wallet, storage capacity, occupied cells and empty destinations before writing. The agent rejects overlapping requests with Busy (`181E`). A known rollback leaves the items and wallet intact. A stale snapshot or an uncertain commit requires a reload. A late result updates only the affected storage cells and preserves the current NPC selection. These are server safeguards. No extra packet is required.
 
-Use a disposable database URL in `SILKROAD_TEST_DATABASE_URL` and set `SILKROAD_MEDIA_PK2` to the local Media archive. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- worn_gear_storage_transaction_and_reload --ignored`. The test operates on temporary tables, wears a rolled sword, injects a failed chest write, checks rollback, and checks the successful snapshot and withdrawal.
+Use a disposable database URL in `SILKROAD_TEST_DATABASE_URL` and set `SILKROAD_MEDIA_PK2` to the local Media archive. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- worn_gear_storage_transaction_and_reload --ignored`. The test operates on temporary tables, wears a rolled sword, forces a failed fee debit and a failed chest write, then checks rollback, retry, snapshot, withdrawal and a gear swap. It also checks changed capacity, changed rolls, duplicate submission and closing during a deposit. Repeat on an isolated host with both clients to verify visible timing and reconnect behavior.
 
 For the network check, use a disposable European character near NPC 7503 in region 26959 with 99,938 gold and empty 150-slot personal storage. Equip a full +3 sword (10775, variance zero) and place a +2 dagger (10739, variance 528, durability 77) in bag slot 17. Run `npc_menu_probe` on separate connections with `store-gear`, `retrieve-gear` and `retrieved-gear` in order. The expected chest slot is 2. Both duplicate requests must fail. Check the recovered dagger and 99,938 gold through level 72 or 99,914 after reaching level 73.
 
