@@ -2,9 +2,9 @@
 
 Claude · Handoff · Assigned by the owner, outside the roadmap order. Shared notes for tracking who is working on what. Documentation only.
 
-**Branch and pull request:** `docs/agent-notes`, no pull request yet
+**Branch and pull request:** `docs/agent-notes`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/14
 
-**Matching work in the other repository:** the note with this same filename. No matched revision needed
+**Matching work in the other repository:** the note with this same filename, https://github.com/peperonikiller/Silkroad-Rust-Client/pull/12. No matched revision needed
 
 **Files and packets:** `Notes/`, `AGENTS.md`. No packets
 
@@ -18,4 +18,4 @@ Checked that the shared files match in both repositories, that their relative li
 
 ## Next
 
-Review and merge both branches. The notes only help once the branches are pushed.
+Review and merge both pull requests, server first.
