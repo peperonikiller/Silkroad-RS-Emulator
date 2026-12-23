@@ -17,7 +17,7 @@ use crate::game::exp::{apply_gain, LevelUpEvent};
 use crate::game::recovery::Recovery;
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
-use crate::persistence::{flush_inventory, BalanceHold, ProgressionWrites, VitalWrites};
+use crate::persistence::{flush_inventory, retry_rolled_back, BalanceHold, ProgressionWrites, VitalWrites};
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
@@ -1005,7 +1005,16 @@ impl QuestWrites<'_> {
             server_id: self.server.0,
         };
         let character = player.character.id;
-        async move { repository.transition_quest(owner, character, quest, action, slots).await }
+        async move {
+            if matches!(action, QuestTransition::CreditKill { .. }) {
+                // The monster is gone, so the player cannot repeat this one.
+                return retry_rolled_back(|| {
+                    repository.transition_quest(owner, character, quest, action, slots.clone())
+                })
+                .await;
+            }
+            repository.transition_quest(owner, character, quest, action, slots).await
+        }
     }
 }
 

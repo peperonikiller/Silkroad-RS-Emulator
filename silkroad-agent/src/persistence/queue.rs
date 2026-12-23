@@ -27,6 +27,8 @@ const LONGEST_RETRY: Duration = Duration::from_secs(5);
 const RETRY_BUDGET: Duration = Duration::from_secs(30);
 /// How long a rejoin waits for the previous session before it is refused.
 const JOIN_WAIT: Duration = Duration::from_secs(20);
+/// Tries for a small transaction that the player is not waiting for.
+const ROLLED_BACK_ATTEMPTS: u32 = 5;
 /// A stalled database must not collect snapshots without bound.
 const MAX_QUEUED_SAVES: usize = 512;
 
@@ -370,6 +372,27 @@ where
             return false;
         }
     }
+}
+
+/// Repeat a transaction that reported a temporary error before its commit, and
+/// so changed nothing. The caller must report an unknown commit as a success
+/// value, because repeating that could apply the change twice.
+pub(crate) async fn retry_rolled_back<T, F, Fut, E>(mut attempt: F) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+    E: SaveError,
+{
+    let mut delay = FIRST_RETRY;
+    for _ in 1..ROLLED_BACK_ATTEMPTS {
+        match attempt().await {
+            Err(error) if error.retryable() => warn!(%error, "Transaction was rolled back, retrying"),
+            result => return result,
+        }
+        tokio::time::sleep(delay).await;
+        delay *= 2;
+    }
+    attempt().await
 }
 
 /// A session whose saves were lost would drift further from the database with

@@ -193,13 +193,17 @@ pub(super) async fn start_character_deletion(
     deletion_minutes: u32,
 ) -> Result<bool, CharacterWriteError> {
     let deletion_minutes = f64::from(deletion_minutes);
-    let result = sqlx::query!(
-        "UPDATE characters SET deletion_end = CURRENT_TIMESTAMP + ($4 * INTERVAL '1 minute') WHERE user_id = $1 AND server_id = $2 AND charname = $3",
-        owner.user_id,
-        i32::from(owner.server_id),
-        name,
-        deletion_minutes,
+    // A finished deletion is final. Starting it again would make the character
+    // restorable and lift the account above its character limit.
+    let result = sqlx::query(
+        "UPDATE characters SET deletion_end = CURRENT_TIMESTAMP + ($4 * INTERVAL '1 minute')
+         WHERE user_id = $1 AND server_id = $2 AND charname = $3
+         AND (deletion_end IS NULL OR deletion_end > CURRENT_TIMESTAMP)",
     )
+    .bind(owner.user_id)
+    .bind(i32::from(owner.server_id))
+    .bind(name)
+    .bind(deletion_minutes)
     .execute(pool)
     .await?;
     Ok(result.rows_affected() == 1)

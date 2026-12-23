@@ -218,3 +218,32 @@ fn player(account: i32) -> Player {
         reverse: default(),
     }
 }
+
+#[tokio::test]
+async fn only_a_rolled_back_transaction_is_repeated() {
+    let mut tries = 0;
+    let stored = retry_rolled_back(|| {
+        tries += 1;
+        std::future::ready(if tries < 3 { Err(sqlx::Error::PoolTimedOut) } else { Ok("stored") })
+    })
+    .await;
+    assert_eq!((stored.unwrap(), tries), ("stored", 3));
+
+    let mut tries = 0;
+    let failed: Result<(), _> = retry_rolled_back(|| {
+        tries += 1;
+        std::future::ready(Err(sqlx::Error::PoolTimedOut))
+    })
+    .await;
+    assert!(failed.is_err());
+    assert_eq!(tries, ROLLED_BACK_ATTEMPTS);
+
+    let mut tries = 0;
+    let rejected: Result<(), _> = retry_rolled_back(|| {
+        tries += 1;
+        std::future::ready(Err(sqlx::Error::RowNotFound))
+    })
+    .await;
+    assert!(rejected.is_err());
+    assert_eq!(tries, 1);
+}
