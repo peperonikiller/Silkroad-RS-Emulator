@@ -17,7 +17,11 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
-type States = HashMap<i32, (GuildState, Vec<GuildRow>)>;
+use super::guild_extras::{guard, sheet::{self, Person, Sheet}};
+
+type States = HashMap<i32, (GuildState, Vec<GuildRow>, Sheet)>;
+/// Not a request. Tells the clients of some guilds what changed.
+const SYNC: u8 = u8::MAX;
 // Same as party invitations.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -26,7 +30,11 @@ struct Prompt {
     expires_at: Duration,
 }
 #[derive(Resource, Default)]
-pub(crate) struct Directory(pub HashMap<Entity, (u32, String)>, HashMap<Entity, Prompt>);
+pub(crate) struct Directory(
+    pub HashMap<Entity, (u32, String)>,
+    HashMap<Entity, Prompt>,
+    pub(super) HashMap<Entity, super::guild_extras::Offer>,
+);
 use silkroad_protocol::party::InvitationAnswer;
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Native<'w, 's> {
@@ -36,6 +44,7 @@ pub(super) struct Native<'w, 's> {
     transfers: MessageReader<'w, 's, PlayerInputEvent<GuildTransfer>>,
     grants: MessageReader<'w, 's, PlayerInputEvent<GuildPermissions>>,
     kicks: MessageReader<'w, 's, PlayerInputEvent<GuildKick>>,
+    config: Option<Res<'w, crate::config::GameConfig>>,
     answers: MessageReader<'w, 's, crate::game::prompts::Reply>,
     exchanges: Res<'w, crate::game::exchange::Exchanges>,
     revivals: Res<'w, crate::game::revival::Offers>,
@@ -55,6 +64,10 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
             error: match status {
                 "Guild is full" => 0x4c13,
                 "Already a member or invited" | "Character is already a member or invited" => 0x4c12,
+                guard::STORAGE_IN_USE if op == PERMISSIONS => 0x4c4c,
+                guard::STORAGE_IN_USE => 0x4c48,
+                guard::STORAGE_FILLED => 0x4c1b,
+                guard::ALLIED => 0x4c20,
                 _ => 0x4c06,
             },
         },
@@ -71,7 +84,7 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
 }
 impl Directory {
     pub(crate) fn has_prompt(&self, e: Entity) -> bool {
-        self.1.contains_key(&e)
+        self.1.contains_key(&e) || self.2.contains_key(&e)
     }
     fn update(&mut self, entity: Entity, state: &GuildState) {
         if state.grade > 0 {
@@ -92,6 +105,10 @@ pub(super) struct Queue {
     active: Option<(Entity, Receiver<Result<States, sqlx::Error>>)>,
     foundings: Vec<Founding>,
     attempts: super::limits::Throttle,
+    // What each client of the official kind was sent last.
+    sheets: HashMap<Entity, Sheet>,
+    presence: sheet::Presence,
+    stale: std::collections::BTreeSet<i32>,
 }
 
 impl Default for Queue {
@@ -106,6 +123,9 @@ impl Default for Queue {
             // Each attempt that gets this far runs a transaction and is free
             // when the name is taken.
             attempts: super::limits::Throttle::new(3, Duration::from_secs(2)),
+            sheets: default(),
+            presence: default(),
+            stale: default(),
         }
     }
 }
@@ -113,6 +133,36 @@ impl Default for Queue {
 impl Queue {
     fn founding(&self, player: Entity) -> bool {
         self.foundings.iter().any(|job| job.player == player)
+    }
+
+    /// Reads these guilds again and tells their online members what changed.
+    pub(super) fn sync(&mut self, guilds: Vec<i32>) {
+        self.stale.extend(guilds);
+    }
+
+    #[cfg(test)]
+    pub(super) fn remember(&mut self, player: Entity, state: GuildState) {
+        self.last.insert(player, state);
+    }
+
+    pub(super) fn is_master(&self, player: Entity) -> bool {
+        self.last.get(&player).is_some_and(|state| state.grade == 3)
+    }
+
+    /// Everybody else in the guild sees who came or left.
+    fn announce_presence(&mut self, directory: &Directory, players: &Query<(&Client, &Player)>) {
+        let online = directory.0.keys().filter_map(|e| players.get(*e).ok()).map(|(_, p)| p.character.id).collect();
+        for change in self.presence.changes(online) {
+            for (&entity, known) in &self.sheets {
+                let Ok((client, player)) = players.get(entity) else { continue };
+                if !self.local.contains(&entity)
+                    && player.character.id != change.id()
+                    && known.people.contains_key(&change.id())
+                {
+                    client.send(GuildChange::Member { info: change.clone() });
+                }
+            }
+        }
     }
 }
 
@@ -195,14 +245,27 @@ async fn audience(db: &mut PgConnection, guilds: &[i32], online: &[i32]) -> Resu
 }
 
 /// Runs one request and returns the state of the online characters it can affect.
-async fn apply(pool: sqlx::PgPool, actor: i32, req: GuildRequest, online: Vec<i32>) -> Result<States, sqlx::Error> {
+async fn apply(
+    pool: sqlx::PgPool,
+    actor: i32,
+    req: GuildRequest,
+    online: Vec<i32>,
+    extras: bool,
+) -> Result<States, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let (states, succession) = execute(&mut tx, actor, req, online).await?;
+    let (states, succession) = execute(&mut tx, actor, req, online, extras).await?;
     tx.commit().await?;
     for (guild, outcome, character) in succession {
         tracing::info!(guild, outcome, character, "Guild changed after a character was deleted");
     }
     Ok(states)
+}
+
+/// The state of the online members after a change that was stored elsewhere.
+async fn reread(pool: sqlx::PgPool, guilds: Vec<i32>, online: Vec<i32>) -> Result<States, sqlx::Error> {
+    let mut db = pool.acquire().await?;
+    let ids = audience(&mut db, &guilds, &online).await?;
+    load(&mut db, ids, true).await
 }
 
 type Succession = Vec<(i32, String, Option<i32>)>;
@@ -212,22 +275,30 @@ async fn execute(
     actor: i32,
     req: GuildRequest,
     online: Vec<i32>,
+    extras: bool,
 ) -> Result<(States, Succession), sqlx::Error> {
     let succession: Succession = sqlx::query_as("SELECT affected,outcome,person FROM local_guild_succession()")
         .fetch_all(&mut *db)
         .await?;
     let mut guilds: Vec<i32> = succession.iter().map(|row| row.0).collect();
     let mut ids = vec![actor];
+    if extras && succession.iter().any(|row| row.1 == "Disbanded") {
+        // The guild can have been in an alliance.
+        ids.extend(&online);
+    }
     let mut status = String::new();
     if req.op != REFRESH {
         // Look before and after. A command can remove its target or add one.
         guilds.extend(guilds_of(db, actor).await?);
         ids.extend(audience(db, &guilds, &online).await?);
-        status = command(db, actor, req.op, req.guild, &req.argument).await?;
+        status = match guard::refusal(db, actor, &req, extras).await? {
+            Some(refusal) => refusal.into(),
+            None => command(db, actor, req.op, req.guild, &req.argument).await?,
+        };
         guilds.extend(guilds_of(db, actor).await?);
     }
     ids.extend(audience(db, &guilds, &online).await?);
-    let mut states = load(db, ids).await?;
+    let mut states = load(db, ids, extras).await?;
     if let Some(s) = states.get_mut(&actor) {
         s.0.status = status;
     }
@@ -287,16 +358,16 @@ async fn try_found(
         .bind(actor)
         .fetch_one(&mut *db)
         .await?;
-    let mut states = load(db, vec![actor]).await?;
-    let (mut state, _) = states.remove(&actor).ok_or(sqlx::Error::RowNotFound)?;
+    let mut states = load(db, vec![actor], false).await?;
+    let (mut state, ..) = states.remove(&actor).ok_or(sqlx::Error::RowNotFound)?;
     state.status = status;
     Ok(Founded::Created(Box::new(state)))
 }
 
-async fn load(db: &mut PgConnection, ids: Vec<i32>) -> Result<States, sqlx::Error> {
-    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32)>(
+async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<States, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String)>(
         "SELECT p.id,coalesce(g.id,0),coalesce(g.name,''),coalesce(m.grade,0)::smallint,
-         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0)
+         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,'')
          FROM characters p LEFT JOIN local_guild_member m ON m.character_id=p.id
          LEFT JOIN local_guild_invite i ON i.character_id=p.id AND i.expires>now()
          LEFT JOIN characters s ON s.id=i.sender
@@ -306,11 +377,11 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>) -> Result<States, sqlx::Erro
          WHERE p.id=ANY($1) ORDER BY p.id,r.grade DESC,c.charname",
     )
     .bind(ids)
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
     let mut states = States::new();
-    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights) in rows {
-        let (state, native) = states.entry(id).or_insert_with(|| {
+    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights, given, title) in rows {
+        let (state, native, _) = states.entry(id).or_insert_with(|| {
             (
                 GuildState {
                     guild: g as u32,
@@ -320,6 +391,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>) -> Result<States, sqlx::Erro
                     ..Default::default()
                 },
                 Vec::new(),
+                Sheet::default(),
             )
         });
         if rank > 0 {
@@ -334,7 +406,12 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>) -> Result<States, sqlx::Erro
                 model: model as u32,
                 region: region as u16,
                 permissions: rights as u32,
-                nickname: if rank == 2 { "Officer".into() } else { String::new() },
+                contribution: if extras { given as u32 } else { 0 },
+                nickname: match title {
+                    title if extras && !title.is_empty() => title,
+                    _ if rank == 2 => "Officer".into(),
+                    _ => String::new(),
+                },
                 ..default()
             });
             state.members.push(Member {
@@ -344,6 +421,24 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>) -> Result<States, sqlx::Erro
                 grade: rank as u8,
                 level: level as u8,
             });
+        }
+    }
+    if extras {
+        let mut guilds: Vec<_> = states.values().filter(|s| s.0.grade > 0).map(|s| s.0.guild as i32).collect();
+        guilds.sort_unstable();
+        guilds.dedup();
+        let sheets = sheet::load(db, &guilds).await?;
+        for (state, native, sheet) in states.values_mut().filter(|s| s.0.grade > 0) {
+            if let Some(stored) = sheets.get(&(state.guild as i32)) {
+                *sheet = stored.clone();
+            }
+            sheet.people = native
+                .iter()
+                .map(|row| {
+                    let (name, title) = (row.name.clone(), row.nickname.clone());
+                    (row.id, Person { name, contribution: row.contribution, title })
+                })
+                .collect();
         }
     }
     Ok(states)
@@ -475,6 +570,11 @@ pub(super) fn handle(
     directory.1.retain(|e, _| players.contains(*e));
     q.local.retain(|e| players.contains(*e));
     q.last.retain(|entity, _| players.contains(*entity));
+    q.sheets.retain(|entity, _| players.contains(*entity));
+    let extras = native.config.as_ref().is_some_and(|config| config.systems.guild_extras);
+    if extras {
+        q.announce_presence(&directory, &players);
+    }
     settle_foundings(&mut q, &mut directory, &mut founders, &players, &mut wallets);
     for event in input.read() {
         if let Ok((client, p)) = players.get(event.player) {
@@ -696,7 +796,7 @@ pub(super) fn handle(
                 let queue = &mut *q;
                 for (&entity, prev) in &mut queue.last {
                     let Ok((client, p)) = players.get(entity) else { continue };
-                    if let Some((mut state, mut members)) = states.remove(&(p.character.id as i32)) {
+                    if let Some((mut state, mut members, sheet)) = states.remove(&(p.character.id as i32)) {
                         directory.update(entity, &state);
                         if state.inviter.is_empty() {
                             directory.1.remove(&entity);
@@ -716,28 +816,24 @@ pub(super) fn handle(
                                 }
                             }
                         }
-                        if entity == actor || state != *prev {
+                        let known = queue.sheets.insert(entity, sheet.clone());
+                        if entity != actor && state == *prev && !sheet.needs_roster(known.as_ref()) {
+                            if let Some(known) = known.filter(|_| !queue.local.contains(&entity)) {
+                                sheet.send_updates(&known, client);
+                            }
+                        } else if entity == actor || state != *prev || extras {
                             if queue.local.contains(&entity) {
                                 client.send(state.clone());
                             } else if state.grade > 0 && members.iter().filter(|m| m.rank == 0).count() == 1 {
                                 for m in &mut members {
-                                    m.online =
-                                        players.iter().any(|(_, other)| other.character.id as u32 == m.id) as u32;
+                                    let online = players.iter().any(|(_, other)| other.character.id == m.id);
+                                    m.online = u32::from(online);
+                                    if extras {
+                                        // 00712190 keeps this last byte where 38F5 writes "logged off".
+                                        m.status = u8::from(!online);
+                                    }
                                 }
-                                client.send(GuildBegin);
-                                client.send(GuildRoster {
-                                    id: state.guild,
-                                    name: state.name.clone(),
-                                    level: 1,
-                                    points: 0,
-                                    title_len: 0,
-                                    notice_len: 0,
-                                    emblem: 0,
-                                    flags: 0,
-                                    members,
-                                    alliances: 0,
-                                });
-                                client.send(GuildEnd);
+                                sheet.send_roster(&state, members, client);
                             }
                         }
                         state.status.clear();
@@ -794,12 +890,20 @@ pub(super) fn handle(
             },
         );
     }
+    let online = || players.iter().map(|(_, p)| p.character.id as i32).collect();
+    // Take turns, so that neither kind of work can hold up the other.
+    if !q.stale.is_empty() && (q.active_op != SYNC || q.jobs.is_empty()) {
+        let guilds = std::mem::take(&mut q.stale).into_iter().collect();
+        q.active_op = SYNC;
+        q.active = Some((Entity::PLACEHOLDER, tasks.create_task(reread((**pool).clone(), guilds, online()))));
+        return;
+    }
     if let Some((actor, req)) = q.jobs.pop_front() {
         q.active_op = req.op;
         let Ok((_, p)) = players.get(actor) else { return };
         let id = p.character.id as i32;
-        let online = players.iter().map(|(_, p)| p.character.id as i32).collect();
-        q.active = Some((actor, tasks.create_task(apply((**pool).clone(), id, req, online))));
+        let online = online();
+        q.active = Some((actor, tasks.create_task(apply((**pool).clone(), id, req, online, extras))));
     }
 }
 

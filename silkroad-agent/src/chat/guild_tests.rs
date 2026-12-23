@@ -154,7 +154,7 @@ fn settle_with(app: &mut App, player: Entity, character: u32, outcome: Founded) 
     app.world_mut().get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
 }
 
-fn guild(character: u32) -> (GuildState, Vec<GuildRow>) {
+fn guild(character: u32) -> (GuildState, Vec<GuildRow>, Sheet) {
     let state = GuildState {
         guild: 9,
         name: "Dawn".into(),
@@ -167,7 +167,7 @@ fn guild(character: u32) -> (GuildState, Vec<GuildRow>) {
         name: "Founder".into(),
         ..default()
     };
-    (state, vec![master])
+    (state, vec![master], Sheet::default())
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn an_unanswered_prompt_expires_and_frees_the_player_for_others() {
     // The declined invitation is gone from the next state.
     let (tx, rx) = tokio::sync::oneshot::channel();
     invited = GuildState::default();
-    let _ = tx.send(Ok(States::from([(1, (invited, vec![]))])));
+    let _ = tx.send(Ok(States::from([(1, (invited, vec![], Sheet::default()))])));
     queue.active = Some((player, rx));
     app.update();
     app.update();
@@ -328,6 +328,103 @@ fn inviting_a_guild_member_reports_that_reason() {
         acknowledge(&Client(connection), INVITE, status);
         let replies = received::<GuildInviteReply>(&peer);
         assert!(matches!(replies[..], [GuildInviteReply { result: GuildAck::Failure { error: 0x4c12 } }]));
+    }
+}
+
+fn finish_job(app: &mut App, actor: Entity, op: u8, states: States) {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let _ = tx.send(Ok(states));
+    let mut queue = app.world_mut().resource_mut::<Queue>();
+    queue.active_op = op;
+    queue.active = Some((actor, rx));
+    app.update();
+}
+
+fn opcodes(peer: &DetachedPeer) -> Vec<u16> {
+    std::iter::from_fn(|| peer.sent()).map(|packet| packet.opcode()).collect()
+}
+
+#[test]
+fn members_receive_differences_and_a_roster_only_when_they_need_one() {
+    use silkroad_protocol::guild_extras::{AllianceInfo, Notice};
+
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let mut config = crate::config::GameConfig::default();
+    config.systems.guild_extras = true;
+    app.insert_resource(config);
+    let (one, one_peer) = join(&mut app, 1, "One");
+    let (two, two_peer) = join(&mut app, 2, "Two");
+    for player in [one, two] {
+        app.world_mut().resource_mut::<Queue>().last.insert(player, default());
+    }
+    let row = |id, rank| GuildRow { id, name: format!("P{id}"), rank, ..default() };
+    let people = [1, 2, 3].map(|id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new() }));
+    let mut sheet = Sheet { guild: 9, level: 2, points: 70, people: people.into(), ..default() };
+    let states = |sheet: &Sheet| -> States {
+        let mut state = guild(1).0;
+        state.status.clear();
+        let entry = (state, vec![row(1, 0), row(2, 1), row(3, 1)], sheet.clone());
+        [(1, entry.clone()), (2, entry)].into()
+    };
+    finish_job(&mut app, one, REFRESH, states(&sheet));
+    let rosters = received::<GuildRoster>(&one_peer);
+    assert_eq!((rosters.len(), rosters[0].level, rosters[0].points), (1, 2, 70));
+    // The third member is not online.
+    assert_eq!(rosters[0].members.iter().map(|m| m.status).collect::<Vec<_>>(), [0, 0, 1]);
+    assert_eq!(opcodes(&two_peer), [0x34b3, 0x3101, 0x34b4]);
+    // Each is told once that the other one is there.
+    app.update();
+    assert_eq!((opcodes(&one_peer), opcodes(&two_peer)), (vec![0x38f5], vec![0x38f5]));
+
+    sheet.notice = Notice { title: "Hi".into(), text: "all".into() };
+    sheet.people.get_mut(&2).unwrap().title = "Ace".into();
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
+    assert_eq!(opcodes(&one_peer), [0x38f5, 0x3256]);
+    assert_eq!(opcodes(&two_peer), [0x38f5, 0x3256]);
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
+    assert!(opcodes(&one_peer).is_empty(), "nothing changed");
+
+    // The alliance follows a new roster, which clears the old one first.
+    sheet.alliance = Some(AllianceInfo { id: 1, emblem: 0, leader: 9, guilds: vec![] });
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
+    assert_eq!(opcodes(&two_peer), [0x34b3, 0x3101, 0x34b4, 0x3102]);
+    opcodes(&one_peer);
+    app.world_mut().despawn(two);
+    app.update();
+    let gone = received::<GuildChange>(&one_peer);
+    assert!(matches!(&gone[..], [GuildChange::Member { info }]
+        if *info == silkroad_protocol::guild_extras::MemberInfo::offline(2, true)));
+}
+
+#[test]
+fn while_the_switch_is_off_nobody_is_told_about_presence() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (player, peer) = join(&mut app, 1, "One");
+    app.world_mut().resource_mut::<Queue>().last.insert(player, default());
+    finish_job(&mut app, player, REFRESH, States::from([(1, guild(1))]));
+    app.update();
+    let packets: Vec<_> = std::iter::from_fn(|| peer.sent()).collect();
+    assert_eq!(packets.iter().map(|p| p.opcode()).collect::<Vec<_>>(), [0x34b3, 0x3101, 0x34b4]);
+}
+
+#[test]
+fn storage_refusals_use_the_texts_of_the_client() {
+    for (op, status, code) in [
+        (LEAVE, guard::STORAGE_IN_USE, 0x4c48),
+        (PERMISSIONS, guard::STORAGE_IN_USE, 0x4c4c),
+        (DISBAND, guard::STORAGE_FILLED, 0x4c1b),
+        (DISBAND, guard::ALLIED, 0x4c20),
+    ] {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        acknowledge(&Client(connection), op, status);
+        let result = match op {
+            LEAVE => received::<GuildLeaveReply>(&peer).remove(0).result,
+            PERMISSIONS => received::<GuildPermissionsReply>(&peer).remove(0).result,
+            _ => received::<GuildBreakReply>(&peer).remove(0).result,
+        };
+        assert!(matches!(result, GuildAck::Failure { error } if error == code));
     }
 }
 
@@ -349,6 +446,9 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
         include_str!("../../../migrations/20261219000001_local_guild.sql"),
         include_str!("../../../migrations/20261219000002_guild_rights.sql"),
         include_str!("../../../migrations/20261226000002_guild_succession.sql"),
+        include_str!("../../../migrations/20261227000009_guild_extras.sql"),
+        include_str!("../../../migrations/20261227000010_guild_storage.sql"),
+        include_str!("../../../migrations/20261227000011_guild_unions.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -368,14 +468,14 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
         guild: 0,
         argument: String::new(),
     };
-    let (states, changes) = execute(&mut tx, 10, refresh(), online.clone()).await?;
+    let (states, changes) = execute(&mut tx, 10, refresh(), online.clone(), false).await?;
     assert!(changes.is_empty(), "deletion can still be cancelled");
     assert_eq!(states.len(), 1, "a refresh only loads its own character");
 
     sqlx::raw_sql("UPDATE characters SET deletion_end=now() WHERE id IN (1,5,6)")
         .execute(&mut *tx)
         .await?;
-    let (states, changes) = execute(&mut tx, 10, refresh(), online.clone()).await?;
+    let (states, changes) = execute(&mut tx, 10, refresh(), online.clone(), false).await?;
     let row = |guild, what: &str, who| (guild, what.to_string(), who);
     assert_eq!(
         changes,
@@ -392,7 +492,7 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
     assert_eq!(states[&3].0.members.len(), 3, "the seat is free");
     assert!(states.contains_key(&9), "an invitation from another member stays");
     assert!(states[&9].0.inviter == "Player4" && !states.contains_key(&8));
-    let (_, changes) = execute(&mut tx, 10, refresh(), online.clone()).await?;
+    let (_, changes) = execute(&mut tx, 10, refresh(), online.clone(), false).await?;
     assert!(changes.is_empty(), "runs once");
 
     // Only the affected guild is loaded, including the removed member.
@@ -401,7 +501,7 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
         guild: 1,
         argument: "Player2".into(),
     };
-    let (states, _) = execute(&mut tx, 3, kick, online.clone()).await?;
+    let (states, _) = execute(&mut tx, 3, kick, online.clone(), false).await?;
     let mut loaded: Vec<_> = states.keys().copied().collect();
     loaded.sort_unstable();
     assert_eq!(loaded, [2, 3, 4, 9]);

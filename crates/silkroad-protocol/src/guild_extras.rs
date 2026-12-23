@@ -268,6 +268,10 @@ pub struct MemberInfo {
 }
 
 impl MemberInfo {
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
     pub fn offline(id: u32, offline: bool) -> Self {
         Self { id, mask: 2, offline: Some(offline), contribution: None }
     }
