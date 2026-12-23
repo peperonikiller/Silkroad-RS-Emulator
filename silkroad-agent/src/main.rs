@@ -161,7 +161,11 @@ fn main() {
         world,
     ));
     skrillax_server::management::report_managed_ready();
-    app.run();
+    let lost_saves = app.world().resource::<persistence::ProgressionWrites>().lost_sessions();
+    let exit = app.run();
     web.abort();
-    runtime.block_on(tasks.drain());
+    let save_limit = Duration::from_secs(configuration.game.shutdown_save_timeout);
+    if !management::finish_saves(&runtime, &tasks, &lost_saves, save_limit) || exit.is_error() {
+        std::process::exit(1);
+    }
 }

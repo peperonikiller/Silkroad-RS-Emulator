@@ -16,6 +16,11 @@ database = "skrillax"
 # Path to your iSRO v1.696 client directory containing Media.pk2, Data.pk2, Map.pk2, Particles.pk2
 data-location = "./Silkroad"
 
+# A shutdown request warns players, disconnects them after this many seconds,
+# then waits a limited time for their saves.
+# shutdown-grace = 30
+# shutdown-save-timeout = 60
+
 # Loot table definitions are loaded from [game.loot].directory (default:
 # "configs/loot"); see docs/loot-tables.md for the full schema.
 # [game.loot]
