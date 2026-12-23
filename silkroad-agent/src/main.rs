@@ -8,6 +8,8 @@ mod comp;
 mod config;
 mod event;
 mod ext;
+#[cfg(test)]
+mod full_schedule;
 mod game;
 mod input;
 mod login;

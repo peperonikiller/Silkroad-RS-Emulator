@@ -284,10 +284,9 @@ pub(crate) fn handle_identity_information(
     mut reader: MessageReader<PlayerInputEvent<IdentityInformation>>,
     query: Query<&Client>,
 ) {
-    let port = get_config().listen_port;
     reader.read().for_each(|event| {
         let client = query.get(event.player).unwrap();
-        send_identity_information(client, port);
+        send_identity_information(client, get_config().listen_port);
     });
 }
 

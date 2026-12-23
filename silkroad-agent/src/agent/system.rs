@@ -206,7 +206,7 @@ pub(crate) fn pickup(
                 quest_pickups.write(QuestPickup { player: entity, drop: pickup.parameter.target });
                 continue;
             }
-            if !may_pick_up(&drop, identity) {
+            if !may_pick_up(&drop, entity, identity, player.character.id, &parties) {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::LockedByOthers));
                 // The owner keeps it until it despawns, so do not retry.
                 if let Some(mut goal) = goal {
@@ -263,8 +263,12 @@ pub(crate) fn pickup(
 
 /// Matches the owner UID in the drop's spawn packet. Party shares have no
 /// personal owner. The party check covers them while that party exists.
-fn may_pick_up(drop: &drop::Drop, player: &GameEntity) -> bool {
-    drop.owner.is_none_or(|owner| owner.1.unique_id == player.unique_id)
+/// Gold always has an owner, but item sharing lets the killer's party take it.
+fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity, character: u32, parties: &Parties) -> bool {
+    let Some(owner) = drop.owner else { return true };
+    drop.owned_by(player, character)
+        || (matches!(drop.item.type_data, ItemTypeData::Gold { .. })
+            && parties.loot_party(entity).is_some_and(|party| parties.loot_party(owner.0) == Some(party)))
 }
 
 fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
@@ -353,7 +357,8 @@ pub(crate) fn action(
             if let Some(client) = client {
                 client.send(PerformActionResponse::Stop(PerformActionError::Completed));
             }
-            if let Some(goal) = goal_tracker.as_deref_mut() {
+            // A monster without a goal gives up and walks home to heal.
+            if let Some(goal) = goal_tracker.as_deref_mut().filter(|_| health.is_dead() || players.contains(entity)) {
                 goal.reset();
             }
             cmd.entity(entity).try_remove::<PerformingSkill>();
@@ -1119,13 +1124,17 @@ pub(crate) fn turning(
 }
 
 #[test]
-fn owned_drops_are_reserved_for_the_advertised_owner() {
+fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
     use crate::comp::drop::Drop;
+    let [killer, mate, other, back] = [1, 2, 3, 4].map(|index| Entity::from_raw_u32(index).unwrap());
+    let shares = Parties::for_test(&[killer, mate], 2);
+    let keeps = Parties::for_test(&[killer, mate], 0);
     let id = |unique_id, ref_id| GameEntity { unique_id, ref_id };
     let reference = Box::leak(Box::new(crate::game::loot::fake_gold_item(1)));
     let mut drop = Drop {
         // A damage over time kill knows the killer's UID but not the model.
-        owner: Some(EntityReference(Entity::PLACEHOLDER, id(7, 0))),
+        owner: Some(EntityReference(killer, id(7, 0))),
+        owner_character: Some(70),
         shared_party: None,
         item: Item {
             magic: [0; 11],
@@ -1138,8 +1147,19 @@ fn owned_drops_are_reserved_for_the_advertised_owner() {
         quest_id: None,
         claimed: false,
     };
-    assert!(may_pick_up(&drop, &id(7, 1907)));
-    assert!(!may_pick_up(&drop, &id(8, 1907)));
+    assert!(may_pick_up(&drop, killer, &id(7, 1907), 70, &keeps));
+    assert!(!may_pick_up(&drop, mate, &id(8, 1907), 80, &keeps));
+    // Party mates may take the gold only while both are in an item sharing party.
+    assert!(may_pick_up(&drop, mate, &id(8, 1907), 80, &shares));
+    assert!(!may_pick_up(&drop, other, &id(9, 1907), 90, &shares));
+    // After a reconnect the killer has a new entity and UID. The old UID may be reused.
+    assert!(may_pick_up(&drop, back, &id(12, 1907), 70, &keeps));
+    assert!(!may_pick_up(&drop, other, &id(7, 1907), 90, &keeps));
+    // Other owned items stay personal, even in that party.
+    drop.item.type_data = ItemTypeData::Consumable { amount: 1 };
+    assert!(!may_pick_up(&drop, mate, &id(8, 1907), 80, &shares));
+    drop.owner_character = None;
+    assert!(may_pick_up(&drop, killer, &id(7, 1907), 70, &keeps));
     drop.owner = None;
-    assert!(may_pick_up(&drop, &id(8, 1907)));
+    assert!(may_pick_up(&drop, mate, &id(8, 1907), 80, &keeps));
 }
