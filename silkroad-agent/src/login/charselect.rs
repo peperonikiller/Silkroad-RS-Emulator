@@ -259,7 +259,7 @@ pub(crate) fn handle_join(
         let pending_name = name.clone();
         let character_persistence = (*character_persistence).clone();
         let pool = (*pool).clone();
-        let receiver = progression.enqueue(&task_creator, owner.user_id, async move {
+        let receiver = progression.enqueue_join(&task_creator, owner.user_id, async move {
             let character = character_persistence.world_join(owner, &name).await?;
             let chest = match load_account_chest(&pool, owner.user_id).await {
                 Ok(chest) => chest,

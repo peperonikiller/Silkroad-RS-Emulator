@@ -1,9 +1,8 @@
 use crate::comp::gold::GoldPouch;
-use crate::comp::player::StatPoints;
 use crate::comp::pos::Position;
 use crate::comp::{Health, Mana};
 use async_trait::async_trait;
-use silkroad_game_base::{ChangeProvided, GlobalPosition, Heading, Stats};
+use silkroad_game_base::{GlobalPosition, Heading};
 use sqlx::PgPool;
 
 #[async_trait]
@@ -51,32 +50,6 @@ impl ApplyToDatabase for VitalSnapshot {
         .bind(self.mp as i32)
         .bind(self.gold)
         .bind(character_id as i32)
-        .execute(pool)
-        .await?;
-        Ok(())
-    }
-}
-
-pub struct StatsChange(Stats, u16);
-
-impl ChangeProvided for StatPoints {
-    type Change = StatsChange;
-
-    fn as_change(&self) -> Self::Change {
-        StatsChange(self.stats(), self.remaining_points())
-    }
-}
-
-#[async_trait]
-impl ApplyToDatabase for StatsChange {
-    async fn apply(&self, character_id: u32, pool: &PgPool) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            "UPDATE characters SET strength = $1, intelligence = $2, stat_points = $3 WHERE id = $4",
-            self.0.strength() as i16,
-            self.0.intelligence() as i16,
-            self.1 as i16,
-            character_id as i32
-        )
         .execute(pool)
         .await?;
         Ok(())

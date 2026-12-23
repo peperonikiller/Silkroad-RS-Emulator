@@ -295,8 +295,8 @@ async fn queued_gold(db: &PgPool, tasks: &TaskCreator, ids: [Entity; 2], applied
     // Both older snapshots must run before validation, so the stored gold
     // goes back to the authoritative values used to construct this plan.
     db.execute("UPDATE characters SET gold=1").await.unwrap();
-    vitals.enqueue(tasks, db, 11, snapshot(90, 250));
-    vitals.enqueue(tasks, db, 22, snapshot(90, 400));
+    vitals.enqueue(&mut writes, tasks, db, 102, 11, snapshot(90, 250));
+    vitals.enqueue(&mut writes, tasks, db, 101, 22, snapshot(90, 400));
     // The same 25 gold is dropped by one player and picked up by the
     // other immediately before trading. No intervening periodic saves.
     let mut a = GoldPouch::new(400);
@@ -310,7 +310,7 @@ async fn queued_gold(db: &PgPool, tasks: &TaskCreator, ids: [Entity; 2], applied
     assert_eq!((a.amount(), b.amount()), (425, 225));
     // Simulate logout now and a periodic snapshot after the transaction
     // finished but before the world has consumed its result.
-    vitals.enqueue(tasks, db, 11, snapshot(75, 225));
+    vitals.enqueue(&mut writes, tasks, db, 102, 11, snapshot(75, 225));
     let reloads = [101, 102].map(|user| {
         let db = db.clone();
         writes.enqueue(tasks, user, async move {
@@ -322,15 +322,15 @@ async fn queued_gold(db: &PgPool, tasks: &TaskCreator, ids: [Entity; 2], applied
         })
     });
     let result = (&mut operation.result).await.unwrap().unwrap();
-    vitals.enqueue(tasks, db, 22, snapshot(60, 425));
+    vitals.enqueue(&mut writes, tasks, db, 101, 22, snapshot(60, 425));
     assert_eq!(result.map(|outcome| outcome.gold), [435, 215]);
     operation.release(&mut vitals);
     sessions.finish(ticket);
     for (read, expected) in reloads.into_iter().zip([435, 215]) {
         assert_eq!(read.await.unwrap(), expected);
     }
-    for id in [11, 22] {
-        vitals.take_pending(id).unwrap().await.unwrap();
+    for user in [101, 102] {
+        writes.enqueue(tasks, user, async {}).await.unwrap();
     }
     let rows = sqlx::query_as::<_, (i32, i64)>("SELECT current_hp,gold FROM characters ORDER BY id")
         .fetch_all(db)

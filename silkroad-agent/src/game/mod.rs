@@ -2,7 +2,6 @@ use crate::agent::AgentSet;
 use crate::chat::ChatPlugin;
 
 use crate::comp::mastery::MasteryKnowledge;
-use crate::comp::player::StatPoints;
 use crate::comp::skill::{Hotbar, SkillBook};
 use crate::event::{DamageReceiveEvent, EntityDeath, PlayerLevelUp, SpawnMonster, UniqueKilledEvent};
 use crate::ext::ActionIdCounter;
@@ -236,7 +235,6 @@ impl Plugin for GamePlugin {
                     party::refresh,
                 ),
             )
-            .track_change_component::<StatPoints>()
             .track_change_component::<MasteryKnowledge>()
 
             .track_component::<SkillBook>()

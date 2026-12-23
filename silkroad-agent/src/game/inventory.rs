@@ -903,7 +903,7 @@ pub(crate) fn handle_item_use_input(
                     expires_at_unix_ms,
                     base_run_speed,
                 });
-                persist_speed_drug(&store.tasks, &store.pool, player.character.id, skill_id, bonus_percent, duration_ms, expires_at_unix_ms);
+                persist_speed_drug(&mut store.progression, &store.tasks, &store.pool, &player, skill_id, bonus_percent, duration_ms, expires_at_unix_ms);
                 collector.send_update(Update::update_all(
                     event.player,
                     TimedItemBuffAdded {
@@ -1070,17 +1070,21 @@ pub(crate) fn handle_item_use_input(
     }
 }
 
+// Ordered with the other saves so that a rejoin reads the latest buff. No
+// migration creates this table yet, so an error here must not end the session.
 pub(crate) fn persist_speed_drug(
+    writes: &mut ProgressionWrites,
     tasks: &TaskCreator,
     pool: &DbPool,
-    character_id: u32,
+    player: &Player,
     skill_id: u32,
     bonus_percent: u32,
     duration_ms: u32,
     expires_at_unix_ms: i64,
 ) {
     let db = (**pool).clone();
-    let _ = tasks.create_task(async move {
+    let character_id = player.character.id;
+    let _ = writes.enqueue(tasks, player.user.id, async move {
         let _ = sqlx::query(
             "INSERT INTO public.character_active_buffs \
              (character_id, skill_id, bonus_percent, duration_ms, expires_at_ms) \
@@ -1099,9 +1103,15 @@ pub(crate) fn persist_speed_drug(
     });
 }
 
-pub(crate) fn clear_persisted_speed_drug(tasks: &TaskCreator, pool: &DbPool, character_id: u32) {
+pub(crate) fn clear_persisted_speed_drug(
+    writes: &mut ProgressionWrites,
+    tasks: &TaskCreator,
+    pool: &DbPool,
+    player: &Player,
+) {
     let db = (**pool).clone();
-    let _ = tasks.create_task(async move {
+    let character_id = player.character.id;
+    let _ = writes.enqueue(tasks, player.user.id, async move {
         let _ = sqlx::query("DELETE FROM public.character_active_buffs WHERE character_id = $1")
             .bind(character_id as i32)
             .execute(&db)
@@ -1197,6 +1207,7 @@ pub(crate) fn expire_speed_drugs(
     collector: Res<SynchronizationCollector>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
+    mut writes: ResMut<ProgressionWrites>,
     time: Res<Time>,
 ) {
     for (entity, player, mut buffs) in &mut players {
@@ -1205,7 +1216,7 @@ pub(crate) fn expire_speed_drugs(
                 entity,
                 SingleBuffRemoved { count: 1, token: buff.token },
             ));
-            clear_persisted_speed_drug(&tasks, &pool, player.character.id);
+            clear_persisted_speed_drug(&mut writes, &tasks, &pool, player);
         }
     }
 }

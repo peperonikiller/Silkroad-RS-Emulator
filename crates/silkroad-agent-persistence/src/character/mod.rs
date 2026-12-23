@@ -1,7 +1,7 @@
 mod postgres;
 mod quest;
 
-pub use quest::{QuestInventorySlot, QuestState, QuestTransition, QuestWriteResult, SavedProgression, StoredQuest};
+pub use quest::{QuestInventorySlot, QuestState, QuestTransition, QuestWriteResult, SavedProgression, SavedStats, StoredQuest};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 

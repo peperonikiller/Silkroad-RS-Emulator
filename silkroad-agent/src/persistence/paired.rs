@@ -1,7 +1,10 @@
 //! One queue tail guards account reloads and character saves during
 //! a wallet debit or a two-player exchange.
+use super::queue::finished;
 use super::{ProgressionWrites, TaskCreator, VitalWrites};
+use std::collections::HashSet;
 use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{oneshot, watch};
 
 pub(crate) type PairedWrite<T> = BalanceWrite<T, 2>;
@@ -9,21 +12,63 @@ pub(crate) type PairedWrite<T> = BalanceWrite<T, 2>;
 #[must_use = "keep the write until all affected wallets are reconciled"]
 pub(crate) struct BalanceWrite<T, const N: usize> {
     pub result: oneshot::Receiver<T>,
-    characters: [u32; N],
+    hold: BalanceHold,
 }
 
 impl<T, const N: usize> BalanceWrite<T, N> {
     /// Call after the result has been applied to the players, or their
     /// sessions have been discarded and can no longer save stale balances.
-    pub fn release(self, vitals: &mut VitalWrites) {
-        for id in self.characters {
-            vitals.held_balances.remove(&id);
+    pub fn release(self, _vitals: &mut VitalWrites) {
+        drop(self.hold);
+    }
+
+    pub fn into_parts(self) -> (oneshot::Receiver<T>, BalanceHold) {
+        (self.result, self.hold)
+    }
+}
+
+/// Keeps snapshots from saving a balance that a transaction is changing.
+/// Dropping it lets go, so it can live on the player until the final save.
+#[must_use = "dropping the hold lets snapshots save this balance again"]
+pub(crate) struct BalanceHold {
+    held: HeldBalances,
+    characters: Vec<u32>,
+}
+
+impl Drop for BalanceHold {
+    fn drop(&mut self) {
+        let mut held = self.held.lock();
+        for id in &self.characters {
+            held.remove(id);
         }
     }
 }
 
+/// Includes the interval between COMMIT and applying its result in the world.
+#[derive(Clone, Default)]
+pub(super) struct HeldBalances(Arc<Mutex<HashSet<u32>>>);
+
+impl HeldBalances {
+    pub(super) fn contains(&self, character: u32) -> bool {
+        self.lock().contains(&character)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashSet<u32>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hold(&self, characters: &[u32]) -> Option<BalanceHold> {
+        let mut held = self.lock();
+        if characters.iter().any(|id| held.contains(id)) {
+            return None;
+        }
+        held.extend(characters);
+        Some(BalanceHold { held: self.clone(), characters: characters.to_vec() })
+    }
+}
+
 impl ProgressionWrites {
-    /// Reserve four queue tails together before yielding to an async task.
+    /// Reserve both queue tails together before yielding to an async task.
     /// Always collect old tails first to avoid waiting on our own barrier.
     pub(crate) fn enqueue_pair<T: Send + 'static>(
         &mut self,
@@ -58,33 +103,24 @@ impl ProgressionWrites {
         characters: [u32; N],
         operation: impl Future<Output = T> + Send + 'static,
     ) -> Option<BalanceWrite<T, N>> {
-        if characters.iter().any(|id| vitals.held_balances.contains(id)) {
-            return None;
-        }
+        let hold = vitals.held_balances.hold(&characters)?;
         let (done, tail) = watch::channel(false);
-        let previous = accounts.map(|user| self.0.insert(user, tail.clone()));
-        let saves = characters.map(|id| {
-            vitals.held_balances.insert(id);
-            let mut waiting = tail.clone();
-            vitals.pending.insert(
-                id,
-                tasks.spawn(async move {
-                    let _ = waiting.wait_for(|finished| *finished).await;
-                }),
-            )
-        });
-        let result = tasks.create_task(async move {
-            for mut queue in previous.into_iter().flatten() {
-                let _ = queue.wait_for(|finished| *finished).await;
+        let previous = accounts.map(|user| self.reserve(user, tail.clone()));
+        let (reply, result) = oneshot::channel();
+        tasks.spawn(async move {
+            let mut lost = false;
+            for (queue, state) in previous {
+                finished(queue).await;
+                lost |= state.failed();
             }
-            for save in saves.into_iter().flatten() {
-                let _ = save.await;
-            }
-            let result = operation.await;
+            // Never build on a balance or bag whose own save was lost.
+            let outcome = if lost { None } else { Some(operation.await) };
             let _ = done.send(true);
-            result
+            if let Some(outcome) = outcome {
+                let _ = reply.send(outcome);
+            }
         });
-        Some(BalanceWrite { result, characters })
+        Some(BalanceWrite { result, hold })
     }
 }
 
@@ -101,18 +137,10 @@ fn pair_joins_all_queues_and_holds_both_balances_until_reconciliation() {
             let mut writes = ProgressionWrites::default();
             let mut vitals = VitalWrites::default();
             let mut barriers = Vec::new();
-            for (account, character) in [(1, 11), (2, 22)] {
+            for account in [1, 2] {
                 let (open, wait) = oneshot::channel();
                 barriers.push(open);
                 drop(writes.enqueue(&tasks, account, wait));
-                let (open, wait) = oneshot::channel();
-                barriers.push(open);
-                vitals.pending.insert(
-                    character,
-                    tasks.spawn(async move {
-                        wait.await.unwrap();
-                    }),
-                );
             }
             let (allow, wait) = oneshot::channel();
             let (begin, mut started) = oneshot::channel();
@@ -142,12 +170,39 @@ fn pair_joins_all_queues_and_holds_both_balances_until_reconciliation() {
                 assert_eq!(r.await.unwrap(), 42);
             }
             assert_eq!((&mut pending.result).await.unwrap(), 123);
-            assert_eq!(vitals.held_balances.len(), 2);
+            assert!([11, 22].iter().all(|&id| vitals.held(id)));
             pending.release(&mut vitals);
-            assert!(vitals.held_balances.is_empty());
+            assert!(![11, 22].iter().any(|&id| vitals.held(id)));
             tasks.drain().await;
         })
         .await
         .unwrap();
     });
+}
+
+#[test]
+fn a_wallet_stays_held_until_the_player_that_carries_the_hold_is_gone() {
+    use bevy::prelude::*;
+    use tokio::runtime::Runtime;
+
+    #[derive(Component)]
+    struct Carrier(#[allow(dead_code)] BalanceHold);
+
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    let mut writes = ProgressionWrites::default();
+    let mut vitals = VitalWrites::default();
+    let (open, gate) = oneshot::channel();
+    let write = writes.enqueue_wallet(&mut vitals, &tasks, 1, 11, gate).unwrap();
+    let (mut result, hold) = write.into_parts();
+    // The game loop only polls. It never waits for the database.
+    assert!(matches!(result.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+    let mut world = World::new();
+    let player = world.spawn(Carrier(hold)).id();
+    open.send(5).unwrap();
+    assert_eq!(runtime.block_on(result).unwrap(), Ok(5));
+    assert!(vitals.held(11), "the stored balance is not in the live pouch yet");
+    assert!(writes.enqueue_wallet(&mut vitals, &tasks, 1, 11, async {}).is_none());
+    world.despawn(player);
+    assert!(!vitals.held(11));
 }

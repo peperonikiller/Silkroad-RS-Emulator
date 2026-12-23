@@ -219,3 +219,72 @@ fn packed_quest_routes() {
     assert_eq!(rules.by_id(438).unwrap().definition.packages.len(),2);
     assert!((1052..=1115).all(|id| rules.by_id(id).is_some()));
 }
+
+#[test]
+fn a_kill_credits_every_objective_that_names_the_monster() {
+    let find = |id| HUNTS.iter().chain(EGYPT).find(|q| q.id == id).unwrap();
+    // Both items of quest 512 come from the same monster.
+    assert_eq!(find(512).credited_by(32809), [(0, 100), (1, 100)]);
+    // One item from several monsters is a single objective.
+    assert_eq!(find(1245).credited_by(5850), [(0, 50)]);
+    assert_eq!(find(1245).credited_by(5851), [(0, 50)]);
+    assert!(find(512).credited_by(32801).is_empty());
+    for quest in HUNTS.iter().chain(EGYPT).filter(|q| !q.delivery()) {
+        let monsters: BTreeSet<_> = match &quest.collection {
+            Some(collection) => collection.sources.iter().map(|s| s.0).collect(),
+            None => quest.monsters.iter().map(|m| m.0).collect(),
+        };
+        let credited: BTreeSet<_> = monsters.iter().flat_map(|&id| quest.credited_by(id)).map(|c| c.0).collect();
+        assert_eq!(credited, (0..quest.monsters.len()).collect(), "{} cannot be completed", quest.code);
+    }
+}
+
+#[test]
+fn a_reward_settled_at_login_awards_the_same_points_as_a_live_level_up() {
+    let mut loaded = loaded_character();
+    award_level_ups(&mut loaded, 0);
+    assert_eq!((loaded.strength, loaded.intelligence, loaded.stat_points), (25, 30, 4));
+    let mut live = StatPoints::new(Stats::new_preallocated(25, 30), 4);
+    award_level_ups(&mut loaded, 2);
+    live.apply_level_up();
+    live.apply_level_up();
+    assert_eq!(
+        (loaded.strength, loaded.intelligence, loaded.stat_points),
+        (live.stats().strength(), live.stats().intelligence(), live.remaining_points())
+    );
+    assert_eq!((loaded.strength, loaded.intelligence, loaded.stat_points), (27, 32, 10));
+}
+
+fn loaded_character() -> WorldJoinCharacter {
+    WorldJoinCharacter {
+        id: 11,
+        name: "Fixture".into(),
+        race: silkroad_agent_persistence::CharacterRace::Chinese,
+        reference_id: 1907,
+        scale: 0,
+        level: 6,
+        max_level: 6,
+        experience: 0,
+        skill_points: 0,
+        skill_experience: 0,
+        strength: 25,
+        intelligence: 30,
+        stat_points: 4,
+        current_hp: 100,
+        current_mp: 100,
+        berserk_points: 0,
+        gold: 0,
+        beginner_mark: false,
+        game_master: false,
+        return_teleport_id: None,
+        reverse_points: [None; 5],
+        location: silkroad_agent_persistence::SavedLocation { region: 0, x: 0., y: 0., z: 0., heading: 0 },
+        items: vec![],
+        masteries: vec![],
+        skills: vec![],
+        hotbar: vec![],
+        quests: vec![],
+        macro_settings: vec![],
+        guide_flags: 0,
+    }
+}
