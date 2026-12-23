@@ -76,9 +76,10 @@ def stores(directory):
                 payments = [(currencies.get(int(p[3]), -1), int(p[5])) for p in prices[package]]
                 currency, price = payments[0]
                 extras = ",".join(f"{key}:{value}" for key, value in payments[1:]) or "-"
-                # The server can currently save and reload personal gear and
-                # consumables. COS/summon encodings cannot use either layout.
-                if item[10] not in ("1", "3") or any(key < 0 or value <= 0 for key, value in payments):
+                # Fellow charms, scales and tattoos use the gear reader in 1.696.
+                # Summon items and unsupported payment policies remain excluded.
+                fellow = item[9:11] == ["3", "5"] and item[11] in ("2", "4", "7") and item[12] == "0"
+                if (item[10] not in ("1", "3") and not fellow) or any(key < 0 or value <= 0 for key, value in payments):
                     currency = -1
                 yield npc, index, int(good[4]), int(item[1]), price, tab[5], currency, units, int(part[4]), extras
 

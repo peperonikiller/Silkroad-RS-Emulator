@@ -56,7 +56,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         items.iter().map(|item| (item.common.ref_id, item.common.type_id)),
     );
     silkroad_protocol::runtime::initialize_equipment_ids(items.iter().filter(|item| {
-        matches!(ObjectType::from_type_id(&item.common.type_id), Some(ObjectType::Item(ObjectItem::Equippable(_))))
+        matches!(ObjectType::from_type_id(&item.common.type_id), Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_))))
     }).map(|item| item.common.ref_id).collect::<std::collections::HashSet<_>>());
     let chars = load_character_map(&pk2)?;
     register_ref_id(items.iter().map(|entry| &entry.common).chain(chars.iter().map(|entry| &entry.common))
