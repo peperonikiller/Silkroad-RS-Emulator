@@ -585,7 +585,6 @@ pub(crate) fn handle_repair_input(
 
 enum ItemUseEffect {
     Recovery(ObjectConsumableRecovery),
-    Repair(Vec<ItemDurabilityUpdate>),
     Speed { skill_id: u32, duration_ms: u32, bonus_percent: u32 },
     Return(Position),
     ReverseReturn(Position),
@@ -599,6 +598,44 @@ enum ItemUseEffect {
     },
 }
 
+fn usable_slot(inventory: &Inventory, request: &ItemUseRequest, level: u8) -> Result<(MainInventorySlot, Item), u16> {
+    let raw_slot = request.slot & 0x7f;
+    let slot = inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM)?;
+    if !matches!(slot, MainInventorySlot::Bag(_)) {
+        return Err(INVALID_ITEM);
+    }
+    let item = inventory.get_item_at(slot).ok_or(INVALID_ITEM)?;
+    if item
+        .reference
+        .required_level
+        .is_some_and(|required| required.get() > level)
+    {
+        return Err(0x1810);
+    }
+    Ok((slot, *item))
+}
+
+// Only run this on the private bag. A failed save must keep both the hammer
+// and the previous wear in the live inventory.
+fn take_repair_hammer(
+    inventory: &mut Inventory,
+    request: &ItemUseRequest,
+    level: u8,
+) -> Result<(Vec<ItemDurabilityUpdate>, u16), u16> {
+    let (slot, item) = usable_slot(inventory, request, level)?;
+    if request.type_id != REPAIR_HAMMER_TYPE || !request.extra.is_empty() || !item.reference.is_repair_hammer() {
+        return Err(INVALID_ITEM);
+    }
+    let (_, updates) = repair_quote(inventory, None)?;
+    if updates.is_empty() {
+        return Err(NOTHING_TO_REPAIR);
+    }
+    inventory.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
+    restore_durability(inventory, &updates);
+    let remaining = inventory.get_item_at(slot).map_or(0, Item::stack_size);
+    Ok((updates, remaining))
+}
+
 fn take_usable_item(
     inventory: &mut Inventory,
     request: &ItemUseRequest,
@@ -606,26 +643,9 @@ fn take_usable_item(
     return_destination: Option<Position>,
     reverse_destination: Option<Position>,
 ) -> Result<(Item, ItemUseEffect, u16), u16> {
-    let raw_slot = request.slot & 0x7f;
-    let slot = inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM)?;
-    if !matches!(slot, MainInventorySlot::Bag(_)) {
+    let (slot, item) = usable_slot(inventory, request, level)?;
+    if request.type_id == REPAIR_HAMMER_TYPE {
         return Err(INVALID_ITEM);
-    }
-    let item = inventory.get_item_at(slot).ok_or(INVALID_ITEM)?;
-    // Reject a stale hammer click even if the slot now holds another usable item.
-    // Older Rust clients omit the native high bit on the slot.
-    let actual = item.reference.common.type_id.to_packed_le_bytes();
-    if (request.type_id == REPAIR_HAMMER_TYPE || actual == REPAIR_HAMMER_TYPE)
-        && (request.type_id != actual || !request.extra.is_empty() || !item.reference.is_repair_hammer())
-    {
-        return Err(INVALID_ITEM);
-    }
-    if item
-        .reference
-        .required_level
-        .is_some_and(|required| required.get() > level)
-    {
-        return Err(0x1810);
     }
 
     let effect = match ObjectType::from_type_id(&item.reference.common.type_id) {
@@ -635,14 +655,6 @@ fn take_usable_item(
                 | ObjectConsumableRecovery::MP
                 | ObjectConsumableRecovery::Vigor),
             ) => ItemUseEffect::Recovery(recovery),
-            // Fortress repair kits (1/10) target structures, never personal gear.
-            ObjectConsumable::ItemMall(ObjectConsumableItemMall::Repair) => {
-                let (_, updates) = repair_quote(inventory, None)?;
-                if updates.is_empty() {
-                    return Err(NOTHING_TO_REPAIR);
-                }
-                ItemUseEffect::Repair(updates)
-            },
             ObjectConsumable::ItemMall(_) if item.reference.code().contains("AUTO_POTION_TICKET") => {
                 ItemUseEffect::MacroTicket
             },
@@ -718,9 +730,6 @@ fn take_usable_item(
     };
 
     let taken = inventory.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
-    if let ItemUseEffect::Repair(updates) = &effect {
-        restore_durability(inventory, updates);
-    }
     let remaining = inventory.get_item_at(slot).map_or(0, Item::stack_size);
     Ok((taken, effect, remaining))
 }
@@ -733,8 +742,7 @@ pub(crate) fn handle_item_use_input(
     parties: Res<super::party::Parties>,
     settings: Res<crate::config::GameConfig>,
     collector: Res<SynchronizationCollector>,
-    tasks: Res<TaskCreator>,
-    pool: Res<DbPool>,
+    mut store: checkout::Store,
     mut query: Query<
         (
             &Client,
@@ -751,11 +759,11 @@ pub(crate) fn handle_item_use_input(
             &mut GoalTracker,
             &mut AgentStateQueue,
             &mut SP,
+            &GoldPouch,
         ),
         Without<Recovery>,
     >,
     mut reader: MessageReader<PlayerInputEvent<ItemUseRequest>>,
-    mut progression: ResMut<ProgressionWrites>,
     time: Res<Time>,
     real_time: Res<Time<Real>>,
     tokens: Res<ActionIdCounter>,
@@ -788,13 +796,14 @@ pub(crate) fn handle_item_use_input(
             mut goals,
             mut state_queue,
             mut sp,
+            gold,
         )) = query.get_mut(event.player)
         else {
             continue;
         };
 
         if inventory.busy() {
-            client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+            client.send(ItemUseResponse::Failure { error_code: 0x181e });
             continue;
         }
         let raw_slot = event.input.slot & 0x7F;
@@ -836,6 +845,19 @@ pub(crate) fn handle_item_use_input(
         }
         if health.is_dead() || (channeling && channel>0) || player.timers.items.get(&family).is_some_and(|end|*end>time.elapsed()){
             client.send(ItemUseResponse::Failure{error_code:INVALID_ITEM});continue
+        }
+        // Check both sides before dispatching any other use (including mounts).
+        // A stale hammer confirmation must not consume a replacement item.
+        if event.input.type_id == REPAIR_HAMMER_TYPE || reference.common.type_id.to_packed_le_bytes() == REPAIR_HAMMER_TYPE {
+            if player.character.state != silkroad_game_base::SpawningState::Finished || channeling {
+                client.send(ItemUseResponse::Failure { error_code: 0x181e });
+                continue;
+            }
+            match checkout::Draft::hammer(&inventory, *gold, &event.input, level.current_level(), family, ms) {
+                Ok((draft, receipt)) => store.submit(event.player, &player, &mut inventory, draft, receipt, client),
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            }
+            continue;
         }
         #[cfg(feature = "riding-horses")]
         if matches!(ObjectType::from_type_id(&reference.common.type_id),
@@ -953,19 +975,6 @@ pub(crate) fn handle_item_use_input(
                     },
                 ));
             },
-            ItemUseEffect::Repair(updates) => {
-                // The ordinary end-of-tick flush writes each change separately.
-                // Commit the hammer and every repaired slot together, without a gold update.
-                let changes = inventory.changes();
-                let character_id = player.character.id;
-                let pool = pool.clone();
-                let _ = progression.enqueue(&tasks, player.user.id, async move {
-                    if let Err(error) = crate::comp::inventory::save_inventory(&pool, character_id, &changes, None).await {
-                        tracing::error!(%error, character_id, "Could not commit portable repair");
-                    }
-                });
-                for update in updates { client.send(update); }
-            },
             ItemUseEffect::Speed { skill_id, duration_ms, bonus_percent } => {
                 let base_run_speed = if let Some(previous) = buffs.speed_drug.take() {
                     collector.send_update(Update::update_all(
@@ -990,7 +999,7 @@ pub(crate) fn handle_item_use_input(
                     expires_at_unix_ms,
                     base_run_speed,
                 });
-                persist_speed_drug(&tasks, &pool, player.character.id, skill_id, bonus_percent, duration_ms, expires_at_unix_ms);
+                persist_speed_drug(&store.tasks, &store.pool, player.character.id, skill_id, bonus_percent, duration_ms, expires_at_unix_ms);
                 collector.send_update(Update::update_all(
                     event.player,
                     TimedItemBuffAdded {
@@ -1406,8 +1415,7 @@ mod item_use_tests {
             inv.set_item(inv.slot_from_raw(raw).unwrap(), jewelry).unwrap();
         }
         inv.changes();
-        let (_, ItemUseEffect::Repair(updates), remaining) =
-            take_usable_item(&mut inv, &request, 1, None, None).unwrap() else { panic!() };
+        let (updates, remaining) = take_repair_hammer(&mut inv, &request, 1).unwrap();
         assert_eq!(remaining, 1);
         assert_eq!(updates.iter().map(|u| (u.slot, u.durability)).collect::<Vec<_>>(), [(6, 91), (18, 60)]);
         assert_eq!(inv.changes().len(), 3);
@@ -1416,7 +1424,7 @@ mod item_use_tests {
             assert_eq!(item.durability(), durability);
             assert_eq!(item.type_data.upgrade_level(), Some(3));
         }
-        assert!(matches!(take_usable_item(&mut inv, &request, 1, None, None), Err(NOTHING_TO_REPAIR)));
+        assert!(matches!(take_repair_hammer(&mut inv, &request, 1), Err(NOTHING_TO_REPAIR)));
         assert_eq!(inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap().stack_size(), 1);
         assert!(inv.changes().is_empty());
     }
@@ -1425,77 +1433,29 @@ mod item_use_tests {
     fn portable_repair_is_valid_for_bag_only_and_rejects_stale_or_unrelated_uses() {
         for code in ["ITEM_EVENT_REPAIR_HAMMER", "ITEM_PRE_MALL_REPAIR_HAMMER", "ITEM_EVENT_REPAIR_HAMMER_SUPPORT"] {
             let (mut inv, mut req) = hammer_case(code);
-            assert!(matches!(take_usable_item(&mut inv, &req, 1, None, None), Err(NOTHING_TO_REPAIR)));
+            assert!(matches!(take_repair_hammer(&mut inv, &req, 1), Err(NOTHING_TO_REPAIR)));
             add_worn_gear(&mut inv, 18, 2, 31);
             req.extra.push(1);
-            assert!(matches!(take_usable_item(&mut inv, &req, 1, None, None), Err(INVALID_ITEM)));
+            assert!(matches!(take_repair_hammer(&mut inv, &req, 1), Err(INVALID_ITEM)));
             req.extra.clear();
             req.type_id = [0x30, 0x0c, 1, 1];
-            assert!(matches!(take_usable_item(&mut inv, &req, 1, None, None), Err(INVALID_ITEM)));
+            assert!(matches!(take_repair_hammer(&mut inv, &req, 1), Err(INVALID_ITEM)));
             assert!(inv.changes().is_empty());
             req.type_id = REPAIR_HAMMER_TYPE;
             req.slot = 17;
-            assert_eq!(take_usable_item(&mut inv, &req, 1, None, None).unwrap().2, 1);
+            assert_eq!(take_repair_hammer(&mut inv, &req, 1).unwrap().1, 1);
         }
         let (mut quest, req) = hammer_case("ITEM_QNO_EU_IVY_1_02");
         let (mut kit, slot) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::Repair));
         let (mut potion, _) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
         add_worn_gear(&mut quest, 6, 0, 0);
-        assert!(matches!(take_usable_item(&mut quest, &req, 1, None, None), Err(INVALID_ITEM)));
+        assert!(matches!(take_repair_hammer(&mut quest, &req, 1), Err(INVALID_ITEM)));
+        assert!(matches!(take_repair_hammer(&mut potion, &req, 1), Err(INVALID_ITEM)));
         assert!(matches!(take_usable_item(&mut potion, &req, 1, None, None), Err(INVALID_ITEM)));
         add_worn_gear(&mut kit, 6, 0, 0);
         let use_kit = use_request(slot, [0x30, 0x0c, 1, 10]);
         assert!(matches!(take_usable_item(&mut kit, &use_kit, 1, None, None), Err(INVALID_ITEM)));
         assert!(kit.changes().is_empty() && quest.changes().is_empty() && potion.changes().is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires local Media and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
-    async fn portable_repair_packed_transaction() -> Result<(), sqlx::Error> {
-        use crate::comp::inventory::save_inventory;
-        let items = crate::world::packed_test_items();
-        let mut inv = Inventory::new(49);
-        let slot = inv.slot_from_raw(17).unwrap();
-        let hammer = items.find_id(3784).unwrap();
-        assert!(hammer.is_repair_hammer());
-        let req = use_request(slot, hammer.common.type_id.to_packed_le_bytes());
-        inv.put_item_at(slot, Item {
-            reference: hammer, variance: None, type_data: ItemTypeData::Consumable { amount: 1 },
-        }).unwrap();
-        for (raw, wear) in [(6, 0), (18, 38)] {
-            inv.put_item_at(inv.slot_from_raw(raw).unwrap(), Item {
-                reference: items.find_id(10775).unwrap(), variance: Some(95),
-                type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: Some(wear) },
-            }).unwrap();
-        }
-        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
-            .after_connect(|conn, _| Box::pin(async move {
-                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
-                Ok(())
-            }))
-            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
-        sqlx::raw_sql("CREATE TEMP TABLE character_items (
-            character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot),
-            CONSTRAINT fail_bag CHECK (slot <> 18 OR durability IS NOT NULL))")
-            .execute(&pool).await?;
-        save_inventory(&pool, 11, &inv.changes(), None).await?;
-        let (_, ItemUseEffect::Repair(updates), left) =
-            take_usable_item(&mut inv, &req, 110, None, None).unwrap() else { panic!() };
-        assert_eq!(left, 0);
-        assert_eq!(updates.iter().map(|u| (u.slot, u.durability)).collect::<Vec<_>>(), [(6, 70), (18, 70)]);
-        let changes = inv.changes();
-        let err = save_inventory(&pool, 11, &changes, None).await.unwrap_err();
-        assert_eq!(err.as_database_error().unwrap().constraint(), Some("fail_bag"));
-        let state = || sqlx::query_as::<_, (i16, i16, Option<i32>)>(
-            "SELECT slot, amount, durability FROM pg_temp.character_items ORDER BY slot").fetch_all(&pool);
-        assert_eq!(state().await?, [(6, 1, Some(0)), (17, 1, None), (18, 1, Some(38))]);
-        sqlx::query("ALTER TABLE pg_temp.character_items DROP CONSTRAINT fail_bag").execute(&pool).await?;
-        save_inventory(&pool, 11, &changes, None).await?;
-        assert_eq!(state().await?, [(6, 1, None), (18, 1, None)]);
-        assert!(matches!(take_usable_item(&mut inv, &req, 110, None, None), Err(INVALID_ITEM)));
-        assert!(inv.changes().is_empty());
-        Ok(())
     }
 
     #[tokio::test]

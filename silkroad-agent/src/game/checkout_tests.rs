@@ -25,6 +25,7 @@ fn quote(inventory: &PlayerInventory, gold: GoldPouch) -> (Draft, Receipt) {
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<Pending>()
+        .init_resource::<Time>()
         .init_resource::<ProgressionWrites>()
         .init_resource::<VitalWrites>()
         .add_message::<ClientDisconnectedEvent>()
@@ -330,6 +331,189 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
         );
         settle(&mut app).await;
     });
+}
+
+fn repair_player() -> Player {
+    use silkroad_game_base::{Character, Race, SpawningState, Stats};
+    Player {
+        preferences: crate::game::social::Preferences::new(0),
+        timers: default(),
+        user: silkroad_agent_persistence::ServerUser {
+            id: 1,
+            username: "fixture".into(),
+            permissions: default(),
+            job: 0,
+            premium_type: 0,
+            premium_end: None,
+        },
+        character: Character {
+            id: 11,
+            name: "Fixture".into(),
+            race: Race::Chinese,
+            scale: 0,
+            level: 110,
+            max_level: 110,
+            exp: 0,
+            sp: 0,
+            sp_exp: 0,
+            stats: Stats::new(20, 20),
+            stat_points: 0,
+            current_hp: 100,
+            current_mp: 100,
+            berserk_points: 0,
+            gold: 123,
+            beginner_mark: false,
+            gm: false,
+            state: SpawningState::Finished,
+            masteries: vec![],
+            skills: vec![],
+        },
+        return_teleport_id: None,
+        reverse: default(),
+    }
+}
+
+#[test]
+#[ignore = "requires local Media and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+fn portable_repair_packed_transaction() -> Result<(), sqlx::Error> {
+    let items = crate::world::packed_test_items();
+    let hammer = items.find_id(3784).unwrap();
+    assert!(hammer.is_repair_hammer());
+    let mut inv = PlayerInventory::for_test(49);
+    let req = ItemUseRequest {
+        slot: 0x91,
+        type_id: REPAIR_HAMMER_TYPE,
+        extra: vec![],
+    };
+    let (family, ms, _) = silkroad_data::itemdata::reuse(req.type_id, hammer.params, false);
+    let slot = inv.slot_from_raw(17).unwrap();
+    inv.put_item_at(
+        slot,
+        Item {
+            reference: hammer,
+            variance: None,
+            type_data: ItemTypeData::Consumable { amount: 1 },
+        },
+    )
+    .unwrap();
+    for (raw, wear) in [(6, 0), (18, 38)] {
+        let target = inv.slot_from_raw(raw).unwrap();
+        inv.put_item_at(
+            target,
+            Item {
+                reference: items.find_id(10775).unwrap(),
+                variance: Some(95),
+                type_data: ItemTypeData::Equipment {
+                    upgrade_level: 3,
+                    durability: Some(wear),
+                },
+            },
+        )
+        .unwrap();
+    }
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                    Ok(())
+                })
+            })
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+            .await?;
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE characters (id int PRIMARY KEY,user_id int,deletion_end timestamp,gold bigint);
+            INSERT INTO characters VALUES(11,1,NULL,123);
+            CREATE TEMP TABLE character_items (
+            character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot),
+            CONSTRAINT fail_bag CHECK (slot <> 18 OR durability IS NOT NULL))",
+        )
+        .execute(&pool)
+        .await?;
+        crate::comp::inventory::save_inventory(&pool, 11, &inv.changes(), None).await?;
+        let state = || {
+            sqlx::query_as::<_, (i16, i16, Option<i32>)>(
+                "SELECT slot,amount,durability FROM character_items ORDER BY slot",
+            )
+            .fetch_all(&pool)
+        };
+        let mut app = app();
+        app.insert_resource(DbPool::from(pool.clone())).insert_resource(tasks);
+        let e = app.world_mut().spawn((inv, GoldPouch::new(123), repair_player())).id();
+        let mut systems = SystemState::<(Store, Query<(&mut PlayerInventory, &GoldPouch)>)>::new(app.world_mut());
+        for retry in [false, true] {
+            if retry {
+                sqlx::query("ALTER TABLE pg_temp.character_items DROP CONSTRAINT fail_bag")
+                    .execute(&pool)
+                    .await?;
+            }
+            let (mut store, mut players) = systems.get_mut(app.world_mut()).unwrap();
+            let (mut bag, gold) = players.get_mut(e).unwrap();
+            let plan = |bag: &PlayerInventory| Draft::hammer(bag, *gold, &req, 110, family, ms).unwrap();
+            let (draft, receipt) = plan(&bag);
+            let Receipt::Hammer { used, updates, .. } = &receipt else {
+                panic!()
+            };
+            assert_eq!(
+                *used,
+                ItemUseResponse::Success {
+                    slot: 17,
+                    remaining_amount: 0,
+                    type_id: REPAIR_HAMMER_TYPE
+                }
+            );
+            assert_eq!(
+                updates.iter().map(|u| (u.slot, u.durability)).collect::<Vec<_>>(),
+                [(6, 70), (18, 70)]
+            );
+            assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_ok());
+            let (draft, receipt) = plan(&bag);
+            assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_err());
+            assert!(bag.busy() && bag.get_item_at(slot).is_some());
+            assert_eq!(bag.weapon().unwrap().durability(), 0);
+            assert!(app.world().get::<Player>(e).unwrap().timers.items.is_empty());
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_secs(3));
+            settle(&mut app).await;
+            let bag = app.world().get::<PlayerInventory>(e).unwrap();
+            assert!(!bag.busy());
+            let timer = app.world().get::<Player>(e).unwrap().timers.items.get(&family).copied();
+            assert_eq!(app.world().get::<GoldPouch>(e).unwrap().amount(), 123);
+            if retry {
+                assert_eq!(timer, Some(Duration::from_secs(6) + Duration::from_millis(ms.into())));
+                assert!(bag.get_item_at(slot).is_none());
+                assert_eq!(bag.weapon().unwrap().durability(), 70);
+                assert_eq!(state().await?, [(6, 1, None), (18, 1, None)]);
+                assert!(matches!(
+                    Draft::hammer(bag, GoldPouch::new(123), &req, 110, family, ms),
+                    Err(INVALID_ITEM)
+                ));
+            } else {
+                assert_eq!(timer, None);
+                assert!(bag.get_item_at(slot).is_some());
+                assert_eq!(bag.weapon().unwrap().durability(), 0);
+                assert_eq!(state().await?, [(6, 1, Some(0)), (17, 1, None), (18, 1, Some(38))]);
+            }
+            assert!(app
+                .world_mut()
+                .get_mut::<PlayerInventory>(e)
+                .unwrap()
+                .changes()
+                .is_empty());
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT gold FROM characters")
+                .fetch_one(&pool)
+                .await?,
+            123
+        );
+        Ok(())
+    })
 }
 
 #[tokio::test]

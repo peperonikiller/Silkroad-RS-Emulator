@@ -1,4 +1,4 @@
-//! Hold merchant replies until the wallet and every affected slot commit.
+//! Hold merchant and portable repair replies until all affected slots commit.
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
 use crate::event::ClientDisconnectedEvent;
@@ -15,9 +15,21 @@ pub(super) enum Receipt {
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
+    Hammer {
+        used: ItemUseResponse,
+        updates: Vec<ItemDurabilityUpdate>,
+        family: u32,
+        cooldown: Duration,
+    },
 }
 
 impl Receipt {
+    fn start_cooldown(&self, timers: &mut crate::game::hwan::Timers, now: Duration) {
+        if let Self::Hammer { family, cooldown, .. } = self {
+            timers.items.insert(*family, now + *cooldown);
+        }
+    }
+
     fn send(self, client: &Client) {
         match self {
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
@@ -31,6 +43,12 @@ impl Receipt {
                 }
                 client.send(ItemRepairResponse::Success);
             },
+            Self::Hammer { used, updates, .. } => {
+                client.send(used);
+                for update in updates {
+                    client.send(update);
+                }
+            },
         }
     }
 
@@ -39,6 +57,7 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
+            Self::Hammer { .. } => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
         }
     }
 }
@@ -51,6 +70,29 @@ pub(super) struct Draft {
 }
 
 impl Draft {
+    pub(super) fn hammer(
+        inventory: &PlayerInventory,
+        gold: GoldPouch,
+        request: &ItemUseRequest,
+        level: u8,
+        family: u32,
+        cooldown_ms: u32,
+    ) -> Result<(Self, Receipt), u16> {
+        let mut draft = Self::new(inventory, gold);
+        let (updates, remaining_amount) = take_repair_hammer(&mut draft.inventory, request, level)?;
+        let receipt = Receipt::Hammer {
+            used: ItemUseResponse::Success {
+                slot: request.slot & 0x7f,
+                remaining_amount,
+                type_id: REPAIR_HAMMER_TYPE,
+            },
+            updates,
+            family,
+            cooldown: Duration::from_millis(cooldown_ms.into()),
+        };
+        Ok((draft, receipt))
+    }
+
     pub(super) fn new(inventory: &PlayerInventory, gold: GoldPouch) -> Self {
         Self {
             inventory: inventory.merchant_preview(),
@@ -162,7 +204,8 @@ impl Commit {
             tx.rollback().await?;
             return Ok(Outcome::Reload);
         }
-        crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, Some(self.after)).await?;
+        let balance = (self.before != self.after as i64).then_some(self.after);
+        crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
         // A connection loss at COMMIT cannot safely be treated as a rollback.
         Ok(if tx.commit().await.is_ok() {
             Outcome::Saved
@@ -231,7 +274,7 @@ impl Store<'_> {
                         let state = error.as_database_error().and_then(|db| db.code());
                         tracing::warn!(
                             sqlstate = state.as_deref().unwrap_or("unknown"),
-                            "NPC purchase, sale or repair rolled back"
+                            "Purchase, sale or repair rolled back"
                         );
                         Outcome::RolledBack
                     })
@@ -254,7 +297,13 @@ impl Store<'_> {
 pub(crate) fn finish(
     mut pending: ResMut<Pending>,
     mut vitals: ResMut<VitalWrites>,
-    mut players: Query<(&mut PlayerInventory, &mut GoldPouch, Option<&Client>)>,
+    time: Res<Time>,
+    mut players: Query<(
+        &mut PlayerInventory,
+        &mut GoldPouch,
+        Option<&Client>,
+        Option<&mut Player>,
+    )>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
@@ -274,7 +323,7 @@ pub(crate) fn finish(
         };
         if matches!(result, Outcome::Reload) && entities.contains(entity) {
             // Keep the wallet fenced through the disconnect save, as in player exchange.
-            tracing::warn!("NPC trade state diverged or commit acknowledgement was lost. Reload required.");
+            tracing::warn!("Inventory state diverged or commit acknowledgement was lost. Reload required.");
             job.discarding = true;
             disconnect.write(ClientDisconnectedEvent(entity));
             continue;
@@ -282,12 +331,15 @@ pub(crate) fn finish(
         let Order {
             draft, receipt, write, ..
         } = pending.0.swap_remove(i);
-        if let Ok((mut bag, mut wallet, client)) = players.get_mut(entity) {
+        if let Ok((mut bag, mut wallet, client, player)) = players.get_mut(entity) {
             bag.quest_pending = false;
             if matches!(result, Outcome::Saved) {
                 bag.accept_merchant(draft.inventory);
                 if draft.before != draft.gold.amount() {
                     *wallet = draft.gold;
+                }
+                if let Some(mut player) = player {
+                    receipt.start_cooldown(&mut player.timers, time.elapsed());
                 }
                 if let Some(client) = client {
                     for packet in draft.debits {

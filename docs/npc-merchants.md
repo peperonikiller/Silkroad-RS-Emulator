@@ -96,9 +96,12 @@ REA identified the same 1.696 executable as the request review and the message k
 
 - The `00885220` item-use path for category 13, subtype 7 totals the equipped and bag quotes using `00AE9890` and `00B4D520`. Both exclude jewelry through `006E2B50`. Zero cost produces a local `B04C` failure with code `1888`. The agent also rejects such requests before consuming a hammer.
 - For bag slot 17 the `704C` payload is `91 30 0C 0D 07`. The agent accepts the earlier Rust client's unflagged slot too. The `B04C` handler at `00DAABA0` reads the plain slot, remaining quantity and type. Handler `00DDB4C0` applies each `3052` durability update using the absolute slot.
+- On failure `00DAABA0` reads a 16-bit reason. It calls `008698B0`, then `00CD6ED0` with category 1, then `00CDE110`. REA confirmed the native labels for `181E` (busy, `01493A74`) and `1888` (nothing to repair, `0148B540`). Returning busy for a known database rollback is our recovery policy.
 - Media lists four hammer variants. Quest objects can share their numeric type. Fortress kits belong to a separate type. Neither can repair personal gear. The native companion branch and magic option restrictions still need their own implementation.
 
-Run `cargo test --locked -p silkroad-agent -p silkroad-protocol --lib --bins -- portable_repair`. With local `SILKROAD_MEDIA_PK2` and disposable `SILKROAD_TEST_DATABASE_URL`, append `--include-ignored` to exercise real gear and a failed write on temporary tables. The agent queues hammer consumption and all durability changes as one transaction. A failed save rolls back the database batch and logs the error. Confirmation still precedes background persistence. Native UI and reconnect checks remain open.
+The agent now reserves the bag while it commits the hammer and all affected equipment. A successful save starts the item cooldown, confirms the remaining count with `B04C` and sends each durability update. A failed write preserves the hammer, wear, gold and cooldown. The server never charges a repair fee for the hammer. The one-second reuse time is still a local default.
+
+Run `cargo test --locked -p silkroad-agent -p silkroad-protocol --lib --bins -- portable_repair`. With local `SILKROAD_MEDIA_PK2` and disposable `SILKROAD_TEST_DATABASE_URL`, append `--include-ignored` to exercise real gear, duplicate submission, a failed write and a successful retry on temporary tables. On an isolated host check that a slow save cannot spend two hammers and that a failed save leaves the hammer available. Native UI and reconnect checks remain open.
 
 ### Personal storage gold
 
