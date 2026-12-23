@@ -37,8 +37,7 @@ use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{ObjectConsumable, ObjectItem, ObjectType};
 use silkroad_game_base::{Inventory, Item, ItemTypeData, LocalPosition, Race, SpawningState, Stats};
 use silkroad_protocol::inventory::{
-    InventoryOperationError, InventoryOperationResponseData, StorageExpansionUpdate,
-    InventoryOperationResult,
+    InventoryOperationError, InventoryOperationResult, StorageExpansionUpdate,
 };
 use silkroad_navmesh::GlobalNavmesh;
 use silkroad_protocol::quest::{
@@ -601,9 +600,7 @@ impl InventoryPlan {
     fn apply(self, inventory: &mut PlayerInventory, client: &Client) {
         for change in &self.slots {
             if change.before.is_some() && change.before.map(|(id, _)| id) != change.after.map(|(id, _)| id) {
-                client.send(InventoryOperationResult::Success(
-                    InventoryOperationResponseData::RemovedByServer { slot: change.slot },
-                ));
+                client.send(InventoryOperationResult::success_remove_item(change.slot));
             }
             if let Some(item) = self.next.slot_from_raw(change.slot).ok().and_then(|slot| self.next.get_item_at(slot)) {
                 client.send(InventoryOperationResult::success_gain_item(

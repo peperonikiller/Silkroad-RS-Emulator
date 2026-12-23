@@ -174,9 +174,7 @@ impl Purchase {
                 ));
             } else {
                 inventory.remove_from_slot(slot);
-                send(InventoryOperationResult::Success(
-                    InventoryOperationResponseData::RemovedByServer { slot: slot.into() },
-                ));
+                send(InventoryOperationResult::success_remove_item(slot.into()));
             }
         }
         for &destination in &self.destinations {
@@ -523,7 +521,11 @@ mod tests {
         assert_eq!(updates.len(), 3);
         assert!(matches!(
             updates[0],
-            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 17 })
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 17, reason: 0 })
+        ));
+        assert!(matches!(
+            updates[2],
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 19, reason: 0 })
         ));
         let at = |raw| {
             inventory

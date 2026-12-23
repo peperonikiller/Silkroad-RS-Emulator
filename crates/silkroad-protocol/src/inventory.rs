@@ -223,7 +223,11 @@ pub enum InventoryOperationResponseData {
     #[silkroad(value = 0x0e)]
     AddedByServer(ItemAddData),
     #[silkroad(value = 0x0f)]
-    RemovedByServer { slot: u8 },
+    RemovedByServer {
+        slot: u8,
+        #[cfg(feature = "v657")]
+        reason: u8,
+    },
 }
 
 impl InventoryOperationResponseData {
@@ -450,6 +454,16 @@ pub enum InventoryOperationResult {
 }
 
 impl InventoryOperationResult {
+    /// 1.696 reads the slot and a second byte in 00877140. Use the neutral
+    /// value for normal deductions. Reason 3 routes to an additional UI handler.
+    pub fn success_remove_item(slot: u8) -> Self {
+        Self::Success(InventoryOperationResponseData::RemovedByServer {
+            slot,
+            #[cfg(feature = "v657")]
+            reason: 0,
+        })
+    }
+
     pub fn success_gain_gold(amount: u32) -> Self {
         InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(ItemPickupData::gold(amount)))
     }
@@ -939,6 +953,24 @@ impl InventoryPacketRegistryExt for PacketRegistryBuilder {
 #[cfg(all(test, feature = "v657"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_removal_includes_the_native_reason_byte() {
+        let ctx = SerdeContext::default();
+        let result = InventoryOperationResult::success_remove_item(17);
+        let mut wire = bytes::BytesMut::new();
+        result.write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[1, 0x0f, 17, 0]);
+        assert_eq!(result.byte_size(), wire.len());
+        assert!(InventoryOperationResult::read_from(&mut &wire[..3], &ctx).is_err());
+        wire[3] = 3;
+        let mut rest = &wire[..];
+        assert!(matches!(InventoryOperationResult::read_from(&mut rest, &ctx).unwrap(),
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer {
+                slot: 17, reason: 3,
+            })));
+        assert!(rest.is_empty());
+    }
 
     #[test]
     #[cfg(feature = "v657")]

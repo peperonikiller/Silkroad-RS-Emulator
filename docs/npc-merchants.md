@@ -33,6 +33,10 @@ Ghidra's 1.696 inventory dispatcher at `00876440` selects `00876FE0` for purchas
 
 ### Stack totals and fixed packages
 
+When payment empties a token stack, the agent sends `B034 01 0F <slot> 00` before reporting the purchase. Quest item removals use the same shape. In 1.696 `00D9C7A0` calls `00D97E60` in response mode. The `00876440` dispatcher selects `00877140`, which reads the source slot and a second byte. The old reply stopped after the slot. The game server uses zero to take the normal removal path in `00DAC660`. The exact native reason values for these two actions still need a live capture. Reason 3 triggers an extra handler.
+
+Run `server_removal_includes_the_native_reason_byte` and `mixed_payment_spans_token_stacks_and_reuses_a_freed_slot`. Compare a full token payment, a partial payment and a quest turn-in in both clients. Verify the empty cell, any replacement product, remaining tokens and the bag after reconnecting. Partial payments still report the updated stack through the existing pickup response.
+
 The 1.696 reader at `00D9C7A0` treats ordinary consumables with component Data zero differently from fixed packages. For the former it reads only the first destination. The shop branch of `00DAC660` passes the reply count to `01065F90`. The slot writer `00B53250` copies that amount through `0073FF70`. A purchase of three potions into 47 therefore sends 50. Only the three new potions are charged.
 
 For positive Data the same reader iterates once per purchased package. `00876080` reads a byte count and all slot bytes. Each iteration then reads its own rent record through `01063120` and copies the fixed contents into the specified slot. The agent reserves a separate empty slot for each package after planning token deductions. One unavailable slot rejects the entire transaction. The existing limit of one stack's worth of units per order remains in effect. The two clients need matching server and Rust revisions for the changed response.
