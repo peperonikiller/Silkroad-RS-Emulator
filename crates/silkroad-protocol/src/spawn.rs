@@ -663,6 +663,14 @@ fn is_riding_vehicle_ref(id: u32) -> bool {
         )))))
 }
 
+/// A pickup pet (type 1.2.3.4).
+pub(crate) fn is_ability_pet_ref(id: u32) -> bool {
+    matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
+            silkroad_definitions::type_id::ObjectPet::AbilityPet
+        )))))
+}
+
 fn is_npc_ref(id: u32) -> bool {
     let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
     found_ref
@@ -765,6 +773,24 @@ pub enum EntityTypeSpawnData {
         interaction_options: InteractOptions,
         spawn_event: u8,
     },
+    // CICCos subtype 4 (009D1E90, 009D27D0). Unlike the other owned companions
+    // it has no byte between the job and the owner UID. The final event byte
+    // belongs to the single 3015 path only. Never batch this variant.
+    #[silkroad(when = "is_ability_pet_ref(tag)")]
+    AbilityPet {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        name: String,
+        owner_name: String,
+        owner_job: u8,
+        owner: u32,
+        spawn_event: u8,
+    },
     #[silkroad(when = "is_npc_ref(tag)")]
     NPC {
         #[silkroad(tag)]
@@ -827,6 +853,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Character { ref_id, unique_id, .. }
             | EntityTypeSpawnData::NPC { ref_id, unique_id, .. }
             | EntityTypeSpawnData::RidingHorse { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::AbilityPet { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),
@@ -990,7 +1017,7 @@ impl SpawnPacketRegistryExt for PacketRegistryBuilder {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::wire_entity::{WireEntityRecord, WireEntityStatus};
 
@@ -1054,7 +1081,9 @@ mod tests {
         assert_eq!(decode_catalog.lookup(77).unwrap().status, WireEntityStatus::Retired);
     }
 
-    fn ensure_test_ref_ids() {
+    pub(crate) const TEST_ABILITY_PET: u32 = 90_004;
+
+    pub(crate) fn ensure_test_ref_ids() {
         let mut map = HashMap::new();
         map.insert(14717, ObjectType::Entity(ObjectEntity::Player));
         map.insert(
@@ -1085,6 +1114,10 @@ mod tests {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
+        map.insert(
+            TEST_ABILITY_PET,
+            ObjectType::from_type_id(&silkroad_definitions::type_id::TypeId(1, 2, 3, 4)).unwrap(),
+        );
         register_ref_id(map);
     }
 

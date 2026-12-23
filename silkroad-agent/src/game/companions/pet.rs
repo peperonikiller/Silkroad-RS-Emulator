@@ -1,0 +1,225 @@
+use super::{is_companion_scroll, pet_id, unix_now};
+use bevy::prelude::Component;
+use silkroad_data::characterdata::RefCharacterData;
+use silkroad_data::DataEntry;
+use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_protocol::companions::PET_BAG_PAGE;
+use silkroad_protocol::inventory::{InventoryOperationError as Error, PetScrollRecord, PetScrollState};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// The pet window has five pages.
+const MAX_PET_BAG: u32 = PET_BAG_PAGE as u32 * 5;
+
+#[derive(Clone)]
+pub(super) struct PetBag {
+    size: u8,
+    items: BTreeMap<u8, Item>,
+    touched: BTreeSet<u8>,
+}
+
+impl PetBag {
+    pub fn new(size: u8) -> Self {
+        Self { size, items: BTreeMap::new(), touched: BTreeSet::new() }
+    }
+
+    pub fn size(&self) -> u8 {
+        self.size
+    }
+
+    pub fn items(&self) -> impl Iterator<Item = (u8, &Item)> {
+        self.items.iter().map(|(&slot, item)| (slot, item))
+    }
+
+    pub fn get(&self, slot: u8) -> Option<&Item> {
+        self.items.get(&slot)
+    }
+
+    /// Load a stored item without marking it as changed.
+    pub fn restore(&mut self, slot: u8, item: Item) -> bool {
+        slot < self.size && self.items.insert(slot, item).is_none()
+    }
+
+    pub fn set(&mut self, slot: u8, item: Option<Item>) {
+        debug_assert!(slot < self.size);
+        self.touched.insert(slot);
+        match item {
+            Some(item) => self.items.insert(slot, item),
+            None => self.items.remove(&slot),
+        };
+    }
+
+    /// The present content of every slot changed since the last call.
+    pub fn take_changes(&mut self) -> Vec<(u8, Option<Item>)> {
+        std::mem::take(&mut self.touched)
+            .into_iter()
+            .map(|slot| (slot, self.items.get(&slot).copied()))
+            .collect()
+    }
+
+    pub fn move_item(&mut self, from: u8, to: u8, amount: u16) -> Result<(), Error> {
+        if from == to || from >= self.size || to >= self.size {
+            return Err(Error::InvalidTarget);
+        }
+        let source = *self.get(from).ok_or(Error::InvalidTarget)?;
+        let (left, placed) = transfer(source, self.get(to).copied(), amount)?;
+        self.set(from, left);
+        self.set(to, Some(placed));
+        Ok(())
+    }
+
+    /// Fill matching stacks first, then empty slots. Either the whole item
+    /// fits or nothing changes. Returns the final content of each slot.
+    pub fn add(&mut self, item: Item) -> Option<Vec<(u8, Item)>> {
+        let max = item.reference.max_stack_size.max(1);
+        let mut left = item.stack_size();
+        let mut changes = Vec::new();
+        if let ItemTypeData::Consumable { .. } = item.type_data {
+            for (slot, held) in self.items() {
+                let room = max.saturating_sub(held.stack_size()).min(left);
+                if left == 0 || room == 0 || !held.same_stack_kind(&item) {
+                    continue;
+                }
+                changes.push((slot, with_count(*held, held.stack_size() + room)));
+                left -= room;
+            }
+        }
+        for slot in (0..self.size).filter(|slot| !self.items.contains_key(slot)) {
+            if left == 0 {
+                break;
+            }
+            let count = left.min(max);
+            changes.push((slot, with_count(item, count)));
+            left -= count;
+        }
+        if left != 0 {
+            return None;
+        }
+        for &(slot, item) in &changes {
+            self.set(slot, Some(item));
+        }
+        Some(changes)
+    }
+}
+
+fn with_count(mut item: Item, count: u16) -> Item {
+    if let ItemTypeData::Consumable { amount } = &mut item.type_data {
+        *amount = count;
+    }
+    item
+}
+
+/// What a source and target slot hold after a drag. The client does the same
+/// arithmetic in 00D990E0 for bag, storage and pet slots: fill a matching
+/// stack, exchange with anything else, or split into an empty slot.
+pub(super) fn transfer(source: Item, target: Option<Item>, amount: u16) -> Result<(Option<Item>, Item), Error> {
+    let count = source.stack_size();
+    let splittable = matches!(source.type_data, ItemTypeData::Consumable { .. });
+    if amount == 0 || amount > count || count > i16::MAX as u16 {
+        return Err(Error::InvalidTarget);
+    }
+    let Some(target) = target else {
+        return if amount == count {
+            Ok((None, source))
+        } else if splittable {
+            Ok((Some(with_count(source, count - amount)), with_count(source, amount)))
+        } else {
+            Err(Error::InvalidTarget)
+        };
+    };
+    let room = source.reference.max_stack_size.saturating_sub(target.stack_size());
+    if splittable && room > 0 && source.same_stack_kind(&target) {
+        // Never turn a stale count into a smaller merge than the client shows.
+        if amount < room.min(count) {
+            return Err(Error::InvalidTarget);
+        }
+        let moved = room.min(count);
+        let left = (moved < count).then(|| with_count(source, count - moved));
+        return Ok((left, with_count(target, target.stack_size() + moved)));
+    }
+    if amount != count {
+        return Err(Error::InvalidTarget);
+    }
+    Ok((Some(target), source))
+}
+
+/// Quest items stay where the quest log counts them. A scroll in a pet bag
+/// could hold the pet that carries it.
+pub(super) fn may_be_carried(item: &Item) -> Result<(), Error> {
+    if crate::game::quest::is_quest_item(item) || is_companion_scroll(item.reference) {
+        return Err(Error::CannotBeStored);
+    }
+    Ok(())
+}
+
+#[derive(Clone)]
+pub(crate) struct Pet {
+    pub id: u64,
+    pub scroll_ref: u32,
+    pub model: &'static RefCharacterData,
+    pub name: String,
+    /// Opaque to the server: the options of the client's pickup window.
+    pub settings: u32,
+    pub expires_at: i64,
+    pub(super) bag: PetBag,
+}
+
+impl Pet {
+    pub fn new(id: u64, scroll_ref: u32, model: &'static RefCharacterData, expires_at: i64) -> Self {
+        Self {
+            id,
+            scroll_ref,
+            model,
+            name: String::new(),
+            settings: 0,
+            expires_at,
+            bag: PetBag::new(bag_size(model)),
+        }
+    }
+
+    pub fn expired(&self) -> bool {
+        self.expires_at <= unix_now()
+    }
+
+    pub fn record(&self) -> PetScrollRecord {
+        let left = (self.expires_at - unix_now()).clamp(0, i64::from(i32::MAX));
+        PetScrollRecord::new(self.model.ref_id(), self.name.clone(), left as u32)
+    }
+}
+
+/// Column 61 of characterdata holds the bag size of a companion.
+fn bag_size(model: &RefCharacterData) -> u8 {
+    model.pickup_range.map_or(0, |size| u32::from(size.get()).min(MAX_PET_BAG) as u8)
+}
+
+/// The pets of the scrolls in one player's bag.
+#[derive(Component)]
+pub(crate) struct PetKeeper {
+    pets: HashMap<u64, Pet>,
+    /// A change of a pet and possibly the main bag is on its way to the database.
+    pub(super) locked: bool,
+}
+
+impl PetKeeper {
+    pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
+        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false }
+    }
+
+    pub(super) fn get(&self, id: u64) -> Option<&Pet> {
+        self.pets.get(&id)
+    }
+
+    pub(super) fn get_mut(&mut self, id: u64) -> Option<&mut Pet> {
+        self.pets.get_mut(&id)
+    }
+
+    pub(super) fn put(&mut self, pet: Pet) {
+        self.pets.insert(pet.id, pet);
+    }
+
+    /// How a scroll looks in a bag snapshot. Pets are never in the world at
+    /// that point: entering the world shows them again afterwards.
+    pub(crate) fn resting_scroll(&self, item: &Item) -> Option<PetScrollState> {
+        let pet = self.get(pet_id(item)?)?;
+        Some(PetScrollState::Dismissed(pet.record()))
+    }
+}
