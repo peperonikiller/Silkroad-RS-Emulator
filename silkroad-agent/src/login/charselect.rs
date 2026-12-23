@@ -34,7 +34,7 @@ use silkroad_data::common::RefOrigin;
 use silkroad_data::masterydata::RefMasteryData;
 use silkroad_data::DataEntry;
 use silkroad_definitions::type_id::{ObjectEntity, ObjectRace, ObjectType};
-use silkroad_game_base::{Character, Heading, ItemTypeData, LocalLocation, LocalPosition, Race};
+use silkroad_game_base::{Character, Heading, LocalLocation, LocalPosition, Race};
 use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult, AuthResultError, UnknownLargePacket};
 use silkroad_protocol::character::{
     CharacterJoinRequest, CharacterJoinResponse, CharacterListAction, CharacterListContent, CharacterListError,
@@ -42,8 +42,7 @@ use silkroad_protocol::character::{
     UnknownPacket, UnknownPacket2,
 };
 use silkroad_protocol::inventory::{
-    BagContent, EquipmentItemContentData, ExpendableItemContentData, InventoryItemBindingData, InventoryItemData,
-    ItemContentData, RentInfo,
+    BagContent, InventoryItemData, RentInfo,
 };
 use silkroad_protocol::skill::{HotbarItem, MasteryData, SkillData};
 use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart, JobInformation};
@@ -356,7 +355,7 @@ pub(crate) fn handle_character_join_received(
 
         let quest_journal = QuestJournal::restore(&mut loaded, &starter_quests, settings.max_level);
         let macro_session = MacroSession::restore(std::mem::take(&mut loaded.macro_settings));
-        let player = Player::from_loaded(playing.0.clone(), &loaded);
+        let player = Player::from_loaded(playing.0.clone(), &loaded, &inventory);
         let gold = GoldPouch::new(loaded.gold);
         // Normalize legacy Rust shortcuts without discarding unknown client actions.
         for (_, kind, data) in &mut loaded.hotbar {
@@ -583,25 +582,7 @@ pub(crate) fn send_spawn(
         .map(|(slot, item)| InventoryItemData {
             slot: slot.into(),
             rent_data: RentInfo::Empty,
-            content_data: match item.type_data {
-                ItemTypeData::Equipment { upgrade_level, .. } => ItemContentData::new_equipment(
-                    item.reference.ref_id(),
-                    EquipmentItemContentData::new(
-                        upgrade_level,
-                        item.variance.unwrap_or_default(),
-                        item.durability(),
-                        vec![],
-                        InventoryItemBindingData::new(1, 0),
-                        InventoryItemBindingData::new(2, 0),
-                        InventoryItemBindingData::new(3, 0),
-                        InventoryItemBindingData::new(4, 0),
-                    ),
-                ),
-                ItemTypeData::Consumable { amount } => {
-                    ItemContentData::new_expendable(item.reference.ref_id(), ExpendableItemContentData::new(amount))
-                },
-                _ => panic!("Missing inventory type representation."),
-            },
+            content_data: crate::game::chest::build_item_content_data(item),
         })
         .collect();
 

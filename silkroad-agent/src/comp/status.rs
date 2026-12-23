@@ -23,6 +23,7 @@ pub(crate) struct ActiveSkillBuff {
 /// attached to both Players and Monsters.
 #[derive(Component, Default, Clone, Debug)]
 pub(crate) struct ActiveStatusEffects {
+    pub equipment: crate::game::alchemy::stones::BlueBonuses,
     pub frenzy_until: Option<std::time::Duration>,
     pub bad_status: BadStatusState,
     pub buffs: Vec<ActiveSkillBuff>,

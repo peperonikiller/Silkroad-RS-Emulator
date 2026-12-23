@@ -4,6 +4,8 @@ This review follows the original 113 unmatched request IDs from the [request sca
 
 The local x86 executable has SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. REA confirmed the PE identity. The integrated analysis timed out. Ghidra 12.2 headless ran a focused read-only pass across 243 distinct candidate functions. The 113 rows account for 173 send sites, 147 candidate writer functions and 97 associated reply handlers. One function can handle multiple IDs or directions.
 
+The follow-up [alchemy review](alchemy.md) also identified direct sends of `7568` for awakening and rank upgrades outside the original scan. The reply reader is `00DAA460`. The historical scan counts above are unchanged.
+
 Addresses are image virtual addresses. The sender column uses nearby x86 function prologues. The reply column uses handler registration for the paired reply ID. A dash means the pass found no paired registration. Text references may belong to adjacent paths. Every unimplemented label is provisional. No generic success responses were added. F10 is reserved for a later walkthrough.
 
 | ID | Sites | Candidate writers | Paired reply handler | Evidence or lead | Routing |
@@ -51,14 +53,14 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7116 | 1 | 00D3CD70 | 00DD3C10 | Unresolved | Open |
 | 7117 | 2 | 00ACA900, 00E587D0 | 00DD3C70 | Unresolved | Open |
 | 7121 | 1 | 00D48D70 | 00E0A5B0 | F10 deferred | Deferred |
-| 7150 | 3 | 00D47850, 00D47940, 00D47A90 | — | Unresolved | Open |
-| 7151 | 3 | 00D3E450, 00D3E570, 00D47940 | — | Unresolved | Open |
-| 7155 | 4 | 00D42550, 00D426B0, 00D42AB0, 00D42C30 | — | Crafting and dismantling | Open |
-| 7157 | 2 | 00D42860, 00D42940 | — | Crafting and dismantling | Open |
+| 7150 | 3 | 00D47850, 00D47940, 00D47A90 | 00DA3320 | Reinforcement and elixirs | [Agent tested, official UI pending](alchemy.md) |
+| 7151 | 3 | 00D3E450, 00D3E570, 00D47940 | 00D9B5A0 | Magic and attribute stones | [Agent tested, official UI pending](alchemy.md) |
+| 7155 | 4 | 00D42550, 00D426B0, 00D42AB0, 00D42C30 | 00DA2870 | Material and tablet processing | [Agent tested, official UI pending](alchemy.md) |
+| 7157 | 2 | 00D42860, 00D42940 | 00DA29E0 | Dismantling | [Agent tested, official UI pending](alchemy.md) |
 | 715F | 1 | 00D3D590 | — | Companion commands | Open |
 | 7160 | 1 | 00D3D4C0 | 00DF94A0 | Unresolved | Open |
 | 7168 | 1 | 00884C40 | 00E050C0 | [NPC buyback](npc-merchants.md) by sale index | Agent and Rust implemented, official playtest pending |
-| 716A | 4 | 00D482B0, 00D483C0, 00D48C40, 00D48E20 | — | Crafting and dismantling | Open |
+| 716A | 4 | 00D482B0, 00D483C0, 00D48C40, 00D48E20 | 00DA5FF0 | Socket creation, insertion and removal | [Agent tested, official UI pending](alchemy.md) |
 | 7202 | 1 | 00D481D0 | 00DCBAC0 | Unresolved | Open |
 | 7203 | 1 | 00D42DE0 | 00DCB890 | Unresolved | Open |
 | 7250 | 1 | 00D4A000 | 00DE5910 | Guild storage · `UIIT_MSG_GUILD_WAREHOUSE_USE` | Open |

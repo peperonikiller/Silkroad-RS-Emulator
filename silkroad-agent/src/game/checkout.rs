@@ -14,7 +14,8 @@ use tokio::sync::oneshot::error::TryRecvError;
 #[path = "checkout_tests.rs"]
 mod tests;
 
-pub(super) enum Receipt {
+pub(in crate::game) enum Receipt {
+    Alchemy(Box<crate::game::alchemy::Reply>),
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
@@ -28,6 +29,10 @@ pub(super) enum Receipt {
 
 impl Receipt {
     fn start_cooldown(&self, timers: &mut crate::game::hwan::Timers, now: Duration) {
+        if matches!(self, Self::Alchemy(_)) {
+            // Bound repeated submissions after completion as the wire has no request ID.
+            timers.alchemy_until = now + Duration::from_millis(750);
+        }
         if let Self::Hammer { family, cooldown, .. } = self {
             timers.items.insert(*family, now + *cooldown);
         }
@@ -35,6 +40,7 @@ impl Receipt {
 
     fn send(self, client: &Client) {
         match self {
+            Self::Alchemy(reply) => reply.send(client),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
                 client.send(InventoryOperationResult::Success(reply));
@@ -57,6 +63,7 @@ impl Receipt {
 
     fn reject(&self, client: &Client) {
         match self {
+            Self::Alchemy(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -65,7 +72,7 @@ impl Receipt {
     }
 }
 
-pub(super) struct Draft {
+pub(in crate::game) struct Draft {
     pub inventory: PlayerInventory,
     pub gold: GoldPouch,
     pub debits: Vec<InventoryOperationResult>,
@@ -104,6 +111,7 @@ impl Draft {
     ) -> Result<(Self, Receipt), u16> {
         let mut draft = Self::new(inventory, gold);
         let (updates, remaining_amount) = take_repair_hammer(&mut draft.inventory, request, level)?;
+        draft.refresh_repair_limits(&updates);
         let receipt = Receipt::Hammer {
             used: ItemUseResponse::Success {
                 slot: request.slot & 0x7f,
@@ -117,7 +125,16 @@ impl Draft {
         Ok((draft, receipt))
     }
 
-    pub(super) fn new(inventory: &PlayerInventory, gold: GoldPouch) -> Self {
+    pub(super) fn refresh_repair_limits(&mut self, updates: &[ItemDurabilityUpdate]) {
+        for update in updates {
+            let Ok(slot) = self.inventory.slot_from_raw(update.slot) else { continue };
+            let Some(item) = self.inventory.get_item_at(slot).filter(|i| honor_weapon(i)) else { continue };
+            let data = crate::game::chest::build_item_content_data(item);
+            self.debits.push(InventoryOperationResult::success_gain_item(update.slot, data));
+        }
+    }
+
+    pub(in crate::game) fn new(inventory: &PlayerInventory, gold: GoldPouch) -> Self {
         Self {
             inventory: inventory.merchant_preview(),
             gold,
@@ -134,6 +151,9 @@ struct Stored {
     item_obj_id: i32,
     amount: i16,
     upgrade_level: i16,
+    magic: Vec<i64>,
+    advanced: i16,
+    sockets: Vec<i64>,
     variance: Option<i64>,
     durability: Option<i32>,
 }
@@ -145,6 +165,9 @@ impl Stored {
             item_obj_id: item.reference.common.ref_id as i32,
             amount: item.type_data.amount() as i16,
             upgrade_level: i16::from(item.type_data.upgrade_level().unwrap_or_default()),
+            magic: item.saved_magic(),
+            advanced: i16::from(item.advanced),
+            sockets: item.sockets.to_vec(),
             variance: item.variance.map(|v| v as i64),
             durability: item.type_data.durability().map(|v| v as i32),
         }
@@ -223,6 +246,19 @@ impl Commit {
     }
 
     async fn write(&self, pool: &sqlx::PgPool) -> Result<Outcome, sqlx::Error> {
+        // A concurrent vital save can abort SERIALIZABLE before commit.
+        // Retry only a confirmed serialization failure, with the same rolled
+        // result and the same preconditions. Never replay an uncertain commit.
+        for _ in 0..2 {
+            let result = self.write_once(pool).await;
+            if !matches!(&result, Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("40001")) {
+                return result;
+            }
+        }
+        self.write_once(pool).await
+    }
+
+    async fn write_once(&self, pool: &sqlx::PgPool) -> Result<Outcome, sqlx::Error> {
         let mut tx = pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
             .execute(&mut *tx)
@@ -241,7 +277,7 @@ impl Commit {
         }
         if !self.slots.is_empty() {
             let actual = sqlx::query_as::<_, Stored>(
-                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability FROM character_items
+                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets FROM character_items
                  WHERE character_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
             )
             .bind(self.character as i32)
@@ -291,7 +327,7 @@ pub(crate) struct Store<'w> {
 }
 
 impl Store<'_> {
-    pub(super) fn submit(
+    pub(in crate::game) fn submit(
         &mut self,
         entity: Entity,
         player: &Player,

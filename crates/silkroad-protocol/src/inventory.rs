@@ -331,7 +331,6 @@ impl ItemContentData {
             res_id,
             equipment_data: None,
             expendable_data: Some(expendable),
-            // The local item store currently has no per-stone assimilation value.
             #[cfg(feature = "v657")]
             stone_assimilation: crate::runtime::is_stone_id(res_id).then_some(0),
         }
@@ -528,17 +527,45 @@ impl InventoryItemData {
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
-pub struct InventoryItemMagicData;
+pub struct InventoryItemMagicData {
+    pub packed: u64,
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+pub struct InventoryBindingEntry {
+    pub slot: u8,
+    pub packed: u64,
+}
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 pub struct InventoryItemBindingData {
     pub kind: u8,
-    pub value: u8,
+    pub entries: Vec<InventoryBindingEntry>,
 }
 
 impl InventoryItemBindingData {
-    pub fn new(kind: u8, value: u8) -> Self {
-        InventoryItemBindingData { kind, value }
+    pub fn new(kind: u8, count: u8) -> Self {
+        Self { kind, entries: vec![InventoryBindingEntry { slot: 0, packed: 0 }; count.into()] }
+    }
+
+    // Only open holes have entries. Zero is an empty hole.
+    pub fn sockets(holes: &[i64; 3]) -> Self {
+        let mut result = Self::new(1, 0);
+        for (index, &word) in holes.iter().enumerate() {
+            if word >= 0 {
+                result.entries.push(InventoryBindingEntry { slot: index as u8, packed: word as u64 });
+            }
+        }
+        result
+    }
+
+    // Native reader 01061B20 adds the upper word of group 2 to the base plus.
+    pub fn advanced(plus: u8) -> Self {
+        let mut result = Self::new(2, 0);
+        if plus != 0 {
+            result.entries.push(InventoryBindingEntry { slot: 0, packed: u64::from(plus) << 32 });
+        }
+        result
     }
 }
 
@@ -937,6 +964,18 @@ impl InventoryPacketRegistryExt for PacketRegistryBuilder {
             .register::<InventoryOperationResult>()
             .register::<CheckTradesAllowed>()
             .register::<TradesAllowedResponse>()
+            .register::<crate::alchemy::ReinforceRequest>()
+            .register::<crate::alchemy::ReinforceResponse>()
+            .register::<crate::alchemy::StoneRequest>()
+            .register::<crate::alchemy::StoneResponse>()
+            .register::<crate::alchemy::ProcessRequest>()
+            .register::<crate::alchemy::ProcessResponse>()
+            .register::<crate::alchemy::DismantleRequest>()
+            .register::<crate::alchemy::SocketRequest>()
+            .register::<crate::alchemy::UpgradeRequest>()
+            .register::<crate::alchemy::DismantleResponse>()
+            .register::<crate::alchemy::SocketResponse>()
+            .register::<crate::alchemy::UpgradeResponse>()
             .register::<BuybackRequest>()
             .register::<BuybackResponse>()
             .register::<ItemRepairRequest>()

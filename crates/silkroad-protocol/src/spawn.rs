@@ -619,11 +619,11 @@ fn is_gold_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
-fn is_equipment_ref(id: u32) -> bool {
-    let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
-    found_ref
-        .map(|obj| matches!(obj, ObjectType::Item(ObjectItem::Equippable(_))))
-        .unwrap_or(false)
+pub(crate) fn is_equipment_ref(id: u32) -> bool {
+    matches!(
+        REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+        Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Trade(_)))
+    )
 }
 
 fn is_character_ref(id: u32) -> bool {
@@ -1066,7 +1066,39 @@ mod tests {
                 silkroad_definitions::type_id::ObjectConsumableRecovery::HP,
             ))),
         );
+        map.insert(
+            80_001,
+            ObjectType::Item(ObjectItem::Trade(silkroad_definitions::type_id::ObjectItemTrade::HunterWeapon)),
+        );
         register_ref_id(map);
+    }
+
+    #[test]
+    fn job_equipment_preserves_the_next_bag_entry_without_an_explicit_gear_id() {
+        use crate::inventory::*;
+        ensure_test_ref_ids();
+        let context = SerdeContext::default();
+        let gear = EquipmentItemContentData::new(
+            4, 8, 32,
+            vec![InventoryItemMagicData { packed: (2_u64 << 32) | 11 }],
+            InventoryItemBindingData::sockets(&[-1, 0, -1]),
+            InventoryItemBindingData::advanced(2),
+            InventoryItemBindingData::new(3, 0),
+            InventoryItemBindingData::new(4, 0),
+        );
+        let mut wire = bytes::BytesMut::new();
+        ItemContentData::new_equipment(80_001, gear).write_to(&mut wire, &context).unwrap();
+        ItemContentData::new_expendable(5, ExpendableItemContentData::new(17))
+            .write_to(&mut wire, &context)
+            .unwrap();
+        let mut input = &wire[..];
+        let first = ItemContentData::read_from(&mut input, &context).unwrap().equipment_data.unwrap();
+        assert_eq!(first.magic[0].packed, (2_u64 << 32) | 11);
+        assert_eq!(first.bindings_1.entries[0].slot, 1);
+        assert_eq!(first.bindings_2.entries[0].packed, 2_u64 << 32);
+        let next = ItemContentData::read_from(&mut input, &context).unwrap();
+        assert_eq!(next.expendable_data.unwrap().stack_size, 17);
+        assert!(input.is_empty());
     }
 
     #[test]

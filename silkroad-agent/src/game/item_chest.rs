@@ -368,6 +368,9 @@ fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData
         let count = row.amount.clamp(1, 32) as usize;
         return (0..count)
             .map(|_| Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference: item_def,
                 variance: row.variance,
                 type_data: ItemTypeData::Equipment {
@@ -384,6 +387,9 @@ fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData
     while remaining > 0 {
         let stack = remaining.min(max_stack) as u16;
         items.push(Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: item_def,
             variance: row.variance,
             type_data: ItemTypeData::Consumable { amount: stack },
@@ -469,6 +475,10 @@ mod tests {
             biological_type: RefBiologicalType::Both,
             params: [0; 4],
             linked_skill: None,
+            extra_params: [0; 4],
+            stone_option: None,
+            socket_skills: None,
+            processing: None,
             combat: Default::default(),
         };
         Box::leak(Box::new(def))
@@ -499,6 +509,9 @@ mod tests {
         inv.put_item_at(
             slot17,
             Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference: potion,
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount: 10 },

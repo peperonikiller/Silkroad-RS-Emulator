@@ -65,7 +65,7 @@ impl Purchase {
             return Err(Error::NotEnoughGold);
         }
         let type_data = match ObjectType::from_type_id(&reference.common.type_id) {
-            Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_))) if quantity == 1 => ItemTypeData::Equipment {
+            Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Trade(_))) if quantity == 1 => ItemTypeData::Equipment {
                 durability: None,
                 upgrade_level: offer.upgrade,
             },
@@ -75,6 +75,9 @@ impl Purchase {
             _ => return Err(Error::InvalidTarget),
         };
         let mut product = Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference,
             variance: type_data.upgrade_level().map(|_| 0),
             type_data,
@@ -130,8 +133,7 @@ impl Purchase {
                 destination.get_or_insert(slot);
                 continue;
             };
-            if existing.reference.ref_id() != reference.ref_id()
-                || existing.variance != product.variance
+            if !existing.same_stack_kind(&product)
                 || !matches!(product.type_data, ItemTypeData::Consumable { .. })
                 || !matches!(existing.type_data, ItemTypeData::Consumable { .. })
             {
@@ -304,9 +306,16 @@ pub(super) mod tests {
             biological_type: RefBiologicalType::Both,
             params: [0; 4],
             linked_skill: None,
+            extra_params: [0; 4],
+            stone_option: None,
+            socket_skills: None,
+            processing: None,
             combat: Default::default(),
         }));
         Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference,
             variance: None,
             type_data: ItemTypeData::Consumable { amount },

@@ -29,6 +29,9 @@ pub(super) fn item(id: i32, n: i16) -> Option<Item> {
         _ => return None,
     };
     Some(Item {
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
         reference,
         type_data,
         variance: None,

@@ -8,6 +8,9 @@ fn skill(id: u32) -> &'static RefSkillData {
 fn equip(bag: &mut PlayerInventory, slot: u8, id: u32, count: u16) {
     let reference = crate::world::packed_test_items().find_id(id).unwrap();
     let item = Item {
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
         reference,
         type_data: if matches!(reference.common.type_id, TypeId(3, 3, 4, _)) {
             ItemTypeData::Consumable { amount: count }
@@ -81,7 +84,7 @@ async fn attack_ammunition_last_bolt_saves_without_touching_backpack() {
         .unwrap();
     sqlx::raw_sql(
         "CREATE TEMP TABLE character_items (character_id int, slot smallint, item_obj_id int,
-         upgrade_level smallint, variance bigint, amount smallint, durability int, PRIMARY KEY(character_id,slot));
+         upgrade_level smallint, variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id,slot));
          INSERT INTO character_items VALUES (11,7,10376,0,NULL,6,NULL), (11,17,10376,0,NULL,99,NULL)",
     )
     .execute(&pool)

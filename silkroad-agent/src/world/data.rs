@@ -47,6 +47,7 @@ impl WorldData {
         let gold = load_gold_map(media_pk2)?;
         let characters = load_character_map(media_pk2)?;
         let items = load_item_map(media_pk2)?;
+        crate::game::alchemy::stones::load(media_pk2)?;
         let mut shop_group = Vec::new();
         media_pk2
             .open_file("/server_dep/silkroad/textdata/refshopgroup.txt")

@@ -204,11 +204,12 @@ pub(crate) fn handle_action(
                 continue;
             };
 
-            // Normal attacks use DoActionType::Attack. Explicit casts require
-            // a learned active rank, even when the skill has a self target.
-            tracing::info!(skill = *ref_id, learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level)), "skill check");
+            // Socket ranks are borrowed only while the granting gear is worn.
+            let learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level));
+            let socket = weapons.get(event.player).is_ok_and(|bag| super::alchemy::sockets::grants(bag, skill));
+            tracing::info!(skill = *ref_id, learned, socket, "skill check");
             if matches!(skill.type_, silkroad_data::skilldata::SkillType::Passive)
-                || !knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level))
+                || !(learned || socket)
             {
                 if let Ok((Some(client), ..)) = actors.get(event.player) {
                     client.reject_action(PerformActionError::NotLearned);

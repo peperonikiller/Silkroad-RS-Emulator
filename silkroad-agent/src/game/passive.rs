@@ -28,8 +28,9 @@ fn update_passives(
     points: &StatPoints,
     status: &mut ActiveStatusEffects,
 ) {
-    let base = points.stats();
     let lvl = level.current_level();
+    status.equipment = super::combat_stats::equipment_bonuses(Some(inv));
+    let (hp, mp) = status.equipment.limits(points.stats(), lvl);
     let equipped = |slot| {
         inv.get_equipment_item(slot)
             .filter(|item| !item.broken())
@@ -39,8 +40,22 @@ fn update_passives(
         .entries()
         .filter_map(|key| passives.get(&key))
         .filter(|(_, gear)| gear.matches(equipped))
-        .map(|(s, _)| build_skill_buff(s, 0, base.max_health(lvl), base.max_mana(lvl)))
+        .map(|(s, _)| build_skill_buff(s, 0, hp, mp))
         .collect();
+    // Socket passives follow equipment changes without teaching the skill.
+    let mut applied = std::collections::HashSet::new();
+    for (_, item) in inv.equipment_items().filter(|(_, item)| !item.broken()) {
+        for &word in item.sockets.iter().filter(|&&word| word > 0) {
+            if let Some(skill) = WorldData::skills().find_id(word as u32) {
+                if matches!(skill.type_, SkillType::Passive)
+                    && skill.id.starts_with("SKILL_ITEM_ETC_SOCKET_STONE_")
+                    && applied.insert(skill.group)
+                {
+                    status.passives.push(build_skill_buff(skill, 0, hp, mp));
+                }
+            }
+        }
+    }
 }
 
 pub(super) fn refresh(
@@ -77,8 +92,7 @@ pub(super) fn sync_limits(
 ) {
     for (level, stats, status, mut hp, mut mp) in &mut q {
         let lvl = level.current_level();
-        let h = stats.stats().max_health(lvl).saturating_add(status.total_bonus_hp());
-        let m = stats.stats().max_mana(lvl).saturating_add(status.total_bonus_mp());
+        let (h, m) = super::combat_stats::vital_limits(lvl, stats, status.equipment, Some(status));
         if hp.max_health != h {
             hp.increase_max(h);
         }

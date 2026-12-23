@@ -3,11 +3,12 @@ use crate::comp::exp::{Experienced, Leveled, SP};
 use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::monster::Monster;
 use crate::comp::player::{Player, StatPoints};
+use crate::comp::status::ActiveStatusEffects;
 use crate::comp::pos::Position;
 use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::config::GameConfig;
 use crate::event::EntityDeath;
-use crate::game::combat_stats::highest_mastery_level;
+use crate::game::combat_stats::{highest_mastery_level, vital_limits};
 use crate::game::party::Parties;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
@@ -233,30 +234,34 @@ pub(crate) fn apply_gain(
 
 pub(crate) fn reset_health_mana_on_level(
     mut level_up_events: MessageReader<LevelUpEvent>,
-    mut query: Query<(&mut StatPoints, &mut Health, &mut Mana)>,
+    mut query: Query<(&mut StatPoints, &mut Health, &mut Mana, Option<&ActiveStatusEffects>)>,
 ) {
     for event in level_up_events.read() {
-        let Ok((mut stats, mut health, mut mana)) = query.get_mut(event.target.0) else {
+        let Ok((mut stats, mut health, mut mana, status)) = query.get_mut(event.target.0) else {
             continue;
         };
         stats.apply_level_up();
+        let blue = status.map(|s| s.equipment).unwrap_or_default();
+        let (h, m) = vital_limits(event.level, &stats, blue, status);
         if health.is_dead() {
-            health.increase_max(stats.stats().max_health(event.level));
-            mana.increase_max(stats.stats().max_mana(event.level));
+            health.increase_max(h);
+            mana.increase_max(m);
             continue;
         }
-        health.upgrade(stats.stats().max_health(event.level));
-        mana.upgrade(stats.stats().max_mana(event.level));
+        health.upgrade(h);
+        mana.upgrade(m);
     }
 }
 
 pub(crate) fn update_max_hp_mp_on_stat_change(
-    mut query: Query<(&StatPoints, &Leveled, &mut Health, &mut Mana), Changed<StatPoints>>,
+    mut query: Query<(&StatPoints, &Leveled, &mut Health, &mut Mana, Option<&ActiveStatusEffects>), Changed<StatPoints>>,
 ) {
-    for (stats, leveled, mut health, mut mana) in query.iter_mut() {
+    for (stats, leveled, mut health, mut mana, status) in query.iter_mut() {
         if stats.has_spent_points() {
-            health.increase_max(stats.stats().max_health(leveled.current_level()));
-            mana.increase_max(stats.stats().max_mana(leveled.current_level()));
+            let blue = status.map(|s| s.equipment).unwrap_or_default();
+            let (h, m) = vital_limits(leveled.current_level(), stats, blue, status);
+            health.increase_max(h);
+            mana.increase_max(m);
         }
     }
 }

@@ -45,6 +45,9 @@ fn equipment(id: u32) -> Option<Item> {
         return None;
     }
     Some(Item {
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
         reference,
         type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
         variance: Some(0),

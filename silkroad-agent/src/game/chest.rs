@@ -30,6 +30,9 @@ const STORAGE_ERR_INVALID_NPC: u16 = 0x1C0B;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ChestSavedItem {
+    pub(crate) magic: [u64; 11],
+    pub(crate) advanced: u8,
+    pub(crate) sockets: [i64; 3],
     pub(crate) durability: Option<u32>,
     pub(crate) slot: u8,
     pub(crate) reference_id: u32,
@@ -67,8 +70,8 @@ pub(crate) async fn load_account_chest(pool: &PgPool, user_id: i32) -> Result<Lo
             .fetch_one(pool)
             .await?;
 
-    let rows: Vec<(i16, i32, i16, Option<i64>, i16, Option<i32>)> = sqlx::query_as(
-        "SELECT slot, item_obj_id, upgrade_level, variance, amount, durability \
+    let rows: Vec<(i16, i32, i16, Option<i64>, i16, Option<i32>, Vec<i64>, i16, Vec<i64>)> = sqlx::query_as(
+        "SELECT slot, item_obj_id, upgrade_level, variance, amount, durability, magic, advanced, sockets \
          FROM account_chest_items WHERE user_id = $1 ORDER BY slot ASC",
     )
     .bind(user_id)
@@ -78,12 +81,15 @@ pub(crate) async fn load_account_chest(pool: &PgPool, user_id: i32) -> Result<Lo
     let capacity = capacity.clamp(30, i16::from(MAX_CHEST_CAPACITY)) as u8;
     let items = rows
         .into_iter()
-        .filter_map(|(slot, item_obj_id, upgrade_level, variance, amount, durability)| {
+        .filter_map(|(slot, item_obj_id, upgrade_level, variance, amount, durability, magic, advanced, sockets)| {
             let slot = u8::try_from(slot).ok()?;
             if slot >= capacity {
                 return None;
             }
             Some(ChestSavedItem {
+                magic: std::array::from_fn(|i| magic.get(i).copied().unwrap_or_default() as u64),
+                advanced: u8::try_from(advanced).ok()?,
+                sockets: sockets.try_into().ok()?,
                 durability: durability.map(|d| d.max(0) as u32),
                 slot,
                 reference_id: u32::try_from(item_obj_id).ok()?,
@@ -128,13 +134,13 @@ pub(super) async fn apply_chest_slots(
                 let amount = item.type_data.amount().clamp(1, i16::MAX as u32) as i16;
                 let variance = item.variance.map(|v| v as i64);
                 sqlx::query(
-                    "INSERT INTO account_chest_items (user_id, slot, item_obj_id, upgrade_level, variance, amount, durability) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7) \
+                    "INSERT INTO account_chest_items (user_id, slot, item_obj_id, upgrade_level, variance, amount, durability, magic, advanced, sockets) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
                      ON CONFLICT (user_id, slot) DO UPDATE SET \
                        item_obj_id = EXCLUDED.item_obj_id, \
                        upgrade_level = EXCLUDED.upgrade_level, \
                        variance = EXCLUDED.variance, \
-                       amount = EXCLUDED.amount, durability = EXCLUDED.durability",
+                       amount = EXCLUDED.amount, durability = EXCLUDED.durability, magic = EXCLUDED.magic, advanced = EXCLUDED.advanced, sockets = EXCLUDED.sockets",
                 )
                 .bind(user_id)
                 .bind(i16::from(*slot))
@@ -143,6 +149,9 @@ pub(super) async fn apply_chest_slots(
                 .bind(variance)
                 .bind(amount)
                 .bind(item.type_data.durability().map(|v| v as i32))
+                .bind(item.saved_magic())
+                .bind(i16::from(item.advanced))
+                .bind(item.sockets.as_slice())
                 .execute(&mut **tx)
                 .await?;
             },
@@ -276,7 +285,7 @@ impl AccountChest {
                 continue;
             };
             let type_data = match obj_type {
-                ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_)) => ItemTypeData::Equipment {
+                ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Trade(_)) => ItemTypeData::Equipment {
                     durability: saved.durability,
                     upgrade_level: saved.upgrade_level,
                 },
@@ -288,6 +297,9 @@ impl AccountChest {
             items.insert(
                 saved.slot,
                 Item {
+                    magic: saved.magic,
+                    advanced: saved.advanced,
+                    sockets: saved.sockets,
                     reference: item_def,
                     variance: saved.variance,
                     type_data,
@@ -361,9 +373,8 @@ impl AccountChest {
     }
 
     fn can_stack(a: &Item, b: &Item) -> bool {
-        a.reference.ref_id() == b.reference.ref_id()
+        a.same_stack_kind(b)
             && a.reference.max_stack_size > 1
-            && a.variance == b.variance
             && matches!(a.type_data, ItemTypeData::Consumable { .. })
             && matches!(b.type_data, ItemTypeData::Consumable { .. })
     }
@@ -414,6 +425,9 @@ impl AccountChest {
             }
             for (slot, amount) in new_slots {
                 let placed = Item {
+                    magic: item.magic,
+                    advanced: item.advanced,
+                    sockets: item.sockets,
                     reference: item.reference,
                     variance: item.variance,
                     type_data: ItemTypeData::Consumable { amount },
@@ -467,6 +481,9 @@ impl AccountChest {
                     let left = src_stack - amount;
                     src_item.type_data = ItemTypeData::Consumable { amount: left };
                     let split = Item {
+                        magic: [0; 11],
+                        advanced: 0,
+                        sockets: [-1; 3],
                         reference: src_item.reference,
                         variance: src_item.variance,
                         type_data: ItemTypeData::Consumable { amount },
@@ -793,17 +810,23 @@ pub(crate) fn build_item_content_data(item: &Item) -> ItemContentData {
                 upgrade_level,
                 item.variance.unwrap_or_default(),
                 item.durability(),
-                vec![],
-                InventoryItemBindingData::new(1, 0),
-                InventoryItemBindingData::new(2, 0),
+                item.magic_options().iter().map(|&packed| silkroad_protocol::inventory::InventoryItemMagicData { packed }).collect(),
+                InventoryItemBindingData::sockets(&item.sockets),
+                InventoryItemBindingData::advanced(item.advanced),
                 InventoryItemBindingData::new(3, 0),
                 InventoryItemBindingData::new(4, 0),
             ),
         ),
-        _ => ItemContentData::new_expendable(
-            item.reference.ref_id(),
-            ExpendableItemContentData::new(item.stack_size()),
-        ),
+        _ => {
+            let mut data = ItemContentData::new_expendable(
+                item.reference.ref_id(),
+                ExpendableItemContentData::new(item.stack_size()),
+            );
+            if let Some(assimilation) = &mut data.stone_assimilation {
+                *assimilation = item.variance.unwrap_or(0).min(100) as u8;
+            }
+            data
+        },
     }
 }
 
@@ -907,6 +930,10 @@ mod tests {
             biological_type: RefBiologicalType::Both,
             params: [0; 4],
             linked_skill: None,
+            extra_params: [0; 4],
+            stone_option: None,
+            socket_skills: None,
+            processing: None,
             combat: Default::default(),
         };
         Box::leak(Box::new(def))
@@ -922,6 +949,9 @@ mod tests {
 
     fn stack_item(def: &'static RefItemData, amount: u16) -> Item {
         Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: def,
             variance: None,
             type_data: ItemTypeData::Consumable { amount },
@@ -930,6 +960,9 @@ mod tests {
 
     fn equip_item(def: &'static RefItemData) -> Item {
         Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: def,
             variance: Some(123),
             type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: None },

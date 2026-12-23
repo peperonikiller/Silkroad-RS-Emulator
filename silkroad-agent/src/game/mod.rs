@@ -38,6 +38,7 @@ use bevy::prelude::*;
 use exp::LevelUpEvent;
 
 mod action;
+pub(crate) mod alchemy;
 pub(crate) mod attendance;
 pub(crate) mod attack;
 pub(crate) mod chest;
@@ -127,7 +128,7 @@ impl Plugin for GamePlugin {
             .add_systems(
                 Update,
                 (
-                    (inventory::checkout::finish, handle_inventory_input).chain().after(open_npc_shop),
+                    (inventory::checkout::finish, handle_inventory_input, alchemy::handle).chain().after(open_npc_shop),
                     (reverse::handle.before(handle_item_use_input), chest::handle_storage_open_request),
                     (handle_repair_input, inventory::handle_buyback_input).chain().after(handle_inventory_input),
                     #[cfg(feature = "riding-horses")]

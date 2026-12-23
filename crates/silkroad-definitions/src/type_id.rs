@@ -254,6 +254,7 @@ pub enum ObjectEquippable {
     TradeGoods(ObjectTradeGoods),
     Avatar(ObjectAvatar),
     DevilSpirit,
+    HolyRelic,
 }
 
 impl ObjectEquippable {
@@ -270,6 +271,7 @@ impl ObjectEquippable {
             ObjectEquippable::TradeGoods(goods) => (8, goods.into()),
             ObjectEquippable::Avatar(avatar) => (13, avatar.into()),
             ObjectEquippable::DevilSpirit => (14, 0),
+            ObjectEquippable::HolyRelic => (15, 1),
         }
     }
 
@@ -289,6 +291,7 @@ impl ObjectEquippable {
             )),
             13 => Some(ObjectEquippable::Avatar(ObjectAvatar::try_from(t3).ok()?)),
             14 => Some(ObjectEquippable::DevilSpirit),
+            15 if t3 == 1 => Some(ObjectEquippable::HolyRelic),
             id if id <= 11 => Some(ObjectEquippable::Clothing(
                 ObjectClothingType::try_from(id).ok()?,
                 ObjectClothingPart::try_from(t3).ok()?,

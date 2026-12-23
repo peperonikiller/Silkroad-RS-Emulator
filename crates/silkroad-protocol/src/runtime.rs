@@ -8,7 +8,10 @@ pub fn initialize_equipment_ids<T: Into<HashSet<u32>>>(equipment_ids: T) {
 }
 
 pub fn is_equipment_id(id: u32) -> bool {
-    EQUIPMENT_IDS.get().map(|set| set.contains(&id)).unwrap_or(false)
+    // Older callers only register ordinary gear and pets in this set.
+    // The shared object table also identifies Hunter and Thief gear, which
+    // carries full equipment data even when held in a backpack.
+    EQUIPMENT_IDS.get().is_some_and(|set| set.contains(&id)) || crate::spawn::is_equipment_ref(id)
 }
 
 // Retain the original TypeID4. ObjectConsumable::AlchemyImprovement

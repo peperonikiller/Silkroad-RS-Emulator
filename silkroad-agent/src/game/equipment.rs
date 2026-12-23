@@ -356,6 +356,9 @@ mod tests {
         let mut inv = PlayerInventory::for_test(30);
         for (position, variance) in [(11, at(0)), (12, at(1)), (7, at(3))] {
             let item = Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference: if position == 7 { shield } else { ring },
                 type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
                 variance: Some(variance),
@@ -384,6 +387,9 @@ mod tests {
         let mut inv = PlayerInventory::for_test(49);
         for (pos, id) in [(1, 11459), (17, 11588), (18, 11840), (19, 12092)] {
             let piece = Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference: items.find_id(id).unwrap(),
                 type_data: ItemTypeData::Equipment {
                     upgrade_level: 2,
@@ -420,6 +426,9 @@ mod tests {
     fn equipment_followups_preserve_gear_and_stow_full_ammunition() {
         let items = crate::world::packed_test_items();
         let piece = |id| Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: items.find_id(id).unwrap(),
             type_data: if id == 62 {
                 ItemTypeData::Consumable { amount: 20 }
@@ -523,6 +532,9 @@ mod tests {
     fn packed_equipment_move_rules() {
         let items = crate::world::packed_test_items();
         let piece = |id| Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: items.find_id(id).unwrap(),
             type_data: if matches!(id, 62 | 10376) {
                 ItemTypeData::Consumable { amount: 20 }

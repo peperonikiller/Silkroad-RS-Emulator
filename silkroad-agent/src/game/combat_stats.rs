@@ -3,12 +3,40 @@ use crate::comp::inventory::PlayerInventory;
 use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::player::{Player, StatPoints};
 use crate::comp::status::ActiveStatusEffects;
+use crate::game::alchemy::stones::BlueBonuses;
 use crate::sync::{SynchronizationCollector, Update};
 use bevy::prelude::*;
 use silkroad_game_base::{
     compute_character_combat_stats, CombatStatModifiers, ComputedCombatStats, SpawningState,
 };
 use silkroad_protocol::character::CharacterStatsMessage;
+
+/// Only worn, usable gear contributes. Never persist these values as spent
+/// character points or apply them twice on the next login.
+pub(crate) fn equipment_bonuses(inventory: Option<&PlayerInventory>) -> BlueBonuses {
+    let mut effects = BlueBonuses::default();
+    if let Some(inventory) = inventory {
+        for (_, item) in inventory.equipment_items() {
+            if !item.magic_options().is_empty() && !item.broken() {
+                effects.absorb(item.magic_options());
+            }
+        }
+    }
+    effects
+}
+
+pub(crate) fn vital_limits(
+    level: u8,
+    points: &StatPoints,
+    bonuses: BlueBonuses,
+    status: Option<&ActiveStatusEffects>,
+) -> (u32, u32) {
+    let (hp, mp) = bonuses.limits(points.stats(), level);
+    (
+        hp.saturating_add(status.map_or(0, ActiveStatusEffects::total_bonus_hp)),
+        mp.saturating_add(status.map_or(0, ActiveStatusEffects::total_bonus_mp)),
+    )
+}
 
 /// Returns the player's highest mastery level (used for weapon/force scaling and mastery gap).
 pub(crate) fn highest_mastery_level(masteries: Option<&MasteryKnowledge>) -> u8 {
@@ -26,23 +54,37 @@ pub(crate) fn compute_player_combat_stats(
     masteries: Option<&MasteryKnowledge>,
     status: Option<&ActiveStatusEffects>,
 ) -> ComputedCombatStats {
-    let mods = status
+    let blue = equipment_bonuses(inventory);
+    let effective = blue.stats(stat_points.stats());
+    let mut mods = status
         .map(ActiveStatusEffects::aggregate_modifiers)
         .unwrap_or_else(CombatStatModifiers::default);
+    mods.crit_flat += f32::from(blue.critical);
+    mods.block_flat += f32::from(blue.block);
     let mastery_lvl = highest_mastery_level(masteries);
     let equipped: Vec<(&silkroad_data::itemdata::RefItemData, u8, u64)> = inventory
         .map(|inv| {
             inv.equipment_items()
                 .filter(|(_, item)| !item.broken())
-                .map(|(_, item)| (item.reference, item.upgrade_level(), item.variance.unwrap_or(0)))
+                .map(|(_, item)| {
+                    let variance = item.variance.unwrap_or(0);
+                    if !item.magic_options().is_empty() && (blue.hit > 0 || blue.parry > 0) {
+                        // MATTR_HR and MATTR_ER are item-local percentages.
+                        let rates = crate::game::alchemy::stones::bonuses(item.magic_options());
+                        let base = item.reference.bonuses(variance, item.upgrade_level());
+                        mods.hit_rate_flat += (base.hit * f32::from(rates.hit) / 100.).trunc();
+                        mods.parry_rate_flat += (base.parry * f32::from(rates.parry) / 100.).trunc();
+                    }
+                    (item.reference, item.upgrade_level(), variance)
+                })
                 .collect()
         })
         .unwrap_or_default();
 
     compute_character_combat_stats(
         level,
-        stat_points.stats().strength(),
-        stat_points.stats().intelligence(),
+        effective.strength(),
+        effective.intelligence(),
         mastery_lvl,
         equipped,
         &mods,
@@ -58,8 +100,9 @@ pub(crate) fn build_character_stats_message(
     status: Option<&ActiveStatusEffects>,
 ) -> CharacterStatsMessage {
     let computed = compute_player_combat_stats(level, stat_points, inventory, masteries, status);
-    let bonus_hp = status.map_or(0, ActiveStatusEffects::total_bonus_hp);
-    let bonus_mp = status.map_or(0, ActiveStatusEffects::total_bonus_mp);
+    let blue = equipment_bonuses(inventory);
+    let effective = blue.stats(stat_points.stats());
+    let (hp, mp) = vital_limits(level, stat_points, blue, status);
 
     CharacterStatsMessage::new(
         computed.display_phy_atk_min(),
@@ -70,10 +113,10 @@ pub(crate) fn build_character_stats_message(
         computed.display_mag_def(),
         computed.display_hit_rate(),
         computed.display_parry_rate(),
-        stat_points.stats().max_health(level).saturating_add(bonus_hp),
-        stat_points.stats().max_mana(level).saturating_add(bonus_mp),
-        stat_points.stats().strength(),
-        stat_points.stats().intelligence(),
+        hp,
+        mp,
+        effective.strength(),
+        effective.intelligence(),
     )
 }
 

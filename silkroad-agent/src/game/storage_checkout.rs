@@ -149,7 +149,7 @@ impl StorageEdit {
                     return Ok(false);
                 }
                 let actual = sqlx::query_as::<_, Stored>(
-                    "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability
+                    "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets
                      FROM account_chest_items WHERE user_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
                 )
                 .bind(account)

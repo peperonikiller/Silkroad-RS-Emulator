@@ -27,6 +27,9 @@ use std::{collections::HashMap, time::Duration};
 pub(super) struct OfferedItem {
     pub slot: BagSlot,
     pub reference: u32,
+    pub magic: [u64; 11],
+    pub advanced: u8,
+    pub sockets: [i64; 3],
     pub variance: Option<u64>,
     pub data: ItemTypeData,
 }
@@ -275,6 +278,7 @@ mod tests {
         OfferedItem {
             slot: BagSlot::new(index).unwrap(),
             reference: 10775,
+            magic: [0; 11], advanced: 0, sockets: [-1; 3],
             variance: Some(528),
             data: ItemTypeData::Equipment {
                 upgrade_level: 3,

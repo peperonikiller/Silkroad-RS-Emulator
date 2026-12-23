@@ -109,6 +109,9 @@ pub(crate) fn handle_magic_pop_play(
                     ItemTypeData::Consumable { amount: 1 }
                 };
                 let reward_item = Item {
+                    magic: [0; 11],
+                    advanced: 0,
+                    sockets: [-1; 3],
                     reference: target_def,
                     variance: if is_equipment { Some(0) } else { None },
                     type_data,

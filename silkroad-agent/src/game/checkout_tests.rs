@@ -185,7 +185,7 @@ fn equipment_followups_atomic_swap_stow_and_retry() {
             "CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint);
              CREATE TEMP TABLE character_items (
                 character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-                variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
+                variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot));
              INSERT INTO characters VALUES (11, 7, NULL, 1000);
              INSERT INTO character_items VALUES
                 (11,6,71,3,27,1,16), (11,7,251,4,28,1,17), (11,17,215,5,29,1,18)",
@@ -200,6 +200,9 @@ fn equipment_followups_atomic_swap_stow_and_retry() {
             bag.set_item(
                 slot(n),
                 Item {
+                    magic: [0; 11],
+                    advanced: 0,
+                    sockets: [-1; 3],
                     reference: items.find_id(id).unwrap(),
                     type_data: ItemTypeData::Equipment {
                         upgrade_level: plus,
@@ -301,7 +304,7 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
                 id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint CHECK(gold > 0));
             CREATE TEMP TABLE character_items (
                 character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-                variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
+                variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot));
             INSERT INTO characters VALUES (11, 1, NULL, 497);
             ALTER TABLE characters ADD x real, ADD y real, ADD z real, ADD region smallint, ADD rotation smallint,
                 ADD current_hp int, ADD current_mp int;
@@ -328,7 +331,22 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
             (
                 1,
                 497,
-                "UPDATE character_items SET upgrade_level=7 WHERE slot=17; UPDATE characters SET deletion_end=NOW()",
+                "UPDATE character_items SET upgrade_level=7, magic=ARRAY[4294967297] WHERE slot=17",
+            ),
+            (
+                1,
+                497,
+                "UPDATE character_items SET magic='{}', advanced=2 WHERE slot=17",
+            ),
+            (
+                1,
+                497,
+                "UPDATE character_items SET advanced=0, sockets[1]=0 WHERE slot=17",
+            ),
+            (
+                1,
+                497,
+                "UPDATE character_items SET sockets[1]=-1 WHERE slot=17; UPDATE characters SET deletion_end=NOW()",
             ),
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
@@ -495,7 +513,7 @@ fn storage_gold_transaction_and_reload() {
             "CREATE TEMP TABLE account_chest (
                  user_id int PRIMARY KEY, capacity smallint DEFAULT 150, gold bigint DEFAULT 0);
              CREATE TEMP TABLE account_chest_items (user_id int, slot smallint, item_obj_id int,
-                  upgrade_level smallint, variance bigint, amount smallint, durability int);
+                  upgrade_level smallint, variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}');
              CREATE TEMP TABLE characters (
                  id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint CHECK (gold <> 500));
              INSERT INTO characters VALUES (11, 1, NULL, 1000), (12, 1, NULL, 100), (13, 1, now(), 1000);",
@@ -653,6 +671,9 @@ fn portable_repair_packed_transaction() -> Result<(), sqlx::Error> {
     inv.put_item_at(
         slot,
         Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: hammer,
             variance: None,
             type_data: ItemTypeData::Consumable { amount: 1 },
@@ -664,6 +685,9 @@ fn portable_repair_packed_transaction() -> Result<(), sqlx::Error> {
         inv.put_item_at(
             target,
             Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference: items.find_id(10775).unwrap(),
                 variance: Some(95),
                 type_data: ItemTypeData::Equipment {
@@ -692,7 +716,7 @@ fn portable_repair_packed_transaction() -> Result<(), sqlx::Error> {
             INSERT INTO characters VALUES(11,1,NULL,123);
             CREATE TEMP TABLE character_items (
             character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot),
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot),
             CONSTRAINT fail_bag CHECK (slot <> 18 OR durability IS NOT NULL))",
         )
         .execute(&pool)
@@ -795,7 +819,7 @@ async fn fixed_package_payment_and_destinations_persist_together() -> Result<(),
     sqlx::raw_sql("CREATE TEMP TABLE characters(id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint CHECK(gold >= 50));
         CREATE TEMP TABLE character_items (
             character_id int, slot smallint, item_obj_id int, upgrade_level smallint DEFAULT 0,
-            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot));
         INSERT INTO characters VALUES(1,5,NULL,100);
         INSERT INTO character_items(character_id, slot, item_obj_id, amount) VALUES(1,17,2,6),(1,18,3,4),(1,19,7,1)")
         .execute(&pool).await?;

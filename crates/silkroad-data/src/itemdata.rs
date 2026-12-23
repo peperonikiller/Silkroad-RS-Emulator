@@ -180,6 +180,15 @@ pub struct RefItemData {
     pub biological_type: RefBiologicalType,
     pub params: [isize; 4],
     pub linked_skill: Option<String>,
+    /// Param5..8 include additional equipment masks and advanced elixir grades.
+    pub extra_params: [isize; 4],
+    /// Param1's description names the magic option or native attribute on stones.
+    pub stone_option: Option<String>,
+    /// Exact socket skill references for the three rollable ranks.
+    pub socket_skills: Option<Box<[String; 3]>>,
+    /// Tablets and by-products name four elements alongside their amounts.
+    /// For tablets only, the fifth name identifies the result item.
+    pub processing: Option<Box<[String; 5]>>,
     pub combat: ItemCombatStats,
 }
 
@@ -216,11 +225,14 @@ impl RefItemData {
     /// iSRO 1.696 quotes each item separately with single-precision math.
     /// Restoring a broken item to one point incurs the extra PK2 fee.
     pub fn repair_price(&self, current: u32, variance: u64) -> u64 {
+        self.repair_price_for_max(current, self.max_durability(variance))
+    }
+
+    pub fn repair_price_for_max(&self, current: u32, max: u32) -> u64 {
         // 006E2B50 excludes both jewelry families, even when carried in the bag.
         if matches!(self.common.type_id, silkroad_definitions::type_id::TypeId(3, 1, 5 | 12, _)) {
             return 0;
         }
-        let max = self.max_durability(variance);
         if max <= 1 || current >= max || self.repair_cost == 0 {
             return 0;
         }
@@ -363,6 +375,7 @@ impl FromStr for RefItemData {
             max_sockets: col_u8(156),
         };
 
+        let type_id = common.type_id;
         Ok(Self {
             common,
             price: elements.get(26).ok_or(ParseError::MissingColumn(26))?.parse()?,
@@ -390,6 +403,27 @@ impl FromStr for RefItemData {
                 .get(119)
                 .filter(|value| value.starts_with("SKILL_"))
                 .map(|value| (*value).to_owned()),
+            extra_params: [126, 128, 130, 132].map(|i| {
+                elements.get(i).and_then(|v| v.parse().ok()).unwrap_or(0)
+            }),
+            socket_skills: (type_id == silkroad_definitions::TypeId(3, 3, 11, 8)).then(|| {
+                Box::new([123,125,127].map(|i| elements.get(i).filter(|v|v.starts_with("SKILL_")).copied().unwrap_or_default().to_owned()))
+            }),
+            stone_option: match type_id {
+                silkroad_definitions::TypeId(3, 3, 11, 1 | 2 | 7 | 13) => elements
+                    .get(119)
+                    .filter(|v| v.starts_with("MATTR_") || v.starts_with("NATTR_"))
+                    .map(|v| (*v).to_owned()),
+                _ => None,
+            },
+            processing: match type_id {
+                silkroad_definitions::TypeId(3, 3, 11, 3 | 4) => Some(Box::new(
+                    [119, 121, 123, 125, 127].map(|i| {
+                        elements.get(i).filter(|v| v.starts_with("ITEM_")).copied().unwrap_or_default().to_owned()
+                    }),
+                )),
+                _ => None,
+            },
             range: NonZeroU16::new(range),
             required_level: NonZeroU8::new(required_level),
             equip_requirements,
@@ -432,6 +466,33 @@ mod test {
     fn parse_row(elements: Vec<String>) -> Result<RefItemData, ParseError> {
         let joined = elements.join("\t");
         RefItemData::from_str(&joined)
+    }
+
+    #[test]
+    fn alchemy_preserves_grade_masks_stone_names_and_recipe_links() {
+        let mut row = item_row();
+        row.resize(133, "0".into());
+        row[11] = "11".into();
+        row[12] = "3".into();
+        row[119] = "ITEM_ELEMENT_A".into();
+        row[125] = "ITEM_ELEMENT_D".into();
+        row[127] = "ITEM_TABLET_RESULT".into();
+        let formula = parse_row(row.clone()).unwrap().processing.unwrap();
+        assert_eq!(formula[0], "ITEM_ELEMENT_A");
+        assert_eq!(formula[3], "ITEM_ELEMENT_D");
+        assert_eq!(formula[4], "ITEM_TABLET_RESULT");
+        row[12] = "1".into();
+        row[119] = "MATTR_STR".into();
+        let stone = parse_row(row.clone()).unwrap();
+        assert_eq!(stone.stone_option.as_deref(), Some("MATTR_STR"));
+        assert!(stone.processing.is_none());
+        row[11] = "10".into();
+        for (index, value) in [(126, "201326592"), (128, "-1"), (130, "2"), (132, "1")] {
+            row[index] = value.into();
+        }
+        let elixir = parse_row(row).unwrap();
+        assert_eq!(elixir.extra_params, [201326592, -1, 2, 1]);
+        assert!(elixir.stone_option.is_none());
     }
 
     #[test]
