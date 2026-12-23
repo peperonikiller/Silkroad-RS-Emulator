@@ -1,8 +1,44 @@
 use serde::{Deserialize, Serialize};
 
+/// Placeholder used by `Default` configurations. [`check_secret`] refuses it.
+pub const DEFAULT_CLUSTER_SECRET: &str = "CHANGE_ME_CLUSTER_SECRET";
+pub const DEFAULT_ADMIN_TOKEN: &str = "CHANGE_ME_ADMIN_TOKEN";
+
+/// Refuses secrets that are empty, a built-in default or an unfilled template
+/// value. The message never contains the secret itself.
+pub fn check_secret(name: &str, value: &str) -> Result<(), String> {
+    let value = value.trim();
+    let problem = if value.is_empty() {
+        "is missing"
+    } else if value.to_ascii_uppercase().starts_with("CHANGE_ME") {
+        "is still the built-in default"
+    } else if value.starts_with("__") && value.ends_with("__") {
+        "is still the template placeholder"
+    } else {
+        return Ok(());
+    };
+    Err(format!(
+        "{name} {problem}. Set your own random value, or run python tools/setup_local.py on a fresh clone"
+    ))
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn missing_and_built_in_secrets_are_refused() {
+        for bad in ["", "  ", DEFAULT_CLUSTER_SECRET, DEFAULT_ADMIN_TOKEN, "change_me", "__CLUSTER_SECRET__"] {
+            assert!(check_secret("cluster_secret", bad).is_err(), "{bad:?}");
+        }
+        assert!(check_secret("cluster_secret", "2f1c9a77d0b3").is_ok());
+    }
+}
+
 /// Modernized operational knobs inspired by Joymax Server.cfg & Schedule.cfg
 /// (obsolete 2005 Captcha/HackShield/XTrap/GameGuard keys intentionally excluded).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LoginControlConfig {
     pub enabled: bool,
     pub max_account_attempts: u32,
@@ -30,6 +66,7 @@ impl Default for LoginControlConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SecondaryPasswordConfig {
     pub enabled: bool,
     pub max_attempts: u32,

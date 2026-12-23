@@ -15,10 +15,8 @@ use crate::game::macro_settings::MacroSession;
 use crate::game::starter_gear::StarterGearResource;
 use crate::input::PlayerInputEvent;
 use crate::login::job_distribution::JobDistribution;
-use crate::login::{
-    CharacterCheckName, CharacterCreate, CharacterDelete, CharacterJoining, CharacterRestore, CharacterSelect,
-    CharactersLoading,
-};
+use crate::event::ClientDisconnectedEvent;
+use crate::login::{jobs, names, CharacterJoining, CharacterSelect};
 use crate::population::{LoginQueue, ReservationError};
 use crate::server_plugin::ServerId;
 use crate::sync::LastSynchronizedEquipment;
@@ -30,6 +28,7 @@ use bevy::prelude::*;
 use cgmath::{Vector2, Vector3};
 use chrono::{TimeZone, Utc};
 use silkroad_agent_persistence::{CharacterOwner, CharacterRace, NewCharacter, NewCharacterItem, WorldJoinError};
+use silkroad_cluster_proto::login_control::AttemptLimiter;
 use silkroad_data::common::RefOrigin;
 use silkroad_data::masterydata::RefMasteryData;
 use silkroad_data::DataEntry;
@@ -50,15 +49,16 @@ use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState};
 use silkroad_protocol::PackedSilkroadTime;
 use silkroad_starter_gear::{StarterGear, StarterGearSelectionError, StarterSelection};
 use std::collections::HashSet;
+use std::net::IpAddr;
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot::error::TryRecvError;
 use tracing::{debug, warn};
 
 pub(crate) fn handle_list_request(
     pool: Res<DbPool>,
-    mut query: Query<(Entity, &Client, &Playing, &mut CharacterSelect)>,
+    mut query: Query<(&Client, &Playing, &mut CharacterSelect)>,
     task_creator: Res<TaskCreator>,
     character_persistence: Res<CharacterPersistenceResource>,
-    mut cmd: Commands,
     job_distribution: Res<JobDistribution>,
     server_id: Res<ServerId>,
     settings: Res<GameConfig>,
@@ -66,7 +66,7 @@ pub(crate) fn handle_list_request(
     mut reader: MessageReader<PlayerInputEvent<CharacterListRequest>>,
 ) {
     for event in reader.read() {
-        let Ok((entity, client, playing, mut character_list)) = query.get_mut(event.player) else {
+        let Ok((client, playing, mut character_list)) = query.get_mut(event.player) else {
             tracing::warn!(player = ?event.player, "Skipped stale character selection input");
             continue;
         };
@@ -80,6 +80,9 @@ pub(crate) fn handle_list_request(
                 boots,
                 weapon,
             } => {
+                if character_list.create.is_some() {
+                    continue;
+                }
                 if !can_create_character_with_name(&character_list, &character_name) {
                     debug!(id = ?client.0.id(), "Tried to create character without checking name first.");
                     client.send(CharacterListResponse::new(
@@ -125,21 +128,23 @@ pub(crate) fn handle_list_request(
                     continue;
                 }
                 let character_persistence = (*character_persistence).clone();
-                let task = task_creator.create_task(async move { character_persistence.create(character).await });
-                cmd.entity(entity).insert(CharacterCreate(task));
+                character_list.create =
+                    Some(task_creator.create_task(async move { character_persistence.create(character).await }));
             },
             CharacterListRequestAction::List => {
                 tracing::info!(id = ?client.id(), "Roster requested");
-                let owner = CharacterOwner {
-                    user_id: playing.0.id,
-                    server_id: server_id.0,
-                };
-                let character_persistence = (*character_persistence).clone();
-                let receiver =
-                    task_creator.create_task(async move { character_persistence.character_list(owner).await });
-                cmd.entity(entity).insert(CharactersLoading(receiver));
+                jobs::request_character_list(
+                    &mut character_list,
+                    playing,
+                    &server_id,
+                    &task_creator,
+                    &character_persistence,
+                );
             },
             CharacterListRequestAction::Delete { character_name } => {
+                if character_list.delete.is_some() {
+                    continue;
+                }
                 if !has_user_character_with_name(&character_list, character_name) {
                     client.send(CharacterListResponse::new(
                         CharacterListAction::Delete,
@@ -155,25 +160,36 @@ pub(crate) fn handle_list_request(
                 let name = character_name.clone();
                 let deletion_minutes = settings.deletion_time;
                 let character_persistence = (*character_persistence).clone();
-                let task = task_creator.create_task(async move {
+                character_list.delete = Some(task_creator.create_task(async move {
                     character_persistence
                         .start_deletion(owner, &name, deletion_minutes)
                         .await
-                });
-                cmd.entity(entity).insert(CharacterDelete(task));
+                }));
             },
             CharacterListRequestAction::CheckName { character_name } => {
+                if character_list.name_check.is_some() {
+                    continue;
+                }
                 character_list.checked_name = None;
+                if let Err(error) = names::check_new_name(character_name) {
+                    client.send(CharacterListResponse::new(
+                        CharacterListAction::CheckName,
+                        CharacterListResult::error(error),
+                    ));
+                    continue;
+                }
                 let server_id = server_id.0;
                 let name = character_name.clone();
                 let character_persistence = (*character_persistence).clone();
-                let task = task_creator.create_task(async move {
+                character_list.name_check = Some(task_creator.create_task(async move {
                     let available = character_persistence.is_name_available(server_id, &name).await?;
                     Ok((name, available))
-                });
-                cmd.entity(entity).insert(CharacterCheckName(task));
+                }));
             },
             CharacterListRequestAction::Restore { character_name } => {
+                if character_list.restore.is_some() {
+                    continue;
+                }
                 if !has_user_character_with_name(&character_list, character_name) {
                     client.send(CharacterListResponse::new(
                         CharacterListAction::Delete,
@@ -188,8 +204,8 @@ pub(crate) fn handle_list_request(
                 };
                 let name = character_name.clone();
                 let character_persistence = (*character_persistence).clone();
-                let task = task_creator.create_task(async move { character_persistence.restore(owner, &name).await });
-                cmd.entity(entity).insert(CharacterRestore(task));
+                character_list.restore =
+                    Some(task_creator.create_task(async move { character_persistence.restore(owner, &name).await }));
             },
             CharacterListRequestAction::ShowJobSpread => {
                 let (hunter_perc, thief_perc) = job_distribution.spread();
@@ -437,10 +453,60 @@ pub(crate) fn handle_character_join_received(
     }
 }
 
+/// Counts wrong session tokens. A token is a random number that is valid for
+/// seconds, so a few attempts are plenty for a real client.
+#[derive(Resource)]
+pub(crate) struct SessionGuesses {
+    connections: AttemptLimiter<Entity>,
+    sources: AttemptLimiter<IpAddr>,
+}
+
+impl Default for SessionGuesses {
+    fn default() -> Self {
+        let minute = Duration::from_secs(60);
+        Self {
+            connections: AttemptLimiter::new(3, minute, minute),
+            sources: AttemptLimiter::new(20, minute, minute),
+        }
+    }
+}
+
+impl SessionGuesses {
+    /// Returns whether this attempt may be checked. Loopback is only limited per
+    /// connection, because a local proxy would make all players share it.
+    fn begin(&mut self, connection: Entity, source: IpAddr, now: Instant) -> bool {
+        self.connections.begin(&connection, now).is_some()
+            && (source.is_loopback() || self.sources.begin(&source, now).is_some())
+    }
+
+    fn accepted(&mut self, connection: Entity, source: IpAddr, now: Instant) {
+        self.connections.clear(&connection);
+        if !source.is_loopback() {
+            self.sources.refund(&source, now);
+        }
+    }
+}
+
+/// Disconnects sessions whose account signed in again. They save and leave like
+/// any other lost connection, and the new sign-in waits for that.
+pub(crate) fn close_replaced_sessions(
+    query: Query<(Entity, &Playing)>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+) {
+    for (entity, playing) in &query {
+        if playing.1.is_replaced() {
+            tracing::info!(user_id = playing.0.id, "Closing a session, the account signed in again");
+            disconnect.write(ClientDisconnectedEvent(entity));
+        }
+    }
+}
+
 pub(crate) fn handle_auth(
     query: Query<(Entity, &Client), Without<Playing>>,
     mut cmd: Commands,
     login_queue: Res<LoginQueue>,
+    mut guesses: ResMut<SessionGuesses>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut reader: MessageReader<PlayerInputEvent<AuthRequest>>,
 ) {
     // Playing is inserted through deferred commands. Process each connection
@@ -453,8 +519,17 @@ pub(crate) fn handle_auth(
         if accepted.contains(&entity) {
             continue;
         }
-        match login_queue.hand_in_reservation(event.input.token) {
+        let source = client.remote_address().ip();
+        let now = Instant::now();
+        if !guesses.begin(entity, source, now) {
+            warn!(id = ?client.id(), %source, "Closing a connection after too many wrong session tokens");
+            send_login_result(client, AuthResult::error(AuthResultError::InvalidData));
+            disconnect.write(ClientDisconnectedEvent(entity));
+            continue;
+        }
+        match login_queue.hand_in_reservation(event.input.token, &event.input.username) {
             Ok((token, user)) => {
+                guesses.accepted(entity, source, now);
                 accepted.insert(entity);
                 tracing::info!(id = ?client.id(), "Agent authentication accepted");
                 cmd.entity(entity)
@@ -463,7 +538,7 @@ pub(crate) fn handle_auth(
                 send_login_result(client, AuthResult::success());
             },
             Err(err) => match err {
-                ReservationError::NoSuchToken | ReservationError::AlreadyHasReservation => {
+                ReservationError::NoSuchToken | ReservationError::AlreadyPlaying => {
                     send_login_result(client, AuthResult::error(AuthResultError::InvalidData));
                 },
                 ReservationError::NoSpotsAvailable | ReservationError::AllTokensTaken => {
@@ -795,6 +870,38 @@ pub(crate) enum CharacterCreationError {
 mod tests {
     use super::*;
     use std::num::NonZeroU8;
+
+    #[test]
+    fn wrong_tokens_are_limited_per_connection_and_address() {
+        let mut world = World::new();
+        let mut guesses = SessionGuesses::default();
+        let source = IpAddr::from([203, 0, 113, 5]);
+        let now = Instant::now();
+        let first = world.spawn_empty().id();
+        assert!((0..3).all(|_| guesses.begin(first, source, now)));
+        assert!(!guesses.begin(first, source, now));
+        let others: Vec<_> = (0..20).map(|_| world.spawn_empty().id()).collect();
+        let checked = others.iter().filter(|entity| guesses.begin(**entity, source, now)).count();
+        assert_eq!(checked, 17);
+        let player = world.spawn_empty().id();
+        assert!(guesses.begin(player, IpAddr::from([198, 51, 100, 7]), now));
+        // Reconnecting with valid tokens is never limited.
+        for _ in 0..100 {
+            let entity = world.spawn_empty().id();
+            let home = IpAddr::from([198, 51, 100, 8]);
+            assert!(guesses.begin(entity, home, now));
+            guesses.accepted(entity, home, now);
+        }
+    }
+
+    #[test]
+    fn only_the_checked_name_can_be_created() {
+        let mut select = CharacterSelect::default();
+        assert!(!can_create_character_with_name(&select, "GuildTest"));
+        select.checked_name = Some("GuildTest".into());
+        assert!(can_create_character_with_name(&select, "GuildTest"));
+        assert!(!can_create_character_with_name(&select, "guildtest"));
+    }
 
     fn mastery(ref_id: u16, secondary_id: Option<u8>) -> RefMasteryData {
         RefMasteryData {

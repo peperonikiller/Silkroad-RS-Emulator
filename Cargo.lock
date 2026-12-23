@@ -5227,7 +5227,6 @@ version = "0.1.0"
 dependencies = [
  "bcrypt",
  "blowfish 0.9.1",
- "bytes",
  "chrono",
  "clap",
  "color-eyre",
@@ -5236,6 +5235,7 @@ dependencies = [
  "once_cell",
  "reqwest",
  "serde",
+ "silkroad-cluster-proto",
  "silkroad-gateway-protocol",
  "silkroad-rpc",
  "skrillax-packet",

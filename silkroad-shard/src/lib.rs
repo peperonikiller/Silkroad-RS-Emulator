@@ -160,4 +160,49 @@ mod tests {
         cancel.cancel();
         let _ = srv_task.await;
     }
+
+    #[tokio::test]
+    async fn a_late_disconnect_keeps_the_reconnected_node() {
+        let state = ShardState::new(ShardConfig::default());
+        let (old, _old_frames) = tokio::sync::mpsc::unbounded_channel();
+        let (new, _new_frames) = tokio::sync::mpsc::unbounded_channel();
+        for tx in [&old, &new] {
+            state
+                .register_node(
+                    NodeKind::GameServer,
+                    "gs-1".into(),
+                    1,
+                    "127.0.0.1:16001".parse().unwrap(),
+                    Some(RegionAssignment::All),
+                    tx.clone(),
+                )
+                .await;
+        }
+        state.unregister_connection(&old).await;
+        assert!(state.inner.read().await.nodes.contains_key("gs-1"));
+        state.unregister_connection(&new).await;
+        assert!(state.inner.read().await.nodes.is_empty());
+    }
+
+    #[test]
+    fn missing_invalid_or_default_secrets_stop_the_start() {
+        let path = std::env::temp_dir().join(format!("silkroad-shard-config-{}.toml", std::process::id()));
+        let template = include_str!("../../config-templates/cluster/shard.toml");
+        let load = |text: String| {
+            std::fs::write(&path, text).unwrap();
+            ShardConfig::load(&path)
+        };
+        let filled = template
+            .replace("__CLUSTER_SECRET__", "a1b2c3d4e5f6")
+            .replace("__ADMIN_TOKEN__", "f6e5d4c3b2a1");
+        assert_eq!(load(filled.clone()).unwrap().cluster_secret, "a1b2c3d4e5f6");
+        assert!(load(template.into()).unwrap_err().contains("cluster_secret"));
+        let default_token = filled.replace("f6e5d4c3b2a1", "CHANGE_ME_ADMIN_TOKEN");
+        assert!(load(default_token).unwrap_err().contains("admin_token"));
+        // A broken file must fail without repeating the secret.
+        let error = load(filled.replace("a1b2c3d4e5f6\"", "a1b2c3d4e5f6")).unwrap_err();
+        assert!(!error.contains("a1b2c3d4e5f6"));
+        std::fs::remove_file(&path).unwrap();
+        assert!(ShardConfig::load(&path).unwrap_err().contains("Cannot read"));
+    }
 }

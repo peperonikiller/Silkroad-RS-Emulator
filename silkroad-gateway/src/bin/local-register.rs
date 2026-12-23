@@ -3,7 +3,7 @@
 mod config;
 #[path = "../login.rs"]
 mod login;
-use login::{LoginProvider, RegistrationResult};
+use login::{LoginLimits, LoginProvider, RegistrationResult};
 use std::io::{self, BufRead};
 
 #[tokio::main]
@@ -19,7 +19,7 @@ async fn main() -> color_eyre::Result<()> {
         std::process::exit(2);
     }
     let pool = config::get_config()?.database.create_pool().await?;
-    match LoginProvider::new(pool).register(&name, &secret, None).await {
+    match LoginProvider::new(pool, LoginLimits::default()).register(&name, &secret, None).await {
         RegistrationResult::Success => Ok(()),
         RegistrationResult::UsernameTaken => std::process::exit(3),
         RegistrationResult::DatabaseError => std::process::exit(4),

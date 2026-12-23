@@ -7,9 +7,10 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{serve, Json, Router};
 use serde::Serialize;
-use silkroad_agent_persistence::UserPersistence;
+use silkroad_agent_persistence::{ServerUser, UserPersistence};
 use silkroad_data::quest::QuestCategory;
 use silkroad_rpc::{ReserveRequest, ReserveResponse, ServerStatusReport};
+use std::time::Duration;
 use tokio::net::TcpListener;
 use tracing::error;
 
@@ -70,14 +71,29 @@ async fn handle_spot_request(
             return Json(ReserveResponse::NotFound);
         },
     };
-    match login_queue.reserve_spot(user) {
+    match reserve(&login_queue, user).await {
         Ok((id, duration)) => Json(ReserveResponse::Success {
             token: id,
             alive: duration.as_secs(),
         }),
         Err(ReservationError::AllTokensTaken) | Err(ReservationError::NoSpotsAvailable) => Json(ReserveResponse::Full),
         Err(ReservationError::NoSuchToken) => Json(ReserveResponse::NotFound), // This should never happen.
-        Err(ReservationError::AlreadyHasReservation) => Json(ReserveResponse::Duplicate),
+        Err(ReservationError::AlreadyPlaying) => Json(ReserveResponse::Duplicate),
+    }
+}
+
+/// An account that is still playing gets its old session closed. That takes the
+/// game loop a moment, so wait for it instead of making the player sign in twice.
+async fn reserve(queue: &LoginQueue, user: ServerUser) -> Result<(u32, Duration), ReservationError> {
+    let mut tries = 0;
+    loop {
+        match queue.reserve_spot(user.clone()) {
+            Err(ReservationError::AlreadyPlaying) if tries < 30 => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            },
+            result => return result,
+        }
     }
 }
 
@@ -167,5 +183,36 @@ impl WebServer {
         serve(listener, router.into_make_service())
             .await
             .expect("Should be able to bind webserver socket");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn signing_in_again_waits_for_the_old_session_to_close() {
+        let user = ServerUser {
+            id: 1,
+            username: "player".into(),
+            permissions: Default::default(),
+            job: 0,
+            premium_type: 0,
+            premium_end: None,
+        };
+        let queue = LoginQueue::new(CapacityController::new(1), 30);
+        let (token, _) = reserve(&queue, user.clone()).await.unwrap();
+        let (session, _) = queue.hand_in_reservation(token, "player").unwrap();
+        let waiting = tokio::spawn({
+            let queue = queue.clone();
+            async move { reserve(&queue, user).await }
+        });
+        while !session.is_replaced() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(!waiting.is_finished());
+        drop(session);
+        let (token, _) = waiting.await.unwrap().unwrap();
+        assert!(queue.hand_in_reservation(token, "player").is_ok());
     }
 }

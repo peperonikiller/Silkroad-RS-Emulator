@@ -133,6 +133,10 @@ pub struct CharacterOwner {
     pub server_id: u16,
 }
 
+/// The character selection offers four places per account and server. Characters
+/// waiting for their deletion can be restored, so they keep their place.
+const MAX_CHARACTERS: i64 = 4;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CharacterRace {
     Chinese,
@@ -271,6 +275,10 @@ pub enum CharacterWriteError {
     Database(#[from] sqlx::Error),
     #[error("character value for {field} is outside the database range")]
     ValueOutOfRange { field: &'static str },
+    #[error("character name is already used on this server")]
+    NameTaken,
+    #[error("account already has the maximum number of characters on this server")]
+    TooManyCharacters,
 }
 
 #[derive(Debug, thiserror::Error)]
