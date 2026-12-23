@@ -2,7 +2,7 @@
 
 Claude · Handoff · Owner request. Findings S1 to S40 from the [server review](CodeReview/2026-12-23-server-review.md) are worked through. Database and official-client checks remain.
 
-**Branch and pull request:** `fix/server-review-findings`, PR_LINK
+**Branch and pull request:** `fix/server-review-findings`, [server PR 20](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/20)
 
 **Matching work in the other repository:** none. No packet layout changed.
 
