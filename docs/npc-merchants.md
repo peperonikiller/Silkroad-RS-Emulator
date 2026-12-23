@@ -80,6 +80,8 @@ The native send and receive paths at `00876300` and `00D97E60` clamp these amoun
 
 Run `test_chest_item_and_gold_operations_roundtrip` and `gold_deposit_and_withdraw_validate_bounds`. For live verification use a disposable character. With 1,000 in the wallet and empty storage, deposit 600, withdraw 250 and check for 650 in the wallet and 350 in storage after reopening and reconnecting. Check insufficient funds and leaving the NPC's vicinity. These live checks remain open. Both balances share a transaction, with the same background save limitation as item transfers.
 
+The storage save requires the wallet to belong to the same account. A missing character rolls back the storage update. Run the opt-in `storage_gold_transaction_and_reload` test with a disposable `SILKROAD_TEST_DATABASE_URL`. It uses temporary tables, verifies the balances above, and exercises a missing wallet, wrong owner and failed wallet update. The test reads the stored total through the agent's login loader.
+
 ### Personal storage regression
 
 The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.
