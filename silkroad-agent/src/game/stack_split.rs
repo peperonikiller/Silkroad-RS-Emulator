@@ -1,0 +1,73 @@
+//! Split only after the source and new slot have been committed together.
+use super::*;
+use silkroad_agent_persistence::storage_slot;
+use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+
+#[derive(Clone, Copy)]
+pub(super) struct Split {
+    pub source: u8,
+    pub target: u8,
+    pub amount: u16,
+}
+
+impl Split {
+    pub(super) async fn commit(self, pool: &sqlx::PgPool, character: u32, item: Item) -> bool {
+        let total = item.stack_size();
+        if self.amount == 0 || self.amount >= total || total > i16::MAX as u16 {
+            return false;
+        }
+        // One statement. A stale source produces no rows, and a conflict on
+        // the new slot rolls back the decrement without replacing anything.
+        let result = sqlx::query(
+            "WITH moved AS (
+                UPDATE character_items SET amount = amount - $4::smallint
+                 WHERE character_id = $1 AND slot = $2 AND item_obj_id = $3
+                   AND amount = $5 AND COALESCE(variance, 0) = $6
+                 RETURNING character_id, item_obj_id, upgrade_level, variance, durability
+             )
+             INSERT INTO character_items (character_id, item_obj_id, upgrade_level, variance, durability, slot, amount)
+             SELECT character_id, item_obj_id, upgrade_level, variance, durability, $7, $4 FROM moved",
+        )
+        .bind(character as i32)
+        .bind(i16::from(storage_slot(self.source)))
+        .bind(item.reference.common.ref_id as i32)
+        .bind(self.amount as i16)
+        .bind(total as i16)
+        .bind(item.variance.unwrap_or_default() as i64)
+        .bind(i16::from(storage_slot(self.target)))
+        .execute(pool)
+        .await;
+        match result {
+            Ok(row) => row.rows_affected() == 1,
+            Err(error) => {
+                tracing::error!(%error, character, "Could not split inventory stack");
+                false
+            }
+        }
+    }
+}
+
+pub(crate) struct Pending {
+    pub(super) player: Entity,
+    pub(super) character: u32,
+    split: Split,
+    result: Receiver<Option<Inventory>>,
+}
+
+impl Pending {
+    pub(super) fn new(player: Entity, character: u32, split: Split, result: Receiver<Option<Inventory>>) -> Self {
+        Self { player, character, split, result }
+    }
+
+    pub(super) fn poll(&mut self) -> Option<Option<Inventory>> {
+        match self.result.try_recv() {
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Closed) => Some(None),
+            Ok(value) => Some(value),
+        }
+    }
+
+    pub(super) fn reply(&self) -> InventoryOperationResponseData {
+        InventoryOperationResponseData::move_item(self.split.source, self.split.target, self.split.amount)
+    }
+}

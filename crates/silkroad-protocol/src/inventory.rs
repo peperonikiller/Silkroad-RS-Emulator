@@ -1045,6 +1045,19 @@ mod tests {
     }
 
     #[test]
+    fn bag_split_uses_absolute_slots_and_the_confirmed_count() {
+        let ctx = SerdeContext::default();
+        let mut buf = bytes::BytesMut::new();
+        let request = InventoryOperationRequest::Move { source: 17, target: 48, amount: 300 };
+        request.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[0, 17, 48, 44, 1]);
+        buf.clear();
+        let reply = InventoryOperationResponseData::move_item(17, 48, 300);
+        InventoryOperationResult::Success(reply).write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[1, 0, 17, 48, 44, 1, 0]);
+    }
+
+    #[test]
     fn equipment_move_and_refusal_layouts() {
         let ctx = SerdeContext::default();
         let mut buf = bytes::BytesMut::new();

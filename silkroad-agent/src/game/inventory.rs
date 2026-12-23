@@ -57,6 +57,9 @@ mod merchant;
 #[path = "public_drop.rs"]
 mod public_drop;
 
+#[path = "stack_split.rs"]
+mod stack_split;
+
 use super::target::{OpenShop, Target};
 use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
@@ -89,6 +92,7 @@ pub(crate) fn handle_inventory_input(
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut drops: Local<public_drop::Pending>,
+    mut splits: Local<Vec<stack_split::Pending>>,
     mut reader: MessageReader<PlayerInputEvent<InventoryOperation>>,
     loot: Res<LootResource>,
     lookup: Res<EntityLookup>,
@@ -98,6 +102,21 @@ pub(crate) fn handle_inventory_input(
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) {
+    splits.retain_mut(|split| {
+        let Some(result) = split.poll() else { return true };
+        if let Ok((client, player, _, _, _, mut inventory, ..)) = query.get_mut(split.player) {
+            if player.character.id == split.character {
+                inventory.quest_pending = false;
+                if let Some(next) = result {
+                    inventory.apply_quest_inventory(next);
+                    client.send(InventoryOperationResult::Success(split.reply()));
+                } else {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                }
+            }
+        }
+        false
+    });
     drops.finish(&mut item_spawn, |entity, character, slot, committed| {
         let Ok((client, player, _, _, _, mut inventory, ..)) = query.get_mut(entity) else { return };
         if player.character.id != character { return }
@@ -385,6 +404,24 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 };
 
+                let bag_move = matches!((source_slot, target_slot), (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)));
+                if let Some(&item) = inventory.get_item_at(source_slot).filter(|i| bag_move && amount < i.stack_size()) {
+                    let mut next = inventory.preview();
+                    if next.get_item_at(target_slot).is_some() || next.move_item(source_slot, target_slot, amount).is_err() {
+                        client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
+                        continue;
+                    }
+                    crate::persistence::flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
+                    inventory.quest_pending = true;
+                    let db = (**pool).clone();
+                    let character = player.character.id;
+                    let split = stack_split::Split { source, target, amount };
+                    let result = progression.enqueue(&tasks, player.user.id, async move {
+                        split.commit(&db, character, item).await.then_some(next)
+                    });
+                    splits.push(stack_split::Pending::new(event.player, character, split, result));
+                    continue;
+                }
                 let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
                 let wearer =
                     super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name, masteries);
@@ -1502,6 +1539,40 @@ mod item_use_tests {
         assert_eq!(state().await?, [(6, 1, None), (18, 1, None)]);
         assert!(matches!(take_usable_item(&mut inv, &req, 110, None, None), Err(INVALID_ITEM)));
         assert!(inv.changes().is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires local Postgres, uses temporary tables only"]
+    async fn stack_split_database_rejects_stale_source_and_occupied_target() -> Result<(), sqlx::Error> {
+        let (mut bag, from) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
+        let mut item = *bag.get_item_at(from).unwrap();
+        item.variance = Some(42);
+        item.type_data = ItemTypeData::Consumable { amount: 10 };
+        bag.put_item_at(from, item).unwrap();
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .after_connect(|conn, _| Box::pin(async move {
+                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                Ok(())
+            }))
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
+        sqlx::raw_sql("CREATE TEMP TABLE character_items (
+            character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot))")
+            .execute(&pool).await?;
+        crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
+        sqlx::query("INSERT INTO pg_temp.character_items VALUES (1,18,5,0,0,1,NULL)").execute(&pool).await?;
+        let state = || sqlx::query_as::<_, (i16, i32, i16, i64)>(
+            "SELECT slot, item_obj_id, amount, variance FROM pg_temp.character_items ORDER BY slot").fetch_all(&pool);
+        let split = stack_split::Split { source: 17, target: 19, amount: 3 };
+        let occupied = stack_split::Split { target: 18, ..split };
+        assert!(!occupied.commit(&pool, 1, item).await);
+        assert!(!split.commit(&pool, 1, Item { variance: None, ..item }).await);
+        assert_eq!(state().await?, [(17, 1, 10, 42), (18, 5, 1, 0)]);
+        assert!(split.commit(&pool, 1, item).await);
+        let stale = stack_split::Split { target: 20, ..split };
+        assert!(!stale.commit(&pool, 1, item).await);
+        assert_eq!(state().await?, [(17, 1, 7, 42), (18, 5, 1, 0), (19, 1, 3, 42)]);
         Ok(())
     }
 

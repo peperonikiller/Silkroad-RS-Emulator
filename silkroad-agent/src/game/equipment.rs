@@ -155,9 +155,11 @@ pub(super) fn move_player_item(
     if !merge {
         check_destination(inventory, source, existing, wearer)?;
     }
-    inventory
-        .move_item(source, target, amount.max(1))
-        .map_err(|_| Error::InvalidTarget)
+    let amount = match (source, target) {
+        (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)) => amount,
+        _ => amount.max(1),
+    };
+    inventory.move_item(source, target, amount).map_err(|_| Error::InvalidTarget)
 }
 
 #[cfg(test)]

@@ -600,6 +600,41 @@ impl Inventory {
         self.ensure_slot(source)?;
         self.ensure_slot(target)?;
 
+        if source == target {
+            return Err(MoveError::Impossible);
+        }
+        // 1.696 sends the full count for a regular bag drag. A smaller count
+        // into an empty bag cell splits the stack (native 00D990E0).
+        if matches!((source, target), (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_))) {
+            let item = self.items.get(&source).ok_or(MoveError::ItemDoesNotExist)?;
+            let count = item.stack_size();
+            if amount == 0 || amount > count {
+                return Err(MoveError::Impossible);
+            }
+            if amount < count {
+                if let Some(other) = self.items.get(&target) {
+                    // A populated destination can only receive a standard capped
+                    // merge. Never turn a stale split request into an item swap.
+                    if item.reference != other.reference
+                        || amount < other.reference.max_stack_size.saturating_sub(other.stack_size()).min(count)
+                    {
+                        return Err(MoveError::Impossible);
+                    }
+                } else {
+                    if !matches!(item.type_data, ItemTypeData::Consumable { .. })
+                        || !matches!(item.reference.common.type_id, silkroad_definitions::type_id::TypeId(3, 3, _, _))
+                        || count > item.reference.max_stack_size
+                        || count > i16::MAX as u16
+                    {
+                        return Err(MoveError::NotStackable);
+                    }
+                    let stack = self.take_from_slot(source, amount)?;
+                    self.put_item_at(target, stack)?;
+                    return Ok(amount);
+                }
+            }
+        }
+
         if let Some(mut source_item) = self.items.remove(&source) {
             if let Some(mut target_item) = self.items.remove(&target) {
                 if source_item.reference.ref_id() == target_item.reference.ref_id()
@@ -1040,6 +1075,40 @@ mod test {
         assert_eq!(2, changes.len());
         let optimized = changes.optimize();
         assert_eq!(2, optimized.len());
+    }
+
+    #[test]
+    fn bag_split_preserves_counts_and_reports_both_changes() {
+        let mut inv = Inventory::new(20);
+        let stack = Item {
+            reference: &FIRST_ITEM_DATA,
+            variance: Some(42),
+            type_data: ItemTypeData::Consumable { amount: 10 },
+        };
+        inv.set_item(bag(0), stack).unwrap();
+        inv.set_item(bag(2), Item { reference: &SECOND_ITEM_DATA, ..stack }).unwrap();
+        for (to, count) in [(1, 0), (1, 11), (1, u16::MAX), (0, 4), (2, 4), (3, 4)] {
+            assert!(inv.move_item(bag(0), bag(to), count).is_err());
+            assert!(inv.changes().is_empty());
+        }
+        assert_eq!(inv.move_item(bag(0), bag(1), 3).unwrap(), 3);
+        for (slot, count) in [(0, 7), (1, 3)] {
+            let item = inv.get_item_at(bag(slot)).unwrap();
+            assert_eq!(item.reference, stack.reference);
+            assert_eq!(item.variance, Some(42));
+            assert_eq!(item.stack_size(), count);
+        }
+        assert!(matches!(inv.changes().as_slice(), [
+            InventoryChange::ChangeTypeData { .. }, InventoryChange::AddItem { .. }
+        ]));
+        assert!(inv.move_item(bag(0), bag(1), 3).is_err());
+        assert!(inv.changes().is_empty());
+        assert_eq!(inv.move_item(bag(1), bag(0), 3).unwrap(), 3);
+        assert_eq!(inv.get_item_at(bag(0)).unwrap().stack_size(), 10);
+        assert!(inv.get_item_at(bag(1)).is_none());
+        assert_eq!(inv.move_item(bag(0), bag(1), 10).unwrap(), 10);
+        assert!(inv.get_item_at(bag(0)).is_none());
+        assert_eq!(inv.get_item_at(bag(1)).unwrap().stack_size(), 10);
     }
 
     #[test]
