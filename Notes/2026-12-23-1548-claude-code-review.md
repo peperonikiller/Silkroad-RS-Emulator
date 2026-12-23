@@ -2,7 +2,7 @@
 
 Claude · Handoff · Owner request. Record the review findings so they can be picked up as separate tasks.
 
-**Branch and pull request:** `docs/code-review`, no pull request yet
+**Branch and pull request:** `docs/code-review`, [server](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/16) and [client](https://github.com/peperonikiller/Silkroad-Rust-Client/pull/14)
 
 **Matching work in the other repository:** [same note](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/docs/code-review/Notes/2026-12-23-1548-claude-code-review.md). Neither side depends on a revision of the other.
 
