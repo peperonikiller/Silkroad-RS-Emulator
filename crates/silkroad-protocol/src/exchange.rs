@@ -4,7 +4,7 @@
 
 use crate::inventory::InventoryItemData;
 use skrillax_packet::Packet;
-use skrillax_serde::{ByteSize, Deserialize, Serialize};
+use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
 
 pub const OFFER_SLOTS: usize = 12;
 
@@ -113,8 +113,62 @@ pub struct ExchangePeerItems {
     pub rows: Vec<InventoryItemData>,
 }
 
-/// Extend an agent registry that already owns 3080 (party) and 7034/B034
-/// (inventory). Only the peer layout is used for removal refreshes.
+/// One registry entry for both 308C bodies. There is no variant byte on the wire.
+/// Only the player whose world UID matches the owner receives bag positions.
+#[derive(Clone, Debug, Packet)]
+#[packet(opcode = 0x308C)]
+pub enum ExchangeSnapshot {
+    Local(ExchangeLocalItems),
+    Peer(ExchangePeerItems),
+}
+
+#[derive(Clone, Copy)]
+pub struct ExchangeViewer(pub u32);
+
+impl ByteSize for ExchangeSnapshot {
+    fn byte_size(&self) -> usize {
+        match self {
+            Self::Local(list) => list.byte_size(),
+            Self::Peer(list) => list.byte_size(),
+        }
+    }
+}
+
+impl Serialize for ExchangeSnapshot {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        match self {
+            Self::Local(list) => list.write_to(writer, ctx),
+            Self::Peer(list) => list.write_to(writer, ctx),
+        }
+    }
+}
+
+impl Deserialize for ExchangeSnapshot {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let viewer = ctx.get::<ExchangeViewer>().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "Missing exchange viewer UID")
+        })?;
+        let owner = u32::read_from(reader, ctx)?;
+        let count = u8::read_from(reader, ctx)?;
+        if usize::from(count) > OFFER_SLOTS {
+            return Err(SerializationError::LengthOutOfRange {
+                field: "exchange slots", actual: count.into(), maximum: OFFER_SLOTS as u64, width: 1,
+            });
+        }
+        if owner == viewer.0 {
+            let rows = (0..count).map(|_| LocalOfferRow::read_from(reader, ctx)).collect::<Result<_, _>>()?;
+            Ok(Self::Local(ExchangeLocalItems { owner, rows }))
+        } else {
+            let rows = (0..count).map(|_| InventoryItemData::read_from(reader, ctx)).collect::<Result<_, _>>()?;
+            Ok(Self::Peer(ExchangePeerItems { owner, rows }))
+        }
+    }
+}
+
+/// Extend an agent registry that already owns 3080 (party) and 7034/B034 (inventory).
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
@@ -132,7 +186,7 @@ pub fn register_agent_packets(
         .register_outgoing::<ExchangeCompleted>()
         .register_outgoing::<ExchangeCancelled>()
         .register_outgoing::<ExchangePeerUpdate>()
-        .register_outgoing::<ExchangePeerItems>()
+        .register_outgoing::<ExchangeSnapshot>()
 }
 
 #[cfg(test)]
@@ -143,7 +197,6 @@ mod tests {
         InventoryOperationResult, ItemContentData, RentInfo,
     };
     use crate::party::{InvitationAnswer, PartyInvitation};
-    use skrillax_serde::SerdeContext;
 
     #[test]
     fn exchange_registry_coexists_with_shared_party_and_inventory_packets() {
@@ -151,6 +204,34 @@ mod tests {
         use skrillax_stream::registry::PacketRegistry;
         let shared = crate::party::register_agent_packets(PacketRegistry::builder()).register_inventory_packets();
         register_agent_packets(shared).build().expect("duplicate exchange registration");
+    }
+
+    #[test]
+    fn snapshots_share_one_encoder_and_only_owners_receive_bag_indices() {
+        use skrillax_stream::registry::PacketRegistry;
+        let registry = register_agent_packets(PacketRegistry::builder()).build().unwrap();
+        let ctx = SerdeContext::default();
+        ctx.set(ExchangeViewer(7));
+        for (packet, expected) in [
+            (ExchangeSnapshot::Local(ExchangeLocalItems {
+                owner: 7, rows: vec![LocalOfferRow { inventory_slot: 42, item: potion() }],
+            }), vec![7, 0, 0, 0, 1, 42, 3, 0, 0, 0, 0, 4, 0, 0, 0, 18, 0]),
+            (ExchangeSnapshot::Peer(ExchangePeerItems {
+                owner: 8, rows: vec![potion()],
+            }), vec![8, 0, 0, 0, 1, 3, 0, 0, 0, 0, 4, 0, 0, 0, 18, 0]),
+        ] {
+            let mut bytes = bytes::BytesMut::new();
+            packet.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(&bytes[..], expected);
+            assert_eq!(packet.byte_size(), expected.len());
+            registry.encode(packet.into(), &ctx).unwrap();
+            let mut input = expected.as_slice();
+            let decoded = ExchangeSnapshot::read_from(&mut input, &ctx).unwrap();
+            assert!(input.is_empty());
+            assert_eq!(matches!(decoded, ExchangeSnapshot::Local(_)), expected[0] == 7);
+            assert!(ExchangeSnapshot::read_from(&mut &expected[..expected.len() - 1], &ctx).is_err());
+        }
+        assert!(ExchangeSnapshot::read_from(&mut &[7, 0, 0, 0, 13][..], &ctx).is_err());
     }
 
     fn exact<T: Serialize + Deserialize + ByteSize + Packet>(op: u16, value: T, expected: &[u8]) {

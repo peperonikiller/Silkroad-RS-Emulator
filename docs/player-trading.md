@@ -48,9 +48,15 @@ The provisional server policy admits only non-cash rows with zero-based columns 
 
 Test with `SILKROAD_MEDIA_PK2` set and `cargo test --locked -p silkroad-agent --bins -- game::exchange::settlement::tests::packed_ --ignored`. The fixtures use a worn sword (10775), arrows (62) and potions (4). The planner validates both original wallets before adding incoming gold, rejects values outside signed database range and checks the complete offered type data, variance and bag position against live inventory. Both results are prepared on copies and their ordinary change queues are cleared.
 
+### Outgoing item missing on the owner
+
+In the 1.696 playtest the giver offered a +2 bow. The giver's exchange grid stayed empty and the bow still appeared in the bag after completion. After logout the database held a single transferred row in the recipient's bag. No item repair was necessary. The old agent sent only the slot acknowledgement to the giver. The completion handler at 00DC9C50 depends on the owner's grid for removals, so the agent now populates it through 00DC4CA0.
+
+The isolated two-connection checks covered add, remove, cancellation, revision, settlement, duplicate approvals, reconnect and two Rust swaps. Original item IDs and combined gold survived the round trip. A new two-window iSRO 1.696 visual check is pending. Offer an unequipped weapon, check both grids before approving, remove it, then offer it again. Cancel once and check that the bag cell is usable. Complete a fresh trade and check both inventories immediately and after reconnecting. The giver should lose exactly one item and the receiver should gain exactly one.
+
 ### Message handling in the fixture
 
-The offer handler takes the native 7034 operation plus authoritative inventory and wallet data. It produces a B034 acknowledgement for the actor and a 3089 update for the other player. Removal uses 308C to replace only the peer view and preserve the remaining trade indices, including holes. This last behavior is provisional. A failed request has no peer update and does not reset confirmation. A successful edit invalidates both stages. The storage test changes one participant's gold after both sides have confirmed and one has approved. A second approval is rejected until both confirm the revised terms.
+The offer handler checks the native 7034 operation against the inventory and wallet. For item additions and removals it sends the actor B034 followed by a complete owner 308C, including the absolute bag slot of each retained item. The peer gets 3089 for an addition or a replacement 308C on removal, with offer indices preserved and no inventory indices. Both lists can be empty. Gold uses B034 and peer 3089. A failed request has no peer update and does not reset confirmation. A successful edit invalidates both stages. The storage test changes one participant's gold after both sides have confirmed and one has approved. A second approval is rejected until both confirm the revised terms.
 
 ## Atomic database test
 
