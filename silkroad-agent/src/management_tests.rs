@@ -16,7 +16,7 @@ fn user() -> ServerUser {
 fn app(grace: u64) -> (App, LoginQueue, Entity) {
     let queue = LoginQueue::new(CapacityController::new(2), 30);
     let (token, _) = queue.reserve_spot(user()).unwrap();
-    let (slot, account) = queue.hand_in_reservation(token).unwrap();
+    let (slot, account) = queue.hand_in_reservation(token, "fixture").unwrap();
     let mut app = App::new();
     app.init_resource::<ShutdownRequest>()
         .init_resource::<ProgressionWrites>()
