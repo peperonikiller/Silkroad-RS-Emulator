@@ -2,6 +2,12 @@
 
 Local client and server, December 22, 2026. This report covers the 1.696 data installed here. The F10 mall is still reserved for a later pass.
 
+## Movement during buffs
+
+The 1.696 data has 32 sustained Grass Walk ranks in groups 260, 262 and 769. Their Lightning movement skill codes and speed modifier identify them at runtime. The agent keeps the active movement goal and its queue when the cast succeeds and sends the speed change to the caster and observers. The 20 teleport ranks in groups 261 and 768 still use their own destination. Ordinary support casts such as Concentration still stop the caster. Rejections leave travel unchanged.
+
+To verify, start a long run, activate Grass Walk and then use Concentration before arrival without clicking the ground again. On the disposable two-connection server, Grass Walk rank 113 and the highest ranks 1286, 1308 and 19655 all preserved travel. Both connections saw the skill and speed increase, followed by the stop on skill 119. The automated pack check is `packed_grass_walk_speed_ranks_keep_moving`. Visual comparison with the official client is pending.
+
 ## Using the Rust client
 
 - Select another player in the world or select a party member by name, then use a compatible skill. Select a fallen player for resurrection. Escape clears the target. A ground skill takes a second click on terrain.

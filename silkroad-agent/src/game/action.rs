@@ -98,6 +98,23 @@ fn stop_cast_movement(mind: &mut GoalTracker, queue: &mut AgentStateQueue, movin
 }
 
 #[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_grass_walk_speed_ranks_keep_moving() {
+    let skills = crate::world::packed_test_skills();
+    let mut counts = (0, 0);
+    for rank in skills.iter() {
+        let speed = matches!(rank.group, 260 | 262 | 769);
+        assert_eq!(rank.is_grass_walk_speed_buff(), speed, "{}", rank.id);
+        if speed {
+            counts.0 += 1;
+        } else if matches!(rank.group, 261 | 768) {
+            counts.1 += 1;
+        }
+    }
+    assert_eq!(counts, (32, 20));
+}
+
+#[test]
 fn accepted_support_stops_moving_and_queued_travel_only() {
     use crate::agent::{component::AgentGoalReachedEvent, state::*};
     use silkroad_game_base::Heading;
@@ -371,9 +388,10 @@ pub(crate) fn handle_action(
                             region: local.0.id(), x: local.1.x.round() as i32,
                             y: local.1.y.round() as i32, z: local.1.z.round() as i32,
                         }};
-                    } else if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
-                        // Every non-teleport B070 support cast stops the caster.
-                        stop_cast_movement(&mut mind, &mut queue, moving.contains(event.player));
+                    } else if !skill.is_grass_walk_speed_buff() {
+                        if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
+                            stop_cast_movement(&mut mind, &mut queue, moving.contains(event.player));
+                        }
                     }
                     let target_uid = match target {
                         ActionTarget::Entity(uid) if *uid != 0 => *uid,
