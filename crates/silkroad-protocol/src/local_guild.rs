@@ -122,8 +122,11 @@ pub struct GuildRoster {
     pub name: String,
     pub level: u8,
     pub points: u32,
-    pub title_len: u16,
-    pub notice_len: u16,
+    // 712190 reads both with 6F8080 (UTF-16).
+    #[silkroad(size = 2)]
+    pub title: String,
+    #[silkroad(size = 2)]
+    pub notice: String,
     pub emblem: u32,
     pub flags: u8,
     #[silkroad(size = 1)]
@@ -165,6 +168,10 @@ pub enum GuildChange {
     Disband,
     #[silkroad(value = 3)]
     Removed { id: u32, reason: u8 },
+    #[silkroad(value = 5)]
+    Guild { info: crate::guild_extras::GuildInfo },
+    #[silkroad(value = 6)]
+    Member { info: crate::guild_extras::MemberInfo },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x70f1)]

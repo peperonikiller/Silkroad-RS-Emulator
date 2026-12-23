@@ -57,6 +57,9 @@ pub enum PartyInvitation {
     Resurrection { inviter: u32 },
     #[silkroad(value = 5)]
     Guild { uid: u32, sender: String, guild: String },
+    // 00DC2A3E reads nothing after the ID of the asking guild master.
+    #[silkroad(value = 6)]
+    Alliance { uid: u32 },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
