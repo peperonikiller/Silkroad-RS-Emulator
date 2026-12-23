@@ -88,7 +88,7 @@ fn warn_unknown_monster(ref_id: u32) {
 }
 
 #[cfg(test)]
-fn fake_gold_item(ref_id: u32) -> silkroad_data::itemdata::RefItemData {
+pub(crate) fn fake_gold_item(ref_id: u32) -> silkroad_data::itemdata::RefItemData {
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_data::itemdata::{RefBiologicalType, RefItemData, RefItemRarity};
     use silkroad_definitions::TypeId;
