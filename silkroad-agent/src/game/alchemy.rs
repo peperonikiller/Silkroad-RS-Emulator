@@ -20,6 +20,7 @@ use silkroad_definitions::TypeId;
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::alchemy::*;
 use silkroad_protocol::inventory::{InventoryOperationResult, RentInfo};
+use std::time::Duration;
 
 const BUSY: u16 = 0x181e;
 const INVALID: u16 = 0x03;
@@ -36,6 +37,29 @@ enum Operation {
 }
 
 impl Operation {
+    // iSRO 1.696 CAlchemyMgr::update (00E17AF0) normalizes elapsed time
+    // against the duration set by each manager's constructor. Both stone
+    // and elixir packets originate in CAlchemyMgrReinforce (00E1DFF0).
+    fn progress_duration(self) -> Duration {
+        Duration::from_millis(match self {
+            Self::Reinforce | Self::Stone => 2500,
+            Self::Process | Self::Dismantle => 500,
+            Self::Upgrade(_) => 3000,
+            Self::Socket(_) => 0, // Separate interface, no CAlchemyMgr bar.
+        })
+    }
+
+    fn reveal_at(self, start: Duration) -> Duration {
+        let progress = self.progress_duration();
+        // The client records the start on its first redraw after sending.
+        // Allow a frame margin even when playing over loopback.
+        if progress.is_zero() {
+            start
+        } else {
+            start + progress + Duration::from_millis(100)
+        }
+    }
+
     fn reject(self, client: &Client, error_code: u16) {
         match self {
             Self::Reinforce => client.send(ReinforceResponse::Rejected { error_code }),
@@ -180,13 +204,18 @@ pub(crate) fn handle(
         };
         match prepare(&mut draft, op, method, &slots, bonus) {
             Ok(result) => {
-                tracing::info!(?op, method, ?slots, "Alchemy transaction submitted");
+                let reveal_at = op.reveal_at(time.elapsed());
+                let delay_ms = (reveal_at - time.elapsed()).as_millis() as u64;
+                tracing::info!(?op, method, ?slots, delay_ms, "Alchemy transaction submitted");
                 store.submit(
                     entity,
                     player,
                     &mut bag,
                     draft,
-                    checkout::Receipt::Alchemy(Box::new(result)),
+                    checkout::Receipt::Alchemy {
+                        reply: Box::new(result),
+                        reveal_at,
+                    },
                     client,
                 );
             },
@@ -199,6 +228,22 @@ pub(crate) fn handle(
 }
 
 type Input = (MainInventorySlot, Item);
+
+#[test]
+fn alchemy_progress_uses_the_active_manager_duration_from_submission() {
+    let start = Duration::from_secs(42);
+    for (op, ms) in [
+        (Operation::Reinforce, 2600),
+        (Operation::Stone, 2600),
+        (Operation::Process, 600),
+        (Operation::Dismantle, 600),
+        (Operation::Upgrade(20), 3100),
+        (Operation::Upgrade(23), 3100),
+        (Operation::Socket(2), 0),
+    ] {
+        assert_eq!(op.reveal_at(start), start + Duration::from_millis(ms), "{op:?}");
+    }
+}
 
 fn inputs(bag: &Inventory, slots: &[u8]) -> Result<Vec<Input>, u16> {
     if !(2..=10).contains(&slots.len()) {

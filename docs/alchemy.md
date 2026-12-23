@@ -1,6 +1,6 @@
 # Alchemy in iSRO 1.696
 
-Roadmap priority 4. The agent handles the six request families below. Local verification covers the 1.696 executable and Media tables, unit and transaction tests, and a disposable PostgreSQL server with a packet client. **Live verification in the official Y window is pending.** The Rust client uses the shared inventory decoder. Its alchemy interface is a later step.
+Roadmap priority 4. The agent handles the six request families below. Local verification covers the 1.696 executable and Media tables, unit and transaction tests, and a disposable PostgreSQL server with a packet client. The official Y window submitted reinforcement and stone requests in a live playtest. A second pass is needed to confirm the corrected result timing. The Rust client uses the shared inventory decoder. Its alchemy interface is a later step.
 
 ## Native paths
 
@@ -18,6 +18,14 @@ REA identified the local executable. The focused Ghidra 12.2 analysis used the x
 The current alchemy manager uses 00E1DB30, 00E1DD20, 00E1DEA0 and 00E1DFF0. The stop sender at 00D47940 writes 01. The older IFAlchemyProcess senders with extra fields have no confirmed live use on this build. This implementation targets the current manager. See [wire definitions](../crates/silkroad-protocol/src/alchemy.rs) and [agent routing](../silkroad-agent/src/game/alchemy.rs).
 
 The item reader at 01062340 expects rent information before the item reference. Reader 01062210 accepts up to 11 packed magic options. Each option has an ID in the low word and a value in the upper 32 bits. Four binding groups follow at 01061B20, each with a type, count and pairs of index and 64-bit value. Group 1 distinguishes closed, empty and occupied holes. An occupied hole contains a stone ID in the upper 32 bits and the granted skill ID below. Group 2 adds the advanced elixir bonus to the ordinary plus at 01061BE3. The server keeps the two levels separate for rolling.
+
+## Progress and result timing
+
+In the first official playtest, the yellow bar was still filling when the result arrived. In build 1.696, 00E17AF0 divides elapsed time by the manager's duration at offset 0x120. The completion check at 00E21C20 uses 1.0. The constructors for processing and dismantling (00E16610, 00E16840, 00E16C00) set 0.5 seconds, reinforcement and stones (00E16E40) set 2.5 seconds, and upgrades (00E17280) set 3 seconds.
+
+The agent submits the write immediately. It holds the bag and releases the material updates and result together after both the commit and the display deadline. The server adds 100 ms for the first redraw on loopback. This margin is a server choice. Invalid recipes, stop acknowledgements and the separate socket interface use no added delay. An accepted roll cannot be undone by closing the window.
+
+For the next live check, compare the yellow bar with the first change to either the material stack or the result text. Check a successful reinforcement, a failed roll and a stone, including the next attempt after a completed bar.
 
 ## Where the numbers come from
 
@@ -97,7 +105,7 @@ Run a separate agent bound to `127.0.0.1:25780` with that database and region en
 | `upgrade`, `upgraded` | Mismatched stone rejected. D11 reference 101 became D12 reference 4047. One rank gemstone paid for one attempt. Relic 44239 reached +1 for five ruin elements. Gear and costs survived login. |
 | `job`, `check-job` | Hunter armor 34290 accepted STR rune 35663. Attribute stone 6895 with a catalyst and a count-hold wheel updated the ordinary sword. One blue and the separate advanced bonus persisted. |
 
-## Official-client test still needed
+## Remaining official-client tests
 
 Use a disposable character and the local official 1.696 client against the updated test agent. Open Y, try the same equipment, runes and processing inputs, and check the displayed slot counts, effect, tooltip and failure text after each action. Repeat with invalid materials, a full bag and an interrupted attempt. Try both protected and unprotected failures with replaceable items. Equip the results, rejoin, move an item through personal storage and trade one to a second test character. Verify the recipient's tooltip, combat values and ability to use a granted socket skill after login.
 
