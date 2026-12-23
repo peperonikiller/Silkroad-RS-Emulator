@@ -15,7 +15,7 @@ use rand::prelude::IndexedRandom;
 use rand::{RngExt, rng};
 use silkroad_data::DataEntry;
 use silkroad_definitions::rarity::EntityRarityType;
-use silkroad_game_base::{GlobalLocation, LocalPosition};
+use silkroad_game_base::{GlobalLocation, LocalPosition, SpawningState};
 use silkroad_protocol::world::GameNotification;
 use std::collections::{BTreeMap, HashSet};
 use std::ops::RangeInclusive;
@@ -243,14 +243,22 @@ pub(crate) fn unique_minion_waves(
     }
 }
 
-pub(crate) fn unique_spawned(query: Query<(&GameEntity, &Monster), Added<Monster>>, notify: Query<&Client>) {
+/// Connections on character select or still loading are not in the world yet.
+fn announce(players: &Query<(&Client, &Player)>, notice: GameNotification) {
+    for (client, _) in players.iter().filter(|(_, player)| player.character.state == SpawningState::Finished) {
+        client.send(notice.clone());
+    }
+}
+
+pub(crate) fn unique_spawned(
+    query: Query<(&GameEntity, &Monster), Added<Monster>>,
+    notify: Query<(&Client, &Player)>,
+) {
     for (entity, _) in query
         .iter()
         .filter(|(_, monster)| monster.rarity == EntityRarityType::Unique)
     {
-        notify
-            .iter()
-            .for_each(|client| client.send(GameNotification::uniquespawned(entity.ref_id)));
+        announce(&notify, GameNotification::uniquespawned(entity.ref_id));
     }
 }
 
@@ -278,11 +286,9 @@ pub(super) fn record_unique_kills(
     }
 }
 
-pub(crate) fn unique_killed(mut events: MessageReader<UniqueKilledEvent>, notify: Query<&Client>) {
+pub(crate) fn unique_killed(mut events: MessageReader<UniqueKilledEvent>, notify: Query<(&Client, &Player)>) {
     for kill in events.read() {
-        notify.iter().for_each(|client| {
-            client.send(GameNotification::uniquekilled(kill.unique.ref_id, kill.player.clone()));
-        });
+        announce(&notify, GameNotification::uniquekilled(kill.unique.ref_id, kill.player.clone()));
     }
 }
 
@@ -420,7 +426,7 @@ fn a_unique_kill_is_reported_once_with_the_killers_name() {
         .add_message::<UniqueKilledEvent>()
         .add_systems(Update, record_unique_kills);
     let killer = app.world_mut().spawn(Player::for_test("Slayer")).id();
-    let mut fall = |app: &mut App, rarity, killer: Option<Entity>| {
+    let fall = |app: &mut App, rarity, killer: Option<Entity>| {
         let id = GameEntity { unique_id: 5, ref_id: 1954 };
         let boss = app.world_mut().spawn(Monster { target: None, rarity: silkroad_definitions::rarity::EntityRarity::new(false, rarity) }).id();
         app.world_mut().write_message(EntityDeath {
@@ -436,4 +442,31 @@ fn a_unique_kill_is_reported_once_with_the_killers_name() {
     assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(killer)), [("Slayer".to_string(), 1954)]);
     assert!(fall(&mut app, EntityRarityType::Normal, Some(killer)).is_empty());
     assert!(fall(&mut app, EntityRarityType::Unique, None).is_empty());
+}
+
+#[test]
+fn unique_notices_reach_only_players_in_the_world() {
+    use silkroad_definitions::rarity::EntityRarity;
+    use skrillax_server::Connection;
+    let mut app = App::new();
+    app.add_message::<UniqueKilledEvent>()
+        .add_systems(Update, (unique_spawned, unique_killed));
+    let mut join = |state: Option<SpawningState>| {
+        let (connection, peer) = Connection::detached();
+        let mut entity = app.world_mut().spawn(Client(connection));
+        if let Some(state) = state {
+            let mut player = Player::for_test("player");
+            player.character.state = state;
+            entity.insert(player);
+        }
+        peer
+    };
+    let playing = join(Some(SpawningState::Finished));
+    let waiting = [join(None), join(Some(SpawningState::Loading))];
+    let id = GameEntity { unique_id: 5, ref_id: 1954 };
+    app.world_mut().spawn((id, Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Unique) }));
+    app.world_mut().write_message(UniqueKilledEvent { player: "Slayer".into(), unique: id });
+    app.update();
+    assert_eq!(std::iter::from_fn(|| playing.sent()).count(), 2);
+    assert!(waiting.iter().all(|peer| peer.sent().is_none()));
 }
