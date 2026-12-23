@@ -52,6 +52,9 @@ impl GoldItemReferences {
     pub(crate) fn construct_item(&self, amount: u32) -> Item {
         Item {
             reference: self.reference_for_amount(amount),
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             variance: None,
             type_data: ItemTypeData::Gold { amount },
         }

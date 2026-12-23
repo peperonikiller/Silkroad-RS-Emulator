@@ -87,7 +87,11 @@ struct WorldJoinRow {
     deletion_end: Option<DateTime<Utc>>,
 }
 
+#[derive(sqlx::FromRow)]
 struct WorldItemRow {
+    magic: Vec<i64>,
+    advanced: i16,
+    sockets: Vec<i64>,
     durability: Option<i32>,
     item_obj_id: i32,
     upgrade_level: i16,
@@ -408,16 +412,10 @@ async fn load_world_items(
     transaction: &mut Transaction<'_, Postgres>,
     character_id: i32,
 ) -> Result<Vec<WorldItemRow>, CharacterReadError> {
-    Ok(sqlx::query_as!(
-        WorldItemRow,
-        r#"
-        SELECT item_obj_id, upgrade_level, variance, slot, amount, durability
-        FROM character_items
-        WHERE character_id = $1
-        ORDER BY slot
-        "#,
-        character_id,
-    )
+    Ok(sqlx::query_as::<_, WorldItemRow>(
+        "SELECT item_obj_id, upgrade_level, variance, slot, amount, durability, magic, advanced, sockets
+         FROM character_items WHERE character_id = $1 ORDER BY slot",
+    ).bind(character_id)
     .fetch_all(&mut **transaction)
     .await?)
 }
@@ -564,6 +562,11 @@ fn world_join_character(
             .into_iter()
             .map(|item| {
                 Ok(CharacterWorldItem {
+                    magic: std::array::from_fn(|i| item.magic.get(i).copied().unwrap_or_default() as u64),
+                    advanced: checked(id, "item.advanced", item.advanced)?,
+                    sockets: item.sockets.try_into().map_err(|_| CharacterReadError::InvalidStoredData {
+                        character_id: id, field: "item.sockets", reason: "expected three socket positions".to_owned()
+                    })?,
                     durability: item.durability.map(|v| checked(id, "item.durability", v)).transpose()?,
                     reference_id: checked(id, "item.item_obj_id", item.item_obj_id)?,
                     upgrade_level: checked(id, "item.upgrade_level", item.upgrade_level)?,

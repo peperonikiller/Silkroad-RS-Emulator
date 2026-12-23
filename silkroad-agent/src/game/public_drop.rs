@@ -27,7 +27,7 @@ pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, I
 pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: Item) -> bool {
     let result = sqlx::query(
         "DELETE FROM character_items WHERE character_id=$1 AND slot=$2 AND item_obj_id=$3 AND amount=$4
-         AND COALESCE(upgrade_level,0)=$5 AND COALESCE(variance,0)=$6 AND COALESCE(durability,0)=$7",
+         AND COALESCE(upgrade_level,0)=$5 AND COALESCE(variance,0)=$6 AND COALESCE(durability,0)=$7 AND magic=$8 AND advanced=$9 AND sockets=$10",
     )
     .bind(character as i32)
     .bind(i16::from(silkroad_agent_persistence::storage_slot(slot)))
@@ -36,6 +36,9 @@ pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: 
     .bind(item.type_data.upgrade_level().unwrap_or_default() as i16)
     .bind(item.variance.unwrap_or_default() as i64)
     .bind(item.type_data.durability().unwrap_or_default() as i32)
+    .bind(item.saved_magic())
+    .bind(i16::from(item.advanced))
+    .bind(item.sockets.as_slice())
     .execute(pool)
     .await;
     match result {

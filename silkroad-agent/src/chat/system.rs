@@ -246,6 +246,9 @@ pub(crate) fn handle_gm_commands(
                 };
                 item_spawn.write(SpawnDrop::new(
                     Item {
+                        magic: [0; 11],
+                        advanced: 0,
+                        sockets: [-1; 3],
                         reference: item,
                         variance: None,
                         type_data: item_type,

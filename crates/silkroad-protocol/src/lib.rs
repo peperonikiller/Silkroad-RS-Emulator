@@ -1,3 +1,4 @@
+pub mod alchemy;
 pub mod attendance;
 pub mod auth;
 pub mod character;

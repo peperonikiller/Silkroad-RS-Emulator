@@ -22,6 +22,9 @@ struct Stored {
     amount: i16,
     upgrade_level: i16,
     durability: Option<i32>,
+    magic: Vec<i64>,
+    advanced: i16,
+    sockets: Vec<i64>,
     variance: Option<i64>,
 }
 
@@ -32,6 +35,9 @@ impl Stored {
             && u32::try_from(self.amount).ok() == Some(item.data.amount())
             && self.upgrade_level == i16::from(item.data.upgrade_level().unwrap_or(0))
             && self.durability.map(i64::from) == item.data.durability().map(i64::from)
+            && self.advanced == i16::from(item.advanced)
+            && self.sockets == item.sockets
+            && self.magic.iter().copied().eq(item.magic.into_iter().take_while(|&v| v != 0).map(|v| v as i64))
             && self.variance.map(|n| n as u64) == item.variance
     }
 }
@@ -98,7 +104,7 @@ impl Plan {
         for i in order {
             let before = &self.before[i];
             rows[i] = sqlx::query_as::<_, Stored>(
-                "SELECT id, slot, item_obj_id, amount, upgrade_level, durability, variance
+                "SELECT id, slot, item_obj_id, amount, upgrade_level, durability, variance, magic, advanced, sockets
                  FROM character_items WHERE character_id=$1 AND slot >= 17 ORDER BY slot FOR UPDATE",
             )
             .bind(before.character)

@@ -15,6 +15,7 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 | Login, roster and world entry | [Gateway](silkroad-gateway/src), [agent login](silkroad-agent/src/login), [login notes](docs/official-login-and-movement.md) |
 | Packet layouts and pending requests | [Shared protocol](crates/silkroad-protocol), [request review](docs/official-request-review.md), [triage](docs/official-request-triage.md) |
 | Equipment | [Slot checks and test scenarios](docs/equipment-moves.md) |
+| Alchemy | [1.696 requests, rates, item storage and verification](docs/alchemy.md) |
 | Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |
 | Combat, skills and parties | [Gameplay systems](silkroad-agent/src/game), [skill coverage](docs/skill-parity.md), [checking a skill across clients](#checking-a-skill-across-clients) |
@@ -27,6 +28,12 @@ This is a work in progress. The last local quest audit found 454 available quest
 Weapons lose one durability point every **100 direct hits landed** on the primary target. Every **100 direct hits received**, one armor piece or shield loses one point in rotation. The agent counts the two separately. Partial counts reset on logout. The server sends the updated durability to both clients. The slower wear rate requires an updated agent and no new database migration.
 
 See [equipment checks](docs/equipment-moves.md) for weapon swaps, broken gear, ammunition and passive bonuses. The [merchant notes](docs/npc-merchants.md) cover repair prices, portable hammers, buyback and personal storage. Use a matching Rust client for the updated storage, inventory and shop messages.
+
+## Alchemy
+
+The agent handles reinforcement, stones, tablet fusion, material processing, dismantling, sockets, awakening and rank changes. Apply [the equipment migration](migrations/20261225000001_equipment_alchemy.sql) before building against the database. Use a matching agent and shared protocol for alchemy items.
+
+The [alchemy notes](docs/alchemy.md) distinguish the rates in 1.696 Media from local balance choices. The loopback test uses disposable gear. Confirm the official Y window on a separate test account before enabling destructive rolls on a shared server.
 
 ## Checking a skill across clients
 

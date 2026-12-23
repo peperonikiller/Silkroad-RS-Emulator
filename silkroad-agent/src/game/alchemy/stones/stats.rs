@@ -1,0 +1,116 @@
+use super::{Catalog, CATALOG};
+use silkroad_game_base::{BadStatusType, Stats};
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct BlueBonuses {
+    pub strength: u16,
+    pub intelligence: u16,
+    pub hp: u16,
+    pub mp: u16,
+    pub hit: u16,
+    pub parry: u16,
+    pub critical: u16,
+    pub block: u16,
+    pub evade_critical: u16,
+    pub evade_block: u16,
+    pub unique_damage_pct: u16,
+    durability_pct: u16,
+    loss_pct: u16,
+    resist: [u16; 25],
+}
+
+impl BlueBonuses {
+    pub(crate) fn stats(&self, base: Stats) -> Stats {
+        Stats::new(
+            base.strength().saturating_add(self.strength),
+            base.intelligence().saturating_add(self.intelligence),
+        )
+    }
+
+    pub(crate) fn limits(&self, base: Stats, level: u8) -> (u32, u32) {
+        let effective = self.stats(base);
+        (
+            effective.max_health(level).saturating_add(u32::from(self.hp)),
+            effective.max_mana(level).saturating_add(u32::from(self.mp)),
+        )
+    }
+
+    pub(crate) fn duration(&self, kind: BadStatusType, duration_ms: u32) -> u32 {
+        let reduction = self.resist[kind as usize].min(100);
+        (u64::from(duration_ms) * u64::from(100 - reduction) / 100) as u32
+    }
+
+    pub(crate) fn absorb(&mut self, magic: &[u64]) {
+        if let Some(catalog) = CATALOG.get() {
+            self.add_with(catalog, magic);
+        }
+    }
+
+    pub(super) fn add_with(&mut self, catalog: &Catalog, magic: &[u64]) {
+        use BadStatusType::*;
+        for &entry in magic {
+            let Some(def) = catalog.resolve(entry) else { continue };
+            let Ok(value) = u16::try_from(entry >> 32) else {
+                continue;
+            };
+            if def.code == "MATTR_DEC_MAXDUR" {
+                self.loss_pct = self.loss_pct.saturating_add(value.min(50));
+                continue;
+            }
+            // Keep the data-defined maximum even for imported character rows.
+            if value > def.values.iter().copied().max().unwrap_or(0) {
+                continue;
+            }
+            let field = match def.code.as_str() {
+                "MATTR_STR" | "MATTR_TRADE_STR" | "MATTR_TRADE_STR_2" | "MATTR_TRADE_STR_3" => &mut self.strength,
+                "MATTR_INT" | "MATTR_TRADE_INT" | "MATTR_TRADE_INT_2" | "MATTR_TRADE_INT_3" => &mut self.intelligence,
+                "MATTR_HP" | "MATTR_TRADE_HP" | "MATTR_TRADE_HP_2" | "MATTR_TRADE_HP_3" => &mut self.hp,
+                "MATTR_MP" | "MATTR_TRADE_MP" | "MATTR_TRADE_MP_2" | "MATTR_TRADE_MP_3" => &mut self.mp,
+                "MATTR_NASRUN_UMDU" => &mut self.unique_damage_pct,
+                "MATTR_HR" => &mut self.hit,
+                "MATTR_ER" => &mut self.parry,
+                "MATTR_CRITICAL" => &mut self.critical,
+                "MATTR_BLOCKRATE" => &mut self.block,
+                "MATTR_EVADE_CRITICAL" => &mut self.evade_critical,
+                "MATTR_EVADE_BLOCK" => &mut self.evade_block,
+                "MATTR_DUR" => &mut self.durability_pct,
+                "MATTR_RESIST_FROSTBITE" => {
+                    self.resist[Freezing as usize] = self.resist[Freezing as usize].saturating_add(value);
+                    &mut self.resist[Frostbite as usize]
+                },
+                "MATTR_RESIST_BURN" => &mut self.resist[Burn as usize],
+                "MATTR_RESIST_ESHOCK" => &mut self.resist[ElectricShock as usize],
+                "MATTR_RESIST_POISON" => &mut self.resist[Poison as usize],
+                "MATTR_RESIST_ZOMBIE" => &mut self.resist[Zombie as usize],
+                "MATTR_RESIST_CSMP" => &mut self.resist[Combustion as usize],
+                "MATTR_RESIST_STUN" => &mut self.resist[Stun as usize],
+                "MATTR_RESIST_DISEASE" => &mut self.resist[Disease as usize],
+                "MATTR_RESIST_SLEEP" => &mut self.resist[Sleep as usize],
+                "MATTR_RESIST_FEAR" => &mut self.resist[Fear as usize],
+                _ => continue,
+            };
+            *field = field.saturating_add(value);
+        }
+    }
+
+    pub(super) fn durability(self, base: u32) -> u32 {
+        if base <= 1 {
+            return base;
+        }
+        let pct = 100 + u64::from(self.durability_pct) - u64::from(self.loss_pct.min(50));
+        (u64::from(base) * pct / 100).clamp(2, u64::from(u32::MAX)) as u32
+    }
+}
+
+pub(crate) fn bonuses(magic: &[u64]) -> BlueBonuses {
+    let mut bonuses = BlueBonuses::default();
+    bonuses.absorb(magic);
+    bonuses
+}
+
+pub(super) fn adjust_durability(base: u32, magic: &[u64]) -> u32 {
+    if magic.is_empty() {
+        return base;
+    }
+    bonuses(magic).durability(base)
+}

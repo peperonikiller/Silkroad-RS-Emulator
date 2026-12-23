@@ -621,7 +621,7 @@ impl InventoryPlan {
 
 fn quest_item(id: u32, amount: u16) -> Option<Item> {
     let reference = WorldData::items().find_id(id).filter(|item| item.common.service && amount <= item.max_stack_size)?;
-    Some(Item { reference, type_data: ItemTypeData::Consumable { amount }, variance: None })
+    Some(Item { magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, type_data: ItemTypeData::Consumable { amount }, variance: None })
 }
 
 pub(crate) fn is_quest_item(item: &Item) -> bool {

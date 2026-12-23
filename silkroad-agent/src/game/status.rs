@@ -115,7 +115,8 @@ pub(crate) fn roll_and_apply_debuffs(
     let mut changed = false;
 
     for (kind, chance, level, duration_ms, dot_damage) in extract_skill_debuffs(skill) {
-        if chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
+        let duration_ms = target_status.equipment.duration(kind, duration_ms);
+        if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
             if target_status
                 .bad_status
                 .apply(kind, duration_ms, dot_damage, level, source_uid)
@@ -127,7 +128,8 @@ pub(crate) fn roll_and_apply_debuffs(
 
     if let Some(imbue) = attacker_imbue {
         if let Some((kind, chance, duration_ms, dot_damage)) = imbue.imbue_status {
-            if chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
+            let duration_ms = target_status.equipment.duration(kind, duration_ms);
+            if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
                 if target_status
                     .bad_status
                     .apply(kind, duration_ms, dot_damage, 1, source_uid)

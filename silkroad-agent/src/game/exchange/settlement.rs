@@ -47,6 +47,9 @@ impl OfferedItem {
             slot,
             reference: item.reference.common.ref_id,
             data: item.type_data,
+            magic: item.magic,
+            advanced: item.advanced,
+            sockets: item.sockets,
             variance: item.variance,
         }
     }
@@ -219,6 +222,9 @@ mod tests {
         bag.set_item(
             slot(position),
             Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference,
                 type_data: data,
                 variance,

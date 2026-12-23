@@ -18,6 +18,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::AccountChest;
+use crate::game::alchemy::stones::{honor_weapon, spend_honor_repair};
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
 use crate::game::recovery::{
@@ -329,8 +330,14 @@ fn repair_quote(
         if !item.repairable() || !single.map_or(slot < 8 || slot >= 17, |wanted| slot == wanted) {
             continue;
         }
+        // Single, Repair All and portable hammers share the same eligibility.
+        // Check a copy here so insufficient gold cannot spend a repair charge.
+        if honor_weapon(item) {
+            let mut preview = *item;
+            if !spend_honor_repair(&mut preview) { continue; }
+        }
         valid = true;
-        let price = item.reference.repair_price(item.durability(), item.variance.unwrap_or_default());
+        let price = item.reference.repair_price_for_max(item.durability(), item.max_durability());
         if price > 0 {
             cost = cost.checked_add(price).ok_or(0x180fu16)?;
             updates.push(ItemDurabilityUpdate { slot, durability: item.max_durability() });
@@ -344,7 +351,17 @@ fn repair_quote(
 fn restore_durability(inventory: &mut Inventory, updates: &[ItemDurabilityUpdate]) {
     for update in updates {
         let slot = inventory.slot_from_raw(update.slot).expect("validated repair slot");
-        inventory.set_durability(slot, update.durability);
+        let mut item = *inventory.get_item_at(slot).expect("quoted item");
+        if honor_weapon(&item) {
+            // A full replacement persists the new limit and wear together.
+            if !spend_honor_repair(&mut item) { continue; }
+            if let ItemTypeData::Equipment { durability, .. } = &mut item.type_data {
+                *durability = None;
+            }
+            inventory.put_item_at(slot, item).expect("validated repair slot");
+        } else {
+            inventory.set_durability(slot, update.durability);
+        }
     }
 }
 
@@ -429,6 +446,7 @@ pub(crate) fn handle_repair_input(
         match result {
             Ok((_, updates)) if updates.is_empty() => client.send(ItemRepairResponse::Success),
             Ok((_, updates)) => {
+                draft.refresh_repair_limits(&updates);
                 store.submit(
                     event.player, player, &mut inventory, draft, checkout::Receipt::Repair(updates),
                     client,
@@ -1216,6 +1234,10 @@ mod item_use_tests {
             biological_type: RefBiologicalType::Both,
             params: [25, 0, 0, 0],
             linked_skill: None,
+            extra_params: [0; 4],
+            stone_option: None,
+            socket_skills: None,
+            processing: None,
             combat: Default::default(),
         }));
         let mut inventory = Inventory::new(49);
@@ -1224,6 +1246,9 @@ mod item_use_tests {
             .set_item(
                 slot,
                 Item {
+                    magic: [0; 11],
+                    advanced: 0,
+                    sockets: [-1; 3],
                     reference,
                     variance: None,
                     type_data: ItemTypeData::Consumable { amount: 2 },
@@ -1253,10 +1278,52 @@ mod item_use_tests {
         gear.repair_cost = 100;
         gear.durability_range = [60, 91];
         inv.set_item(inv.slot_from_raw(raw).unwrap(), Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: Box::leak(Box::new(gear)),
             type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: Some(durability) },
             variance: Some(variance),
         }).unwrap();
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn alchemy_honor_repairs_spend_one_limit_only_on_restoration() {
+        use crate::game::alchemy::stones;
+        stones::load_test_catalog();
+        let data = crate::world::packed_test_items();
+        let gear = data.find_id(19611).unwrap();
+        let stone = data.find_id(19641).unwrap();
+        let (mut inv, request) = hammer_case("ITEM_MALL_REPAIR_HAMMER");
+        let slot = inv.slot_from_raw(18).unwrap();
+        let mut item = Item {
+            reference: gear,
+            variance: None,
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: Some(1) },
+        };
+        inv.set_item(slot, item).unwrap();
+        assert!(repair_quote(&inv, Some(18)).is_err());
+        assert!(take_repair_hammer(&mut inv, &request, 110).is_err());
+        for _ in 0..2 {
+            let result = stones::apply_with_catalyst(gear, 0, item.magic_options(), stone, 0, None, &mut rand::rng()).unwrap();
+            item.set_magic(&result.magic);
+        }
+        inv.set_item(slot, item).unwrap();
+        assert!(repair_quote(&inv, Some(18)).unwrap().0 > 0);
+        assert_eq!(inv.get_item_at(slot).unwrap().magic[0] >> 32, 2);
+        assert_eq!(take_repair_hammer(&mut inv, &request, 110).unwrap().1, 1);
+        assert_eq!(inv.get_item_at(slot).unwrap().magic[0] >> 32, 1);
+        assert!(take_repair_hammer(&mut inv, &request, 110).is_err());
+        assert!(inv.set_durability(slot, 1));
+        let (_, updates) = repair_quote(&inv, Some(18)).unwrap();
+        restore_durability(&mut inv, &updates);
+        assert!(inv.get_item_at(slot).unwrap().magic_options().is_empty());
+        assert!(inv.set_durability(slot, 1));
+        assert!(repair_quote(&inv, Some(18)).is_err());
     }
 
     #[test]
@@ -1335,7 +1402,7 @@ mod item_use_tests {
             .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
         sqlx::raw_sql("CREATE TEMP TABLE character_items (
             character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot),
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot),
             CONSTRAINT reject_swap CHECK (slot <> 17 OR amount <> 20))")
             .execute(&pool).await?;
         save_inventory(&pool, 1, &bag.changes(), None).await?;
@@ -1374,7 +1441,7 @@ mod item_use_tests {
             .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
         sqlx::raw_sql("CREATE TEMP TABLE character_items (
             character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot))")
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot))")
             .execute(&pool).await?;
         crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
         sqlx::query("INSERT INTO pg_temp.character_items VALUES (1,18,5,0,0,1,NULL)").execute(&pool).await?;
@@ -1434,6 +1501,9 @@ mod item_use_tests {
         assert!(public_drop::validate(&from, raw).is_err());
         assert_eq!(to.add_pickup(stack).unwrap().next().unwrap().1.stack_size(), 2);
         let gear = Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: stack.reference,
             variance: Some(45),
             type_data: ItemTypeData::Equipment { upgrade_level: 7, durability: Some(18) },

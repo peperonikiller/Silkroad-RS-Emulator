@@ -20,6 +20,7 @@ use std::{collections::HashMap, time::Duration};
 
 #[derive(Default)]
 pub(crate) struct Timers {
+    pub alchemy_until: Duration,
     skills: HashMap<u32, Duration>,
     pub items: HashMap<u32, Duration>,
     next: Duration,

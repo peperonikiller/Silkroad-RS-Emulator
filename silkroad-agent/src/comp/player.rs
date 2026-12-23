@@ -39,12 +39,13 @@ impl CharacterRace {
 }
 
 impl Player {
-    pub fn from_loaded(user: ServerUser, loaded: &WorldJoinCharacter) -> Self {
+    pub fn from_loaded(user: ServerUser, loaded: &WorldJoinCharacter, inventory: &PlayerInventory) -> Self {
         let race = match loaded.race {
             LoadedRace::Chinese => Race::Chinese,
             LoadedRace::European => Race::European,
         };
         let stats = Stats::new_preallocated(loaded.strength, loaded.intelligence);
+        let (hp, mp) = crate::game::combat_stats::equipment_bonuses(Some(inventory)).limits(stats, loaded.level);
         let character = Character {
             id: loaded.id,
             name: loaded.name.clone(),
@@ -57,8 +58,8 @@ impl Player {
             sp_exp: loaded.skill_experience,
             stats,
             stat_points: loaded.stat_points,
-            current_hp: loaded.current_hp.min(stats.max_health(loaded.level)),
-            current_mp: loaded.current_mp.min(stats.max_mana(loaded.level)),
+            current_hp: loaded.current_hp.min(hp),
+            current_mp: loaded.current_mp.min(mp),
             berserk_points: loaded.berserk_points,
             gold: loaded.gold,
             beginner_mark: loaded.beginner_mark,
@@ -165,8 +166,8 @@ impl PlayerBundle {
     ) -> Self {
         let stat_points = StatPoints::new(player.character.stats, player.character.stat_points);
         let level = player.character.level;
-        let max_hp = stat_points.stats().max_health(level);
-        let max_mana = stat_points.stats().max_mana(level);
+        let (max_hp, max_mana) =
+            crate::game::combat_stats::equipment_bonuses(Some(&inventory)).limits(stat_points.stats(), level);
         let initial_hp = player.character.current_hp.min(max_hp);
         let initial_mp = player.character.current_mp.min(max_mana);
         let sp = player.character.sp;

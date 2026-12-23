@@ -87,6 +87,10 @@ fn fake_stackable(ref_id: u32, max_stack: u16) -> &'static RefItemData {
         biological_type: RefBiologicalType::Both,
         params: [0; 4],
         linked_skill: None,
+        extra_params: [0; 4],
+        stone_option: None,
+        socket_skills: None,
+        processing: None,
         combat: Default::default(),
     }))
 }

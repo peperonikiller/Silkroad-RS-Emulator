@@ -757,6 +757,8 @@ fn compute_combat_damage(
     };
 
     // Shield block roll (Physical & Magical block check against target shield BR)
+    let evade_block = attacker_status.map_or(0, |s| s.equipment.evade_block).min(100);
+    let target_block = target_block * (1. - f32::from(evade_block) / 100.);
     if target_block > 0.0 && rng.random_range(0.0f32..100.0f32) < target_block.clamp(0.0, 75.0) {
         return ComputedHit {
             amount: 0,
@@ -797,6 +799,7 @@ fn compute_combat_damage(
             let lvl = attacker_level.map_or(1, Leveled::current_level);
             let default_stats = StatPoints::new(silkroad_game_base::Stats::new_preallocated(20, 20), 0);
             let stats = attacker_stats.unwrap_or(&default_stats);
+            let effective = crate::game::combat_stats::equipment_bonuses(attacker_inventory).stats(stats.stats());
             let computed = compute_player_combat_stats(
                 lvl,
                 stats,
@@ -809,13 +812,13 @@ fn compute_combat_damage(
                 (
                     computed.mag_atk_min,
                     computed.mag_atk_max,
-                    calc_mag_int_balance(true, lvl, i32::from(stats.stats().intelligence())),
+                    calc_mag_int_balance(true, lvl, i32::from(effective.intelligence())),
                 )
             } else {
                 (
                     computed.phy_atk_min,
                     computed.phy_atk_max,
-                    calc_phy_str_balance(true, lvl, i32::from(stats.stats().strength())),
+                    calc_phy_str_balance(true, lvl, i32::from(effective.strength())),
                 )
             };
 
@@ -864,6 +867,8 @@ fn compute_combat_damage(
                 _ => None,
             })
             .sum::<f32>();
+    let evade_critical = target_status.map_or(0, |s| s.equipment.evade_critical).min(100);
+    let crit_ratio = crit_ratio * (1. - f32::from(evade_critical) / 100.);
     let is_crit = !is_magical && rng.random_range(0.0f32..100.0f32) < crit_ratio.clamp(0.0, 90.0);
     let mut flags = HIT_FLAG_NONE;
     if is_crit {
@@ -894,6 +899,14 @@ fn compute_combat_damage(
         calc_ordinary_magical_damage(&input)
     } else {
         calc_ordinary_physical_damage(&input)
+    };
+    let amount = if target_monster.is_some_and(|mob| {
+        matches!(mob.rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2)
+    }) {
+        let bonus = attacker_status.map_or(0, |s| s.equipment.unique_damage_pct);
+        (u64::from(amount) * (100 + u64::from(bonus)) / 100).min(u64::from(u32::MAX)) as u32
+    } else {
+        amount
     };
 
     let is_knockdown = kd_chance > 0 && rng.random_range(0u8..100) < kd_chance.min(100);

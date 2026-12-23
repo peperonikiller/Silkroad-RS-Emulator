@@ -182,14 +182,43 @@ pub fn item_type_matches_race(user_race: Race, object_type: ObjectType) -> bool 
 
 #[derive(Copy, Clone)]
 pub struct Item {
+    /// Non-zero packed option words, followed by unused entries.
+    pub magic: [u64; 11],
+    pub advanced: u8,
+    /// -1 closed, 0 open, otherwise (item ref << 32) | skill ref.
+    pub sockets: [i64; 3],
     pub reference: &'static RefItemData,
     pub variance: Option<u64>,
     pub type_data: ItemTypeData,
 }
 
+type DurabilityAdjuster = fn(u32, &[u64]) -> u32;
+static DURABILITY_ADJUSTER: std::sync::OnceLock<DurabilityAdjuster> = std::sync::OnceLock::new();
+
+pub fn register_durability_adjuster(f: DurabilityAdjuster) {
+    let _ = DURABILITY_ADJUSTER.set(f);
+}
+
+pub fn adjusted_max_durability(base: u32, magic: &[u64]) -> u32 {
+    DURABILITY_ADJUSTER.get().map_or(base, |adjust| adjust(base, magic))
+}
+
 impl Item {
+    pub fn magic_options(&self) -> &[u64] {
+        &self.magic[..self.magic.iter().position(|&word| word == 0).unwrap_or(self.magic.len())]
+    }
+
+    pub fn set_magic(&mut self, options: &[u64]) {
+        self.magic.fill(0);
+        self.magic[..options.len()].copy_from_slice(options);
+    }
+
+    pub fn saved_magic(&self) -> Vec<i64> {
+        self.magic_options().iter().map(|&word| word as i64).collect()
+    }
+
     pub fn max_durability(&self) -> u32 {
-        self.reference.max_durability(self.variance.unwrap_or_default())
+        adjusted_max_durability(self.reference.max_durability(self.variance.unwrap_or_default()), self.magic_options())
     }
 
     pub fn durability(&self) -> u32 {
@@ -214,13 +243,19 @@ impl Item {
         }
     }
 
+    /// The wire encodes an unset assimilation byte as zero.
+    pub fn same_stack_kind(&self, other: &Item) -> bool {
+        self.reference.ref_id() == other.reference.ref_id()
+            && self.variance.unwrap_or_default() == other.variance.unwrap_or_default()
+    }
+
     pub fn is_max_stacked(&self) -> bool {
         self.stack_size() >= self.reference.max_stack_size
     }
 
     pub fn upgrade_level(&self) -> u8 {
         match &self.type_data {
-            ItemTypeData::Equipment { upgrade_level, .. } => *upgrade_level,
+            ItemTypeData::Equipment { upgrade_level, .. } => upgrade_level.saturating_add(self.advanced),
             _ => 0,
         }
     }
@@ -332,9 +367,8 @@ impl Change for InventoryChange {
                     MergeResult::Merged(InventoryChange::AddItem {
                         slot: *slot,
                         item: Item {
-                            reference: item.reference,
-                            variance: item.variance,
                             type_data: *new_item,
+                            ..*item
                         },
                     })
                 },
@@ -616,7 +650,7 @@ impl Inventory {
                 if let Some(other) = self.items.get(&target) {
                     // A populated destination can only receive a standard capped
                     // merge. Never turn a stale split request into an item swap.
-                    if item.reference != other.reference || other.is_max_stacked()
+                    if !item.same_stack_kind(other) || other.is_max_stacked()
                         || amount < other.reference.max_stack_size.saturating_sub(other.stack_size()).min(count)
                     {
                         return Err(MoveError::Impossible);
@@ -641,8 +675,7 @@ impl Inventory {
         if let Some(mut source_item) = self.items.get(&source).copied() {
             if let Some(mut target_item) = self.items.get(&target).copied() {
                 let max = source_item.reference.max_stack_size;
-                if source_item.reference.ref_id() == target_item.reference.ref_id()
-                    && max > 1
+                if source_item.same_stack_kind(&target_item) && max > 1
                 {
                     if !(1..=max).contains(&target_item.stack_size()) || !(1..=max).contains(&source_item.stack_size()) {
                         return Err(MoveError::Impossible);
@@ -735,7 +768,7 @@ impl Inventory {
     fn find_slots_matching(&self, item: Item) -> impl Iterator<Item = MainInventorySlot> + '_ {
         self.items
             .iter()
-            .filter(move |(_, existing)| existing.reference == item.reference && existing.variance == item.variance)
+            .filter(move |(_, existing)| existing.same_stack_kind(&item))
             .map(|(slot, _)| slot)
             .copied()
     }
@@ -759,7 +792,7 @@ impl Inventory {
             for i in self.find_slots_matching(item).collect::<Vec<_>>() {
                 let free_slot = self.empty_slot();
                 let existing = self.items.get_mut(&i).expect("The matching slot should have an item");
-                if !existing.is_max_stacked() && existing.reference.ref_id() == item.reference.ref_id() {
+                if !existing.is_max_stacked() && existing.same_stack_kind(&item) {
                     return match (existing.type_data, item.type_data) {
                         (
                             ItemTypeData::Consumable {
@@ -941,6 +974,10 @@ mod test {
         biological_type: RefBiologicalType::Both,
         params: [0, 0, 0, 0],
         linked_skill: None,
+        extra_params: [0; 4],
+        stone_option: None,
+        socket_skills: None,
+        processing: None,
         combat: Default::default(),
     });
 
@@ -974,6 +1011,10 @@ mod test {
         biological_type: RefBiologicalType::Both,
         params: [0, 0, 0, 0],
         linked_skill: None,
+        extra_params: [0; 4],
+        stone_option: None,
+        socket_skills: None,
+        processing: None,
         combat: Default::default(),
     });
 
@@ -982,9 +1023,37 @@ mod test {
     }
 
     #[test]
+    fn alchemy_survives_a_coalesced_durability_change() {
+        let slot = MainInventorySlot::from_raw(17).unwrap();
+        let mut item = Item {
+            magic: [0; 11],
+            advanced: 2,
+            sockets: [0, -1, -1],
+            reference: FIRST_ITEM_DATA.deref(),
+            variance: Some(17),
+            type_data: ItemTypeData::Equipment { upgrade_level: 4, durability: None },
+        };
+        item.set_magic(&[(2_u64 << 32) | 11]);
+        let change = InventoryChange::AddItem { slot, item };
+        let new_item = ItemTypeData::Equipment { upgrade_level: 4, durability: Some(30) };
+        let merged = change.merge(InventoryChange::ChangeTypeData { slot, old_item: item.type_data, new_item });
+        let MergeResult::Merged(InventoryChange::AddItem { item: saved, .. }) = merged else {
+            panic!("expected one gear write");
+        };
+        assert!(saved.type_data == new_item);
+        assert_eq!(saved.magic, item.magic);
+        assert_eq!(saved.sockets, item.sockets);
+        assert_eq!(saved.advanced, 2);
+        assert_eq!(saved.variance, item.variance);
+    }
+
+    #[test]
     fn pickup_reports_final_counts_and_keeps_persistence_changes() {
         let mut inv = Inventory::default();
         let stack = |amount| Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: SECOND_ITEM_DATA.deref(), variance: None,
             type_data: ItemTypeData::Consumable { amount },
         };
@@ -1041,6 +1110,9 @@ mod test {
         let reference = FIRST_ITEM_DATA.deref();
         let slot = inv
             .add_item(Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 variance: None,
                 reference,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1049,6 +1121,9 @@ mod test {
 
         let other_slot = inv
             .add_item(Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 variance: None,
                 reference,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1075,6 +1150,9 @@ mod test {
 
         let first_slot = inv
             .add_item(Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference: first_item,
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1082,6 +1160,9 @@ mod test {
             .unwrap();
         let second_slot = inv
             .add_item(Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
                 reference: second_item,
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1099,6 +1180,9 @@ mod test {
     fn bag_split_preserves_counts_and_reports_both_changes() {
         let mut inv = Inventory::new(20);
         let stack = Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: &FIRST_ITEM_DATA,
             variance: Some(42),
             type_data: ItemTypeData::Consumable { amount: 10 },
@@ -1132,6 +1216,9 @@ mod test {
     #[test]
     fn bag_full_stack_swaps_only_on_whole_drags_and_keeps_capped_merges() {
         let stack = |amount| Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             reference: &FIRST_ITEM_DATA,
             variance: None,
             type_data: ItemTypeData::Consumable { amount },
@@ -1164,6 +1251,9 @@ mod test {
     fn inventory_regressions() {
         let reference = FIRST_ITEM_DATA.deref();
         let item = |amount| Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             variance: None,
             reference,
             type_data: ItemTypeData::Consumable { amount },
@@ -1201,6 +1291,9 @@ mod test {
 
         let item_ref = FIRST_ITEM_DATA.deref();
         let item = Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
             variance: None,
             reference: item_ref,
             type_data: ItemTypeData::Consumable { amount: 5 },

@@ -1,0 +1,104 @@
+# Alchemy in iSRO 1.696
+
+Roadmap priority 4. The agent handles the six request families below. Local verification covers the 1.696 executable and Media tables, unit and transaction tests, and a disposable PostgreSQL server with a packet client. **Live verification in the official Y window is pending.** The Rust client uses the shared inventory decoder. Its alchemy interface is a later step.
+
+## Native paths
+
+REA identified the local executable. The focused Ghidra 12.2 analysis used the x86 build with SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. Locations are virtual addresses in that build. All numbers in the table are hexadecimal. Slot values already include the 17 equipment positions.
+
+| Request / reply | Native sites | Fields and behavior |
+| --- | --- | --- |
+| 7150 / B150 | 00D47A90 → 00DA3320 | 02, method, count, slots. Ordinary 03, advanced 08, job 11, enhancer 13 or 16, great enhancer 18, relic 20. Reply carries success, method and slot. Only failures have a destruction flag. Surviving equipment follows. |
+| 7151 / B151 | 00D3E570 → 00D9B5A0 | Same request layout. Magic or protection 04, attribute 05, job 12, wheel or feather 19. Reply carries success, effect, optional old/new values for effect 02, slot and equipment. |
+| 7155 / B155 | 00D426B0, 00D42C30 → 00DA2870 | 02, method, count, slots. Process materials 01 or combine a tablet 02. Reply identifies the method and product. |
+| 7157 / B157 | 00D42940 → 00DA29E0 | Count and slots. Dismantling uses a status reply. B034 reports bag changes. |
+| 716A / B16A | 00D48E20, 00D48C40, 00D483C0, 00D482B0 → 00DA5FF0 | Stop 01/09. Insert 02/09 with gear, stone and index. Make 03/08 or remove 04/0A with gear and index. Return the action, slot and changed equipment. |
+| 7568 / B568 | 00E1E730, 00EC25D0 → 00DAA460 | Apply 01, method, count, slots. Awaken 14 and class upgrade 17. The reply gives remaining reagent stacks, result ID, both slots and equipment for a nonzero ID. Cancel 02 plus method at 00E25180 and 00EC31D0. |
+
+The current alchemy manager uses 00E1DB30, 00E1DD20, 00E1DEA0 and 00E1DFF0. The stop sender at 00D47940 writes 01. The older IFAlchemyProcess senders with extra fields have no confirmed live use on this build. This implementation targets the current manager. See [wire definitions](../crates/silkroad-protocol/src/alchemy.rs) and [agent routing](../silkroad-agent/src/game/alchemy.rs).
+
+The item reader at 01062340 expects rent information before the item reference. Reader 01062210 accepts up to 11 packed magic options. Each option has an ID in the low word and a value in the upper 32 bits. Four binding groups follow at 01061B20, each with a type, count and pairs of index and 64-bit value. Group 1 distinguishes closed, empty and occupied holes. An occupied hole contains a stone ID in the upper 32 bits and the granted skill ID below. Group 2 adds the advanced elixir bonus to the ordinary plus at 01061BE3. The server keeps the two levels separate for rolling.
+
+## Where the numbers come from
+
+The client files expose ingredients, possible values and some percentages. The proprietary server's final random roll and salvage tables are unavailable. The odds below describe this emulator. For D1–11, read four unsigned bytes per word in Param2, Param3 and Param4, most significant first. A +0 item uses the first byte for the +1 attempt.
+
+| Reference | +1 | +2 | +3 | +4 | +5 to +9 | +10 to +12 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Weapon elixir 3679 | 50 | 40 | 30 | 19 | 17 | 12 |
+| Standard Lucky Powder 3683 | 60 | 40 | 30 | 18 | 18 | 18 |
+| Level-restricted powder 39016 | 50 | 30 | 20 | 8 | 8 | 8 |
+| Weapon elixir plus standard powder, capped | 100 | 80 | 60 | 37 | 35 | 30 |
+
+The standard powder has words 1009262098, 303174162 and 303174162. The restricted item has 840832008, 134744072 and 134744072. A private-server guide can describe a different database. Each recipe uses the actual item row. No enabled PROB_UP_B family was found in this Media export.
+
+### Local balance decisions
+
+* Classic reinforcement adds the elixir, matching powder, one point for Lucky, distinct worn avatar luck options 373–376 and the strongest active `alcu` effect. The roll uses basis points. The +12 total halves at each additional step through the local +15 cap. In the example above the last three attempts are 15%, 7.5% and 3.75%.
+* At base +5 or above, an ordinary failure rolls between destruction and a maximum durability penalty. Immortal protects against destruction and Steady against durability loss. Astral preserves +4 at +4 or +5 above that. Spend only relevant charges. A single guaranteed advanced elixir stays separate through resets. Job runes and supported Sabakun's Jewel attempts cap at +12 and reset on failure.
+* D12+ uses the enhancer and proof stone families. The baseline is 30% for ordinary and 20% for great enhancers from the selected RefItemUpgradeNReinforceRatio groups. Protected failure spends proof and loses a grade. Unprotected failure can destroy the item. Awakening and rank upgrades use explicit links, preserve current options, sockets and variance, and spend only the stone on a miss. Successful rank rolls have a local 1% chance to skip one eligible tier. Relic steps use the 15 packed costs and currently always succeed.
+* Stone assignment uses MagicOption, MagicOptionAssign, trade assignments and the two RefRnd tables. Ordinary option rolls sample the packed values. Assimilation can affect another eligible white or blue value. APE can absorb it. The game grants socket skills only from worn, unbroken gear. Socket ranks currently have equal weight.
+* A Void Rondo is charged for each by-product. Classic dismantling charges one Destroyer Rondo per degree and returns that many of each element plus a 10% chance of a matching stone. Advanced dismantling uses the degree and tier costs and awards a tier piece and ruin elements. These yields are local defaults. The Media resolve table names groups but omits the server's full reward lists.
+
+## Saving and deployment
+
+Use a disposable PostgreSQL database first. Apply [20261225000001_equipment_alchemy.sql](../migrations/20261225000001_equipment_alchemy.sql) through the normal migration runner before compiling SQLx queries. The update adds `magic`, `advanced` and `sockets` to both character and personal chest items, with empty defaults. Sockets start as three closed holes (-1). Zero means open. Positive values hold an inserted stone. For a shared installation, back up the play database, drain players, apply migrations and start the matching agent with the 1.696 tables. Rebuild any Rust client against the matching shared protocol before giving it a character with nonempty options. Avoid running older writers against upgraded items.
+
+The Media audit found 821 by-product definitions, 594 usable tablet links out of 608 and 162 references across 54 socket stones. The packed-data tests find at least one eligible target for each of 820 standard magic, attribute and protection stone rows, and validate 1,974 awakening and 752 rank links. These checks establish that the data can be resolved. The live interaction still needs a separate test.
+
+The server reads the player's current slots, checks the state, stages the result and costs on a copy, and verifies the affected rows at commit. A concurrent write or stale inventory cannot silently overwrite an item. A confirmed serialization abort can retry the same roll. No success response or material change goes to the client before commit. The agent rejects overlapping actions and debounces successful commits for 750 ms. Stop ends a UI sequence and cannot refund a committed roll. The protocol has no permanent request identifier.
+
+On equipped and intact gear the combat path uses the effective level, STR, INT, HP/MP limits, attack and parry ratings, critical and block values, avoidance, selected status resistances and unique damage. Honor weapons spend a repair-limit charge only on a real repair, including via a hammer. Socket passives contribute while worn. Active socket skills still go through the normal cast checks.
+
+## Reproducing the checks
+
+Point `DATABASE_URL` and `SILKROAD_TEST_DATABASE_URL` at the same **disposable** migrated database. Set `SILKROAD_MEDIA_PK2` to a private local copy of 1.696 Media. Run from the repository root.
+
+```powershell
+cargo check --locked --workspace --all-targets --features player-exchange,riding-horses
+cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-game-base -p silkroad-data -p silkroad-agent-persistence --lib --bins --features player-exchange,riding-horses
+cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-game-base --lib --bins --features player-exchange,riding-horses -- alchemy game::inventory:: game::exchange:: --include-ignored --nocapture --test-threads=1
+cargo build --locked -p silkroad-agent --bin silkroad-agent --example alchemy_probe --features player-exchange,riding-horses
+```
+
+The [loopback probe](../silkroad-agent/examples/alchemy_probe.rs) uses a disposable account named `alchtest`, character `AlchTest`, server 1 and region 26959. It consumes the test materials and can destroy equipment. On a fresh, otherwise empty migrated database, seed the rows below. The password field is a dummy value for local agent-only reservations. The fixture bypasses the gateway login screen.
+
+<details>
+<summary>Disposable test inventory</summary>
+
+```sql
+INSERT INTO users (username,password) VALUES ('alchtest','unused');
+INSERT INTO characters(user_id,server_id,charname,race,character_type,scale,current_hp,current_mp,level,max_level,exp,sp,sp_exp,gold,x,y,z,region)
+SELECT id,1,'AlchTest','chinese'::race,1907,100,200,200,30,30,12,7,31,12345,950,0,1100,26959 FROM users WHERE username='alchtest';
+INSERT INTO character_items(character_id, slot, item_obj_id, variance, amount, durability)
+SELECT c.id, f.slot,f.ref,0,f.qty,CASE WHEN f.ref=71 THEN 24 ELSE NULL END
+FROM characters c CROSS JOIN (VALUES (17,71,1),(18,3679,2),(19,3683,2),(20,6679,1),(21,40968,1),(22,26496,1),(23,6295,1),(24,6247,110),(25,6259,30),(26,6271,30),(27,6283,30),(28,7465,2),(29,7101,2),(30,7492,1),(31,71,1)) AS f(slot,ref,qty)
+WHERE c.charname='AlchTest';
+INSERT INTO character_items(character_id,slot,item_obj_id,variance,amount,durability)
+SELECT c.id, f.slot,f.ref,0,1,CASE WHEN f.ref=101 THEN 60 ELSE NULL END FROM characters c CROSS JOIN (VALUES (32,101),(33,26607),(34,26599),(35,26592)) AS f(slot,ref) WHERE c.charname='AlchTest';
+INSERT INTO character_items(character_id,slot,item_obj_id,variance,amount,durability,upgrade_level)
+SELECT c.id,f.slot,f.ref,0,f.qty,CASE WHEN f.ref IN (101,4047,44239) THEN 30 ELSE NULL END, f.grade
+FROM characters c CROSS JOIN (VALUES (36,101,1,8),(37,38240,1,0),(38,42499,1,0),(39,4047,1,8),(40,44239,1,0),(41,44124,5,0)) AS f(slot,ref,qty,grade) WHERE c.charname='AlchTest';
+INSERT INTO character_items(character_id,slot,item_obj_id,variance,amount,durability)
+SELECT c.id,f.slot,f.ref,0,1,CASE WHEN f.ref=34290 THEN 25 ELSE NULL END
+FROM characters c CROSS JOIN (VALUES (42,34290),(43,35663),(44,6895),(45,40968),(46,42746)) AS f(slot,ref)
+WHERE c.charname='AlchTest';
+```
+
+</details>
+
+Run a separate agent bound to `127.0.0.1:25780` with that database and region enabled. Set `SR_JOIN_MEDIA` to the same Media file. Before **each** invocation request a fresh agent reservation for this user through the local test RPC and provide the resulting token through `SR_JOIN_PROBE_TOKEN`. Keep tokens out of shell history and logs. Let the last connection close before reserving the next one. Use the modes below in order, restarting from an empty fixture for a new series.
+
+| Probe argument | Observed across local agent sessions |
+| --- | --- |
+| No argument | Stop and cancel acknowledged. Duplicate slot and immediate replay rejected. Weapon 71 gained +1, STR with catalyst and ADV +2. Tablet 6295 produced stone 6679. Material processing and dismantling delivered their outputs. |
+| `rejoin` | One of each original elixir and powder remained. The sword retained its three changes. The crafted stone retained its assimilation percentage. |
+| `socket`, `remove`, `empty` | Invalid index rejected. Hole opened on weapon 101, stone 26599 granted a skill, removal cleared the stone, and the open hole survived another login. |
+| `upgrade`, `upgraded` | Mismatched stone rejected. D11 reference 101 became D12 reference 4047. One rank gemstone paid for one attempt. Relic 44239 reached +1 for five ruin elements. Gear and costs survived login. |
+| `job`, `check-job` | Hunter armor 34290 accepted STR rune 35663. Attribute stone 6895 with a catalyst and a count-hold wheel updated the ordinary sword. One blue and the separate advanced bonus persisted. |
+
+## Official-client test still needed
+
+Use a disposable character and the local official 1.696 client against the updated test agent. Open Y, try the same equipment, runes and processing inputs, and check the displayed slot counts, effect, tooltip and failure text after each action. Repeat with invalid materials, a full bag and an interrupted attempt. Try both protected and unprotected failures with replaceable items. Equip the results, rejoin, move an item through personal storage and trade one to a second test character. Verify the recipient's tooltip, combat values and ability to use a granted socket skill after login.
+
+Remaining checks include native animation and error timing, special event restrictions, integrated reroll distribution, regeneration option behavior and high-degree protection rules. The client data cannot establish every production server rate. The 14 level-restricted Immortal and Astral tablet rows whose named result is unavailable are rejected without spending anything. Separate fortress crafting recipes, NPC avatar enchanting and timed consumable buffs use other systems. This change adds no Rust alchemy window.

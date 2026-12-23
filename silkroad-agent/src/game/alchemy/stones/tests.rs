@@ -1,0 +1,289 @@
+use super::*;
+use rand::{rngs::StdRng, SeedableRng};
+use silkroad_game_base::{BadStatusType, Stats};
+
+fn catalog() -> Catalog {
+    let mut table = Catalog::default();
+    for (id, code, target) in [
+        (1, "MATTR_DEC_MAXDUR", "weapon"),
+        (11, "MATTR_STR", "weapon"),
+        (47, IMMORTAL, "weapon"),
+        (53, STEADY, "weapon"),
+        (59, LUCKY, "weapon"),
+        (80, "MATTR_DUR", "weapon"),
+        (140, "MATTR_HP", "helm"),
+        (212, ASTRAL, "weapon"),
+        (377, APE, "weapon"),
+        (17, "MATTR_RESIST_FROSTBITE", "accessory"),
+    ] {
+        let mut row = vec!["0".to_string(); 31];
+        row[0] = "1".to_owned();
+        row[1] = id.to_string();
+        row[2] = code.to_owned();
+        row[4] = "1".to_owned();
+        row[8] = "65538".to_owned();
+        row[9] = "196612".to_owned();
+        row[10] = if code == "MATTR_DUR" { "327730" } else { "327686" }.to_owned();
+        row[29] = target.to_owned();
+        row[30] = "1".to_owned();
+        table.add_options(&row.join("\t"));
+    }
+    table.add_assignments("1\t0\t6\t2\tMATTR_STR\tMATTR_DUR\tMATTR_LUCK\tMATTR_ATHANASIA\tMATTR_SOLID");
+    table
+}
+
+fn reference(kind: TypeId, code: &str, chance: isize) -> RefItemData {
+    let mut row = vec!["0".to_string(); 160];
+    row[0] = "1".into();
+    row[1] = "55".into();
+    row[2] = "ITEM_TEST".into();
+    for (i, v) in [kind.0, kind.1, kind.2, kind.3].into_iter().enumerate() {
+        row[9 + i] = v.to_string();
+    }
+    row[57] = "1".into();
+    row[61] = "1".into();
+    row[64] = "20".into();
+    row[96] = "50".into();
+    row[118] = "1".into();
+    row[119] = code.into();
+    row[124] = chance.to_string();
+    row.join("\t").parse().unwrap()
+}
+
+fn sword() -> RefItemData {
+    reference(TypeId(3, 1, 6, 2), "", 0)
+}
+
+#[test]
+fn protection_requires_immortal_spends_one_charge_and_stops_at_six() {
+    let table = catalog();
+    let mut rng = StdRng::seed_from_u64(2);
+    let mut apply = |code, magic: &[u64]| {
+        table.apply(
+            &sword(),
+            0,
+            magic,
+            &reference(TypeId(3, 3, 11, 7), code, 100),
+            0,
+            None,
+            &mut rng,
+        )
+    };
+    assert!(apply(ASTRAL, &[]).is_none());
+    assert!(apply(LUCKY, &[pack(59, 6)]).is_none());
+    let mut magic = apply(IMMORTAL, &[pack(47, 1)]).unwrap().magic;
+    assert_eq!(magic, [pack(47, 2)]);
+    magic = apply(ASTRAL, &magic).unwrap().magic;
+    magic = apply(ASTRAL, &magic).unwrap().magic;
+    assert!(apply(ASTRAL, &magic).is_none());
+    table.spend(&mut magic, ASTRAL);
+    table.spend(&mut magic, IMMORTAL);
+    assert_eq!(magic, [pack(47, 1), pack(212, 1)]);
+    table.spend(&mut magic, ASTRAL);
+    assert_eq!(magic, [pack(47, 1)]);
+}
+
+#[test]
+fn wrong_target_degree_catalyst_and_capacity_are_rejected_before_roll() {
+    let table = catalog();
+    let mut rng = StdRng::seed_from_u64(4);
+    let mut target = sword();
+    let stone = reference(TypeId(3, 3, 11, 1), "MATTR_STR", 50);
+    let catalyst = reference(TypeId(3, 3, 11, 17), "", 0);
+    let mut apply = |t: &RefItemData, s: &RefItemData, magic: &[u64], cat: Option<&RefItemData>| {
+        table.apply(t, 0, magic, s, 0, cat, &mut rng)
+    };
+    assert!(apply(&target, &stone, &[], Some(&catalyst)).is_none());
+    assert!(apply(&target, &stone, &[pack(47, 1); MAX_MAGIC], None).is_none());
+    assert!(apply(&target, &stone, &[pack(11, 2); MAX_MAGIC], None).is_some());
+    let hp = reference(TypeId(3, 3, 11, 1), "MATTR_HP", 100);
+    assert!(apply(&target, &hp, &[], None).is_none());
+    let block = reference(TypeId(3, 3, 11, 2), "NATTR_BR", 100);
+    assert!(apply(&target, &block, &[], None).is_none());
+    target.combat.item_class = 4;
+    assert!(apply(&target, &stone, &[], None).is_none());
+}
+
+#[test]
+fn attribute_changes_only_selected_bits_and_ape_blocks_assimilation() {
+    let table = catalog();
+    let mut rng = StdRng::seed_from_u64(3);
+    let stone = reference(TypeId(3, 3, 11, 2), "NATTR_PA", 50);
+    let mut catalyst = reference(TypeId(3, 3, 11, 17), "", 0);
+    catalyst.params[1] = 100;
+    let original = 0x1234_5678_90ab_cdef;
+    let mut changed = false;
+    for _ in 0..16 {
+        let result = table
+            .apply(
+                &sword(),
+                original,
+                &[pack(377, 2)],
+                &stone,
+                100,
+                Some(&catalyst),
+                &mut rng,
+            )
+            .unwrap();
+        assert!(result.success);
+        assert_eq!(result.magic, [pack(377, 1)]);
+        assert_eq!((original ^ result.variance) & !(31u64 << 20), 0);
+        changed |= original != result.variance;
+    }
+    assert!(changed);
+}
+
+#[test]
+fn valid_failed_roll_preserves_gear_and_success_replaces_existing_blue() {
+    let table = catalog();
+    let mut rng = StdRng::seed_from_u64(8);
+    let stone = reference(TypeId(3, 3, 11, 1), "MATTR_STR", 50);
+    let magic = [pack(11, 2), pack(47, 1)];
+    let mut successes = 0;
+    for _ in 0..64 {
+        let result = table.apply(&sword(), 123, &magic, &stone, 0, None, &mut rng).unwrap();
+        assert_eq!(result.variance, 123);
+        if result.success {
+            successes += 1;
+            assert_eq!(result.magic.len(), 2);
+            assert!((1..=6).contains(&table.value(&result.magic, "MATTR_STR")));
+            assert_eq!(result.magic[1], magic[1]);
+        } else {
+            assert_eq!(result.magic, magic);
+        }
+    }
+    assert!((1..64).contains(&successes));
+}
+
+#[test]
+fn blues_affect_effective_stats_without_mutating_base_or_repairing_gear() {
+    let table = catalog();
+    let mut blue = BlueBonuses::default();
+    blue.add_with(
+        &table,
+        &[pack(11, 3), pack(140, 6), pack(80, 50), pack(1, 20), pack(17, 5)],
+    );
+    let base = Stats::default();
+    assert_eq!(blue.limits(base, 1), (236, 200));
+    assert_eq!(base.strength(), 20);
+    assert_eq!(blue.durability(100), 130);
+    assert_eq!(blue.durability(0), 0);
+    assert_eq!(blue.duration(BadStatusType::Freezing, 1000), 950);
+    assert_eq!(blue.duration(BadStatusType::Frostbite, 1000), 950);
+    assert_eq!(blue.duration(BadStatusType::Burn, 1000), 1000);
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_stones_and_worn_stats() {
+    use crate::comp::{inventory::PlayerInventory, player::StatPoints};
+    use crate::game::combat_stats::build_character_stats_message;
+    use silkroad_game_base::{Item, ItemTypeData, MainInventorySlot};
+    load_test_catalog();
+    let table = CATALOG.get().unwrap();
+    let items = crate::world::packed_test_items();
+    let item = |id| items.find_id(id).unwrap();
+    let mut rng = StdRng::seed_from_u64(4);
+    let mut apply = |target, stone, magic: &[u64], catalyst: Option<u32>| {
+        apply_with_catalyst(item(target), 0, magic, item(stone), 0, catalyst.map(item), &mut rng)
+    };
+    assert_eq!(table.option("MATTR_STR", 11).unwrap().values, [1, 2, 3, 4, 6, 7]);
+    assert!(apply(71, 6680, &[], None).is_none());
+    assert!(apply(71, 6883, &[], None).is_none());
+    let immortal = apply(71, 6847, &[], None).unwrap().magic;
+    let magic = apply(71, 6883, &immortal, None).unwrap().magic;
+    assert!(protection(&magic).has_astral);
+    assert!(apply(71, 7027, &[], None).is_none());
+    assert!(apply(251, 7027, &[], Some(40968)).unwrap().success);
+    assert!(apply(71, 6895, &[], Some(40968)).unwrap().success);
+    let result = apply(71, 6679, &magic, Some(40968)).unwrap();
+    let strength = table.value(&result.magic, "MATTR_STR") as u16;
+    assert!((1..=3).contains(&strength));
+    let mut weapon = Item {
+        reference: item(71),
+        type_data: ItemTypeData::Equipment {
+            upgrade_level: 0,
+            durability: None,
+        },
+        variance: None,
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+    };
+    weapon.set_magic(&result.magic);
+    let mut inv = PlayerInventory::for_test(22);
+    let points = StatPoints::new(Stats::default(), 0);
+    let stats = |inv: &PlayerInventory| build_character_stats_message(1, &points, Some(inv), None, None);
+    let slot = MainInventorySlot::from_raw(6).unwrap();
+    inv.set_item(slot, weapon).unwrap();
+    assert_eq!(stats(&inv).strength, 20 + strength);
+    assert_eq!(stats(&inv).max_hp, u32::from(20 + strength) * 10);
+    assert!(inv.set_durability(slot, 0));
+    assert_eq!(stats(&inv).strength, 20);
+    assert_eq!(stats(&inv).max_hp, 200);
+    assert_eq!(points.stats().strength(), 20);
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_random_and_job_stones_preserve_unrelated_options() {
+    load_test_catalog();
+    let items = crate::world::packed_test_items();
+    let item = |id| items.find_id(id).unwrap();
+    let mut rng = StdRng::seed_from_u64(810);
+    let mut apply =
+        |target, stone, magic: &[u64]| apply_with_catalyst(item(target), 77, magic, item(stone), 0, None, &mut rng);
+    let original = [pack(47, 1), pack(11, 2), pack(11, 1)];
+    let first = apply(71, 42745, &original).unwrap();
+    assert_eq!(first.variance, 77);
+    assert_eq!(first.magic[0], original[0]);
+    assert!((2..=MAX_MAGIC).contains(&first.magic.len()));
+    let second = apply(71, 42746, &original).unwrap();
+    assert_eq!(second.magic.len(), original.len());
+    assert_eq!(second.magic[0], original[0]);
+    let third = apply(71, 42747, &original).unwrap();
+    assert_eq!(third.magic.len(), original.len());
+    assert_eq!(third.magic[0], original[0]);
+    assert!(third.magic[1..].iter().all(|&v| v as u32 == 11));
+    assert!(apply(71, 42747, &original[..1]).is_none());
+    let job = apply(34290, 35663, &[]).unwrap();
+    assert_eq!(job.magic, [pack(393, 1)]);
+    assert!(apply(34290, 35664, &[]).is_none());
+    assert!(apply(34290, 35668, &job.magic).is_none());
+    assert!(apply(71, 35663, &[]).is_none());
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_ordinary_stones_have_a_compatible_target() {
+    load_test_catalog();
+    let table = CATALOG.get().unwrap();
+    let items = crate::world::packed_test_items();
+    let mut rng = StdRng::seed_from_u64(30);
+    let gear: Vec<_> = items
+        .iter()
+        .filter(|r| r.common.service && matches!(r.common.type_id, TypeId(3, 1, 1..=6 | 9..=12 | 14, _)))
+        .collect();
+    let mut n = 0;
+    let mut missing = Vec::new();
+    for stone in items
+        .iter()
+        .filter(|r| r.common.service && matches!(r.common.type_id, TypeId(3, 3, 11, 1 | 2 | 7)))
+    {
+        n += 1;
+        let mut charges = Vec::new();
+        if stone.stone_option.as_deref() == Some(ASTRAL) {
+            if let Some(immortal) = table.option(IMMORTAL, stone.params[0] as u8) {
+                charges.push(pack(immortal.id, 1));
+            }
+        }
+        if !gear.iter().any(|target| {
+            isize::from(target.combat.degree()) == stone.params[0]
+                && table.apply(target, 0, &charges, stone, 0, None, &mut rng).is_some()
+        }) {
+            missing.push(&stone.common.id);
+        }
+    }
+    assert_eq!(n, 820);
+    assert!(missing.is_empty(), "{missing:?}");
+}

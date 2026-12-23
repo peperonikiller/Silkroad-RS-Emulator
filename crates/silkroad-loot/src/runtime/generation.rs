@@ -157,6 +157,9 @@ impl LootTables {
                     .min(u32::from(reference.max_stack_size)) as u16;
                 items.push(Item {
                     reference,
+                    magic: [0; 11],
+                    advanced: 0,
+                    sockets: [-1; 3],
                     variance: None,
                     type_data: ItemTypeData::Consumable { amount },
                 });
@@ -171,6 +174,9 @@ impl LootTables {
                 }
                 items.push(Item {
                     reference,
+                    magic: [0; 11],
+                    advanced: 0,
+                    sockets: [-1; 3],
                     variance: None,
                     type_data: ItemTypeData::Equipment { upgrade_level: upgrade, durability: None },
                 });

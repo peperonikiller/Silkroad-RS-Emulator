@@ -1,5 +1,6 @@
-//! Alchemy, Reinforcement, Protection Stones, Attribute Assimilation & Variance engine
-//! recovered from SR_GameServer.exe Phase 1X-A (0x005E8410..0x005EF620).
+//! Alchemy rolls, protections and packed variance. These combine the
+//! project's existing server failure model with 1.696 client item data
+//! and documented local balance choices.
 
 /// Failure bitflags matching CEnchant_Reinforce::OnFailure (0x005EB6E0).
 pub const ENCHANT_FAIL_MAXDUR_LOSS: u32 = 0x02;
@@ -14,7 +15,7 @@ pub struct ReinforceProtection {
     pub has_immortal: bool,
     /// `'soli'` (0x736F6C69 — MATTR_SOLID / Steady): blocks max durability penalty (0x02).
     pub has_steady: bool,
-    /// `'astr'` (0x61737472 — MATTR_ASTRAL / Astral): prevents reset below +4 on classic/v1.696.
+    /// `'astr'` (0x61737472 — MATTR_ASTRAL / Astral): retains +4 or +5 on failure.
     pub has_astral: bool,
     /// `'luck'` (0x6C75636B — MATTR_LUCK / Lucky): grants +1% base probability.
     pub has_lucky: bool,
@@ -25,29 +26,48 @@ pub struct ReinforceFailureOutcome {
     pub fail_mask: u32,
     pub new_opt_level: u8,
     pub destroyed: bool,
+    /// Legacy server penalty code. The 1.696 agent rolls a MATTR_DEC_MAXDUR
+    /// option on the matching failure flag.
     pub max_dur_penalty: u8,
     pub consumed_immortal: bool,
     pub consumed_steady: bool,
     pub consumed_astral: bool,
 }
 
-/// Mirrors CEnchant_Reinforce::_GetProbFromItemParam (0x005E8410):
-/// Unpacks the big-endian 8-bit reinforcement probability for `cur_opt_level`
-/// from `_RefObjItem::Param1..Param3` (`params[0..3]`).
+/// 1.696 Media item columns 120, 122 and 124 each carry four rates in
+/// big-endian order. Param1 describes the target category or powder degree.
+/// The last byte anchors the server's extrapolation beyond +12.
 pub fn unpack_reinforce_prob_from_params(params: &[isize; 4], cur_opt_level: u8) -> u8 {
-    let param_idx = ((cur_opt_level as usize) / 4).min(2); // 0->Param1, 1->Param2, 2->Param3
-    let sub_byte = if cur_opt_level >= 12 {
-        3
-    } else {
-        (cur_opt_level % 4) as u32
-    };
-    let shift = (3 - sub_byte) * 8;
-    let raw = params[param_idx] as u32;
-    ((raw >> shift) & 0xFF) as u8
+    let index = usize::from(cur_opt_level.min(11));
+    (params[1 + index / 4] as u32).to_be_bytes()[index % 4]
 }
 
-/// Mirrors CEnchant_Reinforce::CalcBaseProb (0x005E8500) + CalcSuccessProb (0x005E9670)
-/// + Forge clamp [10, 100] (0x005EB919).
+/// Local classic balance. Add the item rates, Lucky and active bonuses,
+/// then halve the combined +12 rate for each further step. The client
+/// has no packed rates past +12. Keep fractions for the actual roll.
+pub fn reinforce_chance_basis_points(
+    elixir_params: &[isize; 4],
+    lucky_powder_params: Option<&[isize; 4]>,
+    cur_opt_level: u8,
+    has_lucky_stone: bool,
+    player_alchemy_bonus_pct: i32,
+    server_alchemy_bonus_pct: i32,
+) -> u16 {
+    let mut prob = i32::from(unpack_reinforce_prob_from_params(elixir_params, cur_opt_level));
+    if let Some(powder) = lucky_powder_params {
+        prob += i32::from(unpack_reinforce_prob_from_params(powder, cur_opt_level));
+    }
+    let percent = prob
+        .saturating_add(i32::from(has_lucky_stone))
+        .saturating_add(player_alchemy_bonus_pct)
+        .saturating_add(server_alchemy_bonus_pct)
+        .clamp(0, 100);
+    (percent as u16 * 100)
+        .checked_shr(u32::from(cur_opt_level.saturating_sub(11)))
+        .unwrap_or(0)
+}
+
+/// Whole percent for display. Rolls use `reinforce_chance_basis_points`.
 pub fn calc_reinforce_success_prob(
     elixir_params: &[isize; 4],
     lucky_powder_params: Option<&[isize; 4]>,
@@ -56,33 +76,28 @@ pub fn calc_reinforce_success_prob(
     player_alchemy_bonus_pct: i32,
     server_alchemy_bonus_pct: i32,
 ) -> u8 {
-    let mut prob = i32::from(unpack_reinforce_prob_from_params(elixir_params, cur_opt_level));
-    if let Some(powder) = lucky_powder_params {
-        if prob < 100 {
-            prob += i32::from(unpack_reinforce_prob_from_params(powder, cur_opt_level));
-        }
-    }
-    if prob < 100 && has_lucky_stone {
-        prob += 1;
-    }
-    prob += player_alchemy_bonus_pct;
-    if prob < 100 {
-        prob += server_alchemy_bonus_pct;
-    }
-    prob.clamp(10, 100) as u8
+    (reinforce_chance_basis_points(
+        elixir_params,
+        lucky_powder_params,
+        cur_opt_level,
+        has_lucky_stone,
+        player_alchemy_bonus_pct,
+        server_alchemy_bonus_pct,
+    ) / 100) as u8
 }
 
 /// Mirrors CEnchant_Reinforce::OnFailure (0x005EB6E0):
 /// - `roll_100` is `rand() % 100` (0..99).
-/// - When `astral_keep_plus4 == true` (iSRO v1.696 standard), consuming Astral at `opt >= 4` keeps `+4`.
-/// - When `astral_keep_plus4 == false` (exact ISROR-Rigid binary quirk at `0x005EB7AA..0x005EB7B3`),
+/// - 1.696 SN_ITEM_ETC_ARCHEMY_MAGICSTONE_ASTRAL_TT_DESC retains +4 at +4,
+///   and +5 thereafter. Pass the base grade, excluding advanced elixir.
+/// - When `use_astral_floor == false` (ISROR-Rigid behavior at `0x005EB7AA..0x005EB7B3`),
 ///   Astral is consumed and `opt` still resets to `0`.
 pub fn resolve_reinforce_failure(
     cur_opt_level: u8,
     roll_100: u8,
     is_indestructible: bool,
     prot: ReinforceProtection,
-    astral_keep_plus4: bool,
+    use_astral_floor: bool,
 ) -> ReinforceFailureOutcome {
     let mut fail_mask = ENCHANT_FAIL_OPT_RESET;
     let mut consumed_immortal = false;
@@ -131,7 +146,15 @@ pub fn resolve_reinforce_failure(
         0
     } else if cur_opt_level >= 4 && prot.has_astral {
         consumed_astral = true;
-        if astral_keep_plus4 { 4 } else { 0 }
+        if use_astral_floor {
+            fail_mask &= !ENCHANT_FAIL_OPT_RESET;
+            if cur_opt_level > 5 {
+                fail_mask |= ENCHANT_FAIL_DOWNGRADE;
+            }
+            cur_opt_level.min(5)
+        } else {
+            0
+        }
     } else {
         0
     };
@@ -196,9 +219,7 @@ mod tests {
 
     #[test]
     fn big_endian_param_unpacking_matches_0x5e8410() {
-        // Param1 = 0x64_50_3C_28 -> +0:100%, +1:80%, +2:60%, +3:40%
-        // Param2 = 0x1E_14_0F_0A -> +4:30%,  +5:20%, +6:15%, +7:10%
-        let params: [isize; 4] = [0x64503C28, 0x1E140F0A, 0x05030201, 0];
+        let params: [isize; 4] = [0x06000000, 0x64503C28, 0x1E140F0A, 0x05030201];
         assert_eq!(unpack_reinforce_prob_from_params(&params, 0), 100);
         assert_eq!(unpack_reinforce_prob_from_params(&params, 1), 80);
         assert_eq!(unpack_reinforce_prob_from_params(&params, 2), 60);
@@ -209,8 +230,29 @@ mod tests {
     }
 
     #[test]
+    fn packed_powder_variants_are_distinct_and_ultimate_rates_keep_fractions() {
+        let elixir = [100663296, 841489939, 286331153, 286002188];
+        let standard = [1, 1009262098, 303174162, 303174162];
+        let restricted = [1, 840832008, 134744072, 134744072];
+        let chance = |level, powder| reinforce_chance_basis_points(&elixir, powder, level, false, 0, 0);
+        assert_eq!(chance(0, None), 5_000);
+        assert_eq!(chance(0, Some(&standard)), 10_000);
+        assert_eq!(chance(3, Some(&standard)), 3_700);
+        assert_eq!(chance(3, Some(&restricted)), 2_700);
+        assert_eq!(chance(11, Some(&standard)), 3_000);
+        assert_eq!(chance(12, Some(&standard)), 1_500);
+        assert_eq!(chance(13, Some(&standard)), 750);
+        assert_eq!(chance(14, Some(&standard)), 375);
+        assert_eq!(chance(u8::MAX, None), 0);
+        assert_eq!(
+            calc_reinforce_success_prob(&elixir, Some(&restricted), 6, true, 5, 2),
+            33
+        );
+    }
+
+    #[test]
     fn failure_stones_immortal_steady_astral_work_accurately() {
-        // +5 fail with roll 10 (<50 -> destroy) + Immortal + Astral (v1.696 keep +4)
+        // +5 fail with roll 10 (<50 -> destroy) + Immortal + Astral.
         let prot = ReinforceProtection {
             has_immortal: true,
             has_steady: false,
@@ -221,7 +263,14 @@ mod tests {
         assert!(!out.destroyed);
         assert!(out.consumed_immortal);
         assert!(out.consumed_astral);
-        assert_eq!(out.new_opt_level, 4);
+        assert_eq!(out.new_opt_level, 5);
+        assert_eq!(out.fail_mask, 0);
+        let four = resolve_reinforce_failure(4, 10, false, prot, true);
+        assert_eq!(four.new_opt_level, 4);
+        assert!(four.consumed_astral && !four.consumed_immortal);
+        let above = resolve_reinforce_failure(9, 10, false, prot, true);
+        assert_eq!(above.new_opt_level, 5);
+        assert_eq!(above.fail_mask, ENCHANT_FAIL_DOWNGRADE);
 
         // Exact ISROR quirk check: astral_keep_plus4 = false resets to 0
         let out_isror = resolve_reinforce_failure(5, 10, false, prot, false);

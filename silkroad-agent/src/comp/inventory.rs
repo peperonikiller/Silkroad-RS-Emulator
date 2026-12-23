@@ -96,16 +96,27 @@ async fn apply_change(
 ) -> Result<(), sqlx::Error> {
     match change {
         InventoryChange::AddItem { slot, item } => {
-            sqlx::query!(
-                "INSERT INTO character_items(character_id, item_obj_id, upgrade_level, slot, variance, amount, durability) VALUES($1, $2, $3, $4, $5, $6, $7) ON CONFLICT(character_id, slot) DO UPDATE SET item_obj_id = EXCLUDED.item_obj_id, upgrade_level = EXCLUDED.upgrade_level, variance = EXCLUDED.variance, amount = EXCLUDED.amount, durability = EXCLUDED.durability",
-                character_id as i32,
-                item.reference.common.ref_id as i32,
-                item.type_data.upgrade_level().map(|a| a as i16).unwrap_or(0),
-                i16::from(storage_slot(u8::from(*slot))),
-                item.variance.map(|a| a as i64),
-                item.type_data.amount() as i16,
-                item.type_data.durability().map(|v| v as i32),
-            ).execute(&mut **tx).await?;
+            sqlx::query(
+                "INSERT INTO character_items
+                 (character_id, item_obj_id, upgrade_level, slot, variance, amount, durability, magic, advanced, sockets)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                 ON CONFLICT(character_id, slot) DO UPDATE SET
+                 item_obj_id = EXCLUDED.item_obj_id, upgrade_level = EXCLUDED.upgrade_level,
+                 variance = EXCLUDED.variance, amount = EXCLUDED.amount, durability = EXCLUDED.durability,
+                 magic = EXCLUDED.magic, advanced = EXCLUDED.advanced, sockets = EXCLUDED.sockets",
+            )
+            .bind(character_id as i32)
+            .bind(item.reference.common.ref_id as i32)
+            .bind(i16::from(item.type_data.upgrade_level().unwrap_or_default()))
+            .bind(i16::from(storage_slot(u8::from(*slot))))
+            .bind(item.variance.map(|a| a as i64))
+            .bind(item.type_data.amount() as i16)
+            .bind(item.type_data.durability().map(|v| v as i32))
+            .bind(item.saved_magic())
+            .bind(i16::from(item.advanced))
+            .bind(item.sockets.as_slice())
+            .execute(&mut **tx)
+            .await?;
         },
         InventoryChange::ChangeTypeData { slot, new_item, .. } => {
             sqlx::query!(
@@ -209,6 +220,9 @@ impl PlayerInventory {
                 .set_item(
                     slot,
                     Item {
+                        magic: item.magic,
+                        advanced: item.advanced,
+                        sockets: item.sockets,
                         reference: item_def,
                         variance: item.variance,
                         type_data,
@@ -224,7 +238,7 @@ impl PlayerInventory {
         let obj_type = ObjectType::from_type_id(&ref_data.common.type_id)?;
         if let ObjectType::Item(item_type) = obj_type {
             Some(match item_type {
-                ObjectItem::Equippable(_) | ObjectItem::Pet(_) => ItemTypeData::Equipment {
+                ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Trade(_) => ItemTypeData::Equipment {
                     durability: item.durability,
                     upgrade_level: item.upgrade_level,
                 },
@@ -260,6 +274,7 @@ fn fellow_equipment_reload_preserves_gear_fields() {
         let def = crate::world::packed_test_items().find_id(id).unwrap();
         assert!(matches!(ObjectType::from_type_id(&def.common.type_id), Some(ObjectType::Item(ObjectItem::Pet(_)))));
         let row = CharacterWorldItem {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3],
             slot: 17, reference_id: id, amount: 1, variance: Some(0), upgrade_level: 2, durability: Some(34),
         };
         let data = PlayerInventory::item_type_data_for(def, &row).unwrap();
