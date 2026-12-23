@@ -12,6 +12,7 @@ use crate::config::GameConfig;
 use crate::event::DamageReceiveEvent;
 use crate::ext::{ActionIdCounter, Navmesh};
 use crate::game::status::tests::dummy_skill;
+use crate::input::PlayerInputEvent;
 use crate::sync::SynchronizationCollector;
 use bevy::prelude::*;
 use cgmath::Vector3;
@@ -19,6 +20,7 @@ use silkroad_data::skilldata::{RefSkillData, SkillParam, SkillType, TargetOption
 use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use silkroad_game_base::{BadStatusType, GlobalPosition, Heading};
 use silkroad_navmesh::GlobalNavmesh;
+use silkroad_protocol::combat::{ActionTarget, DoActionType, PerformAction};
 use std::time::Duration;
 
 fn at(x: f32) -> Position {
@@ -48,6 +50,7 @@ fn world() -> App {
         .insert_resource(Navmesh::from(GlobalNavmesh::default()))
         .add_message::<StateTransitionEvent>()
         .add_message::<AgentGoalReachedEvent>()
+        .add_message::<PlayerInputEvent<PerformAction>>()
         .add_message::<DamageReceiveEvent>();
     #[cfg(feature = "riding-horses")]
     app.init_resource::<crate::game::mounts::Rides>();
@@ -202,4 +205,98 @@ fn a_root_stops_a_walk_at_once_and_reports_it() {
     assert_eq!(app.world_mut().resource_mut::<Messages<StateTransitionEvent>>().drain().count(), 2);
     assert!(!app.world().get::<GoalTracker>(player).unwrap().has_goal());
     assert!(app.world().get::<GoalTracker>(mob).unwrap().has_goal());
+}
+
+fn requests(app: &mut App) -> Vec<(Entity, PerformAction)> {
+    app.world_mut().resource_mut::<Messages<PlayerInputEvent<PerformAction>>>().drain()
+        .map(|request| (request.player, request.input)).collect()
+}
+
+fn debuffer(app: &mut App, distance: f32) -> (Entity, Entity, &'static RefSkillData) {
+    app.add_systems(Update, (apply_goal, run_transitions, movement).chain());
+    let player = spawn(app, 1, 0.);
+    app.world_mut().entity_mut(player).insert(Player::for_test("player"));
+    let mob = spawn(app, 2, distance);
+    app.world_mut().entity_mut(mob).insert(monster());
+    let mut skill = dummy_skill(SkillType::Action, vec![]);
+    skill.range = 100;
+    let skill: &'static _ = Box::leak(Box::new(skill));
+    app.world_mut().get_mut::<GoalTracker>(player).unwrap().switch_goal(AgentGoal::casting(mob, skill));
+    (player, mob, skill)
+}
+
+#[test]
+fn a_distant_debuff_walks_into_range_and_is_requested_once() {
+    let mut app = world();
+    let (player, _, skill) = debuffer(&mut app, 400.);
+    step(&mut app, 10);
+    assert!(app.world().entity(player).contains::<Moving>());
+    assert!(requests(&mut app).is_empty());
+    let mut sent = Vec::new();
+    for _ in 0..200 {
+        step(&mut app, 100);
+        sent.extend(requests(&mut app));
+    }
+    let [(source, PerformAction::Do(DoActionType::UseSkill { ref_id, target: ActionTarget::Entity(2) }))] = sent[..]
+    else {
+        panic!("expected one request for the monster");
+    };
+    assert_eq!((source, ref_id), (player, skill.ref_id));
+    let left = 400. - (app.world().get::<Position>(player).unwrap().location().0.x - 10_000.);
+    assert!(left <= 115. && left > 50., "stopped {left} away");
+    assert!(!app.world().get::<GoalTracker>(player).unwrap().has_goal());
+    assert_eq!(hits(&mut app), 0);
+}
+
+#[test]
+fn a_debuff_approach_ends_with_its_target_and_waits_while_the_caster_is_held() {
+    for end in ["dead", "gone"] {
+        let mut app = world();
+        let (player, mob, _) = debuffer(&mut app, 400.);
+        step(&mut app, 10);
+        if end == "dead" {
+            app.world_mut().entity_mut(mob).insert(Dead);
+        } else {
+            app.world_mut().despawn(mob);
+        }
+        step(&mut app, 10);
+        assert!(!app.world().get::<GoalTracker>(player).unwrap().has_goal(), "{end}");
+        // Like a cancelled attack, the last leg still runs to its end.
+        for _ in 0..200 {
+            step(&mut app, 100);
+            assert!(requests(&mut app).is_empty(), "{end}");
+        }
+        assert!(app.world().entity(player).contains::<Idle>(), "{end}");
+    }
+    for (kind, distance) in [(BadStatusType::Stun, 0.), (BadStatusType::Stun, 400.), (BadStatusType::Bind, 400.)] {
+        let mut app = world();
+        let (player, ..) = debuffer(&mut app, distance);
+        app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().bad_status.apply(kind, 5_000, 0, 1, 2);
+        step(&mut app, 10);
+        assert!(app.world().get::<GoalTracker>(player).unwrap().has_goal());
+        assert!(!app.world().entity(player).contains::<Moving>());
+        assert!(requests(&mut app).is_empty());
+    }
+}
+
+#[test]
+fn a_stun_during_a_swing_ends_it_but_only_players_lose_their_goal() {
+    let mut app = world();
+    app.add_systems(Update, action);
+    let [player, mob] = [1, 2].map(|uid| spawn(&mut app, uid, 0.));
+    app.world_mut().entity_mut(player).insert(Player::for_test("player"));
+    app.world_mut().entity_mut(mob).insert(monster());
+    for (source, target) in [(player, mob), (mob, player)] {
+        app.world_mut().get_mut::<GoalTracker>(source).unwrap().switch_goal(AgentGoal::attacking(target));
+        app.world_mut().get_mut::<ActiveStatusEffects>(source).unwrap()
+            .bad_status.apply(BadStatusType::Stun, 5_000, 0, 1, 9);
+        swing_at(&mut app, source, target);
+    }
+    step(&mut app, 10);
+    assert_eq!(hits(&mut app), 0);
+    for (source, keeps) in [(player, false), (mob, true)] {
+        let actor = app.world().entity(source);
+        assert!(actor.contains::<Idle>() && !actor.contains::<PerformingSkill>());
+        assert_eq!(actor.get::<GoalTracker>().unwrap().is_attacking(), keeps);
+    }
 }

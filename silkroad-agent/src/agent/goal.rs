@@ -15,6 +15,7 @@ use crate::ext::Navmesh;
 use crate::game::attack::{hostile_action_allowed, Attack};
 use crate::game::recovery::Recovery;
 use crate::game::macro_settings::MacroSession;
+use crate::input::PlayerInputEvent;
 use crate::world::monster_data::is_town;
 use crate::world::WorldData;
 use bevy::prelude::*;
@@ -22,7 +23,9 @@ use cgmath::num_traits::Pow;
 use cgmath::{InnerSpace, MetricSpace};
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_game_base::{AttackSkill, EquipmentSlot, GlobalPosition, Heading};
-use silkroad_protocol::combat::{DoActionResponseCode, PerformActionError, PerformActionResponse};
+use silkroad_protocol::combat::{
+    ActionTarget, DoActionResponseCode, DoActionType, PerformAction, PerformActionError, PerformActionResponse,
+};
 
 pub struct AttackingGoal {
     pub(crate) target: Entity,
@@ -51,6 +54,12 @@ pub struct FollowingGoal {
     pub(crate) distance_squared: f32,
 }
 
+/// Walk until a debuff reaches its target, then request the skill again.
+pub struct CastingGoal {
+    pub(crate) target: Entity,
+    pub(crate) skill: &'static RefSkillData,
+}
+
 #[derive(Default)]
 pub enum AgentGoal {
     #[default]
@@ -60,6 +69,7 @@ pub enum AgentGoal {
     PickingUp(PickingUpGoal),
     PerformingAction(ActionGoal),
     Following(FollowingGoal),
+    Casting(CastingGoal),
 }
 
 impl AgentGoal {
@@ -99,6 +109,10 @@ impl AgentGoal {
             target,
             distance_squared: distance * distance,
         })
+    }
+
+    pub fn casting(target: Entity, skill: &'static RefSkillData) -> Self {
+        Self::Casting(CastingGoal { target, skill })
     }
 
     pub fn is_none(&self) -> bool {
@@ -171,6 +185,7 @@ fn movement_release_does_not_cancel_combat_or_pickup() {
 pub(crate) fn apply_goal(
     mut query: Query<
         (
+            Entity,
             &GameEntity,
             &mut GoalTracker,
             &mut AgentStateQueue,
@@ -188,10 +203,12 @@ pub(crate) fn apply_goal(
         Without<Dead>,
     >,
     target_query: Query<(&Position, Option<&Dead>, Has<Monster>, Has<Player>), Without<Recovery>>,
+    identities: Query<&GameEntity>,
+    mut requests: MessageWriter<PlayerInputEvent<PerformAction>>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
 ) {
-    for (game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, macro_session, client, is_player, status) in query.iter_mut() {
+    for (entity, game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, macro_session, client, is_player, status) in query.iter_mut() {
         // Hold the goal while stunned. A rooted agent may still act in place.
         if goal.has_goal() && status.is_some_and(ActiveStatusEffects::is_action_blocked) {
             continue;
@@ -416,6 +433,44 @@ pub(crate) fn apply_goal(
                     };
                     state.push(Transition::new(AgentState::Moving(MovementTarget::Location(
                         target_location.with_y(height),
+                    ))));
+                }
+            },
+            AgentGoal::Casting(args) => {
+                let target = target_query.get(args.target).ok().filter(|(target_pos, dead, monster, _)| {
+                    dead.is_none()
+                        && *monster
+                        && !is_town(position.location().region())
+                        && !is_town(target_pos.location().region())
+                });
+                let (Some((target_pos, ..)), Ok(identity)) = (target, identities.get(args.target)) else {
+                    if let Some(client) = client {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                    }
+                    goal.reset();
+                    continue;
+                };
+                // Let a running swing or pickup end first.
+                if idle.is_none() && moving.is_none() {
+                    continue;
+                }
+                let weapon = inventory.and_then(|bag| bag.weapon()).map(|item| item.reference);
+                let range = AttackSkill::get_range_for_attack(args.skill, weapon) + 15.0;
+                if position.distance_to(target_pos) <= range * range {
+                    // Nothing is paid yet. The ordinary request path checks everything again.
+                    requests.write(PlayerInputEvent::new(entity, PerformAction::Do(DoActionType::UseSkill {
+                        ref_id: args.skill.ref_id,
+                        target: ActionTarget::Entity(identity.unique_id),
+                    })));
+                    goal.reset();
+                } else if !rooted {
+                    let destination = position.location().point_in_line_with_range(target_pos.location(), (range - 5.0).max(5.0));
+                    let height = match navmesh.height_for(destination) {
+                        Some(terrain_y) => target_pos.position().y.max(terrain_y),
+                        None => target_pos.position().y,
+                    };
+                    state.push(Transition::new(AgentState::Moving(MovementTarget::Location(
+                        destination.with_y(height),
                     ))));
                 }
             },

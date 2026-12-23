@@ -34,6 +34,9 @@ use tracing::warn;
 
 #[path="support.rs"]
 mod support;
+#[cfg(test)]
+#[path="action_tests.rs"]
+mod tests;
 type Actors<'w,'s>=Query<'w,'s,(
         Option<&'static Client>,
         &'static GameEntity,
@@ -93,12 +96,20 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
 }
 
-// Debuffs reach as far as an attack with the same weapon and also stop at town borders.
-fn debuff_in_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, from: &Position, to: &Position) -> bool {
+#[derive(Debug, PartialEq)]
+enum Reach { Ready, Approach, Forbidden }
+
+// Debuffs reach as far as an attack with the same weapon and also stop at town
+// borders. Distance alone makes the player walk closer, as an attack does.
+fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, from: &Position, to: &Position) -> Reach {
     let range = AttackSkill::get_range_for_attack(skill, weapon) + 20.0;
-    from.distance_to(to) <= range * range
-        && !is_town(from.location().region())
-        && !is_town(to.location().region())
+    if is_town(from.location().region()) || is_town(to.location().region()) {
+        Reach::Forbidden
+    } else if from.distance_to(to) <= range * range {
+        Reach::Ready
+    } else {
+        Reach::Approach
+    }
 }
 
 /// A pure debuff draws aggro like an attack that dealt no damage. The empty
@@ -150,14 +161,15 @@ fn debuffs_reach_as_far_as_attacks_and_not_into_town() {
     let mut skill = super::status::tests::dummy_skill(SkillType::Action, vec![]);
     skill.range = 100;
     let at = |x: f32| Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.));
-    assert!(debuff_in_reach(&skill, None, &at(0.), &at(120.)));
-    assert!(!debuff_in_reach(&skill, None, &at(0.), &at(121.)));
-    assert!(!debuff_in_reach(&skill, None, &at(0.), &at(5_000.)));
+    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(120.)), Reach::Ready);
+    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(121.)), Reach::Approach);
+    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(900.)), Reach::Approach);
     // Jangan, from data/town-regions-1696.tsv.
     let town = LocalPosition(silkroad_definitions::Region::new(25000), cgmath::Vector3::new(500., 0., 500.));
     let town = Position::new(town.to_global(), Heading(0.));
     assert!(is_town(town.location().region()));
-    assert!(!debuff_in_reach(&skill, None, &town, &town));
+    assert_eq!(debuff_reach(&skill, None, &town, &town), Reach::Forbidden);
+    assert_eq!(debuff_reach(&skill, None, &at(0.), &town), Reach::Forbidden);
 }
 
 #[test]
@@ -347,6 +359,7 @@ pub(crate) fn handle_action(
             if cap.is_some() || is_buff_or_imbue_skill(skill) {
                 let mut revive=None;
                 let mut friendly=None;
+                let mut approach=None;
                 if let Some(limit)=cap {
                     let Ok((Some(client),actor,..))=actors.get(event.player) else {continue};
                     let uid=match target {ActionTarget::Entity(uid) if *uid!=0=>*uid,_=>actor.unique_id};
@@ -385,11 +398,17 @@ pub(crate) fn handle_action(
                             continue;
                         }
                         let weapon = weapons.get(event.player).ok().and_then(|bag| bag.weapon()).map(|item| item.reference);
-                        let reachable = positions.get(event.player).is_ok_and(|from| positions.get(main)
-                            .is_ok_and(|to| debuff_in_reach(skill, weapon, from, to)));
-                        if !reachable {
-                            client.reject_action(PerformActionError::InvalidDistance);
+                        let (Ok(from), Ok(to)) = (positions.get(event.player), positions.get(main)) else {
+                            client.reject_action(PerformActionError::InvalidTarget);
                             continue;
+                        };
+                        match debuff_reach(skill, weapon, from, to) {
+                            Reach::Ready => {},
+                            Reach::Approach => approach = Some(main),
+                            Reach::Forbidden => {
+                                client.reject_action(PerformActionError::InvalidDistance);
+                                continue;
+                            },
                         }
                     }
                 }
@@ -423,16 +442,22 @@ pub(crate) fn handle_action(
                         };
                         Some(dest)
                     } else { None };
-                    if skill.consumed_mp > 0 {
-                        let Some(ref mut mana_ref) = mana else {
-                            client.reject_action(PerformActionError::InsufficientMP);
-                            continue;
-                        };
-                        if mana_ref.current_mana < skill.consumed_mp {
-                            client.reject_action(PerformActionError::InsufficientMP);
-                            continue;
+                    if skill.consumed_mp > 0
+                        && !mana.as_ref().is_some_and(|mana| mana.current_mana >= skill.consumed_mp)
+                    {
+                        client.reject_action(PerformActionError::InsufficientMP);
+                        continue;
+                    }
+                    // Only the distance is missing. Pay nothing until the
+                    // request comes back from there and passes every check.
+                    if let Some(target) = approach {
+                        if let Some(mut mind) = mind {
+                            mind.switch_goal(AgentGoal::casting(target, skill));
                         }
-                        mana_ref.spend(skill.consumed_mp);
+                        continue;
+                    }
+                    if let Some(mana) = mana.as_mut().filter(|_| skill.consumed_mp > 0) {
+                        mana.spend(skill.consumed_mp);
                     }
                     if skill.consumed_hp > 0 {
                         health.reduce(skill.consumed_hp);
