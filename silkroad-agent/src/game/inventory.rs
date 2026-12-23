@@ -611,6 +611,24 @@ fn take_usable_item(
     Ok((taken, effect, remaining))
 }
 
+// Check the deadline set by the previous successful use. The next item's
+// duration (or a changed status mask) must never shorten or extend it.
+fn ready_item_reuse(
+    timers: &super::hwan::Timers,
+    reference: &silkroad_data::itemdata::RefItemData,
+    european: bool,
+    status: u32,
+    now: Duration,
+) -> Option<(u32, u32, u32)> {
+    let timing = silkroad_data::itemdata::reuse_with_status(
+        reference.common.type_id.to_packed_le_bytes(),
+        reference.params,
+        european,
+        status,
+    );
+    timers.items.get(&timing.0).is_none_or(|end| *end <= now).then_some(timing)
+}
+
 pub(crate) fn handle_item_use_input(
     #[cfg(feature = "riding-horses")] mut rides: ResMut<super::mounts::Rides>,
     mut cmd: Commands,
@@ -711,7 +729,16 @@ pub(crate) fn handle_item_use_input(
             target.filter(|pos| super::reverse::allowed(pos, &navmesh)
                 && !settings.disabled_regions.contains(&pos.position().region().id()))
         } else { None };
-        let (family,ms,channel)=silkroad_data::itemdata::reuse(reference.common.type_id.to_packed_le_bytes(),reference.params,matches!(player.character.race,silkroad_game_base::Race::European));
+        let Some((family, ms, channel)) = ready_item_reuse(
+            &player.timers,
+            reference,
+            matches!(player.character.race, silkroad_game_base::Race::European),
+            status.bad_status.bitmask_u32(),
+            time.elapsed(),
+        ) else {
+            client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+            continue;
+        };
         #[cfg(feature = "riding-horses")]
         if matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Transport))))) {
@@ -720,7 +747,7 @@ pub(crate) fn handle_item_use_input(
                 channeling, pending_return_point, goal = goals.has_goal(), blocked = status.is_action_blocked(),
                 "704C transport scroll");
         }
-        if health.is_dead() || (channeling && channel>0) || player.timers.items.get(&family).is_some_and(|end|*end>time.elapsed()){
+        if health.is_dead() || (channeling && channel>0) {
             client.send(ItemUseResponse::Failure{error_code:INVALID_ITEM});continue
         }
         // Check both sides before dispatching any other use (including mounts).
@@ -1563,6 +1590,39 @@ mod item_use_tests {
         assert_eq!(remaining, 1);
         assert_eq!(inventory.get_item_at(slot).unwrap().stack_size(), 1);
         assert_eq!(inventory.changes().len(), 1);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to the local 1.696 Media.pk2"]
+    fn packed_potion_links_block_swaps_until_the_initiators_exact_deadline() {
+        use silkroad_game_base::BadStatusType::{Combustion, Panic};
+        let items = crate::world::packed_test_items();
+        let links = [[4, 5, 6, 7, 8, 9], [11, 12, 13, 14, 15, 16], [18, 19, 20, 21, 22, 23]];
+        let now = Duration::from_secs(33);
+        for (index, ids) in links.iter().enumerate() {
+            for &source in ids {
+                let item = items.find_id(source).unwrap();
+                for (eu, flat) in [(false, 1000), (true, 15000)] {
+                    let mut timers = crate::game::hwan::Timers::default();
+                    let mask = Panic.bit() | Combustion.bit();
+                    let (family, ms, channel) = ready_item_reuse(&timers, item, eu, mask, now).unwrap();
+                    let base = if source == ids[5] { 4000 } else { flat };
+                    assert_eq!((ms, channel), (base + if index < 2 { 4000 } else { 0 }, 0));
+                    let until = now + Duration::from_millis(ms.into());
+                    timers.items.insert(family, until);
+                    for (other, group) in links.iter().enumerate() {
+                        for &id in group {
+                            let target = items.find_id(id).unwrap();
+                            let ready = |t| ready_item_reuse(&timers, target, eu, 0, t).is_some();
+                            assert_eq!(ready(now), other != index);
+                            assert_eq!(ready(until - Duration::from_millis(1)), other != index);
+                            assert!(ready(until));
+                        }
+                    }
+                    assert_eq!(timers.items[&family], until);
+                }
+            }
+        }
     }
 
     #[test]

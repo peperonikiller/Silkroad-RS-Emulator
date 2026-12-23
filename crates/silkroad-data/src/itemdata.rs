@@ -244,17 +244,38 @@ impl RefItemData {
 }
 
 /// Shared item reuse family, delay and channel duration in milliseconds.
-/// Potion timing is race dependent. Scroll cast length is Param1 in Media.
-pub fn reuse(kind:[u8;4],params:[isize;4],european:bool)->(u32,u32,u32){
-    let [_,_,category,sub]=kind;
-    let key=u32::from_le_bytes(kind);
-    match (category,sub){
-        (1,1..=3)=>{
-            let grain=params[1]>0||params[3]>0;
-            (key,if grain{4000}else if european{15000}else{1000},0)
+pub fn reuse(kind: [u8; 4], params: [isize; 4], european: bool) -> (u32, u32, u32) {
+    reuse_with_status(kind, params, european, 0)
+}
+
+/// Snapshot the 1.696 B04C timer at successful use. The family is the packed
+/// consumable type, independent of stack, size and flat vs percentage recovery.
+/// The status bits are the 3057 mask tested at 00DAAEF9 and 00DAAF45.
+pub fn reuse_with_status(
+    kind: [u8; 4],
+    params: [isize; 4],
+    european: bool,
+    status: u32,
+) -> (u32, u32, u32) {
+    let key = u32::from_le_bytes(kind);
+    match kind {
+        [0x30, 0x0c, 1, link @ 1..=3] => {
+            let base = if params[1] != 0 || params[3] != 0 {
+                4000
+            } else if european {
+                15000
+            } else {
+                1000
+            };
+            let penalty = match link {
+                1 if status & (1 << 21) != 0 => 4000, // Panic
+                2 if status & (1 << 22) != 0 => 4000, // Combustion
+                _ => 0, // Vigor has its own link, even under both effects.
+            };
+            (key, base + penalty, 0)
         }
-        (3,1|3)=> (0xffff_0001,1000,params[0].clamp(0,600_000) as u32),
-        _=>(key,1000,0)
+        [_, _, 3, 1 | 3] => (0xffff_0001, 1000, params[0].clamp(0, 600_000) as u32),
+        _ => (key, 1000, 0),
     }
 }
 
@@ -438,6 +459,28 @@ impl FromStr for RefItemData {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn potion_timing_uses_the_consumed_item_and_only_its_link_penalty() {
+        for (link, flat, grain, penalty_bit) in [
+            (1, [220, 0, 0, 0], [0, 25, 0, 0], 1 << 21),
+            (2, [0, 0, 820, 0], [0, 0, 0, 25], 1 << 22),
+            (3, [120, 0, 120, 0], [0, 25, 0, 25], 0),
+        ] {
+            let kind = [0x30, 0x0c, 1, link];
+            for (eu, plain_ms) in [(false, 1000), (true, 15000)] {
+                for mask in [0, 1 << 21, 1 << 22, 0x0060_0000, 1 << 5] {
+                    let extra = if mask & penalty_bit != 0 { 4000 } else { 0 };
+                    for (item, base) in [(flat, plain_ms), (grain, 4000)] {
+                        assert_eq!(
+                            reuse_with_status(kind, item, eu, mask),
+                            (u32::from_le_bytes(kind), base + extra, 0)
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     const COLUMN_COUNT: usize = 125;
 
