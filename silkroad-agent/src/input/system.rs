@@ -36,7 +36,16 @@ use silkroad_protocol::world::{
 use silkroad_protocol::{IdentityInformation, KeepAlive};
 use skrillax_packet::Packet;
 use skrillax_stream::stream::DynamicPacket;
+use skrillax_server::{LogLimit, Received};
 use std::time::Instant;
+
+/// Packets handled per client and tick. The rest stays queued in order for the
+/// next tick, and a full queue stops the network reader. At the default 128
+/// ticks per second this is 2048 packets per second, far beyond real play.
+const PACKET_BUDGET: usize = 16;
+/// Signing in and picking a character is a slow exchange of single requests,
+/// some of which reach the database.
+const LOBBY_PACKET_BUDGET: usize = 4;
 
 macro_rules! handle_packets {
     ($packet:expr, $cmd:expr, $entity:expr, [$( $ty:ty ),*]) => {{
@@ -49,13 +58,12 @@ macro_rules! handle_packets {
                     ));
                 }
             )*
-            unhandled => {
-                println!("Unhandled packet opcode: {unhandled}");
-            }
+            _ => return Err($packet),
         }
     }};
 }
 
+/// Returns the packet when nothing handles it, or its type does not match its opcode.
 fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) -> Result<(), DynamicPacket> {
     if packet.opcode() == KeepAlive::ID {
         return Ok(());
@@ -205,12 +213,14 @@ pub(crate) fn handle_packet_inputs(
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,
     mut disconnect_events: MessageWriter<ClientDisconnectedEvent>,
+    mut unhandled: Local<LogLimit>,
 ) {
     for (entity, client, mut last_action, health, recovery) in query.iter_mut() {
         let mut had_action = false;
-        loop {
-            match client.next() {
-                Ok(Some(packet)) => {
+        let budget = if health.is_some() { PACKET_BUDGET } else { LOBBY_PACKET_BUDGET };
+        for _ in 0..budget {
+            match client.next_received() {
+                Ok(Some(Received { packet, length })) => {
                     had_action = true;
                     if !accepts_player_packet(packet.opcode(), health, recovery, time.elapsed()) {
                         continue;
@@ -224,7 +234,14 @@ pub(crate) fn handle_packet_inputs(
                         continue;
                     }
                     if let Err(invalid) = dispatch_events(packet, &mut cmd, entity) {
-                        println!("Packet had opcode different from type: {:?}", invalid.opcode());
+                        if let Some(suppressed) = unhandled.permit(Instant::now()) {
+                            tracing::warn!(
+                                opcode = %format_args!("{:#06x}", invalid.opcode()),
+                                length,
+                                suppressed,
+                                "Unhandled packet"
+                            );
+                        }
                     }
                 },
                 Ok(None) => {
@@ -272,4 +289,131 @@ pub(crate) fn handle_identity_information(
         let client = query.get(event.player).unwrap();
         send_identity_information(client, port);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::logout::ExitCommand;
+    use silkroad_protocol::auth::LogoutMode;
+    use skrillax_server::{Connection, DetachedPeer};
+    use std::time::Duration;
+
+    #[derive(Resource, Default)]
+    struct Seen {
+        pages: Vec<u8>,
+        exits: Vec<bool>,
+        busiest_tick: usize,
+        disconnects: usize,
+    }
+
+    fn observe(
+        mut lists: MessageReader<PlayerInputEvent<PartyMatchingListRequest>>,
+        mut exits: MessageReader<PlayerInputEvent<ExitCommand>>,
+        mut disconnects: MessageReader<ClientDisconnectedEvent>,
+        mut seen: ResMut<Seen>,
+    ) {
+        let pages: Vec<_> = lists.read().map(|event| event.input.page).collect();
+        seen.busiest_tick = seen.busiest_tick.max(pages.len());
+        seen.pages.extend(pages);
+        seen.exits
+            .extend(exits.read().map(|event| matches!(event.input, ExitCommand::Begin(_))));
+        seen.disconnects += disconnects.read().count();
+    }
+
+    fn app(joined: bool) -> (App, Entity, DetachedPeer) {
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .init_resource::<Seen>()
+            .insert_resource(GameConfig {
+                client_timeout: 30,
+                ..Default::default()
+            })
+            .add_message::<ClientDisconnectedEvent>()
+            .add_message::<PlayerInputEvent<PartyMatchingListRequest>>()
+            .add_message::<PlayerInputEvent<ExitCommand>>()
+            .add_systems(First, handle_packet_inputs)
+            .add_systems(PostUpdate, observe);
+        let (connection, peer) = Connection::detached();
+        let now = Instant::now();
+        app.world_mut().resource_mut::<Time<Real>>().update_with_instant(now);
+        let client = app.world_mut().spawn((Client(connection), LastAction(now))).id();
+        if joined {
+            app.world_mut().entity_mut(client).insert(Health::new(100));
+        }
+        (app, client, peer)
+    }
+
+    fn flood(joined: bool, budget: usize) {
+        let (mut app, _, peer) = app(joined);
+        for page in 0..100 {
+            assert!(peer.push(PartyMatchingListRequest { page }));
+        }
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().pages.len(), budget);
+        for _ in 0..100 {
+            app.update();
+        }
+        let seen = app.world().resource::<Seen>();
+        assert_eq!(seen.busiest_tick, budget);
+        assert_eq!(seen.pages, (0..100).collect::<Vec<_>>(), "nothing lost or reordered");
+        assert_eq!(seen.disconnects, 0);
+    }
+
+    #[test]
+    fn a_flood_is_spread_over_ticks_in_order() {
+        flood(true, PACKET_BUDGET);
+    }
+
+    #[test]
+    fn a_flood_before_sign_in_gets_a_smaller_budget() {
+        flood(false, LOBBY_PACKET_BUDGET);
+    }
+
+    #[test]
+    fn exit_and_cancel_keep_their_order_across_the_budget_boundary() {
+        let (mut app, _, peer) = app(true);
+        for page in 0..PACKET_BUDGET as u8 - 1 {
+            peer.push(PartyMatchingListRequest { page });
+        }
+        peer.push(LogoutRequest {
+            mode: LogoutMode::Logout,
+        });
+        peer.push(CancelLogout);
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().exits, [true]);
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().exits, [true, false]);
+    }
+
+    #[test]
+    fn a_keepalive_still_queued_behind_a_flood_does_not_time_the_client_out() {
+        let (mut app, client, peer) = app(true);
+        for page in 0..100 {
+            peer.push(PartyMatchingListRequest { page });
+        }
+        peer.push(KeepAlive);
+        let start = app.world().get::<LastAction>(client).unwrap().0;
+        for second in 1..=60 {
+            let now = start + Duration::from_secs(second);
+            app.world_mut().resource_mut::<Time<Real>>().update_with_instant(now);
+            app.update();
+            let expected = usize::from(second > 7 + 30);
+            assert_eq!(app.world().resource::<Seen>().disconnects > 0, expected == 1, "{second}");
+        }
+    }
+
+    #[test]
+    fn a_closed_client_is_reported_only_after_its_queued_packets() {
+        let (mut app, _, peer) = app(true);
+        for page in 0..PACKET_BUDGET as u8 + 1 {
+            peer.push(PartyMatchingListRequest { page });
+        }
+        drop(peer);
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().disconnects, 0);
+        app.update();
+        let seen = app.world().resource::<Seen>();
+        assert_eq!((seen.pages.len(), seen.disconnects), (PACKET_BUDGET + 1, 1));
+    }
 }
