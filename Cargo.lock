@@ -5495,6 +5495,8 @@ name = "skrillax-server"
 version = "0.1.0"
 dependencies = [
  "kanal",
+ "skrillax-packet",
+ "skrillax-serde",
  "skrillax-stream",
  "tokio",
  "tokio-util",

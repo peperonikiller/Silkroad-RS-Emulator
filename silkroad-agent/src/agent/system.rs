@@ -112,6 +112,9 @@ pub(crate) fn movement_input(
                 }
                 let local_position = position.position().to_local();
                 let target_loc = LocalLocation(region.into(), Vector2::new(x.into(), z.into()));
+                if navmesh.leaves_navmesh(position.location(), target_loc.to_global()) {
+                    continue;
+                }
                 let client_y = f32::from(y);
                 // Preserve client vertical coordinates on bridges, stairs, city walls, and elevated meshes
                 // where the terrain-only heightmap reports the ground below the object.
@@ -1027,7 +1030,8 @@ pub(crate) fn movement(
             },
         };
 
-        let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id());
+        let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
+            || navmesh.leaves_navmesh(pos.location(), next_location);
         if !blocked && monster {
             if let Some(height) = navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region())) {
                 pos.step(next_location.with_y(height), heading);

@@ -549,6 +549,14 @@ fn valid_listing(details: &PartyMatchingSettings) -> bool {
         && !details.title.trim().is_empty()
 }
 
+/// Building a page walks every listing. Requests that pile up within one tick
+/// only need the answer to the last one, which is what the window shows.
+fn latest_pages<'a>(
+    requests: impl Iterator<Item = &'a PlayerInputEvent<PartyMatchingListRequest>>,
+) -> HashMap<Entity, u8> {
+    requests.map(|event| (event.player, event.input.page)).collect()
+}
+
 pub(crate) fn matching(
     guilds: Res<Directory>,
     mut parties: ResMut<Parties>,
@@ -643,13 +651,13 @@ pub(crate) fn matching(
         }
     }
 
-    for event in lists.read() {
-        let Ok(player) = players.get(event.player) else {
+    for (viewer, requested_page) in latest_pages(lists.read()) {
+        let Ok(player) = players.get(viewer) else {
             continue;
         };
         let own_listing = parties
             .memberships
-            .get(&event.player)
+            .get(&viewer)
             .copied()
             .filter(|id| parties.listings.contains_key(id));
         let mut ordered: Vec<(u32, &PartyMatchingSettings)> = Vec::with_capacity(parties.listings.len());
@@ -667,7 +675,7 @@ pub(crate) fn matching(
             }
         }
         let page_count = ordered.len().div_ceil(MATCHING_PAGE_SIZE).max(1) as u8;
-        let page = event.input.page.min(page_count - 1);
+        let page = requested_page.min(page_count - 1);
         let entries = ordered
             .into_iter()
             .skip(usize::from(page) * MATCHING_PAGE_SIZE)
@@ -906,6 +914,15 @@ pub(crate) fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_list_requests_are_answered_once_with_the_last_page() {
+        let mut world = World::new();
+        let [a, b] = std::array::from_fn(|_| world.spawn_empty().id());
+        let requests = [(a, 0), (a, 1), (b, 4), (a, 2)]
+            .map(|(player, page)| PlayerInputEvent::new(player, PartyMatchingListRequest { page }));
+        assert_eq!(latest_pages(requests.iter()), HashMap::from([(a, 2), (b, 4)]));
+    }
 
     #[test]
     fn solo_publisher_can_directly_invite_with_matching_settings() {
