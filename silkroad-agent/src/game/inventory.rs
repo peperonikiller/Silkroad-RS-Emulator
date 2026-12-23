@@ -65,7 +65,6 @@ use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
 const INVALID_ITEM: u16 = 0x1803;
-const STORAGE_DEPOSIT_FEE_GOLD: u64 = 100;
 const MAX_SHOP_INTERACTION_DISTANCE_SQ: f32 = 500.0 * 500.0;
 
 pub(crate) fn current_unix_ms() -> i64 {
@@ -209,13 +208,9 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                if gold.amount() < STORAGE_DEPOSIT_FEE_GOLD {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::NotEnoughGold));
-                    continue;
-                }
-                match chest.deposit_from_inventory(&mut inventory, inv_slot, chest_slot) {
+                let highest_level = level.max_level_reached().max(level.current_level());
+                match chest.deposit_with_fee(&mut inventory, inv_slot, chest_slot, &mut gold, highest_level) {
                     Ok(ops) => {
-                        gold.spend(STORAGE_DEPOSIT_FEE_GOLD);
                         save_storage(
                             &mut progression, &mut vitals, &tasks, &pool, player,
                             &mut inventory, Some(gold.amount()), ops,
@@ -1354,6 +1349,7 @@ mod item_use_tests {
             can_drop: true,
             public_drop: true,
             can_store: true,
+            storage_unit_price: 0,
             standard_exchange_flags: false,
             max_stack_size: 20,
             durability_range: [0; 2],

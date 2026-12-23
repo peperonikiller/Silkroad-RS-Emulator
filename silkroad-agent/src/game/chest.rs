@@ -673,7 +673,30 @@ impl AccountChest {
         Ok(vec![op])
     }
 
-    pub(crate) fn deposit_from_inventory(
+    pub(crate) fn deposit_with_fee(
+        &mut self,
+        inventory: &mut PlayerInventory,
+        inv_slot: MainInventorySlot,
+        chest_slot: u8,
+        wallet: &mut GoldPouch,
+        highest_level: u8,
+    ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
+        let item = inventory.get_item_at(inv_slot).ok_or(InventoryOperationError::InvalidTarget)?;
+        Self::check_storage_item(item)?;
+        let fee = silkroad_data::itemdata::storage_deposit_fee(
+            highest_level, item.reference.storage_unit_price, item.stack_size(),
+        );
+        if fee > wallet.amount() {
+            return Err(InventoryOperationError::NotEnoughGold);
+        }
+        let ops = self.deposit_from_inventory(inventory, inv_slot, chest_slot)?;
+        if fee > 0 {
+            wallet.spend(fee);
+        }
+        Ok(ops)
+    }
+
+    fn deposit_from_inventory(
         &mut self,
         inventory: &mut PlayerInventory,
         inv_slot: MainInventorySlot,
@@ -882,6 +905,7 @@ mod tests {
             can_drop: true,
             public_drop: false,
             can_store: true,
+            storage_unit_price: 24,
             standard_exchange_flags: false,
             max_stack_size: max_stack,
             durability_range: [max_durability; 2],
@@ -1168,6 +1192,30 @@ mod tests {
     }
 
     #[test]
+    fn charged_deposits_spend_only_on_success_and_free_tier_accepts_empty_wallet() {
+        let mut chest = AccountChest::default();
+        let mut inv = PlayerInventory::for_test(18);
+        let bag = inv.slot_from_raw(17).unwrap();
+        let mut wallet = GoldPouch::new(71);
+        inv.put_item_at(bag, stack_item(consumable_def(4, 50), 3)).unwrap();
+        assert!(matches!(chest.deposit_with_fee(&mut inv, bag, 5, &mut wallet, 73),
+                         Err(InventoryOperationError::NotEnoughGold)));
+        assert!(chest.get_item(5).is_none());
+        assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 3);
+        assert_eq!(wallet.amount(), 71);
+        wallet.gain(1);
+        assert!(chest.deposit_with_fee(&mut inv, bag, 250, &mut wallet, 73).is_err());
+        assert_eq!(wallet.amount(), 72);
+        chest.deposit_with_fee(&mut inv, bag, 5, &mut wallet, 73).unwrap();
+        assert_eq!(wallet.amount(), 0);
+        assert!(chest.deposit_with_fee(&mut inv, bag, 5, &mut wallet, 73).is_err());
+        inv.put_item_at(bag, equip_item(equipment_def(80))).unwrap();
+        chest.deposit_with_fee(&mut inv, bag, 6, &mut wallet, 72).unwrap();
+        assert_eq!(chest.get_item(6).unwrap().reference.ref_id(), 80);
+        assert_eq!(wallet.amount(), 0);
+    }
+
+    #[test]
     fn blocked_storage_items_cannot_enter_via_a_swap_or_leave_partial_changes() {
         use silkroad_game_base::ChangeTracked;
         let mut inv = PlayerInventory::for_test(18);
@@ -1206,6 +1254,8 @@ mod tests {
         assert!(!items.find_id(2147).unwrap().can_store);
         assert!(!items.find_id(2200).unwrap().can_store);
         let scroll = items.find_id(24423).unwrap();
+        assert_eq!(items.find_id(10739).unwrap().storage_unit_price, 24);
+        assert_eq!(scroll.storage_unit_price, 0);
         assert!(!scroll.public_drop && scroll.can_store);
         inv.put_item_at(bag, stack_item(scroll, 1)).unwrap();
         chest.deposit_from_inventory(&mut inv, bag, 32).unwrap();

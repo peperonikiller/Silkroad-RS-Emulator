@@ -459,6 +459,7 @@ mod tests {
             can_drop: true,
             public_drop: false,
             can_store: true,
+            storage_unit_price: 0,
             standard_exchange_flags: false,
             max_stack_size,
             durability_range: [0; 2],

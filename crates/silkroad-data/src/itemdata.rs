@@ -165,6 +165,8 @@ pub struct RefItemData {
     pub public_drop: bool,
     /// Personal storage permission (1.696 item column 19, high bit).
     pub can_store: bool,
+    /// Gold per unit in the personal storage deposit prompt, column 30.
+    pub storage_unit_price: u32,
     /// Conservative player exchange allowlist based on ordinary packed items.
     /// This is independent of the vendor price and ground drop permission.
     pub standard_exchange_flags: bool,
@@ -179,6 +181,12 @@ pub struct RefItemData {
     pub params: [isize; 4],
     pub linked_skill: Option<String>,
     pub combat: ItemCombatStats,
+}
+
+/// iSRO 1.696 checks the highest level reached, including after a level loss.
+/// The personal storage dialog counts a piece of equipment as one unit.
+pub fn storage_deposit_fee(highest_level: u8, unit_price: u32, quantity: u16) -> u64 {
+    if highest_level <= 72 { 0 } else { u64::from(unit_price) * u64::from(quantity.max(1)) }
 }
 
 impl RefItemData {
@@ -361,6 +369,7 @@ impl FromStr for RefItemData {
             can_drop: can_drop == 1,
             public_drop: elements.get(20) == Some(&"3") && can_drop == 1,
             can_store: col_u8(19) & 0x80 != 0,
+            storage_unit_price: elements.get(30).ok_or(ParseError::MissingColumn(30))?.parse()?,
             standard_exchange_flags: elements.get(7) == Some(&"0")
                 && elements.get(16..20) == Some(&["1", "1", "1", "255"][..]),
             params: [
@@ -489,6 +498,17 @@ mod test {
         assert_eq!(item.rarity, RefItemRarity::Seal);
         assert!(item.can_drop);
         assert_eq!(item.max_stack_size, 50);
+    }
+
+    #[test]
+    fn deposit_quotes_use_the_storage_price_and_max_level_boundary() {
+        let mut row = item_row();
+        row[30] = "24".into();
+        let unit = parse_row(row).unwrap().storage_unit_price;
+        assert_eq!(storage_deposit_fee(72, unit, 3), 0);
+        assert_eq!(storage_deposit_fee(73, unit, 0), 24);
+        assert_eq!(storage_deposit_fee(110, unit, 3), 72);
+        assert_eq!(storage_deposit_fee(110, 0, 20), 0);
     }
 
     #[test]

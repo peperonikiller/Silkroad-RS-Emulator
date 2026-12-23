@@ -136,7 +136,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "store-gear" | "retrieve-gear" | "retrieved-gear" => {
                 assert_eq!(slots(6), Some((3, 47)));
-                assert_eq!(spawn.gold, if mode == "store-gear" { 99938 } else { 99838 });
+                let fee = silkroad_data::itemdata::storage_deposit_fee(spawn.max_level.max(spawn.level), 24, 1);
+                assert_eq!(spawn.gold, if mode == "store-gear" { 99938 } else { 99938 - fee });
                 if mode == "retrieve-gear" {
                     assert_eq!(inventory.len(), 1);
                     assert_eq!(slots(17), None);
