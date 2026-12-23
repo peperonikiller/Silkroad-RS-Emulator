@@ -53,6 +53,10 @@ use tracing::info;
 fn main() {
     let configuration = get_config();
     let server_id = configuration.server_id;
+    let cluster_cfg = cluster_router::ClusterBridgeConfig::load(server_id).unwrap_or_else(|error| {
+        eprintln!("{error}");
+        std::process::exit(1);
+    });
     let external_addr = match &configuration.external_address {
         Some(addr) => SocketAddr::from_str(addr),
         None => format!("127.0.0.1:{}", configuration.listen_port).parse(),
@@ -105,7 +109,6 @@ fn main() {
     let character_persistence = CharacterPersistence::new(db_pool.clone());
 
     let cluster_bridge = cluster_router::AgentClusterBridge::default();
-    let cluster_cfg = cluster_router::ClusterBridgeConfig::load_default(server_id);
     cluster_bridge.spawn_shard_link(&runtime, cluster_cfg, external_addr, shutdown.clone());
 
     info!("Listening for clients");
