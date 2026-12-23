@@ -101,7 +101,7 @@ async fn join(east: bool, transferred: bool, full: bool, bundle: Option<bundle::
         .register_incoming::<ExchangeCompleted>()
         .register_incoming::<ExchangeCancelled>()
         .register_incoming::<ExchangePeerUpdate>()
-        .register_incoming::<ExchangePeerItems>()
+        .register_incoming::<ExchangeSnapshot>()
         .build()?;
     let (mut reader, mut writer) = TcpStream::connect(addr).await?.into_silkroad_stream(registry);
     silkroad_protocol::wire_entity::WireEntityCatalog::install(&reader.context());
@@ -131,6 +131,7 @@ async fn join(east: bool, transferred: bool, full: bool, bundle: Option<bundle::
     let _: CharacterSpawnStart = receive(&mut reader).await;
     let spawn: CharacterSpawn = receive(&mut reader).await;
     assert_eq!(spawn.character_name, name);
+    reader.context().set(ExchangeViewer(spawn.unique_id));
 
     let items = &spawn.inventory.items.as_ref().unwrap().inner;
     if let Some(step) = bundle {
@@ -217,6 +218,12 @@ async fn edit(a: &mut Peer, b: &mut Peer, data: Op) -> TestResult<()> {
                 trade_slot: 0,
             },
         ) if s == inventory_slot => {
+            let ExchangeSnapshot::Local(own) = receive(&mut a.reader).await else {
+                panic!("expected owner's offer")
+            };
+            assert_eq!((own.owner, own.rows.len()), (a.uid, 1));
+            assert_eq!((own.rows[0].inventory_slot, own.rows[0].item.slot), (inventory_slot, 0));
+            check_item(&own.rows[0].item, a.weapon);
             let ExchangePeerUpdate::Item(item) = receive(&mut b.reader).await else {
                 panic!("missing item")
             };
@@ -227,7 +234,13 @@ async fn edit(a: &mut Peer, b: &mut Peer, data: Op) -> TestResult<()> {
             assert!(matches!(receive(&mut b.reader).await,ExchangePeerUpdate::Gold{amount:n} if n==amount));
         },
         (Op::RemoveOffer { trade_slot: 0 }, Ack::RemoveOffer { trade_slot: 0 }) => {
-            let list: ExchangePeerItems = receive(&mut b.reader).await;
+            let ExchangeSnapshot::Local(own) = receive(&mut a.reader).await else {
+                panic!("expected empty owner grid")
+            };
+            assert!(own.owner == a.uid && own.rows.is_empty());
+            let ExchangeSnapshot::Peer(list) = receive(&mut b.reader).await else {
+                panic!("expected empty peer grid")
+            };
             assert_eq!(list.owner, a.uid);
             assert!(list.rows.is_empty());
         },

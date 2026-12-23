@@ -5,7 +5,7 @@ use crate::game::chest::build_item_content_data;
 use bevy::prelude::Entity;
 use silkroad_game_base::{Inventory, MainInventorySlot};
 use silkroad_protocol::{
-    exchange::{ExchangePeerItems, ExchangePeerUpdate},
+    exchange::{ExchangeLocalItems, ExchangePeerItems, ExchangePeerUpdate, LocalOfferRow},
     inventory::{
         InventoryItemData, InventoryOperationError as Failure, InventoryOperationRequest as Request,
         InventoryOperationResponseData as Ack, InventoryOperationResult, RentInfo,
@@ -19,6 +19,7 @@ pub(crate) enum PeerChange {
 
 pub(crate) struct Accepted {
     pub reply: InventoryOperationResult,
+    pub owner_items: Option<ExchangeLocalItems>,
     pub peer: Entity,
     pub change: PeerChange,
 }
@@ -64,36 +65,53 @@ impl Exchanges {
         };
         let side = usize::from(player == players[1]);
         let peer = players[1 - side];
-        let (reply, change) = match *request {
+        // The official completion handler removes only items in its local
+        // offer grid. Rebuild that grid from authoritative rows after B034.
+        // Validate the retained rows first so a stale offer cannot change
+        // terms or clear either confirmation before returning an error.
+        let snapshot = |omit: Option<u8>| -> Result<ExchangeLocalItems, Error> {
+            let mut rows = Vec::new();
+            for (index, value) in terms.offers[side].items.iter().enumerate() {
+                let trade_slot = index as u8;
+                if Some(trade_slot) == omit {
+                    continue;
+                }
+                if let Some(item) = value {
+                    rows.push(LocalOfferRow {
+                        inventory_slot: MainInventorySlot::Bag(item.slot).as_raw(),
+                        item: content(inventory, *item, trade_slot)?,
+                    });
+                }
+            }
+            Ok(ExchangeLocalItems { owner: owner_uid, rows })
+        };
+        let (reply, change, owner_items) = match *request {
             Request::OfferItem { inventory_slot } => {
                 let offer = OfferedItem::from_bag(inventory, inventory_slot)?;
                 let mut item = content(inventory, offer, 0)?;
+                let mut local = snapshot(None)?;
                 let trade_slot = self.add(player, offer)?;
                 item.slot = trade_slot;
+                let rows = &mut local.rows;
+                let index = rows.partition_point(|row| row.item.slot < trade_slot);
+                rows.insert(index, LocalOfferRow { inventory_slot, item: item.clone() });
                 (
                     Ack::OfferItem {
                         inventory_slot,
                         trade_slot,
                     },
                     PeerChange::Update(ExchangePeerUpdate::Item(item)),
+                    Some(local),
                 )
             },
             Request::RemoveOffer { trade_slot } => {
-                // Prepare a complete replacement before modifying terms. The
-                // peer must not receive the owner's private bag positions.
-                let slots = &terms.offers[side].items;
-                let mut rows = Vec::new();
-                for (index, value) in slots.iter().enumerate() {
-                    if index as u8 != trade_slot {
-                        if let Some(item) = value {
-                            rows.push(content(inventory, *item, index as u8)?);
-                        }
-                    }
-                }
+                let local = snapshot(Some(trade_slot))?;
+                let rows = local.rows.iter().map(|row| row.item.clone()).collect();
                 self.remove(player, trade_slot)?;
                 (
                     Ack::RemoveOffer { trade_slot },
                     PeerChange::Replace(ExchangePeerItems { owner: owner_uid, rows }),
+                    Some(local),
                 )
             },
             Request::OfferGold { amount } => {
@@ -101,12 +119,14 @@ impl Exchanges {
                 (
                     Ack::OfferGold { amount },
                     PeerChange::Update(ExchangePeerUpdate::Gold { amount }),
+                    None,
                 )
             },
             _ => return Err(Failure::CannotTrade),
         };
         Ok(Accepted {
             reply: InventoryOperationResult::Success(reply),
+            owner_items,
             peer,
             change,
         })
@@ -196,6 +216,9 @@ mod tests {
         ));
         let first = send(&mut sessions, &bag, add(23)).unwrap();
         assert_eq!(first.peer, b);
+        let snapshot = first.owner_items.unwrap();
+        assert_eq!(snapshot.owner, 101);
+        assert_eq!((snapshot.rows[0].inventory_slot, snapshot.rows[0].item.slot), (23, 0));
         assert!(matches!(
             first.reply,
             InventoryOperationResult::Success(Ack::OfferItem {
@@ -204,6 +227,10 @@ mod tests {
             })
         ));
         let second = send(&mut sessions, &bag, add(19)).unwrap();
+        let slots = |items: Option<ExchangeLocalItems>| {
+            items.unwrap().rows.iter().map(|r| (r.inventory_slot, r.item.slot)).collect::<Vec<_>>()
+        };
+        assert_eq!(slots(second.owner_items), [(23, 0), (19, 1)]);
         let PeerChange::Update(ExchangePeerUpdate::Item(item)) = second.change else {
             panic!("expected item")
         };
@@ -222,6 +249,7 @@ mod tests {
         assert_eq!(sessions.confirm(a), Err(Error::Duplicate));
         bag.set_item(input(19), blade(42)).unwrap();
         let removed = send(&mut sessions, &bag, remove(0)).unwrap();
+        assert_eq!(slots(removed.owner_items), [(19, 1)]);
         let PeerChange::Replace(reload) = removed.change else {
             panic!("expected replacement")
         };
@@ -229,6 +257,7 @@ mod tests {
         sessions.confirm(a).unwrap();
         let last = send(&mut sessions, &bag, remove(1)).unwrap();
         assert!(matches!(last.change, PeerChange::Replace(items) if items.rows.is_empty()));
+        assert!(slots(last.owner_items).is_empty());
         assert_eq!(sessions.confirm(a), Err(Error::Empty));
         assert_eq!(bag.items().count(), 2);
         assert!(bag.changes().is_empty());

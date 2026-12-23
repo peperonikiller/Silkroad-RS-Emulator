@@ -86,12 +86,67 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
 }
 
+// Buffs start only after all target and resource checks succeed. A forced
+// transition also halts continuous movement, which outranks ordinary Idle.
+// Preserve a stationary player's attack goal when applying a weapon imbue.
+fn stop_cast_movement(mind: &mut GoalTracker, queue: &mut AgentStateQueue, moving: bool) {
+    if moving || (mind.has_goal() && mind.can_stop_movement()) {
+        mind.reset();
+        queue.clear();
+        queue.push(Transition::force(AgentState::Idle));
+    }
+}
+
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_grass_walk_speed_ranks_keep_moving() {
+    let skills = crate::world::packed_test_skills();
+    let mut counts = (0, 0);
+    for rank in skills.iter() {
+        let speed = matches!(rank.group, 260 | 262 | 769);
+        assert_eq!(rank.is_grass_walk_speed_buff(), speed, "{}", rank.id);
+        if speed {
+            counts.0 += 1;
+        } else if matches!(rank.group, 261 | 768) {
+            counts.1 += 1;
+        }
+    }
+    assert_eq!(counts, (32, 20));
+}
+
+#[test]
+fn accepted_support_stops_moving_and_queued_travel_only() {
+    use crate::agent::{component::AgentGoalReachedEvent, state::*};
+    use silkroad_game_base::Heading;
+    let mut app = App::new();
+    app.add_message::<StateTransitionEvent>()
+        .add_message::<AgentGoalReachedEvent>()
+        .add_systems(Update, run_transitions);
+    let mut mind = GoalTracker::default();
+    let mut queue = AgentStateQueue::default();
+    let target = MovementTarget::Direction(Heading(90.));
+    mind.switch_goal_notified(AgentGoal::moving_in_direction(Heading(90.)));
+    queue.push(Transition::new(AgentState::Moving(target)));
+    stop_cast_movement(&mut mind, &mut queue, true);
+    assert!(!mind.has_goal() && !mind.should_notify());
+    let actor = app.world_mut().spawn((queue, Moving::new(target))).id();
+    app.update();
+    assert!(app.world().entity(actor).contains::<Idle>());
+    let mut queue = AgentStateQueue::default();
+    mind.switch_goal(AgentGoal::follow(actor, 10.));
+    stop_cast_movement(&mut mind, &mut queue, false);
+    assert!(!mind.has_goal());
+    mind.switch_goal(AgentGoal::attacking(actor));
+    stop_cast_movement(&mut mind, &mut queue, false);
+    assert!(mind.is_attacking());
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_action(
     mut actors: Actors,
     time: Res<Time>,
     navmesh: Res<Navmesh>,
-    mut positions: Query<&mut Position>,
+    motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>),
     mut revival: super::revival::Revival,
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
@@ -110,6 +165,7 @@ pub(crate) fn handle_action(
 ) {
     #[cfg(feature = "riding-horses")]
     let (weapons, rides) = gear;
+    let (mut positions, moving) = motion;
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
         let Ok((Some(_), actor, _, _, _, hp, _, status, ..)) = actors.get(cast.actor) else {
@@ -332,6 +388,10 @@ pub(crate) fn handle_action(
                             region: local.0.id(), x: local.1.x.round() as i32,
                             y: local.1.y.round() as i32, z: local.1.z.round() as i32,
                         }};
+                    } else if !skill.is_grass_walk_speed_buff() {
+                        if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
+                            stop_cast_movement(&mut mind, &mut queue, moving.contains(event.player));
+                        }
                     }
                     let target_uid = match target {
                         ActionTarget::Entity(uid) if *uid != 0 => *uid,

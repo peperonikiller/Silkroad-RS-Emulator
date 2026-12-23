@@ -49,6 +49,7 @@ pub(super) enum Response {
     Invitation(ExchangeInviteResponse),
     Start(ExchangeStarted),
     Inventory(InventoryOperationResult),
+    OwnerItems(ExchangeLocalItems),
     Peer(PeerChange),
     Confirm(ExchangeConfirmResponse),
     Confirmed(ExchangePeerConfirmed),
@@ -198,6 +199,9 @@ impl Exchanges {
                 match result {
                     Ok(accepted) => {
                         send(player, Response::Inventory(accepted.reply));
+                        if let Some(items) = accepted.owner_items {
+                            send(player, Response::OwnerItems(items));
+                        }
                         send(accepted.peer, Response::Peer(accepted.change));
                     },
                     Err(error) => send(player, Response::Inventory(InventoryOperationResult::Failure(error))),

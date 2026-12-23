@@ -119,6 +119,12 @@ async fn add(a: &mut Peer, b: &mut Peer, src: u8, key: u8, origin: u8) -> TestRe
     assert!(matches!(receive(&mut a.reader).await,
         ResultPacket::Success(Ack::OfferItem { inventory_slot, trade_slot })
         if (inventory_slot, trade_slot) == (src, key)));
+    let ExchangeSnapshot::Local(own) = receive(&mut a.reader).await else {
+        panic!("missing local offer")
+    };
+    assert_eq!(own.owner, a.uid);
+    let added = own.rows.iter().find(|r| r.inventory_slot == src).unwrap();
+    potion(&added.item, key, origin);
     let ExchangePeerUpdate::Item(row) = receive(&mut b.reader).await else {
         panic!("missing peer item")
     };
@@ -131,7 +137,15 @@ async fn remove(a: &mut Peer, b: &mut Peer, key: u8, slots: &[u8]) -> TestResult
     a.writer.write_packet(InventoryOperation { data }).await?;
     assert!(matches!(receive(&mut a.reader).await,
         ResultPacket::Success(Ack::RemoveOffer { trade_slot }) if trade_slot == key));
-    let list: ExchangePeerItems = receive(&mut b.reader).await;
+    let ExchangeSnapshot::Local(own) = receive(&mut a.reader).await else {
+        panic!("missing local offer")
+    };
+    assert_eq!(own.owner, a.uid);
+    assert_eq!(own.rows.len(), slots.len() - 1);
+    assert!(own.rows.iter().all(|row| row.item.slot != key));
+    let ExchangeSnapshot::Peer(list) = receive(&mut b.reader).await else {
+        panic!("missing peer offer")
+    };
     assert_eq!(list.owner, a.uid);
     assert_eq!(list.rows.len(), slots.len() - 1);
     let kept = slots.iter().enumerate().filter(|(k, _)| *k != usize::from(key));

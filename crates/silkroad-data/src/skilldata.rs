@@ -116,6 +116,13 @@ impl DataEntry for RefSkillData {
 }
 
 impl RefSkillData {
+    /// Sustained Grass Walk ranks can be activated during travel. The same
+    /// Lightning tree also contains targeted teleports, which move separately.
+    pub fn is_grass_walk_speed_buff(&self) -> bool {
+        self.id.starts_with("SKILL_CH_LIGHTNING_GYEONGGONG_")
+            && self.params.iter().any(|p| matches!(p, SkillParam::IncreaseSpeed(_)))
+    }
+
     // A periodic aura can contain pdmg too. Only direct enemy casts enter the attack pipeline.
     pub fn directed_damage(&self) -> Option<u32> {
         if !self.requires_target || !self.target.intersects(TargetOption::ENEMY_MONSTER | TargetOption::ENEMY_PLAYER) {
