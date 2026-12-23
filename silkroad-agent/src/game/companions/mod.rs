@@ -1,0 +1,99 @@
+//! Pickup pets: summon from the scroll, their own bag, collecting drops and
+//! their lifetime. Attack pets, fellow pets and transports are not handled.
+//! See docs/systems/companions.md.
+mod commands;
+mod pet;
+mod store;
+#[cfg(test)]
+mod tests;
+mod world;
+
+pub(crate) use pet::PetKeeper;
+pub(crate) use store::load;
+
+use crate::config::GameConfig;
+use crate::input::PlayerInputEvent;
+use crate::sync::SynchronizationStage;
+use bevy::prelude::*;
+use silkroad_data::itemdata::RefItemData;
+use silkroad_definitions::type_id::TypeId;
+use silkroad_game_base::{Inventory, Item, MainInventorySlot};
+use silkroad_protocol::companions::*;
+use silkroad_protocol::inventory::ItemUseRequest;
+use silkroad_protocol::mounts::CompanionRequest;
+
+const INVALID_ITEM: u16 = 0x1803;
+const LEVEL_TOO_LOW: u16 = 0x1810;
+const BUSY: u16 = 0x181e;
+
+pub(crate) fn install(app: &mut App) {
+    let enabled = |settings: Res<GameConfig>| settings.systems.companions;
+    app.init_resource::<world::Companions>()
+        .init_resource::<commands::Pending>()
+        .add_message::<PlayerInputEvent<CompanionRequest>>()
+        .add_message::<PlayerInputEvent<PetDismissRequest>>()
+        .add_message::<PlayerInputEvent<PetRenameRequest>>()
+        .add_message::<PlayerInputEvent<PetSettingsRequest>>()
+        .add_systems(
+            Update,
+            (
+                commands::settle,
+                commands::use_items,
+                commands::bag_operations,
+                commands::pet_requests,
+                world::advance,
+            )
+                .chain()
+                .before(super::inventory::handle_inventory_input)
+                .run_if(enabled),
+        )
+        .add_systems(
+            PostUpdate,
+            world::replicate
+                .after(super::visibility::player_visibility_update)
+                .after(super::join::load_finished)
+                .before(SynchronizationStage::Distribution)
+                .run_if(enabled),
+        );
+}
+
+fn unix_now() -> i64 {
+    super::inventory::current_unix_ms() / 1000
+}
+
+/// Any scroll that keeps a companion, whatever its kind.
+fn is_companion_scroll(reference: &RefItemData) -> bool {
+    matches!(reference.common.type_id, TypeId(3, 2, 1, _))
+}
+
+fn is_pickup_pet_scroll(reference: &RefItemData) -> bool {
+    reference.common.type_id == TypeId(3, 2, 1, 2)
+}
+
+fn is_time_extension(reference: &RefItemData) -> bool {
+    reference.common.type_id == TypeId(3, 3, 13, 12)
+}
+
+/// The pet that a scroll belongs to. A scroll gets its number on first use and
+/// keeps it in the variance column, which no scroll uses otherwise.
+fn pet_id(item: &Item) -> Option<u64> {
+    item.variance.filter(|&id| id != 0 && is_companion_scroll(item.reference))
+}
+
+/// A used scroll owns a pet and possibly a full pet bag. It must stay with its
+/// character, so every way out of the main bag refuses it. This does not depend
+/// on the switch or on loaded pets.
+pub(crate) fn is_used_scroll(item: &Item) -> bool {
+    pet_id(item).is_some()
+}
+
+/// Whether this system answers the item use instead of the general handler.
+pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool {
+    item_in_bag(bag, request.slot)
+        .is_some_and(|(_, item)| is_pickup_pet_scroll(item.reference) || is_time_extension(item.reference))
+}
+
+fn item_in_bag(bag: &Inventory, raw: u8) -> Option<(MainInventorySlot, Item)> {
+    let slot = bag.slot_from_raw(raw).ok().filter(|slot| matches!(slot, MainInventorySlot::Bag(_)))?;
+    Some((slot, *bag.get_item_at(slot)?))
+}

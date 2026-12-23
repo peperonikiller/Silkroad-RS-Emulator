@@ -55,7 +55,7 @@ Stall chat uses chat type 9. The server passes it to the owner and to the visito
 
 - A stall opens in town, on foot, and only with a free bag: no trade, shop, storage or unsaved item change.
 - The whole bag of the owner is locked while the stall stands. The server drops requests to walk, fight, ride, travel, talk to an NPC or open the storage.
-- Goods follow the same rules as goods in a trade. One bag slot is offered once. The price is 1 to 1,000,000,000.
+- Goods follow the same rules as goods in a trade. A used pet scroll never leaves the bag, because the pet's own bag belongs to it. One bag slot is offered once. The price is 1 to 1,000,000,000.
 - The owner edits goods only while the stall is under construction. Visitors enter and buy only while it is open.
 - A purchase checks the goods, the gold and the bag space again. Item and gold of both characters change in one transaction. One purchase per stall runs at a time.
 - The client puts a bought good into the first free slot and does not merge stacks. The server does the same.

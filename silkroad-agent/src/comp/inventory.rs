@@ -175,6 +175,11 @@ async fn apply_change(
     Ok(())
 }
 
+/// Pet bags store the same columns as the main bag.
+pub(crate) fn item_from_stored(item: &CharacterWorldItem) -> Option<Item> {
+    PlayerInventory::stored_item(WorldData::items().find_id(item.reference_id)?, item)
+}
+
 impl PlayerInventory {
     pub(crate) fn busy(&self) -> bool {
         self.quest_pending || self.exchange_held || self.market_held
@@ -227,13 +232,11 @@ impl PlayerInventory {
         self.inventory = inventory;
     }
     fn from_loaded_inventory(items: &[CharacterWorldItem], size: usize) -> Option<Inventory> {
-        let item_map = WorldData::items();
         let mut inventory = Inventory::new(size);
 
         for item in items {
-            let item_def = item_map.find_id(item.reference_id)?;
             let slot = inventory.slot_from_raw(item.slot).ok()?;
-            inventory.set_item(slot, Self::stored_item(item_def, item)?).ok()?;
+            inventory.set_item(slot, item_from_stored(item)?).ok()?;
         }
 
         Some(inventory)

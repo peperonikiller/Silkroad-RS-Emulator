@@ -598,7 +598,11 @@ impl AccountChest {
     }
 
     fn check_storage_item(item: &Item) -> Result<(), InventoryOperationError> {
-        if !item.reference.can_store || crate::game::quest::is_quest_item(item) {
+        // The account chest is open to other characters. A pet belongs to one.
+        if !item.reference.can_store
+            || crate::game::quest::is_quest_item(item)
+            || crate::game::companions::is_used_scroll(item)
+        {
             return Err(InventoryOperationError::InvalidStorageItem);
         }
         Ok(())

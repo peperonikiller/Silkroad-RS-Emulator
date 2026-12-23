@@ -7,7 +7,7 @@ use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
 use crate::game::exchange::{CommitError, Exchanges, Outcome, Participant};
 use crate::game::stall::tests::database::{bags, gold, on_test_schema, stored_bag};
-use crate::game::stall::tests::{definition, slot, stack};
+use crate::game::stall::tests::{definition, scroll, slot, stack};
 use crate::persistence::{HeldForReload, ProgressionWrites, VitalWrites};
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
@@ -48,6 +48,40 @@ fn offers_must_match_the_bag_and_use_the_servers_category() {
     }
     let valid = offers(&bag, &ConsignmentRegister { offers: vec![offer(17, 18, 1000)] }).unwrap();
     assert_eq!((valid[0].category, valid[0].degree, valid[0].deposit, valid[0].fee), (42, 0, 10, 30));
+}
+
+#[test]
+fn a_used_pet_scroll_is_never_listed_or_sold() {
+    catalog::load_for_test();
+    let mut bag = Inventory::new(20);
+    bag.set_item(slot(17), scroll(Some(9))).unwrap();
+    let request = ConsignmentRegister { offers: vec![offer(17, 1, 100)] };
+    assert_eq!(offers(&bag, &request).err(), Some(error::NOT_FOR_SALE));
+    // The check on the stored item reads the same number.
+    let stored = Listing { variance: Some(9), amount: 1, ..listing() };
+    assert!(!store::sellable(&stored.item_as(scroll(None).reference).unwrap()));
+    assert!(store::sellable(&stored.item_as(definition("ITEM_ETC_TEST", true)).unwrap()));
+}
+
+#[test]
+fn a_stored_listing_keeps_every_property_of_equipment() {
+    let mut reference = definition("ITEM_CH_TEST", true).clone();
+    reference.common.type_id = TypeId(3, 1, 6, 2);
+    let item = Listing {
+        amount: 1,
+        upgrade_level: 7,
+        variance: Some(u64::MAX as i64),
+        durability: Some(42),
+        magic: vec![5, -6],
+        advanced: 2,
+        sockets: vec![1, -1, 3],
+        ..listing()
+    }
+    .item_as(Box::leak(Box::new(reference)))
+    .unwrap();
+    assert_eq!((item.type_data.upgrade_level(), item.type_data.durability()), (Some(7), Some(42)));
+    assert_eq!((item.variance, item.advanced, item.sockets), (Some(u64::MAX), 2, [1, -1, 3]));
+    assert_eq!(item.magic_options(), [5, -6i64 as u64]);
 }
 
 #[test]

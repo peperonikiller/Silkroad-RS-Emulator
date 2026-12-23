@@ -37,6 +37,9 @@ pub struct RidingRemoved {
     pub operation: u8,
 }
 
+/// 70C5 and B0C5 operation for collecting a drop.
+pub const COMPANION_PICKUP: u8 = 8;
+
 // Multiple unrelated companion actions share this envelope. Only decode
 // movement inside an exact-length, surface-world command.
 #[derive(Clone, Debug, Packet)]
@@ -48,6 +51,12 @@ pub struct CompanionRequest {
 }
 
 impl CompanionRequest {
+    /// The world ID of the drop to collect (sender 0075D5D0).
+    pub fn pickup(&self) -> Option<u32> {
+        let item: [u8; 4] = self.payload.as_slice().try_into().ok()?;
+        (self.operation == COMPANION_PICKUP).then_some(u32::from_le_bytes(item))
+    }
+
     pub fn movement(&self) -> Option<MovementTarget> {
         if self.operation != 1 || !matches!(self.payload.len(), 4 | 9) {
             return None;
@@ -104,26 +113,31 @@ impl Deserialize for CompanionRequest {
 #[packet(opcode = 0xB0C5)]
 pub enum CompanionResponse {
     #[silkroad(value = 1)]
-    Success { operation: u8, vehicle: u32 },
+    Success {
+        operation: u8,
+        vehicle: u32,
+        #[silkroad(when = "operation == COMPANION_PICKUP")]
+        item: Option<u32>,
+    },
+    // 00D998C0 reads the companion before it looks at a zero reason. A zero
+    // reason only skips what comes after it.
     #[silkroad(value = 2)]
     Failure {
         operation: u8,
         reason: u16,
-        #[silkroad(when = "reason != 0")]
-        vehicle: Option<u32>,
+        vehicle: u32,
+        #[silkroad(when = "operation == COMPANION_PICKUP && reason != 0")]
+        item: Option<u32>,
     },
 }
 
+/// 70C5, B0C5, 30C8 and 30C9 are shared with pets, so `companions` registers them.
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
     builder
         .register_incoming::<RideRequest>()
-        .register_incoming::<CompanionRequest>()
         .register_outgoing::<RideResponse>()
-        .register_outgoing::<CompanionResponse>()
-        .register_outgoing::<RidingInfo>()
-        .register_outgoing::<RidingRemoved>()
 }
 
 #[cfg(test)]
@@ -180,7 +194,7 @@ mod tests {
         exact(0x30c9, RidingRemoved { vehicle, operation: 1 }, &[4, 3, 2, 1, 1]);
         exact(
             0xb0c5,
-            CompanionResponse::Success { operation: 1, vehicle },
+            CompanionResponse::Success { operation: 1, vehicle, item: None },
             &[1, 1, 4, 3, 2, 1],
         );
         exact(
@@ -188,16 +202,18 @@ mod tests {
             CompanionResponse::Failure {
                 operation: 1,
                 reason: 0,
-                vehicle: None,
+                vehicle,
+                item: None,
             },
-            &[2, 1, 0, 0],
+            &[2, 1, 0, 0, 4, 3, 2, 1],
         );
         exact(
             0xb0c5,
             CompanionResponse::Failure {
                 operation: 1,
                 reason: 0x1803,
-                vehicle: Some(vehicle),
+                vehicle,
+                item: None,
             },
             &[2, 1, 3, 24, 4, 3, 2, 1],
         );

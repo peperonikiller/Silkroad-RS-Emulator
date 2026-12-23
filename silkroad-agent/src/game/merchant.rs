@@ -197,6 +197,7 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     }
     if !item.reference.common.service
         || crate::game::quest::is_quest_item(item)
+        || crate::game::companions::is_used_scroll(item)
         || !matches!(
             item.type_data,
             ItemTypeData::Consumable { .. } | ItemTypeData::Equipment { .. }

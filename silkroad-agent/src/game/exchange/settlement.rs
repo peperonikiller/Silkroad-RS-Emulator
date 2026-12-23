@@ -74,7 +74,8 @@ impl OfferedItem {
             },
             _ => false,
         };
-        if !reference.common.service || !reference.standard_exchange_flags || !allowed {
+        // A used pet scroll owns the pet's bag and stays with its character.
+        if crate::game::companions::is_used_scroll(item) || !reference.common.service || !reference.standard_exchange_flags || !allowed {
             return Err(Error::Untradeable);
         }
         Ok(Self::snapshot(slot, item))

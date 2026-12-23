@@ -126,6 +126,27 @@ fn goods_and_prices_are_checked_against_the_bag() {
     assert_eq!(stall.remove(9), Err(error::NOTHING_TO_SELL));
 }
 
+/// A pet scroll with the given number in the variance column.
+pub(in crate::game) fn scroll(pet: Option<u64>) -> Item {
+    let mut reference = definition("ITEM_ETC_TEST", true).clone();
+    reference.common.type_id = TypeId(3, 2, 1, 2);
+    Item { variance: pet, ..stack(Box::leak(Box::new(reference)), 1) }
+}
+
+#[test]
+fn a_used_pet_scroll_is_never_offered_or_sold() {
+    let mut bags = [bag(&[(18, 1)]), bag(&[])];
+    bags[0].set_item(slot(17), scroll(Some(9))).unwrap();
+    let mut stall = stall();
+    assert_eq!(stall.add(&bags[0], 0, 17, 1, 70), Err(error::ITEM_LOCKED));
+    // Even a good that somehow got into the window is not sold.
+    stall.add(&bags[0], 0, 18, 1, 70).unwrap();
+    stall.set_open(true, Duration::ZERO).unwrap();
+    let mut good = stall.for_sale(0, REOPEN_DELAY).unwrap();
+    good.item = scroll(Some(9));
+    assert_eq!(Sale::prepare(sides(&bags, [0, 100]), &good).err(), Some(error::ITEM_LOCKED));
+}
+
 #[test]
 fn nothing_changes_under_a_buyer() {
     let goods = bag(&[(17, 18)]);

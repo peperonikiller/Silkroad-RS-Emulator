@@ -146,6 +146,11 @@ impl Listing {
     }
 }
 
+/// Registering refuses these already. The sale checks the stored item again.
+pub(super) fn sellable(item: &Item) -> bool {
+    !crate::game::companions::is_used_scroll(item)
+}
+
 pub(super) fn info(item: &Item) -> ItemInfo {
     ItemInfo { rent: RentInfo::Empty, content: build_item_content_data(item) }
 }
@@ -318,6 +323,9 @@ async fn buy(
     }
     party.live.gold =
         party.live.gold.checked_sub(listing.price as u64).ok_or(Failure::Refused(error::NOT_ENOUGH_GOLD))?;
+    if !listing.item().is_some_and(|item| sellable(&item)) {
+        return Err(gone());
+    }
     let (bag_slot, item) = deliver(tx, party, &listing, error::INVENTORY_FULL).await?;
     let sold = sqlx::query("UPDATE consignment_listings SET sold=TRUE WHERE id=$1 AND NOT sold")
         .bind(listing.id)
