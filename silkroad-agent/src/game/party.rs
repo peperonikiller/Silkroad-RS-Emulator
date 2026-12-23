@@ -7,12 +7,14 @@ use crate::comp::pos::Position;
 use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Health, Mana};
 use crate::event::ClientDisconnectedEvent;
+use crate::game::block_list::BlockList;
 use crate::game::recovery::Recovery;
 use crate::input::PlayerInputEvent;
 use crate::world::EntityLookup;
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
+use silkroad_protocol::block_list::BlockKind;
 use silkroad_protocol::party::*;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -22,6 +24,8 @@ const INVITE_TIMEOUT: Duration = Duration::from_secs(30);
 const INVITE_DECLINED: u16 = 0x2c0c;
 const JOIN_DECLINED: u16 = 0x2c17;
 const MATCHING_UNAVAILABLE: u16 = 0x2c1c;
+/// "You cannot submit a request to this party to join it."
+const MATCHING_BLOCKED: u16 = 0x2c2d;
 const MATCHING_PAGE_SIZE: usize = 8;
 const MATCHING_REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
 const MATCH_DECLINED: u16 = 0;
@@ -191,6 +195,7 @@ pub(crate) struct PartyPeer {
     position: &'static Position,
     masteries: &'static MasteryKnowledge,
     visibility: &'static Visibility,
+    blocks: Option<&'static BlockList>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -492,6 +497,10 @@ pub(crate) fn matching_joins(
             applicant.client.send(unavailable);
             continue;
         };
+        if leader.blocks.is_some_and(|lists| lists.blocks(BlockKind::PartyMatching, applicant.player.character.id)) {
+            applicant.client.send(PartyMatchingResult::Failure { reason: MATCHING_BLOCKED });
+            continue;
+        }
         if !applicant.ready() || !leader.ready()
             || parties.matching_requests.contains_key(&leader_entity)
             || parties.matching_requests.values().any(|request| request.applicant == event.player)

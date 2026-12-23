@@ -44,6 +44,7 @@ pub(crate) mod chest;
 pub(crate) mod combat_stats;
 mod damage;
 mod daylight;
+pub(crate) mod block_list;
 mod friends;
 pub(crate) mod social;
 pub(crate) mod drop;
@@ -91,6 +92,7 @@ impl Plugin for GamePlugin {
         #[cfg(feature = "riding-horses")]
         mounts::install(app);
         prompts::install(app);
+        block_list::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

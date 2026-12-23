@@ -391,6 +391,7 @@ pub(crate) struct RecoveringPlayer {
     inventory: &'static PlayerInventory,
     hotbar: &'static Hotbar,
     journal: &'static QuestJournal,
+    blocks: &'static super::block_list::BlockList,
     quest_session: &'static mut QuestSession,
     macro_session: &'static mut MacroSession,
 }
@@ -493,6 +494,7 @@ pub(crate) fn finish_reset(
             player.hotbar,
             player.journal,
             &starter_quests,
+            player.blocks,
         );
         player.quest_session.reset_projection(markers);
         player.macro_session.stop();

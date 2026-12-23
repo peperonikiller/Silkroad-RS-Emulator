@@ -70,7 +70,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7258 | 1 | 00D403F0 | 00DE4E40 | Guild contribution · `UIIT_MSG_GUILD_GP_SUBSCRIPION_RESULT` | Open |
 | 7259 | 1 | 00D2B060 | 00DE30A0 | Unresolved | Open |
 | 725A | 1 | 00D43260 | 00DE6CF0 | Unresolved | Open |
-| 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Open |
+| 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Built, off by default. See [block lists](systems/block_list.md) |
 | 7420 | 1 | 00D3D790 | 00DD48B0 | Companion commands | Open |
 | 7421 | 1 | 00E56D40 | 00DD69B0 | Companion commands | Open |
 | 7425 | 1 | 00E5D5B0 | 00DD6930 | Companion commands | Open |

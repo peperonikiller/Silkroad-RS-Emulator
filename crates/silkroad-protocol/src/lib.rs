@@ -1,6 +1,7 @@
 pub mod alchemy;
 pub mod attendance;
 pub mod auth;
+pub mod block_list;
 pub mod character;
 pub mod chat;
 pub mod local_guild;

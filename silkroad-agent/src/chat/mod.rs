@@ -3,7 +3,7 @@ mod mail;
 mod attachment;
 mod limits;
 #[cfg(test)]
-mod fixture;
+pub(crate) mod fixture;
 pub(crate) mod guild;
 
 use crate::chat::system::{handle_chat, handle_gm_commands};

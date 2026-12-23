@@ -9,7 +9,7 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 #[component(storage = "SparseSet")]
 pub(crate) struct CharacterJoining {
     pub(crate) name: String,
-    pub(crate) result: Receiver<Result<(WorldJoinCharacter, LoadedAccountChest), WorldJoinError>>,
+    pub(crate) result: Receiver<Result<(WorldJoinCharacter, LoadedAccountChest, crate::game::block_list::BlockList), WorldJoinError>>,
 }
 
 /// State of one client on the character selection.
