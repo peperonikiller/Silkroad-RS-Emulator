@@ -90,6 +90,10 @@ Run `move_within_supports_move_split_merge_and_swap`. Live verification is pendi
 
 ### Personal storage regression
 
+The character must be alive and in range of the open storage NPC. Item requests must name that same NPC. An item request cannot reopen storage after untargeting. For the live rejection check, close the room and replay the last move, then repeat with a different NPC ID while storage is open. Expect an invalid target and no inventory or balance change.
+
+The opt-in worn gear test below also forces a failed move from storage slot 2 to slot 63. It checks that the original survives the rollback, then repeats successfully and withdraws the same rolled sword from slot 63.
+
 The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.
 
 Use a disposable database URL in `SILKROAD_TEST_DATABASE_URL` and set `SILKROAD_MEDIA_PK2` to the local Media archive. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- worn_gear_storage_transaction_and_reload --ignored`. The test operates on temporary tables, wears a rolled sword, injects a failed chest write, checks rollback, and checks the successful snapshot and withdrawal.

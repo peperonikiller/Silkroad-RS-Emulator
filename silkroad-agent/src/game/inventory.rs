@@ -143,6 +143,18 @@ pub(crate) fn handle_inventory_input(
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
             continue;
         }
+        // Item operations name the NPC. Gold operations rely on the open room.
+        // A move must never reopen a previous room after the player untargets it.
+        let storage_open = |chest: &AccountChest, requested: Option<u32>| {
+            chest.open_npc().is_some_and(|opened| {
+                !shop_context.0.is_dead()
+                    && requested.is_none_or(|id| lookup.get_entity_for_id(id) == Some(opened))
+                    && npcs.get(opened).is_ok_and(|(npc_pos, npc, _)| {
+                        (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) != 0
+                            && npc_pos.position().distance2(position.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ
+                    })
+            })
+        };
         match event.input.data {
             // Never reserve an item or gold without a validated two-party session.
             InventoryOperationRequest::OfferItem { .. }
@@ -160,18 +172,10 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                let valid_npc = lookup
-                    .get_entity_for_id(npc_unique_id)
-                    .and_then(|npc_entity| npcs.get(npc_entity).ok().map(|data| (npc_entity, data)))
-                    .filter(|(_, (npc_pos, npc, _))| {
-                        (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) != 0
-                            && npc_pos.position().distance2(position.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ
-                    });
-                let Some((npc_entity, _)) = valid_npc else {
+                if !storage_open(&chest, Some(npc_unique_id)) {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
-                };
-                chest.set_open_npc(Some(npc_entity));
+                }
                 match chest.move_within(source, target, amount) {
                     Ok((moved, ops)) => {
                         persist_chest_ops(&mut progression, &tasks, &pool, player.user.id, ops);
@@ -197,17 +201,10 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                let valid_npc = lookup
-                    .get_entity_for_id(npc_unique_id)
-                    .and_then(|npc_entity| npcs.get(npc_entity).ok().map(|data| (npc_entity, data)))
-                    .filter(|(_, (npc_pos, npc, _))| {
-                        (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) != 0
-                            && npc_pos.position().distance2(position.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ
-                    });
-                let Some((npc_entity, _)) = valid_npc else {
+                if !storage_open(&chest, Some(npc_unique_id)) {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
-                };
+                }
                 let Ok(inv_slot) = inventory.slot_from_raw(inventory_slot) else {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
@@ -220,7 +217,6 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::NotEnoughGold));
                     continue;
                 }
-                chest.set_open_npc(Some(npc_entity));
                 match chest.deposit_from_inventory(&mut inventory, inv_slot, chest_slot) {
                     Ok(ops) => {
                         gold.spend(STORAGE_DEPOSIT_FEE_GOLD);
@@ -249,22 +245,14 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                let valid_npc = lookup
-                    .get_entity_for_id(npc_unique_id)
-                    .and_then(|npc_entity| npcs.get(npc_entity).ok().map(|data| (npc_entity, data)))
-                    .filter(|(_, (npc_pos, npc, _))| {
-                        (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) != 0
-                            && npc_pos.position().distance2(position.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ
-                    });
-                let Some((npc_entity, _)) = valid_npc else {
+                if !storage_open(&chest, Some(npc_unique_id)) {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
-                };
+                }
                 let Ok(inv_slot) = inventory.slot_from_raw(inventory_slot) else {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                chest.set_open_npc(Some(npc_entity));
                 match chest.withdraw_to_inventory(&mut inventory, chest_slot, inv_slot) {
                     Ok(ops) => {
                         save_storage(
@@ -288,14 +276,7 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                let near_storage_npc = chest
-                    .open_npc()
-                    .and_then(|npc_entity| npcs.get(npc_entity).ok())
-                    .is_some_and(|(npc_pos, npc, _)| {
-                        (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) != 0
-                            && npc_pos.position().distance2(position.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ
-                    });
-                if !near_storage_npc {
+                if !storage_open(&chest, None) {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 }
@@ -325,14 +306,7 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                let near_storage_npc = chest
-                    .open_npc()
-                    .and_then(|npc_entity| npcs.get(npc_entity).ok())
-                    .is_some_and(|(npc_pos, npc, _)| {
-                        (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) != 0
-                            && npc_pos.position().distance2(position.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ
-                    });
-                if !near_storage_npc {
+                if !storage_open(&chest, None) {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 }

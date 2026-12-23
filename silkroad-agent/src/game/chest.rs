@@ -1027,12 +1027,26 @@ mod tests {
         let gear = row.content_data.equipment_data.as_ref().unwrap();
         assert_eq!((row.slot, row.content_data.res_id, gear.plus_level, gear.variance, gear.durability),
                    (2, 10775, 3, 95, 69));
+        let (_, ops) = storage.move_within(2, 63, 1).unwrap();
+        sqlx::query("ALTER TABLE pg_temp.account_chest_items ADD CONSTRAINT refuse_move CHECK (slot <> 63)")
+            .execute(&pool).await?;
+        assert!(apply_chest_ops_tx(&pool, 7, &ops).await.is_err());
+        let unchanged = load_account_chest(&pool, 7).await?;
+        assert_eq!(unchanged.items.len(), 1);
+        assert_eq!(unchanged.items[0].slot, 2);
+        sqlx::query("ALTER TABLE pg_temp.account_chest_items DROP CONSTRAINT refuse_move")
+            .execute(&pool).await?;
+        apply_chest_ops_tx(&pool, 7, &ops).await?;
+        let loaded = load_account_chest(&pool, 7).await?;
+        assert_eq!(loaded.items.len(), 1);
+        assert_eq!(loaded.items[0].slot, 63);
+        let mut storage = AccountChest::from_loaded_with_items(&loaded, items);
         let mut fresh = PlayerInventory::for_test(30);
-        let ops = storage.withdraw_to_inventory(&mut fresh, 2, bag).unwrap();
+        let ops = storage.withdraw_to_inventory(&mut fresh, 63, bag).unwrap();
         save_storage_transfer(&pool, 7, 11, &fresh.changes(), None, &ops).await?;
         assert_eq!(state().await?, [(50, 17, 10775, 3, 95, Some(69))]);
         assert!(load_account_chest(&pool, 7).await?.items.is_empty());
-        assert!(storage.withdraw_to_inventory(&mut fresh, 2, bag).is_err());
+        assert!(storage.withdraw_to_inventory(&mut fresh, 63, bag).is_err());
         assert!(fresh.changes().is_empty());
         Ok(())
     }
