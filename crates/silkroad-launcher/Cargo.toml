@@ -1,0 +1,30 @@
+[package]
+name = "silkroad-launcher"
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[features]
+service = ["dep:axum", "dep:bcrypt", "dep:dotenvy", "dep:sqlx", "dep:tokio", "dep:tokio-util"]
+
+[[bin]]
+name = "silkroad-launcher-service"
+path = "src/main.rs"
+required-features = ["service"]
+
+[dependencies]
+anyhow = "1"
+serde.workspace = true
+sha2 = "0.10"
+pk2.workspace = true
+pk2-sync.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"], optional = true }
+bcrypt = { version = "0.19", optional = true }
+dotenvy = { version = "0.15", optional = true }
+sqlx = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+tokio-util = { version = "0.7", features = ["io"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }

@@ -58,7 +58,7 @@ Place compatible `Media.pk2`, `Data.pk2`, `Map.pk2` and `Particles.pk2` in the i
 cargo build --locked -p silkroad-shard -p silkroad-gameserver -p silkroad-gateway -p silkroad-agent --bins
 ```
 
-The gateway build includes the local registration helper used by the Rust launcher. Keep the default debug output location for that workflow.
+For the Rust client, prepare the five client archives and database as described in [Launcher service](docs/launcher-service.md). The local registration helper remains available to server operators.
 
 ### 4. Start services in order
 
@@ -70,8 +70,9 @@ Use one terminal per row, with the server checkout as the working directory. Wai
 | 2 | `cargo run --locked --bin silkroad-gameserver` | 16001 | Region simulation |
 | 3 | `cargo run --locked --bin silkroad-gateway` | 15779 | Account login and server selection |
 | 4 | `cargo run --locked --bin silkroad-agent` | 15780, 15337 | World sessions, gameplay and local status |
+| 5 | `cargo run --locked -p silkroad-launcher --features service` | 15781 | Rust client updates and registration |
 
-Check the agent with `Invoke-RestMethod http://127.0.0.1:15337/status`. Use an official test client already configured for `127.0.0.1:15779`. For a new account, the companion launcher's **Register** action calls the local helper. Never reuse a production password. Stop services in reverse order after players log out.
+Check the agent with `Invoke-RestMethod http://127.0.0.1:15337/status`. Use an official test client already configured for `127.0.0.1:15779`. The Rust launcher registers accounts with the selected server's launcher service. Never reuse a production password. Stop services in reverse order after players log out.
 
 ## Testing and contributions
 
