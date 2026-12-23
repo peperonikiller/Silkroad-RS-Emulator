@@ -17,10 +17,22 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 | Equipment | [Slot checks and test scenarios](docs/equipment-moves.md) |
 | Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |
-| Combat, skills and parties | [Gameplay systems](silkroad-agent/src/game), [skill coverage](docs/skill-parity.md) |
+| Combat, skills and parties | [Gameplay systems](silkroad-agent/src/game), [skill coverage](docs/skill-parity.md), [checking a skill across clients](#checking-a-skill-across-clients) |
 | Character saves and schema | [Persistence](crates/silkroad-agent-persistence), [migrations](migrations) |
 
 This is a work in progress. The last local quest audit found 454 available quests out of 1,248 records. A character sees a subset based on location, level, origin and prerequisites. See [quest coverage](docs/npc-quests.md) for outstanding routes and rules.
+
+## Checking a skill across clients
+
+The server decides when a cast succeeds, who receives a buff and when it ends. Each client chooses the animation, sound and particles from its installed game data. To investigate a missing effect, start with the official 1.696 client and repeat the same action in the Rust client.
+
+| Action | What to check on the server |
+| --- | --- |
+| Cast a skill | A successful `0xB070` identifies the caster, skill, target and cast instance. For prepared actions, match the `0xB071` release to that instance in the [combat packets](crates/silkroad-protocol/src/combat.rs). |
+| Apply or refresh a timed buff | Check the recipient, skill ID and token in `0xB0BD`. A refresh with the same token updates the timer. A remaining time of zero means the full duration. |
+| Expire or cancel a buff | Match the `0xB072` removal to the buff token. Status changes such as stun use a separate `0x3057` mask. See the [world packets](crates/silkroad-protocol/src/world.rs). |
+
+For a two-player check, cast Grass Walk, have an observer move out of sight and back, then wait for expiry. The observer should see the active loop on return without a second cast. Check [visibility](silkroad-agent/src/game/visibility.rs) and [world entry](silkroad-agent/src/game/join.rs) if the effect disappears on re-entry. Some item updates only reach the owner, and spawn snapshots omit pre-existing hostile status masks. The [Rust playback guide](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/docs/skill-effects.md) lists the archive checks and outstanding live comparisons.
 
 ## First run on Windows
 
