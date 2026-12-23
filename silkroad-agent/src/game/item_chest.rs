@@ -458,6 +458,7 @@ mod tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             public_drop: false,
+            can_store: true,
             standard_exchange_flags: false,
             max_stack_size,
             durability_range: [0; 2],

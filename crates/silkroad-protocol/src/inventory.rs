@@ -426,6 +426,8 @@ pub enum InventoryOperationError {
     CannotTrade,
     #[silkroad(value = 0x183e)]
     Unusable,
+    #[silkroad(value = 0x1843)]
+    InvalidStorageItem,
     #[silkroad(value = 0x184A)]
     InsufficientCoins,
     #[silkroad(value = 0x18DC)]
@@ -1308,6 +1310,12 @@ mod tests {
         .write_to(&mut wire, &ctx)
         .unwrap();
         assert_eq!(&wire[..], &[0x01, 0x03, 3, 17]);
+
+        wire.clear();
+        InventoryOperationResult::Failure(InventoryOperationError::InvalidStorageItem)
+            .write_to(&mut wire, &ctx)
+            .unwrap();
+        assert_eq!(&wire[..], &[0x02, 0x43, 0x18]);
 
         // 00D43300 uses 0x0B from storage to bag, 0x0C from bag to storage.
         for (op, is_deposit) in [(0x0B, false), (0x0C, true)] {

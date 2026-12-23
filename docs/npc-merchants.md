@@ -88,6 +88,14 @@ Native 1.696 writes operation 1 through `00881020` and `00877FA0` with absolute 
 
 Run `move_within_supports_move_split_merge_and_swap`. Live verification is pending. Move a stored weapon across pages, swap it with another item, split and recombine a stack, and check both slots after reopening. Backpack items and both balances should remain unchanged. These writes share the background save limitation below.
 
+### Choosing a bag or storage destination
+
+In iSRO 1.696, `0072D940` loads column 19 into byte `+93` hex. `00CC2280` tests its high bit. The drag handler `00CC28D0` and error dispatcher `00CDE110` associate a failed test with `1843` and `UIIT_MSG_STRGERR_INVALID_TARGET_STORAGE`. This is independent of permission to drop or trade an item. The server checks the same bit on deposits and on withdrawals that swap an occupied backpack item into storage. It retains the existing quest-item restriction, including for event items classified as quests. Exact live exceptions still need verification.
+
+The sender `00881020` maps an occupied deposit target through `00CC23C0` to the first empty cell on that 30-slot page, keeping the requested cell when the page is full. The agent respects the final slot on the wire. The withdrawal path uses the selected bag cell with its offset of 17. Replies `B034/02` and `B034/03` carry the two slots without a quantity. The client computes the merge or swap from the original items. The current server fee is 100 gold per deposit and zero per withdrawal. The live charge still needs comparison.
+
+Use `packed_storage_rules_and_capped_swaps` with the local Media archive and `blocked_storage_items_cannot_enter_via_a_swap_or_leave_partial_changes`. On a disposable account, try depositing item 2200, swapping a stored item onto it, and depositing 24423. Expect rejection, rejection and success respectively. Then withdraw 35 of item 4 onto 30 in the bag. Verify 50 in the bag and 15 stored, reopen and reconnect. Try an occupied deposit on a full page and on a page with space. These native UI and reconnect checks are pending.
+
 ### Personal storage regression
 
 The character must be alive and in range of the open storage NPC. Item requests must name that same NPC. An item request cannot reopen storage after untargeting. For the live rejection check, close the room and replay the last move, then repeat with a different NPC ID while storage is open. Expect an invalid target and no inventory or balance change.

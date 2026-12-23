@@ -163,6 +163,8 @@ pub struct RefItemData {
     pub can_drop: bool,
     /// Can be left for other players. The pickup flag alone also allows bound items.
     pub public_drop: bool,
+    /// Personal storage permission (1.696 item column 19, high bit).
+    pub can_store: bool,
     /// Conservative player exchange allowlist based on ordinary packed items.
     /// This is independent of the vendor price and ground drop permission.
     pub standard_exchange_flags: bool,
@@ -358,6 +360,7 @@ impl FromStr for RefItemData {
             rarity: RefItemRarity::try_from(rarity)?,
             can_drop: can_drop == 1,
             public_drop: elements.get(20) == Some(&"3") && can_drop == 1,
+            can_store: col_u8(19) & 0x80 != 0,
             standard_exchange_flags: elements.get(7) == Some(&"0")
                 && elements.get(16..20) == Some(&["1", "1", "1", "255"][..]),
             params: [
@@ -486,6 +489,19 @@ mod test {
         assert_eq!(item.rarity, RefItemRarity::Seal);
         assert!(item.can_drop);
         assert_eq!(item.max_stack_size, 50);
+    }
+
+    #[test]
+    fn storage_uses_the_high_bit_independently_of_ground_and_exchange_flags() {
+        for (flags, allowed) in [("0", false), ("127", false), ("128", true), ("223", true), ("255", true)] {
+            let mut row = item_row();
+            row[19] = flags.to_owned();
+            row[20] = "0".to_owned();
+            row[21] = "0".to_owned();
+            let item = parse_row(row).unwrap();
+            assert_eq!(item.can_store, allowed);
+            assert!(!item.public_drop);
+        }
     }
 
     #[test]

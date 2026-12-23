@@ -146,6 +146,11 @@ pub(super) async fn save_storage_transfer(
     ops: &[ChestSlotDbOp],
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    sqlx::query("SELECT id FROM characters WHERE id = $1 AND user_id = $2 FOR UPDATE")
+        .bind(character_id as i32)
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await?;
     crate::comp::inventory::apply_inventory_tx(&mut tx, character_id, changes, balance).await?;
     apply_chest_slots(&mut tx, user_id, ops).await?;
     tx.commit().await
@@ -584,151 +589,106 @@ impl AccountChest {
         }
     }
 
-    /// Handles `0x7034` op `0x02` (Inventory Bag -> Personal Chest).
+    /// A transfer reply names just the two slots. Plan both final contents
+    /// using the same whole-stack rule as the native 00D990E0 handler.
+    fn transfer_pair(mut source: Item, target: Option<Item>) -> (Option<Item>, Item) {
+        let Some(mut other) = target else { return (None, source) };
+        if !Self::can_stack(&source, &other) || other.is_max_stacked() {
+            return (Some(other), source);
+        }
+        let moved = source.stack_size().min(other.reference.max_stack_size - other.stack_size());
+        let remainder = source.stack_size() - moved;
+        other.type_data = ItemTypeData::Consumable { amount: other.stack_size() + moved };
+        source.type_data = ItemTypeData::Consumable { amount: remainder };
+        ((remainder > 0).then_some(source), other)
+    }
+
+    fn check_storage_item(item: &Item) -> Result<(), InventoryOperationError> {
+        if !item.reference.can_store || crate::game::quest::is_quest_item(item) {
+            return Err(InventoryOperationError::InvalidStorageItem);
+        }
+        Ok(())
+    }
+
+    /// 7034/02 deposits and 7034/03 withdrawals can both put a bag item
+    /// into storage. Validate the reverse direction before touching either slot.
+    fn transfer(
+        &mut self,
+        inventory: &mut PlayerInventory,
+        inv_slot: MainInventorySlot,
+        chest_slot: u8,
+        deposit: bool,
+    ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
+        use InventoryOperationError::InvalidTarget;
+        if !matches!(inv_slot, MainInventorySlot::Bag(_)) {
+            return Err(InventoryOperationError::CannotBeStored);
+        }
+        if chest_slot >= self.capacity || inventory.slot_from_raw(inv_slot.as_raw()).is_err() {
+            return Err(InvalidTarget);
+        }
+
+        let bag = inventory.get_item_at(inv_slot).copied();
+        let stored = self.items.get(&chest_slot).copied();
+        for item in bag.iter().chain(stored.iter()) {
+            if let ItemTypeData::Consumable { amount } = item.type_data {
+                if amount == 0 || amount > item.reference.max_stack_size || amount > i16::MAX as u16 {
+                    return Err(InvalidTarget);
+                }
+            }
+        }
+
+        let (new_bag, new_chest) = if deposit {
+            let item = bag.ok_or(InvalidTarget)?;
+            Self::check_storage_item(&item)?;
+            let (remaining, placed) = Self::transfer_pair(item, stored);
+            (remaining, Some(placed))
+        } else {
+            let item = stored.ok_or(InvalidTarget)?;
+            if let Some(other) = bag {
+                // Withdrawing onto a different item or a full stack swaps
+                // the bag item into storage. A merge only removes stored units.
+                if !Self::can_stack(&item, &other) || other.is_max_stacked() {
+                    Self::check_storage_item(&other)?;
+                }
+            }
+            let (remaining, placed) = Self::transfer_pair(item, bag);
+            (Some(placed), remaining)
+        };
+        if new_bag.iter().chain(new_chest.iter()).any(|item| item.stack_size() > i16::MAX as u16) {
+            return Err(InvalidTarget);
+        }
+
+        if let Some(item) = new_bag {
+            inventory.put_item_at(inv_slot, item).map_err(|_| InvalidTarget)?;
+        } else {
+            inventory.remove_from_slot(inv_slot);
+        }
+        let op = if let Some(item) = new_chest {
+            self.items.insert(chest_slot, item);
+            ChestSlotDbOp::Upsert { slot: chest_slot, item }
+        } else {
+            self.items.remove(&chest_slot);
+            ChestSlotDbOp::Delete { slot: chest_slot }
+        };
+        Ok(vec![op])
+    }
+
     pub(crate) fn deposit_from_inventory(
         &mut self,
         inventory: &mut PlayerInventory,
         inv_slot: MainInventorySlot,
         chest_slot: u8,
     ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
-        if !matches!(inv_slot, MainInventorySlot::Bag(_)) {
-            return Err(InventoryOperationError::CannotBeStored);
-        }
-        if chest_slot >= self.capacity {
-            return Err(InventoryOperationError::InvalidTarget);
-        }
-        let Some(inv_item) = inventory.get_item_at(inv_slot).copied() else {
-            return Err(InventoryOperationError::InvalidTarget);
-        };
-
-        match self.items.remove(&chest_slot) {
-            None => {
-                inventory.remove_from_slot(inv_slot);
-                self.items.insert(chest_slot, inv_item);
-                Ok(vec![ChestSlotDbOp::Upsert {
-                    slot: chest_slot,
-                    item: inv_item,
-                }])
-            },
-            Some(mut chest_item) => {
-                if Self::can_stack(&inv_item, &chest_item) {
-                    let available = chest_item
-                        .reference
-                        .max_stack_size
-                        .saturating_sub(chest_item.stack_size());
-                    if available == 0 {
-                        // Swap full stacks cleanly.
-                        inventory
-                            .put_item_at(inv_slot, chest_item)
-                            .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                        self.items.insert(chest_slot, inv_item);
-                        return Ok(vec![ChestSlotDbOp::Upsert {
-                            slot: chest_slot,
-                            item: inv_item,
-                        }]);
-                    }
-                    let moved = inv_item.stack_size().min(available);
-                    chest_item.type_data = ItemTypeData::Consumable {
-                        amount: chest_item.stack_size() + moved,
-                    };
-                    if moved == inv_item.stack_size() {
-                        inventory.remove_from_slot(inv_slot);
-                    } else {
-                        let mut remaining = inv_item;
-                        remaining.type_data = ItemTypeData::Consumable {
-                            amount: inv_item.stack_size() - moved,
-                        };
-                        inventory
-                            .put_item_at(inv_slot, remaining)
-                            .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    }
-                    self.items.insert(chest_slot, chest_item);
-                    Ok(vec![ChestSlotDbOp::Upsert {
-                        slot: chest_slot,
-                        item: chest_item,
-                    }])
-                } else {
-                    inventory
-                        .put_item_at(inv_slot, chest_item)
-                        .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    self.items.insert(chest_slot, inv_item);
-                    Ok(vec![ChestSlotDbOp::Upsert {
-                        slot: chest_slot,
-                        item: inv_item,
-                    }])
-                }
-            },
-        }
+        self.transfer(inventory, inv_slot, chest_slot, true)
     }
 
-    /// Handles `0x7034` op `0x03` (Personal Chest -> Inventory Bag).
     pub(crate) fn withdraw_to_inventory(
         &mut self,
         inventory: &mut PlayerInventory,
         chest_slot: u8,
         inv_slot: MainInventorySlot,
     ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
-        if !matches!(inv_slot, MainInventorySlot::Bag(_)) {
-            return Err(InventoryOperationError::CannotBeStored);
-        }
-        if chest_slot >= self.capacity {
-            return Err(InventoryOperationError::InvalidTarget);
-        }
-        let Some(mut chest_item) = self.items.remove(&chest_slot) else {
-            return Err(InventoryOperationError::InvalidTarget);
-        };
-
-        match inventory.get_item_at(inv_slot).copied() {
-            None => {
-                inventory
-                    .put_item_at(inv_slot, chest_item)
-                    .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                Ok(vec![ChestSlotDbOp::Delete { slot: chest_slot }])
-            },
-            Some(mut inv_item) => {
-                if Self::can_stack(&chest_item, &inv_item) {
-                    let available = inv_item.reference.max_stack_size.saturating_sub(inv_item.stack_size());
-                    if available == 0 {
-                        inventory
-                            .put_item_at(inv_slot, chest_item)
-                            .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                        self.items.insert(chest_slot, inv_item);
-                        return Ok(vec![ChestSlotDbOp::Upsert {
-                            slot: chest_slot,
-                            item: inv_item,
-                        }]);
-                    }
-                    let moved = chest_item.stack_size().min(available);
-                    inv_item.type_data = ItemTypeData::Consumable {
-                        amount: inv_item.stack_size() + moved,
-                    };
-                    inventory
-                        .put_item_at(inv_slot, inv_item)
-                        .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    if moved == chest_item.stack_size() {
-                        Ok(vec![ChestSlotDbOp::Delete { slot: chest_slot }])
-                    } else {
-                        chest_item.type_data = ItemTypeData::Consumable {
-                            amount: chest_item.stack_size() - moved,
-                        };
-                        self.items.insert(chest_slot, chest_item);
-                        Ok(vec![ChestSlotDbOp::Upsert {
-                            slot: chest_slot,
-                            item: chest_item,
-                        }])
-                    }
-                } else {
-                    inventory
-                        .put_item_at(inv_slot, chest_item)
-                        .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    self.items.insert(chest_slot, inv_item);
-                    Ok(vec![ChestSlotDbOp::Upsert {
-                        slot: chest_slot,
-                        item: inv_item,
-                    }])
-                }
-            },
-        }
+        self.transfer(inventory, inv_slot, chest_slot, false)
     }
 
     /// Handles `0x7034` op `0x0C` (Deposit Gold from character pouch into chest).
@@ -921,6 +881,7 @@ mod tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             public_drop: false,
+            can_store: true,
             standard_exchange_flags: false,
             max_stack_size: max_stack,
             durability_range: [max_durability; 2],
@@ -977,7 +938,7 @@ mod tests {
             .await?;
         // The last constraint deliberately fails after the inventory and wallet writes.
         sqlx::raw_sql("
-            CREATE TEMP TABLE characters (id int PRIMARY KEY, gold bigint);
+            CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, gold bigint);
             CREATE TEMP TABLE character_items (
                 character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
                 variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
@@ -987,7 +948,7 @@ mod tests {
                 user_id int, slot smallint, item_obj_id int, upgrade_level smallint,
                 variance bigint, amount smallint, durability int, PRIMARY KEY(user_id, slot),
                 CONSTRAINT fail_write CHECK (slot <> 2));
-            INSERT INTO characters VALUES(11, 150);
+            INSERT INTO characters VALUES(11, 7, 150);
         ").execute(&pool).await?;
 
         let mut inv = PlayerInventory::for_test(30);
@@ -1006,6 +967,12 @@ mod tests {
         let mut storage = AccountChest::default();
         let ops = storage.deposit_from_inventory(&mut inv, bag, 2).unwrap();
         let changes = inv.changes();
+        for (owner, character) in [(8, 11), (7, 12)] {
+            assert!(matches!(
+                save_storage_transfer(&pool, owner, character, &changes, Some(50), &ops).await,
+                Err(sqlx::Error::RowNotFound)
+            ));
+        }
         let failed = save_storage_transfer(&pool, 7, 11, &changes, Some(50), &ops).await.unwrap_err();
         assert_eq!(failed.as_database_error().unwrap().constraint(), Some("fail_write"));
         let state = || sqlx::query_as::<_, (i64, i16, i32, i16, i64, Option<i32>)>(
@@ -1048,6 +1015,20 @@ mod tests {
         assert!(load_account_chest(&pool, 7).await?.items.is_empty());
         assert!(storage.withdraw_to_inventory(&mut fresh, 63, bag).is_err());
         assert!(fresh.changes().is_empty());
+
+        // A withdrawal onto occupied gear returns the displaced gear to
+        // storage, preserving both rolls and the worn sword's durability.
+        let dagger = equip_item(items.find_id(10739).unwrap());
+        storage.items.insert(33, dagger);
+        apply_chest_ops_tx(&pool, 7, &[ChestSlotDbOp::Upsert { slot: 33, item: dagger }]).await?;
+        let swap = storage.withdraw_to_inventory(&mut fresh, 33, bag).unwrap();
+        save_storage_transfer(&pool, 7, 11, &fresh.changes(), None, &swap).await?;
+        assert_eq!(state().await?, [(50, 17, 10739, 3, 123, None)]);
+        let loaded = load_account_chest(&pool, 7).await?;
+        assert_eq!(loaded.items.len(), 1);
+        let saved = &loaded.items[0];
+        assert_eq!((saved.slot, saved.reference_id, saved.upgrade_level, saved.variance, saved.durability),
+                   (33, 10775, 3, Some(95), Some(69)));
         Ok(())
     }
 
@@ -1184,6 +1165,62 @@ mod tests {
         assert_eq!(load_account_chest(&pool, 10).await?.gold, 350);
         assert_eq!(balances().await?, (650, 350));
         Ok(())
+    }
+
+    #[test]
+    fn blocked_storage_items_cannot_enter_via_a_swap_or_leave_partial_changes() {
+        use silkroad_game_base::ChangeTracked;
+        let mut inv = PlayerInventory::for_test(18);
+        let bag = inv.slot_from_raw(17).unwrap();
+        let invalid = MainInventorySlot::from_raw(18).unwrap();
+        let mut chest = AccountChest::default();
+        chest.items.insert(4, equip_item(equipment_def(15)));
+        let mut blocked = consumable_def(10, 50).clone();
+        blocked.can_store = false;
+        let quest = make_item_def(11, TypeId(3, 3, 9, 0), 50, 0);
+        for definition in [Box::leak(Box::new(blocked)) as &RefItemData, quest] {
+            inv.put_item_at(bag, stack_item(definition, 8)).unwrap();
+            let _ = inv.changes();
+            for result in [
+                chest.deposit_from_inventory(&mut inv, bag, 3),
+                chest.deposit_from_inventory(&mut inv, bag, 4),
+                chest.withdraw_to_inventory(&mut inv, 4, bag),
+            ] {
+                assert!(matches!(result, Err(InventoryOperationError::InvalidStorageItem)));
+            }
+            assert!(chest.withdraw_to_inventory(&mut inv, 4, invalid).is_err());
+            assert!(chest.get_item(3).is_none());
+            assert_eq!(chest.get_item(4).unwrap().reference.ref_id(), 15);
+            assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 8);
+            assert!(inv.changes().is_empty());
+        }
+    }
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn packed_storage_rules_and_capped_swaps() {
+        let items = crate::world::packed_test_items();
+        let mut inv = PlayerInventory::for_test(18);
+        let bag = inv.slot_from_raw(17).unwrap();
+        let mut chest = AccountChest::default();
+        assert!(!items.find_id(2147).unwrap().can_store);
+        assert!(!items.find_id(2200).unwrap().can_store);
+        let scroll = items.find_id(24423).unwrap();
+        assert!(!scroll.public_drop && scroll.can_store);
+        inv.put_item_at(bag, stack_item(scroll, 1)).unwrap();
+        chest.deposit_from_inventory(&mut inv, bag, 32).unwrap();
+        assert!(chest.deposit_from_inventory(&mut inv, bag, 32).is_err());
+        let potion = items.find_id(4).unwrap();
+        inv.put_item_at(bag, stack_item(potion, 50)).unwrap();
+        chest.withdraw_to_inventory(&mut inv, 32, bag).unwrap();
+        assert_eq!(inv.get_item_at(bag).unwrap().reference.ref_id(), 24423);
+        inv.put_item_at(bag, stack_item(potion, 7)).unwrap();
+        chest.deposit_from_inventory(&mut inv, bag, 32).unwrap();
+        assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 50);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 7);
+        chest.withdraw_to_inventory(&mut inv, 32, bag).unwrap();
+        assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 7);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 50);
     }
 
     #[test]

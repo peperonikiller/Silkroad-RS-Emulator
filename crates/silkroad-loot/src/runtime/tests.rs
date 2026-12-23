@@ -76,6 +76,7 @@ fn fake_stackable(ref_id: u32, max_stack: u16) -> &'static RefItemData {
         rarity: RefItemRarity::General,
         can_drop: true,
         public_drop: false,
+        can_store: true,
         standard_exchange_flags: false,
         max_stack_size: max_stack,
         durability_range: [0; 2],

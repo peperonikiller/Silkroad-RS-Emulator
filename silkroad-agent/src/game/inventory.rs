@@ -209,10 +209,6 @@ pub(crate) fn handle_inventory_input(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                if inventory.get_item_at(inv_slot).is_some_and(crate::game::quest::is_quest_item) {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBeStored));
-                    continue;
-                }
                 if gold.amount() < STORAGE_DEPOSIT_FEE_GOLD {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::NotEnoughGold));
                     continue;
@@ -1357,6 +1353,7 @@ mod item_use_tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             public_drop: true,
+            can_store: true,
             standard_exchange_flags: false,
             max_stack_size: 20,
             durability_range: [0; 2],
