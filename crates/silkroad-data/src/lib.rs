@@ -60,6 +60,8 @@ pub enum FileError {
 
 #[derive(Debug, Error)]
 pub enum ParseError {
+    #[error("Invalid skill equipment requirement.")]
+    InvalidEquipmentRequirement,
     #[error("Column {0} is missing.")]
     MissingColumn(u8),
     #[error("A number could not be parsed: {0}")]

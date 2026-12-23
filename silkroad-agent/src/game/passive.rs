@@ -7,39 +7,44 @@ use crate::{
     world::WorldData,
 };
 use bevy::prelude::*;
-use silkroad_data::skilldata::{RefSkillData, SkillType};
-use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
-use silkroad_game_base::EquipmentSlot;
+use silkroad_data::skilldata::{PassiveGear, RefSkillData, SkillType};
 use std::collections::HashMap;
 
-fn eligible(skill: &RefSkillData, inv: &PlayerInventory) -> bool {
+type PassiveIndex = HashMap<(u32, u8), (&'static RefSkillData, PassiveGear)>;
+
+fn index_skills(skills: &'static silkroad_data::DataMap<RefSkillData>) -> PassiveIndex {
+    skills
+        .iter()
+        .filter(|s| matches!(s.type_, SkillType::Passive) && s.group != 0)
+        .map(|s| ((s.group, s.level), (s, PassiveGear::for_skill(s))))
+        .collect()
+}
+
+fn update_passives(
+    passives: &PassiveIndex,
+    book: &SkillBook,
+    inv: &PlayerInventory,
+    level: &Leveled,
+    points: &StatPoints,
+    status: &mut ActiveStatusEffects,
+) {
+    let base = points.stats();
+    let lvl = level.current_level();
     let equipped = |slot| {
         inv.get_equipment_item(slot)
-            .and_then(|w| ObjectType::from_type_id(&w.reference.common.type_id))
+            .filter(|item| !item.broken())
+            .map(|item| item.reference.common.type_id)
     };
-    if skill.id.starts_with("SKILL_CH_SWORD_PASSIVE_")
-        && !matches!(
-            equipped(EquipmentSlot::SecondaryWeapon),
-            Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Shield(_))))
-        )
-    {
-        return false;
-    }
-    let mut requirements = skill
-        .weapon_requirements
-        .iter()
-        .flatten()
-        .copied()
-        .filter(|w| *w != ObjectWeaponType::None)
-        .peekable();
-    if requirements.peek().is_none() {
-        return true;
-    }
-    matches!(equipped(EquipmentSlot::Weapon),Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Weapon(kind)))) if requirements.any(|w|w==kind))
+    status.passives = book
+        .entries()
+        .filter_map(|key| passives.get(&key))
+        .filter(|(_, gear)| gear.matches(equipped))
+        .map(|(s, _)| build_skill_buff(s, 0, base.max_health(lvl), base.max_mana(lvl)))
+        .collect();
 }
 
 pub(super) fn refresh(
-    mut index: Local<Option<HashMap<(u32, u8), &'static RefSkillData>>>,
+    mut index: Local<Option<PassiveIndex>>,
     mut players: Query<
         (
             &SkillBook,
@@ -57,24 +62,15 @@ pub(super) fn refresh(
         )>,
     >,
 ) {
-    let passives = index.get_or_insert_with(|| {
-        WorldData::skills()
-            .iter()
-            .filter(|s| matches!(s.type_, SkillType::Passive) && s.group != 0)
-            .map(|s| ((s.group, s.level), s))
-            .collect()
-    });
+    let passives = index.get_or_insert_with(|| index_skills(WorldData::skills()));
     for (book, inv, level, points, mut status) in &mut players {
-        let base = points.stats();
-        let lvl = level.current_level();
-        status.passives = book
-            .entries()
-            .filter_map(|key| passives.get(&key))
-            .filter(|s| eligible(s, inv))
-            .map(|s| build_skill_buff(s, 0, base.max_health(lvl), base.max_mana(lvl)))
-            .collect();
+        update_passives(passives, book, inv, level, points, &mut status);
     }
 }
+
+#[cfg(test)]
+#[path = "passive_tests.rs"]
+mod tests;
 
 pub(super) fn sync_limits(
     mut q: Query<(&Leveled, &StatPoints, &ActiveStatusEffects, &mut Health, &mut Mana), Changed<ActiveStatusEffects>>,

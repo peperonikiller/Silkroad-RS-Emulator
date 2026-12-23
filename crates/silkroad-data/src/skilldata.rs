@@ -7,6 +7,9 @@ use std::num::{NonZeroU16, NonZeroU32, NonZeroU8};
 use std::ops::Deref;
 use std::str::FromStr;
 
+mod passive_gear;
+pub use passive_gear::PassiveGear;
+
 pub fn load_skill_map(pk2: &Pk2<impl std::io::Read + std::io::Seek>) -> Result<DataMap<RefSkillData>, FileError> {
     DataMap::from(pk2, "/server_dep/silkroad/textdata/SkillData.txt")
 }
@@ -197,15 +200,20 @@ impl FromStr for RefSkillData {
         .collect::<Vec<_>>();
 
         let mut params = Vec::new();
-        let number_column = elements[69..]
+        let number_column = elements
+            .get(69..)
+            .ok_or(ParseError::MissingColumn(69))?
             .iter()
-            .map(|col| {
-                let val: i32 = col.parse().unwrap();
-                val as u32
-            })
-            .collect::<Vec<u32>>();
+            .map(|col| col.parse::<i32>().map(|v| v as u32))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut remaining = number_column.deref();
-        while let Some((next, param)) = parse_param(remaining) {
+        while !remaining.is_empty() {
+            let Some((next, param)) = parse_param(remaining) else {
+                if remaining.first() == Some(&u32::from_be_bytes(*b"reqi")) {
+                    return Err(ParseError::InvalidEquipmentRequirement);
+                }
+                break;
+            };
             params.push(param);
             remaining = next;
         }
@@ -617,12 +625,12 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
         },
         "getv" => {
             let (param_data, remaining) = data.split_at_checked(1)?;
-            let var = String::from_utf8(param_data[0].to_be_bytes().into_iter().filter(|c| *c != 0).collect()).unwrap();
+            let var = String::from_utf8(param_data[0].to_be_bytes().into_iter().filter(|c| *c != 0).collect()).ok()?;
             Some((remaining, SkillParam::GetValue(var)))
         },
         "setv" => {
             let (param_data, remaining) = data.split_at_checked(3)?;
-            let var = String::from_utf8(param_data[0].to_be_bytes().into_iter().filter(|c| *c != 0).collect()).unwrap();
+            let var = String::from_utf8(param_data[0].to_be_bytes().into_iter().filter(|c| *c != 0).collect()).ok()?;
             let result = SkillParam::SetValue {
                 var,
                 value: param_data[1],
@@ -645,7 +653,7 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
 
             Some((
                 remaining,
-                SkillParam::RequiredItem(ObjectEquippable::from_type_value(t2 as u8, t3 as u8).unwrap()),
+                SkillParam::RequiredItem(ObjectEquippable::from_type_value(t2.try_into().ok()?, t3.try_into().ok()?)?),
             ))
         },
         "defp" => {
@@ -747,8 +755,7 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
             Some((
                 remaining,
                 SkillParam::ConsumeItem {
-                    kind: ObjectConsumable::from_type_value(param_data[0] as u8, param_data[1] as u8)
-                        .expect("Unknown type id"),
+                    kind: ObjectConsumable::from_type_value(param_data[0] as u8, param_data[1] as u8)?,
                     amount: param_data[2] as u8,
                 },
             ))
@@ -1088,7 +1095,7 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
         },
         "pet2" => {
             let (param_data, remaining) = data.split_at_checked(4)?;
-            let var = String::from_utf8(param_data[0].to_be_bytes().into_iter().filter(|c| *c != 0).collect()).unwrap();
+            let var = String::from_utf8(param_data[0].to_be_bytes().into_iter().filter(|c| *c != 0).collect()).ok()?;
             Some((
                 remaining,
                 SkillParam::PetBuff {

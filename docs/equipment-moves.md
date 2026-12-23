@@ -53,6 +53,14 @@ Run the `attack_ammunition`, `attack_equipment`, `attack_cost`, `ammunition_upda
 
 The live comparison remains open. Equip bow 215 with one arrow and a reserve stack. Fire skill 70, verify a single zero count and try to fire again. Repeat with crossbow 10733, six bolts and skill 8130. Expect three then zero. Verify the refusal on a short stack, check the reserve and reconnect. Try switching to a sword during preparation and test a broken weapon. Compare the displayed messages, costs, absence of damage on rejection and ability to attack again after re-equipping.
 
+## Passive skills and worn gear
+
+The 1.696 skill reader at `01057B80` records up to five `reqi` pairs. The hand check at `006E2BD0` tests slots 6 and 7 against explicit item types before falling back to the two weapon columns. The tooltip at `010335F0` uses the `reqn` flag to choose Essential Item or Required Item. The local Media descriptions of Faith, Charity and the Cleric defense passives specify a rod together with robes or light armor.
+
+The server reevaluates learned passive ranks when gear changes, breaks or is repaired. Essential pairs require both items. The local rule for armor is at least one unbroken piece of the requested class with no other working armor class mixed in. The exact number of pieces, mixed sets and broken gear behavior need live comparison. Eligibility does not implement every underlying effect, particularly conditional healing, resistances and reflection. No new packet is needed. Existing character totals travel in `303D`.
+
+Run the `passive_equipment` tests with the local Media archive and `--include-ignored`. For the pending live check, equip a Warrior with passive 7315 and a one-handed sword. Compare defense on switch, break, repair and reconnect, accounting for the item's own stats. Check that switching to an axe enables 7890 instead. On a Cleric with 10296 and 10313, compare rod plus light armor with robes, missing rod and a mixed set. The isolated tests measure +9 physical and +25 magical defense above identical gear without the passives at rank one.
+
 ## Reproduction
 
 Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- game::equipment:: --include-ignored` with `SILKROAD_MEDIA_PK2` set to the local Media archive. The test uses real equipment definitions, including separate ring slots and European off-hands. It verifies that rejected moves preserve inventory metadata, combat stats and the pending write list.
