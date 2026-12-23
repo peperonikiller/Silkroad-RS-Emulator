@@ -1,7 +1,8 @@
-//! Hold merchant and portable repair replies until all affected slots commit.
+//! Hold merchant, portable repair and storage replies until all changes commit.
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
 use crate::event::ClientDisconnectedEvent;
+use crate::game::chest::ChestGold;
 use crate::persistence::BalanceWrite;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
@@ -67,9 +68,30 @@ pub(super) struct Draft {
     pub gold: GoldPouch,
     pub debits: Vec<InventoryOperationResult>,
     before: u64,
+    chest_gold: Option<ChestGold>,
 }
 
 impl Draft {
+    pub(super) fn storage_gold(
+        inventory: &PlayerInventory,
+        gold: GoldPouch,
+        chest: &AccountChest,
+        request: InventoryOperationRequest,
+    ) -> Result<(Self, Receipt), InventoryOperationError> {
+        let (deposit, amount, reply) = match request {
+            InventoryOperationRequest::DepositGold { amount } => {
+                (true, amount, InventoryOperationResponseData::DepositGold { amount })
+            },
+            InventoryOperationRequest::WithdrawGold { amount } => {
+                (false, amount, InventoryOperationResponseData::WithdrawGold { amount })
+            },
+            _ => return Err(InventoryOperationError::InvalidTarget),
+        };
+        let mut draft = Self::new(inventory, gold);
+        draft.chest_gold = Some(chest.plan_gold(&mut draft.gold, deposit, amount)?);
+        Ok((draft, Receipt::Trade(reply)))
+    }
+
     pub(super) fn hammer(
         inventory: &PlayerInventory,
         gold: GoldPouch,
@@ -99,6 +121,7 @@ impl Draft {
             gold,
             debits: Vec::new(),
             before: gold.amount(),
+            chest_gold: None,
         }
     }
 }
@@ -131,6 +154,7 @@ struct Commit {
     character: u32,
     before: i64,
     after: u64,
+    chest_gold: Option<ChestGold>,
     slots: Vec<i16>,
     expected: Vec<Stored>,
     changes: Vec<InventoryChange>,
@@ -146,7 +170,14 @@ enum Outcome {
 impl Commit {
     fn prepare(account: i32, character: u32, live: &Inventory, draft: &mut Draft) -> Option<Self> {
         let changes = draft.inventory.changes();
-        if changes.is_empty() || draft.gold.amount() > i64::MAX as u64 {
+        if draft.gold.amount() > i64::MAX as u64 {
+            return None;
+        }
+        if let Some(transfer) = draft.chest_gold {
+            if !changes.is_empty() || !transfer.conserves(draft.before, draft.gold.amount()) {
+                return None;
+            }
+        } else if changes.is_empty() {
             return None;
         }
         // A payment may remove a token and reuse the same cell. Check its
@@ -169,6 +200,7 @@ impl Commit {
             character,
             before: i64::try_from(draft.before).ok()?,
             after: draft.gold.amount(),
+            chest_gold: draft.chest_gold,
             slots: slots.keys().copied().collect(),
             expected: slots.into_values().flatten().collect(),
             changes,
@@ -192,15 +224,20 @@ impl Commit {
             tx.rollback().await?;
             return Ok(Outcome::Reload);
         }
-        let actual = sqlx::query_as::<_, Stored>(
-            "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability FROM character_items
-             WHERE character_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
-        )
-        .bind(self.character as i32)
-        .bind(&self.slots)
-        .fetch_all(&mut *tx)
-        .await?;
-        if actual != self.expected {
+        let matches = if let Some(transfer) = self.chest_gold {
+            transfer.write(&mut tx, self.account).await?
+        } else {
+            let actual = sqlx::query_as::<_, Stored>(
+                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability FROM character_items
+                 WHERE character_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
+            )
+            .bind(self.character as i32)
+            .bind(&self.slots)
+            .fetch_all(&mut *tx)
+            .await?;
+            actual == self.expected
+        };
+        if !matches {
             tx.rollback().await?;
             return Ok(Outcome::Reload);
         }
@@ -274,7 +311,7 @@ impl Store<'_> {
                         let state = error.as_database_error().and_then(|db| db.code());
                         tracing::warn!(
                             sqlstate = state.as_deref().unwrap_or("unknown"),
-                            "Purchase, sale or repair rolled back"
+                            "Inventory transaction rolled back"
                         );
                         Outcome::RolledBack
                     })
@@ -303,6 +340,7 @@ pub(crate) fn finish(
         &mut GoldPouch,
         Option<&Client>,
         Option<&mut Player>,
+        Option<&mut AccountChest>,
     )>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
@@ -321,7 +359,11 @@ pub(crate) fn finish(
             Err(TryRecvError::Closed) => Outcome::Reload,
             Ok(outcome) => outcome,
         };
-        if matches!(result, Outcome::Reload) && entities.contains(entity) {
+        let stale_chest = matches!(result, Outcome::Saved)
+            && job.draft.chest_gold.is_some_and(
+                |transfer| !matches!(players.get(entity), Ok((.., Some(chest))) if transfer.matches(chest)),
+            );
+        if (matches!(result, Outcome::Reload) || stale_chest) && entities.contains(entity) {
             // Keep the wallet fenced through the disconnect save, as in player exchange.
             tracing::warn!("Inventory state diverged or commit acknowledgement was lost. Reload required.");
             job.discarding = true;
@@ -331,10 +373,16 @@ pub(crate) fn finish(
         let Order {
             draft, receipt, write, ..
         } = pending.0.swap_remove(i);
-        if let Ok((mut bag, mut wallet, client, player)) = players.get_mut(entity) {
+        if let Ok((mut bag, mut wallet, client, player, chest)) = players.get_mut(entity) {
             bag.quest_pending = false;
             if matches!(result, Outcome::Saved) {
-                bag.accept_merchant(draft.inventory);
+                if let Some(transfer) = draft.chest_gold {
+                    if let Some(mut chest) = chest {
+                        transfer.apply(&mut chest);
+                    }
+                } else {
+                    bag.accept_merchant(draft.inventory);
+                }
                 if draft.before != draft.gold.amount() {
                     *wallet = draft.gold;
                 }

@@ -333,6 +333,148 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
     });
 }
 
+#[test]
+fn storage_gold_receipt_is_a_delta_and_must_conserve_both_balances() {
+    let bag = fixture();
+    let wallet = GoldPouch::new(1000);
+    let chest = AccountChest::default();
+    let deposit = InventoryOperationRequest::DepositGold { amount: 600 };
+    let withdraw = InventoryOperationRequest::WithdrawGold { amount: 250 };
+    assert!(Draft::storage_gold(&bag, wallet, &chest, withdraw).is_err());
+    let (mut draft, receipt) = Draft::storage_gold(&bag, wallet, &chest, deposit).unwrap();
+    assert!(matches!(
+        receipt,
+        Receipt::Trade(InventoryOperationResponseData::DepositGold { amount: 600 })
+    ));
+    assert_eq!((wallet.amount(), chest.gold(), draft.gold.amount()), (1000, 0, 400));
+    draft.gold.gain(1);
+    assert!(Commit::prepare(1, 11, &bag, &mut draft).is_none());
+    assert!(Draft::storage_gold(&bag, wallet, &chest, InventoryOperationRequest::DropGold { amount: 1 }).is_err());
+}
+
+#[test]
+#[ignore = "requires local Postgres, uses temporary tables only"]
+fn storage_gold_transaction_and_reload() {
+    use crate::game::chest::load_account_chest;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                    Ok(())
+                })
+            })
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE account_chest (
+                 user_id int PRIMARY KEY, capacity smallint DEFAULT 150, gold bigint DEFAULT 0);
+             CREATE TEMP TABLE account_chest_items (user_id int, slot smallint, item_obj_id int,
+                  upgrade_level smallint, variance bigint, amount smallint, durability int);
+             CREATE TEMP TABLE characters (
+                 id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint CHECK (gold <> 500));
+             INSERT INTO characters VALUES (11, 1, NULL, 1000), (12, 1, NULL, 100), (13, 1, now(), 1000);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let balances = || {
+            sqlx::query_as::<_, (i64, i64, i16)>(
+                "SELECT c.gold,a.gold,a.capacity FROM characters c
+             JOIN account_chest a USING(user_id) WHERE c.id=11",
+            )
+            .fetch_one(&pool)
+        };
+
+        let deposit = InventoryOperationRequest::DepositGold { amount: 600 };
+        let withdraw = InventoryOperationRequest::WithdrawGold { amount: 250 };
+        let bag = fixture();
+        let mut chest = AccountChest::default();
+        let wallet = GoldPouch::new(1000);
+        for (owner, id, before) in [(2, 11, 1000), (1, 99, 1000), (1, 13, 1000), (1, 11, 999)] {
+            let (mut draft, _) = Draft::storage_gold(&bag, GoldPouch::new(before), &chest, deposit).unwrap();
+            let plan = Commit::prepare(owner, id, &bag, &mut draft).unwrap();
+            assert!(matches!(plan.write(&pool).await.unwrap(), Outcome::Reload));
+        }
+        let mut app = app();
+        app.insert_resource(DbPool::from(pool.clone()))
+            .insert_resource(tasks.clone());
+        chest.set_open_npc(Some(Entity::PLACEHOLDER));
+        let e = app.world_mut().spawn((bag, wallet, chest)).id();
+        let mut systems =
+            SystemState::<(Store, Query<(&mut PlayerInventory, &GoldPouch, &mut AccountChest)>)>::new(app.world_mut());
+        // First force a wallet error after creating and crediting the account row.
+        for amount in [500, 600] {
+            let (mut store, mut players) = systems.get_mut(app.world_mut()).unwrap();
+            let (mut bag, gold, mut chest) = players.get_mut(e).unwrap();
+            let request = InventoryOperationRequest::DepositGold { amount };
+            let make = |bag: &PlayerInventory| Draft::storage_gold(bag, *gold, &chest, request).unwrap();
+            let (draft, receipt) = make(&bag);
+            assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_ok());
+            let (draft, receipt) = make(&bag);
+            assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_err());
+            assert_eq!((gold.amount(), chest.gold()), (1000, 0));
+            if amount == 600 {
+                chest.set_open_npc(None);
+            }
+            settle(&mut app).await;
+            let chest = app.world().get::<AccountChest>(e).unwrap();
+            let gold = app.world().get::<GoldPouch>(e).unwrap().amount();
+            assert!(!app.world().get::<PlayerInventory>(e).unwrap().busy());
+            if amount == 500 {
+                assert_eq!((gold, chest.gold()), (1000, 0));
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM account_chest")
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap(),
+                    0
+                );
+            } else {
+                assert_eq!((gold, chest.gold(), chest.open_npc()), (400, 600, None));
+                assert_eq!(balances().await.unwrap(), (400, 600, 150));
+            }
+        }
+        // Another character observed the same 600. Its cached withdrawal
+        // must fail even though that character's own wallet still matches.
+        sqlx::query("UPDATE account_chest SET capacity=210")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (mut store, mut players) = systems.get_mut(app.world_mut()).unwrap();
+        let (mut bag, gold, chest) = players.get_mut(e).unwrap();
+        let (mut other, _) = Draft::storage_gold(&bag, GoldPouch::new(100), &chest, withdraw).unwrap();
+        let stale = Commit::prepare(1, 12, &bag, &mut other).unwrap();
+        let (draft, receipt) = Draft::storage_gold(&bag, *gold, &chest, withdraw).unwrap();
+        assert!(matches!(
+            receipt,
+            Receipt::Trade(InventoryOperationResponseData::WithdrawGold { amount: 250 })
+        ));
+        assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_ok());
+        app.world_mut().despawn(e);
+        let db = pool.clone();
+        let snapshot = app
+            .world_mut()
+            .resource_mut::<ProgressionWrites>()
+            .enqueue(&tasks, 1, async move { load_account_chest(&db, 1).await.unwrap().gold });
+        assert_eq!(snapshot.await.unwrap(), 350);
+        settle(&mut app).await;
+        assert!(matches!(stale.write(&pool).await.unwrap(), Outcome::Reload));
+        assert_eq!(balances().await.unwrap(), (650, 350, 210));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT gold FROM characters WHERE id=12")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            100
+        );
+    });
+}
+
 fn repair_player() -> Player {
     use silkroad_game_base::{Character, Race, SpawningState, Stats};
     Player {

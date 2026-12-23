@@ -18,7 +18,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::{
-    persist_chest_gold_transfer, persist_chest_ops, save_storage_transfer, AccountChest, ChestSlotDbOp,
+    persist_chest_ops, save_storage_transfer, AccountChest, ChestSlotDbOp,
 };
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
@@ -281,64 +281,18 @@ pub(crate) fn handle_inventory_input(
                     },
                 }
             },
-            InventoryOperationRequest::DepositGold { amount } => {
-                let Some(mut chest) = chest else {
+            InventoryOperationRequest::DepositGold { .. } | InventoryOperationRequest::WithdrawGold { .. } => {
+                let Some(chest) = chest.filter(|c| storage_open(c, None)) else {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                     continue;
                 };
-                if !storage_open(&chest, None) {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
+                if player.character.state != silkroad_game_base::SpawningState::Finished {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                     continue;
                 }
-                match chest.deposit_gold(&mut gold, amount) {
-                    Ok(new_chest_gold) => {
-                        persist_chest_gold_transfer(
-                            &mut store.progression,
-                            &mut store.vitals,
-                            &store.tasks,
-                            &store.pool,
-                            player.user.id,
-                            player.character.id,
-                            new_chest_gold,
-                            gold.amount(),
-                        );
-                        client.send(InventoryOperationResult::Success(
-                            InventoryOperationResponseData::DepositGold { amount },
-                        ));
-                    },
-                    Err(err) => {
-                        client.send(InventoryOperationResult::Failure(err));
-                    },
-                }
-            },
-            InventoryOperationRequest::WithdrawGold { amount } => {
-                let Some(mut chest) = chest else {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                };
-                if !storage_open(&chest, None) {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                }
-                match chest.withdraw_gold(&mut gold, amount) {
-                    Ok(new_chest_gold) => {
-                        persist_chest_gold_transfer(
-                            &mut store.progression,
-                            &mut store.vitals,
-                            &store.tasks,
-                            &store.pool,
-                            player.user.id,
-                            player.character.id,
-                            new_chest_gold,
-                            gold.amount(),
-                        );
-                        client.send(InventoryOperationResult::Success(
-                            InventoryOperationResponseData::WithdrawGold { amount },
-                        ));
-                    },
-                    Err(err) => {
-                        client.send(InventoryOperationResult::Failure(err));
-                    },
+                match checkout::Draft::storage_gold(&inventory, *gold, &chest, event.input.data) {
+                    Ok((draft, receipt)) => store.submit(event.player, player, &mut inventory, draft, receipt, client),
+                    Err(error) => client.send(InventoryOperationResult::Failure(error)),
                 }
             },
             InventoryOperationRequest::DropGold { amount } => {

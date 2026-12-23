@@ -203,50 +203,53 @@ async fn apply_chest_slots(
     Ok(())
 }
 
-pub(crate) fn persist_chest_gold_transfer(
-    writes: &mut ProgressionWrites,
-    vitals: &mut crate::persistence::VitalWrites,
-    tasks: &TaskCreator,
-    pool: &PgPool,
-    user_id: i32,
-    character_id: u32,
-    new_chest_gold: u64,
-    new_char_gold: u64,
-) {
-    let pool = pool.clone();
-    let previous = vitals.take_pending(character_id);
-    let _ = writes.enqueue(tasks, user_id, async move {
-        if let Some(task) = previous { let _ = task.await; }
-        if let Err(error) = save_storage_gold(&pool, user_id, character_id, new_chest_gold, new_char_gold).await {
-            tracing::error!(%error, user_id, character_id, "Failed to persist chest gold transfer");
-        }
-    });
+/// Only the balance belongs to this transaction. A late result must not
+/// reopen a closed room, undo an expansion or replace its item snapshot.
+#[derive(Clone, Copy)]
+pub(crate) struct ChestGold {
+    before: i64,
+    after: i64,
 }
 
-async fn save_storage_gold(
-    pool: &PgPool,
-    user_id: i32,
-    character_id: u32,
-    stored: u64,
-    wallet: u64,
-) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO account_chest (user_id, gold) VALUES ($1, $2) \
-         ON CONFLICT (user_id) DO UPDATE SET gold = EXCLUDED.gold",
-    )
-    .bind(user_id)
-    .bind(i64::try_from(stored).map_err(|e| sqlx::Error::Encode(Box::new(e)))?)
-    .execute(&mut *tx)
-    .await?;
-    // A deleted character or a mismatched owner must roll back the chest write.
-    sqlx::query("UPDATE characters SET gold = $1 WHERE id = $2 AND user_id = $3 RETURNING id")
-        .bind(i64::try_from(wallet).map_err(|e| sqlx::Error::Encode(Box::new(e)))?)
-        .bind(character_id as i32)
-        .bind(user_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    tx.commit().await
+impl ChestGold {
+    pub(crate) fn matches(&self, chest: &AccountChest) -> bool {
+        chest.gold == self.before as u64
+    }
+
+    pub(crate) fn apply(self, chest: &mut AccountChest) {
+        chest.gold = self.after as u64;
+        if chest.open_npc.is_none() {
+            chest.mark_dirty_if_loaded();
+        }
+    }
+
+    pub(crate) fn conserves(self, wallet_before: u64, wallet_after: u64) -> bool {
+        self.before != self.after
+            && i128::from(self.before) + i128::from(wallet_before)
+                == i128::from(self.after) + i128::from(wallet_after)
+    }
+
+    pub(crate) async fn write(
+        self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        user_id: i32,
+    ) -> Result<bool, sqlx::Error> {
+        // Matching the observed amount prevents another character on the
+        // same account from spending a cached withdrawal twice.
+        if self.before == 0 {
+            sqlx::query("INSERT INTO account_chest (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING")
+                .bind(user_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        let result = sqlx::query("UPDATE account_chest SET gold=$1 WHERE user_id=$2 AND gold=$3")
+            .bind(self.after)
+            .bind(user_id)
+            .bind(self.before)
+            .execute(&mut **tx)
+            .await?;
+        Ok(result.rows_affected() == 1)
+    }
 }
 
 pub(crate) fn persist_chest_capacity(
@@ -714,8 +717,24 @@ impl AccountChest {
         self.transfer(inventory, inv_slot, chest_slot, false)
     }
 
+    pub(crate) fn plan_gold(
+        &self,
+        wallet: &mut GoldPouch,
+        deposit: bool,
+        amount: u64,
+    ) -> Result<ChestGold, InventoryOperationError> {
+        let before = i64::try_from(self.gold).map_err(|_| InventoryOperationError::NotEnoughGold)?;
+        let mut preview = Self { gold: self.gold, ..Self::default() };
+        let after = if deposit {
+            preview.deposit_gold(wallet, amount)?
+        } else {
+            preview.withdraw_gold(wallet, amount)?
+        };
+        Ok(ChestGold { before, after: after as i64 })
+    }
+
     /// Handles `0x7034` op `0x0C` (Deposit Gold from character pouch into chest).
-    pub(crate) fn deposit_gold(
+    fn deposit_gold(
         &mut self,
         pouch: &mut GoldPouch,
         amount: u64,
@@ -735,7 +754,7 @@ impl AccountChest {
     }
 
     /// Handles `0x7034` op `0x0B` (Withdraw Gold from chest into character pouch).
-    pub(crate) fn withdraw_gold(
+    fn withdraw_gold(
         &mut self,
         pouch: &mut GoldPouch,
         amount: u64,
@@ -1156,39 +1175,6 @@ mod tests {
         assert_eq!((chest.gold(), pouch.amount()), (limit + 350, 1));
         assert_eq!(chest.withdraw_gold(&mut pouch, limit).unwrap(), 350);
         assert_eq!(pouch.amount(), limit + 1);
-    }
-
-    #[tokio::test]
-    #[ignore = "requires local Postgres, uses temporary tables only"]
-    async fn storage_gold_transaction_and_reload() -> Result<(), sqlx::Error> {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
-            .after_connect(|conn, _| Box::pin(async move {
-                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
-                Ok(())
-            }))
-            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
-        sqlx::raw_sql(
-            "CREATE TEMP TABLE account_chest (user_id int PRIMARY KEY, capacity smallint DEFAULT 150, gold bigint DEFAULT 0);
-             CREATE TEMP TABLE account_chest_items (user_id int, slot smallint, item_obj_id int,
-                  upgrade_level smallint, variance bigint, amount smallint, durability int);
-             CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, gold bigint CHECK (gold >= 0 AND gold <= 1000));
-             INSERT INTO characters VALUES (1, 10, 1000), (2, 11, 100);"
-        ).execute(&pool).await?;
-        let balances = || sqlx::query_as::<_, (i64, i64)>(
-            "SELECT c.gold, a.gold FROM characters c JOIN account_chest a USING(user_id) WHERE c.id=1"
-        ).fetch_one(&pool);
-        assert_eq!(load_account_chest(&pool, 10).await?.gold, 0);
-        save_storage_gold(&pool, 10, 1, 600, 400).await?;
-        assert_eq!(balances().await?, (400, 600));
-        assert!(save_storage_gold(&pool, 10, 2, 0, 700).await.is_err());
-        assert!(save_storage_gold(&pool, 10, 99, 0, 1000).await.is_err());
-        assert!(save_storage_gold(&pool, 10, 1, 0, 1001).await.is_err());
-        assert_eq!(balances().await?, (400, 600));
-        save_storage_gold(&pool, 10, 1, 350, 650).await?;
-        assert_eq!(load_account_chest(&pool, 10).await?.gold, 350);
-        assert_eq!(balances().await?, (650, 350));
-        Ok(())
     }
 
     #[test]
