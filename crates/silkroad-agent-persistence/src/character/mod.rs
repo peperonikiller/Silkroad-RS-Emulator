@@ -199,6 +199,7 @@ pub struct WorldJoinCharacter {
     pub beginner_mark: bool,
     pub game_master: bool,
     pub return_teleport_id: Option<u16>,
+    pub reverse_points: [Option<SavedLocation>; 5],
     pub location: SavedLocation,
     pub items: Vec<CharacterWorldItem>,
     pub masteries: Vec<(u32, u8)>,

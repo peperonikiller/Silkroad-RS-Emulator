@@ -15,6 +15,7 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 | Login, roster and world entry | [Gateway](silkroad-gateway/src), [agent login](silkroad-agent/src/login), [login notes](docs/official-login-and-movement.md) |
 | Packet layouts and pending requests | [Shared protocol](crates/silkroad-protocol), [request review](docs/official-request-review.md), [triage](docs/official-request-triage.md) |
 | Equipment | [Slot checks and test scenarios](docs/equipment-moves.md) |
+| Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |
 | Combat, skills and parties | [Gameplay systems](silkroad-agent/src/game), [skill coverage](docs/skill-parity.md) |
 | Character saves and schema | [Persistence](crates/silkroad-agent-persistence), [migrations](migrations) |

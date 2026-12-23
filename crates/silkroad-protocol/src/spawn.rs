@@ -645,6 +645,13 @@ fn is_monster_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+fn is_riding_vehicle_ref(id: u32) -> bool {
+    matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
+            silkroad_definitions::type_id::ObjectPet::Vehicle
+        )))))
+}
+
 fn is_npc_ref(id: u32) -> bool {
     let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
     found_ref
@@ -734,6 +741,19 @@ pub enum EntityTypeSpawnData {
         unknown_8fa: u8,
         unknown_8f9: u8,
     },
+    // CICCos subtype 1 has no owner name or owner UID. The final event
+    // byte belongs to the single 3015 path only. Never batch this variant.
+    #[silkroad(when = "is_riding_vehicle_ref(tag)")]
+    RidingHorse {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        spawn_event: u8,
+    },
     #[silkroad(when = "is_npc_ref(tag)")]
     NPC {
         #[silkroad(tag)]
@@ -795,6 +815,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::ConsumableItem { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Character { ref_id, unique_id, .. }
             | EntityTypeSpawnData::NPC { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::RidingHorse { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),

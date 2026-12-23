@@ -996,6 +996,7 @@ fn compute_combat_damage(
 }
 
 pub(crate) fn movement(
+    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<
         (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Option<&Health>, Option<&mut GoalTracker>),
@@ -1013,6 +1014,8 @@ pub(crate) fn movement(
             continue;
         }
         let speed = agent.get_speed_value(*speed_state.deref());
+        #[cfg(feature = "riding-horses")]
+        let speed = if monster { speed } else { rides.speed(entity).unwrap_or(speed) };
         let (next_location, target_y, heading, finished) = match movement.parameter {
             AgentMovementTarget::Location(location) => {
                 let (next_loc, angle, done) = get_next_step(delta, pos.location(), speed, location.to_location());

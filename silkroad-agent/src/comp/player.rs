@@ -26,8 +26,7 @@ pub(crate) struct Player {
     pub user: ServerUser,
     pub character: Character,
     pub return_teleport_id: Option<u16>,
-    pub last_recall_pos: Option<Position>,
-    pub last_death_pos: Option<Position>,
+    pub reverse: crate::game::reverse::Points,
 }
 
 #[derive(Component, Deref, Copy, Clone, From)]
@@ -74,8 +73,7 @@ impl Player {
             user,
             character,
             return_teleport_id: loaded.return_teleport_id,
-            last_recall_pos: None,
-            last_death_pos: None,
+            reverse: crate::game::reverse::Points::load(loaded),
         }
     }
 }

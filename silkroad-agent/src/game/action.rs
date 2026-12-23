@@ -95,6 +95,9 @@ pub(crate) fn handle_action(
     mut revival: super::revival::Revival,
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
+    #[cfg(feature = "riding-horses")]
+    gear: (Query<&crate::comp::inventory::PlayerInventory>, Res<super::mounts::Rides>),
+    #[cfg(not(feature = "riding-horses"))]
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
     knowledge: Query<&crate::comp::skill::SkillBook>,
@@ -105,6 +108,8 @@ pub(crate) fn handle_action(
     pool: Res<DbPool>,
     mut reader: MessageReader<PlayerInputEvent<PerformAction>>,
 ) {
+    #[cfg(feature = "riding-horses")]
+    let (weapons, rides) = gear;
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
         let Ok((Some(_), actor, _, _, _, hp, _, status, ..)) = actors.get(cast.actor) else {
@@ -144,6 +149,13 @@ pub(crate) fn handle_action(
         false
     });
     for event in reader.read() {
+        #[cfg(feature = "riding-horses")]
+        if rides.mounted(event.player) && !matches!(event.input, PerformAction::Stop) {
+            if let Ok((Some(client), ..)) = actors.get(event.player) {
+                client.reject_action(PerformActionError::InvalidTarget);
+            }
+            continue;
+        }
         if let Some(i) = pending.iter().position(|c| c.actor == event.player) {
             if matches!(event.input, PerformAction::Stop) {
                 let cast = pending.swap_remove(i);

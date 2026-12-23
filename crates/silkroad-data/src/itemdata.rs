@@ -118,6 +118,8 @@ pub struct RefItemData {
     pub broken_repair_cost: u64,
     pub rarity: RefItemRarity,
     pub can_drop: bool,
+    /// Can be left for other players. The pickup flag alone also allows bound items.
+    pub public_drop: bool,
     /// Conservative player exchange allowlist based on ordinary packed items.
     /// This is independent of the vendor price and ground drop permission.
     pub standard_exchange_flags: bool,
@@ -290,6 +292,7 @@ impl FromStr for RefItemData {
             broken_repair_cost: elements.get(28).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).round() as u64,
             rarity: RefItemRarity::try_from(rarity)?,
             can_drop: can_drop == 1,
+            public_drop: elements.get(20) == Some(&"3") && can_drop == 1,
             standard_exchange_flags: elements.get(7) == Some(&"0")
                 && elements.get(16..20) == Some(&["1", "1", "1", "255"][..]),
             params: [
@@ -343,6 +346,16 @@ mod test {
     fn parse_row(elements: Vec<String>) -> Result<RefItemData, ParseError> {
         let joined = elements.join("\t");
         RefItemData::from_str(&joined)
+    }
+
+    #[test]
+    fn public_drop_requires_drop_and_pickup_flags() {
+        for (drop, pick, allowed) in [("3", "1", true), ("3", "0", false), ("0", "1", false), ("1", "1", false)] {
+            let mut row = item_row();
+            row[20] = drop.into();
+            row[21] = pick.into();
+            assert_eq!(parse_row(row).unwrap().public_drop, allowed);
+        }
     }
 
     #[test]

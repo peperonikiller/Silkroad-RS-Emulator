@@ -903,6 +903,7 @@ mod tests {
             broken_repair_cost: 0,
             rarity: RefItemRarity::General,
             can_drop: true,
+            public_drop: false,
             standard_exchange_flags: false,
             max_stack_size: max_stack,
             durability_range: [max_durability; 2],

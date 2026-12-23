@@ -60,17 +60,9 @@ pub(crate) fn available_return_point(teleport_id: u16, navmesh: &Navmesh) -> Opt
     Some(teleport_position(gate))
 }
 
-pub(crate) fn teleport_to_id(teleport_id: u16, navmesh: &Navmesh) -> Option<Position> {
-    let gate = WorldData::teleports().get(&teleport_id)?;
-    if !gate.active || navmesh.mesh_ref_for(gate.spawn_region).is_none() {
-        return None;
-    }
-    Some(teleport_position(gate))
-}
-
-pub(crate) fn optional_teleport_to_id(teleport_id: u32, navmesh: &Navmesh) -> Option<Position> {
+pub(crate) fn optional_teleport_to_id(teleport_id: u32, level: u8, navmesh: &Navmesh) -> Option<Position> {
     let dest = WorldData::optional_teleports().get(&teleport_id)?;
-    if !dest.active || navmesh.mesh_ref_for(dest.region).is_none() {
+    if !dest.available(level) || navmesh.mesh_ref_for(dest.region).is_none() {
         return None;
     }
     let mut y = dest.y;
@@ -206,26 +198,16 @@ fn city_route(
 ) -> Option<Position> {
     let source = WorldData::teleports().get(&link.source_id)?;
     let destination = WorldData::teleports().get(&link.target_id)?;
-    if !link.active
+    if !link.available(level, max_level)
         || !source.active
         || !destination.active
-        || link.bind_method != 0
-        || link.runtime_method > 1
-        || u16::from(max_level) < link.division_level
+        || (source.travel_npc().is_some() && destination.spawn_region.is_dungeon())
         || disabled_regions.contains(&destination.spawn_region.id())
         || navmesh.mesh_ref_for(destination.spawn_region).is_none()
     {
         return None;
     }
 
-    // Validate level restrictions from _RefTeleLink (kind 1 = level range, 0/2 = unrestricted/town).
-    if !link.restrictions.iter().all(|&(kind, min, max)| match (kind, min, max) {
-        (0 | 2, 0, 0) => true,
-        (1, min, max) => (min..=max).contains(&i32::from(level)),
-        _ => true,
-    }) {
-        return None;
-    }
     Some(teleport_position(destination))
 }
 
@@ -247,7 +229,7 @@ pub(crate) fn begin_gate_travel(
         &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &PlayerInventory, &mut Visibility, Option<&Target>,
         &mut GoalTracker, &mut AgentStateQueue,
     ), (Without<Recovery>, Without<ReturnPointSave>)>,
-    gates: Query<(&Position, &ReturnGate)>,
+    gates: Query<(&Position, Option<&ReturnGate>, Option<&crate::comp::npc::NPC>)>,
     lookup: Res<EntityLookup>,
     navmesh: Res<Navmesh>,
     settings: Res<GameConfig>,
@@ -274,10 +256,11 @@ pub(crate) fn begin_gate_travel(
             GateTravelTarget::City(destination_id) => target
                 .filter(|selected| Some(selected.entity()) == lookup.get_entity_for_id(request.input.unique_id))
                 .and_then(|selected| gates.get(selected.entity()).ok())
-                .filter(|(gate_pos, _)| position.position().distance2(gate_pos.position().0) < MAX_TARGET_DISTANCE)
-                .and_then(|(_, gate)| {
+                .filter(|(gate_pos, ..)| position.position().distance2(gate_pos.position().0) < MAX_TARGET_DISTANCE)
+                .and_then(|(_, gate, npc)| gate.map(|gate| gate.teleport_id).or_else(|| npc?.travel))
+                .and_then(|source| {
                     WorldData::gate_links().iter().find_map(|link| {
-                        if link.source_id != gate.teleport_id || u32::from(link.target_id) != destination_id
+                        if link.source_id != source || u32::from(link.target_id) != destination_id
                             || gold.amount() < link.cost
                         {
                             return None;
@@ -299,7 +282,7 @@ pub(crate) fn begin_gate_travel(
             continue;
         };
 
-        player.last_recall_pos = Some(*position);
+        player.reverse.recall(*position);
         player.character.state = SpawningState::Loading;
         *visibility = Visibility::with_radius(visibility.visibility_radius);
         goals.reset();

@@ -192,6 +192,8 @@ pub enum InventoryOperationResponseData {
     WithdrawGold { amount: u64 },
     #[silkroad(value = 0x06)]
     PickupItem(ItemPickupData),
+    #[silkroad(value = 0x07)]
+    DropItem { slot: u8 },
     #[silkroad(value = 0x08)]
     BuyItem {
         tab: u8,
@@ -684,6 +686,75 @@ pub struct ItemUseRequest {
     pub extra: Vec<u8>,
 }
 
+/// iSRO 1.696 item-use suffix. The party target is followed by an inventory
+/// selector and the source slot again. No coordinates come from the sender.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReverseTarget {
+    Recall,
+    Death,
+    Location(u32),
+    Party(u32),
+    Saved(u8),
+}
+
+impl ReverseTarget {
+    pub fn encode(self, slot: u8) -> Vec<u8> {
+        match self {
+            Self::Recall => vec![2],
+            Self::Death => vec![3],
+            Self::Location(id) => [&[7][..], &id.to_le_bytes()].concat(),
+            Self::Party(uid) => [&[8][..], &uid.to_le_bytes(), &[2, slot]].concat(),
+            Self::Saved(index) => vec![9, index],
+        }
+    }
+
+    pub fn parse(extra: &[u8], slot: u8) -> Option<Self> {
+        match extra {
+            [2] => Some(Self::Recall),
+            [3] => Some(Self::Death),
+            [7, a, b, c, d] => Some(Self::Location(u32::from_le_bytes([*a, *b, *c, *d]))),
+            [8, a, b, c, d, 2, source] if *source == slot => Some(Self::Party(u32::from_le_bytes([*a, *b, *c, *d]))),
+            [9, index @ 0..=2] => Some(Self::Saved(*index)),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x7600)]
+pub struct ReverseList;
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x759E)]
+pub struct ReverseSave { pub index: u8 }
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Debug, PartialEq)]
+pub struct ReversePoint {
+    pub index: u8,
+    pub region: u16,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+#[derive(Clone, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0xB600)]
+pub enum ReverseListResult {
+    #[silkroad(value = 1)]
+    Success { points: Vec<ReversePoint> },
+    #[silkroad(value = 2)]
+    Failure { error_code: u16 },
+}
+
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0xB59E)]
+pub enum ReverseSaveResult {
+    #[silkroad(value = 1)]
+    Success { point: ReversePoint },
+    #[silkroad(value = 2)]
+    Failure { error_code: u16 },
+}
+
 impl ByteSize for ItemUseRequest {
     fn byte_size(&self) -> usize {
         1 + 4 + self.extra.len()
@@ -836,6 +907,10 @@ impl InventoryPacketRegistryExt for PacketRegistryBuilder {
             .register::<ItemDurabilityUpdate>()
             .register::<AmmunitionUpdate>()
             .register::<ItemUseRequest>()
+            .register::<ReverseList>()
+            .register::<ReverseListResult>()
+            .register::<ReverseSave>()
+            .register::<ReverseSaveResult>()
             .register::<ItemUseResponse>()
             .register::<StorageOpenRequest>()
             .register::<StorageOpenResponse>()
@@ -875,6 +950,44 @@ mod tests {
             assert_eq!(decoded.stone_assimilation, stone.then_some(25));
             assert_eq!(input, tail);
         }
+    }
+
+    #[test]
+    fn reverse_scroll_targets_and_saved_point_layout() {
+        use ReverseTarget::*;
+        for target in [Recall, Death, Location(26), Party(0x12345678), Saved(2)] {
+            assert_eq!(ReverseTarget::parse(&target.encode(21), 21), Some(target));
+        }
+        assert_eq!(Party(0x12345678).encode(21), [8, 0x78, 0x56, 0x34, 0x12, 2, 21]);
+        for invalid in [&[][..], &[2, 0], &[7], &[8, 1, 2, 3, 4, 2, 19], &[9, 3], &[0]] {
+            assert_eq!(ReverseTarget::parse(invalid, 21), None);
+        }
+        let point = ReversePoint { index: 1, region: 0x6420, x: 1., y: 2., z: 3. };
+        let mut bytes = bytes::BytesMut::new();
+        let ctx = SerdeContext::default();
+        ReverseListResult::Success { points: vec![point] }.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(bytes.len(), 17);
+        assert_eq!(&bytes[..5], &[1, 1, 1, 0x20, 0x64]);
+        bytes.clear();
+        ReverseSaveResult::Success { point }.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(bytes.len(), 16);
+        assert_eq!(&bytes[..4], &[1, 1, 0x20, 0x64]);
+    }
+
+    #[test]
+    fn public_drop_is_one_slot_in_both_directions() {
+        let ctx = SerdeContext::default();
+        let mut wire = bytes::BytesMut::new();
+        InventoryOperation { data: InventoryOperationRequest::DropItem { slot: 17 } }.write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[7, 17]);
+        let request = InventoryOperation::read_from(&mut &wire[..], &ctx).unwrap();
+        assert!(matches!(request.data, InventoryOperationRequest::DropItem { slot: 17 }));
+        wire.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::DropItem { slot: 17 })
+            .write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[1, 7, 17]);
+        assert!(matches!(InventoryOperationResult::read_from(&mut &wire[..], &ctx).unwrap(),
+            InventoryOperationResult::Success(InventoryOperationResponseData::DropItem { slot: 17 })));
     }
 
     #[test]

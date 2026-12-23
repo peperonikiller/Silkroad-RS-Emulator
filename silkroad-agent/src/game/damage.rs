@@ -297,7 +297,7 @@ pub(crate) fn handle_damage(
                 goal.reset();
             }
             if let Some(player) = target_player.as_deref_mut() {
-                player.last_death_pos = Some(*target_pos);
+                player.reverse.death(*target_pos);
             }
             let (had_bad, removed_tokens) = target_status.clear_all();
             for token in removed_tokens {

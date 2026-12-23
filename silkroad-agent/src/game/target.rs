@@ -30,6 +30,17 @@ pub(crate) struct Target(Entity);
 #[derive(Component)]
 pub(crate) struct OpenShop(pub Entity);
 
+/// 1.696 closes the dialogue with 704B(uid) just before 7046(uid, 1).
+/// Across ticks allow one handoff for the exact merchant whose menu closed.
+#[derive(Component)]
+pub(crate) struct ShopTransition(Entity, std::time::Duration);
+
+impl ShopTransition {
+    fn permits(&self, merchant: Entity, now: std::time::Duration) -> bool {
+        self.0 == merchant && now.checked_sub(self.1).is_some_and(|dt| dt.as_millis() < 350)
+    }
+}
+
 impl Target {
     pub fn entity(&self) -> Entity {
         self.0
@@ -37,6 +48,7 @@ impl Target {
 }
 
 pub(crate) fn player_update_target(
+    time: Res<Time<Real>>,
     mut query: Query<(
         Entity,
         &Client,
@@ -44,6 +56,7 @@ pub(crate) fn player_update_target(
         Option<&Target>,
         &Leveled,
         Option<&mut AccountChest>,
+        Has<OpenShop>,
     )>,
     mut cmd: Commands,
     lookup: Res<EntityLookup>,
@@ -60,9 +73,14 @@ pub(crate) fn player_update_target(
     mut conversations: Query<&mut QuestSession>,
     mut reader_target: MessageReader<PlayerInputEvent<TargetEntity>>,
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
+    mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
 ) {
+    // The 1.696 store can close the dialogue and request the shop in the
+    // same input batch. Keep only the selection, never the old OpenShop.
+    let opening: Vec<_> = talks.read().filter(|e| e.input.option == NPC_SHOP_OPTION)
+        .map(|e| (e.player, e.input.unique_id)).collect();
     for event in reader_target.read() {
-        let Ok((entity, client, pos, _, level, chest)) = query.get_mut(event.player) else {
+        let Ok((entity, client, pos, _, level, chest, _)) = query.get_mut(event.player) else {
             continue;
         };
 
@@ -72,7 +90,7 @@ pub(crate) fn player_update_target(
         if let Some(mut chest) = chest {
             chest.set_open_npc(None);
         }
-        cmd.entity(entity).try_remove::<OpenShop>();
+        cmd.entity(entity).try_remove::<(OpenShop, ShopTransition)>();
         let target = &event.input;
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id) {
@@ -117,10 +135,17 @@ pub(crate) fn player_update_target(
                         )));
                     },
                     (_, _, Some(npc), _) => {
+                        let mut mask = npc.option_mask;
+                        if npc.travel.is_some_and(|source| has_city_route(
+                            source, level.current_level(), settings.max_level, &navmesh, &settings.disabled_regions,
+                        )) {
+                            mask |= 1u64 << GATE_MENU_BIT_TRAVEL;
+                        }
+                        tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
                         let result = match npc.menu {
                             NpcMenu::Special => TargetEntityResult::success_npc(target.unique_id),
                             NpcMenu::Standard | NpcMenu::Shop => {
-                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, npc.option_mask)
+                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, mask)
                             },
                         };
                         client.send(TargetEntityResponse::new(result));
@@ -147,12 +172,11 @@ pub(crate) fn player_update_target(
     }
 
     for event in reader_untarget.read() {
-        let Ok((entity, client, _, current_target, _, chest)) = query.get_mut(event.player) else {
+        let Ok((entity, client, _, current_target, _, chest, shopping)) = query.get_mut(event.player) else {
             continue;
         };
 
-        // 0x0087EA60 (called by CIFStore::OnCloseWnd and "End conversation.") sends 0x704B
-        // with unique_id = [0x19f41f4 + 0x5c8] (which is 0 for 0xB045 NPC interactions).
+        // 0x0087EA60 sends either the selected UID or zero.
         // Acknowledge 0x704B whenever unique_id == 0 or the target entity still exists in the world,
         // while avoiding unsolicited/stale 0xB04B after a monster despawns.
         let can_ack_untarget = event.input.unique_id == 0
@@ -168,8 +192,21 @@ pub(crate) fn player_update_target(
             if let Some(mut chest) = chest {
                 chest.set_open_npc(None);
             }
-            cmd.entity(entity).remove::<(Target, OpenShop)>();
-            client.send(UnTargetEntityResponse::new(true));
+            let uid = event.input.unique_id;
+            let merchant = current_target.map(|t| t.0).filter(|&id| !shopping
+                && (uid == 0 || lookup.get_entity_for_id(uid) == Some(id))
+                && matches!(target_lookup.get(id), Ok((_, _, _, Some(npc), _, _)) if npc.menu == NpcMenu::Shop));
+            let paired = merchant.is_some_and(|id| opening.iter().any(|&(who, shop)|
+                who == entity && lookup.get_entity_for_id(shop) == Some(id)));
+            tracing::info!(uid = event.input.unique_id, paired, "704B NPC close");
+            cmd.entity(entity).try_remove::<(OpenShop, ShopTransition)>();
+            if !paired {
+                cmd.entity(entity).try_remove::<Target>();
+                if let Some(id) = merchant.filter(|_| uid != 0) {
+                    cmd.entity(entity).try_insert(ShopTransition(id, time.elapsed()));
+                }
+                client.send(UnTargetEntityResponse::new(true));
+            }
         }
     }
 }
@@ -179,6 +216,7 @@ fn has_option(mask: u64, option: u8) -> bool {
 }
 
 pub(crate) fn open_npc_shop(
+    time: Res<Time<Real>>,
     mut requests: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     mut players: Query<(
         &Client,
@@ -188,16 +226,17 @@ pub(crate) fn open_npc_shop(
         Option<&Target>,
         Option<&mut AccountChest>,
         Option<&QuestSession>,
+        Option<&ShopTransition>,
     )>,
     npcs: Query<(&Position, &NPC)>,
     lookup: Res<EntityLookup>,
     mut cmd: Commands,
 ) {
     for event in requests.read() {
-        let Ok((client, position, player, health, target, mut chest, quests)) = players.get_mut(event.player) else {
+        let Ok((client, position, player, health, target, mut chest, quests, transition)) = players.get_mut(event.player) else {
             continue;
         };
-        cmd.entity(event.player).try_remove::<OpenShop>();
+        cmd.entity(event.player).try_remove::<(OpenShop, ShopTransition)>();
         let option = event.input.option;
         if let Some(chest) = chest.as_mut() {
             chest.set_open_npc(None);
@@ -210,8 +249,12 @@ pub(crate) fn open_npc_shop(
         // Never acknowledge an action from a stale or unrelated NPC menu.
         let Some(entity) = lookup
             .get_entity_for_id(event.input.unique_id)
-            .filter(|&id| target.is_some_and(|t| t.entity() == id))
+            .filter(|&id| target.map_or_else(
+                || option == NPC_SHOP_OPTION && transition.is_some_and(|t| t.permits(id, time.elapsed())),
+                |t| t.entity() == id,
+            ))
         else {
+            tracing::warn!(uid = event.input.unique_id, option, selected = ?target.map(|t| t.0), "B046 stale selection");
             client.send(NpcTalkResponse::Failure { error: 0 });
             continue;
         };
@@ -226,6 +269,10 @@ pub(crate) fn open_npc_shop(
             || (option == silkroad_protocol::world::NPC_OPTION_TALK_START && quests.is_none_or(QuestSession::busy))
             || (option == NPC_SHOP_OPTION && npc.menu != NpcMenu::Shop)
         {
+            tracing::warn!(uid = event.input.unique_id, option, menu = ?npc.menu, mask = npc.option_mask,
+                joined = player.character.state == silkroad_game_base::SpawningState::Finished,
+                dead = health.is_dead(), meters = npc_pos.position().distance2(position.position().0).sqrt()/10.,
+                "B046 rejected menu option");
             client.send(NpcTalkResponse::Failure { error: 0 });
             continue;
         }
@@ -238,11 +285,23 @@ pub(crate) fn open_npc_shop(
             }
         } else {
             if option == NPC_SHOP_OPTION {
-                cmd.entity(event.player).try_insert(OpenShop(entity));
+                cmd.entity(event.player).try_insert((Target(entity), OpenShop(entity)));
             }
             client.send(NpcTalkResponse::Success { option });
         }
     }
+}
+
+#[test]
+fn shop_transition_is_short_and_npc_specific() {
+    use std::time::Duration;
+    let a = Entity::from_raw_u32(20).unwrap();
+    let b = Entity::from_raw_u32(21).unwrap();
+    let menu = ShopTransition(a, Duration::from_secs(1));
+    assert!(menu.permits(a, Duration::from_millis(1002)));
+    assert!(!menu.permits(b, Duration::from_millis(1002)));
+    assert!(!menu.permits(a, Duration::from_millis(1350)));
+    assert!(!menu.permits(a, Duration::ZERO));
 }
 
 #[test]

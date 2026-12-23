@@ -12,7 +12,7 @@ use silkroad_protocol::combat::PerformAction;
 use silkroad_protocol::world::BerserkRequest;
 use silkroad_protocol::gm::GmCommand;
 use silkroad_protocol::inventory::{
-    ConsignmentList, InventoryOperation, BuybackRequest, ItemRepairRequest, ItemUseRequest, OpenItemMall, StorageOpenRequest,
+    ConsignmentList, InventoryOperation, BuybackRequest, ItemRepairRequest, ItemUseRequest, ReverseList, ReverseSave, OpenItemMall, StorageOpenRequest,
 };
 use silkroad_protocol::item_chest::{
     ItemChestClaimRequest, ItemChestClose, ItemChestHistoryRequest, ItemChestListRequest,
@@ -102,6 +102,8 @@ impl Plugin for ReceivePlugin {
             .add_message::<PlayerInputEvent<BuybackRequest>>()
             .add_message::<PlayerInputEvent<ItemRepairRequest>>()
             .add_message::<PlayerInputEvent<ItemUseRequest>>()
+            .add_message::<PlayerInputEvent<ReverseList>>()
+            .add_message::<PlayerInputEvent<ReverseSave>>()
             .add_message::<PlayerInputEvent<MacroRequest>>()
             .add_message::<PlayerInputEvent<OpenItemMall>>()
             .add_message::<PlayerInputEvent<ConsignmentList>>()
