@@ -1,0 +1,28 @@
+# Systems for the official 1.696 client
+
+Each page here covers one system: its requests and replies, where the layout comes from, the rules the server applies, and what is still unknown. The systems are off by default. Turn one on under `[game.systems]` in `configs/agent_server.toml` to test it, then restart the agent.
+
+A system that passes with the official client can be turned on by default in a later change.
+
+## How sure a layout is
+
+- **Read from the client:** the official client's own code writes or reads these fields in this order and size.
+- **Inferred:** the size is certain and the meaning comes from nearby code, text or game data.
+- **Unknown:** listed as unknown. The server does not send or accept a guess.
+
+A short reply is dangerous. The official client stops with an assertion when it reads past the end of a message, so a reply must contain every field its handler reads.
+
+## Reading the client
+
+Executable `sro_client.exe`, SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. Addresses are image virtual addresses.
+
+| Address | Purpose |
+| --- | --- |
+| `007CC270` | Asks whether the request with this ID may be sent now |
+| `006E1510` | Creates a message with this ID |
+| `006E4900` | Switches the message to writing (1) or reading (0) |
+| `006E62F0` | Writes a number of raw bytes |
+| `0087A4E0` | Writes text: a u16 byte length, then the bytes |
+| `006D85C0` | Reads a number of raw bytes. Aborts if too few remain |
+| `007CC620` | Sends the message |
+| `006E1A00` | Destroys the message |

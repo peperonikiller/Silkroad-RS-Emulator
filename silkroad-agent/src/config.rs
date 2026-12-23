@@ -68,6 +68,29 @@ pub(crate) struct GameConfig {
     /// Seconds that the final saves may take before the server gives up.
     #[serde(default = "default_shutdown_save_timeout")]
     pub(crate) shutdown_save_timeout: u64,
+    /// Systems that have not passed a test with the official client yet.
+    #[serde(default)]
+    pub(crate) systems: SystemsConfig,
+}
+
+/// Each system is off until its owner turns it on. While off, its requests are
+/// ignored without a reply, exactly as before the system existed.
+#[derive(Deserialize, Default, Clone, Debug)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub(crate) struct SystemsConfig {
+    pub(crate) companions: bool,
+    pub(crate) jobs: bool,
+    pub(crate) item_extras: bool,
+    pub(crate) free_pvp: bool,
+    pub(crate) stalls: bool,
+    pub(crate) consignment: bool,
+    pub(crate) party_extras: bool,
+    pub(crate) guild_extras: bool,
+    pub(crate) academy: bool,
+    pub(crate) crafting: bool,
+    pub(crate) renaming: bool,
+    pub(crate) block_list: bool,
+    pub(crate) events: bool,
 }
 
 fn default_shutdown_grace() -> u64 {
@@ -233,6 +256,22 @@ mod tests {
             .unwrap();
 
         assert_eq!(defaults.game.starter_gear.directory, "configs/starter-gear");
+    }
+
+    #[test]
+    fn untested_systems_stay_off_until_they_are_named() {
+        let load = |text: &str| {
+            config::Config::builder()
+                .add_source(config::File::from_str(text, FileFormat::Toml))
+                .build()
+                .unwrap()
+                .try_deserialize::<SystemsConfig>()
+        };
+        let none = load("").unwrap();
+        assert!(!none.stalls && !none.free_pvp && !none.events);
+        let one = load("block-list = true").unwrap();
+        assert!(one.block_list && !one.stalls);
+        assert!(load("stals = true").is_err(), "a misspelled name must not be ignored");
     }
 
     #[test]
