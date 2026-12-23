@@ -183,10 +183,18 @@ pub struct RefItemData {
     pub combat: ItemCombatStats,
 }
 
-/// iSRO 1.696 checks the highest level reached, including after a level loss.
+/// iSRO 1.696 uses the highest level reached for both storage deposits and NPC repairs.
+pub const FREE_STORAGE_AND_REPAIR_THROUGH: u8 = 72;
+
+/// Apply the NPC waiver only after finding damaged gear. The portable hammer
+/// also needs the undiscounted quote to decide whether it can be used.
+pub fn npc_repair_fee(highest_level: u8, base_price: u64) -> u64 {
+    if highest_level <= FREE_STORAGE_AND_REPAIR_THROUGH { 0 } else { base_price }
+}
+
 /// The personal storage dialog counts a piece of equipment as one unit.
 pub fn storage_deposit_fee(highest_level: u8, unit_price: u32, quantity: u16) -> u64 {
-    if highest_level <= 72 { 0 } else { u64::from(unit_price) * u64::from(quantity.max(1)) }
+    if highest_level <= FREE_STORAGE_AND_REPAIR_THROUGH { 0 } else { u64::from(unit_price) * u64::from(quantity.max(1)) }
 }
 
 impl RefItemData {
@@ -498,6 +506,14 @@ mod test {
         assert_eq!(item.rarity, RefItemRarity::Seal);
         assert!(item.can_drop);
         assert_eq!(item.max_stack_size, 50);
+    }
+
+    #[test]
+    fn npc_repair_waiver_includes_the_last_free_level() {
+        assert_eq!(npc_repair_fee(72, 490), 0);
+        assert_eq!(npc_repair_fee(73, 490), 490);
+        assert_eq!(npc_repair_fee(110, 0), 0);
+        assert_eq!(npc_repair_fee(110, u64::MAX), u64::MAX);
     }
 
     #[test]

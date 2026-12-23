@@ -320,6 +320,28 @@ mod tests {
     }
 
     #[test]
+    fn free_npc_repair_restores_broken_and_bag_gear_and_still_validates_requests() {
+        let mut inv = Inventory::new(30);
+        bag(&mut inv, 6, weapon(0));
+        bag(&mut inv, 17, weapon(60));
+        bag(&mut inv, 18, stack(1, 5, None));
+        let mut gold = GoldPouch::new(0);
+        assert_eq!(repair(&mut inv, &mut gold, 72, request(Some(18))).unwrap_err(), 3);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap_err(), 0x180f);
+        assert!(inv.changes().is_empty());
+        assert_eq!(repair_quote(&inv, None).unwrap().0, 497);
+        let (cost, single) = repair(&mut inv, &mut gold, 72, request(Some(6))).unwrap();
+        assert_eq!((cost, single.len(), single[0].slot, single[0].durability), (0, 1, 6, 62));
+        assert_eq!(repair_quote(&inv, None).unwrap().0, 6);
+        let (cost, all) = repair(&mut inv, &mut gold, 72, request(None)).unwrap();
+        assert_eq!((cost, all.len(), all[0].slot, all[0].durability), (0, 1, 17, 62));
+        assert_eq!(gold.amount(), 0);
+        assert_eq!(inv.changes().len(), 2);
+        assert!(repair(&mut inv, &mut gold, 72, request(None)).unwrap().1.is_empty());
+        assert!(inv.changes().is_empty());
+    }
+
+    #[test]
     fn repair_is_quoted_per_item_and_rejected_as_a_whole() {
         let mut inv = Inventory::new(30);
         bag(&mut inv, 6, weapon(0));
@@ -327,19 +349,19 @@ mod tests {
         bag(&mut inv, 17, weapon(60));
         bag(&mut inv, 18, stack(1, 5, None));
         let mut gold = GoldPouch::new(495);
-        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap_err(), 0x180f);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(None)).unwrap_err(), 0x180f);
         for invalid in [request(Some(18)), request(Some(24)), ItemRepairRequest { repair_type: 1, ..request(Some(6)) }] {
-            assert_eq!(repair(&mut inv, &mut gold, invalid).unwrap_err(), 3);
+            assert_eq!(repair(&mut inv, &mut gold, 73, invalid).unwrap_err(), 3);
         }
         assert_eq!(gold.amount(), 495);
         assert!(inv.changes().is_empty());
         gold.gain(2);
-        let (cost, updates) = repair(&mut inv, &mut gold, request(None)).unwrap();
+        let (cost, updates) = repair(&mut inv, &mut gold, 73, request(None)).unwrap();
         assert_eq!(cost, 297 + 194 + 6);
         assert_eq!(gold.amount(), 0);
         assert_eq!(updates.iter().map(|p| (p.slot, p.durability)).collect::<Vec<_>>(), [(6, 62), (17, 62)]);
         assert_eq!(inv.changes().len(), 2);
-        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap().0, 0);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(None)).unwrap().0, 0);
         assert!(inv.changes().is_empty());
     }
 
@@ -395,16 +417,16 @@ mod tests {
         let mut inv = Inventory::new(30);
         bag(&mut inv, 6, sword);
         let mut gold = GoldPouch::new(19);
-        let (cost, updates) = repair(&mut inv, &mut gold, request(Some(6))).unwrap();
+        let (cost, updates) = repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap();
         assert_eq!((cost, updates[0].durability, gold.amount()), (19, 70, 0));
         assert_eq!(inv.weapon().unwrap().type_data.durability(), None);
         assert_eq!(inv.weapon().unwrap().durability(), 70);
-        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap().0, 0);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(None)).unwrap().0, 0);
         assert!(inv.set_durability(EquipmentSlot::Weapon.into(), 69));
         assert_eq!(inv.weapon().unwrap().type_data.durability(), Some(69));
         assert!(inv.set_durability(EquipmentSlot::Weapon.into(), 0));
         assert_eq!(sword.reference.repair_price(0, 95), 297 + 195);
-        assert!(repair(&mut inv, &mut gold, request(None)).is_err());
+        assert!(repair(&mut inv, &mut gold, 73, request(None)).is_err());
         assert!(inv.weapon().unwrap().broken());
     }
 
@@ -428,7 +450,7 @@ mod tests {
         assert_eq!(inv.changes().len(), 2);
         for _ in 0..10 { assert!(wear_hit(&mut inv, true).is_none()); }
         let mut gold = GoldPouch::new(500);
-        repair(&mut inv, &mut gold, request(Some(6))).unwrap();
+        repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap();
         assert!(!inv.get_equipment_item(EquipmentSlot::Weapon).unwrap().broken());
         assert_eq!(gold.amount(), 9);
     }

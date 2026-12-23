@@ -123,6 +123,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let inventory = &spawn.inventory.items.as_ref().unwrap().inner;
     let fixture = std::env::args().nth(2);
     if let Some(mode) = fixture.as_deref() {
+        let highest = spawn.max_level.max(spawn.level);
+        let repair_fee = |base| silkroad_data::itemdata::npc_repair_fee(highest, base);
         let slots = |slot| inventory.iter().find(|i| i.slot == slot)
             .and_then(|i| i.content_data.equipment_data.as_ref()).map(|e| (e.plus_level, e.durability));
         println!("3013 gold={} weapon={:?} bag={:?}", spawn.gold, slots(6), slots(17));
@@ -130,13 +132,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "broken-weapon" | "fixed-weapon" => {
                 let broken = mode == "broken-weapon";
                 assert_eq!(inventory.len(), 2);
-                assert_eq!(spawn.gold, if broken { 99938 } else { 99448 });
+                assert_eq!(spawn.gold, if broken { 99938 } else { 99938 - repair_fee(490) });
                 assert_eq!(slots(6), Some((3, if broken { 0 } else { 47 })));
                 assert_eq!(slots(17), Some((2, 66)));
             }
             "store-gear" | "retrieve-gear" | "retrieved-gear" => {
                 assert_eq!(slots(6), Some((3, 47)));
-                let fee = silkroad_data::itemdata::storage_deposit_fee(spawn.max_level.max(spawn.level), 24, 1);
+                let fee = silkroad_data::itemdata::storage_deposit_fee(highest, 24, 1);
                 assert_eq!(spawn.gold, if mode == "store-gear" { 99938 } else { 99938 - fee });
                 if mode == "retrieve-gear" {
                     assert_eq!(inventory.len(), 1);
@@ -167,7 +169,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     assert_eq!(inventory.len(), 3);
                     assert_eq!(gear(17), (10739, 4, 528, if full { 83 } else { 77 }));
                     assert_eq!(gear(18), (10739, 3, 0, 66));
-                    assert_eq!(spawn.gold, if full { 101866 } else { 101900 });
+                    assert_eq!(spawn.gold, if full { 101900 - repair_fee(34) } else { 101900 });
                     println!("PASS exact recovered items, rolls and gold on reconnect");
                     if full { return Ok(()); }
                 }
@@ -190,11 +192,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 assert_eq!((id(18), id(23), id(24), id(25), id(26)), (10738, 14537, 14573, 14501, 14501));
             }
             "repaired" => {
-                assert_eq!((spawn.gold, slots(6), slots(17)), (99938, Some((3, 47)), Some((2, 66))));
+                assert_eq!((spawn.gold, slots(6), slots(17)), (100000 - repair_fee(62), Some((3, 47)), Some((2, 66))));
                 println!("PASS repaired equipment and exact gold after reconnect");
                 return Ok(());
             }
             "damaged" | "poor" | "unchanged" => {
+                if mode != "damaged" {
+                    assert!(repair_fee(62) > 1, "insufficient gold scenario needs a paid-tier character");
+                }
                 assert_eq!(slots(6), Some((3, 40)));
                 assert_eq!(slots(17), Some((2, 56)));
                 assert_eq!(spawn.gold, if mode == "damaged" { 100000 } else { 1 });

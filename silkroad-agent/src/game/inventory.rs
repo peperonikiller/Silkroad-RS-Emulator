@@ -501,14 +501,15 @@ fn restore_durability(inventory: &mut Inventory, updates: &[ItemDurabilityUpdate
 }
 
 fn repair(
-    inventory: &mut Inventory, gold: &mut GoldPouch, request: ItemRepairRequest,
+    inventory: &mut Inventory, gold: &mut GoldPouch, highest_level: u8, request: ItemRepairRequest,
 ) -> Result<(u64, Vec<ItemDurabilityUpdate>), u16> {
     let single = match (request.repair_type, request.slot) {
         (0x81, Some(slot)) => Some(slot),
         (0x82, None) => None,
         _ => return Err(0x03),
     };
-    let (cost, updates) = repair_quote(inventory, single)?;
+    let (base_price, updates) = repair_quote(inventory, single)?;
+    let cost = silkroad_data::itemdata::npc_repair_fee(highest_level, base_price);
     if cost > gold.amount() { return Err(0x180f); }
     restore_durability(inventory, &updates);
     if cost != 0 { gold.spend(cost); }
@@ -556,7 +557,7 @@ pub(crate) fn handle_buyback_input(
 }
 
 pub(crate) fn handle_repair_input(
-    mut query: Query<(&Client, &Player, &mut PlayerInventory, &mut GoldPouch, &Position, ShopContext<'_>)>,
+    mut query: Query<(&Client, &Player, &mut PlayerInventory, &mut GoldPouch, &Leveled, &Position, ShopContext<'_>)>,
     mut reader: MessageReader<PlayerInputEvent<ItemRepairRequest>>,
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
@@ -566,7 +567,7 @@ pub(crate) fn handle_repair_input(
     pool: Res<DbPool>,
 ) {
     for event in reader.read() {
-        let Ok((client, player, mut inventory, mut gold, position, context)) = query.get_mut(event.player) else {
+        let Ok((client, player, mut inventory, mut gold, level, position, context)) = query.get_mut(event.player) else {
             continue;
         };
         let eligible = merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
@@ -575,7 +576,8 @@ pub(crate) fn handle_repair_input(
         let result = if !eligible || inventory.busy() {
             Err(0x03)
         } else {
-            repair(&mut inventory, &mut gold, event.input)
+            let highest_level = level.max_level_reached().max(level.current_level());
+            repair(&mut inventory, &mut gold, highest_level, event.input)
         };
         match result {
             Ok((cost, updates)) => {
