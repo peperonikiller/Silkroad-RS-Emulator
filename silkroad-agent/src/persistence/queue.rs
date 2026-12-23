@@ -64,6 +64,39 @@ impl SaveError for CharacterWriteError {
     }
 }
 
+/// The result of a single statement that must not be repeated blindly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WriteOutcome {
+    Stored,
+    /// Nothing changed in the database.
+    Rejected,
+    /// The connection was lost before the answer. Only a reload can tell.
+    Uncertain,
+}
+
+impl WriteOutcome {
+    /// `changed` holds the affected rows of a statement that needs exactly one.
+    pub(crate) fn of(changed: Result<u64, sqlx::Error>, character: u32, what: &str) -> Self {
+        let outcome = match &changed {
+            Ok(1) => Self::Stored,
+            Ok(_) => Self::Rejected,
+            // The statement was never sent.
+            Err(sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed) => Self::Rejected,
+            // The server rolled it back, unless it was going away itself.
+            Err(sqlx::Error::Database(error))
+                if !error.code().is_some_and(|code| code.starts_with("08") || code.starts_with("57P")) =>
+            {
+                Self::Rejected
+            },
+            Err(_) => Self::Uncertain,
+        };
+        if let Err(error) = changed {
+            error!(%error, character, what, ?outcome, "Item or gold write failed");
+        }
+        outcome
+    }
+}
+
 #[derive(Default)]
 pub(super) struct QueueState {
     failed: AtomicBool,

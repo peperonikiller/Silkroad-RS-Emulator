@@ -75,14 +75,15 @@ pub(crate) fn update(
         let id = player.character.id as i32;
         let n = i16::from(player.character.berserk_points);
         let db = (**pool).clone();
-        let _ = writes.enqueue(&tasks, player.user.id, async move {
-            if let Err(err) = sqlx::query("UPDATE characters SET berserk_points=$1 WHERE id=$2")
-                .bind(n)
-                .bind(id)
-                .execute(&db)
-                .await
-            {
-                tracing::error!(?err, id, "Saving Berserk points failed");
+        writes.save(&tasks, player.user.id, "berserk points", move || {
+            let db = db.clone();
+            async move {
+                sqlx::query("UPDATE characters SET berserk_points=$1 WHERE id=$2")
+                    .bind(n)
+                    .bind(id)
+                    .execute(&db)
+                    .await
+                    .map(drop)
             }
         });
     };

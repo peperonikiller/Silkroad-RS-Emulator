@@ -35,6 +35,11 @@ pub(crate) struct BalanceHold {
     characters: Vec<u32>,
 }
 
+/// Keeps the wallet held until the player is gone, because only the next login
+/// can tell which balance is stored.
+#[derive(bevy::prelude::Component)]
+pub(crate) struct HeldForReload(#[allow(dead_code)] pub BalanceHold);
+
 impl Drop for BalanceHold {
     fn drop(&mut self) {
         let mut held = self.held.lock();
@@ -185,9 +190,6 @@ fn a_wallet_stays_held_until_the_player_that_carries_the_hold_is_gone() {
     use bevy::prelude::*;
     use tokio::runtime::Runtime;
 
-    #[derive(Component)]
-    struct Carrier(#[allow(dead_code)] BalanceHold);
-
     let runtime = Arc::new(Runtime::new().unwrap());
     let tasks = TaskCreator::from(runtime.clone());
     let mut writes = ProgressionWrites::default();
@@ -198,7 +200,7 @@ fn a_wallet_stays_held_until_the_player_that_carries_the_hold_is_gone() {
     // The game loop only polls. It never waits for the database.
     assert!(matches!(result.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
     let mut world = World::new();
-    let player = world.spawn(Carrier(hold)).id();
+    let player = world.spawn(HeldForReload(hold)).id();
     open.send(5).unwrap();
     assert_eq!(runtime.block_on(result).unwrap(), Ok(5));
     assert!(vitals.held(11), "the stored balance is not in the live pouch yet");
