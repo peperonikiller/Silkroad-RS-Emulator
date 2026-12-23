@@ -10,3 +10,16 @@ port = __DB_PORT__
 user = "skrillax"
 password = "__DB_PASSWORD__"
 database = "skrillax"
+
+# Limits for wrong passwords and passcodes. These are the defaults.
+# [login-control]
+# enabled = true
+# max_account_attempts = 6   # per account and source address
+# account_window_secs = 60
+# account_penalty_secs = 600
+# max_ip_attempts = 12       # per source address
+# ip_window_secs = 60
+# ip_penalty_secs = 600
+# [passcode-control]
+# max_attempts = 6           # per account
+# lockout_minutes = 60

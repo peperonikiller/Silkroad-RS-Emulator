@@ -1,4 +1,5 @@
 pub mod config;
+pub mod login_control;
 pub mod region_bind;
 pub mod transport;
 
