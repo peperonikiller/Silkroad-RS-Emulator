@@ -3,6 +3,9 @@ use std::io::Read;
 
 const MAX_SKILLS: usize = 64;
 
+mod automation;
+pub use automation::{AutoSkills, HuntConfig, SkillSet};
+
 // 1.696 writes a 72-byte v3 block (006EBF73). Only edit the player HP
 // and MP fields from ED43C0. Other slots and native padding must survive.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

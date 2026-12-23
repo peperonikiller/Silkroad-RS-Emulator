@@ -44,6 +44,10 @@ The agent handles reinforcement, stones, tablet fusion, material processing, dis
 
 The [alchemy notes](docs/alchemy.md) distinguish the rates in 1.696 Media from local balance choices. The loopback test uses disposable gear. Confirm the official Y window on a separate test account before enabling destructive rolls on a shared server.
 
+## Auto-Skills and Auto-Hunt
+
+The agent already saves both settings sections and stops active hunting in town. The shared protocol now exposes ordered skill lists, gear assignments and hunting options to the Rust client. See the [automation contract and test plan](docs/automation.md) for packet details, remaining gaps and cross-client checks.
+
 ## Checking a skill across clients
 
 The server decides when a cast succeeds, who receives a buff and when it ends. Each client chooses the animation, sound and particles from its installed game data. To investigate a missing effect, start with the official 1.696 client and repeat the same action in the Rust client.
