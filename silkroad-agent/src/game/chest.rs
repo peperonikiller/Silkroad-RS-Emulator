@@ -58,6 +58,30 @@ impl Default for LoadedAccountChest {
     }
 }
 
+/// Whose stored cells and gold a change belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Vault {
+    Account(i32),
+    /// The member who holds the guild storage open.
+    Guild { guild: i32, holder: i32 },
+}
+
+impl Vault {
+    pub(super) fn id(self) -> i32 {
+        match self {
+            Self::Account(id) | Self::Guild { guild: id, .. } => id,
+        }
+    }
+
+    /// The table of the room, the table of its items and the key in both.
+    pub(super) fn tables(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Account(_) => ("account_chest", "account_chest_items", "user_id"),
+            Self::Guild { .. } => ("local_guild_storage", "local_guild_storage_items", "guild_id"),
+        }
+    }
+}
+
 pub(crate) async fn load_account_chest(pool: &PgPool, user_id: i32) -> Result<LoadedAccountChest, sqlx::Error> {
     sqlx::query("INSERT INTO account_chest (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING")
         .bind(user_id)
@@ -70,16 +94,30 @@ pub(crate) async fn load_account_chest(pool: &PgPool, user_id: i32) -> Result<Lo
             .fetch_one(pool)
             .await?;
 
-    let rows: Vec<(i16, i32, i16, Option<i64>, i16, Option<i32>, Vec<i64>, i16, Vec<i64>)> = sqlx::query_as(
+    let capacity = capacity.clamp(30, i16::from(MAX_CHEST_CAPACITY)) as u8;
+    let items = load_cells(pool, Vault::Account(user_id), capacity).await?;
+    Ok(LoadedAccountChest {
+        capacity,
+        gold: gold.max(0) as u64,
+        items,
+    })
+}
+
+pub(super) async fn load_cells(
+    db: impl sqlx::PgExecutor<'_>,
+    vault: Vault,
+    capacity: u8,
+) -> Result<Vec<ChestSavedItem>, sqlx::Error> {
+    let (_, items, key) = vault.tables();
+    let rows: Vec<(i16, i32, i16, Option<i64>, i16, Option<i32>, Vec<i64>, i16, Vec<i64>)> = sqlx::query_as(&format!(
         "SELECT slot, item_obj_id, upgrade_level, variance, amount, durability, magic, advanced, sockets \
-         FROM account_chest_items WHERE user_id = $1 ORDER BY slot ASC",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
+         FROM {items} WHERE {key} = $1 ORDER BY slot ASC"
+    ))
+    .bind(vault.id())
+    .fetch_all(db)
     .await?;
 
-    let capacity = capacity.clamp(30, i16::from(MAX_CHEST_CAPACITY)) as u8;
-    let items = rows
+    Ok(rows
         .into_iter()
         .filter_map(|(slot, item_obj_id, upgrade_level, variance, amount, durability, magic, advanced, sockets)| {
             let slot = u8::try_from(slot).ok()?;
@@ -98,13 +136,7 @@ pub(crate) async fn load_account_chest(pool: &PgPool, user_id: i32) -> Result<Lo
                 amount: u16::try_from(amount).unwrap_or(1).max(1),
             })
         })
-        .collect();
-
-    Ok(LoadedAccountChest {
-        capacity,
-        gold: gold.max(0) as u64,
-        items,
-    })
+        .collect())
 }
 
 #[derive(Clone)]
@@ -121,28 +153,29 @@ impl ChestSlotDbOp {
     }
 }
 
-/// The caller locks the account and checks the previous contents first.
+/// The caller locks the room and checks the previous contents first.
 pub(super) async fn apply_chest_slots(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    user_id: i32,
+    vault: Vault,
     ops: &[ChestSlotDbOp],
 ) -> Result<(), sqlx::Error> {
+    let (_, items, key) = vault.tables();
     for op in ops {
         match op {
             ChestSlotDbOp::Upsert { slot, item } => {
                 let upgrade_level = item.type_data.upgrade_level().map(i16::from).unwrap_or(0);
                 let amount = item.type_data.amount().clamp(1, i16::MAX as u32) as i16;
                 let variance = item.variance.map(|v| v as i64);
-                sqlx::query(
-                    "INSERT INTO account_chest_items (user_id, slot, item_obj_id, upgrade_level, variance, amount, durability, magic, advanced, sockets) \
+                sqlx::query(&format!(
+                    "INSERT INTO {items} ({key}, slot, item_obj_id, upgrade_level, variance, amount, durability, magic, advanced, sockets) \
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
-                     ON CONFLICT (user_id, slot) DO UPDATE SET \
+                     ON CONFLICT ({key}, slot) DO UPDATE SET \
                        item_obj_id = EXCLUDED.item_obj_id, \
                        upgrade_level = EXCLUDED.upgrade_level, \
                        variance = EXCLUDED.variance, \
                        amount = EXCLUDED.amount, durability = EXCLUDED.durability, magic = EXCLUDED.magic, advanced = EXCLUDED.advanced, sockets = EXCLUDED.sockets",
-                )
-                .bind(user_id)
+                ))
+                .bind(vault.id())
                 .bind(i16::from(*slot))
                 .bind(item.reference.common.ref_id as i32)
                 .bind(upgrade_level)
@@ -156,8 +189,8 @@ pub(super) async fn apply_chest_slots(
                 .await?;
             },
             ChestSlotDbOp::Delete { slot } => {
-                sqlx::query("DELETE FROM account_chest_items WHERE user_id = $1 AND slot = $2")
-                    .bind(user_id)
+                sqlx::query(&format!("DELETE FROM {items} WHERE {key} = $1 AND slot = $2"))
+                    .bind(vault.id())
                     .bind(i16::from(*slot))
                     .execute(&mut **tx)
                     .await?;
@@ -196,19 +229,20 @@ impl ChestGold {
     pub(crate) async fn write(
         self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        user_id: i32,
+        vault: Vault,
     ) -> Result<bool, sqlx::Error> {
         // Matching the observed amount prevents another character on the
         // same account from spending a cached withdrawal twice.
+        let (rooms, _, key) = vault.tables();
         if self.before == 0 {
-            sqlx::query("INSERT INTO account_chest (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING")
-                .bind(user_id)
+            sqlx::query(&format!("INSERT INTO {rooms} ({key}) VALUES ($1) ON CONFLICT ({key}) DO NOTHING"))
+                .bind(vault.id())
                 .execute(&mut **tx)
                 .await?;
         }
-        let result = sqlx::query("UPDATE account_chest SET gold=$1 WHERE user_id=$2 AND gold=$3")
+        let result = sqlx::query(&format!("UPDATE {rooms} SET gold=$1 WHERE {key}=$2 AND gold=$3"))
             .bind(self.after)
-            .bind(user_id)
+            .bind(vault.id())
             .bind(self.before)
             .execute(&mut **tx)
             .await?;

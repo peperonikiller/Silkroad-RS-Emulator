@@ -78,6 +78,78 @@ fn storage_items_draft_keeps_live_state_and_checks_the_affected_cells() {
 }
 
 #[test]
+fn guild_transfers_keep_their_own_operations_and_need_the_same_room() {
+    use InventoryOperationRequest as Ask;
+    use InventoryOperationResponseData as Done;
+
+    let mut bag = fixture();
+    let slot = bag.slot_from_raw(17).unwrap();
+    let mut item = *bag.get_item_at(slot).unwrap();
+    let mut def = item.reference.clone();
+    def.storage_unit_price = 24;
+    item.reference = Box::leak(Box::new(def));
+    bag.set_item(slot, item).unwrap();
+    let deposit = Ask::DepositGuildItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 };
+    let mut room = AccountChest::default();
+    room.set_open_npc(Some(Entity::PLACEHOLDER));
+    let storage = GuildStorage::for_test(9, room.clone());
+    let wallet = GoldPouch::new(50);
+    let reply = |request, storage: &GuildStorage| match Draft::guild_storage(&bag, wallet, storage, request) {
+        Ok((_, Receipt::Trade(reply))) => reply,
+        _ => panic!("refused"),
+    };
+    // No fee, although the same item costs 24 gold in personal storage.
+    let (mut draft, _) = Draft::guild_storage(&bag, GoldPouch::new(0), &storage, deposit).unwrap();
+    assert!(matches!(reply(deposit, &storage), Done::DepositGuildItem { inventory_slot: 17, chest_slot: 2 }));
+    let commit = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+    assert_eq!(commit.vault, Vault::Guild { guild: 9, holder: 11 });
+    draft.storage.unwrap().apply(&mut room);
+    let filled = GuildStorage::for_test(9, room);
+    let withdraw = Ask::WithdrawGuildItem { chest_slot: 2, inventory_slot: 18, npc_unique_id: 1 };
+    assert!(matches!(reply(withdraw, &filled), Done::WithdrawGuildItem { chest_slot: 2, inventory_slot: 18 }));
+    let moved = Ask::MoveGuild { source: 2, target: 3, amount: 1, npc_unique_id: 1 };
+    assert!(matches!(reply(moved, &filled), Done::MoveGuild { source_slot: 2, target_slot: 3, amount: 1 }));
+    assert!(matches!(reply(Ask::DepositGuildGold { amount: 50 }, &filled), Done::DepositGuildGold { amount: 50 }));
+    for bad in [Ask::DepositGuildGold { amount: 51 }, Ask::WithdrawGuildGold { amount: 1 }, DEPOSIT, withdraw] {
+        assert!(Draft::guild_storage(&bag, wallet, &storage, bad).is_err());
+    }
+}
+
+#[test]
+fn a_committed_guild_transfer_changes_only_the_guild_room() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    for (result, left, stored, gone) in [
+        (Outcome::Saved, 30, 20, 0),
+        (Outcome::RolledBack, 50, 0, 0),
+        (Outcome::Reload, 50, 0, 1),
+    ] {
+        let mut app = app();
+        let storage = GuildStorage::for_test(9, AccountChest::default());
+        let request = InventoryOperationRequest::DepositGuildGold { amount: 20 };
+        let (draft, receipt) = Draft::guild_storage(&fixture(), GoldPouch::new(50), &storage, request).unwrap();
+        let player = app.world_mut().spawn((fixture(), GoldPouch::new(50), AccountChest::default(), storage)).id();
+        let write = app.world_mut().resource_scope(|world, mut writes: Mut<ProgressionWrites>| {
+            let mut vitals = world.resource_mut::<VitalWrites>();
+            writes.enqueue_wallet(&mut vitals, &tasks, 7, 11, async move { result }).unwrap()
+        });
+        app.world_mut().get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
+        let order = Order { entity: player, draft, receipt, write, discarding: false };
+        app.world_mut().resource_mut::<Pending>().0.push(order);
+        let started = std::time::Instant::now();
+        while app.world().resource::<Pending>().0.iter().any(|order| !order.discarding) {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            app.update();
+        }
+        let world = app.world();
+        assert_eq!(world.get::<GoldPouch>(player).unwrap().amount(), left);
+        assert_eq!(world.get::<GuildStorage>(player).unwrap().room.gold(), stored);
+        assert_eq!(world.get::<AccountChest>(player).unwrap().gold(), 0);
+        assert_eq!(world.resource::<Messages<ClientDisconnectedEvent>>().len(), gone);
+    }
+}
+
+#[test]
 fn storage_reorder_cannot_truncate_merged_quantities() {
     use crate::game::chest::ChestSlotDbOp::Upsert;
 
