@@ -60,7 +60,7 @@ pub(crate) struct VitalWrites {
 }
 
 mod paired;
-pub(crate) use paired::PairedWrite;
+pub(crate) use paired::{BalanceWrite, PairedWrite};
 
 /// Quest transitions, progression checkpoints, and rejoin snapshots must
 /// observe the same order even when a socket closes with a write in flight.
@@ -68,7 +68,7 @@ pub(crate) use paired::PairedWrite;
 pub(crate) struct ProgressionWrites(HashMap<i32, watch::Receiver<bool>>);
 
 impl ProgressionWrites {
-    /// Ground gold has no accompanying inventory row. Queue its balance on
+    /// A ground gold pickup has no inventory row. Queue its balance on
     /// the same account tail as trades, even when the periodic save is far
     /// away. Never overwrite an unrelated balance to make a trade succeed.
     pub(crate) fn ground_gold(

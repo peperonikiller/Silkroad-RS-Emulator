@@ -57,6 +57,9 @@ mod merchant;
 #[path = "public_drop.rs"]
 mod public_drop;
 
+#[path = "gold_drop.rs"]
+mod gold_drop;
+
 #[path = "stack_split.rs"]
 mod stack_split;
 
@@ -91,6 +94,7 @@ pub(crate) fn handle_inventory_input(
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut drops: Local<public_drop::Pending>,
+    mut gold_drops: Local<gold_drop::Pending>,
     mut splits: Local<Vec<stack_split::Pending>>,
     mut reader: MessageReader<PlayerInputEvent<InventoryOperation>>,
     loot: Res<LootResource>,
@@ -115,6 +119,21 @@ pub(crate) fn handle_inventory_input(
             }
         }
         false
+    });
+    gold_drops.finish(&mut vitals, |position, amount| {
+        let mut spawn = SpawnDrop::new(loot.gold_item(amount), position.location(), None);
+        spawn.fallback_y = position.as_protocol().pos_y;
+        item_spawn.write(spawn);
+    }, |request, paid| {
+        let Ok((client, player, _, _, _, mut inventory, mut gold, ..)) = query.get_mut(request.player) else { return };
+        if player.character.id != request.character || player.user.id != request.account { return }
+        inventory.quest_pending = false;
+        if paid {
+            gold.spend(request.amount);
+            client.send(InventoryOperationResult::Success(InventoryOperationResponseData::dropgold(request.amount)));
+        } else {
+            client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+        }
     });
     drops.finish(&mut item_spawn, |entity, character, slot, committed| {
         let Ok((client, player, _, _, _, mut inventory, ..)) = query.get_mut(entity) else { return };
@@ -323,36 +342,18 @@ pub(crate) fn handle_inventory_input(
                 }
             },
             InventoryOperationRequest::DropGold { amount } => {
-                if amount > gold.amount() {
-                    client.send(InventoryOperationResult::Failure(
-                        InventoryOperationError::NotEnoughGold,
-                    ));
-                    continue;
-                }
-
-                if amount == 0 {
-                    continue;
-                }
-
-                // The ground entity carries a u32. Never charge for a value
-                // that the world would silently truncate.
-                let Ok(drop_amount) = u32::try_from(amount) else {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
-                    continue;
-                };
-                let after = gold.amount() - amount;
-                if !progression.ground_gold(
-                    &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after,
-                ) {
+                if shop_context.0.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                     continue;
                 }
-
-                item_spawn.write(SpawnDrop::new(loot.gold_item(drop_amount), position.location(), None));
-
-                client.send(InventoryOperationResult::Success(
-                    InventoryOperationResponseData::DropGold { amount },
-                ));
+                let request = gold_drop::Request {
+                    player: event.player, account: player.user.id, character: player.character.id,
+                    position: *position, amount,
+                };
+                match gold_drops.start(request, gold.amount(), &mut progression, &mut vitals, &tasks, &pool) {
+                    Ok(()) => inventory.quest_pending = true,
+                    Err(error) => client.send(InventoryOperationResult::Failure(error)),
+                }
             },
             InventoryOperationRequest::PickupItem { unique_id } => {
                 if let Some(target) = lookup.get_entity_for_id(unique_id) {

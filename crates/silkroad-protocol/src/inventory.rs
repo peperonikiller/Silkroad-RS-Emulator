@@ -5,6 +5,9 @@ use skrillax_stream::registry::PacketRegistryBuilder;
 /// Native 1.696 clamps the quantity of a single storage gold move in both directions.
 pub const STORAGE_GOLD_TRANSFER_MAX: u64 = 1_000_000_000;
 
+/// 1.696 clamps operation 0A separately from personal storage transfers.
+pub const GOLD_DROP_MAX: u64 = 100_000_000;
+
 #[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Debug)]
 pub enum InventoryOperationRequest {
     #[silkroad(value = 0x00)]
@@ -1243,6 +1246,28 @@ mod tests {
         .write_to(&mut wire, &SerdeContext::default())
         .unwrap();
         assert_eq!(&wire[..], &[2, 180]);
+    }
+
+    #[test]
+    fn gold_drop_uses_a_single_u64_and_no_slot_or_npc() {
+        let ctx = SerdeContext::default();
+        let request = [0x0a, 0x00, 0xe1, 0xf5, 0x05, 0, 0, 0, 0];
+        let mut bytes = request.as_slice();
+        let decoded = InventoryOperationRequest::read_from(&mut bytes, &ctx).unwrap();
+        assert!(matches!(decoded, InventoryOperationRequest::DropGold { amount: GOLD_DROP_MAX }));
+        assert!(bytes.is_empty());
+        assert!(InventoryOperationRequest::read_from(&mut &request[..8], &ctx).is_err());
+        let mut wire = bytes::BytesMut::new();
+        decoded.write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], request);
+        wire.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::dropgold(GOLD_DROP_MAX))
+            .write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[1, 0x0a, 0x00, 0xe1, 0xf5, 0x05, 0, 0, 0, 0]);
+        wire.clear();
+        InventoryOperationResult::Failure(InventoryOperationError::NotEnoughGold)
+            .write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[2, 0x0f, 0x18]);
     }
 
     #[test]
