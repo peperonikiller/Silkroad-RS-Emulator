@@ -1,6 +1,6 @@
 # Riding horses in the 1.696 agent
 
-Roadmap priority 3. The `riding-horses` feature is off by default. Keep the experiment on an isolated shard. Use the Rust client's `feature/riding-test` branch for vehicle rendering and control.
+Roadmap priority 3. The agent's `riding-horses` feature is off by default. Use an isolated shard for tests. The Rust client's main branch includes [vehicle rendering and controls](https://github.com/peperonikiller/Silkroad-Rust-Client#riding-horses).
 
 ## Evidence
 

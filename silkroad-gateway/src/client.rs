@@ -93,22 +93,22 @@ impl Client {
                                 .collect();
                             connection.send(GatewayNoticeResponse::new(news))?;
                     } else if let Some(login) = packet.as_packet::<LoginRequest>() {
-                        tracing::info!(username = %login.username, shard = login.shard_id, "Gateway LoginRequest (0x6102)");
-                        last_credentials = Some(LastCredentials {
+                        tracing::info!(shard = login.shard_id, "Gateway LoginRequest (0x610A)");
+                        last_credentials = None;
+                        let mut creds = LastCredentials {
                             first_ping,
                             username: login.username.clone(),
-                            password: login.password.clone(),
+                            password: String::new(),
                             shard: login.shard_id,
-                        });
+                        };
 
                         match login_provider.try_login(&login.username, &login.password).await {
                             LoginResult::Success(id) => {
-                                let creds = last_credentials
-                                    .as_ref()
-                                    .expect("We just set the credentials so have to be present");
-                                Self::try_reserve_spot(&connection, &agent_servers, id as u32, creds).await?
+                                Self::try_reserve_spot(&connection, &agent_servers, id as u32, &creds).await?
                             },
                             LoginResult::MissingPasscode => {
+                                creds.password.clone_from(&login.password);
+                                last_credentials = Some(creds);
                                 connection.send(PasscodeRequiredResponse::passcode_required())?;
                             },
                             LoginResult::InvalidCredentials => {
@@ -148,7 +148,8 @@ impl Client {
                             match result {
                                 LoginResult::Success(id) => {
                                     connection.send(SecurityCodeResponse::success())?;
-                                    Self::try_reserve_spot(&connection, &agent_servers, id as u32, previous).await?
+                                    Self::try_reserve_spot(&connection, &agent_servers, id as u32, previous).await?;
+                                    last_credentials = None;
                                 },
                                 LoginResult::MissingPasscode => {
                                     error!("Player entered passcode but we somehow didn't use it.");
@@ -243,7 +244,7 @@ impl Client {
                 ReserveResponse::Success { token, .. } => {
                     let ip = server.ip();
                     let port = server.port();
-                    debug!("Got a spot at {ip}:{port}: {token}");
+                    debug!("Got a spot at {ip}:{port}");
                     connection.send(LoginResponse {
                         result: silkroad_gateway_protocol::LoginResult::Success {
                             session_id: token,

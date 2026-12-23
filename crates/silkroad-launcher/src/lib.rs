@@ -19,6 +19,21 @@ pub const MAX_PARTS: usize = 1024;
 pub const MAX_INDEX: usize = 36 * 1_000_000;
 pub const MAX_PACK: u64 = 12 * 1024 * 1024 * 1024;
 
+// Intentionally no Debug. Never put credentials or a reservation in a URL.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignIn {
+    pub username: String,
+    pub password: String,
+    pub shard_id: u16,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reservation {
+    pub session_id: u32,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Registration {
     pub username: String,
