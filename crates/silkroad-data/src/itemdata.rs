@@ -108,6 +108,49 @@ impl ItemCombatStats {
     }
 }
 
+/// Equipment checks in 1.696 read four (kind, minimum) pairs. Character
+/// level is mandatory, while a single matching combat mastery suffices.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EquipmentRequirements {
+    pub level: u8,
+    masteries: [(u16, u8); 4],
+}
+
+impl EquipmentRequirements {
+    fn from_columns(elements: &[&str]) -> Result<Self, ParseError> {
+        let mut result = Self::default();
+        let pairs = elements.get(32..40).ok_or(ParseError::MissingColumn(39))?;
+        for (slot, pair) in pairs.chunks_exact(2).enumerate() {
+            let kind = match pair[0] {
+                "" | "-1" | "0" => continue,
+                id => id.parse::<u16>()?,
+            };
+            let level = pair[1].parse::<u8>()?;
+            match kind {
+                1 => result.level = result.level.max(level),
+                11.. => result.masteries[slot] = (kind, level),
+                _ => {} // job and guild ranks have separate rules
+            }
+        }
+        Ok(result)
+    }
+
+    pub fn masteries(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
+        self.masteries
+            .iter()
+            .filter(|(id, _)| *id != 0)
+            .map(|&(id, level)| (u32::from(id), level))
+    }
+
+    pub fn met_by(&self, level: u8, mastery: impl Fn(u32) -> u8) -> bool {
+        if level < self.level {
+            return false;
+        }
+        let mut alternatives = self.masteries().peekable();
+        alternatives.peek().is_none() || alternatives.any(|(id, minimum)| mastery(id) >= minimum)
+    }
+}
+
 #[derive(Clone)]
 pub struct RefItemData {
     pub common: RefCommon,
@@ -120,6 +163,10 @@ pub struct RefItemData {
     pub can_drop: bool,
     /// Can be left for other players. The pickup flag alone also allows bound items.
     pub public_drop: bool,
+    /// Personal storage permission (1.696 item column 19, high bit).
+    pub can_store: bool,
+    /// Gold per unit in the personal storage deposit prompt, column 30.
+    pub storage_unit_price: u32,
     /// Conservative player exchange allowlist based on ordinary packed items.
     /// This is independent of the vendor price and ground drop permission.
     pub standard_exchange_flags: bool,
@@ -127,14 +174,37 @@ pub struct RefItemData {
     /// Lower and upper bounds from PK2 columns 63 and 64, before magic options.
     pub durability_range: [u32; 2],
     pub range: Option<NonZeroU16>,
+    /// First packed threshold used by loot selection and consumables.
     pub required_level: Option<NonZeroU8>,
+    pub equip_requirements: EquipmentRequirements,
     pub biological_type: RefBiologicalType,
     pub params: [isize; 4],
     pub linked_skill: Option<String>,
     pub combat: ItemCombatStats,
 }
 
+/// iSRO 1.696 uses the highest level reached for both storage deposits and NPC repairs.
+pub const FREE_STORAGE_AND_REPAIR_THROUGH: u8 = 72;
+
+/// Apply the NPC waiver only after finding damaged gear. The portable hammer
+/// also needs the undiscounted quote to decide whether it can be used.
+pub fn npc_repair_fee(highest_level: u8, base_price: u64) -> u64 {
+    if highest_level <= FREE_STORAGE_AND_REPAIR_THROUGH { 0 } else { base_price }
+}
+
+/// The personal storage dialog counts a piece of equipment as one unit.
+pub fn storage_deposit_fee(highest_level: u8, unit_price: u32, quantity: u16) -> u64 {
+    if highest_level <= FREE_STORAGE_AND_REPAIR_THROUGH { 0 } else { u64::from(unit_price) * u64::from(quantity.max(1)) }
+}
+
 impl RefItemData {
+    /// Several quest objects share the portable hammer type in Media 1.696.
+    pub fn is_repair_hammer(&self) -> bool {
+        self.common.type_id == silkroad_definitions::type_id::TypeId(3, 3, 13, 7)
+            && matches!(self.code(), "ITEM_MALL_REPAIR_HAMMER" | "ITEM_PRE_MALL_REPAIR_HAMMER"
+                | "ITEM_EVENT_REPAIR_HAMMER" | "ITEM_EVENT_REPAIR_HAMMER_SUPPORT")
+    }
+
     /// 1.696 item builders 0075EF20, 00760820 and 00760FB0 use the low
     /// five variance bits and truncate the single-precision result.
     pub fn max_durability(&self, variance: u64) -> u32 {
@@ -146,6 +216,10 @@ impl RefItemData {
     /// iSRO 1.696 quotes each item separately with single-precision math.
     /// Restoring a broken item to one point incurs the extra PK2 fee.
     pub fn repair_price(&self, current: u32, variance: u64) -> u64 {
+        // 006E2B50 excludes both jewelry families, even when carried in the bag.
+        if matches!(self.common.type_id, silkroad_definitions::type_id::TypeId(3, 1, 5 | 12, _)) {
+            return 0;
+        }
         let max = self.max_durability(variance);
         if max <= 1 || current >= max || self.repair_cost == 0 {
             return 0;
@@ -205,6 +279,15 @@ impl FromStr for RefItemData {
         let common = RefCommon::from_columns(&elements)?;
         let range: u16 = elements.get(94).ok_or(ParseError::MissingColumn(94))?.parse()?;
         let required_level: u8 = elements.get(33).ok_or(ParseError::MissingColumn(33))?.parse()?;
+        let equip_requirements = if matches!(common.type_id, silkroad_definitions::type_id::TypeId(3, 1, _, _)) {
+            EquipmentRequirements::from_columns(&elements)?
+        } else {
+            // Preserve the character-level check on ammunition.
+            EquipmentRequirements {
+                level: required_level,
+                ..Default::default()
+            }
+        };
         let rarity: u8 = elements.get(15).ok_or(ParseError::MissingColumn(15))?.parse()?;
         let can_drop = elements.get(21).ok_or(ParseError::MissingColumn(21))?.parse::<u8>()?;
         if can_drop > 1 {
@@ -293,6 +376,8 @@ impl FromStr for RefItemData {
             rarity: RefItemRarity::try_from(rarity)?,
             can_drop: can_drop == 1,
             public_drop: elements.get(20) == Some(&"3") && can_drop == 1,
+            can_store: col_u8(19) & 0x80 != 0,
+            storage_unit_price: elements.get(30).ok_or(ParseError::MissingColumn(30))?.parse()?,
             standard_exchange_flags: elements.get(7) == Some(&"0")
                 && elements.get(16..20) == Some(&["1", "1", "1", "255"][..]),
             params: [
@@ -307,6 +392,7 @@ impl FromStr for RefItemData {
                 .map(|value| (*value).to_owned()),
             range: NonZeroU16::new(range),
             required_level: NonZeroU8::new(required_level),
+            equip_requirements,
             biological_type: elements.get(58).ok_or(ParseError::MissingColumn(58))?.parse()?,
             max_stack_size: elements.get(57).ok_or(ParseError::MissingColumn(57))?.parse()?,
             durability_range: [col_f32(63) as u32, col_f32(64) as u32],
@@ -346,6 +432,27 @@ mod test {
     fn parse_row(elements: Vec<String>) -> Result<RefItemData, ParseError> {
         let joined = elements.join("\t");
         RefItemData::from_str(&joined)
+    }
+
+    #[test]
+    fn equip_requirements_separate_character_level_and_alternative_masteries() {
+        let mut row = item_row();
+        row[10] = "1".into();
+        row[11] = "10".into();
+        for (i, v) in ["513", "13", "1", "10", "-1", "0", "518", "12"].iter().enumerate() {
+            row[32 + i] = v.to_string();
+        }
+        let item = parse_row(row.clone()).unwrap();
+        assert_eq!(item.required_level.unwrap().get(), 13);
+        let req = item.equip_requirements;
+        assert_eq!(req.level, 10);
+        assert_eq!(req.masteries().collect::<Vec<_>>(), [(513, 13), (518, 12)]);
+        assert!(!req.met_by(9, |_| 13));
+        assert!(!req.met_by(110, |id| if id == 515 { 110 } else { 11 }));
+        assert!(req.met_by(12, |id| if id == 518 { 12 } else { 0 }));
+        assert!(req.met_by(13, |id| if id == 513 { 13 } else { 0 }));
+        row[39] = "bad".into();
+        assert!(parse_row(row).is_err());
     }
 
     #[test]
@@ -399,6 +506,38 @@ mod test {
         assert_eq!(item.rarity, RefItemRarity::Seal);
         assert!(item.can_drop);
         assert_eq!(item.max_stack_size, 50);
+    }
+
+    #[test]
+    fn npc_repair_waiver_includes_the_last_free_level() {
+        assert_eq!(npc_repair_fee(72, 490), 0);
+        assert_eq!(npc_repair_fee(73, 490), 490);
+        assert_eq!(npc_repair_fee(110, 0), 0);
+        assert_eq!(npc_repair_fee(110, u64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn deposit_quotes_use_the_storage_price_and_max_level_boundary() {
+        let mut row = item_row();
+        row[30] = "24".into();
+        let unit = parse_row(row).unwrap().storage_unit_price;
+        assert_eq!(storage_deposit_fee(72, unit, 3), 0);
+        assert_eq!(storage_deposit_fee(73, unit, 0), 24);
+        assert_eq!(storage_deposit_fee(110, unit, 3), 72);
+        assert_eq!(storage_deposit_fee(110, 0, 20), 0);
+    }
+
+    #[test]
+    fn storage_uses_the_high_bit_independently_of_ground_and_exchange_flags() {
+        for (flags, allowed) in [("0", false), ("127", false), ("128", true), ("223", true), ("255", true)] {
+            let mut row = item_row();
+            row[19] = flags.to_owned();
+            row[20] = "0".to_owned();
+            row[21] = "0".to_owned();
+            let item = parse_row(row).unwrap();
+            assert_eq!(item.can_store, allowed);
+            assert!(!item.public_drop);
+        }
     }
 
     #[test]

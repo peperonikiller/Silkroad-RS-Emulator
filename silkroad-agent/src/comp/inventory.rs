@@ -176,6 +176,23 @@ impl PlayerInventory {
         self.quest_pending || self.exchange_held
     }
 
+    /// A merchant can edit a private copy of the bag and the per-login sale
+    /// history. Locks and combat wear counters belong to the live component.
+    pub(crate) fn merchant_preview(&self) -> Self {
+        Self {
+            inventory: self.inventory.preview(),
+            sold: self.sold.clone(),
+            wear: Wear::default(),
+            quest_pending: false,
+            exchange_held: false,
+        }
+    }
+
+    pub(crate) fn accept_merchant(&mut self, next: Self) {
+        self.apply_quest_inventory(next.inventory);
+        self.sold = next.sold;
+    }
+
     pub(crate) fn apply_quest_inventory(&mut self, mut inventory: Inventory) {
         inventory.changes();
         self.inventory = inventory;

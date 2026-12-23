@@ -1,17 +1,19 @@
-//! The same queue tail guards both account reloads and both characters'
-//! periodic saves. No gameplay request is registered by this module.
+//! One queue tail guards account reloads and character saves during
+//! a wallet debit or a two-player exchange.
 use super::{ProgressionWrites, TaskCreator, VitalWrites};
 use std::future::Future;
 use tokio::sync::{oneshot, watch};
 
-#[must_use = "keep the write until both players are reconciled"]
-pub(crate) struct PairedWrite<T> {
+pub(crate) type PairedWrite<T> = BalanceWrite<T, 2>;
+
+#[must_use = "keep the write until all affected wallets are reconciled"]
+pub(crate) struct BalanceWrite<T, const N: usize> {
     pub result: oneshot::Receiver<T>,
-    characters: [u32; 2],
+    characters: [u32; N],
 }
 
-impl<T> PairedWrite<T> {
-    /// Call after the result has been applied to both players, or their
+impl<T, const N: usize> BalanceWrite<T, N> {
+    /// Call after the result has been applied to the players, or their
     /// sessions have been discarded and can no longer save stale balances.
     pub fn release(self, vitals: &mut VitalWrites) {
         for id in self.characters {
@@ -31,10 +33,32 @@ impl ProgressionWrites {
         characters: [u32; 2],
         operation: impl Future<Output = T> + Send + 'static,
     ) -> Option<PairedWrite<T>> {
-        if accounts[0] == accounts[1]
-            || characters[0] == characters[1]
-            || characters.iter().any(|id| vitals.held_balances.contains(id))
-        {
+        if accounts[0] == accounts[1] || characters[0] == characters[1] {
+            return None;
+        }
+        self.enqueue_balances(vitals, tasks, accounts, characters, operation)
+    }
+
+    pub(crate) fn enqueue_wallet<T: Send + 'static>(
+        &mut self,
+        vitals: &mut VitalWrites,
+        tasks: &TaskCreator,
+        account: i32,
+        character: u32,
+        operation: impl Future<Output = T> + Send + 'static,
+    ) -> Option<BalanceWrite<T, 1>> {
+        self.enqueue_balances(vitals, tasks, [account], [character], operation)
+    }
+
+    fn enqueue_balances<T: Send + 'static, const N: usize>(
+        &mut self,
+        vitals: &mut VitalWrites,
+        tasks: &TaskCreator,
+        accounts: [i32; N],
+        characters: [u32; N],
+        operation: impl Future<Output = T> + Send + 'static,
+    ) -> Option<BalanceWrite<T, N>> {
+        if characters.iter().any(|id| vitals.held_balances.contains(id)) {
             return None;
         }
         let (done, tail) = watch::channel(false);
@@ -60,7 +84,7 @@ impl ProgressionWrites {
             let _ = done.send(true);
             result
         });
-        Some(PairedWrite { result, characters })
+        Some(BalanceWrite { result, characters })
     }
 }
 

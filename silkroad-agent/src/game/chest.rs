@@ -107,60 +107,20 @@ pub(crate) enum ChestSlotDbOp {
     Delete { slot: u8 },
 }
 
-pub(crate) fn persist_chest_ops(
-    writes: &mut ProgressionWrites,
-    tasks: &TaskCreator,
-    pool: &PgPool,
-    user_id: i32,
-    ops: Vec<ChestSlotDbOp>,
-) {
-    if ops.is_empty() {
-        return;
-    }
-    let pool = pool.clone();
-    let _ = writes.enqueue(tasks, user_id, async move {
-        if let Err(error) = apply_chest_ops_tx(&pool, user_id, &ops).await {
-            tracing::error!(%error, user_id, "Failed to persist account chest item changes");
+impl ChestSlotDbOp {
+    pub(super) fn slot(&self) -> u8 {
+        match *self {
+            Self::Upsert { slot, .. } | Self::Delete { slot } => slot,
         }
-    });
+    }
 }
 
-async fn apply_chest_ops_tx(
-    pool: &PgPool,
-    user_id: i32,
-    ops: &[ChestSlotDbOp],
-) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    apply_chest_slots(&mut tx, user_id, ops).await?;
-    tx.commit().await
-}
-
-/// Both inventories and the deposit fee form one transfer. Keep preceding
-/// unsaved changes (including combat wear) in the order they occurred.
-pub(super) async fn save_storage_transfer(
-    pool: &PgPool,
-    user_id: i32,
-    character_id: u32,
-    changes: &[silkroad_game_base::InventoryChange],
-    balance: Option<u64>,
-    ops: &[ChestSlotDbOp],
-) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    crate::comp::inventory::apply_inventory_tx(&mut tx, character_id, changes, balance).await?;
-    apply_chest_slots(&mut tx, user_id, ops).await?;
-    tx.commit().await
-}
-
-async fn apply_chest_slots(
+/// The caller locks the account and checks the previous contents first.
+pub(super) async fn apply_chest_slots(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: i32,
     ops: &[ChestSlotDbOp],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO account_chest (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING")
-        .bind(user_id)
-        .execute(&mut **tx)
-        .await?;
-
     for op in ops {
         match op {
             ChestSlotDbOp::Upsert { slot, item } => {
@@ -198,42 +158,53 @@ async fn apply_chest_slots(
     Ok(())
 }
 
-pub(crate) fn persist_chest_gold_transfer(
-    writes: &mut ProgressionWrites,
-    vitals: &mut crate::persistence::VitalWrites,
-    tasks: &TaskCreator,
-    pool: &PgPool,
-    user_id: i32,
-    character_id: u32,
-    new_chest_gold: u64,
-    new_char_gold: u64,
-) {
-    let pool = pool.clone();
-    let previous = vitals.take_pending(character_id);
-    let _ = writes.enqueue(tasks, user_id, async move {
-        if let Some(task) = previous { let _ = task.await; }
-        let result: Result<(), sqlx::Error> = async {
-            let mut tx = pool.begin().await?;
-            sqlx::query(
-                "INSERT INTO account_chest (user_id, gold) VALUES ($1, $2) \
-                 ON CONFLICT (user_id) DO UPDATE SET gold = EXCLUDED.gold",
-            )
-            .bind(user_id)
-            .bind(new_chest_gold as i64)
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query("UPDATE characters SET gold = $1 WHERE id = $2")
-                .bind(new_char_gold as i64)
-                .bind(character_id as i32)
-                .execute(&mut *tx)
+/// Only the balance belongs to this transaction. A late result must not
+/// reopen a closed room, undo an expansion or replace its item snapshot.
+#[derive(Clone, Copy)]
+pub(crate) struct ChestGold {
+    before: i64,
+    after: i64,
+}
+
+impl ChestGold {
+    pub(crate) fn matches(&self, chest: &AccountChest) -> bool {
+        chest.gold == self.before as u64
+    }
+
+    pub(crate) fn apply(self, chest: &mut AccountChest) {
+        chest.gold = self.after as u64;
+        if chest.open_npc.is_none() {
+            chest.mark_dirty_if_loaded();
+        }
+    }
+
+    pub(crate) fn conserves(self, wallet_before: u64, wallet_after: u64) -> bool {
+        self.before != self.after
+            && i128::from(self.before) + i128::from(wallet_before)
+                == i128::from(self.after) + i128::from(wallet_after)
+    }
+
+    pub(crate) async fn write(
+        self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        user_id: i32,
+    ) -> Result<bool, sqlx::Error> {
+        // Matching the observed amount prevents another character on the
+        // same account from spending a cached withdrawal twice.
+        if self.before == 0 {
+            sqlx::query("INSERT INTO account_chest (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING")
+                .bind(user_id)
+                .execute(&mut **tx)
                 .await?;
-            tx.commit().await
         }
-        .await;
-        if let Err(error) = result {
-            tracing::error!(%error, user_id, character_id, "Failed to persist chest gold transfer");
-        }
-    });
+        let result = sqlx::query("UPDATE account_chest SET gold=$1 WHERE user_id=$2 AND gold=$3")
+            .bind(self.after)
+            .bind(user_id)
+            .bind(self.before)
+            .execute(&mut **tx)
+            .await?;
+        Ok(result.rows_affected() == 1)
+    }
 }
 
 pub(crate) fn persist_chest_capacity(
@@ -259,7 +230,7 @@ pub(crate) fn persist_chest_capacity(
     });
 }
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(crate) struct AccountChest {
     capacity: u8,
     gold: u64,
@@ -287,7 +258,7 @@ impl AccountChest {
         Self::from_loaded_with_items(loaded, WorldData::items())
     }
 
-    fn from_loaded_with_items(
+    pub(super) fn from_loaded_with_items(
         loaded: &LoadedAccountChest,
         item_map: &'static silkroad_data::DataMap<silkroad_data::itemdata::RefItemData>,
     ) -> Self {
@@ -365,6 +336,24 @@ impl AccountChest {
 
     pub(crate) fn get_item(&self, slot: u8) -> Option<&Item> {
         self.items.get(&slot)
+    }
+
+    /// Apply only the committed cells. A window close or changes to other
+    /// cells during the database write must survive this acknowledgement.
+    pub(super) fn accept_slots(&mut self, ops: Vec<ChestSlotDbOp>) {
+        for op in ops {
+            match op {
+                ChestSlotDbOp::Upsert { slot, item } => {
+                    self.items.insert(slot, item);
+                },
+                ChestSlotDbOp::Delete { slot } => {
+                    self.items.remove(&slot);
+                },
+            }
+        }
+        if self.open_npc.is_none() {
+            self.mark_dirty_if_loaded();
+        }
     }
 
     fn first_empty_slot(&self) -> Option<u8> {
@@ -451,16 +440,26 @@ impl AccountChest {
             return Err(InventoryOperationError::InvalidTarget);
         }
 
-        let Some(mut src_item) = self.items.remove(&source) else {
+        let Some(mut src_item) = self.items.get(&source).copied() else {
             return Err(InventoryOperationError::InvalidTarget);
         };
 
         let src_stack = src_item.stack_size();
-        let amount = if requested_amount == 0 {
-            src_stack
-        } else {
-            requested_amount.min(src_stack)
+        let amount = match src_item.type_data {
+            // Equipment can carry zero in its native overlap field.
+            ItemTypeData::Equipment { .. } if requested_amount <= 1 => 1,
+            ItemTypeData::Consumable { .. }
+                if requested_amount > 0 && requested_amount <= src_stack
+                    && src_stack <= src_item.reference.max_stack_size && src_stack <= i16::MAX as u16 =>
+                requested_amount,
+            _ => return Err(InventoryOperationError::InvalidTarget),
         };
+        // 1.696 combines occupied cells by capacity, ignoring a partial count.
+        // Never interpret a split whose destination filled up as a merge or swap.
+        if amount < src_stack && self.items.contains_key(&target) {
+            return Err(InventoryOperationError::InvalidTarget);
+        }
+        self.items.remove(&source);
 
         match self.items.remove(&target) {
             None => {
@@ -566,160 +565,154 @@ impl AccountChest {
         }
     }
 
-    /// Handles `0x7034` op `0x02` (Inventory Bag -> Personal Chest).
-    pub(crate) fn deposit_from_inventory(
+    /// A transfer reply names just the two slots. Plan both final contents
+    /// using the same whole-stack rule as the native 00D990E0 handler.
+    fn transfer_pair(mut source: Item, target: Option<Item>) -> (Option<Item>, Item) {
+        let Some(mut other) = target else { return (None, source) };
+        if !Self::can_stack(&source, &other) || other.is_max_stacked() {
+            return (Some(other), source);
+        }
+        let moved = source.stack_size().min(other.reference.max_stack_size - other.stack_size());
+        let remainder = source.stack_size() - moved;
+        other.type_data = ItemTypeData::Consumable { amount: other.stack_size() + moved };
+        source.type_data = ItemTypeData::Consumable { amount: remainder };
+        ((remainder > 0).then_some(source), other)
+    }
+
+    fn check_storage_item(item: &Item) -> Result<(), InventoryOperationError> {
+        if !item.reference.can_store || crate::game::quest::is_quest_item(item) {
+            return Err(InventoryOperationError::InvalidStorageItem);
+        }
+        Ok(())
+    }
+
+    /// 7034/02 deposits and 7034/03 withdrawals can both put a bag item
+    /// into storage. Validate the reverse direction before touching either slot.
+    fn transfer(
+        &mut self,
+        inventory: &mut PlayerInventory,
+        inv_slot: MainInventorySlot,
+        chest_slot: u8,
+        deposit: bool,
+    ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
+        use InventoryOperationError::InvalidTarget;
+        if !matches!(inv_slot, MainInventorySlot::Bag(_)) {
+            return Err(InventoryOperationError::CannotBeStored);
+        }
+        if chest_slot >= self.capacity || inventory.slot_from_raw(inv_slot.as_raw()).is_err() {
+            return Err(InvalidTarget);
+        }
+
+        let bag = inventory.get_item_at(inv_slot).copied();
+        let stored = self.items.get(&chest_slot).copied();
+        for item in bag.iter().chain(stored.iter()) {
+            if let ItemTypeData::Consumable { amount } = item.type_data {
+                if amount == 0 || amount > item.reference.max_stack_size || amount > i16::MAX as u16 {
+                    return Err(InvalidTarget);
+                }
+            }
+        }
+
+        let (new_bag, new_chest) = if deposit {
+            let item = bag.ok_or(InvalidTarget)?;
+            Self::check_storage_item(&item)?;
+            let (remaining, placed) = Self::transfer_pair(item, stored);
+            (remaining, Some(placed))
+        } else {
+            let item = stored.ok_or(InvalidTarget)?;
+            if let Some(other) = bag {
+                // Withdrawing onto a different item or a full stack swaps
+                // the bag item into storage. A merge only removes stored units.
+                if !Self::can_stack(&item, &other) || other.is_max_stacked() {
+                    Self::check_storage_item(&other)?;
+                }
+            }
+            let (remaining, placed) = Self::transfer_pair(item, bag);
+            (Some(placed), remaining)
+        };
+        if new_bag.iter().chain(new_chest.iter()).any(|item| item.stack_size() > i16::MAX as u16) {
+            return Err(InvalidTarget);
+        }
+
+        if let Some(item) = new_bag {
+            inventory.put_item_at(inv_slot, item).map_err(|_| InvalidTarget)?;
+        } else {
+            inventory.remove_from_slot(inv_slot);
+        }
+        let op = if let Some(item) = new_chest {
+            self.items.insert(chest_slot, item);
+            ChestSlotDbOp::Upsert { slot: chest_slot, item }
+        } else {
+            self.items.remove(&chest_slot);
+            ChestSlotDbOp::Delete { slot: chest_slot }
+        };
+        Ok(vec![op])
+    }
+
+    pub(crate) fn deposit_with_fee(
+        &mut self,
+        inventory: &mut PlayerInventory,
+        inv_slot: MainInventorySlot,
+        chest_slot: u8,
+        wallet: &mut GoldPouch,
+        highest_level: u8,
+    ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
+        let item = inventory.get_item_at(inv_slot).ok_or(InventoryOperationError::InvalidTarget)?;
+        Self::check_storage_item(item)?;
+        let fee = silkroad_data::itemdata::storage_deposit_fee(
+            highest_level, item.reference.storage_unit_price, item.stack_size(),
+        );
+        if fee > wallet.amount() {
+            return Err(InventoryOperationError::NotEnoughGold);
+        }
+        let ops = self.deposit_from_inventory(inventory, inv_slot, chest_slot)?;
+        if fee > 0 {
+            wallet.spend(fee);
+        }
+        Ok(ops)
+    }
+
+    fn deposit_from_inventory(
         &mut self,
         inventory: &mut PlayerInventory,
         inv_slot: MainInventorySlot,
         chest_slot: u8,
     ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
-        if !matches!(inv_slot, MainInventorySlot::Bag(_)) {
-            return Err(InventoryOperationError::CannotBeStored);
-        }
-        if chest_slot >= self.capacity {
-            return Err(InventoryOperationError::InvalidTarget);
-        }
-        let Some(inv_item) = inventory.get_item_at(inv_slot).copied() else {
-            return Err(InventoryOperationError::InvalidTarget);
-        };
-
-        match self.items.remove(&chest_slot) {
-            None => {
-                inventory.remove_from_slot(inv_slot);
-                self.items.insert(chest_slot, inv_item);
-                Ok(vec![ChestSlotDbOp::Upsert {
-                    slot: chest_slot,
-                    item: inv_item,
-                }])
-            },
-            Some(mut chest_item) => {
-                if Self::can_stack(&inv_item, &chest_item) {
-                    let available = chest_item
-                        .reference
-                        .max_stack_size
-                        .saturating_sub(chest_item.stack_size());
-                    if available == 0 {
-                        // Swap full stacks cleanly.
-                        inventory
-                            .put_item_at(inv_slot, chest_item)
-                            .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                        self.items.insert(chest_slot, inv_item);
-                        return Ok(vec![ChestSlotDbOp::Upsert {
-                            slot: chest_slot,
-                            item: inv_item,
-                        }]);
-                    }
-                    let moved = inv_item.stack_size().min(available);
-                    chest_item.type_data = ItemTypeData::Consumable {
-                        amount: chest_item.stack_size() + moved,
-                    };
-                    if moved == inv_item.stack_size() {
-                        inventory.remove_from_slot(inv_slot);
-                    } else {
-                        let mut remaining = inv_item;
-                        remaining.type_data = ItemTypeData::Consumable {
-                            amount: inv_item.stack_size() - moved,
-                        };
-                        inventory
-                            .put_item_at(inv_slot, remaining)
-                            .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    }
-                    self.items.insert(chest_slot, chest_item);
-                    Ok(vec![ChestSlotDbOp::Upsert {
-                        slot: chest_slot,
-                        item: chest_item,
-                    }])
-                } else {
-                    inventory
-                        .put_item_at(inv_slot, chest_item)
-                        .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    self.items.insert(chest_slot, inv_item);
-                    Ok(vec![ChestSlotDbOp::Upsert {
-                        slot: chest_slot,
-                        item: inv_item,
-                    }])
-                }
-            },
-        }
+        self.transfer(inventory, inv_slot, chest_slot, true)
     }
 
-    /// Handles `0x7034` op `0x03` (Personal Chest -> Inventory Bag).
     pub(crate) fn withdraw_to_inventory(
         &mut self,
         inventory: &mut PlayerInventory,
         chest_slot: u8,
         inv_slot: MainInventorySlot,
     ) -> Result<Vec<ChestSlotDbOp>, InventoryOperationError> {
-        if !matches!(inv_slot, MainInventorySlot::Bag(_)) {
-            return Err(InventoryOperationError::CannotBeStored);
-        }
-        if chest_slot >= self.capacity {
-            return Err(InventoryOperationError::InvalidTarget);
-        }
-        let Some(mut chest_item) = self.items.remove(&chest_slot) else {
-            return Err(InventoryOperationError::InvalidTarget);
-        };
-
-        match inventory.get_item_at(inv_slot).copied() {
-            None => {
-                inventory
-                    .put_item_at(inv_slot, chest_item)
-                    .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                Ok(vec![ChestSlotDbOp::Delete { slot: chest_slot }])
-            },
-            Some(mut inv_item) => {
-                if Self::can_stack(&chest_item, &inv_item) {
-                    let available = inv_item.reference.max_stack_size.saturating_sub(inv_item.stack_size());
-                    if available == 0 {
-                        inventory
-                            .put_item_at(inv_slot, chest_item)
-                            .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                        self.items.insert(chest_slot, inv_item);
-                        return Ok(vec![ChestSlotDbOp::Upsert {
-                            slot: chest_slot,
-                            item: inv_item,
-                        }]);
-                    }
-                    let moved = chest_item.stack_size().min(available);
-                    inv_item.type_data = ItemTypeData::Consumable {
-                        amount: inv_item.stack_size() + moved,
-                    };
-                    inventory
-                        .put_item_at(inv_slot, inv_item)
-                        .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    if moved == chest_item.stack_size() {
-                        Ok(vec![ChestSlotDbOp::Delete { slot: chest_slot }])
-                    } else {
-                        chest_item.type_data = ItemTypeData::Consumable {
-                            amount: chest_item.stack_size() - moved,
-                        };
-                        self.items.insert(chest_slot, chest_item);
-                        Ok(vec![ChestSlotDbOp::Upsert {
-                            slot: chest_slot,
-                            item: chest_item,
-                        }])
-                    }
-                } else {
-                    inventory
-                        .put_item_at(inv_slot, chest_item)
-                        .map_err(|_| InventoryOperationError::InvalidTarget)?;
-                    self.items.insert(chest_slot, inv_item);
-                    Ok(vec![ChestSlotDbOp::Upsert {
-                        slot: chest_slot,
-                        item: inv_item,
-                    }])
-                }
-            },
-        }
+        self.transfer(inventory, inv_slot, chest_slot, false)
     }
 
-    /// Handles `0x7034` op `0x0B` (Deposit Gold from character pouch into chest).
-    pub(crate) fn deposit_gold(
+    pub(crate) fn plan_gold(
+        &self,
+        wallet: &mut GoldPouch,
+        deposit: bool,
+        amount: u64,
+    ) -> Result<ChestGold, InventoryOperationError> {
+        let before = i64::try_from(self.gold).map_err(|_| InventoryOperationError::NotEnoughGold)?;
+        let mut preview = Self { gold: self.gold, ..Self::default() };
+        let after = if deposit {
+            preview.deposit_gold(wallet, amount)?
+        } else {
+            preview.withdraw_gold(wallet, amount)?
+        };
+        Ok(ChestGold { before, after: after as i64 })
+    }
+
+    /// Handles `0x7034` op `0x0C` (Deposit Gold from character pouch into chest).
+    fn deposit_gold(
         &mut self,
         pouch: &mut GoldPouch,
         amount: u64,
     ) -> Result<u64, InventoryOperationError> {
-        if amount == 0 || pouch.amount() < amount {
+        if amount == 0 || amount > silkroad_protocol::inventory::STORAGE_GOLD_TRANSFER_MAX || pouch.amount() < amount {
             return Err(InventoryOperationError::NotEnoughGold);
         }
         let Some(new_chest_gold) = self.gold.checked_add(amount) else {
@@ -733,13 +726,13 @@ impl AccountChest {
         Ok(new_chest_gold)
     }
 
-    /// Handles `0x7034` op `0x0C` (Withdraw Gold from chest into character pouch).
-    pub(crate) fn withdraw_gold(
+    /// Handles `0x7034` op `0x0B` (Withdraw Gold from chest into character pouch).
+    fn withdraw_gold(
         &mut self,
         pouch: &mut GoldPouch,
         amount: u64,
     ) -> Result<u64, InventoryOperationError> {
-        if amount == 0 || self.gold < amount {
+        if amount == 0 || amount > silkroad_protocol::inventory::STORAGE_GOLD_TRANSFER_MAX || self.gold < amount {
             return Err(InventoryOperationError::NotEnoughGold);
         }
         let Some(new_pouch_gold) = pouch.amount().checked_add(amount) else {
@@ -903,11 +896,14 @@ mod tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             public_drop: false,
+            can_store: true,
+            storage_unit_price: 24,
             standard_exchange_flags: false,
             max_stack_size: max_stack,
             durability_range: [max_durability; 2],
             range: None,
             required_level: None,
+            equip_requirements: Default::default(),
             biological_type: RefBiologicalType::Both,
             params: [0; 4],
             linked_skill: None,
@@ -940,83 +936,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    #[ignore = "requires SILKROAD_MEDIA_PK2 and disposable SILKROAD_TEST_DATABASE_URL"]
-    async fn worn_gear_storage_transaction_and_reload() -> Result<(), sqlx::Error> {
-        use crate::comp::inventory::save_inventory;
-        use crate::game::damage::wear_hit;
-        use silkroad_game_base::ChangeTracked;
-
-        let items = crate::world::packed_test_items();
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
-            .after_connect(|conn, _| Box::pin(async move {
-                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
-                Ok(())
-            }))
-            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
-            .await?;
-        // The last constraint deliberately fails after the inventory and wallet writes.
-        sqlx::raw_sql("
-            CREATE TEMP TABLE characters (id int PRIMARY KEY, gold bigint);
-            CREATE TEMP TABLE character_items (
-                character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-                variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
-            CREATE TEMP TABLE account_chest (
-                user_id int PRIMARY KEY, capacity smallint DEFAULT 150, gold bigint DEFAULT 0);
-            CREATE TEMP TABLE account_chest_items (
-                user_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-                variance bigint, amount smallint, durability int, PRIMARY KEY(user_id, slot),
-                CONSTRAINT fail_write CHECK (slot <> 2));
-            INSERT INTO characters VALUES(11, 150);
-        ").execute(&pool).await?;
-
-        let mut inv = PlayerInventory::for_test(30);
-        let weapon = inv.slot_from_raw(6).unwrap();
-        let bag = inv.slot_from_raw(17).unwrap();
-        let mut sword = equip_item(items.find_id(10775).unwrap());
-        sword.variance = Some(95);
-        assert_eq!(sword.durability(), 70);
-        inv.put_item_at(weapon, sword).unwrap();
-        save_inventory(&pool, 11, &inv.changes(), None).await?;
-        for _ in 0..9 {
-            assert!(wear_hit(&mut inv, true).is_none());
-        }
-        assert_eq!(wear_hit(&mut inv, true).unwrap().durability, 69);
-        inv.move_item(weapon, bag, 0).unwrap();
-        let mut storage = AccountChest::default();
-        let ops = storage.deposit_from_inventory(&mut inv, bag, 2).unwrap();
-        let changes = inv.changes();
-        let failed = save_storage_transfer(&pool, 7, 11, &changes, Some(50), &ops).await.unwrap_err();
-        assert_eq!(failed.as_database_error().unwrap().constraint(), Some("fail_write"));
-        let state = || sqlx::query_as::<_, (i64, i16, i32, i16, i64, Option<i32>)>(
-            "SELECT gold, slot, item_obj_id, upgrade_level, variance, durability
-             FROM characters JOIN character_items ON characters.id = character_id WHERE characters.id=11"
-        ).fetch_all(&pool);
-        assert_eq!(state().await?, [(150, 6, 10775, 3, 95, None)]);
-        assert!(load_account_chest(&pool, 7).await?.items.is_empty());
-
-        sqlx::query("ALTER TABLE pg_temp.account_chest_items DROP CONSTRAINT fail_write")
-            .execute(&pool).await?;
-        save_storage_transfer(&pool, 7, 11, &changes, Some(50), &ops).await?;
-        assert!(state().await?.is_empty());
-        let loaded = load_account_chest(&pool, 7).await?;
-        let mut storage = AccountChest::from_loaded_with_items(&loaded, items);
-        let snapshot = storage.to_protocol_payload();
-        assert_eq!(snapshot.items.len(), 1);
-        let row = &snapshot.items[0];
-        let gear = row.content_data.equipment_data.as_ref().unwrap();
-        assert_eq!((row.slot, row.content_data.res_id, gear.plus_level, gear.variance, gear.durability),
-                   (2, 10775, 3, 95, 69));
-        let mut fresh = PlayerInventory::for_test(30);
-        let ops = storage.withdraw_to_inventory(&mut fresh, 2, bag).unwrap();
-        save_storage_transfer(&pool, 7, 11, &fresh.changes(), None, &ops).await?;
-        assert_eq!(state().await?, [(50, 17, 10775, 3, 95, Some(69))]);
-        assert!(load_account_chest(&pool, 7).await?.items.is_empty());
-        assert!(storage.withdraw_to_inventory(&mut fresh, 2, bag).is_err());
-        assert!(fresh.changes().is_empty());
-        Ok(())
-    }
 
     #[test]
     fn add_item_stacks_splits_and_rejects_atomically_when_full() {
@@ -1062,16 +981,35 @@ mod tests {
         assert_eq!(chest.get_item(0).unwrap().stack_size(), 25);
         assert_eq!(chest.get_item(2).unwrap().stack_size(), 15);
 
-        // Merge 10 back from slot 2 to slot 0.
-        let (moved, _) = chest.move_within(2, 0, 10).unwrap();
-        assert_eq!(moved, 10);
-        assert_eq!(chest.get_item(0).unwrap().stack_size(), 35);
-        assert_eq!(chest.get_item(2).unwrap().stack_size(), 5);
+        for (from, to, amount) in [(2, 0, 10), (2, 1, 10), (2, 2, 15), (2, 4, 0), (2, 4, 16),
+            (2, 150, 15), (3, 4, 1), (1, 3, 2)] {
+            assert!(chest.move_within(from, to, amount).is_err());
+            assert_eq!(chest.items.len(), 3);
+            assert_eq!(chest.get_item(0).unwrap().stack_size(), 25);
+            assert_eq!(chest.get_item(1).unwrap().reference.ref_id(), 71);
+            assert_eq!(chest.get_item(2).unwrap().stack_size(), 15);
+        }
+
+        // Whole-stack drag, including a merge that can fit only part of the source.
+        let (moved, _) = chest.move_within(2, 0, 15).unwrap();
+        assert_eq!(moved, 15);
+        assert_eq!(chest.get_item(0).unwrap().stack_size(), 40);
+        assert!(chest.get_item(2).is_none());
+        chest.items.insert(32, stack_item(potion, 25));
+        assert_eq!(chest.move_within(32, 0, 25).unwrap().0, 10);
+        assert_eq!(chest.get_item(0).unwrap().stack_size(), 50);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 15);
+        assert_eq!(chest.move_within(32, 0, 15).unwrap().0, 15);
+        assert_eq!(chest.get_item(0).unwrap().stack_size(), 15);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 50);
 
         // Swap slot 0 (potion) and slot 1 (sword).
-        let (_, _) = chest.move_within(0, 1, 35).unwrap();
+        let (_, _) = chest.move_within(0, 1, 15).unwrap();
         assert_eq!(chest.get_item(0).unwrap().reference.ref_id(), 71);
         assert_eq!(chest.get_item(1).unwrap().reference.ref_id(), 5);
+        assert_eq!(chest.move_within(0, 149, 0).unwrap().0, 1);
+        assert_eq!(chest.get_item(149).unwrap().reference.ref_id(), 71);
+        assert!(chest.get_item(0).is_none());
     }
 
     #[test]
@@ -1090,6 +1028,97 @@ mod tests {
         assert_eq!(chest.withdraw_gold(&mut pouch, 250).unwrap(), 350);
         assert_eq!(pouch.amount(), 650);
         assert_eq!(chest.gold(), 350);
+
+        let limit = silkroad_protocol::inventory::STORAGE_GOLD_TRANSFER_MAX;
+        let mut pouch = GoldPouch::new(limit + 1);
+        assert!(chest.deposit_gold(&mut pouch, limit + 1).is_err());
+        assert_eq!(chest.deposit_gold(&mut pouch, limit).unwrap(), limit + 350);
+        assert!(chest.withdraw_gold(&mut pouch, limit + 1).is_err());
+        assert_eq!((chest.gold(), pouch.amount()), (limit + 350, 1));
+        assert_eq!(chest.withdraw_gold(&mut pouch, limit).unwrap(), 350);
+        assert_eq!(pouch.amount(), limit + 1);
+    }
+
+    #[test]
+    fn charged_deposits_spend_only_on_success_and_free_tier_accepts_empty_wallet() {
+        let mut chest = AccountChest::default();
+        let mut inv = PlayerInventory::for_test(18);
+        let bag = inv.slot_from_raw(17).unwrap();
+        let mut wallet = GoldPouch::new(71);
+        inv.put_item_at(bag, stack_item(consumable_def(4, 50), 3)).unwrap();
+        assert!(matches!(chest.deposit_with_fee(&mut inv, bag, 5, &mut wallet, 73),
+                         Err(InventoryOperationError::NotEnoughGold)));
+        assert!(chest.get_item(5).is_none());
+        assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 3);
+        assert_eq!(wallet.amount(), 71);
+        wallet.gain(1);
+        assert!(chest.deposit_with_fee(&mut inv, bag, 250, &mut wallet, 73).is_err());
+        assert_eq!(wallet.amount(), 72);
+        chest.deposit_with_fee(&mut inv, bag, 5, &mut wallet, 73).unwrap();
+        assert_eq!(wallet.amount(), 0);
+        assert!(chest.deposit_with_fee(&mut inv, bag, 5, &mut wallet, 73).is_err());
+        inv.put_item_at(bag, equip_item(equipment_def(80))).unwrap();
+        chest.deposit_with_fee(&mut inv, bag, 6, &mut wallet, 72).unwrap();
+        assert_eq!(chest.get_item(6).unwrap().reference.ref_id(), 80);
+        assert_eq!(wallet.amount(), 0);
+    }
+
+    #[test]
+    fn blocked_storage_items_cannot_enter_via_a_swap_or_leave_partial_changes() {
+        use silkroad_game_base::ChangeTracked;
+        let mut inv = PlayerInventory::for_test(18);
+        let bag = inv.slot_from_raw(17).unwrap();
+        let invalid = MainInventorySlot::from_raw(18).unwrap();
+        let mut chest = AccountChest::default();
+        chest.items.insert(4, equip_item(equipment_def(15)));
+        let mut blocked = consumable_def(10, 50).clone();
+        blocked.can_store = false;
+        let quest = make_item_def(11, TypeId(3, 3, 9, 0), 50, 0);
+        for definition in [Box::leak(Box::new(blocked)) as &RefItemData, quest] {
+            inv.put_item_at(bag, stack_item(definition, 8)).unwrap();
+            let _ = inv.changes();
+            for result in [
+                chest.deposit_from_inventory(&mut inv, bag, 3),
+                chest.deposit_from_inventory(&mut inv, bag, 4),
+                chest.withdraw_to_inventory(&mut inv, 4, bag),
+            ] {
+                assert!(matches!(result, Err(InventoryOperationError::InvalidStorageItem)));
+            }
+            assert!(chest.withdraw_to_inventory(&mut inv, 4, invalid).is_err());
+            assert!(chest.get_item(3).is_none());
+            assert_eq!(chest.get_item(4).unwrap().reference.ref_id(), 15);
+            assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 8);
+            assert!(inv.changes().is_empty());
+        }
+    }
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn packed_storage_rules_and_capped_swaps() {
+        let items = crate::world::packed_test_items();
+        let mut inv = PlayerInventory::for_test(18);
+        let bag = inv.slot_from_raw(17).unwrap();
+        let mut chest = AccountChest::default();
+        assert!(!items.find_id(2147).unwrap().can_store);
+        assert!(!items.find_id(2200).unwrap().can_store);
+        let scroll = items.find_id(24423).unwrap();
+        assert_eq!(items.find_id(10739).unwrap().storage_unit_price, 24);
+        assert_eq!(scroll.storage_unit_price, 0);
+        assert!(!scroll.public_drop && scroll.can_store);
+        inv.put_item_at(bag, stack_item(scroll, 1)).unwrap();
+        chest.deposit_from_inventory(&mut inv, bag, 32).unwrap();
+        assert!(chest.deposit_from_inventory(&mut inv, bag, 32).is_err());
+        let potion = items.find_id(4).unwrap();
+        inv.put_item_at(bag, stack_item(potion, 50)).unwrap();
+        chest.withdraw_to_inventory(&mut inv, 32, bag).unwrap();
+        assert_eq!(inv.get_item_at(bag).unwrap().reference.ref_id(), 24423);
+        inv.put_item_at(bag, stack_item(potion, 7)).unwrap();
+        chest.deposit_from_inventory(&mut inv, bag, 32).unwrap();
+        assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 50);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 7);
+        chest.withdraw_to_inventory(&mut inv, 32, bag).unwrap();
+        assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 7);
+        assert_eq!(chest.get_item(32).unwrap().stack_size(), 50);
     }
 
     #[test]

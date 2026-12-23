@@ -1,0 +1,425 @@
+//! Hold inventory moves, merchant, portable repair and storage replies until all changes commit.
+//! The worn item, token stacks and sale history stay unchanged on rollback.
+use super::*;
+use crate::event::ClientDisconnectedEvent;
+#[path = "storage_checkout.rs"]
+mod storage;
+use crate::persistence::BalanceWrite;
+use silkroad_agent_persistence::storage_slot;
+use silkroad_game_base::InventoryChange;
+use storage::StorageEdit;
+use tokio::sync::oneshot::error::TryRecvError;
+
+#[cfg(test)]
+#[path = "checkout_tests.rs"]
+mod tests;
+
+pub(super) enum Receipt {
+    Trade(InventoryOperationResponseData),
+    Restore(InventoryOperationResponseData),
+    Repair(Vec<ItemDurabilityUpdate>),
+    Hammer {
+        used: ItemUseResponse,
+        updates: Vec<ItemDurabilityUpdate>,
+        family: u32,
+        cooldown: Duration,
+    },
+}
+
+impl Receipt {
+    fn start_cooldown(&self, timers: &mut crate::game::hwan::Timers, now: Duration) {
+        if let Self::Hammer { family, cooldown, .. } = self {
+            timers.items.insert(*family, now + *cooldown);
+        }
+    }
+
+    fn send(self, client: &Client) {
+        match self {
+            Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
+            Self::Restore(reply) => {
+                client.send(InventoryOperationResult::Success(reply));
+                client.send(BuybackResponse::Success);
+            },
+            Self::Repair(updates) => {
+                for update in updates {
+                    client.send(update);
+                }
+                client.send(ItemRepairResponse::Success);
+            },
+            Self::Hammer { used, updates, .. } => {
+                client.send(used);
+                for update in updates {
+                    client.send(update);
+                }
+            },
+        }
+    }
+
+    fn reject(&self, client: &Client) {
+        match self {
+            Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
+            Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
+            Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
+            Self::Hammer { .. } => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
+        }
+    }
+}
+
+pub(super) struct Draft {
+    pub inventory: PlayerInventory,
+    pub gold: GoldPouch,
+    pub debits: Vec<InventoryOperationResult>,
+    before: u64,
+    storage: Option<StorageEdit>,
+}
+
+impl Draft {
+    pub(super) fn storage_gold(
+        inventory: &PlayerInventory,
+        gold: GoldPouch,
+        chest: &AccountChest,
+        request: InventoryOperationRequest,
+    ) -> Result<(Self, Receipt), InventoryOperationError> {
+        let (deposit, amount, reply) = match request {
+            InventoryOperationRequest::DepositGold { amount } => {
+                (true, amount, InventoryOperationResponseData::DepositGold { amount })
+            },
+            InventoryOperationRequest::WithdrawGold { amount } => {
+                (false, amount, InventoryOperationResponseData::WithdrawGold { amount })
+            },
+            _ => return Err(InventoryOperationError::InvalidTarget),
+        };
+        let mut draft = Self::new(inventory, gold);
+        draft.storage = Some(StorageEdit::Gold(chest.plan_gold(&mut draft.gold, deposit, amount)?));
+        Ok((draft, Receipt::Trade(reply)))
+    }
+
+    pub(super) fn hammer(
+        inventory: &PlayerInventory,
+        gold: GoldPouch,
+        request: &ItemUseRequest,
+        level: u8,
+        family: u32,
+        cooldown_ms: u32,
+    ) -> Result<(Self, Receipt), u16> {
+        let mut draft = Self::new(inventory, gold);
+        let (updates, remaining_amount) = take_repair_hammer(&mut draft.inventory, request, level)?;
+        let receipt = Receipt::Hammer {
+            used: ItemUseResponse::Success {
+                slot: request.slot & 0x7f,
+                remaining_amount,
+                type_id: REPAIR_HAMMER_TYPE,
+            },
+            updates,
+            family,
+            cooldown: Duration::from_millis(cooldown_ms.into()),
+        };
+        Ok((draft, receipt))
+    }
+
+    pub(super) fn new(inventory: &PlayerInventory, gold: GoldPouch) -> Self {
+        Self {
+            inventory: inventory.merchant_preview(),
+            gold,
+            debits: Vec::new(),
+            before: gold.amount(),
+            storage: None,
+        }
+    }
+}
+
+#[derive(Clone, sqlx::FromRow, PartialEq, Eq)]
+struct Stored {
+    slot: i16,
+    item_obj_id: i32,
+    amount: i16,
+    upgrade_level: i16,
+    variance: Option<i64>,
+    durability: Option<i32>,
+}
+
+impl Stored {
+    fn at(slot: i16, item: &Item) -> Self {
+        Self {
+            slot,
+            item_obj_id: item.reference.common.ref_id as i32,
+            amount: item.type_data.amount() as i16,
+            upgrade_level: i16::from(item.type_data.upgrade_level().unwrap_or_default()),
+            variance: item.variance.map(|v| v as i64),
+            durability: item.type_data.durability().map(|v| v as i32),
+        }
+    }
+}
+
+struct Commit {
+    account: i32,
+    character: u32,
+    before: i64,
+    after: u64,
+    storage: Option<StorageEdit>,
+    slots: Vec<i16>,
+    expected: Vec<Stored>,
+    changes: Vec<InventoryChange>,
+}
+
+#[derive(Debug)]
+enum Outcome {
+    Saved,
+    RolledBack,
+    Reload,
+}
+
+impl Commit {
+    fn prepare(account: i32, character: u32, live: &Inventory, draft: &mut Draft) -> Option<Self> {
+        let changes = draft.inventory.changes();
+        if draft.gold.amount() > i64::MAX as u64 {
+            return None;
+        }
+        // A payment may remove a token and reuse the same cell. Check its
+        // pre-payment value once, then apply both changes in their original order.
+        let mut slots = std::collections::BTreeMap::new();
+        let mut remember = |slot: MainInventorySlot| {
+            let raw = i16::from(storage_slot(u8::from(slot)));
+            slots
+                .entry(raw)
+                .or_insert_with(|| live.get_item_at(slot).map(|item| Stored::at(raw, item)));
+        };
+        for change in &changes {
+            match *change {
+                InventoryChange::AddItem { slot, .. }
+                | InventoryChange::ChangeTypeData { slot, .. }
+                | InventoryChange::RemoveItem { slot } => remember(slot),
+                InventoryChange::MoveItem {
+                    source_slot,
+                    target_slot,
+                }
+                | InventoryChange::Swap {
+                    first_slot: source_slot,
+                    second_slot: target_slot,
+                } => {
+                    remember(source_slot);
+                    remember(target_slot);
+                },
+            }
+        }
+        let bag: Vec<_> = slots.keys().copied().collect();
+        if let Some(transfer) = &draft.storage {
+            if !transfer.valid(&bag, draft.before, draft.gold.amount()) {
+                return None;
+            }
+        } else if changes.is_empty() {
+            return None;
+        }
+        Some(Self {
+            account,
+            character,
+            before: i64::try_from(draft.before).ok()?,
+            after: draft.gold.amount(),
+            storage: draft.storage.clone(),
+            slots: bag,
+            expected: slots.into_values().flatten().collect(),
+            changes,
+        })
+    }
+
+    async fn write(&self, pool: &sqlx::PgPool) -> Result<Outcome, sqlx::Error> {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+            .execute(&mut *tx)
+            .await?;
+        let owner = sqlx::query(
+            "SELECT id FROM characters WHERE id=$1 AND user_id=$2 AND gold=$3 AND deletion_end IS NULL FOR UPDATE",
+        )
+        .bind(self.character as i32)
+        .bind(self.account)
+        .bind(self.before)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if owner.is_none() {
+            tx.rollback().await?;
+            return Ok(Outcome::Reload);
+        }
+        if !self.slots.is_empty() {
+            let actual = sqlx::query_as::<_, Stored>(
+                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability FROM character_items
+                 WHERE character_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
+            )
+            .bind(self.character as i32)
+            .bind(&self.slots)
+            .fetch_all(&mut *tx)
+            .await?;
+            if actual != self.expected {
+                tx.rollback().await?;
+                return Ok(Outcome::Reload);
+            }
+        }
+        if let Some(transfer) = &self.storage {
+            if !transfer.write(&mut tx, self.account).await? {
+                tx.rollback().await?;
+                return Ok(Outcome::Reload);
+            }
+        }
+        let balance = (self.before != self.after as i64).then_some(self.after);
+        crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
+        // A connection loss at COMMIT cannot safely be treated as a rollback.
+        Ok(if tx.commit().await.is_ok() {
+            Outcome::Saved
+        } else {
+            Outcome::Reload
+        })
+    }
+}
+
+struct Order {
+    entity: Entity,
+    draft: Draft,
+    receipt: Receipt,
+    write: BalanceWrite<Outcome, 1>,
+    discarding: bool,
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Pending(Vec<Order>);
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Store<'w> {
+    pub(super) progression: ResMut<'w, ProgressionWrites>,
+    pub(super) vitals: ResMut<'w, VitalWrites>,
+    pub(super) tasks: Res<'w, TaskCreator>,
+    pub(super) pool: Res<'w, DbPool>,
+    orders: ResMut<'w, Pending>,
+}
+
+impl Store<'_> {
+    pub(super) fn submit(
+        &mut self,
+        entity: Entity,
+        player: &Player,
+        inventory: &mut PlayerInventory,
+        draft: Draft,
+        receipt: Receipt,
+        client: &Client,
+    ) {
+        crate::persistence::flush_inventory(&mut self.progression, &self.tasks, &self.pool, player, inventory);
+        if let Err(receipt) = self.start(entity, player.user.id, player.character.id, inventory, draft, receipt) {
+            receipt.reject(client);
+        }
+    }
+
+    fn start(
+        &mut self,
+        entity: Entity,
+        account: i32,
+        character: u32,
+        inventory: &mut PlayerInventory,
+        mut draft: Draft,
+        receipt: Receipt,
+    ) -> Result<(), Receipt> {
+        if inventory.busy() {
+            return Err(receipt);
+        }
+        let Some(commit) = Commit::prepare(account, character, inventory, &mut draft) else {
+            return Err(receipt);
+        };
+        let pool = (**self.pool).clone();
+        let Some(write) =
+            self.progression
+                .enqueue_wallet(&mut self.vitals, &self.tasks, account, character, async move {
+                    commit.write(&pool).await.unwrap_or_else(|error| {
+                        let state = error.as_database_error().and_then(|db| db.code());
+                        tracing::warn!(
+                            sqlstate = state.as_deref().unwrap_or("unknown"),
+                            "Inventory transaction rolled back"
+                        );
+                        Outcome::RolledBack
+                    })
+                })
+        else {
+            return Err(receipt);
+        };
+        inventory.quest_pending = true;
+        self.orders.0.push(Order {
+            entity,
+            draft,
+            receipt,
+            write,
+            discarding: false,
+        });
+        Ok(())
+    }
+}
+
+pub(crate) fn finish(
+    mut pending: ResMut<Pending>,
+    mut vitals: ResMut<VitalWrites>,
+    time: Res<Time>,
+    mut players: Query<(
+        &mut PlayerInventory,
+        &mut GoldPouch,
+        Option<&Client>,
+        Option<&mut Player>,
+        Option<&mut AccountChest>,
+    )>,
+    entities: Query<Entity>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+) {
+    for i in (0..pending.0.len()).rev() {
+        let job = &mut pending.0[i];
+        let entity = job.entity;
+        if job.discarding {
+            if !entities.contains(entity) {
+                pending.0.swap_remove(i).write.release(&mut vitals);
+            }
+            continue;
+        }
+        let result = match job.write.result.try_recv() {
+            Err(TryRecvError::Empty) => continue,
+            Err(TryRecvError::Closed) => Outcome::Reload,
+            Ok(outcome) => outcome,
+        };
+        let stale_chest = matches!(result, Outcome::Saved)
+            && job.draft.storage.as_ref().is_some_and(
+                |transfer| !matches!(players.get(entity), Ok((.., Some(chest))) if transfer.matches(chest)),
+            );
+        if (matches!(result, Outcome::Reload) || stale_chest) && entities.contains(entity) {
+            // Keep the wallet fenced through the disconnect save, as in player exchange.
+            tracing::warn!("Inventory state diverged or commit acknowledgement was lost. Reload required.");
+            job.discarding = true;
+            disconnect.write(ClientDisconnectedEvent(entity));
+            continue;
+        }
+        let Order {
+            draft, receipt, write, ..
+        } = pending.0.swap_remove(i);
+        if let Ok((mut bag, mut wallet, client, player, chest)) = players.get_mut(entity) {
+            bag.quest_pending = false;
+            if matches!(result, Outcome::Saved) {
+                if let Some(transfer) = draft.storage {
+                    if matches!(transfer, StorageEdit::Items { bag_slot: Some(_), .. }) {
+                        bag.accept_merchant(draft.inventory);
+                    }
+                    if let Some(mut chest) = chest {
+                        transfer.apply(&mut chest);
+                    }
+                } else {
+                    bag.accept_merchant(draft.inventory);
+                }
+                if draft.before != draft.gold.amount() {
+                    *wallet = draft.gold;
+                }
+                if let Some(mut player) = player {
+                    receipt.start_cooldown(&mut player.timers, time.elapsed());
+                }
+                if let Some(client) = client {
+                    for packet in draft.debits {
+                        client.send(packet);
+                    }
+                    receipt.send(client);
+                }
+            } else if let Some(client) = client {
+                receipt.reject(client);
+            }
+        }
+        write.release(&mut vitals);
+    }
+}

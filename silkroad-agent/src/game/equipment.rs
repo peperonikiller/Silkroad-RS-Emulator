@@ -1,5 +1,6 @@
 //! Equipment checks for player inventory moves. Validate both destinations
 //! before mutating either slot or adding to the persistence change stream.
+use crate::comp::mastery::MasteryKnowledge;
 use silkroad_data::itemdata::RefBiologicalType;
 use silkroad_definitions::inventory::EquipmentSlot;
 use silkroad_definitions::type_id::{
@@ -9,17 +10,18 @@ use silkroad_definitions::type_id::{
 use silkroad_game_base::{
     item_type_matches_equipment_slot, item_type_matches_race, Inventory, Item, MainInventorySlot, Race,
 };
-use silkroad_protocol::inventory::InventoryOperationError as Error;
+use silkroad_protocol::inventory::{AdditionalMove, InventoryOperationError as Error, InventoryOperationResponseData};
 
 #[derive(Clone, Copy)]
-pub(super) struct Wearer {
+pub(super) struct Wearer<'a> {
     pub level: u8,
     pub race: Race,
     pub female: Option<bool>,
+    masteries: Option<&'a MasteryKnowledge>,
 }
 
-impl Wearer {
-    pub(super) fn from_model(level: u8, race: Race, model: &str) -> Self {
+impl<'a> Wearer<'a> {
+    pub(super) fn from_model(level: u8, race: Race, model: &str, masteries: Option<&'a MasteryKnowledge>) -> Self {
         let female = if model.contains("_WOMAN_") {
             Some(true)
         } else if model.contains("_MAN_") {
@@ -27,7 +29,12 @@ impl Wearer {
         } else {
             None
         };
-        Self { level, race, female }
+        Self {
+            level,
+            race,
+            female,
+            masteries,
+        }
     }
 
     fn accepts(self, item: &Item, slot: EquipmentSlot) -> Result<ObjectType, Error> {
@@ -38,11 +45,8 @@ impl Wearer {
         if !item_type_matches_race(self.race, kind) {
             return Err(Error::DifferentRegion);
         }
-        if item
-            .reference
-            .required_level
-            .is_some_and(|required| required.get() > self.level)
-        {
+        let level_of = |id| self.masteries.and_then(|known| known.level_of(id)).unwrap_or(0);
+        if !item.reference.equip_requirements.met_by(self.level, level_of) {
             return Err(Error::TooLowLevel);
         }
         match item.reference.biological_type {
@@ -151,9 +155,76 @@ pub(super) fn move_player_item(
     if !merge {
         check_destination(inventory, source, existing, wearer)?;
     }
-    inventory
-        .move_item(source, target, amount.max(1))
-        .map_err(|_| Error::InvalidTarget)
+    let amount = match (source, target) {
+        (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)) => amount,
+        _ => amount.max(1),
+    };
+    inventory.move_item(source, target, amount).map_err(|_| Error::InvalidTarget)
+}
+
+/// Plan the complete client receipt on a disposable inventory. A failed
+/// second move (for instance, a full bag) discards the entire draft.
+pub(super) fn plan_move(
+    inventory: &mut Inventory,
+    wearer: Wearer,
+    source: MainInventorySlot,
+    target: MainInventorySlot,
+    amount: u16,
+) -> Result<InventoryOperationResponseData, Error> {
+    use MainInventorySlot::{Bag, Equipment};
+    let offhand = Equipment(EquipmentSlot::SecondaryWeapon);
+    let weapon_bag = match (source, target) {
+        (Equipment(EquipmentSlot::Weapon), bag @ Bag(_)) | (bag @ Bag(_), Equipment(EquipmentSlot::Weapon)) => {
+            Some(bag)
+        },
+        _ => None,
+    };
+    // An explicit attempt to equip the wrong shield/ammo still fails.
+    // Only a main-hand change can put the old off-hand back in the bag.
+    let mut stow = None;
+    if let (Some(bag), Some(held)) = (weapon_bag, inventory.get_item_at(offhand)) {
+        let incoming = inventory
+            .get_item_at(bag)
+            .map(|item| wearer.accepts(item, EquipmentSlot::Weapon))
+            .transpose()?;
+        let kind = item_kind(held).ok_or(Error::EquipItemErr)?;
+        if !item_type_matches_equipment_slot(EquipmentSlot::SecondaryWeapon, kind) {
+            return Err(Error::EquipItemErr);
+        }
+        if !compatible(incoming, kind) {
+            stow = Some(held.stack_size());
+        }
+    }
+    let mut additional = Vec::new();
+    let moved = if let Some(count) = stow {
+        // The only equipment destination in this pair was checked above.
+        // Keep the original rows (including rolls) and move them in wire order.
+        inventory
+            .move_item(source, target, 1)
+            .map_err(|_| Error::InvalidTarget)?;
+        // Native 00D986B0 recognizes only positions 17 through 119 as bag cells.
+        let free = inventory
+            .empty_slot()
+            .filter(|s| s.as_raw() <= 119)
+            .ok_or(Error::InventoryFull)?;
+        inventory
+            .move_item(offhand, free, count)
+            .map_err(|_| Error::InvalidTarget)?;
+        additional.push(AdditionalMove::Slots {
+            source: offhand.as_raw(),
+            target: free.as_raw(),
+            amount: count,
+        });
+        1
+    } else {
+        move_player_item(inventory, wearer, source, target, amount)?
+    };
+    Ok(InventoryOperationResponseData::UpdateSlots {
+        source_slot: source.as_raw(),
+        target_slot: target.as_raw(),
+        amount: moved,
+        additional,
+    })
 }
 
 #[cfg(test)]
@@ -308,6 +379,147 @@ mod tests {
 
     #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn packed_european_armor_requires_one_listed_mastery_in_both_swap_directions() {
+        let items = crate::world::packed_test_items();
+        let mut inv = PlayerInventory::for_test(49);
+        for (pos, id) in [(1, 11459), (17, 11588), (18, 11840), (19, 12092)] {
+            let piece = Item {
+                reference: items.find_id(id).unwrap(),
+                type_data: ItemTypeData::Equipment {
+                    upgrade_level: 2,
+                    durability: None,
+                },
+                variance: Some(27),
+            };
+            inv.put_item_at(slot(pos), piece).unwrap();
+        }
+        let base = Wearer::from_model(110, Race::European, "CHAR_EU_MAN_TEST", None);
+        let equip = |inv: &mut Inventory, wearer, from, to| {
+            move_player_item(inv, wearer, slot(from), slot(to), 1).unwrap();
+        };
+        // Untrained characters may take off and re-equip their level-zero starter armor.
+        equip(&mut inv, base, 1, 20);
+        equip(&mut inv, base, 20, 1);
+        rejected(&mut inv, base, 17, 1, Error::TooLowLevel);
+        let rogue = MasteryKnowledge::new(&[(513, 12), (515, 13)]);
+        let trained = Wearer { masteries: Some(&rogue), ..base };
+        rejected(&mut inv, trained, 17, 1, Error::TooLowLevel);
+        rejected(&mut inv, trained, 1, 17, Error::TooLowLevel);
+        equip(&mut inv, trained, 18, 1);
+        rejected(&mut inv, trained, 19, 1, Error::TooLowLevel);
+        let cleric = MasteryKnowledge::new(&[(518, 13)]);
+        equip(&mut inv, Wearer { masteries: Some(&cleric), ..base }, 19, 1);
+        assert_eq!(inv.get_item_at(slot(1)).unwrap().reference.common.ref_id, 12092);
+        let warrior = MasteryKnowledge::new(&[(513, 13)]);
+        equip(&mut inv, Wearer { masteries: Some(&warrior), ..base }, 1, 17);
+        assert_eq!(inv.get_item_at(slot(1)).unwrap().reference.common.ref_id, 11588);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn equipment_followups_preserve_gear_and_stow_full_ammunition() {
+        let items = crate::world::packed_test_items();
+        let piece = |id| Item {
+            reference: items.find_id(id).unwrap(),
+            type_data: if id == 62 {
+                ItemTypeData::Consumable { amount: 20 }
+            } else {
+                ItemTypeData::Equipment {
+                    upgrade_level: 3,
+                    durability: None,
+                }
+            },
+            variance: Some(27),
+        };
+        let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+        let fixture = |size| {
+            let mut inv = Inventory::new(size);
+            for (s, id) in [(6, 71), (7, 251), (17, 215)] {
+                inv.set_item(slot(s), piece(id)).unwrap();
+            }
+            inv
+        };
+        let id = |inv: &Inventory, n| inv.get_item_at(slot(n)).map(|i| i.reference.common.ref_id);
+        let rows = |reply| match reply {
+            InventoryOperationResponseData::UpdateSlots { additional, .. } => additional,
+            _ => panic!("expected move receipt"),
+        };
+        let live = fixture(18);
+        assert!(matches!(
+            plan_move(&mut live.preview(), who, slot(17), slot(6), 1),
+            Err(Error::InventoryFull)
+        ));
+        assert_eq!([6, 7, 17].map(|n| id(&live, n)), [Some(71), Some(251), Some(215)]);
+        let mut inv = fixture(21);
+        inv.set_item(slot(18), piece(62)).unwrap();
+        inv.set_item(slot(19), piece(107)).unwrap();
+        assert!(matches!(
+            plan_move(&mut inv, who, slot(18), slot(7), 20),
+            Err(Error::EquipItemErr)
+        ));
+        assert!(rows(plan_move(&mut inv, who, slot(19), slot(6), 1).unwrap()).is_empty());
+        assert_eq!(id(&inv, 7), Some(251));
+        assert_eq!(
+            rows(plan_move(&mut inv, who, slot(17), slot(6), 1).unwrap()),
+            [AdditionalMove::Slots {
+                source: 7,
+                target: 20,
+                amount: 1
+            }]
+        );
+        assert_eq!(
+            [6, 7, 17, 20].map(|n| id(&inv, n)),
+            [Some(215), None, Some(107), Some(251)]
+        );
+        assert!(rows(plan_move(&mut inv, who, slot(18), slot(7), 20).unwrap()).is_empty());
+        assert_eq!(
+            rows(plan_move(&mut inv, who, slot(6), slot(19), 1).unwrap()),
+            [AdditionalMove::Slots {
+                source: 7,
+                target: 18,
+                amount: 20
+            }]
+        );
+        assert_eq!(
+            [6, 7, 18, 19].map(|n| id(&inv, n)),
+            [Some(71), None, Some(62), Some(215)]
+        );
+        assert_eq!(inv.get_item_at(slot(18)).unwrap().stack_size(), 20);
+
+        let eu = Wearer::from_model(40, Race::European, "CHAR_EU_MAN_TEST", None);
+        let mut inv = Inventory::new(20);
+        for (s, id) in [(6, 10775), (7, 10738), (17, 10739)] {
+            inv.set_item(slot(s), piece(id)).unwrap();
+        }
+        assert_eq!(
+            rows(plan_move(&mut inv, eu, slot(17), slot(6), 1).unwrap()),
+            [AdditionalMove::Slots {
+                source: 7,
+                target: 18,
+                amount: 1
+            }]
+        );
+        assert_eq!(
+            [6, 7, 17, 18].map(|n| id(&inv, n)),
+            [Some(10739), None, Some(10775), Some(10738)]
+        );
+        let mut remove = fixture(20);
+        assert_eq!(
+            rows(plan_move(&mut remove, who, slot(6), slot(18), 1).unwrap()),
+            [AdditionalMove::Slots {
+                source: 7,
+                target: 19,
+                amount: 1
+            }]
+        );
+        assert_eq!(
+            [6, 7, 18, 19].map(|n| id(&remove, n)),
+            [None, None, Some(71), Some(251)]
+        );
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
     fn packed_equipment_move_rules() {
         let items = crate::world::packed_test_items();
         let piece = |id| Item {
@@ -323,7 +535,7 @@ mod tests {
             variance: Some(27),
         };
         let mut inv = PlayerInventory::for_test(49);
-        let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST");
+        let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
         for (s, id) in [
             (6, 71),
             (7, 251),
@@ -381,7 +593,7 @@ mod tests {
         swap(&mut inv, 28, 10);
         rejected(&mut inv, who, 10, 11, Error::EquipItemErr);
         let mut eu = PlayerInventory::for_test(49);
-        let wearer = Wearer::from_model(40, Race::European, "CHAR_EU_WOMAN_TEST");
+        let wearer = Wearer::from_model(40, Race::European, "CHAR_EU_WOMAN_TEST", None);
         for (s, id) in [
             (6, 10733),
             (17, 10376),

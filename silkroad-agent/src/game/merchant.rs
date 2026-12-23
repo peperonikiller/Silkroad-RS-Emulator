@@ -28,7 +28,8 @@ pub(super) fn can_repair(code: &str) -> bool {
 
 struct Purchase {
     debits: Vec<(MainInventorySlot, Option<Item>)>,
-    destination: MainInventorySlot,
+    destinations: Vec<MainInventorySlot>,
+    reply_amount: u16,
     product: Item,
     price: u64,
 }
@@ -104,10 +105,27 @@ impl Purchase {
                 return Err(Error::InsufficientCoins);
             }
         }
-        // B034/08 describes packages and destination slots, not a split
-        // quantity per slot. Only merge when the full purchase fits.
+        // 00D9C7A0 iterates the destination vector once per fixed package.
+        // 00DAC660 copies the package's configured count into each cell.
+        // Even an identical partial stack would be overwritten there.
+        let slots = bag_slots(&preview).filter(|&slot| u8::from(slot) <= 0x77);
+        if offer.units > 1 {
+            let destinations: Vec<_> = slots
+                .filter(|&slot| preview.get_item_at(slot).is_none())
+                .take(usize::from(packages))
+                .collect();
+            if destinations.len() != usize::from(packages) {
+                return Err(Error::InventoryFull);
+            }
+            product.type_data = ItemTypeData::Consumable { amount: offer.units };
+            return Ok(Self {
+                debits, destinations, product, price, reply_amount: packages,
+            });
+        }
+        // For variable quantities, the client replaces the slot with the
+        // amount in the reply. The wallet still pays only for purchased units.
         let mut destination = None;
-        for slot in bag_slots(&preview) {
+        for slot in slots {
             let Some(existing) = preview.get_item_at(slot) else {
                 destination.get_or_insert(slot);
                 continue;
@@ -131,7 +149,8 @@ impl Purchase {
         }
         Ok(Self {
             debits,
-            destination: destination.ok_or(Error::InventoryFull)?,
+            destinations: vec![destination.ok_or(Error::InventoryFull)?],
+            reply_amount: product.stack_size(),
             product,
             price,
         })
@@ -142,7 +161,7 @@ impl Purchase {
         inventory: &mut Inventory,
         gold: &mut GoldPouch,
         mut send: impl FnMut(InventoryOperationResult),
-    ) -> u8 {
+    ) -> (u16, Vec<u8>) {
         for (slot, after) in self.debits {
             if let Some(item) = after {
                 inventory.put_item_at(slot, item).expect("validated payment slot");
@@ -155,16 +174,14 @@ impl Purchase {
                 ));
             } else {
                 inventory.remove_from_slot(slot);
-                send(InventoryOperationResult::Success(
-                    InventoryOperationResponseData::RemovedByServer { slot: slot.into() },
-                ));
+                send(InventoryOperationResult::success_remove_item(slot.into()));
             }
         }
-        inventory
-            .put_item_at(self.destination, self.product)
-            .expect("validated purchase slot");
+        for &destination in &self.destinations {
+            inventory.put_item_at(destination, self.product).expect("validated purchase slot");
+        }
         gold.spend(self.price);
-        self.destination.into()
+        (self.reply_amount, self.destinations.into_iter().map(u8::from).collect())
     }
 }
 
@@ -220,7 +237,7 @@ pub(super) fn buyback(
 }
 
 pub(super) fn trade(
-    client: &Client,
+    debits: &mut Vec<InventoryOperationResult>,
     inventory: &mut PlayerInventory,
     gold: &mut GoldPouch,
     shop: u32,
@@ -231,15 +248,8 @@ pub(super) fn trade(
             let offer = WorldData::get_npc_shop_item(shop, tab, slot).ok_or(Error::InvalidTarget)?;
             let reference = WorldData::items().find_id(offer.item_id).ok_or(Error::InvalidTarget)?;
             let plan = Purchase::plan(inventory, gold.amount(), offer, reference, amount)?;
-            let destination = plan.apply(inventory, gold, |packet| {
-                client.send(packet);
-            });
-            Ok(InventoryOperationResponseData::buy_item(
-                tab,
-                slot,
-                amount,
-                vec![destination],
-            ))
+            let (reply_amount, destinations) = plan.apply(inventory, gold, |packet| debits.push(packet));
+            Ok(InventoryOperationResponseData::buy_item(tab, slot, reply_amount, destinations))
         },
         InventoryOperationRequest::SellItem {
             slot,
@@ -259,7 +269,7 @@ pub(super) fn trade(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_data::itemdata::{RefBiologicalType, RefItemRarity};
@@ -283,11 +293,14 @@ mod tests {
             rarity: RefItemRarity::General,
             can_drop: true,
             public_drop: false,
+            can_store: true,
+            storage_unit_price: 0,
             standard_exchange_flags: false,
             max_stack_size: 250,
             durability_range: [0; 2],
             range: None,
             required_level: None,
+            equip_requirements: Default::default(),
             biological_type: RefBiologicalType::Both,
             params: [0; 4],
             linked_skill: None,
@@ -300,7 +313,7 @@ mod tests {
         }
     }
 
-    fn weapon(durability: u32) -> Item {
+    pub(in crate::game::inventory) fn weapon(durability: u32) -> Item {
         let mut item = stack(71, 1, Some(21));
         let mut reference = item.reference.clone();
         reference.durability_range = [62; 2];
@@ -312,8 +325,30 @@ mod tests {
         item
     }
 
-    fn request(slot: Option<u8>) -> ItemRepairRequest {
+    pub(in crate::game::inventory) fn request(slot: Option<u8>) -> ItemRepairRequest {
         ItemRepairRequest { npc_unique_id: 42, repair_type: if slot.is_some() { 0x81 } else { 0x82 }, slot }
+    }
+
+    #[test]
+    fn free_npc_repair_restores_broken_and_bag_gear_and_still_validates_requests() {
+        let mut inv = Inventory::new(30);
+        bag(&mut inv, 6, weapon(0));
+        bag(&mut inv, 17, weapon(60));
+        bag(&mut inv, 18, stack(1, 5, None));
+        let mut gold = GoldPouch::new(0);
+        assert_eq!(repair(&mut inv, &mut gold, 72, request(Some(18))).unwrap_err(), 3);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap_err(), 0x180f);
+        assert!(inv.changes().is_empty());
+        assert_eq!(repair_quote(&inv, None).unwrap().0, 497);
+        let (cost, single) = repair(&mut inv, &mut gold, 72, request(Some(6))).unwrap();
+        assert_eq!((cost, single.len(), single[0].slot, single[0].durability), (0, 1, 6, 62));
+        assert_eq!(repair_quote(&inv, None).unwrap().0, 6);
+        let (cost, all) = repair(&mut inv, &mut gold, 72, request(None)).unwrap();
+        assert_eq!((cost, all.len(), all[0].slot, all[0].durability), (0, 1, 17, 62));
+        assert_eq!(gold.amount(), 0);
+        assert_eq!(inv.changes().len(), 2);
+        assert!(repair(&mut inv, &mut gold, 72, request(None)).unwrap().1.is_empty());
+        assert!(inv.changes().is_empty());
     }
 
     #[test]
@@ -324,19 +359,19 @@ mod tests {
         bag(&mut inv, 17, weapon(60));
         bag(&mut inv, 18, stack(1, 5, None));
         let mut gold = GoldPouch::new(495);
-        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap_err(), 0x180f);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(None)).unwrap_err(), 0x180f);
         for invalid in [request(Some(18)), request(Some(24)), ItemRepairRequest { repair_type: 1, ..request(Some(6)) }] {
-            assert_eq!(repair(&mut inv, &mut gold, invalid).unwrap_err(), 3);
+            assert_eq!(repair(&mut inv, &mut gold, 73, invalid).unwrap_err(), 3);
         }
         assert_eq!(gold.amount(), 495);
         assert!(inv.changes().is_empty());
         gold.gain(2);
-        let (cost, updates) = repair(&mut inv, &mut gold, request(None)).unwrap();
+        let (cost, updates) = repair(&mut inv, &mut gold, 73, request(None)).unwrap();
         assert_eq!(cost, 297 + 194 + 6);
         assert_eq!(gold.amount(), 0);
         assert_eq!(updates.iter().map(|p| (p.slot, p.durability)).collect::<Vec<_>>(), [(6, 62), (17, 62)]);
         assert_eq!(inv.changes().len(), 2);
-        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap().0, 0);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(None)).unwrap().0, 0);
         assert!(inv.changes().is_empty());
     }
 
@@ -392,27 +427,27 @@ mod tests {
         let mut inv = Inventory::new(30);
         bag(&mut inv, 6, sword);
         let mut gold = GoldPouch::new(19);
-        let (cost, updates) = repair(&mut inv, &mut gold, request(Some(6))).unwrap();
+        let (cost, updates) = repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap();
         assert_eq!((cost, updates[0].durability, gold.amount()), (19, 70, 0));
         assert_eq!(inv.weapon().unwrap().type_data.durability(), None);
         assert_eq!(inv.weapon().unwrap().durability(), 70);
-        assert_eq!(repair(&mut inv, &mut gold, request(None)).unwrap().0, 0);
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(None)).unwrap().0, 0);
         assert!(inv.set_durability(EquipmentSlot::Weapon.into(), 69));
         assert_eq!(inv.weapon().unwrap().type_data.durability(), Some(69));
         assert!(inv.set_durability(EquipmentSlot::Weapon.into(), 0));
         assert_eq!(sword.reference.repair_price(0, 95), 297 + 195);
-        assert!(repair(&mut inv, &mut gold, request(None)).is_err());
+        assert!(repair(&mut inv, &mut gold, 73, request(None)).is_err());
         assert!(inv.weapon().unwrap().broken());
     }
 
     #[test]
     fn wear_breaks_equipment_and_leaves_ammunition_alone() {
-        use crate::game::damage::wear_hit;
+        use crate::game::damage::{wear_hit, HITS_PER_POINT};
         let mut inv = PlayerInventory::for_test(30);
         bag(&mut inv, 6, weapon(1));
         bag(&mut inv, 7, stack(62, 250, None));
         bag(&mut inv, 1, weapon(22));
-        for _ in 0..9 {
+        for _ in 1..HITS_PER_POINT {
             assert!(wear_hit(&mut inv, true).is_none());
             assert!(wear_hit(&mut inv, false).is_none());
         }
@@ -423,11 +458,39 @@ mod tests {
         assert_eq!((hit.slot, hit.durability), (1, 21));
         assert_eq!(inv.get_equipment_item(EquipmentSlot::SecondaryWeapon).unwrap().stack_size(), 250);
         assert_eq!(inv.changes().len(), 2);
-        for _ in 0..10 { assert!(wear_hit(&mut inv, true).is_none()); }
+        for _ in 0..HITS_PER_POINT { assert!(wear_hit(&mut inv, true).is_none()); }
         let mut gold = GoldPouch::new(500);
-        repair(&mut inv, &mut gold, request(Some(6))).unwrap();
+        repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap();
         assert!(!inv.get_equipment_item(EquipmentSlot::Weapon).unwrap().broken());
         assert_eq!(gold.amount(), 9);
+    }
+
+    #[test]
+    fn wear_counts_every_hundred_hits_separately_and_rotates_defense() {
+        use crate::game::damage::wear_hit;
+        let mut inv = PlayerInventory::for_test(30);
+        bag(&mut inv, 6, weapon(40));
+        bag(&mut inv, 1, weapon(30));
+        bag(&mut inv, 7, weapon(20));
+        for _ in 0..99 {
+            assert!(wear_hit(&mut inv, true).is_none());
+            assert!(wear_hit(&mut inv, false).is_none());
+        }
+        assert!(inv.changes().is_empty());
+        let first = wear_hit(&mut inv, true).unwrap();
+        assert_eq!((first.slot, first.durability), (6, 39));
+        for _ in 0..99 {
+            assert!(wear_hit(&mut inv, true).is_none());
+        }
+        let chest = wear_hit(&mut inv, false).unwrap();
+        assert_eq!((chest.slot, chest.durability), (1, 29));
+        let second = wear_hit(&mut inv, true).unwrap();
+        assert_eq!((second.slot, second.durability), (6, 38));
+        for _ in 0..99 {
+            assert!(wear_hit(&mut inv, false).is_none());
+        }
+        let shield = wear_hit(&mut inv, false).unwrap();
+        assert_eq!((shield.slot, shield.durability), (7, 19));
     }
 
     #[test]
@@ -445,7 +508,7 @@ mod tests {
         assert!(Purchase::plan(&inv, gold.amount(), &offer, item, 2).is_err());
         assert!(inv.changes().is_empty());
         let plan = Purchase::plan(&inv, gold.amount(), &offer, item, 1).unwrap();
-        assert_eq!(plan.apply(&mut inv, &mut gold, |_| unreachable!()), 17);
+        assert_eq!(plan.apply(&mut inv, &mut gold, |_| unreachable!()), (1, vec![17]));
         assert_eq!(gold.amount(), 505);
         assert!(Purchase::plan(&inv, gold.amount(), &offer, item, 1).is_err());
         let purchased = inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap();
@@ -478,23 +541,27 @@ mod tests {
         let mut gold = GoldPouch::new(100);
         let plan = Purchase::plan(&inventory, gold.amount(), &offer(), stack(1, 1, None).reference, 2).unwrap();
         let mut updates = Vec::new();
-        let slot = plan.apply(&mut inventory, &mut gold, |update| updates.push(update));
-        assert_eq!(slot, 17);
+        let result = plan.apply(&mut inventory, &mut gold, |update| updates.push(update));
+        assert_eq!(result, (2, vec![17, 19]));
         assert_eq!(gold.amount(), 40);
         assert_eq!(updates.len(), 3);
         assert!(matches!(
             updates[0],
-            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 17 })
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 17, reason: 0 })
+        ));
+        assert!(matches!(
+            updates[2],
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 19, reason: 0 })
         ));
         let at = |raw| {
             inventory
                 .get_item_at(inventory.slot_from_raw(raw).unwrap())
                 .map(|i| (i.reference.ref_id(), i.stack_size()))
         };
-        assert_eq!(at(17), Some((1, 200)));
+        assert_eq!(at(17), Some((1, 100)));
         assert_eq!(at(18), Some((2, 6)));
-        assert_eq!(at(19), None);
-        assert_eq!(inventory.changes().len(), 4);
+        assert_eq!(at(19), Some((1, 100)));
+        assert_eq!(inventory.changes().len(), 5);
     }
 
     #[test]
@@ -528,33 +595,65 @@ mod tests {
     }
 
     #[test]
-    fn one_destination_gets_the_whole_package_without_silent_spill() {
-        let mut inventory = Inventory::new(20);
-        let item = stack(1, 180, Some(5));
+    fn fixed_package_refusal_preserves_coins_when_only_one_slot_would_be_freed() {
+        let mut inv = Inventory::new(19);
+        bag(&mut inv, 17, stack(2, 6, None));
+        bag(&mut inv, 18, stack(3, 4, None));
+        assert!(matches!(
+            Purchase::plan(&inv, 60, &offer(), stack(1, 1, None).reference, 2),
+            Err(Error::InventoryFull)
+        ));
+        assert!(inv.changes().is_empty());
+        assert_eq!(inv.items().map(|(_, item)| item.stack_size()).sum::<u16>(), 10);
+    }
+
+    pub(in crate::game::inventory) fn fixed_package_payment() -> (PlayerInventory, checkout::Draft) {
+        let mut inv = PlayerInventory::for_test(20);
+        bag(&mut inv, 17, stack(2, 6, None));
+        bag(&mut inv, 18, stack(3, 4, None));
+        let mut draft = checkout::Draft::new(&inv, GoldPouch::new(100));
+        let plan = Purchase::plan(&inv, 100, &offer(), stack(1, 1, None).reference, 2).unwrap();
+        let delivered = plan.apply(&mut draft.inventory, &mut draft.gold, |msg| draft.debits.push(msg));
+        assert_eq!(delivered, (2, vec![17, 19]));
+        assert_eq!(draft.debits.len(), 2);
+        (inv, draft)
+    }
+
+    #[test]
+    fn fixed_packages_require_one_free_slot_each_and_do_not_overwrite_partial_stacks() {
+        let item = stack(1, 15, Some(5));
+        let mut inventory = Inventory::new(19);
         bag(&mut inventory, 17, item);
         let mut gold = GoldPouch::new(100);
-        let offer = ShopOffer {
-            tokens: Vec::new(),
-            ..offer()
-        };
-        for _ in 0..2 {
-            let plan = Purchase::plan(&inventory, gold.amount(), &offer, item.reference, 1).unwrap();
-            assert_eq!(plan.apply(&mut inventory, &mut gold, |_| panic!("no tokens")), 18);
+        let offer = ShopOffer { tokens: vec![], ..offer() };
+        assert!(matches!(
+            Purchase::plan(&inventory, 100, &offer, item.reference, 2),
+            Err(Error::InventoryFull)
+        ));
+        assert!(inventory.changes().is_empty());
+        let plan = Purchase::plan(&inventory, 100, &offer, item.reference, 1).unwrap();
+        assert_eq!(plan.apply(&mut inventory, &mut gold, |_| unreachable!()), (1, vec![18]));
+        assert_eq!(gold.amount(), 70);
+        for (raw, n) in [(17, 15), (18, 100)] {
+            assert_eq!(inventory.get_item_at(inventory.slot_from_raw(raw).unwrap()).unwrap().stack_size(), n);
         }
-        assert_eq!(
-            inventory
-                .get_item_at(inventory.slot_from_raw(17).unwrap())
-                .unwrap()
-                .stack_size(),
-            180
-        );
-        assert_eq!(
-            inventory
-                .get_item_at(inventory.slot_from_raw(18).unwrap())
-                .unwrap()
-                .stack_size(),
-            200
-        );
+    }
+
+    #[test]
+    fn variable_quantity_purchase_replies_with_stack_total_and_charges_only_the_difference() {
+        let item = stack(1, 230, Some(5));
+        let mut inventory = Inventory::new(19);
+        bag(&mut inventory, 17, item);
+        let mut gold = GoldPouch::new(100);
+        let offer = ShopOffer { units: 1, gold: 2, tokens: vec![], ..offer() };
+        for (amount, expected) in [(10, (240, vec![17])), (12, (12, vec![18]))] {
+            let plan = Purchase::plan(&inventory, gold.amount(), &offer, item.reference, amount).unwrap();
+            assert_eq!(plan.apply(&mut inventory, &mut gold, |_| unreachable!()), expected);
+        }
+        assert_eq!(gold.amount(), 56);
+        for (raw, n) in [(17, 240), (18, 12)] {
+            assert_eq!(inventory.get_item_at(inventory.slot_from_raw(raw).unwrap()).unwrap().stack_size(), n);
+        }
     }
 
     #[test]

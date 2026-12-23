@@ -2,6 +2,12 @@ use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
 
+/// Native 1.696 clamps the quantity of a single storage gold move in both directions.
+pub const STORAGE_GOLD_TRANSFER_MAX: u64 = 1_000_000_000;
+
+/// 1.696 clamps operation 0A separately from personal storage transfers.
+pub const GOLD_DROP_MAX: u64 = 100_000_000;
+
 #[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Debug)]
 pub enum InventoryOperationRequest {
     #[silkroad(value = 0x00)]
@@ -35,9 +41,9 @@ pub enum InventoryOperationRequest {
     #[silkroad(value = 0x0A)]
     DropGold { amount: u64 },
     #[silkroad(value = 0x0B)]
-    DepositGold { amount: u64 },
-    #[silkroad(value = 0x0C)]
     WithdrawGold { amount: u64 },
+    #[silkroad(value = 0x0C)]
+    DepositGold { amount: u64 },
     #[silkroad(value = 0x06)]
     PickupItem { unique_id: u32 },
     #[silkroad(value = 0x08)]
@@ -153,6 +159,14 @@ pub struct ItemAddData {
     item: Option<ItemInfo>,
 }
 
+/// Each supplementary B034/00 row carries its operation byte, two absolute
+/// positions and the overlap count. There is no nested list on the row.
+#[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Debug, PartialEq, Eq)]
+pub enum AdditionalMove {
+    #[silkroad(value = 0x00)]
+    Slots { source: u8, target: u8, amount: u16 },
+}
+
 #[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
 pub enum InventoryOperationResponseData {
     #[silkroad(value = 0x00)]
@@ -160,7 +174,7 @@ pub enum InventoryOperationResponseData {
         source_slot: u8,
         target_slot: u8,
         amount: u16,
-        unknown: Option<u8>,
+        additional: Vec<AdditionalMove>,
     },
     #[silkroad(value = 0x01)]
     MoveChest {
@@ -187,9 +201,9 @@ pub enum InventoryOperationResponseData {
     #[silkroad(value = 0x0A)]
     DropGold { amount: u64 },
     #[silkroad(value = 0x0B)]
-    DepositGold { amount: u64 },
-    #[silkroad(value = 0x0C)]
     WithdrawGold { amount: u64 },
+    #[silkroad(value = 0x0C)]
+    DepositGold { amount: u64 },
     #[silkroad(value = 0x06)]
     PickupItem(ItemPickupData),
     #[silkroad(value = 0x07)]
@@ -198,9 +212,12 @@ pub enum InventoryOperationResponseData {
     BuyItem {
         tab: u8,
         slot: u8,
+        // Absolute stack size for a variable consumable, package count otherwise.
         amount: u16,
         destinations: Vec<u8>,
-        rent_info: RentInfo,
+        // 1.696 reads one rent record per destination, after the complete slot list.
+        #[silkroad(list_type = "calculated", calculate = "destinations.len()")]
+        rent_info: Vec<RentInfo>,
     },
     #[silkroad(value = 0x09)]
     SellItem {
@@ -214,7 +231,11 @@ pub enum InventoryOperationResponseData {
     #[silkroad(value = 0x0e)]
     AddedByServer(ItemAddData),
     #[silkroad(value = 0x0f)]
-    RemovedByServer { slot: u8 },
+    RemovedByServer {
+        slot: u8,
+        #[cfg(feature = "v657")]
+        reason: u8,
+    },
 }
 
 impl InventoryOperationResponseData {
@@ -231,8 +252,8 @@ impl InventoryOperationResponseData {
             tab,
             slot,
             amount,
+            rent_info: vec![RentInfo::Empty; destinations.len()],
             destinations,
-            rent_info: RentInfo::Empty,
         }
     }
 
@@ -250,7 +271,7 @@ impl InventoryOperationResponseData {
             source_slot: source,
             target_slot: dest,
             amount,
-            unknown: None,
+            additional: Vec::new(),
         }
     }
 }
@@ -423,6 +444,8 @@ pub enum InventoryOperationError {
     CannotTrade,
     #[silkroad(value = 0x183e)]
     Unusable,
+    #[silkroad(value = 0x1843)]
+    InvalidStorageItem,
     #[silkroad(value = 0x184A)]
     InsufficientCoins,
     #[silkroad(value = 0x18DC)]
@@ -439,6 +462,16 @@ pub enum InventoryOperationResult {
 }
 
 impl InventoryOperationResult {
+    /// 1.696 reads the slot and a second byte in 00877140. Use the neutral
+    /// value for normal deductions. Reason 3 routes to an additional UI handler.
+    pub fn success_remove_item(slot: u8) -> Self {
+        Self::Success(InventoryOperationResponseData::RemovedByServer {
+            slot,
+            #[cfg(feature = "v657")]
+            reason: 0,
+        })
+    }
+
     pub fn success_gain_gold(amount: u32) -> Self {
         InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(ItemPickupData::gold(amount)))
     }
@@ -677,6 +710,10 @@ pub struct ItemDurabilityUpdate {
     pub slot: u8,
     pub durability: u32,
 }
+
+/// Native 1.696 item-use writer 00885220, consumable category 13, subtype 7.
+pub const REPAIR_HAMMER_TYPE: [u8; 4] = [0x30, 0x0c, 13, 7];
+pub const NOTHING_TO_REPAIR: u16 = 0x1888;
 
 #[derive(Clone, Packet, Debug, PartialEq, Eq)]
 #[packet(opcode = 0x704C)]
@@ -926,6 +963,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn server_removal_includes_the_native_reason_byte() {
+        let ctx = SerdeContext::default();
+        let result = InventoryOperationResult::success_remove_item(17);
+        let mut wire = bytes::BytesMut::new();
+        result.write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[1, 0x0f, 17, 0]);
+        assert_eq!(result.byte_size(), wire.len());
+        assert!(InventoryOperationResult::read_from(&mut &wire[..3], &ctx).is_err());
+        wire[3] = 3;
+        let mut rest = &wire[..];
+        assert!(matches!(InventoryOperationResult::read_from(&mut rest, &ctx).unwrap(),
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer {
+                slot: 17, reason: 3,
+            })));
+        assert!(rest.is_empty());
+    }
+
+    #[test]
     #[cfg(feature = "v657")]
     fn stone_before_bag_headers_keeps_skill_data_aligned() {
         use silkroad_definitions::type_id::TypeId;
@@ -1015,6 +1070,23 @@ mod tests {
     }
 
     #[test]
+    fn buy_item_fixed_packages_each_have_a_rent_record() {
+        let result = InventoryOperationResult::Success(InventoryOperationResponseData::buy_item(1, 4, 2, vec![17, 20]));
+        let mut bytes = bytes::BytesMut::new();
+        let ctx = SerdeContext::default();
+        result.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[1, 8, 1, 4, 2, 0, 2, 17, 20, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let mut short = &bytes[..13];
+        assert!(InventoryOperationResult::read_from(&mut short, &ctx).is_err());
+        let mut all = &bytes[..];
+        let decoded = InventoryOperationResult::read_from(&mut all, &ctx).unwrap();
+        assert!(all.is_empty());
+        assert!(matches!(decoded, InventoryOperationResult::Success(
+            InventoryOperationResponseData::BuyItem { destinations, rent_info, .. }
+        ) if destinations == [17, 20] && matches!(rent_info.as_slice(), [RentInfo::Empty, RentInfo::Empty])));
+    }
+
+    #[test]
     fn test_buy_item_response_roundtrip() {
         let resp = InventoryOperationResult::Success(InventoryOperationResponseData::buy_item(0, 9, 1, vec![17]));
         let mut wire = bytes::BytesMut::new();
@@ -1034,9 +1106,73 @@ mod tests {
                 assert_eq!(slot, 9);
                 assert_eq!(amount, 1);
                 assert_eq!(destinations, vec![17]);
-                assert!(matches!(rent_info, RentInfo::Empty));
+                assert!(matches!(rent_info.as_slice(), [RentInfo::Empty]));
             }
             _ => panic!("Expected BuyItem success"),
+        }
+    }
+
+    #[test]
+    fn bag_split_uses_absolute_slots_and_the_confirmed_count() {
+        let ctx = SerdeContext::default();
+        let mut buf = bytes::BytesMut::new();
+        let request = InventoryOperationRequest::Move { source: 17, target: 48, amount: 300 };
+        request.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[0, 17, 48, 44, 1]);
+        buf.clear();
+        let reply = InventoryOperationResponseData::move_item(17, 48, 300);
+        InventoryOperationResult::Success(reply).write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[1, 0, 17, 48, 44, 1, 0]);
+    }
+
+    #[test]
+    fn ammunition_update_is_an_absolute_u16_including_zero() {
+        let ctx = SerdeContext::default();
+        for remaining in [0u16, 1, 249, 300] {
+            let mut wire = bytes::BytesMut::new();
+            AmmunitionUpdate { remaining }.write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], &remaining.to_le_bytes());
+            let mut input = &wire[..];
+            let decoded = AmmunitionUpdate::read_from(&mut input, &ctx).unwrap();
+            assert_eq!(decoded.remaining, remaining);
+            assert!(input.is_empty());
+        }
+    }
+
+    #[test]
+    fn equipment_followups_use_one_count_and_five_bytes_per_row() {
+        let ctx = SerdeContext::default();
+        let mut buf = bytes::BytesMut::new();
+        let additional = vec![
+            AdditionalMove::Slots {
+                source: 7,
+                target: 22,
+                amount: 300,
+            },
+            AdditionalMove::Slots {
+                source: 23,
+                target: 7,
+                amount: 1,
+            },
+        ];
+        let reply = InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots {
+            source_slot: 17,
+            target_slot: 6,
+            amount: 1,
+            additional: additional.clone(),
+        });
+        reply.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[1, 0, 17, 6, 1, 0, 2, 0, 7, 22, 44, 1, 0, 23, 7, 1, 0]);
+        assert_eq!(reply.byte_size(), buf.len());
+        let mut reader = std::io::Cursor::new(&buf[..]);
+        assert!(matches!(InventoryOperationResult::read_from(&mut reader,&ctx).unwrap(),
+            InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots {
+                source_slot:17, target_slot:6, amount:1, additional:rows
+            }) if rows==additional
+        ));
+        assert_eq!(reader.position(), buf.len() as u64);
+        for size in 6..buf.len() {
+            assert!(InventoryOperationResult::read_from(&mut std::io::Cursor::new(&buf[..size]), &ctx).is_err());
         }
     }
 
@@ -1130,6 +1266,22 @@ mod tests {
     }
 
     #[test]
+    fn portable_repair_wire() {
+        let ctx = SerdeContext::default();
+        let mut input = &[0x91, 0x30, 0x0c, 0x0d, 7][..];
+        let req = ItemUseRequest::read_from(&mut input, &ctx).unwrap();
+        assert_eq!(req.slot & 0x7f, 17);
+        assert_eq!(req.type_id, REPAIR_HAMMER_TYPE);
+        assert!(req.extra.is_empty());
+        let mut bytes = bytes::BytesMut::new();
+        ItemUseResponse::Failure { error_code: NOTHING_TO_REPAIR }.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[2, 0x88, 0x18]);
+        bytes.clear();
+        ItemDurabilityUpdate { slot: 18, durability: 270 }.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[18, 14, 1, 0, 0]);
+    }
+
+    #[test]
     fn test_item_use_request_and_response_roundtrip() {
         let req = ItemUseRequest {
             slot: 17 | 0x80,
@@ -1208,6 +1360,28 @@ mod tests {
     }
 
     #[test]
+    fn gold_drop_uses_a_single_u64_and_no_slot_or_npc() {
+        let ctx = SerdeContext::default();
+        let request = [0x0a, 0x00, 0xe1, 0xf5, 0x05, 0, 0, 0, 0];
+        let mut bytes = request.as_slice();
+        let decoded = InventoryOperationRequest::read_from(&mut bytes, &ctx).unwrap();
+        assert!(matches!(decoded, InventoryOperationRequest::DropGold { amount: GOLD_DROP_MAX }));
+        assert!(bytes.is_empty());
+        assert!(InventoryOperationRequest::read_from(&mut &request[..8], &ctx).is_err());
+        let mut wire = bytes::BytesMut::new();
+        decoded.write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], request);
+        wire.clear();
+        InventoryOperationResult::Success(InventoryOperationResponseData::dropgold(GOLD_DROP_MAX))
+            .write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[1, 0x0a, 0x00, 0xe1, 0xf5, 0x05, 0, 0, 0, 0]);
+        wire.clear();
+        InventoryOperationResult::Failure(InventoryOperationError::NotEnoughGold)
+            .write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[2, 0x0f, 0x18]);
+    }
+
+    #[test]
     fn test_chest_item_and_gold_operations_roundtrip() {
         let mut wire = bytes::BytesMut::new();
         let ctx = SerdeContext::default();
@@ -1273,17 +1447,31 @@ mod tests {
         .unwrap();
         assert_eq!(&wire[..], &[0x01, 0x03, 3, 17]);
 
-        // 0x0B DepositGold & 0x0C WithdrawGold
         wire.clear();
-        InventoryOperationRequest::DepositGold { amount: 5000 }
+        InventoryOperationResult::Failure(InventoryOperationError::InvalidStorageItem)
             .write_to(&mut wire, &ctx)
             .unwrap();
-        assert_eq!(&wire[..], &[0x0B, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(&wire[..], &[0x02, 0x43, 0x18]);
 
-        wire.clear();
-        InventoryOperationResult::Success(InventoryOperationResponseData::WithdrawGold { amount: 5000 })
-            .write_to(&mut wire, &ctx)
-            .unwrap();
-        assert_eq!(&wire[..], &[0x01, 0x0C, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+        // 00D43300 uses 0x0B from storage to bag, 0x0C from bag to storage.
+        for (op, is_deposit) in [(0x0B, false), (0x0C, true)] {
+            let request = [op, 0x88, 0x13, 0, 0, 0, 0, 0, 0];
+            let mut bytes = request.as_slice();
+            let decoded = InventoryOperationRequest::read_from(&mut bytes, &ctx).unwrap();
+            assert!(bytes.is_empty());
+            let response = match decoded {
+                InventoryOperationRequest::DepositGold { amount: 5000 } if is_deposit =>
+                    InventoryOperationResponseData::DepositGold { amount: 5000 },
+                InventoryOperationRequest::WithdrawGold { amount: 5000 } if !is_deposit =>
+                    InventoryOperationResponseData::WithdrawGold { amount: 5000 },
+                _ => panic!("wrong direction for storage operation {op:x}"),
+            };
+            wire.clear();
+            decoded.write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], request);
+            wire.clear();
+            InventoryOperationResult::Success(response).write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], &[1, op, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+        }
     }
 }

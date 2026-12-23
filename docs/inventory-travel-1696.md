@@ -2,6 +2,14 @@
 
 Roadmap priorities 1 and 12. Apply [the reverse points migration](../migrations/20261223000001_reverse_points.sql) before starting this agent. The character loader reads it on world entry. Use the matching protocol and data crates in the sibling Rust client. Do not restart an agent with players connected.
 
+## Dropping gold
+
+REA identified `UIIT_MSG_DROP_WARNING_GOLD` at VA `0146CE9C`. Read-only Ghidra inspection of 1.696 shows the amount dialog at `00B507E0` (action 9) opening a second warning at `00B4C860`. Confirming a positive amount goes through `00B50620` to `00D43300` from inventory 46 hex to ground 0. Operation `7034 0A` and its `B034 01 0A` acknowledgement each carry one little-endian u64 at `00877420`. Send and receive paths `00876300` and `00D97E60` cap this operation at 100,000,000.
+
+The agent requires a living, fully spawned player with an available inventory and sufficient gold. It rejects zero and oversized amounts. It reserves the wallet, waits for prior saves, then debits only a matching character, owner and balance. A failed debit publishes nothing. A committed debit creates one public pile at the original position even on disconnect. The wallet arrives separately through `304E`. A later independent request can drop the same amount again. The packet has no transaction ID. Unclaimed piles are transient and can be lost on a server crash.
+
+Run the `gold_drop` tests with `--include-ignored` against a disposable `SILKROAD_TEST_DATABASE_URL`. The database test checks saved balances, a competing trade, stale amounts, wrong ownership and a forced failure. Live verification is pending. Start with 1,000 gold on a disposable character, cancel at the warning, then confirm 250. Expect 750 left and one pile worth 250. Let a second player pick it up once, reconnect both and check totals. Repeat with insufficient funds, and confirm that cancelling and refusing a drop both leave the wallet unchanged.
+
 ## Dropping a bag item
 
 In the [reviewed 1.696 build](official-request-review.md), the inventory dispatcher at `00876440` routes operation 7 to `0087674B`. The drop warnings are referenced at `00863D80` and `00863DFD`. The request carries only the inventory slot (`7034 07 slot`). Success returns `B034 01 07 slot`. A confirmed drop here moves the complete stack. The conservative public-drop rule uses zero-based item columns 20 and 21 equal to 3 and 1 respectively. Other disposal modes, quest objects and equipped slots are excluded.

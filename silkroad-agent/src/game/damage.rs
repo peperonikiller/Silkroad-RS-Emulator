@@ -25,7 +25,7 @@ use silkroad_protocol::inventory::ItemDurabilityUpdate;
 
 // Local server policy. The client receives absolute condition from 3052.
 // Count direct hits, never periodic ticks, misses, or each victim of an AoE.
-const HITS_PER_POINT: u8 = 10;
+pub(super) const HITS_PER_POINT: u8 = 100;
 
 pub(super) fn wear_hit(inventory: &mut PlayerInventory, attacking: bool) -> Option<ItemDurabilityUpdate> {
     if inventory.busy() { return None; }

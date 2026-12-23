@@ -81,6 +81,10 @@ def stores(directory):
                 fellow = item[9:11] == ["3", "5"] and item[11] in ("2", "4", "7") and item[12] == "0"
                 if (item[10] not in ("1", "3") and not fellow) or any(key < 0 or value <= 0 for key, value in payments):
                     currency = -1
+                # In this catalog every enabled one-unit consumable has Data=0.
+                # A fixed Data=1 would require a separate delivery flag in both clients.
+                if currency >= 0 and item[10] == "3" and int(part[6]) == 1:
+                    raise ValueError(f"Fixed single-unit package needs explicit delivery metadata: {package}")
                 yield npc, index, int(good[4]), int(item[1]), price, tab[5], currency, units, int(part[4]), extras
 
 

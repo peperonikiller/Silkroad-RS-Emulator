@@ -1,0 +1,341 @@
+use super::*;
+use crate::game::chest::load_account_chest;
+use silkroad_game_base::ItemTypeData;
+use silkroad_protocol::inventory::InventoryOperationRequest::{DepositItem, MoveChest, WithdrawItem};
+
+const DEPOSIT: InventoryOperationRequest = DepositItem {
+    inventory_slot: 17,
+    chest_slot: 2,
+    npc_unique_id: 1,
+};
+const MOVE: InventoryOperationRequest = MoveChest {
+    source: 2,
+    target: 63,
+    amount: 1,
+    npc_unique_id: 1,
+};
+const WITHDRAW: InventoryOperationRequest = WithdrawItem {
+    chest_slot: 63,
+    inventory_slot: 17,
+    npc_unique_id: 1,
+};
+
+#[test]
+fn storage_items_draft_keeps_live_state_and_checks_the_affected_cells() {
+    let mut bag = fixture();
+    let wallet = GoldPouch::new(0);
+    let mut chest = AccountChest::default();
+    let slot = bag.slot_from_raw(17).unwrap();
+    let mut item = *bag.get_item_at(slot).unwrap();
+    let mut def = item.reference.clone();
+    def.storage_unit_price = 24;
+    item.reference = Box::leak(Box::new(def));
+    bag.set_item(slot, item).unwrap();
+    assert!(matches!(
+        Draft::storage_items(&bag, wallet, &chest, DEPOSIT, 73),
+        Err(InventoryOperationError::NotEnoughGold)
+    ));
+    let (mut paid, _) = Draft::storage_items(&bag, GoldPouch::new(24), &chest, DEPOSIT, 73).unwrap();
+    assert_eq!(paid.gold.amount(), 0);
+    paid.gold.gain(1);
+    assert!(Commit::prepare(7, 11, &bag, &mut paid).is_none());
+    let (mut draft, reply) = Draft::storage_items(&bag, wallet, &chest, DEPOSIT, 72).unwrap();
+    assert!(matches!(
+        reply,
+        Receipt::Trade(InventoryOperationResponseData::DepositItem {
+            inventory_slot: 17,
+            chest_slot: 2
+        })
+    ));
+    assert!(draft.inventory.get_item_at(slot).is_none());
+    assert!(bag.get_item_at(slot).is_some() && chest.get_item(2).is_none());
+    assert!(Commit::prepare(7, 11, &bag, &mut draft).is_some());
+    let edit = draft.storage.take().unwrap();
+    assert!(edit.matches(&chest));
+    // A later reward in an unrelated slot must survive the receipt.
+    chest.add_item(weapon(30)).unwrap();
+    assert!(edit.matches(&chest));
+    edit.clone().apply(&mut chest);
+    assert!(!edit.matches(&chest));
+    assert_eq!(chest.get_item(0).unwrap().durability(), 30);
+    assert_eq!(chest.get_item(2).unwrap().durability(), 60);
+    let (mut draft, _) = Draft::storage_items(&bag, wallet, &chest, MOVE, 73).unwrap();
+    draft.inventory.remove_from_slot(slot);
+    assert!(Commit::prepare(7, 11, &bag, &mut draft).is_none());
+    assert!(Draft::storage_items(&bag, wallet, &chest, WITHDRAW, 73).is_err());
+    assert!(Draft::storage_items(
+        &bag,
+        wallet,
+        &chest,
+        DepositItem {
+            inventory_slot: 6,
+            chest_slot: 1,
+            npc_unique_id: 1
+        },
+        72
+    )
+    .is_err());
+}
+
+#[test]
+fn storage_reorder_cannot_truncate_merged_quantities() {
+    use crate::game::chest::ChestSlotDbOp::Upsert;
+
+    let mut reference = weapon(30).reference.clone();
+    reference.max_stack_size = u16::MAX;
+    let reference = Box::leak(Box::new(reference));
+    let stack = |amount| Item {
+        reference,
+        variance: None,
+        type_data: ItemTypeData::Consumable { amount },
+    };
+    let mut chest = AccountChest::default();
+    chest.accept_slots(vec![
+        Upsert {
+            slot: 2,
+            item: stack(1),
+        },
+        Upsert {
+            slot: 63,
+            item: stack(32767),
+        },
+    ]);
+    let wallet = GoldPouch::new(0);
+    let bag = fixture();
+    assert!(Draft::storage_items(&bag, wallet, &chest, MOVE, 1).is_err());
+    assert_eq!(chest.get_item(2).unwrap().stack_size(), 1);
+    assert_eq!(chest.get_item(63).unwrap().stack_size(), 32767);
+    chest.accept_slots(vec![Upsert {
+        slot: 63,
+        item: stack(32766),
+    }]);
+    let (draft, _) = Draft::storage_items(&bag, wallet, &chest, MOVE, 1).unwrap();
+    draft.storage.unwrap().apply(&mut chest);
+    assert!(chest.get_item(2).is_none());
+    assert_eq!(chest.get_item(63).unwrap().stack_size(), 32767);
+}
+
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2 and disposable SILKROAD_TEST_DATABASE_URL"]
+fn worn_gear_storage_transaction_and_reload() -> Result<(), sqlx::Error> {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(worn_gear_storage(tasks))
+}
+
+async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
+    use crate::comp::inventory::save_inventory;
+    use crate::game::damage::{wear_hit, HITS_PER_POINT};
+
+    let items = crate::world::packed_test_items();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                Ok(())
+            })
+        })
+        .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+        .await?;
+    sqlx::raw_sql(
+        "
+        CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, gold bigint, deletion_end timestamp);
+        CREATE TEMP TABLE character_items (
+            character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+            variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
+        CREATE TEMP TABLE account_chest (
+            user_id int PRIMARY KEY, capacity smallint DEFAULT 150, gold bigint DEFAULT 0);
+        CREATE TEMP TABLE account_chest_items (
+            user_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+            variance bigint, amount smallint, durability int, PRIMARY KEY(user_id, slot));
+        INSERT INTO characters VALUES(11, 7, 100000, NULL);
+    ",
+    )
+    .execute(&pool)
+    .await?;
+    let reload = || load_account_chest(&pool, 7);
+    let state = || {
+        sqlx::query_as::<_, (i64, i16, i32, i16, i64, Option<i32>)>(
+            "SELECT gold, slot, item_obj_id, upgrade_level, variance, durability
+         FROM characters JOIN character_items ON characters.id = character_id WHERE characters.id=11",
+        )
+        .fetch_all(&pool)
+    };
+    let gear = |id, variance| Item {
+        reference: items.find_id(id).unwrap(),
+        variance: Some(variance),
+        type_data: ItemTypeData::Equipment {
+            upgrade_level: 3,
+            durability: None,
+        },
+    };
+    let mut inv = PlayerInventory::for_test(30);
+    let weapon = inv.slot_from_raw(6).unwrap();
+    let bag = inv.slot_from_raw(17).unwrap();
+    let sword = gear(10775, 95);
+    assert_eq!(sword.durability(), 70);
+    let fee = silkroad_data::itemdata::storage_deposit_fee(73, sword.reference.storage_unit_price, 1);
+    assert!(fee > 0 && fee < 100000);
+    let final_gold = 100000 - fee;
+    inv.put_item_at(weapon, sword).unwrap();
+    save_inventory(&pool, 11, &inv.changes(), None).await?;
+    for _ in 1..HITS_PER_POINT {
+        assert!(wear_hit(&mut inv, true).is_none());
+    }
+    assert_eq!(wear_hit(&mut inv, true).unwrap().durability, 69);
+    inv.move_item(weapon, bag, 0).unwrap();
+    // Store::submit flushes earlier wear and moves before a guarded request.
+    save_inventory(&pool, 11, &inv.changes(), None).await?;
+    let mut chest = AccountChest::from_loaded_with_items(&reload().await?, items);
+    chest.set_open_npc(Some(Entity::PLACEHOLDER));
+    let wallet = GoldPouch::new(100000);
+    for (owner, id) in [(8, 11), (7, 12)] {
+        let (mut draft, _) = Draft::storage_items(&inv, wallet, &chest, DEPOSIT, 73).unwrap();
+        let plan = Commit::prepare(owner, id, &inv, &mut draft).unwrap();
+        assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    }
+    let (mut draft, _) = Draft::storage_items(&inv, wallet, &chest, DEPOSIT, 73).unwrap();
+    let plan = Commit::prepare(7, 11, &inv, &mut draft).unwrap();
+    for (change, restore) in [
+        (
+            "UPDATE account_chest SET capacity=30",
+            "UPDATE account_chest SET capacity=150",
+        ),
+        (
+            "UPDATE character_items SET durability=68",
+            "UPDATE character_items SET durability=69",
+        ),
+        (
+            "INSERT INTO account_chest_items VALUES(7,2,10739,3,123,1,NULL)",
+            "DELETE FROM account_chest_items",
+        ),
+    ] {
+        sqlx::query(change).execute(&pool).await?;
+        assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+        sqlx::query(restore).execute(&pool).await?;
+    }
+    // Force a failure on the last write, after both inventories changed in SQL.
+    sqlx::query("ALTER TABLE pg_temp.characters ADD CONSTRAINT fail_write CHECK(gold=100000)")
+        .execute(&pool)
+        .await?;
+    let mut app = app();
+    app.insert_resource(DbPool::from(pool.clone())).insert_resource(tasks);
+    let e = app.world_mut().spawn((inv, wallet, chest)).id();
+    let mut systems =
+        SystemState::<(Store, Query<(&mut PlayerInventory, &GoldPouch, &mut AccountChest)>)>::new(app.world_mut());
+    for fail in [true, false] {
+        let (mut store, mut players) = systems.get_mut(app.world_mut()).unwrap();
+        let (mut inv, gold, mut chest) = players.get_mut(e).unwrap();
+        let make = |bag: &PlayerInventory| Draft::storage_items(bag, *gold, &chest, DEPOSIT, 73).unwrap();
+        let (draft, receipt) = make(&inv);
+        assert!(store.start(e, 7, 11, &mut inv, draft, receipt).is_ok());
+        let (draft, receipt) = make(&inv);
+        assert!(store.start(e, 7, 11, &mut inv, draft, receipt).is_err());
+        assert!(inv.get_item_at(bag).is_some() && chest.get_item(2).is_none());
+        assert_eq!(gold.amount(), 100000);
+        if !fail {
+            chest.set_open_npc(None);
+        }
+        settle(&mut app).await;
+        let inv = app.world().get::<PlayerInventory>(e).unwrap();
+        let chest = app.world().get::<AccountChest>(e).unwrap();
+        assert!(!inv.busy());
+        assert_eq!(inv.get_item_at(bag).is_some(), fail);
+        assert_eq!(chest.get_item(2).is_none(), fail);
+        let gold = app.world().get::<GoldPouch>(e).unwrap().amount();
+        if fail {
+            assert_eq!(gold, 100000);
+            assert_eq!(state().await?, [(100000, 17, 10775, 3, 95, Some(69))]);
+            assert!(reload().await?.items.is_empty());
+            sqlx::query("ALTER TABLE pg_temp.characters DROP CONSTRAINT fail_write")
+                .execute(&pool)
+                .await?;
+        } else {
+            assert_eq!(gold, final_gold);
+            assert_eq!(chest.open_npc(), None);
+            assert!(state().await?.is_empty());
+        }
+    }
+
+    let mut inv = PlayerInventory::for_test(30);
+    let wallet = GoldPouch::new(final_gold);
+    let chest = AccountChest::from_loaded_with_items(&reload().await?, items);
+    let snapshot = chest.to_protocol_payload();
+    assert_eq!(snapshot.items.len(), 1);
+    let row = &snapshot.items[0];
+    let stored = row.content_data.equipment_data.as_ref().unwrap();
+    assert_eq!(
+        (
+            row.slot,
+            row.content_data.res_id,
+            stored.plus_level,
+            stored.variance,
+            stored.durability
+        ),
+        (2, 10775, 3, 95, 69)
+    );
+    let (mut draft, receipt) = Draft::storage_items(&inv, wallet, &chest, MOVE, 73).unwrap();
+    assert!(matches!(
+        receipt,
+        Receipt::Trade(InventoryOperationResponseData::MoveChest {
+            source_slot: 2,
+            target_slot: 63,
+            amount: 1
+        })
+    ));
+    let plan = Commit::prepare(7, 11, &inv, &mut draft).unwrap();
+    sqlx::query("ALTER TABLE pg_temp.account_chest_items ADD CONSTRAINT refuse_move CHECK (slot <> 63)")
+        .execute(&pool)
+        .await?;
+    assert!(plan.write(&pool).await.is_err());
+    let unchanged = reload().await?;
+    assert_eq!(unchanged.items.len(), 1);
+    assert_eq!(unchanged.items[0].slot, 2);
+    sqlx::query("ALTER TABLE pg_temp.account_chest_items DROP CONSTRAINT refuse_move")
+        .execute(&pool)
+        .await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    let chest = AccountChest::from_loaded_with_items(&reload().await?, items);
+    let (mut draft, _) = Draft::storage_items(&inv, wallet, &chest, WITHDRAW, 73).unwrap();
+    let plan = Commit::prepare(7, 11, &inv, &mut draft).unwrap();
+    sqlx::query("UPDATE account_chest_items SET variance=96")
+        .execute(&pool)
+        .await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    sqlx::query("UPDATE account_chest_items SET variance=95")
+        .execute(&pool)
+        .await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+    inv.accept_merchant(draft.inventory);
+    assert_eq!(state().await?, [(final_gold as i64, 17, 10775, 3, 95, Some(69))]);
+    assert!(reload().await?.items.is_empty());
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+
+    // Withdraw onto an occupied backpack slot. Both item rolls must survive.
+    sqlx::query("INSERT INTO account_chest_items VALUES(7,63,10739,3,123,1,NULL)")
+        .execute(&pool)
+        .await?;
+    let chest = AccountChest::from_loaded_with_items(&reload().await?, items);
+    let (mut draft, _) = Draft::storage_items(&inv, wallet, &chest, WITHDRAW, 73).unwrap();
+    assert!(matches!(
+        Commit::prepare(7, 11, &inv, &mut draft).unwrap().write(&pool).await?,
+        Outcome::Saved
+    ));
+    assert_eq!(state().await?, [(final_gold as i64, 17, 10739, 3, 123, None)]);
+    let loaded = reload().await?;
+    assert_eq!(loaded.items.len(), 1);
+    let saved = &loaded.items[0];
+    assert_eq!(
+        (
+            saved.slot,
+            saved.reference_id,
+            saved.upgrade_level,
+            saved.variance,
+            saved.durability
+        ),
+        (63, 10775, 3, Some(95), Some(69))
+    );
+    Ok(())
+}

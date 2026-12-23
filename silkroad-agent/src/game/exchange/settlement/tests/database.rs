@@ -13,7 +13,7 @@ use sqlx::{
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const TABLES: [&str; 7] = [
+const TABLES: [&str; 8] = [
     "characters",
     "character_items",
     "character_masteries",
@@ -21,6 +21,7 @@ const TABLES: [&str; 7] = [
     "hotbar_entries",
     "character_quests",
     "character_macro_settings",
+    "character_reverse_points",
 ];
 
 async fn pool(options: &PgConnectOptions, schema: &str) -> PgPool {
