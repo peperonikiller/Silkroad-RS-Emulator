@@ -1,6 +1,6 @@
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use silkroad_cluster_proto::config::GoldObserverConfig;
+use silkroad_cluster_proto::config::{check_secret, GoldObserverConfig, DEFAULT_ADMIN_TOKEN, DEFAULT_CLUSTER_SECRET};
 use silkroad_cluster_proto::region_bind::{
     AreaBindingStatus, RegionBindAssocTable, RegionBindConfigFile,
 };
@@ -11,6 +11,7 @@ use silkroad_cluster_proto::{
 use sqlx::PgPool;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
@@ -39,11 +40,31 @@ impl Default for ShardConfig {
             shard_name: "ISRO_1696".to_string(),
             cluster_listen_addr: "127.0.0.1:15890".parse().unwrap(),
             admin_listen_addr: "127.0.0.1:15900".parse().unwrap(),
-            cluster_secret: "CHANGE_ME_CLUSTER_SECRET".to_string(),
-            admin_token: "CHANGE_ME_ADMIN_TOKEN".to_string(),
+            cluster_secret: DEFAULT_CLUSTER_SECRET.to_string(),
+            admin_token: DEFAULT_ADMIN_TOKEN.to_string(),
             database_url: None,
             gold_observer: GoldObserverConfig::default(),
         }
+    }
+}
+
+impl ShardConfig {
+    /// Reads the settings and refuses secrets that anyone could know.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let raw = std::fs::read_to_string(path).map_err(|error| {
+            format!(
+                "Cannot read the shard settings {}: {error}. Run python tools/setup_local.py on a fresh clone, \
+                 or set SILKROAD_SHARD_CONFIG",
+                path.display()
+            )
+        })?;
+        // The full TOML error quotes the line, which could hold a secret.
+        let config: Self = toml::from_str(&raw)
+            .map_err(|error| format!("Invalid shard settings {}: {}", path.display(), error.message()))?;
+        check_secret("cluster_secret", &config.cluster_secret)
+            .and_then(|()| check_secret("admin_token", &config.admin_token))
+            .map_err(|error| format!("Invalid shard settings {}: {error}", path.display()))?;
+        Ok(config)
     }
 }
 
@@ -191,15 +212,20 @@ impl ShardState {
             .await;
     }
 
-    pub async fn unregister_node(&self, node_id: &str) {
+    /// Removes the nodes that this connection registered. A node that has already
+    /// reconnected belongs to its new connection and stays.
+    pub async fn unregister_connection(&self, tx: &mpsc::UnboundedSender<ClusterFrame>) {
         let routes_sync = {
             let mut inner = self.inner.write().await;
-            if inner.nodes.remove(node_id).is_some() {
-                warn!(%node_id, "Cluster node disconnected and removed from routing table");
-                Some(Self::build_routing_sync(&inner))
-            } else {
-                None
-            }
+            let before = inner.nodes.len();
+            inner.nodes.retain(|node_id, node| {
+                let gone = node.tx.same_channel(tx);
+                if gone {
+                    warn!(%node_id, "Cluster node disconnected and removed from routing table");
+                }
+                !gone
+            });
+            (inner.nodes.len() != before).then(|| Self::build_routing_sync(&inner))
         };
         if let Some(sync) = routes_sync {
             self.broadcast_to_kinds(&[NodeKind::Agent, NodeKind::Gateway, NodeKind::GameServer], sync)

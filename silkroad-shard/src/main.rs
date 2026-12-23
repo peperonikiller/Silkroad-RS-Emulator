@@ -6,7 +6,7 @@ use sqlx::postgres::PgPoolOptions;
 use std::path::PathBuf;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 fn load_region_bindings() -> Option<RegionBindConfigFile> {
     let path = std::env::var("SILKROAD_REGION_BIND_CONFIG")
@@ -18,23 +18,22 @@ fn load_region_bindings() -> Option<RegionBindConfigFile> {
     Some(parsed)
 }
 
-fn load_config() -> ShardConfig {
+fn load_config() -> Result<ShardConfig, String> {
     let path = std::env::var("SILKROAD_SHARD_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("configs/cluster/shard.toml"));
-    if let Ok(raw) = std::fs::read_to_string(&path) {
-        if let Ok(cfg) = toml::from_str::<ShardConfig>(&raw) {
-            info!(path = %path.display(), "Loaded silkroad-shard config");
-            return cfg;
-        }
-    }
-    ShardConfig::default()
+    let cfg = ShardConfig::load(&path)?;
+    info!(path = %path.display(), "Loaded silkroad-shard config");
+    Ok(cfg)
 }
 
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt::init();
-    let cfg = load_config();
+    let cfg = load_config().unwrap_or_else(|error| {
+        error!("{error}");
+        std::process::exit(1);
+    });
     let cluster_listener = TcpListener::bind(cfg.cluster_listen_addr)
         .await
         .expect("Failed to bind silkroad-shard cluster listener");
