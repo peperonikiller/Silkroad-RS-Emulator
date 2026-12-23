@@ -14,7 +14,7 @@ pub(crate) mod spawner;
 pub(crate) mod status;
 pub(crate) mod visibility;
 
-use crate::population::capacity::PlayingToken;
+use crate::population::SessionToken;
 use crate::sync::Reset;
 use bevy::prelude::*;
 use silkroad_agent_persistence::ServerUser;
@@ -27,7 +27,7 @@ pub(crate) struct GameEntity {
 }
 
 #[derive(Component)]
-pub(crate) struct Playing(pub(crate) ServerUser, pub(crate) PlayingToken);
+pub(crate) struct Playing(pub(crate) ServerUser, pub(crate) SessionToken);
 
 #[derive(Component, Copy, Clone)]
 pub(crate) struct Health {

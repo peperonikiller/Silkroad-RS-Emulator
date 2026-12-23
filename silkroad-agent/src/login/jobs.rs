@@ -1,11 +1,12 @@
 use crate::comp::net::Client;
 use crate::comp::Playing;
-use crate::login::{
-    CharacterCheckName, CharacterCreate, CharacterDelete, CharacterRestore, CharacterSelect, CharactersLoading,
-};
+use crate::ext::CharacterPersistenceResource;
+use crate::login::{finished, CharacterSelect};
+use crate::server_plugin::ServerId;
+use crate::tasks::TaskCreator;
 use bevy::prelude::*;
 use chrono::Utc;
-use silkroad_agent_persistence::{CharacterListItem, ListedCharacter};
+use silkroad_agent_persistence::{CharacterListItem, CharacterOwner, CharacterWriteError, ListedCharacter};
 use silkroad_protocol::character::{
     CharacterListAction, CharacterListContent, CharacterListEntry, CharacterListEquippedItem, CharacterListError,
     CharacterListResponse, CharacterListResult, TimeInformation,
@@ -15,14 +16,19 @@ use tokio::sync::oneshot::error::TryRecvError;
 use tracing::warn;
 
 pub(crate) fn handle_character_list_received(
-    mut query: Query<(Entity, &Client, &Playing, &mut CharacterSelect, &mut CharactersLoading)>,
-    mut cmd: Commands,
+    mut query: Query<(&Client, &Playing, &mut CharacterSelect)>,
+    task_creator: Res<TaskCreator>,
+    character_persistence: Res<CharacterPersistenceResource>,
+    server_id: Res<ServerId>,
 ) {
-    for (entity, client, playing, mut character_list, mut loading) in query.iter_mut() {
-        match loading.try_recv() {
+    for (client, playing, mut select) in query.iter_mut() {
+        let Some(result) = finished(&mut select.list) else {
+            continue;
+        };
+        match result {
             Ok(Ok(characters)) => {
                 send_character_list(client, &characters, playing.0.job as u8);
-                character_list.characters = Some(characters);
+                select.characters = Some(characters);
             },
             Ok(Err(error)) => {
                 warn!(id = playing.0.id, ?error, "Could not load characters");
@@ -32,11 +38,31 @@ pub(crate) fn handle_character_list_received(
                     CharacterListError::CouldntConnectToServer,
                 );
             },
-            Err(TryRecvError::Empty) => continue,
             Err(error) => warn!(id = playing.0.id, ?error, "Character loading task was cancelled"),
         }
-        cmd.entity(entity).remove::<CharactersLoading>();
+        if select.list_again {
+            request_character_list(&mut select, playing, &server_id, &task_creator, &character_persistence);
+        }
     }
+}
+
+/// Loads the characters, unless that is already running for this client.
+pub(super) fn request_character_list(
+    select: &mut CharacterSelect,
+    playing: &Playing,
+    server_id: &ServerId,
+    task_creator: &TaskCreator,
+    character_persistence: &CharacterPersistenceResource,
+) {
+    if !select.request_list() {
+        return;
+    }
+    let owner = CharacterOwner {
+        user_id: playing.0.id,
+        server_id: server_id.0,
+    };
+    let character_persistence = (*character_persistence).clone();
+    select.list = Some(task_creator.create_task(async move { character_persistence.character_list(owner).await }));
 }
 
 fn send_character_list(client: &Client, character_list: &[ListedCharacter], job: u8) {
@@ -160,18 +186,21 @@ fn from_item(item: &CharacterListItem) -> CharacterListEquippedItem {
 }
 
 pub(crate) fn handle_character_name_check(
-    mut query: Query<(Entity, &Client, &Playing, &mut CharacterSelect, &mut CharacterCheckName)>,
-    mut cmd: Commands,
+    mut query: Query<(&Client, &Playing, &mut CharacterSelect)>,
 ) {
-    for (entity, client, playing, mut character_list, mut check) in query.iter_mut() {
-        match check.try_recv() {
+    for (client, playing, mut select) in query.iter_mut() {
+        let Some(result) = finished(&mut select.name_check) else {
+            continue;
+        };
+        match result {
             Ok(Ok((name, available))) => {
                 let result = if available {
                     CharacterListResult::ok(CharacterListContent::Empty)
                 } else {
                     CharacterListResult::error(CharacterListError::NameAlreadyUsed)
                 };
-                character_list.checked_name = Some(name);
+                // A taken name must not become creatable.
+                select.checked_name = available.then_some(name);
                 client.send(CharacterListResponse::new(CharacterListAction::CheckName, result));
             },
             Ok(Err(error)) => {
@@ -182,44 +211,40 @@ pub(crate) fn handle_character_name_check(
                     CharacterListError::CouldntConnectToServer,
                 );
             },
-            Err(TryRecvError::Empty) => continue,
             Err(error) => warn!(id = playing.0.id, ?error, "Character name-check task was cancelled"),
         }
-        cmd.entity(entity).remove::<CharacterCheckName>();
     }
 }
 
 pub(crate) fn handle_character_create(
-    mut query: Query<(Entity, &Client, &Playing, &mut CharacterCreate)>,
-    mut cmd: Commands,
+    mut query: Query<(&Client, &Playing, &mut CharacterSelect)>,
 ) {
-    for (entity, client, playing, mut create) in query.iter_mut() {
-        match create.try_recv() {
+    for (client, playing, mut select) in query.iter_mut() {
+        let Some(result) = finished(&mut select.create) else {
+            continue;
+        };
+        match result {
             Ok(Ok(())) => client.send(CharacterListResponse::new(
                 CharacterListAction::Create,
                 CharacterListResult::ok(CharacterListContent::Empty),
             )),
             Ok(Err(error)) => {
                 warn!(id = playing.0.id, %error, "Could not create character");
-                send_error(
-                    client,
-                    CharacterListAction::Create,
-                    CharacterListError::CouldntCreateCharacter,
-                );
+                send_error(client, CharacterListAction::Create, create_error(&error));
             },
-            Err(TryRecvError::Empty) => continue,
             Err(error) => warn!(id = playing.0.id, ?error, "Character creation task was cancelled"),
         }
-        cmd.entity(entity).remove::<CharacterCreate>();
     }
 }
 
 pub(crate) fn handle_character_delete(
-    mut query: Query<(Entity, &Client, &Playing, &mut CharacterDelete)>,
-    mut cmd: Commands,
+    mut query: Query<(&Client, &Playing, &mut CharacterSelect)>,
 ) {
-    for (entity, client, playing, mut delete) in query.iter_mut() {
-        match delete.try_recv() {
+    for (client, playing, mut select) in query.iter_mut() {
+        let Some(result) = finished(&mut select.delete) else {
+            continue;
+        };
+        match result {
             Ok(Ok(true)) => client.send(CharacterListResponse::new(
                 CharacterListAction::Delete,
                 CharacterListResult::ok(CharacterListContent::Empty),
@@ -233,19 +258,19 @@ pub(crate) fn handle_character_delete(
                     CharacterListError::CouldntConnectToServer,
                 );
             },
-            Err(TryRecvError::Empty) => continue,
             Err(error) => warn!(id = playing.0.id, ?error, "Character deletion task was cancelled"),
         }
-        cmd.entity(entity).remove::<CharacterDelete>();
     }
 }
 
 pub(crate) fn handle_character_restore(
-    mut query: Query<(Entity, &Client, &Playing, &mut CharacterRestore)>,
-    mut cmd: Commands,
+    mut query: Query<(&Client, &Playing, &mut CharacterSelect)>,
 ) {
-    for (entity, client, playing, mut restore) in query.iter_mut() {
-        match restore.try_recv() {
+    for (client, playing, mut select) in query.iter_mut() {
+        let Some(result) = finished(&mut select.restore) else {
+            continue;
+        };
+        match result {
             Ok(Ok(true)) => client.send(CharacterListResponse::new(
                 CharacterListAction::Restore,
                 CharacterListResult::ok(CharacterListContent::Empty),
@@ -259,13 +284,136 @@ pub(crate) fn handle_character_restore(
                     CharacterListError::CouldntConnectToServer,
                 );
             },
-            Err(TryRecvError::Empty) => continue,
             Err(error) => warn!(id = playing.0.id, ?error, "Character restoration task was cancelled"),
         }
-        cmd.entity(entity).remove::<CharacterRestore>();
+    }
+}
+
+fn create_error(error: &CharacterWriteError) -> CharacterListError {
+    match error {
+        CharacterWriteError::NameTaken => CharacterListError::NameAlreadyUsed,
+        CharacterWriteError::TooManyCharacters => CharacterListError::TooManyCharacters,
+        _ => CharacterListError::CouldntCreateCharacter,
     }
 }
 
 fn send_error(client: &Client, action: CharacterListAction, error: CharacterListError) {
     client.send(CharacterListResponse::new(action, CharacterListResult::error(error)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use silkroad_agent_persistence::{CharacterPersistence, CharacterRace, NewCharacter};
+    use sqlx::postgres::PgPoolOptions;
+
+    #[test]
+    fn create_failures_use_the_replies_of_the_client() {
+        assert!(matches!(
+            create_error(&CharacterWriteError::NameTaken),
+            CharacterListError::NameAlreadyUsed
+        ));
+        assert!(matches!(
+            create_error(&CharacterWriteError::TooManyCharacters),
+            CharacterListError::TooManyCharacters
+        ));
+        assert!(matches!(
+            create_error(&sqlx::Error::PoolTimedOut.into()),
+            CharacterListError::CouldntCreateCharacter
+        ));
+    }
+
+    fn character(user_id: i32, name: &str) -> NewCharacter {
+        NewCharacter {
+            owner: CharacterOwner { user_id, server_id: 1 },
+            name: name.into(),
+            race: CharacterRace::Chinese,
+            reference_id: 1907,
+            scale: 0x44,
+            level: 1,
+            max_level: 1,
+            strength: 20,
+            intelligence: 20,
+            stat_points: 0,
+            current_hp: 200,
+            current_mp: 200,
+            x: 0.,
+            y: 0.,
+            z: 0.,
+            region: 25000,
+            beginner_mark: true,
+            gold: 0,
+            items: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "scratch schema in a migrated local PostgreSQL database"]
+    async fn concurrent_creates_respect_the_limit_and_unique_names() -> Result<(), sqlx::Error> {
+        let db = PgPoolOptions::new()
+            .max_connections(8)
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    sqlx::query("SET search_path TO character_create_test, public").execute(conn).await?;
+                    Ok(())
+                })
+            })
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await?;
+        sqlx::raw_sql(
+            "DROP SCHEMA IF EXISTS character_create_test CASCADE;
+             CREATE SCHEMA character_create_test;
+             CREATE TABLE character_create_test.users(id int PRIMARY KEY);
+             INSERT INTO character_create_test.users VALUES (1),(2),(3);
+             CREATE TABLE character_create_test.characters(LIKE public.characters INCLUDING DEFAULTS);
+             CREATE TABLE character_create_test.character_items(LIKE public.character_items INCLUDING DEFAULTS);",
+        )
+        .execute(&db)
+        .await?;
+        let migration = include_str!("../../../migrations/20261226000001_unique_character_names.sql");
+        let characters = CharacterPersistence::new(db.clone());
+
+        // The migration names the problem and leaves duplicates alone.
+        sqlx::raw_sql(
+            "INSERT INTO characters(user_id,server_id,charname,race,character_type,scale)
+             VALUES (2,1,'Twin','chinese',1907,68),(3,1,'tWIN','chinese',1907,68)",
+        )
+        .execute(&db)
+        .await?;
+        let error = sqlx::raw_sql(migration).execute(&db).await.unwrap_err().to_string();
+        assert!(error.contains("List them with"), "{error}");
+        let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM characters").fetch_one(&db).await?;
+        assert_eq!(kept, 2);
+        sqlx::query("DELETE FROM characters").execute(&db).await?;
+        sqlx::raw_sql(migration).execute(&db).await?;
+
+        let names: Vec<String> = (0..8).map(|n| format!("Many{n}")).collect();
+        let results = futures::future::join_all(names.iter().map(|name| characters.create(character(1, name)))).await;
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 4);
+        assert!(results
+            .iter()
+            .filter_map(|result| result.as_ref().err())
+            .all(|error| matches!(error, CharacterWriteError::TooManyCharacters)));
+
+        let (first, second) = tokio::join!(
+            characters.create(character(2, "GuildTest")),
+            characters.create(character(3, "guildtest"))
+        );
+        assert!(first.is_ok() != second.is_ok());
+        assert!(matches!(first.and(second), Err(CharacterWriteError::NameTaken)));
+
+        sqlx::query("UPDATE characters SET deletion_end = NOW() + INTERVAL '1 day' WHERE user_id = 1")
+            .execute(&db)
+            .await?;
+        assert!(matches!(
+            characters.create(character(1, "Waiting")).await,
+            Err(CharacterWriteError::TooManyCharacters)
+        ));
+        sqlx::query("UPDATE characters SET deletion_end = NOW() - INTERVAL '1 day' WHERE user_id = 1")
+            .execute(&db)
+            .await?;
+        assert!(characters.create(character(1, "Expired")).await.is_ok());
+        sqlx::raw_sql("DROP SCHEMA character_create_test CASCADE").execute(&db).await?;
+        Ok(())
+    }
 }

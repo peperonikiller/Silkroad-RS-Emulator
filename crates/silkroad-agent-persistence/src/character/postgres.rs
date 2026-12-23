@@ -1,10 +1,11 @@
 use super::{
     invalid_value, CharacterListItem, CharacterOwner, CharacterRace, CharacterReadError, CharacterWorldItem,
     CharacterWriteError, ListedCharacter, NewCharacter, SavedLocation, WorldJoinCharacter, WorldJoinError,
+    MAX_CHARACTERS,
 };
 use crate::inventory_slots::{client_slot, storage_slot};
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use std::collections::HashMap;
 use std::fmt::Display;
 
@@ -116,16 +117,62 @@ struct HotbarRow {
     data: i32,
 }
 
-pub(super) async fn is_name_available(pool: &PgPool, server_id: u16, name: &str) -> Result<bool, CharacterWriteError> {
+/// Created by migration 20261226000001.
+const UNIQUE_NAME_INDEX: &str = "characters_server_id_lower_charname_uindex";
+
+pub(super) async fn is_name_available(
+    executor: impl PgExecutor<'_>,
+    server_id: u16,
+    name: &str,
+) -> Result<bool, CharacterWriteError> {
     let result = sqlx::query!(
         "SELECT COUNT(*) as \"count!\" FROM characters WHERE LOWER(charname) = LOWER($1) and server_id = $2",
         name,
         i32::from(server_id),
     )
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?;
 
     Ok(result.count == 0)
+}
+
+/// Checks the character limit and the name inside the creating transaction.
+async fn reserve_character_place(
+    transaction: &mut Transaction<'_, Postgres>,
+    owner: CharacterOwner,
+    name: &str,
+) -> Result<(), CharacterWriteError> {
+    // Creates of the same account wait here for each other, so the count below
+    // includes a character that another connection just created.
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(owner.user_id)
+        .execute(&mut **transaction)
+        .await?;
+    let characters: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM characters
+         WHERE user_id = $1 AND server_id = $2 AND (deletion_end > NOW() OR deletion_end IS NULL)",
+    )
+    .bind(owner.user_id)
+    .bind(i32::from(owner.server_id))
+    .fetch_one(&mut **transaction)
+    .await?;
+    if characters >= MAX_CHARACTERS {
+        return Err(CharacterWriteError::TooManyCharacters);
+    }
+    if !is_name_available(&mut **transaction, owner.server_id, name).await? {
+        return Err(CharacterWriteError::NameTaken);
+    }
+    Ok(())
+}
+
+/// Two accounts can pass the name check together. The index decides then.
+fn insert_error(error: sqlx::Error) -> CharacterWriteError {
+    match error.as_database_error() {
+        Some(database) if database.is_unique_violation() && database.constraint() == Some(UNIQUE_NAME_INDEX) => {
+            CharacterWriteError::NameTaken
+        },
+        _ => error.into(),
+    }
 }
 
 pub(super) async fn record_character_logout(pool: &PgPool, character_id: u32) -> Result<(), CharacterWriteError> {
@@ -186,6 +233,7 @@ pub(super) async fn create_character(pool: &PgPool, character: NewCharacter) -> 
     let race = DbRace::from(character.race);
 
     let mut transaction = pool.begin().await?;
+    reserve_character_place(&mut transaction, character.owner, &character.name).await?;
     let result = sqlx::query!(
         r#"
         INSERT INTO characters(
@@ -220,7 +268,8 @@ pub(super) async fn create_character(pool: &PgPool, character: NewCharacter) -> 
         gold,
     )
     .fetch_one(&mut *transaction)
-    .await?;
+    .await
+    .map_err(insert_error)?;
 
     for item in character.items {
         let reference_id: i32 = write_checked("item.reference_id", item.reference_id)?;
@@ -623,4 +672,52 @@ where
     U: TryFrom<T>,
 {
     U::try_from(value).map_err(|_| CharacterWriteError::ValueOutOfRange { field })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::error::{DatabaseError, ErrorKind};
+
+    #[derive(Debug)]
+    struct Violation(&'static str);
+
+    impl Display for Violation {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for Violation {}
+
+    impl DatabaseError for Violation {
+        fn message(&self) -> &str {
+            self.0
+        }
+        fn kind(&self) -> ErrorKind {
+            ErrorKind::UniqueViolation
+        }
+        fn constraint(&self) -> Option<&str> {
+            Some(self.0)
+        }
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+    }
+
+    #[test]
+    fn only_the_name_index_means_name_taken() {
+        let error = |constraint| insert_error(sqlx::Error::Database(Box::new(Violation(constraint))));
+        assert!(matches!(error(UNIQUE_NAME_INDEX), CharacterWriteError::NameTaken));
+        assert!(matches!(error("characters_pk"), CharacterWriteError::Database(_)));
+        assert!(matches!(insert_error(sqlx::Error::RowNotFound), CharacterWriteError::Database(_)));
+        let migration = include_str!("../../../../migrations/20261226000001_unique_character_names.sql");
+        assert!(migration.contains(UNIQUE_NAME_INDEX));
+    }
 }
