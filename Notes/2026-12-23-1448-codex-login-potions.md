@@ -1,10 +1,10 @@
 # HTTPS sign-in and shared potion cooldowns
 
-Codex · In progress · Owner request and priority 5. Protect Rust passwords in transit and use the initiating potion's cooldown for its group.
+Codex · Handoff · Owner request and priority 5. Protect Rust passwords in transit and use the initiating potion's cooldown for its group.
 
-**Branch and review** `fix/secure-login-and-potion-cooldowns` · PR pending
+**Branch and review** `fix/secure-login-and-potion-cooldowns` https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/15
 
-**Matching work** Same note in the sibling repository. The Rust client at `f03820c` requires server `1addbee` or later.
+**Matching work** https://github.com/peperonikiller/Silkroad-Rust-Client/pull/13. The Rust client at `f03820c` requires server `1addbee` or later.
 
 **Files and packets** Launcher service, gateway, both protocol crates, item data and agent inventory. Login 610A, reservation 6103, status 3057 and item use B04C. README and roadmap updated.
 
