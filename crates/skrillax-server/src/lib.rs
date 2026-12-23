@@ -1,4 +1,4 @@
-use kanal::{unbounded, AsyncReceiver, AsyncSender, ReceiveError, Receiver, SendError, Sender};
+use kanal::{bounded, unbounded, AsyncReceiver, AsyncSender, ReceiveError, Receiver, SendError, Sender};
 use skrillax_stream::handshake::ActiveSecuritySetup;
 use skrillax_stream::packet::SerdeContext;
 use skrillax_stream::registry::PacketRegistry;
@@ -8,15 +8,43 @@ use skrillax_stream::stream::{
 use std::fmt::Debug;
 use std::io::{self, ErrorKind};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::task::JoinHandle;
+use tokio::time::{timeout, timeout_at, Instant};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, instrument, trace, warn};
 
+mod log_limit;
 pub mod management;
+
+pub use log_limit::LogLimit;
+
+/// Packets decoded but not yet handled, per client. Once full, the reader stops
+/// taking data from the socket and TCP slows the sender down. A real client
+/// sends a handful of packets per second, so this holds many seconds of input.
+pub const INBOUND_LIMIT: usize = 128;
+
+/// Packets queued for one client. World entry sends every visible entity in one
+/// group (three packets), so it needs tens of packets plus one appearance update
+/// per visible player. A crowd of several hundred players moving and fighting
+/// adds a few hundred per second. This leaves room for several seconds of that
+/// on a stalled link, on top of the socket buffers. The empty queue costs about
+/// 160 KiB of address space per client.
+pub const OUTBOUND_LIMIT: usize = 4096;
+
+/// The client answers the handshake automatically, so this only has to cover
+/// two round trips on a poor link.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A peer that accepts no data for this long is gone or refuses to read.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Time to deliver what is still queued after the server let go of a client.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 static STREAM_IDENTIFIER: AtomicU64 = AtomicU64::new(1);
 
@@ -26,22 +54,95 @@ type ContextInitializer = Arc<dyn Fn(&SerdeContext) + Send + Sync>;
 pub struct Connection {
     remote_addr: SocketAddr,
     identifier: u64,
-    inbound: Receiver<DynamicPacket>,
+    inbound: Receiver<Received>,
     outbound: Sender<DynamicPacket>,
+    cancel: CancellationToken,
+}
+
+/// A decoded packet and the payload length of the frame it arrived in.
+pub struct Received {
+    pub packet: DynamicPacket,
+    pub length: usize,
+}
+
+/// The network side of a [`Connection::detached`] connection.
+#[doc(hidden)]
+pub struct DetachedPeer {
+    inbound: Sender<Received>,
+    outbound: Receiver<DynamicPacket>,
+    cancel: CancellationToken,
+}
+
+impl DetachedPeer {
+    /// Queues a packet as if the client had sent it. False when the queue is full.
+    pub fn push<S: Into<DynamicPacket>>(&self, packet: S) -> bool {
+        let packet = packet.into();
+        self.inbound
+            .try_send(Received { packet, length: 0 })
+            .unwrap_or(false)
+    }
+
+    /// Takes the next packet that the server sent.
+    pub fn sent(&self) -> Option<DynamicPacket> {
+        self.outbound.try_recv().ok().flatten()
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
 }
 
 impl Connection {
+    /// A connection without a socket, to drive server systems in tests.
+    #[doc(hidden)]
+    pub fn detached() -> (Self, DetachedPeer) {
+        let (inbound_sender, inbound) = bounded(INBOUND_LIMIT);
+        let (outbound, outbound_receiver) = bounded(OUTBOUND_LIMIT);
+        let cancel = CancellationToken::new();
+        let connection = Connection {
+            remote_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            identifier: STREAM_IDENTIFIER.fetch_add(1, Ordering::SeqCst),
+            inbound,
+            outbound,
+            cancel: cancel.clone(),
+        };
+        let peer = DetachedPeer {
+            inbound: inbound_sender,
+            outbound: outbound_receiver,
+            cancel,
+        };
+        (connection, peer)
+    }
+
     pub fn next(&self) -> Result<Option<DynamicPacket>, ReceiveError> {
+        Ok(self.next_received()?.map(|received| received.packet))
+    }
+
+    pub fn next_received(&self) -> Result<Option<Received>, ReceiveError> {
         self.inbound.try_recv()
     }
 
     pub async fn next_async(&self) -> Result<DynamicPacket, ReceiveError> {
-        self.inbound.as_async().recv().await
+        Ok(self.inbound.as_async().recv().await?.packet)
     }
 
+    /// Queues a packet without ever waiting. A client that lets its queue fill
+    /// up is disconnected, since dropping single packets would desynchronize it.
     pub fn send<S: Into<DynamicPacket> + Debug>(&self, packet: S) -> Result<(), SendError> {
+        if self.cancel.is_cancelled() {
+            return Err(SendError::Closed);
+        }
         debug!("Sending packet: {:?}", packet);
-        self.outbound.send(packet.into())
+        if self.outbound.try_send(packet.into())? {
+            return Ok(());
+        }
+        warn!(
+            identifier = self.identifier,
+            limit = OUTBOUND_LIMIT,
+            "Client does not keep up with outgoing packets, disconnecting."
+        );
+        self.cancel.cancel();
+        Err(SendError::Closed)
     }
 
     pub fn id(&self) -> u64 {
@@ -49,7 +150,7 @@ impl Connection {
     }
 
     pub fn is_disconnected(&self) -> bool {
-        self.inbound.is_disconnected() || self.outbound.is_disconnected()
+        self.cancel.is_cancelled() || self.inbound.is_disconnected() || self.outbound.is_disconnected()
     }
 
     pub fn remote_address(&self) -> SocketAddr {
@@ -62,15 +163,27 @@ impl Connection {
         identifier: u64,
         registry: PacketRegistry,
         cancel: CancellationToken,
-        inbound: Sender<DynamicPacket>,
+        inbound: Sender<Received>,
         outbound: Receiver<DynamicPacket>,
         initialize_context: ContextInitializer,
     ) -> bool {
         let (mut reader, mut writer) = socket.into_silkroad_stream(registry);
         initialize_context(&reader.context());
-        if let Err(err) = ActiveSecuritySetup::handle(&mut reader, &mut writer).await {
-            warn!(%err, "Failed to finish handshake.");
-            return false;
+        // Returning drops both halves, which closes the socket.
+        let handshake = tokio::select! {
+            _ = cancel.cancelled() => return false,
+            result = timeout(HANDSHAKE_TIMEOUT, ActiveSecuritySetup::handle(&mut reader, &mut writer)) => result,
+        };
+        match handshake {
+            Ok(Ok(())) => {},
+            Ok(Err(err)) => {
+                warn!(%err, "Failed to finish handshake.");
+                return false;
+            },
+            Err(_) => {
+                debug!("Handshake timed out.");
+                return false;
+            },
         }
 
         let outbound = outbound.to_async();
@@ -88,6 +201,10 @@ impl Connection {
         identifier: u64,
         cancel: CancellationToken,
     ) {
+        // The reader has no other way to learn that nobody handles its packets
+        // anymore. Both halves must be dropped for the socket to close.
+        let _stop_reader = cancel.clone().drop_guard();
+        let mut drain_until = None;
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => {
@@ -97,8 +214,20 @@ impl Connection {
                     let Ok(packet) = recv else {
                         return;
                     };
+                    let mut deadline = Instant::now() + WRITE_TIMEOUT;
+                    if outbound_receiver.is_disconnected() {
+                        deadline = *drain_until.get_or_insert_with(|| Instant::now() + DRAIN_TIMEOUT);
+                    }
+                    let written = tokio::select! {
+                        _ = cancel.cancelled() => return,
+                        written = timeout_at(deadline, writer.write_packet(packet)) => written,
+                    };
+                    let Ok(written) = written else {
+                        debug!(identifier, "Client stopped accepting data.");
+                        return;
+                    };
 
-                    match writer.write_packet(packet).await {
+                    match written {
                         Ok(_) => {},
                         Err(OutStreamError::IoError(io_error)) => {
                             cancel.cancel();
@@ -130,10 +259,14 @@ impl Connection {
     #[instrument(skip(reader, inbound_sender, cancel))]
     async fn handle_receive(
         mut reader: SilkroadStreamRead<OwnedReadHalf>,
-        inbound_sender: AsyncSender<DynamicPacket>,
+        inbound_sender: AsyncSender<Received>,
         identifier: u64,
         cancel: CancellationToken,
     ) {
+        let frame_length = Arc::new(AtomicUsize::new(0));
+        let last_length = frame_length.clone();
+        reader.on_after_read(move |frame, _| last_length.store(frame.data().len(), Ordering::Relaxed));
+        let mut unknown = LogLimit::default();
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => {
@@ -142,8 +275,13 @@ impl Connection {
                 recv = reader.next_packet() => {
                     match recv {
                         Ok(packet) => {
-                            let to_send = inbound_sender.send(packet);
-                            if to_send.await.is_err() {
+                            let length = frame_length.load(Ordering::Relaxed);
+                            // Waits while the queue is full, so the socket is not read either.
+                            let sent = tokio::select! {
+                                _ = cancel.cancelled() => return,
+                                sent = inbound_sender.send(Received { packet, length }) => sent,
+                            };
+                            if sent.is_err() {
                                 return;
                             }
                         },
@@ -152,7 +290,10 @@ impl Connection {
                             return;
                         },
                         Err(InStreamError::UnmatchedOpcode(opcode)) => {
-                            warn!(opcode, "Encountered unknown opcode.");
+                            if let Some(suppressed) = unknown.permit(std::time::Instant::now()) {
+                                let length = frame_length.load(Ordering::Relaxed);
+                                warn!(opcode = %format_args!("{opcode:#06x}"), length, suppressed, "Encountered unknown opcode.");
+                            }
                             continue;
                         },
                         Err(other) => {
@@ -188,16 +329,16 @@ impl AsyncServerRunner {
                     match accepted {
                         Ok((socket, addr)) => {
                             let identifier = STREAM_IDENTIFIER.fetch_add(1, Ordering::SeqCst);
-                            let (inbound_sender, inbound_receiver) = unbounded();
-                            let (outbound_sender, outbound_receiver) = unbounded();
+                            let (inbound_sender, inbound_receiver) = bounded(INBOUND_LIMIT);
+                            let (outbound_sender, outbound_receiver) = bounded(OUTBOUND_LIMIT);
+                            let child = cancel_token.child_token();
                             let connection = Connection {
                                 remote_addr: addr,
                                 identifier,
                                 inbound: inbound_receiver,
-                                outbound: outbound_sender
+                                outbound: outbound_sender,
+                                cancel: child.clone(),
                             };
-
-                            let child = cancel_token.child_token();
 
                             let packet_registry = packet_registry.clone();
                             let connection_sender = connection_sender.clone();
@@ -305,3 +446,6 @@ impl Iterator for AcceptedClients<'_> {
         self.inner.try_recv().unwrap_or_else(|_| None)
     }
 }
+
+#[cfg(test)]
+mod tests;
