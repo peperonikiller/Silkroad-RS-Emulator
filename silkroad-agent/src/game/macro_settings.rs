@@ -3,6 +3,7 @@ use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::ext::CharacterPersistenceResource;
 use crate::input::PlayerInputEvent;
+use crate::persistence::ProgressionWrites;
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use crate::world::monster_data::is_town;
@@ -72,6 +73,7 @@ pub(crate) fn handle_input(
     persistence: Res<CharacterPersistenceResource>,
     server: Res<ServerId>,
     tasks: Res<TaskCreator>,
+    mut writes: ResMut<ProgressionWrites>,
 ) {
     for message in messages.read() {
         let Ok((client, player, position, mut settings)) = players.get_mut(message.player) else {
@@ -93,7 +95,7 @@ pub(crate) fn handle_input(
                 let character = player.character.id;
                 let persistence = (*persistence).clone();
                 let enabled = *enabled == 1;
-                let result = tasks.create_task(async move {
+                let result = writes.enqueue(&tasks, owner.user_id, async move {
                     let empty = PotionConfig::default().snapshot(false);
                     persistence.save_potion_switch(owner, character, enabled, empty.body()).await
                 });
@@ -140,7 +142,7 @@ pub(crate) fn handle_input(
                 let body = config.body().to_vec();
                 let section = *section;
                 let header_option = (section != 1).then(|| config_bytes[2]);
-                let result = tasks.create_task(async move {
+                let result = writes.enqueue(&tasks, owner.user_id, async move {
                     persistence
                         .save_macro_settings(owner, character, section, header_option, &body)
                         .await

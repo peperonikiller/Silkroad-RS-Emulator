@@ -140,6 +140,7 @@ pub(crate) fn preferences(
     persistence: Res<CharacterPersistenceResource>,
     server: Res<ServerId>,
     tasks: Res<TaskCreator>,
+    mut writes: ResMut<crate::persistence::ProgressionWrites>,
 ) {
     pending.retain_mut(|write| {
         let result = write.result.try_recv();
@@ -188,7 +189,7 @@ pub(crate) fn preferences(
             server_id: server.0,
         };
         let db = (*persistence).clone();
-        let result = tasks.create_task(async move { db.mark_guide_seen(owner, character, flags).await });
+        let result = writes.enqueue(&tasks, owner.user_id, async move { db.mark_guide_seen(owner, character, flags).await });
         pending.push(GuideWrite {
             entity: request.player,
             character,

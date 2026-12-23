@@ -224,17 +224,18 @@ pub(crate) fn persist_chest_capacity(
     new_capacity: u8,
 ) {
     let pool = pool.clone();
-    let _ = writes.enqueue(tasks, user_id, async move {
-        if let Err(error) = sqlx::query(
-            "INSERT INTO account_chest (user_id, capacity) VALUES ($1, $2) \
-             ON CONFLICT (user_id) DO UPDATE SET capacity = EXCLUDED.capacity",
-        )
-        .bind(user_id)
-        .bind(i16::from(new_capacity))
-        .execute(&pool)
-        .await
-        {
-            tracing::error!(%error, user_id, "Failed to persist chest capacity");
+    writes.save(tasks, user_id, "chest capacity", move || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO account_chest (user_id, capacity) VALUES ($1, $2) \
+                 ON CONFLICT (user_id) DO UPDATE SET capacity = EXCLUDED.capacity",
+            )
+            .bind(user_id)
+            .bind(i16::from(new_capacity))
+            .execute(&pool)
+            .await
+            .map(drop)
         }
     });
 }

@@ -14,6 +14,7 @@ use crate::game::inventory::clear_persisted_speed_drug;
 use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, roll_and_apply_debuffs};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
+use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
@@ -159,8 +160,7 @@ pub(crate) fn handle_action(
     lookup: Res<EntityLookup>,
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
-    tasks: Res<TaskCreator>,
-    pool: Res<DbPool>,
+    (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
     mut reader: MessageReader<PlayerInputEvent<PerformAction>>,
 ) {
     #[cfg(feature = "riding-horses")]
@@ -537,7 +537,7 @@ pub(crate) fn handle_action(
                                     },
                                 ));
                                 if let Some(p) = player {
-                                    clear_persisted_speed_drug(&tasks, &pool, p.character.id);
+                                    clear_persisted_speed_drug(&mut writes, &tasks, &pool, &p);
                                 }
                             }
                             client.send(PerformActionResponse::Do(DoActionResponseCode::Success));

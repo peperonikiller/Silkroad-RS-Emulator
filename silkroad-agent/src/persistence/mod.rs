@@ -1,7 +1,7 @@
 use crate::comp::gold::GoldPouch;
-use crate::comp::inventory::PlayerInventory;
+use crate::comp::inventory::{save_inventory, PlayerInventory};
 use crate::comp::exp::{Experienced, Leveled, SP};
-use crate::comp::player::Player;
+use crate::comp::player::{Player, StatPoints};
 use crate::comp::pos::Position;
 use crate::comp::{Health, Mana};
 use crate::config::GameConfig;
@@ -18,15 +18,10 @@ use bevy::ptr::Ptr;
 use bevy::time::common_conditions::on_timer;
 use silkroad_game_base::{ChangeProvided, ChangeTracked, ToOptimizedChange};
 use sqlx::PgPool;
-use silkroad_agent_persistence::SavedProgression;
-use std::collections::{HashMap, HashSet};
-use std::future::Future;
+use silkroad_agent_persistence::{SavedProgression, SavedStats};
 use std::mem;
-use tokio::task::JoinHandle;
-use tokio::sync::{oneshot, watch};
-use std::ops::Deref;
+use std::sync::Arc;
 use std::time::Duration;
-use tracing::error;
 
 mod apply;
 
@@ -52,106 +47,63 @@ struct PersistenceInfo {
 #[derive(Resource, Default)]
 struct PersistedComponents(Vec<PersistenceInfo>);
 
+mod paired;
+mod queue;
+pub(crate) use paired::{BalanceHold, BalanceWrite, HeldForReload, PairedWrite};
+pub(crate) use queue::{ProgressionWrites, WriteOutcome};
+
 #[derive(Resource, Default)]
 pub(crate) struct VitalWrites {
-    pending: HashMap<u32, JoinHandle<()>>,
-    // Includes the interval between COMMIT and applying its result in the world.
-    held_balances: HashSet<u32>,
-}
-
-mod paired;
-pub(crate) use paired::{BalanceWrite, PairedWrite};
-
-/// Quest transitions, progression checkpoints, and rejoin snapshots must
-/// observe the same order even when a socket closes with a write in flight.
-#[derive(Resource, Default)]
-pub(crate) struct ProgressionWrites(HashMap<i32, watch::Receiver<bool>>);
-
-impl ProgressionWrites {
-    /// A ground gold pickup has no inventory row. Queue its balance on
-    /// the same account tail as trades, even when the periodic save is far
-    /// away. Never overwrite an unrelated balance to make a trade succeed.
-    pub(crate) fn ground_gold(
-        &mut self,
-        vitals: &mut VitalWrites,
-        tasks: &TaskCreator,
-        pool: &PgPool,
-        account: i32,
-        character: u32,
-        pouch: &mut GoldPouch,
-        after: u64,
-    ) -> bool {
-        let (Ok(old), Ok(new)) = (i64::try_from(pouch.amount()), i64::try_from(after)) else {
-            return false;
-        };
-        if old == new || vitals.held_balances.contains(&character) {
-            return false;
-        }
-        let previous = vitals.take_pending(character);
-        let pool = pool.clone();
-        let _ = self.enqueue(tasks, account, async move {
-            if let Some(task) = previous {
-                let _ = task.await;
-            }
-            let result = sqlx::query(
-                "UPDATE characters SET gold=$1 WHERE id=$2 AND user_id=$3 AND gold IN ($4, $1) RETURNING id",
-            )
-            .bind(new)
-            .bind(character as i32)
-            .bind(account)
-            .bind(old)
-            .fetch_one(&pool)
-            .await;
-            if let Err(error) = result {
-                error!(%error, character, "Ground gold save did not match the stored wallet");
-            }
-        });
-        *pouch = GoldPouch::new(after);
-        true
-    }
-
-    pub(crate) fn enqueue<T: Send + 'static>(
-        &mut self,
-        tasks: &TaskCreator,
-        user_id: i32,
-        work: impl Future<Output = T> + Send + 'static,
-    ) -> oneshot::Receiver<T> {
-        let (done, tail) = watch::channel(false);
-        let previous = self.0.insert(user_id, tail);
-        tasks.create_task(async move {
-            if let Some(mut previous) = previous {
-                let _ = previous.wait_for(|finished| *finished).await;
-            }
-            let result = work.await;
-            let _ = done.send(true);
-            result
-        })
-    }
+    held_balances: paired::HeldBalances,
 }
 
 impl VitalWrites {
-    pub(crate) fn take_pending(&mut self, id: u32) -> Option<JoinHandle<()>> {
-        self.pending.remove(&id)
+    pub(crate) fn held(&self, character: u32) -> bool {
+        self.held_balances.contains(character)
     }
 
-    pub(crate) fn enqueue(&mut self, tasks: &TaskCreator, pool: &PgPool, id: u32, mut snapshot: VitalSnapshot) {
+    pub(crate) fn enqueue(
+        &mut self,
+        writes: &mut ProgressionWrites,
+        tasks: &TaskCreator,
+        pool: &PgPool,
+        account: i32,
+        id: u32,
+        mut snapshot: VitalSnapshot,
+    ) {
         // A periodic or disconnect save can capture the pre-exchange wallet
         // while both inventory rows and balances are changing together.
-        if self.held_balances.contains(&id) {
+        if self.held(id) {
             snapshot.skip_balance();
         }
-        let previous = self.pending.remove(&id);
-        let pool = pool.clone();
-        let task = tasks.spawn(async move {
-            if let Some(previous) = previous {
-                let _ = previous.await;
-            }
-            if let Err(error) = snapshot.apply(id, &pool).await {
-                error!(%error, character_id = id, "Could not save character location and vitals");
-            }
-        });
-        self.pending.insert(id, task);
+        save_all(writes, tasks, pool, account, id, "location and vitals", vec![Box::new(snapshot)]);
     }
+}
+
+/// Save values that belong together. Each of them must be safe to repeat.
+fn save_all(
+    writes: &mut ProgressionWrites,
+    tasks: &TaskCreator,
+    pool: &PgPool,
+    account: i32,
+    character: u32,
+    what: &'static str,
+    changes: Vec<Box<dyn ApplyToDatabase>>,
+) {
+    if changes.is_empty() {
+        return;
+    }
+    let changes: Arc<[_]> = changes.into();
+    let pool = pool.clone();
+    writes.save(tasks, account, what, move || {
+        let (changes, pool) = (changes.clone(), pool.clone());
+        async move {
+            for change in changes.iter() {
+                change.apply(character, &pool).await?;
+            }
+            Ok::<_, sqlx::Error>(())
+        }
+    });
 }
 
 pub struct PersistencePlugin;
@@ -166,6 +118,7 @@ impl Plugin for PersistencePlugin {
         app.init_resource::<PersistedComponents>()
             .init_resource::<VitalWrites>()
             .init_resource::<ProgressionWrites>()
+            .add_systems(Update, queue::end_failed_sessions)
             .add_systems(PostUpdate, (apply_changes_combined, record_character_logout))
             .add_systems(PostUpdate, save_inventory_changes.before(apply_changes_combined))
             .add_systems(
@@ -258,29 +211,21 @@ fn collect_changes<T: ChangeTracked + Component<Mutability = bevy::ecs::componen
 
 fn apply_changes<T: ChangeTracked + Component<Mutability = bevy::ecs::component::Mutable>>(
     mut query: Query<(&Player, &mut PersistenceCollection<T>)>,
+    mut writes: ResMut<ProgressionWrites>,
     task_creator: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) where
     T::ChangeItem: ApplyToDatabase,
 {
     for (player, mut changes) in query.iter_mut() {
-        let changes = mem::take(&mut changes.changes);
-        let optimized = changes.optimize();
-        let character_id = player.character.id;
-        let pool = pool.deref().deref().clone();
-        task_creator.spawn(async move {
-            for change in optimized {
-                if let Err(e) = change.apply(character_id, &pool).await {
-                    error!(error = %e, character_id = character_id, "Could not apply update");
-                }
-            }
-        });
+        save_tracked(&mut writes, &task_creator, &pool, player, &mut changes);
     }
 }
 
 fn apply_changes_exit<T: ChangeTracked + Component<Mutability = bevy::ecs::component::Mutable>>(
     mut query: Query<(&Player, &mut PersistenceCollection<T>)>,
     mut event_reader: MessageReader<ClientDisconnectedEvent>,
+    mut writes: ResMut<ProgressionWrites>,
     task_creator: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) where
@@ -288,19 +233,26 @@ fn apply_changes_exit<T: ChangeTracked + Component<Mutability = bevy::ecs::compo
 {
     for event in event_reader.read() {
         if let Ok((player, mut changes)) = query.get_mut(event.0) {
-            let changes = mem::take(&mut changes.changes);
-            let optimized = changes.optimize();
-            let character_id = player.character.id;
-            let pool = pool.deref().deref().clone();
-            task_creator.spawn(async move {
-                for change in optimized {
-                    if let Err(e) = change.apply(character_id, &pool).await {
-                        error!(error = %e, character_id = character_id, "Could not apply update");
-                    }
-                }
-            });
+            save_tracked(&mut writes, &task_creator, &pool, player, &mut changes);
         }
     }
+}
+
+fn save_tracked<T: ChangeTracked + Component<Mutability = bevy::ecs::component::Mutable>>(
+    writes: &mut ProgressionWrites,
+    tasks: &TaskCreator,
+    pool: &PgPool,
+    player: &Player,
+    changes: &mut PersistenceCollection<T>,
+) where
+    T::ChangeItem: ApplyToDatabase,
+{
+    let changes = mem::take(&mut changes.changes)
+        .optimize()
+        .into_iter()
+        .map(|change| Box::new(change) as Box<dyn ApplyToDatabase>)
+        .collect();
+    save_all(writes, tasks, pool, player.user.id, player.character.id, "skills or hotbar", changes);
 }
 
 pub(crate) fn flush_inventory(
@@ -310,18 +262,17 @@ pub(crate) fn flush_inventory(
     player: &Player,
     inventory: &mut PlayerInventory,
 ) {
-    let changes = inventory.changes();
+    // A move or swap would do something else when it is repeated after a lost
+    // acknowledgement. The final content of every touched slot does not.
+    let changes: Arc<[_]> = inventory.take_final_slots().into();
     if changes.is_empty() {
         return;
     }
     let character_id = player.character.id;
     let pool = pool.clone();
-    let _ = writes.enqueue(tasks, player.user.id, async move {
-        for change in changes.optimize() {
-            if let Err(error) = change.apply(character_id, &pool).await {
-                error!(%error, character_id, "Could not save inventory change");
-            }
-        }
+    writes.save(tasks, player.user.id, "inventory", move || {
+        let (changes, pool) = (changes.clone(), pool.clone());
+        async move { save_inventory(&pool, character_id, &changes, None).await }
     });
 }
 
@@ -339,6 +290,7 @@ fn save_inventory_changes(
 fn record_character_logout(
     mut disconnections: MessageReader<ClientDisconnectedEvent>,
     query: Query<&Player>,
+    mut writes: ResMut<ProgressionWrites>,
     task_creator: Res<TaskCreator>,
     character_persistence: Res<CharacterPersistenceResource>,
 ) {
@@ -349,10 +301,9 @@ fn record_character_logout(
 
         let character_id = player.character.id;
         let character_persistence = (*character_persistence).clone();
-        task_creator.spawn(async move {
-            if let Err(error) = character_persistence.record_logout(character_id).await {
-                error!(character_id, %error, "Could not update last played time");
-            }
+        writes.save(&task_creator, player.user.id, "last played time", move || {
+            let character_persistence = character_persistence.clone();
+            async move { character_persistence.record_logout(character_id).await }
         });
     }
 }
@@ -373,9 +324,12 @@ fn apply_changes_combined(
         };
 
         let character_id = player.character.id;
-        vital_writes.enqueue(&task_creator, &db_pool, character_id, VitalSnapshot::new(position, health, mana, gold));
+        vital_writes.enqueue(
+            &mut progression_writes, &task_creator, &db_pool, player.user.id, character_id,
+            VitalSnapshot::new(position, health, mana, gold),
+        );
         save_progression(&mut progression_writes, &task_creator, &repository, player, &entity);
-        execute_db_update(&components, &task_creator, &db_pool, entity, character_id);
+        execute_db_update(&components, &mut progression_writes, &task_creator, &db_pool, entity, player);
     }
 }
 
@@ -388,13 +342,15 @@ fn apply_changes_periodically(
     mut progression_writes: ResMut<ProgressionWrites>,
     repository: Res<CharacterPersistenceResource>,
 ) {
-    vital_writes.pending.retain(|_, task| !task.is_finished());
-    progression_writes.0.retain(|_, task| !*task.borrow() && task.has_changed().is_ok());
+    progression_writes.forget_finished();
     for (entity, player, position, health, mana, gold) in query.iter() {
         let character_id = player.character.id;
-        vital_writes.enqueue(&task_creator, &db_pool, character_id, VitalSnapshot::new(position, health, mana, gold));
+        vital_writes.enqueue(
+            &mut progression_writes, &task_creator, &db_pool, player.user.id, character_id,
+            VitalSnapshot::new(position, health, mana, gold),
+        );
         save_progression(&mut progression_writes, &task_creator, &repository, player, &entity);
-        execute_db_update(&components, &task_creator, &db_pool, entity, character_id);
+        execute_db_update(&components, &mut progression_writes, &task_creator, &db_pool, entity, player);
     }
 }
 
@@ -414,36 +370,33 @@ fn save_progression(
         exp: exp.experience(),
         sp_exp: exp.sp_experience(),
         sp: sp.current(),
+        stats: entity.get::<StatPoints>().map(|points| SavedStats {
+            strength: points.stats().strength(),
+            intelligence: points.stats().intelligence(),
+            points: points.remaining_points(),
+        }),
         settled_quests: entity.get::<QuestJournal>().map_or_else(Vec::new, QuestJournal::settled_rewards),
     };
     let id = player.character.id;
     let repository = repository.clone();
-    let _ = writes.enqueue(tasks, player.user.id, async move {
-        if let Err(error) = repository.save_progression(id, snapshot).await {
-            error!(%error, character_id = id, "Could not save character progression");
-        }
+    writes.save(tasks, player.user.id, "progression", move || {
+        let (repository, snapshot) = (repository.clone(), snapshot.clone());
+        async move { repository.save_progression(id, snapshot).await }
     });
 }
 
 fn execute_db_update(
     components: &PersistedComponents,
+    writes: &mut ProgressionWrites,
     task_creator: &TaskCreator,
     db_pool: &PgPool,
     entity: EntityRef,
-    character_id: u32,
+    player: &Player,
 ) {
-    for config in components.0.iter() {
-        let Ok(ptr) = entity.get_by_id(config.component) else {
-            continue;
-        };
-
-        let change = (config.change_provider)(ptr);
-        let pool = db_pool.clone();
-
-        task_creator.spawn(async move {
-            if let Err(e) = change.apply(character_id, &pool).await {
-                error!(error = %e, character_id = character_id, "Could not apply update");
-            }
-        });
-    }
+    let changes = components
+        .0
+        .iter()
+        .filter_map(|config| Some((config.change_provider)(entity.get_by_id(config.component).ok()?)))
+        .collect();
+    save_all(writes, task_creator, db_pool, player.user.id, player.character.id, "masteries", changes);
 }
