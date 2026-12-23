@@ -76,6 +76,13 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
         },
         Err(other) => other,
     };
+    let packet = match crate::game::stall::classify(packet) {
+        Ok(request) => {
+            cmd.write_message(PlayerInputEvent::new(entity, request));
+            return Ok(());
+        },
+        Err(other) => other,
+    };
     use silkroad_protocol::community::*;
     #[cfg(feature = "riding-horses")]
     if matches!(packet.opcode(), silkroad_protocol::mounts::RideRequest::ID | silkroad_protocol::mounts::CompanionRequest::ID) {
@@ -208,21 +215,23 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
 }
 
 pub(crate) fn handle_packet_inputs(
-    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>)>,
+    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>)>,
     mut cmd: Commands,
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,
     mut disconnect_events: MessageWriter<ClientDisconnectedEvent>,
     mut unhandled: Local<LogLimit>,
 ) {
-    for (entity, client, mut last_action, health, recovery) in query.iter_mut() {
+    for (entity, client, mut last_action, health, recovery, stall) in query.iter_mut() {
         let mut had_action = false;
         let budget = if health.is_some() { PACKET_BUDGET } else { LOBBY_PACKET_BUDGET };
         for _ in 0..budget {
             match client.next_received() {
                 Ok(Some(Received { packet, length })) => {
                     had_action = true;
-                    if !accepts_player_packet(packet.opcode(), health, recovery, time.elapsed()) {
+                    if !accepts_player_packet(packet.opcode(), health, recovery, time.elapsed())
+                        || (stall && crate::game::stall::blocked_for_owner(packet.opcode()))
+                    {
                         continue;
                     }
 

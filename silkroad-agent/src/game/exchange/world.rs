@@ -88,6 +88,7 @@ impl View for Live<'_, '_> {
             account: row.player.user.id,
             accepts: row.player.preferences.accepts_trades(),
             blocked: inventory.quest_pending
+                || inventory.market_held
                 || row.shopping
                 || row.recovery
                 || row.returning

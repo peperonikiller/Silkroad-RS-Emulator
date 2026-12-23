@@ -76,6 +76,7 @@ pub(crate) mod recovery;
 mod scroll;
 mod spawn;
 pub(crate) mod starter_gear;
+pub(crate) mod stall;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
@@ -91,6 +92,7 @@ impl Plugin for GamePlugin {
         #[cfg(feature = "riding-horses")]
         mounts::install(app);
         prompts::install(app);
+        stall::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

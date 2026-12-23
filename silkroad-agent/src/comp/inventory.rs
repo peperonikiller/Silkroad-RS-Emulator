@@ -14,6 +14,8 @@ pub(crate) struct PlayerInventory {
     /// Owned by an accepted exchange until both players cancel or reconcile.
     /// Separate from quest and mail saves so one writer cannot unlock another.
     pub(crate) exchange_held: bool,
+    /// Set for the owner of a stall and while a stall or consignment purchase is saved.
+    pub(crate) market_held: bool,
     /// Ordered like the official client's five most recent sales, per login.
     pub(crate) sold: std::collections::VecDeque<(Item, u64)>,
     pub(crate) wear: Wear,
@@ -175,7 +177,7 @@ async fn apply_change(
 
 impl PlayerInventory {
     pub(crate) fn busy(&self) -> bool {
-        self.quest_pending || self.exchange_held
+        self.quest_pending || self.exchange_held || self.market_held
     }
 
     /// Drain the tracked changes as the present content of each touched slot.
@@ -211,6 +213,7 @@ impl PlayerInventory {
             wear: Wear::default(),
             quest_pending: false,
             exchange_held: false,
+            market_held: false,
         }
     }
 
@@ -266,7 +269,7 @@ impl PlayerInventory {
 
     pub(crate) fn from_loaded(items: &[CharacterWorldItem], size: usize) -> Option<Self> {
         let inventory = Self::from_loaded_inventory(items, size)?;
-        Some(PlayerInventory { inventory, quest_pending: false, exchange_held: false, sold: Default::default(), wear: Wear::default() })
+        Some(PlayerInventory { inventory, quest_pending: false, exchange_held: false, market_held: false, sold: Default::default(), wear: Wear::default() })
     }
 
     #[cfg(test)]
@@ -277,6 +280,7 @@ impl PlayerInventory {
             wear: Wear::default(),
             quest_pending: false,
             exchange_held: false,
+            market_held: false,
         }
     }
 }

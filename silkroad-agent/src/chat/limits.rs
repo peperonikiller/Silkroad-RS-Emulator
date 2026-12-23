@@ -44,7 +44,7 @@ pub(super) fn breaks_line(c: char) -> bool {
 /// One line of chat without control characters. A line break could otherwise
 /// imitate a message from somebody else. `None` when nothing is left to say or
 /// the line is too long.
-pub(super) fn chat_line(text: &str) -> Option<String> {
+pub(crate) fn chat_line(text: &str) -> Option<String> {
     let line: String = text
         .chars()
         .filter_map(|c| match c {

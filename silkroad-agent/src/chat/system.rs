@@ -58,6 +58,7 @@ pub(crate) fn handle_chat(
     mut reader: MessageReader<PlayerInputEvent<ChatMessage>>,
     guilds: Res<super::guild::Directory>,
     parties: Res<Parties>,
+    stalls: Option<Res<crate::game::stall::Stalls>>,
     time: Res<Time>,
     mut rate: Local<ChatRate>,
 ) {
@@ -175,6 +176,18 @@ pub(crate) fn handle_chat(
                 let result = if let Some(members) = parties.members(entity) {
                     let update = ChatUpdate::new(ChatSource::party(player.character.name.clone()), text.clone());
                     for (target, _) in members.iter().filter(|&&member| member != entity).filter_map(|&member| others.get(member).ok()) {
+                        target.send(update.clone());
+                    }
+                    ChatMessageResult::Success
+                } else {
+                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            ChatTarget::Stall => {
+                let result = if let Some(inside) = stalls.as_ref().and_then(|stalls| stalls.others_inside(entity)) {
+                    let update = ChatUpdate::new(ChatSource::stall(player.character.name.clone()), text.clone());
+                    for (target, _) in inside.iter().filter_map(|&other| others.get(other).ok()) {
                         target.send(update.clone());
                     }
                     ChatMessageResult::Success
