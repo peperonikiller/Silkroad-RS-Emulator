@@ -206,12 +206,14 @@ pub(crate) fn input(
                         Ok(AttendanceOutcome::Response(AttendanceResponse::Rewards { items }))
                     },
                     AttendanceRequest::CheckIn => {
+                        // The day and its gift are stored together or not at all.
+                        let mut tx = pool.begin().await?;
                         let insert = sqlx::query(
                             "INSERT INTO account_attendance (user_id, attended_on) VALUES ($1, $2) ON CONFLICT DO NOTHING",
                         )
                         .bind(user)
                         .bind(today)
-                        .execute(&pool)
+                        .execute(&mut *tx)
                         .await?;
                         if insert.rows_affected() == 1 {
                             let month_days: i64 = sqlx::query_scalar(
@@ -220,7 +222,7 @@ pub(crate) fn input(
                             .bind(user)
                             .bind(month_start)
                             .bind(today)
-                            .fetch_one(&pool)
+                            .fetch_one(&mut *tx)
                             .await?;
                             let day_num = month_days.max(1) as u32;
                             if let Some((code, ref_id, amount)) = reward_for_day(day_num) {
@@ -234,9 +236,12 @@ pub(crate) fn input(
                                 .bind(ref_id as i32)
                                 .bind(amount as i16)
                                 .bind(today)
-                                .execute(&pool)
+                                .execute(&mut *tx)
                                 .await?;
+                            } else {
+                                tracing::error!(day_num, "Attendance gift item is missing from the game data");
                             }
+                            tx.commit().await?;
                             Ok(AttendanceOutcome::Response(AttendanceResponse::CheckIn { result: 1 }))
                         } else {
                             Ok(AttendanceOutcome::Response(AttendanceResponse::CheckIn { result: 2 }))

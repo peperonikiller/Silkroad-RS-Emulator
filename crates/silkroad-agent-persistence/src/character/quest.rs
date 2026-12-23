@@ -35,6 +35,9 @@ pub enum QuestWriteResult {
     Saved(StoredQuest),
     Abandoned,
     Rejected,
+    /// The connection was lost at COMMIT, so the change may be stored or not.
+    /// Only a reload can tell.
+    Uncertain,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,7 +56,17 @@ pub struct SavedProgression {
     pub exp: u64,
     pub sp_exp: u64,
     pub sp: u32,
+    /// Level-ups award stat points. They are stored with the level and the
+    /// settled rewards so that a crash cannot keep one without the other.
+    pub stats: Option<SavedStats>,
     pub settled_quests: Vec<u32>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SavedStats {
+    pub strength: u16,
+    pub intelligence: u16,
+    pub points: u16,
 }
 
 pub(super) async fn load(
@@ -142,13 +155,8 @@ pub(super) async fn transition(
             if updated.rows_affected() != 1 || !apply_inventory(&mut tx, character_id, &inventory).await? {
                 return Ok(QuestWriteResult::Rejected);
             }
-            let next_balance = match action {
-                QuestTransition::CompletePaid { balance, price } => Some(balance.checked_sub(price)),
-                QuestTransition::CompleteReward { balance, gold } => Some(balance.checked_add(gold)),
-                _ => None,
-            };
-            if let Some(updated) = next_balance {
-                let Some(remaining) = updated.and_then(|value| i32::try_from(value).ok()) else {
+            if let Some(updated) = settled_balance(action) {
+                let Some(remaining) = updated else {
                     return Ok(QuestWriteResult::Rejected);
                 };
                 sqlx::query("UPDATE characters SET gold = $2 WHERE id = $1")
@@ -168,8 +176,7 @@ pub(super) async fn transition(
                 return Ok(QuestWriteResult::Rejected);
             }
             update_counts(&mut tx, character_id, quest, &row).await?;
-            tx.commit().await?;
-            return Ok(QuestWriteResult::Saved(row));
+            return Ok(committed(tx, QuestWriteResult::Saved(row)).await);
         },
         QuestTransition::CreditKill { index, needed, total } => {
             let Some(mut row) = load_one(&mut tx, character_id, quest).await? else {
@@ -178,8 +185,7 @@ pub(super) async fn transition(
             if row.state == QuestState::Hunting && credit(&mut row, index, needed, total) {
                 update_counts(&mut tx, character_id, quest, &row).await?;
             }
-            tx.commit().await?;
-            return Ok(QuestWriteResult::Saved(row));
+            return Ok(committed(tx, QuestWriteResult::Saved(row)).await);
         },
         QuestTransition::Abandon => {
             let deleted = sqlx::query(
@@ -194,13 +200,43 @@ pub(super) async fn transition(
             if !deleted || !apply_inventory(&mut tx, character_id, &inventory).await? {
                 return Ok(QuestWriteResult::Rejected);
             }
-            tx.commit().await?;
-            return Ok(QuestWriteResult::Abandoned);
+            return Ok(committed(tx, QuestWriteResult::Abandoned).await);
         },
     }
     let row = load_one(&mut tx, character_id, quest).await?;
-    tx.commit().await?;
-    Ok(row.map_or(QuestWriteResult::Rejected, QuestWriteResult::Saved))
+    Ok(committed(tx, row.map_or(QuestWriteResult::Rejected, QuestWriteResult::Saved)).await)
+}
+
+/// The wallet after a turn-in that moves gold. `Some(None)` means that it
+/// cannot be paid or does not fit the bigint column.
+fn settled_balance(action: QuestTransition) -> Option<Option<i64>> {
+    let updated = match action {
+        QuestTransition::CompletePaid { balance, price } => balance.checked_sub(price),
+        QuestTransition::CompleteReward { balance, gold } => balance.checked_add(gold),
+        _ => return None,
+    };
+    Some(updated.and_then(|value| i64::try_from(value).ok()))
+}
+
+#[test]
+fn quest_gold_uses_the_whole_range_of_the_stored_wallet() {
+    let reward = |balance, gold| settled_balance(QuestTransition::CompleteReward { balance, gold });
+    let paid = |balance, price| settled_balance(QuestTransition::CompletePaid { balance, price });
+    assert_eq!(reward(i32::MAX as u64, 2340), Some(Some(2_147_485_987)));
+    assert_eq!(paid(5_000_000_000, 10_000), Some(Some(4_999_990_000)));
+    assert_eq!(reward(i64::MAX as u64 - 1, 1), Some(Some(i64::MAX)));
+    assert_eq!(reward(i64::MAX as u64, 1), Some(None));
+    assert_eq!(reward(u64::MAX, 1), Some(None));
+    assert_eq!(paid(9_999, 10_000), Some(None));
+    assert_eq!(settled_balance(QuestTransition::Complete), None);
+}
+
+/// Everything before COMMIT rolls back on an error. COMMIT itself may not.
+async fn committed(tx: Transaction<'_, Postgres>, result: QuestWriteResult) -> QuestWriteResult {
+    match tx.commit().await {
+        Ok(()) => result,
+        Err(_) => QuestWriteResult::Uncertain,
+    }
 }
 
 async fn update_counts(
@@ -303,6 +339,15 @@ pub(super) async fn save_progression(
         .bind(i32::try_from(progress.sp).map_err(|_| invalid_value(character_id, "sp", progress.sp))?)
         .execute(&mut *tx)
         .await?;
+    if let Some(stats) = progress.stats {
+        sqlx::query("UPDATE characters SET strength = $2, intelligence = $3, stat_points = $4 WHERE id = $1")
+            .bind(character_id)
+            .bind(stats.strength as i16)
+            .bind(stats.intelligence as i16)
+            .bind(stats.points as i16)
+            .execute(&mut *tx)
+            .await?;
+    }
     if !progress.settled_quests.is_empty() {
         let ids: Vec<i32> = progress.settled_quests.into_iter().map(|id| id as i32).collect();
         sqlx::query(

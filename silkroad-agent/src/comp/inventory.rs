@@ -1,6 +1,4 @@
-use crate::persistence::ApplyToDatabase;
 use crate::world::WorldData;
-use async_trait::async_trait;
 use bevy::prelude::*;
 use silkroad_agent_persistence::{storage_slot, CharacterWorldItem};
 use silkroad_data::itemdata::RefItemData;
@@ -47,13 +45,6 @@ impl ChangeTracked for PlayerInventory {
 
     fn changes(&mut self) -> Vec<Self::ChangeItem> {
         self.inventory.changes()
-    }
-}
-
-#[async_trait]
-impl ApplyToDatabase for InventoryChange {
-    async fn apply(&self, character_id: u32, pool: &PgPool) -> Result<(), sqlx::Error> {
-        save_inventory(pool, character_id, std::slice::from_ref(self), None).await
     }
 }
 
@@ -185,6 +176,30 @@ async fn apply_change(
 impl PlayerInventory {
     pub(crate) fn busy(&self) -> bool {
         self.quest_pending || self.exchange_held
+    }
+
+    /// Drain the tracked changes as the present content of each touched slot.
+    /// Saving that twice gives the same result, unlike a repeated move or swap.
+    pub(crate) fn take_final_slots(&mut self) -> Vec<InventoryChange> {
+        let mut touched = Vec::new();
+        for change in self.inventory.changes() {
+            match change {
+                InventoryChange::AddItem { slot, .. }
+                | InventoryChange::ChangeTypeData { slot, .. }
+                | InventoryChange::RemoveItem { slot } => touched.push(slot),
+                InventoryChange::MoveItem { source_slot, target_slot } => touched.extend([source_slot, target_slot]),
+                InventoryChange::Swap { first_slot, second_slot } => touched.extend([first_slot, second_slot]),
+            }
+        }
+        touched.sort_by_key(|&slot| u8::from(slot));
+        touched.dedup();
+        touched
+            .into_iter()
+            .map(|slot| match self.inventory.get_item_at(slot) {
+                Some(&item) => InventoryChange::AddItem { slot, item },
+                None => InventoryChange::RemoveItem { slot },
+            })
+            .collect()
     }
 
     /// A merchant can edit a private copy of the bag and the per-login sale

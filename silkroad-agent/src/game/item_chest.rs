@@ -1,6 +1,7 @@
-use crate::comp::inventory::PlayerInventory;
+use crate::comp::inventory::{apply_inventory_tx, PlayerInventory};
 use crate::comp::net::Client;
 use crate::comp::player::Player;
+use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
 use crate::game::chest::build_item_content_data;
 use crate::input::PlayerInputEvent;
@@ -10,7 +11,7 @@ use crate::world::WorldData;
 use bevy::prelude::*;
 use chrono::{DateTime, Utc};
 use silkroad_definitions::type_id::{ObjectItem, ObjectType};
-use silkroad_game_base::{Item, ItemTypeData, MainInventorySlot, SpawningState};
+use silkroad_game_base::{Inventory, InventoryChange, Item, ItemTypeData, MainInventorySlot, SpawningState};
 use silkroad_protocol::inventory::{ItemInfo, RentInfo};
 use silkroad_protocol::item_chest::{
     ItemChestClaimRequest, ItemChestClaimResponse, ItemChestClaimedSlot, ItemChestClose, ItemChestEntry,
@@ -19,13 +20,14 @@ use silkroad_protocol::item_chest::{
     ITEM_CHEST_ERROR_INVENTORY_FULL, ITEM_CHEST_ERROR_UNAVAILABLE, ITEM_CHEST_SOURCE_EVENT,
     ITEM_CHEST_SOURCE_WEB_GACHA, ITEM_CHEST_SOURCE_WEB_MALL,
 };
+use std::collections::VecDeque;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 const ITEMS_PER_PAGE: usize = 20;
 const FIRST_BAG_SLOT: u8 = 17;
+const MAX_WAITING_CLAIMS: usize = 8;
 
 struct ClaimedChestRow {
-    serial_id: i64,
     item_ref_id: u32,
     amount: u32,
     upgrade_level: u8,
@@ -35,15 +37,32 @@ struct ClaimedChestRow {
 enum ItemChestOutcome {
     List(ItemChestListResponse),
     History(ItemChestHistoryResponse),
-    ClaimedRow(ClaimedChestRow),
-    ClaimFailed(u16),
     NotifyIfPending(bool),
+}
+
+enum ClaimOutcome {
+    /// The entry is marked as claimed and these stacks are in the bag.
+    Delivered(Vec<(MainInventorySlot, Item)>),
+    Refused(u16),
+    /// The connection was lost at COMMIT. Only a reload can tell.
+    Uncertain,
+}
+
+struct PendingClaim {
+    player: Entity,
+    serial_id: i64,
+    result: Receiver<Result<ClaimOutcome, sqlx::Error>>,
 }
 
 type ItemChestQuery = Receiver<Result<ItemChestOutcome, sqlx::Error>>;
 
 #[derive(Resource, Default)]
-pub(crate) struct PendingItemChest(Vec<(Entity, ItemChestQuery)>);
+pub(crate) struct PendingItemChest {
+    queries: Vec<(Entity, ItemChestQuery)>,
+    claims: Vec<PendingClaim>,
+    /// A claim locks the bag, so further ones run after it.
+    waiting: VecDeque<(Entity, i64)>,
+}
 
 pub(crate) fn queue_login_notify_check(
     entity: Entity,
@@ -62,7 +81,7 @@ pub(crate) fn queue_login_notify_check(
         .await?;
         Ok(ItemChestOutcome::NotifyIfPending(has_unclaimed))
     });
-    pending.0.push((entity, rx));
+    pending.queries.push((entity, rx));
 }
 
 pub(crate) fn handle_list_request(
@@ -79,7 +98,7 @@ pub(crate) fn handle_list_request(
         if player.character.state != SpawningState::Finished {
             continue;
         }
-        if pending.0.iter().filter(|(e, _)| *e == event.player).count() >= 8 {
+        if pending.queries.iter().filter(|(e, _)| *e == event.player).count() >= 8 {
             continue;
         }
 
@@ -137,64 +156,117 @@ pub(crate) fn handle_list_request(
                 entries,
             }))
         });
-        pending.0.push((event.player, rx));
+        pending.queries.push((event.player, rx));
     }
 }
 
 pub(crate) fn handle_claim_request(
     mut requests: MessageReader<PlayerInputEvent<ItemChestClaimRequest>>,
-    players: Query<(&Player, &Client, &PlayerInventory)>,
+    mut players: Query<(&Player, &Client, &mut PlayerInventory)>,
+    mut progression: ResMut<ProgressionWrites>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
     mut pending: ResMut<PendingItemChest>,
 ) {
     for event in requests.read() {
-        let Ok((player, client, inventory)) = players.get(event.player) else {
-            continue;
+        if pending.waiting.iter().filter(|(e, _)| *e == event.player).count() < MAX_WAITING_CLAIMS {
+            pending.waiting.push_back((event.player, event.input.serial_id as i64));
+        }
+    }
+    let PendingItemChest { claims, waiting, .. } = &mut *pending;
+    waiting.retain(|&(entity, serial_id)| {
+        if claims.iter().any(|claim| claim.player == entity) {
+            return true;
+        }
+        let Ok((player, client, mut inventory)) = players.get_mut(entity) else {
+            return false;
         };
         if player.character.state != SpawningState::Finished {
-            continue;
+            return false;
         }
         if inventory.busy() {
             client.send(ItemChestClaimResponse::Failure { error_code: ITEM_CHEST_ERROR_UNAVAILABLE });
-            continue;
+            return false;
         }
-        if pending.0.iter().filter(|(e, _)| *e == event.player).count() >= 8 {
-            continue;
-        }
+        // The stored bag must match the one the stacks are placed into.
+        flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
+        inventory.quest_pending = true;
+        let work = claim(
+            (**pool).clone(),
+            player.user.id,
+            player.character.id,
+            player.character.name.clone(),
+            serial_id,
+            inventory.preview(),
+            |ref_id| WorldData::items().find_id(ref_id),
+        );
+        let result = progression.enqueue(&tasks, player.user.id, work);
+        claims.push(PendingClaim { player: entity, serial_id, result });
+        false
+    });
+}
 
-        let pool = (*pool).clone();
-        let user_id = player.user.id;
-        let serial_id = event.input.serial_id as i64;
-        let character_name = player.character.name.clone();
-        let rx = tasks.create_task(async move {
-            let row: Option<(i64, i32, i32, i16, Option<i64>)> = sqlx::query_as(
-                "UPDATE account_item_chest \
-                 SET claimed_at = NOW(), claimed_by_character = $3 \
-                 WHERE id = $1 AND user_id = $2 AND claimed_at IS NULL \
-                 RETURNING id, item_ref_id, amount, upgrade_level, variance",
-            )
-            .bind(serial_id)
-            .bind(user_id)
-            .bind(character_name)
-            .fetch_optional(&pool)
-            .await?;
-
-            match row {
-                Some((id, item_ref_id, amount, upgrade_level, variance)) => {
-                    Ok(ItemChestOutcome::ClaimedRow(ClaimedChestRow {
-                        serial_id: id,
-                        item_ref_id: item_ref_id.max(0) as u32,
-                        amount: amount.max(1) as u32,
-                        upgrade_level: upgrade_level.clamp(0, i16::from(u8::MAX)) as u8,
-                        variance: variance.map(|v| v as u64),
-                    }))
-                },
-                None => Ok(ItemChestOutcome::ClaimFailed(ITEM_CHEST_ERROR_UNAVAILABLE)),
-            }
-        });
-        pending.0.push((event.player, rx));
+/// Mark the entry as claimed and store its item in one transaction. A repeated
+/// claim finds nothing to mark and delivers nothing.
+async fn claim(
+    pool: sqlx::PgPool,
+    user_id: i32,
+    character_id: u32,
+    character_name: String,
+    serial_id: i64,
+    bag: Inventory,
+    find: impl Fn(u32) -> Option<&'static silkroad_data::itemdata::RefItemData>,
+) -> Result<ClaimOutcome, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let row: Option<(i32, i32, i16, Option<i64>)> = sqlx::query_as(
+        "UPDATE account_item_chest \
+         SET claimed_at = NOW(), claimed_by_character = $3 \
+         WHERE id = $1 AND user_id = $2 AND claimed_at IS NULL \
+         RETURNING item_ref_id, amount, upgrade_level, variance",
+    )
+    .bind(serial_id)
+    .bind(user_id)
+    .bind(character_name)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((item_ref_id, amount, upgrade_level, variance)) = row else {
+        return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE));
+    };
+    let row = ClaimedChestRow {
+        item_ref_id: item_ref_id.max(0) as u32,
+        amount: amount.max(1) as u32,
+        upgrade_level: upgrade_level.clamp(0, i16::from(u8::MAX)) as u8,
+        variance: variance.map(|v| v as u64),
+    };
+    let stacks = match find(row.item_ref_id) {
+        Some(item_def) => place_stacks(&bag, build_items_for_claim(item_def, &row)),
+        None => Err(ITEM_CHEST_ERROR_UNAVAILABLE),
+    };
+    // Leaving without COMMIT puts the entry back.
+    let stacks = match stacks {
+        Ok(stacks) => stacks,
+        Err(error_code) => return Ok(ClaimOutcome::Refused(error_code)),
+    };
+    let slots: Vec<i16> = stacks.iter().map(|(slot, _)| i16::from(slot.as_raw())).collect();
+    let occupied: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM character_items WHERE character_id = $1 AND slot = ANY($2))",
+    )
+    .bind(character_id as i32)
+    .bind(slots)
+    .fetch_one(&mut *tx)
+    .await?;
+    if occupied {
+        return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE));
     }
+    let changes: Vec<_> = stacks
+        .iter()
+        .map(|&(slot, item)| InventoryChange::AddItem { slot, item })
+        .collect();
+    apply_inventory_tx(&mut tx, character_id, &changes, None).await?;
+    Ok(match tx.commit().await {
+        Ok(()) => ClaimOutcome::Delivered(stacks),
+        Err(_) => ClaimOutcome::Uncertain,
+    })
 }
 
 pub(crate) fn handle_history_request(
@@ -211,7 +283,7 @@ pub(crate) fn handle_history_request(
         if player.character.state != SpawningState::Finished {
             continue;
         }
-        if pending.0.iter().filter(|(e, _)| *e == event.player).count() >= 8 {
+        if pending.queries.iter().filter(|(e, _)| *e == event.player).count() >= 8 {
             continue;
         }
 
@@ -264,7 +336,7 @@ pub(crate) fn handle_history_request(
                 page: Some(ItemChestHistoryPage { entries }),
             }))
         });
-        pending.0.push((event.player, rx));
+        pending.queries.push((event.player, rx));
     }
 }
 
@@ -278,15 +350,12 @@ pub(crate) fn finish(
     mut progression: ResMut<ProgressionWrites>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
-    pending.0.retain_mut(|(entity, operation)| {
-        if players.get(*entity).is_ok_and(|(_,_,inv)|inv.busy()){return true;}
+    pending.queries.retain_mut(|(entity, operation)| {
         match operation.try_recv() {
             Ok(Ok(outcome)) => {
-                let Ok((client, player, mut inventory)) = players.get_mut(*entity) else {
-                    if let ItemChestOutcome::ClaimedRow(row) = outcome {
-                        rollback_claim(&tasks, &pool, row.serial_id);
-                    }
+                let Ok((client, ..)) = players.get(*entity) else {
                     return false;
                 };
                 match outcome {
@@ -294,30 +363,6 @@ pub(crate) fn finish(
                     ItemChestOutcome::History(packet) => client.send(packet),
                     ItemChestOutcome::NotifyIfPending(true) => client.send(ItemChestNotify),
                     ItemChestOutcome::NotifyIfPending(false) => {},
-                    ItemChestOutcome::ClaimFailed(error_code) => {
-                        client.send(ItemChestClaimResponse::Failure { error_code });
-                    },
-                    ItemChestOutcome::ClaimedRow(row) => {
-                        match deliver_claimed_row(&mut inventory, &row) {
-                            Ok(claimed_slots) => {
-                                flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
-                                tracing::info!(
-                                    user_id = player.user.id,
-                                    character_id = player.character.id,
-                                    serial_id = row.serial_id,
-                                    item_ref_id = row.item_ref_id,
-                                    amount = row.amount,
-                                    slots = claimed_slots.len(),
-                                    "Claimed item from HUD item chest into inventory"
-                                );
-                                client.send(ItemChestClaimResponse::Success { items: claimed_slots });
-                            },
-                            Err(error_code) => {
-                                rollback_claim(&tasks, &pool, row.serial_id);
-                                client.send(ItemChestClaimResponse::Failure { error_code });
-                            },
-                        }
-                    },
                 }
             },
             Ok(Err(error)) => tracing::warn!(%error, "Item chest database request failed"),
@@ -326,37 +371,78 @@ pub(crate) fn finish(
         }
         false
     });
+    pending.claims.retain_mut(|claim| {
+        let outcome = match claim.result.try_recv() {
+            Err(TryRecvError::Empty) => return true,
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, serial_id = claim.serial_id, "Item chest claim rolled back");
+                ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)
+            },
+            Err(TryRecvError::Closed) => ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE),
+        };
+        // After a disconnect the next login loads the item with the bag.
+        let Ok((client, player, mut inventory)) = players.get_mut(claim.player) else {
+            return false;
+        };
+        flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
+        match settle_claim(&mut inventory, outcome) {
+            Some(response) => {
+                if let ItemChestClaimResponse::Success { items } = &response {
+                    tracing::info!(
+                        user_id = player.user.id,
+                        character_id = player.character.id,
+                        serial_id = claim.serial_id,
+                        slots = items.len(),
+                        "Claimed item from HUD item chest into inventory"
+                    );
+                }
+                client.send(response);
+            },
+            None => {
+                tracing::warn!(serial_id = claim.serial_id, "Item chest claim has an unknown result. Reload required.");
+                disconnect.write(ClientDisconnectedEvent(claim.player));
+            },
+        }
+        false
+    });
 }
 
-fn deliver_claimed_row(
-    inventory: &mut PlayerInventory,
-    row: &ClaimedChestRow,
-) -> Result<Vec<ItemChestClaimedSlot>, u16> {
-    let Some(item_def) = WorldData::items().find_id(row.item_ref_id) else {
-        return Err(ITEM_CHEST_ERROR_UNAVAILABLE);
+/// Show a stored claim in the live bag and unlock it. Returns nothing and keeps
+/// the bag locked if only a reload can tell what is stored.
+fn settle_claim(inventory: &mut PlayerInventory, outcome: ClaimOutcome) -> Option<ItemChestClaimResponse> {
+    let response = match outcome {
+        ClaimOutcome::Delivered(stacks) => {
+            let mut next = inventory.preview();
+            let mut items = Vec::with_capacity(stacks.len());
+            for (slot, item) in stacks {
+                if next.get_item_at(slot).is_some() || next.put_item_at(slot, item).is_err() {
+                    return None;
+                }
+                items.push(ItemChestClaimedSlot {
+                    slot: slot.as_raw(),
+                    item: ItemInfo {
+                        rent: RentInfo::Empty,
+                        content: build_item_content_data(&item),
+                    },
+                });
+            }
+            inventory.apply_quest_inventory(next);
+            ItemChestClaimResponse::Success { items }
+        },
+        ClaimOutcome::Refused(error_code) => ItemChestClaimResponse::Failure { error_code },
+        ClaimOutcome::Uncertain => return None,
     };
+    inventory.quest_pending = false;
+    Some(response)
+}
 
-    let stacks = build_items_for_claim(item_def, row);
+fn place_stacks(inventory: &Inventory, stacks: Vec<Item>) -> Result<Vec<(MainInventorySlot, Item)>, u16> {
     let empty_slots = collect_empty_bag_slots(inventory, stacks.len());
     if empty_slots.len() < stacks.len() {
         return Err(ITEM_CHEST_ERROR_INVENTORY_FULL);
     }
-
-    let mut delivered = Vec::with_capacity(stacks.len());
-    for (slot, item) in empty_slots.into_iter().zip(stacks) {
-        if inventory.put_item_at(slot, item).is_err() {
-            return Err(ITEM_CHEST_ERROR_INVENTORY_FULL);
-        }
-        delivered.push(ItemChestClaimedSlot {
-            slot: slot.as_raw(),
-            item: ItemInfo {
-                rent: RentInfo::Empty,
-                content: build_item_content_data(&item),
-            },
-        });
-    }
-
-    Ok(delivered)
+    Ok(empty_slots.into_iter().zip(stacks).collect())
 }
 
 fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData, row: &ClaimedChestRow) -> Vec<Item> {
@@ -399,7 +485,7 @@ fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData
     items
 }
 
-fn collect_empty_bag_slots(inventory: &PlayerInventory, needed: usize) -> Vec<MainInventorySlot> {
+fn collect_empty_bag_slots(inventory: &Inventory, needed: usize) -> Vec<MainInventorySlot> {
     let mut slots = Vec::with_capacity(needed);
     for raw in FIRST_BAG_SLOT..(inventory.size() as u8) {
         if let Ok(slot) = inventory.slot_from_raw(raw) {
@@ -412,18 +498,6 @@ fn collect_empty_bag_slots(inventory: &PlayerInventory, needed: usize) -> Vec<Ma
         }
     }
     slots
-}
-
-fn rollback_claim(tasks: &TaskCreator, pool: &DbPool, serial_id: i64) {
-    let pool = (**pool).clone();
-    let _ = tasks.create_task(async move {
-        let _ = sqlx::query(
-            "UPDATE account_item_chest SET claimed_at = NULL, claimed_by_character = NULL WHERE id = $1",
-        )
-        .bind(serial_id)
-        .execute(&pool)
-        .await;
-    });
 }
 
 fn format_history_item_name(item_code: &str) -> String {
@@ -488,7 +562,6 @@ mod tests {
     fn build_items_for_claim_splits_oversized_stacks_cleanly() {
         let potion = consumable_def(12, 50);
         let row = ClaimedChestRow {
-            serial_id: 1,
             item_ref_id: 12,
             amount: 120,
             upgrade_level: 0,
@@ -523,5 +596,125 @@ mod tests {
         assert_eq!(free.len(), 2);
         assert_eq!(free[0].as_raw(), 18);
         assert_eq!(free[1].as_raw(), 19);
+    }
+
+    fn potions(amount: u16) -> Item {
+        Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            reference: consumable_def(12, 50),
+            variance: None,
+            type_data: ItemTypeData::Consumable { amount },
+        }
+    }
+
+    #[test]
+    fn a_claim_that_does_not_fit_is_refused_as_a_whole() {
+        let inv = PlayerInventory::for_test(19); // two bag slots
+        assert!(matches!(
+            place_stacks(&inv, vec![potions(50), potions(50), potions(20)]),
+            Err(ITEM_CHEST_ERROR_INVENTORY_FULL)
+        ));
+        let placed = place_stacks(&inv, vec![potions(50), potions(20)]).unwrap();
+        assert_eq!(placed.iter().map(|(slot, _)| slot.as_raw()).collect::<Vec<_>>(), [17, 18]);
+    }
+
+    #[test]
+    fn a_stored_claim_reaches_the_bag_once_and_is_not_saved_again() {
+        use silkroad_game_base::ChangeTracked;
+        let mut inv = PlayerInventory::for_test(20);
+        let slot = inv.slot_from_raw(17).unwrap();
+        inv.quest_pending = true;
+        let Some(ItemChestClaimResponse::Success { items }) =
+            settle_claim(&mut inv, ClaimOutcome::Delivered(vec![(slot, potions(20))]))
+        else {
+            panic!("claim was not delivered")
+        };
+        assert_eq!(items.len(), 1);
+        assert!(!inv.busy());
+        assert_eq!(inv.get_item_at(slot).unwrap().stack_size(), 20);
+        assert!(inv.changes().is_empty());
+    }
+
+    #[test]
+    fn failed_and_unknown_claims_never_show_an_item() {
+        let mut inv = PlayerInventory::for_test(20);
+        inv.quest_pending = true;
+        assert!(matches!(
+            settle_claim(&mut inv, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)),
+            Some(ItemChestClaimResponse::Failure { error_code: ITEM_CHEST_ERROR_UNAVAILABLE })
+        ));
+        assert!(!inv.busy());
+        inv.quest_pending = true;
+        assert!(settle_claim(&mut inv, ClaimOutcome::Uncertain).is_none());
+        assert!(inv.busy(), "locked until the session is reloaded");
+        assert_eq!(inv.items().count(), 0);
+    }
+
+    #[test]
+    fn repeating_an_inventory_save_cannot_undo_a_swap() {
+        let mut inv = PlayerInventory::for_test(20);
+        let [a, b, c] = [17, 18, 19].map(|raw| inv.slot_from_raw(raw).unwrap());
+        inv.put_item_at(a, potions(10)).unwrap();
+        let mut other = potions(1);
+        other.reference = consumable_def(13, 1);
+        inv.put_item_at(b, other).unwrap();
+        assert_eq!(inv.take_final_slots().len(), 2);
+        inv.move_item(a, b, 10).unwrap(); // swap
+        inv.move_item(a, c, 1).unwrap(); // then on to the free slot
+        let changes = inv.take_final_slots();
+        // Only final contents, so applying the list again changes nothing.
+        assert_eq!(changes.len(), 3);
+        for (change, (raw, id)) in changes.iter().zip([(17, None), (18, Some(12)), (19, Some(13))]) {
+            match change {
+                InventoryChange::AddItem { slot, item } => {
+                    assert_eq!((slot.as_raw(), Some(item.reference.common.ref_id)), (raw, id));
+                },
+                InventoryChange::RemoveItem { slot } => assert_eq!((slot.as_raw(), None), (raw, id)),
+                _ => panic!("a relative change is not safe to repeat"),
+            }
+        }
+        assert!(inv.take_final_slots().is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL, temporary tables only"]
+    async fn a_claim_marks_the_entry_and_stores_the_item_together() -> Result<(), sqlx::Error> {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await?;
+        sqlx::raw_sql(
+            "SET search_path TO pg_temp;
+             CREATE TEMP TABLE account_item_chest (LIKE public.account_item_chest INCLUDING DEFAULTS);
+             CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING DEFAULTS);
+             CREATE UNIQUE INDEX ON character_items (character_id, slot);
+             INSERT INTO account_item_chest (id, user_id, item_ref_id, item_code, amount)
+             VALUES (1, 5, 12, 'ITEM_TEST_12', 60), (2, 5, 99, 'UNKNOWN', 1);",
+        )
+        .execute(&pool)
+        .await?;
+        let run = |id, slots| {
+            claim(pool.clone(), 5, 11, "Fixture".into(), id, PlayerInventory::for_test(slots).preview(), |id| {
+                (id == 12).then(|| consumable_def(12, 50))
+            })
+        };
+        let state = || {
+            sqlx::query_as::<_, (i64, i64)>(
+                "SELECT (SELECT count(*) FROM account_item_chest WHERE claimed_at IS NOT NULL),
+                        (SELECT COALESCE(sum(amount), 0)::bigint FROM character_items)",
+            )
+            .fetch_one(&pool)
+        };
+        // One free slot cannot take two stacks, and unknown items stay claimable.
+        assert!(matches!(run(1, 18).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_INVENTORY_FULL)));
+        assert!(matches!(run(2, 20).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)));
+        assert_eq!(state().await?, (0, 0));
+        assert!(matches!(run(1, 20).await?, ClaimOutcome::Delivered(stacks) if stacks.len() == 2));
+        assert_eq!(state().await?, (1, 60));
+        assert!(matches!(run(1, 20).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)));
+        assert_eq!(state().await?, (1, 60));
+        Ok(())
     }
 }

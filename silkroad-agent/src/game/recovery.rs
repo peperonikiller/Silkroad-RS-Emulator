@@ -19,7 +19,7 @@ use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
 use crate::login::charselect::{send_spawn, send_spawn_extras, starter_gate};
 use crate::game::macro_settings::MacroSession;
-use crate::persistence::{VitalSnapshot, VitalWrites};
+use crate::persistence::{ProgressionWrites, VitalSnapshot, VitalWrites};
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use crate::game::quest::{QuestJournal, QuestSession, StarterQuests};
@@ -133,6 +133,7 @@ pub(crate) fn appoint_return_point(
     persistence: Res<CharacterPersistenceResource>,
     server: Res<ServerId>,
     tasks: Res<TaskCreator>,
+    mut writes: ResMut<ProgressionWrites>,
     mut commands: Commands,
 ) {
     let mut pending = HashSet::new();
@@ -158,7 +159,7 @@ pub(crate) fn appoint_return_point(
         let previous = player.return_teleport_id;
         let teleport_id = gate.teleport_id;
         let persistence = (*persistence).clone();
-        let result = tasks.create_task(async move {
+        let result = writes.enqueue(&tasks, owner.user_id, async move {
             persistence.set_return_point(owner, id, previous, teleport_id).await
         });
         commands.entity(request.player).insert(ReturnPointSave { teleport_id, result });
@@ -403,6 +404,7 @@ pub(crate) fn finish_reset(
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
     mut vital_writes: ResMut<VitalWrites>,
+    mut writes: ResMut<ProgressionWrites>,
     mut commands: Commands,
     starter_quests: Res<StarterQuests>,
 ) {
@@ -460,8 +462,10 @@ pub(crate) fn finish_reset(
         player.recovery.phase = Phase::AwaitingFinish;
         player.recovery.deadline = time.elapsed() + Duration::from_secs(settings.client_timeout.into());
         vital_writes.enqueue(
+            &mut writes,
             &tasks,
             &pool,
+            player.player.user.id,
             character.id,
             VitalSnapshot::new(&player.position, &player.health, &player.mana, &player.gold),
         );
