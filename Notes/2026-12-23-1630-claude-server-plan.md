@@ -2,7 +2,7 @@
 
 Claude · Handoff · Owner request. Plan the server work needed for the official 1.696 client to run fully.
 
-**Branch and pull request:** `docs/official-client-server-plan`, not opened yet
+**Branch and pull request:** `docs/official-client-server-plan`, [server](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/18)
 
 **Matching work in the other repository:** none. Rust client work is out of scope.
 
