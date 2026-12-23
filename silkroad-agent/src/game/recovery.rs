@@ -395,6 +395,16 @@ pub(crate) struct RecoveringPlayer {
     macro_session: &'static mut MacroSession,
 }
 
+// A death in the same tick as the teleport request can still reach this point
+// with no HP. Keep it dead so that the normal revival options work on arrival.
+fn settle_life(player: &mut EntityCommands, health: &Health) {
+    if health.is_dead() {
+        player.remove::<Idle>().insert(Dead);
+    } else {
+        player.remove::<Dead>().insert(Idle);
+    }
+}
+
 pub(crate) fn finish_reset(
     mut requests: MessageReader<PlayerInputEvent<WorldResetReady>>,
     mut players: Query<RecoveringPlayer>,
@@ -443,7 +453,7 @@ pub(crate) fn finish_reset(
         player.goals.reset();
         player.queue.clear();
         *player.damage = DamageReceiver::default();
-        commands.entity(request.player).remove::<Dead>().insert(Idle);
+        settle_life(&mut commands.entity(request.player), &player.health);
 
         let mut character = player.player.character.clone();
         character.level = player.level.current_level();
@@ -498,6 +508,72 @@ pub(crate) fn expire_recovery(
     for (entity, recovery) in &recovering {
         if time.elapsed() >= recovery.deadline {
             disconnect.write(ClientDisconnectedEvent(entity));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::comp::status::ActiveStatusEffects;
+    use crate::event::EntityDeath;
+    use crate::sync::SynchronizationCollector;
+    use silkroad_game_base::{BadStatusType, GlobalPosition};
+
+    #[test]
+    fn damage_over_time_waits_for_the_teleport_and_kills_normally_afterwards() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<EntityLookup>()
+            .init_resource::<SynchronizationCollector>()
+            .add_message::<EntityDeath>()
+            .add_systems(Update, super::super::status::tick_status_and_buffs);
+        let position = Position::new(GlobalPosition(Vector3::new(1., 0., 1.)), Heading(0.));
+        let mut status = ActiveStatusEffects::default();
+        status.bad_status.apply(BadStatusType::Burn, 60_000, 500, 1, 7);
+        let player = app
+            .world_mut()
+            .spawn((
+                GameEntity { unique_id: 1, ref_id: 1 },
+                position,
+                Health::new(100),
+                status,
+                DamageReceiver::default(),
+                AgentStateQueue::default(),
+                Recovery { phase: Phase::AwaitingFinish, deadline: Duration::MAX },
+            ))
+            .id();
+        let mut tick = |app: &mut App| {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(2));
+            app.update();
+            let deaths = app.world_mut().resource_mut::<Messages<EntityDeath>>().drain().count();
+            (app.world().get::<Health>(player).unwrap().current_health, deaths)
+        };
+        assert_eq!(tick(&mut app), (100, 0));
+        app.world_mut().entity_mut(player).remove::<Recovery>();
+        assert_eq!(tick(&mut app), (0, 1));
+        // The lethal tick also credits only the HP that was left.
+        assert_eq!(app.world().get::<DamageReceiver>(player).unwrap().total_damage_of(7), 100);
+    }
+
+    #[test]
+    fn a_reset_never_leaves_a_player_alive_without_hp() {
+        let mut world = World::new();
+        for (hp, dead) in [(0, true), (1, false)] {
+            let mut health = Health::new(100);
+            health.current_health = hp;
+            for start_dead in [true, false] {
+                let player = world.spawn_empty().id();
+                if start_dead {
+                    world.entity_mut(player).insert(Dead);
+                } else {
+                    world.entity_mut(player).insert(Idle);
+                }
+                settle_life(&mut world.commands().entity(player), &health);
+                world.flush();
+                let player = world.entity(player);
+                assert_eq!((player.contains::<Dead>(), player.contains::<Idle>()), (dead, !dead));
+            }
         }
     }
 }

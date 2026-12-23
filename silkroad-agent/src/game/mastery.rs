@@ -94,7 +94,8 @@ pub(crate) fn learn_skill(
             continue;
         }
 
-        if super::revival::is_followup(&skill.id) || skill.mastery.is_none() || !skill_book.next_rank(skill.group, skill.level) {
+        if super::revival::is_followup(&skill.id) || crate::agent::chain::is_follow_up(skill.ref_id)
+            || skill.mastery.is_none() || !skill_book.next_rank(skill.group, skill.level) {
             client.send(LearnSkillResponse::Failure(LevelUpMasteryError::MasteryMaxLevel));
             continue;
         }

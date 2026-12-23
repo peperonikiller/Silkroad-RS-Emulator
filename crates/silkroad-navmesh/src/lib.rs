@@ -38,6 +38,7 @@ fn get_path_for_region(region: Region) -> String {
 
 const MAP_INFO_FILE: &str = "navmesh/mapinfo.mfo";
 
+#[derive(Default)]
 pub struct GlobalNavmesh {
     loaded_meshes: HashMap<Region, Arc<NavmeshContainer>>,
     loaded_objects: HashMap<u32, Arc<Object>>,

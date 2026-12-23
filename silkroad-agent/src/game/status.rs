@@ -1,11 +1,12 @@
 use crate::agent::goal::GoalTracker;
-use crate::agent::state::{AgentState, AgentStateQueue, Dead, Idle, Moving, PerformingSkill, Transition};
+use crate::agent::state::{AgentState, AgentStateQueue, Dead, Idle, PerformingSkill, Transition};
 use crate::comp::damage::{DamageReceiver, Invincible};
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::status::{ActiveSkillBuff, ActiveStatusEffects};
 use crate::comp::{EntityReference, GameEntity, Health};
 use crate::event::EntityDeath;
+use crate::game::recovery::Recovery;
 use crate::sync::{SynchronizationCollector, Update};
 use crate::world::EntityLookup;
 use bevy::prelude::*;
@@ -292,7 +293,7 @@ pub(crate) fn tick_status_and_buffs(
             Option<&mut Player>,
             Option<&Invincible>,
             Has<PerformingSkill>,
-            Has<Moving>,
+            Has<Recovery>,
         ),
         Without<Dead>,
     >,
@@ -314,7 +315,7 @@ pub(crate) fn tick_status_and_buffs(
         mut player_opt,
         invincible,
         is_performing_skill,
-        is_moving,
+        recovering,
     ) in query.iter_mut()
     {
         if health.is_dead() {
@@ -335,8 +336,10 @@ pub(crate) fn tick_status_and_buffs(
 
         // 2. Tick BadStatus DoTs & durations
         let outcome = status.bad_status.tick(dt_ms);
-        if outcome.dot_damage > 0 && invincible.is_none() {
-            let dot_dmg = outcome.dot_damage;
+        // Direct hits already skip a loading player. Damage over time must too:
+        // a death here would be lost in the world reset.
+        if outcome.dot_damage > 0 && invincible.is_none() && !recovering {
+            let dot_dmg = outcome.dot_damage.min(health.current_health);
             if outcome.dot_source_uid != 0 {
                 damage_receiver.record_damage(outcome.dot_source_uid, u64::from(dot_dmg));
             }
@@ -395,9 +398,7 @@ pub(crate) fn tick_status_and_buffs(
             }
             cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
         }
-        if status.is_movement_blocked() && is_moving {
-            cmd.entity(entity).try_remove::<Moving>().try_insert(Idle);
-        }
+        // The movement system stops blocked walkers and tells the clients.
 
         // 4. Broadcast 0x3057 Status bitmask whenever active debuffs change
         let current_mask = status.bad_status.bitmask_u32();
@@ -420,11 +421,11 @@ pub(crate) fn tick_status_and_buffs(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use silkroad_data::skilldata::{AutoAttack, SkillTimings, TargetOption};
 
-    fn dummy_skill(type_: SkillType, params: Vec<SkillParam>) -> RefSkillData {
+    pub(crate) fn dummy_skill(type_: SkillType, params: Vec<SkillParam>) -> RefSkillData {
         RefSkillData {
             ref_id: 9001,
             group: 100,

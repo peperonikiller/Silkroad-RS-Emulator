@@ -8,7 +8,11 @@ use crate::comp::net::Client;
 use crate::comp::player::{Buffed, Player};
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
-use crate::comp::{GameEntity, Health, Mana};
+use crate::comp::{EntityReference, GameEntity, Health, Mana};
+use crate::comp::monster::Monster;
+use crate::event::{DamageReceiveEvent, SkillDefinition};
+use crate::game::attack::hostile_action_allowed;
+use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
 use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, roll_and_apply_debuffs};
@@ -18,7 +22,9 @@ use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
-use silkroad_data::skilldata::SkillParam;
+use silkroad_data::itemdata::RefItemData;
+use silkroad_data::skilldata::{RefSkillData, SkillParam};
+use silkroad_game_base::AttackSkill;
 use silkroad_protocol::combat::{
     ActionTarget, ActionType, DoActionResponseCode, DoActionType, PerformAction, PerformActionError,
     PerformActionResponse, PerformActionUpdate, SkillCastType,
@@ -87,6 +93,28 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
 }
 
+// Debuffs reach as far as an attack with the same weapon and also stop at town borders.
+fn debuff_in_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, from: &Position, to: &Position) -> bool {
+    let range = AttackSkill::get_range_for_attack(skill, weapon) + 20.0;
+    from.distance_to(to) <= range * range
+        && !is_town(from.location().region())
+        && !is_town(to.location().region())
+}
+
+/// A pure debuff draws aggro like an attack that dealt no damage. The empty
+/// secondary event adds threat without a second cast packet or an EXP share.
+pub(super) fn debuff_threat(source: EntityReference, target: EntityReference, skill: &'static RefSkillData, instance: u32)
+    -> DamageReceiveEvent {
+    DamageReceiveEvent {
+        primary: target,
+        source,
+        target,
+        attack: SkillDefinition { secondary_effect: true, skill, instance, prepared: false },
+        hits: Vec::new(),
+        threat_pct: 100,
+    }
+}
+
 // Buffs start only after all target and resource checks succeed. A forced
 // transition also halts continuous movement, which outranks ordinary Idle.
 // Preserve a stationary player's attack goal when applying a weapon imbue.
@@ -113,6 +141,23 @@ fn packed_grass_walk_speed_ranks_keep_moving() {
         }
     }
     assert_eq!(counts, (32, 20));
+}
+
+#[test]
+fn debuffs_reach_as_far_as_attacks_and_not_into_town() {
+    use silkroad_data::skilldata::SkillType;
+    use silkroad_game_base::{GlobalPosition, Heading, LocalPosition};
+    let mut skill = super::status::tests::dummy_skill(SkillType::Action, vec![]);
+    skill.range = 100;
+    let at = |x: f32| Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.));
+    assert!(debuff_in_reach(&skill, None, &at(0.), &at(120.)));
+    assert!(!debuff_in_reach(&skill, None, &at(0.), &at(121.)));
+    assert!(!debuff_in_reach(&skill, None, &at(0.), &at(5_000.)));
+    // Jangan, from data/town-regions-1696.tsv.
+    let town = LocalPosition(silkroad_definitions::Region::new(25000), cgmath::Vector3::new(500., 0., 500.));
+    let town = Position::new(town.to_global(), Heading(0.));
+    assert!(is_town(town.location().region()));
+    assert!(!debuff_in_reach(&skill, None, &town, &town));
 }
 
 #[test]
@@ -157,7 +202,7 @@ pub(crate) fn handle_action(
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
     knowledge: Query<&crate::comp::skill::SkillBook>,
-    lookup: Res<EntityLookup>,
+    targets: (Res<EntityLookup>, Query<(Has<Player>, Has<Monster>)>, MessageWriter<DamageReceiveEvent>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -166,6 +211,8 @@ pub(crate) fn handle_action(
     #[cfg(feature = "riding-horses")]
     let (weapons, rides) = gear;
     let (mut positions, moving) = motion;
+    let (lookup, kinds, mut damage) = targets;
+    let attackable = |target| kinds.get(target).is_ok_and(|(player, _)| hostile_action_allowed(true, player));
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
         let Ok((Some(_), actor, _, _, _, hp, _, status, ..)) = actors.get(cast.actor) else {
@@ -266,6 +313,7 @@ pub(crate) fn handle_action(
             tracing::info!(skill = *ref_id, learned, socket, "skill check");
             if matches!(skill.type_, silkroad_data::skilldata::SkillType::Passive)
                 || !(learned || socket)
+                || crate::agent::chain::is_follow_up(skill.ref_id)
             {
                 if let Ok((Some(client), ..)) = actors.get(event.player) {
                     client.reject_action(PerformActionError::NotLearned);
@@ -330,10 +378,23 @@ pub(crate) fn handle_action(
                         }
                     } else if !skill.target.intersects(T::ENEMY_MONSTER){
                         client.reject_action(PerformActionError::InvalidTarget);continue
+                    } else {
+                        if !kinds.get(main).is_ok_and(|(_, monster)| monster)
+                            || !actors.get(main).is_ok_and(|row| !row.5.is_dead()) {
+                            client.reject_action(PerformActionError::InvalidTarget);
+                            continue;
+                        }
+                        let weapon = weapons.get(event.player).ok().and_then(|bag| bag.weapon()).map(|item| item.reference);
+                        let reachable = positions.get(event.player).is_ok_and(|from| positions.get(main)
+                            .is_ok_and(|to| debuff_in_reach(skill, weapon, from, to)));
+                        if !reachable {
+                            client.reject_action(PerformActionError::InvalidDistance);
+                            continue;
+                        }
                     }
                 }
                 let mut result = ActionType::None;
-                let (caster_uid, resolved_target_uid) = {
+                let (caster, resolved_target_uid) = {
                     let Ok((Some(client), game_entity, mind, _, Some(_), mut health, mut mana, status, _, queue)) =
                         actors.get_mut(event.player)
                     else {
@@ -397,8 +458,9 @@ pub(crate) fn handle_action(
                         ActionTarget::Entity(uid) if *uid != 0 => *uid,
                         _ => game_entity.unique_id,
                     };
-                    (game_entity.unique_id, target_uid)
+                    (*game_entity, target_uid)
                 };
+                let caster_uid = caster.unique_id;
 
                 let instance = match action_ids.next() {
                     0 => action_ids.next(),
@@ -407,9 +469,11 @@ pub(crate) fn handle_action(
 
                 if friendly.is_none() && revive.is_none() && blink.is_none() {
                     if let Some(e)=lookup.get_entity_for_id(resolved_target_uid) {
-                        if let Ok((_,_,_,_,None,hp,_,mut status,..))=actors.get_mut(e) {
+                        if let Ok((_,victim,_,_,None,hp,_,mut status,..))=actors.get_mut(e) {
                             if !hp.is_dead() {
                                 roll_and_apply_debuffs(skill,None,caster_uid,&mut status);
+                                damage.write(debuff_threat(EntityReference(event.player, caster),
+                                    EntityReference(e, *victim), skill, instance));
                             }
                         }
                     }
@@ -469,6 +533,10 @@ pub(crate) fn handle_action(
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
+                        if !attackable(target) {
+                            client.reject_action(PerformActionError::InvalidTarget);
+                            continue;
+                        }
 
                         mind.switch_goal_notified(AgentGoal::attacking(target));
                     },
@@ -497,6 +565,10 @@ pub(crate) fn handle_action(
                                 client.reject_action(PerformActionError::InvalidTarget);
                                 continue;
                             };
+                            if !attackable(target) {
+                                client.reject_action(PerformActionError::InvalidTarget);
+                                continue;
+                            }
 
                             let Some(skill) = WorldData::skills().find_id(*ref_id) else {
                                 client.reject_action(PerformActionError::NotLearned);
