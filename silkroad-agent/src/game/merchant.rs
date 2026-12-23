@@ -442,12 +442,12 @@ pub(super) mod tests {
 
     #[test]
     fn wear_breaks_equipment_and_leaves_ammunition_alone() {
-        use crate::game::damage::wear_hit;
+        use crate::game::damage::{wear_hit, HITS_PER_POINT};
         let mut inv = PlayerInventory::for_test(30);
         bag(&mut inv, 6, weapon(1));
         bag(&mut inv, 7, stack(62, 250, None));
         bag(&mut inv, 1, weapon(22));
-        for _ in 0..9 {
+        for _ in 1..HITS_PER_POINT {
             assert!(wear_hit(&mut inv, true).is_none());
             assert!(wear_hit(&mut inv, false).is_none());
         }
@@ -458,11 +458,39 @@ pub(super) mod tests {
         assert_eq!((hit.slot, hit.durability), (1, 21));
         assert_eq!(inv.get_equipment_item(EquipmentSlot::SecondaryWeapon).unwrap().stack_size(), 250);
         assert_eq!(inv.changes().len(), 2);
-        for _ in 0..10 { assert!(wear_hit(&mut inv, true).is_none()); }
+        for _ in 0..HITS_PER_POINT { assert!(wear_hit(&mut inv, true).is_none()); }
         let mut gold = GoldPouch::new(500);
         repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap();
         assert!(!inv.get_equipment_item(EquipmentSlot::Weapon).unwrap().broken());
         assert_eq!(gold.amount(), 9);
+    }
+
+    #[test]
+    fn wear_counts_every_hundred_hits_separately_and_rotates_defense() {
+        use crate::game::damage::wear_hit;
+        let mut inv = PlayerInventory::for_test(30);
+        bag(&mut inv, 6, weapon(40));
+        bag(&mut inv, 1, weapon(30));
+        bag(&mut inv, 7, weapon(20));
+        for _ in 0..99 {
+            assert!(wear_hit(&mut inv, true).is_none());
+            assert!(wear_hit(&mut inv, false).is_none());
+        }
+        assert!(inv.changes().is_empty());
+        let first = wear_hit(&mut inv, true).unwrap();
+        assert_eq!((first.slot, first.durability), (6, 39));
+        for _ in 0..99 {
+            assert!(wear_hit(&mut inv, true).is_none());
+        }
+        let chest = wear_hit(&mut inv, false).unwrap();
+        assert_eq!((chest.slot, chest.durability), (1, 29));
+        let second = wear_hit(&mut inv, true).unwrap();
+        assert_eq!((second.slot, second.durability), (6, 38));
+        for _ in 0..99 {
+            assert!(wear_hit(&mut inv, false).is_none());
+        }
+        let shield = wear_hit(&mut inv, false).unwrap();
+        assert_eq!((shield.slot, shield.durability), (7, 19));
     }
 
     #[test]

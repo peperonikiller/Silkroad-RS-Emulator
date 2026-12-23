@@ -73,7 +73,7 @@ For each eligible damaged piece, `010636D0` uses the ordinary repair price divid
 
 The 1.696 equipment path from `01060C00` through `0075E730` to `0075EF20`, `00760820` and `00760FB0` interpolates between zero-based PK2 fields 63 and 64 using the low five bits of the item variance. Truncate `low + (high - low) * ((variance & 31) / 31.0f)` after the single-precision calculation. For example, sword 10775 has a range of 47–70. Variance 95 at 63 current durability costs 19 gold to repair. NULL durability reconstructs the rolled maximum on reload. Percentage modifiers from magic options in `01061610` remain outside this calculation until the server models those options.
 
-The local wear rule spends one weapon point per ten landed direct attacks and one rotating armor or shield point per ten direct hits received. Partial counters reset on logout. Periodic ticks and extra splash targets do not multiply wear. Broken items lose their stat contribution and broken weapons block attacks. The wear interval is a server tuning choice.
+The server deducts one weapon durability point every 100 direct hits landed on the primary target. Every 100 direct hits received, one eligible armor piece or shield loses one point in rotation. These counters are independent and reset on logout. Periodic ticks, misses and additional splash targets do not increase weapon wear. Broken items lose their stat contribution and broken weapons block attacks. This interval is a local balance setting in `game/damage.rs`.
 
 ### Reconnect regression
 

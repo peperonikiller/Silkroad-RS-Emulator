@@ -125,7 +125,7 @@ fn worn_gear_storage_transaction_and_reload() -> Result<(), sqlx::Error> {
 
 async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
     use crate::comp::inventory::save_inventory;
-    use crate::game::damage::wear_hit;
+    use crate::game::damage::{wear_hit, HITS_PER_POINT};
 
     let items = crate::world::packed_test_items();
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -180,7 +180,7 @@ async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
     let final_gold = 100000 - fee;
     inv.put_item_at(weapon, sword).unwrap();
     save_inventory(&pool, 11, &inv.changes(), None).await?;
-    for _ in 0..9 {
+    for _ in 1..HITS_PER_POINT {
         assert!(wear_hit(&mut inv, true).is_none());
     }
     assert_eq!(wear_hit(&mut inv, true).unwrap().durability, 69);

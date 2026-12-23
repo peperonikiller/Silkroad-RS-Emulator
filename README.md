@@ -22,6 +22,12 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 
 This is a work in progress. The last local quest audit found 454 available quests out of 1,248 records. A character sees a subset based on location, level, origin and prerequisites. See [quest coverage](docs/npc-quests.md) for outstanding routes and rules.
 
+## Equipment wear and inventory
+
+Weapons lose one durability point every **100 direct hits landed** on the primary target. Every **100 direct hits received**, one armor piece or shield loses one point in rotation. The agent counts the two separately. Partial counts reset on logout. The server sends the updated durability to both clients. The slower wear rate requires an updated agent and no new database migration.
+
+See [equipment checks](docs/equipment-moves.md) for weapon swaps, broken gear, ammunition and passive bonuses. The [merchant notes](docs/npc-merchants.md) cover repair prices, portable hammers, buyback and personal storage. Use a matching Rust client for the updated storage, inventory and shop messages.
+
 ## Checking a skill across clients
 
 The server decides when a cast succeeds, who receives a buff and when it ends. Each client chooses the animation, sound and particles from its installed game data. To investigate a missing effect, start with the official 1.696 client and repeat the same action in the Rust client.
