@@ -2,6 +2,7 @@ use crate::community::GuildInformation;
 use crate::inventory::{BagContent, CharacterSpawnEquipmentItem, CharacterSpawnItemData};
 use crate::movement::{EntityMovementState, Position};
 use crate::skill::{HotbarItem, MasteryData, SkillData};
+use crate::stall::StallSign;
 use crate::wire_entity::{WireEntityCatalog, WireEntityKind};
 use crate::world::{EntityState, InteractOptions, JobType, PlayerKillState, PvpCape};
 use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
@@ -687,6 +688,9 @@ fn is_portal_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+/// 30B8 sets the same value at +0x539.
+const STALL_FLAG: u8 = 3;
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 4)]
 pub enum EntityTypeSpawnData {
@@ -745,6 +749,10 @@ pub enum EntityTypeSpawnData {
         stall_flag: u8,
         guild_title: String,
         guild: GuildInformation,
+        // 00A11D04 compares the flag with 3 and then reads the title at
+        // 00A11D51 and the decoration at 00A11D6E.
+        #[silkroad(when = "stall_flag == STALL_FLAG")]
+        stall: Option<StallSign>,
         unknown_8a4: u8,
         unknown_336: u8,
         unknown_344: u32,
@@ -888,6 +896,7 @@ impl EntityTypeSpawnData {
             stall_flag: 0,
             guild_title,
             guild,
+            stall: None,
             unknown_8a4: 0,
             unknown_336: 0,
             unknown_344: 0,
@@ -895,6 +904,15 @@ impl EntityTypeSpawnData {
             unknown_8fa: 0,
             unknown_8f9: 0,
         }
+    }
+
+    /// Shows the stall of a player to somebody who arrives later.
+    pub fn with_stall(mut self, sign: Option<StallSign>) -> Self {
+        if let EntityTypeSpawnData::Character { stall_flag, stall, .. } = &mut self {
+            *stall_flag = if sign.is_some() { STALL_FLAG } else { 0 };
+            *stall = sign;
+        }
+        self
     }
 
     pub fn monster(
@@ -1188,6 +1206,48 @@ mod tests {
         let decoded = GroupEntitySpawnData::read_from(&mut cursor, &decode_ctx).unwrap();
         assert_eq!(cursor.position() as usize, bytes.len());
         assert_eq!(decoded.content.len(), 3);
+    }
+
+    /// 00A114E0 reads the title and the decoration between the guild and the
+    /// byte at 00A11F0E, and only behind the value 3.
+    #[test]
+    fn a_stall_adds_its_sign_right_after_the_guild() {
+        ensure_test_ref_ids();
+        let ctx = SerdeContext::default();
+        let spawn = || {
+            EntityTypeSpawnData::character(
+                14717, 68, 0, PvpCape::None, true, 49, vec![], 5, vec![], None, 1514,
+                Position::new(25000, 887.0, -35.0, 1055.0, 0),
+                EntityMovementState::standing(crate::movement::MovementType::Running, 0, 0),
+                EntityState::new(
+                    crate::world::AliveState::Alive,
+                    crate::world::ActionState::None,
+                    crate::world::BodyState::None,
+                    16.0, 50.0, 100.0, vec![],
+                ),
+                "Tester".into(), PlayerKillState::None, String::new(), GuildInformation::default(),
+            )
+        };
+        let bytes = |data: &EntityTypeSpawnData| {
+            let mut out = bytes::BytesMut::new();
+            data.write_to(&mut out, &ctx).unwrap();
+            assert_eq!(out.len(), data.byte_size());
+            out.to_vec()
+        };
+        let plain = bytes(&spawn());
+        let sign = StallSign { title: "ab".into(), decoration: 9 };
+        let seller = bytes(&spawn().with_stall(Some(sign.clone())));
+        // Behind the guild: two bytes, two u32 and two more bytes.
+        let tail = plain.len() - 12;
+        assert_eq!(seller[tail..tail + 8], [2, 0, b'a', b'b', 9, 0, 0, 0]);
+        assert_eq!(seller[tail + 8..], plain[tail..]);
+        let flag: Vec<_> = (0..tail).filter(|&i| plain[i] != seller[i]).collect();
+        assert_eq!(flag.len(), 1);
+        assert_eq!((plain[flag[0]], seller[flag[0]]), (0, STALL_FLAG));
+        let mut input = &seller[..];
+        let decoded = EntityTypeSpawnData::read_from(&mut input, &ctx).unwrap();
+        assert!(input.is_empty());
+        assert!(matches!(decoded, EntityTypeSpawnData::Character { stall: Some(read), .. } if read == sign));
     }
 
     #[test]
