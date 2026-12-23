@@ -31,11 +31,21 @@ For a live check, buy a 495 gold charm in each gear tab, verify one new bag item
 
 Ghidra's 1.696 inventory dispatcher at `00876440` selects `00876FE0` for purchase and `00877D00` for sale. The purchase fields are tab and slot bytes, a 16-bit count and a 32-bit NPC ID on requests. The reply has a destination list in place of the NPC ID. The sale reply adds one byte after the NPC ID. The byte gives the new sale history length, from one through five. The client at `00860AC0` drops the oldest entry at capacity and skips `FF`. The UI references the list by zero-based index (`0085F7A0`, `0085C810`).
 
+### Stack totals and fixed packages
+
+The 1.696 reader at `00D9C7A0` treats ordinary consumables with component Data zero differently from fixed packages. For the former it reads only the first destination. The shop branch of `00DAC660` passes the reply count to `01065F90`. The slot writer `00B53250` copies that amount through `0073FF70`. A purchase of three potions into 47 therefore sends 50. Only the three new potions are charged.
+
+For positive Data the same reader iterates once per purchased package. `00876080` reads a byte count and all slot bytes. Each iteration then reads its own rent record through `01063120` and copies the fixed contents into the specified slot. The agent reserves a separate empty slot for each package after planning token deductions. One unavailable slot rejects the entire transaction. The existing limit of one stack's worth of units per order remains in effect. The two clients need matching server and Rust revisions for the changed response.
+
+Run the merchant and buy_item tests, including the optional disposable database rollback test. In the official client, buy 3 potions from NPC 2005 tab 0 slot 0 with 47 already in the bag. Verify 50 and a deduction of 180 gold. At NPC 38655 tab 9 slot 4, buy two packages with 14 tokens of type 38990. Check for two separate stacks of ten items of type 39019. Repeat with insufficient room after token deductions. Compare counts and costs after reconnect. These UI checks are pending. The isolated database test checks atomic writes. The live agent still acknowledges NPC trades before the asynchronous save completes.
+
 ### Buyback
 
 The restore controls at `00B49F40` and `00B507E0` call `00884C40`. Request `7168` carries a 32-bit NPC ID and a one-byte index. The agent restores the sale with `B034 01 22` followed by destination slot, sale index and 16-bit amount. Dispatch at `00876440` leads to `00877C30`. Handler `00E050C0` reads `B168` success 1 or failure 2 with a 16-bit error.
 
 The agent keeps the last five sales per player for the login session, oldest first. The player needs a free bag slot and pays the exact proceeds of the sale. Restoring a sale returns the original item, including quantity, upgrade, variance and wear. Reopening a shop or visiting another merchant retains the list. Price, cross-merchant availability and lifetime are local policy pending official-client tests. A stale index outside the current list is rejected. The wire index carries no item identifier.
+
+The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The item reader `0072D940` fills it from column 31, the NPC resale value. The optional adjustment at `00D1E3F0` and special cases for `MATTR_REPAIR` and `MATTR_NOT_REPARABLE` in `010642B0` still need live comparison.
 
 ### Repair and wear
 

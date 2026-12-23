@@ -204,9 +204,12 @@ pub enum InventoryOperationResponseData {
     BuyItem {
         tab: u8,
         slot: u8,
+        // Absolute stack size for a variable consumable, package count otherwise.
         amount: u16,
         destinations: Vec<u8>,
-        rent_info: RentInfo,
+        // 1.696 reads one rent record per destination, after the complete slot list.
+        #[silkroad(list_type = "calculated", calculate = "destinations.len()")]
+        rent_info: Vec<RentInfo>,
     },
     #[silkroad(value = 0x09)]
     SellItem {
@@ -237,8 +240,8 @@ impl InventoryOperationResponseData {
             tab,
             slot,
             amount,
+            rent_info: vec![RentInfo::Empty; destinations.len()],
             destinations,
-            rent_info: RentInfo::Empty,
         }
     }
 
@@ -1027,6 +1030,23 @@ mod tests {
     }
 
     #[test]
+    fn buy_item_fixed_packages_each_have_a_rent_record() {
+        let result = InventoryOperationResult::Success(InventoryOperationResponseData::buy_item(1, 4, 2, vec![17, 20]));
+        let mut bytes = bytes::BytesMut::new();
+        let ctx = SerdeContext::default();
+        result.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[1, 8, 1, 4, 2, 0, 2, 17, 20, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let mut short = &bytes[..13];
+        assert!(InventoryOperationResult::read_from(&mut short, &ctx).is_err());
+        let mut all = &bytes[..];
+        let decoded = InventoryOperationResult::read_from(&mut all, &ctx).unwrap();
+        assert!(all.is_empty());
+        assert!(matches!(decoded, InventoryOperationResult::Success(
+            InventoryOperationResponseData::BuyItem { destinations, rent_info, .. }
+        ) if destinations == [17, 20] && matches!(rent_info.as_slice(), [RentInfo::Empty, RentInfo::Empty])));
+    }
+
+    #[test]
     fn test_buy_item_response_roundtrip() {
         let resp = InventoryOperationResult::Success(InventoryOperationResponseData::buy_item(0, 9, 1, vec![17]));
         let mut wire = bytes::BytesMut::new();
@@ -1046,7 +1066,7 @@ mod tests {
                 assert_eq!(slot, 9);
                 assert_eq!(amount, 1);
                 assert_eq!(destinations, vec![17]);
-                assert!(matches!(rent_info, RentInfo::Empty));
+                assert!(matches!(rent_info.as_slice(), [RentInfo::Empty]));
             }
             _ => panic!("Expected BuyItem success"),
         }

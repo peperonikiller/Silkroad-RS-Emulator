@@ -506,7 +506,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(slot, 9);
             assert_eq!(amount, 1);
             assert!(!destinations.is_empty());
-            assert!(matches!(rent_info, RentInfo::Empty));
+            assert!(matches!(rent_info.as_slice(), [RentInfo::Empty]));
             let dest_slot = destinations[0];
             assert!(dest_slot >= 17, "expected bag slot >= 17, got {dest_slot}");
             println!("PASS Balbardo 7034 → B034 BuyItem (slot {dest_slot}, RentInfo::Empty)");
