@@ -619,6 +619,17 @@ fn is_gold_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) fn is_pet_scroll_ref(id: u32) -> bool {
+    use silkroad_definitions::type_id::{ObjectSummon, ObjectSummonScroll};
+    cfg!(feature = "v657")
+        && matches!(
+            REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+            Some(ObjectType::Item(ObjectItem::Summon(ObjectSummon::Scroll(
+                ObjectSummonScroll::Attack | ObjectSummonScroll::Ability
+            ))))
+        )
+}
+
 pub(crate) fn is_equipment_ref(id: u32) -> bool {
     matches!(
         REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
@@ -1070,7 +1081,39 @@ mod tests {
             80_001,
             ObjectType::Item(ObjectItem::Trade(silkroad_definitions::type_id::ObjectItemTrade::HunterWeapon)),
         );
+        for (id, kind) in [(7488, 1), (7489, 2)] {
+            let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
         register_ref_id(map);
+    }
+
+    #[cfg(feature = "v657")]
+    #[test]
+    fn unused_pet_scrolls_preserve_following_stack_and_reject_unhandled_states() {
+        use crate::inventory::*;
+        ensure_test_ref_ids();
+        let context = SerdeContext::default();
+        let mut wire = bytes::BytesMut::new();
+        for (id, count) in [(7489, 1), (7488, 1), (5, 300)] {
+            let item = ItemContentData::new_expendable(id, ExpendableItemContentData::new(count));
+            let start = wire.len();
+            item.write_to(&mut wire, &context).unwrap();
+            assert_eq!(wire.len() - start, item.byte_size());
+        }
+        assert_eq!(&wire[..], &[0x41, 0x1d, 0, 0, 1, 0x40, 0x1d, 0, 0, 1, 5, 0, 0, 0, 44, 1]);
+        let mut input = &wire[..];
+        for id in [7489, 7488] {
+            let item = ItemContentData::read_from(&mut input, &context).unwrap();
+            assert_eq!(item.res_id, id);
+            assert!(matches!(item.pet_state, Some(PetScrollState::Unused)));
+            assert!(item.expendable_data.is_none());
+        }
+        let next = ItemContentData::read_from(&mut input, &context).unwrap();
+        assert_eq!(next.expendable_data.unwrap().stack_size, 300);
+        assert!(input.is_empty());
+        wire[4] = 2;
+        assert!(ItemContentData::read_from(&mut &wire[..], &context).is_err());
     }
 
     #[test]

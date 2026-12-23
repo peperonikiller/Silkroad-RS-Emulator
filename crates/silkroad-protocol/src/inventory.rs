@@ -301,12 +301,24 @@ impl ConsignmentResult {
     }
 }
 
+// iSRO 1.696 at 0x01062B49 reads one state byte for a pet scroll in a bag.
+// Other states carry additional pet data. Reject them until that data is supported.
+#[cfg(feature = "v657")]
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
+pub enum PetScrollState {
+    #[silkroad(value = 1)]
+    Unused,
+}
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 pub struct ItemContentData {
     pub res_id: u32,
     #[silkroad(when = "crate::runtime::is_equipment_id(res_id)")]
     pub equipment_data: Option<EquipmentItemContentData>,
-    #[silkroad(when = "!crate::runtime::is_equipment_id(res_id)")]
+    #[cfg(feature = "v657")]
+    #[silkroad(when = "crate::spawn::is_pet_scroll_ref(res_id)")]
+    pub pet_state: Option<PetScrollState>,
+    #[silkroad(when = "!crate::runtime::is_equipment_id(res_id) && !crate::spawn::is_pet_scroll_ref(res_id)")]
     pub expendable_data: Option<ExpendableItemContentData>,
     // v1.696 item reader 0x10627A6..0x1062859 consumes a raw byte
     // after the u16 count for attribute and magic stones only.
@@ -320,6 +332,8 @@ impl ItemContentData {
         ItemContentData {
             res_id,
             equipment_data: Some(equipment),
+            #[cfg(feature = "v657")]
+            pet_state: None,
             expendable_data: None,
             #[cfg(feature = "v657")]
             stone_assimilation: None,
@@ -327,10 +341,13 @@ impl ItemContentData {
     }
 
     pub fn new_expendable(res_id: u32, expendable: ExpendableItemContentData) -> Self {
+        let pet = crate::spawn::is_pet_scroll_ref(res_id);
         ItemContentData {
             res_id,
             equipment_data: None,
-            expendable_data: Some(expendable),
+            #[cfg(feature = "v657")]
+            pet_state: pet.then_some(PetScrollState::Unused),
+            expendable_data: (!pet).then_some(expendable),
             #[cfg(feature = "v657")]
             stone_assimilation: crate::runtime::is_stone_id(res_id).then_some(0),
         }

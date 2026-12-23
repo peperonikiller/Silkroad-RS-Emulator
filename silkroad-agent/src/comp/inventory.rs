@@ -269,6 +269,33 @@ impl PlayerInventory {
 #[cfg(test)]
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn unused_pet_scrolls_and_devil_spirit_reload_with_distinct_payloads() {
+    use silkroad_protocol::inventory::PetScrollState;
+    let items = crate::world::packed_test_items();
+    silkroad_protocol::spawn::register_ref_id(items.iter().filter_map(|def| {
+        Some((def.common.ref_id, ObjectType::from_type_id(&def.common.type_id)?))
+    }).collect());
+    for id in [7489, 7488, 24391, 24395] {
+        let def = items.find_id(id).unwrap();
+        let row = CharacterWorldItem {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3],
+            slot: 17, reference_id: id, amount: 1, variance: None, upgrade_level: 0, durability: None,
+        };
+        let item = Item {
+            reference: def, magic: row.magic, advanced: row.advanced, sockets: row.sockets,
+            variance: row.variance, type_data: PlayerInventory::item_type_data_for(def, &row).unwrap(),
+        };
+        let wire = crate::game::chest::build_item_content_data(&item);
+        assert_eq!(wire.res_id, id);
+        assert_eq!(matches!(wire.pet_state, Some(PetScrollState::Unused)), matches!(id, 7488 | 7489));
+        assert_eq!(wire.equipment_data.is_some(), id == 24391);
+        assert_eq!(wire.expendable_data.map(|data| data.stack_size), (id == 24395).then_some(1));
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
 fn fellow_equipment_reload_preserves_gear_fields() {
     for id in [38417, 38435, 38453] {
         let def = crate::world::packed_test_items().find_id(id).unwrap();
