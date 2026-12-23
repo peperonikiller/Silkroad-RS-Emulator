@@ -72,6 +72,14 @@ REA identified the same 1.696 executable as the request review and the message k
 
 Run `cargo test --locked -p silkroad-agent -p silkroad-protocol --lib --bins -- portable_repair`. With local `SILKROAD_MEDIA_PK2` and disposable `SILKROAD_TEST_DATABASE_URL`, append `--include-ignored` to exercise real gear and a failed write on temporary tables. The agent queues hammer consumption and all durability changes as one transaction. A failed save rolls back the database batch and logs the error. Confirmation still precedes background persistence. Native UI and reconnect checks remain open.
 
+### Personal storage gold
+
+Static inspection of official 1.696 found the two directions reversed in the earlier server protocol. The writer at `00D43300` sends operation `0B` from storage (13 hex) to the backpack (46 hex) and `0C` in reverse. Both use one eight-byte amount with no NPC ID. The `B034` success reply uses the same operation and amount. The client subtracts from the storage balance on `0B` and adds on `0C` at `00DAC660`. The wallet receives its own absolute gold update.
+
+The native send and receive paths at `00876300` and `00D97E60` clamp these amounts through `008799A0`. The agent rejects requests above one billion gold per transfer to avoid reporting a different quantity to the player. Larger total balances are allowed. Only send positive amounts while personal storage is open at a nearby storage NPC. Update any tools using the old directions before testing.
+
+Run `test_chest_item_and_gold_operations_roundtrip` and `gold_deposit_and_withdraw_validate_bounds`. For live verification use a disposable character. With 1,000 in the wallet and empty storage, deposit 600, withdraw 250 and check for 650 in the wallet and 350 in storage after reopening and reconnecting. Check insufficient funds and leaving the NPC's vicinity. These live checks remain open. Both balances share a transaction, with the same background save limitation as item transfers.
+
 ### Personal storage regression
 
 The agent now saves both sides of each personal storage item transfer and any deposit fee in a single PostgreSQL transaction. It still responds to the game client before its background save completes. A database error rolls back that transaction and is logged. This does not provide synchronous confirmation or retry.

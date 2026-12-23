@@ -2,6 +2,9 @@ use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
 
+/// Native 1.696 clamps the quantity of a single storage gold move in both directions.
+pub const STORAGE_GOLD_TRANSFER_MAX: u64 = 1_000_000_000;
+
 #[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Debug)]
 pub enum InventoryOperationRequest {
     #[silkroad(value = 0x00)]
@@ -35,9 +38,9 @@ pub enum InventoryOperationRequest {
     #[silkroad(value = 0x0A)]
     DropGold { amount: u64 },
     #[silkroad(value = 0x0B)]
-    DepositGold { amount: u64 },
-    #[silkroad(value = 0x0C)]
     WithdrawGold { amount: u64 },
+    #[silkroad(value = 0x0C)]
+    DepositGold { amount: u64 },
     #[silkroad(value = 0x06)]
     PickupItem { unique_id: u32 },
     #[silkroad(value = 0x08)]
@@ -187,9 +190,9 @@ pub enum InventoryOperationResponseData {
     #[silkroad(value = 0x0A)]
     DropGold { amount: u64 },
     #[silkroad(value = 0x0B)]
-    DepositGold { amount: u64 },
-    #[silkroad(value = 0x0C)]
     WithdrawGold { amount: u64 },
+    #[silkroad(value = 0x0C)]
+    DepositGold { amount: u64 },
     #[silkroad(value = 0x06)]
     PickupItem(ItemPickupData),
     #[silkroad(value = 0x07)]
@@ -1306,17 +1309,25 @@ mod tests {
         .unwrap();
         assert_eq!(&wire[..], &[0x01, 0x03, 3, 17]);
 
-        // 0x0B DepositGold & 0x0C WithdrawGold
-        wire.clear();
-        InventoryOperationRequest::DepositGold { amount: 5000 }
-            .write_to(&mut wire, &ctx)
-            .unwrap();
-        assert_eq!(&wire[..], &[0x0B, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
-
-        wire.clear();
-        InventoryOperationResult::Success(InventoryOperationResponseData::WithdrawGold { amount: 5000 })
-            .write_to(&mut wire, &ctx)
-            .unwrap();
-        assert_eq!(&wire[..], &[0x01, 0x0C, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+        // 00D43300 uses 0x0B from storage to bag, 0x0C from bag to storage.
+        for (op, is_deposit) in [(0x0B, false), (0x0C, true)] {
+            let request = [op, 0x88, 0x13, 0, 0, 0, 0, 0, 0];
+            let mut bytes = request.as_slice();
+            let decoded = InventoryOperationRequest::read_from(&mut bytes, &ctx).unwrap();
+            assert!(bytes.is_empty());
+            let response = match decoded {
+                InventoryOperationRequest::DepositGold { amount: 5000 } if is_deposit =>
+                    InventoryOperationResponseData::DepositGold { amount: 5000 },
+                InventoryOperationRequest::WithdrawGold { amount: 5000 } if !is_deposit =>
+                    InventoryOperationResponseData::WithdrawGold { amount: 5000 },
+                _ => panic!("wrong direction for storage operation {op:x}"),
+            };
+            wire.clear();
+            decoded.write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], request);
+            wire.clear();
+            InventoryOperationResult::Success(response).write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], &[1, op, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+        }
     }
 }

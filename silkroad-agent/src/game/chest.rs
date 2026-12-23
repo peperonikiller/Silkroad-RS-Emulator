@@ -713,13 +713,13 @@ impl AccountChest {
         }
     }
 
-    /// Handles `0x7034` op `0x0B` (Deposit Gold from character pouch into chest).
+    /// Handles `0x7034` op `0x0C` (Deposit Gold from character pouch into chest).
     pub(crate) fn deposit_gold(
         &mut self,
         pouch: &mut GoldPouch,
         amount: u64,
     ) -> Result<u64, InventoryOperationError> {
-        if amount == 0 || pouch.amount() < amount {
+        if amount == 0 || amount > silkroad_protocol::inventory::STORAGE_GOLD_TRANSFER_MAX || pouch.amount() < amount {
             return Err(InventoryOperationError::NotEnoughGold);
         }
         let Some(new_chest_gold) = self.gold.checked_add(amount) else {
@@ -733,13 +733,13 @@ impl AccountChest {
         Ok(new_chest_gold)
     }
 
-    /// Handles `0x7034` op `0x0C` (Withdraw Gold from chest into character pouch).
+    /// Handles `0x7034` op `0x0B` (Withdraw Gold from chest into character pouch).
     pub(crate) fn withdraw_gold(
         &mut self,
         pouch: &mut GoldPouch,
         amount: u64,
     ) -> Result<u64, InventoryOperationError> {
-        if amount == 0 || self.gold < amount {
+        if amount == 0 || amount > silkroad_protocol::inventory::STORAGE_GOLD_TRANSFER_MAX || self.gold < amount {
             return Err(InventoryOperationError::NotEnoughGold);
         }
         let Some(new_pouch_gold) = pouch.amount().checked_add(amount) else {
@@ -1091,6 +1091,15 @@ mod tests {
         assert_eq!(chest.withdraw_gold(&mut pouch, 250).unwrap(), 350);
         assert_eq!(pouch.amount(), 650);
         assert_eq!(chest.gold(), 350);
+
+        let limit = silkroad_protocol::inventory::STORAGE_GOLD_TRANSFER_MAX;
+        let mut pouch = GoldPouch::new(limit + 1);
+        assert!(chest.deposit_gold(&mut pouch, limit + 1).is_err());
+        assert_eq!(chest.deposit_gold(&mut pouch, limit).unwrap(), limit + 350);
+        assert!(chest.withdraw_gold(&mut pouch, limit + 1).is_err());
+        assert_eq!((chest.gold(), pouch.amount()), (limit + 350, 1));
+        assert_eq!(chest.withdraw_gold(&mut pouch, limit).unwrap(), 350);
+        assert_eq!(pouch.amount(), limit + 1);
     }
 
     #[test]
