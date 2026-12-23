@@ -10,11 +10,11 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 |---|---:|---|---|---|---|
 | 30C4 | 1 | 00864140 | — | Unresolved | Open |
 | 347F | 1 | 00D41780 | — | Crest registration | Open |
-| 34A9 | 1 | 00D3E340 | — | Equipment magic options | Open |
-| 7031 | 1 | 00D404A0 | 00DE4C00 | Unresolved | Open |
+| 34A9 | 1 | 00D3E340 | — | Avatar magic option grant · `CIFGrantMagicAttributeWnd` caller `00B33770` | Open |
+| 7031 | 1 | 00D404A0 | 00DE4C00 | Guild recall answer · `CIFGuildSummonReq` sends two u32 fields, then 0 or 1 from `00B3C6F0` or `00B3C740` respectively | Open |
 | 703F | 1 | 00884D20 | 00DC6230 | NPC item action, mode 3 in repair writer | Open |
 | 705B | 2 | 00D3CE20 | 00D99A60 | Return channel cancellation · `UIIT_MSG_TRANSITION_CANCEL_RESULT` | Implemented with checks |
-| 705D | 1 | 00D3F980 | 00DEB1C0 | Unresolved | Open |
+| 705D | 1 | 00D3F980 | 00DEB1C0 | One u32 from `0087B20C` near message codes `7C07` and `7C08`, purpose unresolved | Open |
 | 705E | 4 | 00D3F1E0 | — | Multiple subcommands, purpose unresolved | Open |
 | 7081 | 1 | 00D3EC60 | 00DBF6A0 | Trade window | Opt-in, two-window test pending |
 | 7082 | 1 | 00D3EBC0 | 00DB9750 | Trade window | Opt-in, two-window test pending |
@@ -26,10 +26,10 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 70B4 | 1 | 00D484D0 | 00D99810 | Stall management | Open |
 | 70B5 | 1 | 00D41DD0 | 00DA27C0 | Stall management | Open |
 | 70BA | 1 | 00D48580 | 00DA2AA0 | Stall management · `UIIT_STT_STALL_CONDITION_END` | Open |
-| 70C0 | 1 | 00893BD0 | 00DB8990 | Unresolved | Open |
+| 70C0 | 1 | 00893BD0 | 00DB8990 | Interacted object ID (u32) from `0085E520`, service unresolved | Open |
 | 70C5 | 16 | 00741120, 0075D5D0, 0087A5D0, 00880030, 00AA8410, 00AC7440, 00C0ADD0, 00C893D0, 00D89590, 00D89740, 00D89930, 00DCF190 | 00D998C0 | Companion commands | [Mount movement only](riding-horses.md), opt-in |
 | 70C6 | 1 | 00D3E1F0 | 00DD78F0 | Crest registration | Open |
-| 70C7 | 1 | 00D3BF90 | 00DD4B60 | Unresolved | Open |
+| 70C7 | 1 | 00D3BF90 | 00DD4B60 | Interacted object ID (u32) and byte 3. Success reads one more byte, failure reads a u16. Service unresolved | Open |
 | 70CB | 1 | 00D47EC0 | 00DD4C60 | [Mount state](riding-horses.md) | Opt-in, live check pending |
 | 70D8 | 1 | 00D46F00 | 00DC1CF0 | Current quest confirmation · `snd_quest` | Implemented with checks |
 | 70DB | 1 | 00D3CE20 | — | Other timer cancel branch with a four-byte identifier | Open |
