@@ -8,6 +8,7 @@ use crate::comp::pos::Position;
 use crate::comp::skill::Hotbar;
 use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Playing};
+use crate::game::companions::PetKeeper;
 use crate::config::{ConfiguredMastery, GameConfig, MasteryConfig};
 use crate::ext::{CharacterPersistenceResource, DbPool, EntityIdPool, Navmesh};
 use crate::game::chest::{load_account_chest, AccountChest};
@@ -240,6 +241,7 @@ pub(crate) fn handle_join(
     task_creator: Res<TaskCreator>,
     mut progression: ResMut<ProgressionWrites>,
     server_id: Res<ServerId>,
+    settings: Res<GameConfig>,
     mut cmd: Commands,
     mut reader: MessageReader<PlayerInputEvent<CharacterJoinRequest>>,
 ) {
@@ -275,6 +277,7 @@ pub(crate) fn handle_join(
         let pending_name = name.clone();
         let character_persistence = (*character_persistence).clone();
         let pool = (*pool).clone();
+        let companions = settings.systems.companions;
         let receiver = progression.enqueue_join(&task_creator, owner.user_id, async move {
             let character = character_persistence.world_join(owner, &name).await?;
             let chest = match load_account_chest(&pool, owner.user_id).await {
@@ -284,7 +287,17 @@ pub(crate) fn handle_join(
                     Default::default()
                 },
             };
-            Ok((character, chest))
+            // Without its pets a player can join, but every used scroll stays locked.
+            let pets = if companions {
+                crate::game::companions::load(&pool, character.id)
+                    .await
+                    .inspect_err(|error| warn!(character_id = character.id, %error, "Failed to load pets"))
+                    .ok()
+                    .map(PetKeeper::from_stored)
+            } else {
+                None
+            };
+            Ok((character, chest, pets))
         });
         cmd.entity(entity).insert(CharacterJoining { name: pending_name, result: receiver });
     }
@@ -299,7 +312,7 @@ pub(crate) fn handle_character_join_received(
     navmesh: Res<Navmesh>,
 ) {
     for (entity, client, playing, mut joining) in query.iter_mut() {
-        let (mut loaded, loaded_chest) = match joining.result.try_recv() {
+        let (mut loaded, loaded_chest, pets) = match joining.result.try_recv() {
             Ok(Ok(data)) => data,
             Ok(Err(WorldJoinError::NotFound)) => {
                 client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
@@ -422,6 +435,7 @@ pub(crate) fn handle_character_join_received(
             &hotbar,
             &quest_journal,
             &starter_quests,
+            pets.as_ref(),
         );
         send_spawn_extras(client, game_entity.unique_id, &macro_session);
         let mut quest_session = QuestSession::default();
@@ -449,6 +463,9 @@ pub(crate) fn handle_character_join_received(
             .remove::<CharacterJoining>();
         if dead {
             cmd.entity(entity).insert(Dead);
+        }
+        if let Some(pets) = pets {
+            cmd.entity(entity).insert(pets);
         }
     }
 }
@@ -633,6 +650,7 @@ pub(crate) fn send_spawn(
     hotbar: &Hotbar,
     journal: &QuestJournal,
     starter_quests: &StarterQuests,
+    pets: Option<&PetKeeper>,
 ) -> Vec<silkroad_protocol::quest::QuestMapMarker> {
     client.send(CharacterSpawnStart);
 
@@ -654,10 +672,12 @@ pub(crate) fn send_spawn(
 
     let inventory_items = inventory
         .items()
-        .map(|(slot, item)| InventoryItemData {
-            slot: slot.into(),
-            rent_data: RentInfo::Empty,
-            content_data: crate::game::chest::build_item_content_data(item),
+        .map(|(slot, item)| {
+            let mut content_data = crate::game::chest::build_item_content_data(item);
+            if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
+                content_data.pet_state = Some(state);
+            }
+            InventoryItemData { slot: slot.into(), rent_data: RentInfo::Empty, content_data }
         })
         .collect();
 

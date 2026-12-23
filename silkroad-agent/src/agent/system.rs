@@ -47,7 +47,7 @@ use std::time::Duration;
 use tracing::debug;
 
 const EPSYLON: f32 = 1.0;
-const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
+pub(crate) const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
 
 pub(crate) fn movement_mode(
     mut query: Query<&mut MovementState, With<Client>>,
@@ -264,14 +264,14 @@ pub(crate) fn pickup(
 /// Matches the owner UID in the drop's spawn packet. Party shares have no
 /// personal owner. The party check covers them while that party exists.
 /// Gold always has an owner, but item sharing lets the killer's party take it.
-fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity, character: u32, parties: &Parties) -> bool {
+pub(crate) fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity, character: u32, parties: &Parties) -> bool {
     let Some(owner) = drop.owner else { return true };
     drop.owned_by(player, character)
         || (matches!(drop.item.type_data, ItemTypeData::Gold { .. })
             && parties.loot_party(entity).is_some_and(|party| parties.loot_party(owner.0) == Some(party)))
 }
 
-fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
+pub(crate) fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
     let Some(stacks) = inventory.add_pickup(item) else { return false };
     for (slot, stack) in stacks {
         let content = crate::game::chest::build_item_content_data(&stack);

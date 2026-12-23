@@ -18,6 +18,7 @@ use silkroad_definitions::type_id::{
 };
 use silkroad_game_base::{Inventory, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::{
+    companions::{CompanionChange, CompanionInfo, CompanionUpdate},
     mounts::*,
     movement::{MovementTarget, PlayerMovementRequest},
     spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData},
@@ -193,6 +194,10 @@ fn commands(
             continue;
         };
         let CompanionRequest { vehicle, operation, .. } = request.input;
+        // Only pets collect drops. The companion system answers those.
+        if operation == COMPANION_PICKUP {
+            continue;
+        }
         let target = request
             .input
             .movement()
@@ -209,13 +214,14 @@ fn commands(
         if let Some(kind) = target {
             tracing::info!(vehicle, "70C5 mounted movement");
             motion.write(PlayerInputEvent::new(request.player, PlayerMovementRequest { kind }));
-            client.send(CompanionResponse::Success { operation, vehicle });
+            client.send(CompanionResponse::Success { operation, vehicle, item: None });
         } else {
-            // B0C5 reason zero terminates the handler before pet-specific fields.
+            // A zero reason shows no message. The client still reads the vehicle.
             client.send(CompanionResponse::Failure {
                 operation,
                 reason: 0,
-                vehicle: None,
+                vehicle,
+                item: None,
             });
         }
     }
@@ -235,13 +241,7 @@ impl Ride {
         let vehicle = object.unique_id;
         if owner {
             tracing::info!(vehicle, model = object.ref_id, hp, "30C8 riding horse spawned");
-            client.send(RidingInfo {
-                vehicle,
-                reference: object.ref_id,
-                hp,
-                max_hp: hp,
-                inventory_slots: 0,
-            });
+            client.send(CompanionInfo::vehicle(vehicle, object.ref_id, hp, hp));
         }
         client.send(EntitySpawn::new(EntityTypeSpawnData::RidingHorse {
             ref_id: object.ref_id,
@@ -294,7 +294,7 @@ fn replicate(
                     client.send(ride.link(false));
                 }
                 if id == owner {
-                    client.send(RidingRemoved { vehicle, operation: 1 });
+                    client.send(CompanionUpdate { companion: vehicle, change: CompanionChange::Removed });
                 }
                 client.send(EntityDespawn::new(vehicle));
             }

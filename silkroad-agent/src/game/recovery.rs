@@ -393,6 +393,7 @@ pub(crate) struct RecoveringPlayer {
     journal: &'static QuestJournal,
     quest_session: &'static mut QuestSession,
     macro_session: &'static mut MacroSession,
+    pets: Option<&'static super::companions::PetKeeper>,
 }
 
 // A death in the same tick as the teleport request can still reach this point
@@ -493,6 +494,7 @@ pub(crate) fn finish_reset(
             player.hotbar,
             player.journal,
             &starter_quests,
+            player.pets,
         );
         player.quest_session.reset_projection(markers);
         player.macro_session.stop();
