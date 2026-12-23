@@ -288,6 +288,7 @@ mod tests {
             durability_range: [0; 2],
             range: None,
             required_level: None,
+            equip_requirements: Default::default(),
             biological_type: RefBiologicalType::Both,
             params: [0; 4],
             linked_skill: None,

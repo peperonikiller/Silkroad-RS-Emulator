@@ -115,6 +115,7 @@ fn fake_gold_item(ref_id: u32) -> silkroad_data::itemdata::RefItemData {
         durability_range: [0; 2],
         range: None,
         required_level: None,
+        equip_requirements: Default::default(),
         biological_type: RefBiologicalType::Both,
         params: [0; 4],
         linked_skill: None,

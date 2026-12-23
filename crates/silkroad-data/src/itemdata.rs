@@ -108,6 +108,49 @@ impl ItemCombatStats {
     }
 }
 
+/// Equipment checks in 1.696 read four (kind, minimum) pairs. Character
+/// level is mandatory, while a single matching combat mastery suffices.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EquipmentRequirements {
+    pub level: u8,
+    masteries: [(u16, u8); 4],
+}
+
+impl EquipmentRequirements {
+    fn from_columns(elements: &[&str]) -> Result<Self, ParseError> {
+        let mut result = Self::default();
+        let pairs = elements.get(32..40).ok_or(ParseError::MissingColumn(39))?;
+        for (slot, pair) in pairs.chunks_exact(2).enumerate() {
+            let kind = match pair[0] {
+                "" | "-1" | "0" => continue,
+                id => id.parse::<u16>()?,
+            };
+            let level = pair[1].parse::<u8>()?;
+            match kind {
+                1 => result.level = result.level.max(level),
+                11.. => result.masteries[slot] = (kind, level),
+                _ => {} // job and guild ranks have separate rules
+            }
+        }
+        Ok(result)
+    }
+
+    pub fn masteries(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
+        self.masteries
+            .iter()
+            .filter(|(id, _)| *id != 0)
+            .map(|&(id, level)| (u32::from(id), level))
+    }
+
+    pub fn met_by(&self, level: u8, mastery: impl Fn(u32) -> u8) -> bool {
+        if level < self.level {
+            return false;
+        }
+        let mut alternatives = self.masteries().peekable();
+        alternatives.peek().is_none() || alternatives.any(|(id, minimum)| mastery(id) >= minimum)
+    }
+}
+
 #[derive(Clone)]
 pub struct RefItemData {
     pub common: RefCommon,
@@ -127,7 +170,9 @@ pub struct RefItemData {
     /// Lower and upper bounds from PK2 columns 63 and 64, before magic options.
     pub durability_range: [u32; 2],
     pub range: Option<NonZeroU16>,
+    /// First packed threshold used by loot selection and consumables.
     pub required_level: Option<NonZeroU8>,
+    pub equip_requirements: EquipmentRequirements,
     pub biological_type: RefBiologicalType,
     pub params: [isize; 4],
     pub linked_skill: Option<String>,
@@ -216,6 +261,15 @@ impl FromStr for RefItemData {
         let common = RefCommon::from_columns(&elements)?;
         let range: u16 = elements.get(94).ok_or(ParseError::MissingColumn(94))?.parse()?;
         let required_level: u8 = elements.get(33).ok_or(ParseError::MissingColumn(33))?.parse()?;
+        let equip_requirements = if matches!(common.type_id, silkroad_definitions::type_id::TypeId(3, 1, _, _)) {
+            EquipmentRequirements::from_columns(&elements)?
+        } else {
+            // Preserve the character-level check on ammunition.
+            EquipmentRequirements {
+                level: required_level,
+                ..Default::default()
+            }
+        };
         let rarity: u8 = elements.get(15).ok_or(ParseError::MissingColumn(15))?.parse()?;
         let can_drop = elements.get(21).ok_or(ParseError::MissingColumn(21))?.parse::<u8>()?;
         if can_drop > 1 {
@@ -318,6 +372,7 @@ impl FromStr for RefItemData {
                 .map(|value| (*value).to_owned()),
             range: NonZeroU16::new(range),
             required_level: NonZeroU8::new(required_level),
+            equip_requirements,
             biological_type: elements.get(58).ok_or(ParseError::MissingColumn(58))?.parse()?,
             max_stack_size: elements.get(57).ok_or(ParseError::MissingColumn(57))?.parse()?,
             durability_range: [col_f32(63) as u32, col_f32(64) as u32],
@@ -357,6 +412,27 @@ mod test {
     fn parse_row(elements: Vec<String>) -> Result<RefItemData, ParseError> {
         let joined = elements.join("\t");
         RefItemData::from_str(&joined)
+    }
+
+    #[test]
+    fn equip_requirements_separate_character_level_and_alternative_masteries() {
+        let mut row = item_row();
+        row[10] = "1".into();
+        row[11] = "10".into();
+        for (i, v) in ["513", "13", "1", "10", "-1", "0", "518", "12"].iter().enumerate() {
+            row[32 + i] = v.to_string();
+        }
+        let item = parse_row(row.clone()).unwrap();
+        assert_eq!(item.required_level.unwrap().get(), 13);
+        let req = item.equip_requirements;
+        assert_eq!(req.level, 10);
+        assert_eq!(req.masteries().collect::<Vec<_>>(), [(513, 13), (518, 12)]);
+        assert!(!req.met_by(9, |_| 13));
+        assert!(!req.met_by(110, |id| if id == 515 { 110 } else { 11 }));
+        assert!(req.met_by(12, |id| if id == 518 { 12 } else { 0 }));
+        assert!(req.met_by(13, |id| if id == 513 { 13 } else { 0 }));
+        row[39] = "bad".into();
+        assert!(parse_row(row).is_err());
     }
 
     #[test]

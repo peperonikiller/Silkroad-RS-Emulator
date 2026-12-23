@@ -5,6 +5,7 @@ use crate::comp::damage::DamageReceiver;
 use crate::comp::exp::{Leveled, SP};
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
+use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::monster::{Monster, MonsterBundle, SpawnedBy};
 use crate::comp::net::Client;
 use crate::comp::npc::{NpcMenu, NPC};
@@ -84,6 +85,7 @@ pub(crate) fn handle_inventory_input(
         &mut GoalTracker,
         Option<&mut AccountChest>,
         ShopContext<'_>,
+        Option<&MasteryKnowledge>,
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut drops: Local<public_drop::Pending>,
@@ -111,8 +113,9 @@ pub(crate) fn handle_inventory_input(
         }
     });
     for event in reader.read() {
-        let Ok((client, player, level, race, model, mut inventory, mut gold, position, mut goal, chest, shop_context)) =
-            query.get_mut(event.player)
+        let Ok((
+            client, player, level, race, model, mut inventory, mut gold, position, mut goal, chest, shop_context, masteries,
+        )) = query.get_mut(event.player)
         else {
             continue;
         };
@@ -383,7 +386,8 @@ pub(crate) fn handle_inventory_input(
                 };
 
                 let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
-                let wearer = super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name);
+                let wearer =
+                    super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name, masteries);
                 match super::equipment::move_player_item(&mut inventory, wearer, source_slot, target_slot, amount) {
                     Err(err) => client.send(InventoryOperationResult::Failure(err)),
                     Ok(amount_moved) => client.send(InventoryOperationResult::Success(
@@ -1347,6 +1351,7 @@ mod item_use_tests {
             durability_range: [0; 2],
             range: None,
             required_level: None,
+            equip_requirements: Default::default(),
             biological_type: RefBiologicalType::Both,
             params: [25, 0, 0, 0],
             linked_skill: None,

@@ -15,7 +15,21 @@ REA identified the same 1.696 executable as the [request review](official-reques
 | 1832 | Incompatible clothing families, localized by race |
 | 1837 | Cannot equip a broken item |
 
-The server checks character level against the existing item level field. Distinct mastery gates need their own audit. The item table's field 58 is female (0), male (1) or unrestricted (2) for ordinary human equipment. Model matching uses the supplied character identifiers. The packed text also has distinct arrow and bolt restrictions.
+The item table's field 58 is female (0), male (1) or unrestricted (2) for ordinary human equipment. Model matching uses the supplied character identifiers. The packed text also has distinct arrow and bolt restrictions.
+
+### European armor mastery
+
+REA identified the six European mastery labels and the higher-level error in 1.696. In a read-only Ghidra pass, `01064A90` checks four requirement pairs. Flag `20` checks character level for kind 1. Flag `100` checks mastery IDs above 10 through `0105E2D0` and stops at the first qualifying rank. The tooltip at `00C81A90` colors individual alternatives separately. Both use the kind array at offset `C0` and the minimum ranks at `D0`. These offsets and flags are hexadecimal.
+
+The shared reader uses Media columns 32–39 in pairs. An explicit character level must be met independently. One listed mastery at or above its own minimum suffices. The server treats absent mastery rows as rank zero, consistent with the roster sent at login. This allows zero-rank starter armor. The first numeric threshold remains available to the existing loot selector. Job and guild rank rules are separate and remain open.
+
+| European male chest piece | Qualifying mastery at rank 13 |
+| --- | --- |
+| 11588 Heavy armor | Warrior |
+| 11840 Light armor | Warrior, Rogue or Cleric |
+| 12092 Robe | Wizard, Warlock, Bard or Cleric |
+
+The packed move test uses a level 110 character with Warrior 12 and Rogue 13. Try both directions of a swap with 11588. The server should reject it with `1810`, keep both slots and queue no writes. Equip 11840 successfully. Try 12092 before and after raising Cleric to 13, with other clothing slots empty. Confirm it works only after the promotion. Native UI, the choice of error on a live server and persistence across reconnect still need a live check. This change validates new moves and leaves existing inventories intact.
 
 The hand combinations follow the existing starter gear rules. Sword and blade accept a Chinese shield. One-handed sword, warlock staff and cleric rod accept a European shield. Bow and crossbow take arrows and bolts respectively. Unload an incompatible off-hand item before changing the weapon. This last step is the current server policy. Verify whether the native interface requests automatic removal. Garment and robe currently exclude the other two apparel families in their respective regions. The light and heavy families may mix. Confirm the exact combinations in live play.
 
