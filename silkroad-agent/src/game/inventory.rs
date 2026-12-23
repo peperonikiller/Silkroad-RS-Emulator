@@ -54,6 +54,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[path = "merchant.rs"]
 mod merchant;
 
+#[path = "checkout.rs"]
+pub(crate) mod checkout;
+
 #[path = "public_drop.rs"]
 mod public_drop;
 
@@ -100,10 +103,7 @@ pub(crate) fn handle_inventory_input(
     loot: Res<LootResource>,
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
-    mut progression: ResMut<ProgressionWrites>,
-    mut vitals: ResMut<VitalWrites>,
-    tasks: Res<TaskCreator>,
-    pool: Res<DbPool>,
+    mut store: checkout::Store,
 ) {
     splits.retain_mut(|split| {
         let Some(result) = split.poll() else { return true };
@@ -120,7 +120,7 @@ pub(crate) fn handle_inventory_input(
         }
         false
     });
-    gold_drops.finish(&mut vitals, |position, amount| {
+    gold_drops.finish(&mut store.vitals, |position, amount| {
         let mut spawn = SpawnDrop::new(loot.gold_item(amount), position.location(), None);
         spawn.fallback_y = position.as_protocol().pos_y;
         item_spawn.write(spawn);
@@ -196,7 +196,7 @@ pub(crate) fn handle_inventory_input(
                 }
                 match chest.move_within(source, target, amount) {
                     Ok((moved, ops)) => {
-                        persist_chest_ops(&mut progression, &tasks, &pool, player.user.id, ops);
+                        persist_chest_ops(&mut store.progression, &store.tasks, &store.pool, player.user.id, ops);
                         client.send(InventoryOperationResult::Success(
                             InventoryOperationResponseData::MoveChest {
                                 source_slot: source,
@@ -231,7 +231,7 @@ pub(crate) fn handle_inventory_input(
                 match chest.deposit_with_fee(&mut inventory, inv_slot, chest_slot, &mut gold, highest_level) {
                     Ok(ops) => {
                         save_storage(
-                            &mut progression, &mut vitals, &tasks, &pool, player,
+                            &mut store.progression, &mut store.vitals, &store.tasks, &store.pool, player,
                             &mut inventory, Some(gold.amount()), ops,
                         );
                         client.send(InventoryOperationResult::Success(
@@ -266,7 +266,7 @@ pub(crate) fn handle_inventory_input(
                 match chest.withdraw_to_inventory(&mut inventory, chest_slot, inv_slot) {
                     Ok(ops) => {
                         save_storage(
-                            &mut progression, &mut vitals, &tasks, &pool, player,
+                            &mut store.progression, &mut store.vitals, &store.tasks, &store.pool, player,
                             &mut inventory, None, ops,
                         );
                         client.send(InventoryOperationResult::Success(
@@ -293,10 +293,10 @@ pub(crate) fn handle_inventory_input(
                 match chest.deposit_gold(&mut gold, amount) {
                     Ok(new_chest_gold) => {
                         persist_chest_gold_transfer(
-                            &mut progression,
-                            &mut vitals,
-                            &tasks,
-                            &pool,
+                            &mut store.progression,
+                            &mut store.vitals,
+                            &store.tasks,
+                            &store.pool,
                             player.user.id,
                             player.character.id,
                             new_chest_gold,
@@ -323,10 +323,10 @@ pub(crate) fn handle_inventory_input(
                 match chest.withdraw_gold(&mut gold, amount) {
                     Ok(new_chest_gold) => {
                         persist_chest_gold_transfer(
-                            &mut progression,
-                            &mut vitals,
-                            &tasks,
-                            &pool,
+                            &mut store.progression,
+                            &mut store.vitals,
+                            &store.tasks,
+                            &store.pool,
                             player.user.id,
                             player.character.id,
                             new_chest_gold,
@@ -350,7 +350,7 @@ pub(crate) fn handle_inventory_input(
                     player: event.player, account: player.user.id, character: player.character.id,
                     position: *position, amount,
                 };
-                match gold_drops.start(request, gold.amount(), &mut progression, &mut vitals, &tasks, &pool) {
+                match gold_drops.start(request, gold.amount(), &mut store.progression, &mut store.vitals, &store.tasks, &store.pool) {
                     Ok(()) => inventory.quest_pending = true,
                     Err(error) => client.send(InventoryOperationResult::Failure(error)),
                 }
@@ -377,12 +377,12 @@ pub(crate) fn handle_inventory_input(
                         client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidTarget));
                         continue;
                     }
-                    crate::persistence::flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
+                    crate::persistence::flush_inventory(&mut store.progression, &store.tasks, &store.pool, player, &mut inventory);
                     inventory.quest_pending = true;
-                    let db = (**pool).clone();
+                    let db = (**store.pool).clone();
                     let character = player.character.id;
                     let split = stack_split::Split { source, target, amount };
-                    let result = progression.enqueue(&tasks, player.user.id, async move {
+                    let result = store.progression.enqueue(&store.tasks, player.user.id, async move {
                         split.commit(&db, character, item).await.then_some(next)
                     });
                     splits.push(stack_split::Pending::new(event.player, character, split, result));
@@ -400,13 +400,18 @@ pub(crate) fn handle_inventory_input(
             },
             InventoryOperationRequest::BuyItem { npc_unique_id, .. }
             | InventoryOperationRequest::SellItem { npc_unique_id, .. } => {
+                let mut draft = checkout::Draft::new(&inventory, *gold);
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
-                    .and_then(|shop| merchant::trade(client, &mut inventory, &mut gold, shop, event.input.data));
+                    .and_then(|shop| merchant::trade(
+                        &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
+                    ));
                 match result {
                     Ok(response) => {
-                        save_trade(&mut progression, &mut vitals, &tasks, &pool, player, &mut inventory, &gold);
-                        client.send(InventoryOperationResult::Success(response));
+                        store.submit(
+                            event.player, player, &mut inventory, draft, checkout::Receipt::Trade(response),
+                            client,
+                        );
                     },
                     Err(error) => {
                         client.send(InventoryOperationResult::Failure(error));
@@ -420,11 +425,11 @@ pub(crate) fn handle_inventory_input(
                 }
                 match public_drop::validate(&inventory, slot) {
                     Ok((source, item)) => {
-                        crate::persistence::flush_inventory(&mut progression, &tasks, &pool, player, &mut inventory);
+                        crate::persistence::flush_inventory(&mut store.progression, &store.tasks, &store.pool, player, &mut inventory);
                         inventory.quest_pending = true;
-                        let db = (**pool).clone();
+                        let db = (**store.pool).clone();
                         let character = player.character.id;
-                        let result = progression.enqueue(&tasks, player.user.id, async move {
+                        let result = store.progression.enqueue(&store.tasks, player.user.id, async move {
                             public_drop::commit(&db, character, slot, item).await
                         });
                         drops.push(event.player, character, source, item, *position, result);
@@ -453,23 +458,6 @@ fn save_storage(
     });
 }
 
-fn save_trade(
-    writes: &mut ProgressionWrites, vitals: &mut VitalWrites, tasks: &TaskCreator, pool: &sqlx::PgPool,
-    player: &Player, inventory: &mut PlayerInventory, gold: &GoldPouch,
-) {
-    let changes = inventory.changes();
-    let pool = pool.clone();
-    let character_id = player.character.id;
-    let balance = gold.amount();
-    // Older vital snapshots include gold and must finish before this transaction.
-    let previous = vitals.take_pending(character_id);
-    let _ = writes.enqueue(tasks, player.user.id, async move {
-        if let Some(task) = previous { let _ = task.await; }
-        if let Err(error) = crate::comp::inventory::save_inventory(&pool, character_id, &changes, Some(balance)).await {
-            tracing::error!(%error, character_id, "Could not commit NPC transaction");
-        }
-    });
-}
 
 fn repair_quote(
     inventory: &Inventory, single: Option<u8>,
@@ -518,37 +506,36 @@ fn repair(
 }
 
 pub(crate) fn handle_buyback_input(
-    mut query: Query<(&Client, &Player, &mut PlayerInventory, &mut GoldPouch, &Position, ShopContext<'_>)>,
+    mut query: Query<(&Client, &Player, &mut PlayerInventory, &GoldPouch, &Position, ShopContext<'_>)>,
     mut reader: MessageReader<PlayerInputEvent<BuybackRequest>>,
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
-    mut progression: ResMut<ProgressionWrites>,
-    mut vitals: ResMut<VitalWrites>,
-    tasks: Res<TaskCreator>,
-    pool: Res<DbPool>,
+    mut store: checkout::Store,
 ) {
     for event in reader.read() {
-        let Ok((client, player, mut inventory, mut gold, position, context)) = query.get_mut(event.player) else {
+        let Ok((client, player, mut inventory, gold, position, context)) = query.get_mut(event.player) else {
             continue;
         };
+        let mut draft = checkout::Draft::new(&inventory, *gold);
         let result = if inventory.busy() {
             Err(InventoryOperationError::Busy)
         } else {
             merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
                 .ok_or(InventoryOperationError::InvalidTarget)
-                .and_then(|_| merchant::buyback(&mut inventory, &mut gold, event.input.index))
+                .and_then(|_| merchant::buyback(&mut draft.inventory, &mut draft.gold, event.input.index))
         };
         match result {
             Ok(response) => {
-                save_trade(&mut progression, &mut vitals, &tasks, &pool, player, &mut inventory, &gold);
-                tracing::info!(character = player.character.id, ?response, balance = gold.amount(), "NPC buyback");
-                client.send(InventoryOperationResult::Success(response));
-                client.send(BuybackResponse::Success);
+                store.submit(
+                    event.player, player, &mut inventory, draft, checkout::Receipt::Restore(response),
+                    client,
+                );
             }
             Err(error) => {
                 let error_code = match error {
                     InventoryOperationError::InventoryFull => 0x1807,
                     InventoryOperationError::NotEnoughGold => 0x180f,
+                    InventoryOperationError::Busy => 0x181e,
                     _ => 0x18d3,
                 };
                 client.send(BuybackResponse::Failure { error_code });
@@ -558,36 +545,35 @@ pub(crate) fn handle_buyback_input(
 }
 
 pub(crate) fn handle_repair_input(
-    mut query: Query<(&Client, &Player, &mut PlayerInventory, &mut GoldPouch, &Leveled, &Position, ShopContext<'_>)>,
+    mut query: Query<(&Client, &Player, &mut PlayerInventory, &GoldPouch, &Leveled, &Position, ShopContext<'_>)>,
     mut reader: MessageReader<PlayerInputEvent<ItemRepairRequest>>,
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
-    mut progression: ResMut<ProgressionWrites>,
-    mut vitals: ResMut<VitalWrites>,
-    tasks: Res<TaskCreator>,
-    pool: Res<DbPool>,
+    mut store: checkout::Store,
 ) {
     for event in reader.read() {
-        let Ok((client, player, mut inventory, mut gold, level, position, context)) = query.get_mut(event.player) else {
+        let Ok((client, player, mut inventory, gold, level, position, context)) = query.get_mut(event.player) else {
             continue;
         };
         let eligible = merchant::shop_id(&lookup, &npcs, position, event.input.npc_unique_id, context)
             .and_then(|id| WorldData::characters().find_id(id))
             .is_some_and(|npc| merchant::can_repair(&npc.common.id));
-        let result = if !eligible || inventory.busy() {
+        let mut draft = checkout::Draft::new(&inventory, *gold);
+        let result = if inventory.busy() {
+            Err(0x181e)
+        } else if !eligible {
             Err(0x03)
         } else {
             let highest_level = level.max_level_reached().max(level.current_level());
-            repair(&mut inventory, &mut gold, highest_level, event.input)
+            repair(&mut draft.inventory, &mut draft.gold, highest_level, event.input)
         };
         match result {
-            Ok((cost, updates)) => {
-                if !updates.is_empty() {
-                    save_trade(&mut progression, &mut vitals, &tasks, &pool, player, &mut inventory, &gold);
-                }
-                tracing::info!(character = player.character.id, ?event.input, cost, balance = gold.amount(), ?updates, "NPC repair");
-                for packet in updates { client.send(packet); }
-                client.send(ItemRepairResponse::Success);
+            Ok((_, updates)) if updates.is_empty() => client.send(ItemRepairResponse::Success),
+            Ok((_, updates)) => {
+                store.submit(
+                    event.player, player, &mut inventory, draft, checkout::Receipt::Repair(updates),
+                    client,
+                );
             }
             Err(error_code) => {
                 tracing::info!(?event.input, error_code, "NPC repair rejected");

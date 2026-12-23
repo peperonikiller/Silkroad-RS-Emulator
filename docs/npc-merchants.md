@@ -41,7 +41,15 @@ The 1.696 reader at `00D9C7A0` treats ordinary consumables with component Data z
 
 For positive Data the same reader iterates once per purchased package. `00876080` reads a byte count and all slot bytes. Each iteration then reads its own rent record through `01063120` and copies the fixed contents into the specified slot. The agent reserves a separate empty slot for each package after planning token deductions. One unavailable slot rejects the entire transaction. The existing limit of one stack's worth of units per order remains in effect. The two clients need matching server and Rust revisions for the changed response.
 
-Run the merchant and buy_item tests, including the optional disposable database rollback test. In the official client, buy 3 potions from NPC 2005 tab 0 slot 0 with 47 already in the bag. Verify 50 and a deduction of 180 gold. At NPC 38655 tab 9 slot 4, buy two packages with 14 tokens of type 38990. Check for two separate stacks of ten items of type 39019. Repeat with insufficient room after token deductions. Compare counts and costs after reconnect. These UI checks are pending. The isolated database test checks atomic writes. The live agent still acknowledges NPC trades before the asynchronous save completes.
+Run the merchant and buy_item tests, including the optional disposable database rollback test. In the official client, buy 3 potions from NPC 2005 tab 0 slot 0 with 47 already in the bag. Verify 50 and a deduction of 180 gold. At NPC 38655 tab 9 slot 4, buy two packages with 14 tokens of type 38990. Check for two separate stacks of ten items of type 39019. Repeat with insufficient room after token deductions. Compare counts and costs after reconnect. These UI checks are pending.
+
+### Saving purchases, sales, buyback and NPC repairs
+
+The agent keeps the proposed bag, gold, sale list and replies private until PostgreSQL commits. It waits for earlier writes, checks the character owner, wallet and each affected slot, then saves all changes together. An empty destination must still be empty. Other requests that would change the bag are blocked while saving. A disconnect can save health and location without overwriting the wallet. The next login waits for the result. Sale history still expires at logout.
+
+After commit the agent sends any token deductions before the purchase, the restored item before the buyback acknowledgement, or the durability changes before the repair acknowledgement. A known rollback leaves the session unchanged and uses the request's failure reply with busy code `181E`. A stale snapshot or an uncertain commit requires reloading the character. This recovery behavior is server policy. Native 1.696 uses `B168` at `00E050C0` and `3052` at `00DDB4C0`. The special unrepairable item response at `00C893D0` uses `B03E 02 11 1C`. It does not establish the message shown for a database failure.
+
+Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- inventory::checkout --include-ignored --test-threads=1` with disposable `SILKROAD_TEST_DATABASE_URL`. Tests cover held replies, occupied destinations, payment rollback, stale state, sale, buyback and a disconnecting character's queued save and reload. On an isolated host, delay the write and verify both clients see no gold or item change before commit. Reject a write and check the busy message, unchanged gear, tokens and buyback list, then reconnect. These live checks remain open.
 
 ### Buyback
 
@@ -53,7 +61,7 @@ The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The it
 
 ### Repair and wear
 
-Apply `migrations/20261222000001_equipment_durability.sql` before building and restarting the agent. Character and account storage use NULL for full durability and zero for broken equipment. Inventory edits and the resulting merchant gold balance share one database transaction. The normal background save queue handles these writes.
+Apply `migrations/20261222000001_equipment_durability.sql` before building and restarting the agent. Character and account storage use NULL for full durability and zero for broken equipment. A repair with no changes needs no database write.
 
 Writer `00884D20` sends `703E` with the NPC ID followed by `81` and an absolute inventory slot or `82` for all. Quoting code at `00CC56B0` and `00CC9100` includes equipment slots 0 through 7 and bag gear (`00AE9890`, `00B4D520`). Companion repairs, `703F` and `7547` are separate and remain open. The agent validates the active nearby smith or armor shop and the entire bill before applying changes. A successful repair updates the affected slots with `3052` (slot byte and 32-bit current durability), reports gold and acknowledges the request with `B03E`.
 

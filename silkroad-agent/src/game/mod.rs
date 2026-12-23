@@ -95,6 +95,7 @@ impl Plugin for GamePlugin {
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
             .init_resource::<exchange::Exchanges>()
+            .init_resource::<inventory::checkout::Pending>()
             .init_resource::<pulses::Pulses>()
             .init_resource::<attendance::PendingAttendance>()
             .init_resource::<item_chest::PendingItemChest>()
@@ -126,7 +127,7 @@ impl Plugin for GamePlugin {
             .add_systems(
                 Update,
                 (
-                    handle_inventory_input.after(open_npc_shop),
+                    (inventory::checkout::finish, handle_inventory_input).chain().after(open_npc_shop),
                     (reverse::handle.before(handle_item_use_input), chest::handle_storage_open_request),
                     (handle_repair_input, inventory::handle_buyback_input).chain().after(handle_inventory_input),
                     #[cfg(feature = "riding-horses")]

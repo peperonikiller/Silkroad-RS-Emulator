@@ -237,7 +237,7 @@ pub(super) fn buyback(
 }
 
 pub(super) fn trade(
-    client: &Client,
+    debits: &mut Vec<InventoryOperationResult>,
     inventory: &mut PlayerInventory,
     gold: &mut GoldPouch,
     shop: u32,
@@ -248,9 +248,7 @@ pub(super) fn trade(
             let offer = WorldData::get_npc_shop_item(shop, tab, slot).ok_or(Error::InvalidTarget)?;
             let reference = WorldData::items().find_id(offer.item_id).ok_or(Error::InvalidTarget)?;
             let plan = Purchase::plan(inventory, gold.amount(), offer, reference, amount)?;
-            let (reply_amount, destinations) = plan.apply(inventory, gold, |packet| {
-                client.send(packet);
-            });
+            let (reply_amount, destinations) = plan.apply(inventory, gold, |packet| debits.push(packet));
             Ok(InventoryOperationResponseData::buy_item(tab, slot, reply_amount, destinations))
         },
         InventoryOperationRequest::SellItem {
@@ -271,7 +269,7 @@ pub(super) fn trade(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_data::itemdata::{RefBiologicalType, RefItemRarity};
@@ -315,7 +313,7 @@ mod tests {
         }
     }
 
-    fn weapon(durability: u32) -> Item {
+    pub(in crate::game::inventory) fn weapon(durability: u32) -> Item {
         let mut item = stack(71, 1, Some(21));
         let mut reference = item.reference.clone();
         reference.durability_range = [62; 2];
@@ -327,7 +325,7 @@ mod tests {
         item
     }
 
-    fn request(slot: Option<u8>) -> ItemRepairRequest {
+    pub(in crate::game::inventory) fn request(slot: Option<u8>) -> ItemRepairRequest {
         ItemRepairRequest { npc_unique_id: 42, repair_type: if slot.is_some() { 0x81 } else { 0x82 }, slot }
     }
 
@@ -581,41 +579,16 @@ mod tests {
         assert_eq!(inv.items().map(|(_, item)| item.stack_size()).sum::<u16>(), 10);
     }
 
-    #[tokio::test]
-    #[ignore = "requires SILKROAD_TEST_DATABASE_URL, uses disposable tables"]
-    async fn fixed_package_payment_and_destinations_persist_together() -> Result<(), sqlx::Error> {
-        use crate::comp::inventory::save_inventory;
-        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
-            .after_connect(|conn, _| Box::pin(async move {
-                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
-                Ok(())
-            }))
-            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
-        sqlx::raw_sql("CREATE TEMP TABLE characters(id int PRIMARY KEY, gold bigint CHECK(gold >= 50));
-            CREATE TEMP TABLE character_items (
-                character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-                variance bigint, amount smallint, durability int, PRIMARY KEY(character_id, slot));
-            INSERT INTO characters VALUES(1,100);
-            INSERT INTO character_items(character_id, slot, item_obj_id, amount) VALUES(1,17,2,6),(1,18,3,4)")
-            .execute(&pool).await?;
-        let mut inv = Inventory::new(20);
+    pub(in crate::game::inventory) fn fixed_package_payment() -> (PlayerInventory, checkout::Draft) {
+        let mut inv = PlayerInventory::for_test(20);
         bag(&mut inv, 17, stack(2, 6, None));
         bag(&mut inv, 18, stack(3, 4, None));
-        let mut gold = GoldPouch::new(100);
-        let plan = Purchase::plan(&inv, gold.amount(), &offer(), stack(1, 1, None).reference, 2).unwrap();
-        assert_eq!(plan.apply(&mut inv, &mut gold, |_| {}), (2, vec![17, 19]));
-        let changes = inv.changes();
-        let state = || sqlx::query_as::<_, (i64, i16, i32, i16)>(
-            "SELECT gold, slot, item_obj_id, amount FROM pg_temp.characters
-             JOIN pg_temp.character_items ON character_id=id ORDER BY slot").fetch_all(&pool);
-        // Force the final wallet update to fail after both item writes.
-        assert!(save_inventory(&pool, 1, &changes, Some(gold.amount())).await.is_err());
-        assert_eq!(state().await?, [(100, 17, 2, 6), (100, 18, 3, 4)]);
-        sqlx::query("ALTER TABLE pg_temp.characters DROP CONSTRAINT characters_gold_check")
-            .execute(&pool).await?;
-        save_inventory(&pool, 1, &changes, Some(gold.amount())).await?;
-        assert_eq!(state().await?, [(40, 17, 1, 100), (40, 18, 3, 2), (40, 19, 1, 100)]);
-        Ok(())
+        let mut draft = checkout::Draft::new(&inv, GoldPouch::new(100));
+        let plan = Purchase::plan(&inv, 100, &offer(), stack(1, 1, None).reference, 2).unwrap();
+        let delivered = plan.apply(&mut draft.inventory, &mut draft.gold, |msg| draft.debits.push(msg));
+        assert_eq!(delivered, (2, vec![17, 19]));
+        assert_eq!(draft.debits.len(), 2);
+        (inv, draft)
     }
 
     #[test]
