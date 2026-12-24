@@ -503,7 +503,7 @@ pub(crate) fn finish(
             if draft.progress.is_some() {
                 cmd.entity(entity).try_remove::<crate::persistence::ProgressHold>();
             }
-            if matches!(receipt, Receipt::Crafting(_)) && !matches!(result, Outcome::Saved) {
+            if matches!(receipt, Receipt::Crafting(crate::game::crafting::Reply::Crafted { .. })) && !matches!(result, Outcome::Saved) {
                 cmd.entity(entity).try_remove::<crate::game::crafting::Crafting>();
             }
             if matches!(result, Outcome::Saved) {

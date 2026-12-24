@@ -1,4 +1,5 @@
-//! Learning recipes at an NPC (7534) and crafting with them (7538).
+//! Learning recipes at an NPC (7534) or from a scroll (704C) and crafting with
+//! them (7538).
 //! One craft is one checkout transaction: the materials leave the bag together
 //! with the result or the failure. See docs/systems/crafting.md.
 use crate::agent::state::PerformingSkill;
@@ -23,25 +24,27 @@ use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
-use catalog::{catalog, Recipe};
+use catalog::{catalog, Recipe, RECIPE_SCROLL};
 use cgmath::MetricSpace;
 use rand::{Rng, RngExt};
 use silkroad_data::itemdata::RefItemData;
 use silkroad_data::{DataEntry, DataMap};
 use silkroad_definitions::TypeId;
-use silkroad_game_base::{Inventory, Item, MainInventorySlot, SpawningState};
+use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot, SpawningState};
 use silkroad_protocol::character::FinishLoading;
 use silkroad_protocol::crafting::{
     codes, CraftReply, CraftRequest, CraftResult, KnownRecipe, KnownRecipes as RecipeList, LearnRecipeReply,
     LearnRecipeRequest, SlotAmount, NPC_MENU_BIT_RECIPES,
 };
-use silkroad_protocol::inventory::InventoryOperationResult;
+use silkroad_protocol::inventory::{InventoryOperationResult, ItemUseRequest, ItemUseResponse};
 use silkroad_protocol::world::NpcTalkRequest;
 use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 pub(crate) mod catalog;
+mod scroll;
+pub(crate) use scroll::claims_item_use;
 #[cfg(test)]
 mod tests;
 
@@ -49,9 +52,10 @@ pub(super) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.crafting;
     app.add_message::<PlayerInputEvent<LearnRecipeRequest>>()
         .add_message::<PlayerInputEvent<CraftRequest>>()
+        .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_systems(
             Update,
-            (advertise, load_recipes, learn, craft_requests, advance)
+            (advertise, load_recipes, learn, scroll::study, craft_requests, advance)
                 .chain()
                 .after(checkout::finish)
                 .run_if(enabled),
@@ -88,6 +92,7 @@ pub(in crate::game) struct Crafting {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Reply {
     Learned { recipe: u32, code: String },
+    Studied { slot: u8, recipe: u32, code: String },
     Crafted { success: bool, spent: Vec<SlotAmount> },
 }
 
@@ -95,6 +100,15 @@ impl Reply {
     pub(in crate::game) fn send(self, client: &Client) {
         match self {
             Self::Learned { recipe, code } => client.send(LearnRecipeReply::Success { recipe, code }),
+            // The client takes the scroll away, and learns the recipe only from the second reply.
+            Self::Studied { slot, recipe, code } => {
+                client.send(ItemUseResponse::Success {
+                    slot,
+                    remaining_amount: 0,
+                    type_id: RECIPE_SCROLL.to_packed_le_bytes(),
+                });
+                client.send(LearnRecipeReply::Success { recipe, code });
+            },
             // Results reach the bag through B034, because the client can only
             // raise the amount of an item that it already shows.
             Self::Crafted { success, spent } => client.send(CraftReply::Accepted(CraftResult::Finished {
@@ -108,6 +122,7 @@ impl Reply {
     pub(in crate::game) fn reject(&self, client: &Client) {
         match self {
             Self::Learned { .. } => client.send(LearnRecipeReply::Failure { error: codes::FAILED }),
+            Self::Studied { .. } => client.send(ItemUseResponse::Failure { error_code: scroll::BUSY }),
             Self::Crafted { .. } => client.send(CraftReply::Failure { error: codes::FAILED }),
         }
     }
@@ -294,7 +309,7 @@ fn craft_requests(
                 let checked = match (recipe, known) {
                     (None, _) => Err(codes::NO_SUCH_RECIPE),
                     (Some(recipe), Some(known)) if known.ids.contains(&recipe.id) => {
-                        if *count == 0 || bag.exchange_held || !free(player, health, occupied) {
+                        if *count == 0 || bag.promised() || !free(player, health, occupied) {
                             Err(codes::CONDITION_NOT_MET)
                         } else {
                             materials(bag, recipe, slots).map(|_| recipe)
@@ -336,7 +351,7 @@ fn advance(
     mut cmd: Commands,
 ) {
     for (entity, client, player, mut bag, gold, health, mut work, occupied) in &mut players {
-        if bag.exchange_held || !free(player, health, occupied) {
+        if bag.promised() || !free(player, health, occupied) {
             cmd.entity(entity).try_remove::<Crafting>();
             client.send(CraftReply::Accepted(CraftResult::Cancelled));
             continue;
@@ -363,20 +378,14 @@ fn advance(
     }
 }
 
-/// `..._ELEMENT_EARTH_03` and `..._ELEMENT_EARTH_01` are the same element.
-fn element(item: &Item) -> Option<&str> {
-    (item.reference.common.type_id == TypeId(3, 3, 11, 5))
-        .then(|| item.reference.code().trim_end_matches(|c: char| c.is_ascii_digit()))
-}
-
-/// The slots and the amount that one craft takes from each (00EE07E0, 00EE1020).
+/// The slots and the amount that one craft takes from each. Every slot of the
+/// recipe is filled once (00EE07E0, 00EE1020).
 fn materials(bag: &Inventory, recipe: &Recipe, slots: &[u8]) -> Result<Vec<(MainInventorySlot, u16)>, u16> {
     const WRONG: u16 = codes::CONDITION_NOT_MET;
-    if slots.len() != recipe.slots() {
+    if slots.len() != recipe.slots.len() {
         return Err(WRONG);
     }
-    let mut filled = vec![0; recipe.groups.len()];
-    let mut items: Vec<&Item> = Vec::with_capacity(slots.len());
+    let mut filled = vec![false; recipe.slots.len()];
     let mut costs = Vec::with_capacity(slots.len());
     for &raw in slots {
         let slot = bag.slot_from_raw(raw).map_err(|_| WRONG)?;
@@ -385,26 +394,39 @@ fn materials(bag: &Inventory, recipe: &Recipe, slots: &[u8]) -> Result<Vec<(Main
         }
         let item = bag.get_item_at(slot).filter(|item| !is_used_scroll(item)).ok_or(WRONG)?;
         let id = item.reference.common.ref_id;
-        let (group, amount) = recipe
-            .groups
+        let (index, amount) = recipe
+            .slots
             .iter()
             .enumerate()
-            .find_map(|(index, group)| Some((index, group.items.iter().find(|(wanted, _)| *wanted == id)?.1)))
+            .find_map(|(index, choice)| Some((index, choice.iter().find(|(wanted, _)| *wanted == id)?.1)))
             .ok_or(WRONG)?;
-        let repeated = items.iter().any(|other| {
-            other.reference.common.ref_id == id || element(item).is_some_and(|kind| element(other) == Some(kind))
-        });
-        if repeated || item.stack_size() < amount {
+        if std::mem::replace(&mut filled[index], true) || item.stack_size() < amount {
             return Err(WRONG);
         }
-        filled[group] += 1;
-        items.push(item);
         costs.push((slot, amount));
     }
-    if recipe.groups.iter().zip(filled).any(|(group, count)| group.needed != count) {
-        return Err(WRONG);
-    }
     Ok(costs)
+}
+
+/// Put a result in the bag. Equipment is new and has the lowest stats, like
+/// equipment from a merchant.
+fn place(
+    bag: &mut Inventory,
+    items: &'static DataMap<RefItemData>,
+    code: &str,
+    amount: u16,
+    touched: &mut Vec<u8>,
+) -> Result<(), ProcessError> {
+    let mut item = output(items, code)?;
+    if !matches!(item.reference.common.type_id, TypeId(3, 1, ..)) {
+        return deposit(bag, item, amount.into(), touched);
+    }
+    item.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability: None };
+    item.variance = Some(0);
+    let slot = bag.empty_slot().ok_or(ProcessError::Full)?;
+    bag.set_item(slot, item).map_err(|_| ProcessError::Invalid)?;
+    touched.push(slot.as_raw());
+    Ok(())
 }
 
 fn craft(
@@ -420,7 +442,7 @@ fn craft(
     }
     let refuse = |error| if error == ProcessError::Full { codes::BAG_FULL } else { codes::FAILED };
     let put = |bag: &mut Inventory, code: &str, amount: u16, touched: &mut Vec<u8>| {
-        output(items, code).and_then(|item| deposit(bag, item, amount.into(), touched)).map_err(refuse)
+        place(bag, items, code, amount, touched).map_err(refuse)
     };
     // Check the space for the best outcome first, so that a full bag stops the
     // craft before the roll and never says anything about its result.

@@ -748,6 +748,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if inventory.busy() {
             client.send(ItemUseResponse::Failure { error_code: 0x181e });
             continue;
