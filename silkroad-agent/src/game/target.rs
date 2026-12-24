@@ -170,13 +170,9 @@ pub(crate) fn player_update_target(
                         tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
                         let shop = model.map_or(0, |model| model.ref_id);
                         let tax = fortresses.as_ref().map_or(0, |fortresses| i16::from(fortresses.rate_at(shop)));
-                        let result = match npc.menu {
-                            NpcMenu::Special => TargetEntityResult::success_npc(target.unique_id),
-                            NpcMenu::Standard | NpcMenu::Shop => {
-                                let menu = arenas.menu(entity, target_entity, mask);
-                                TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax)
-                            },
-                        };
+                        let menu = arenas.menu(entity, target_entity, mask);
+                        let result =
+                            TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax);
                         client.send(TargetEntityResponse::new(result));
                     },
                     (Some(health), _, _, Some(player)) => {},
