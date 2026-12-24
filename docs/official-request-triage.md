@@ -80,20 +80,20 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7461 | 1 | 00D48AC0 | 00DEB330 | Unresolved | Open |
 | 7462 | 1 | 00D48BA0 | 00DEB5F0 | Unresolved | Open |
 | 7463 | 1 | 00D48990 | 00DEB240 | Unresolved | Open |
-| 7470 | 1 | 00D421C0 | 00E002B0 | Academy · `UIIT_MSG_TC_OPEN_SUCCESS` | Open |
-| 7471 | 1 | 00D3DFC0 | 00E003C0 | Academy | Open |
-| 7472 | 1 | 00D407B0 | 00DFD820 | Academy | Open |
-| 7473 | 1 | 00D3C850 | 00DF5770 | Academy | Open |
-| 7474 | 1 | 00D41C70 | 00DFE510 | Academy | Open |
-| 7475 | 1 | 00D3FB90 | 00E004A0 | Academy | Open |
-| 7476 | 1 | 00D3F0A0 | 00E00440 | Academy | Open |
-| 7477 | 1 | 00D3C3D0 | 00E02740 | Academy · `UIIT_MSG_TC_COMMON_KNOW_REMIND_UPDATE` | Open |
-| 7478 | 1 | 00D3C550 | 00E00500 | Academy | Open |
-| 747A | 1 | 00D47590 | 00DE68B0 | Academy · `UIIT_STT_TC_MACHING_ENTRY` | Open |
-| 747B | 1 | 00D49D00 | 00DEBA40 | Academy · `UIIT_STT_TC_MACHING_CORRECT` | Open |
-| 747C | 1 | 00D3DE60 | 00DE23C0 | Academy · `UIIT_STT_TC_MACHING_PULL_DELETE` | Open |
-| 747E | 1 | 00D41860 | 00DE6A30 | Academy · `UIIT_STT_TC_MACHING_COMPLETE` | Open |
-| 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Open |
+| 7470 | 1 | 00D421C0 | 00E002B0 | Academy · `UIIT_MSG_TC_OPEN_SUCCESS` | Built, off by default. See [academy](systems/academy.md) |
+| 7471 | 1 | 00D3DFC0 | 00E003C0 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7472 | 1 | 00D407B0 | 00DFD820 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7473 | 1 | 00D3C850 | 00DF5770 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7474 | 1 | 00D41C70 | 00DFE510 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7475 | 1 | 00D3FB90 | 00E004A0 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7476 | 1 | 00D3F0A0 | 00E00440 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7477 | 1 | 00D3C3D0 | 00E02740 | Academy · `UIIT_MSG_TC_COMMON_KNOW_REMIND_UPDATE` | Built, off by default. See [academy](systems/academy.md) |
+| 7478 | 1 | 00D3C550 | 00E00500 | Academy | Not handled, see [academy](systems/academy.md) |
+| 747A | 1 | 00D47590 | 00DE68B0 | Academy · `UIIT_STT_TC_MACHING_ENTRY` | Built, off by default. See [academy](systems/academy.md) |
+| 747B | 1 | 00D49D00 | 00DEBA40 | Academy · `UIIT_STT_TC_MACHING_CORRECT` | Built, off by default. See [academy](systems/academy.md) |
+| 747C | 1 | 00D3DE60 | 00DE23C0 | Academy · `UIIT_STT_TC_MACHING_PULL_DELETE` | Built, off by default. See [academy](systems/academy.md) |
+| 747E | 1 | 00D41860 | 00DE6A30 | Academy · `UIIT_STT_TC_MACHING_COMPLETE` | Built, off by default. See [academy](systems/academy.md) |
+| 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Not handled, see [academy](systems/academy.md) |
 | 74B2 | 1 | 00D2B060 | — | Unresolved | Open |
 | 74D3 | 2 | 00D2B060, 00E40350 | — | Unresolved | Open |
 | 74DF | 1 | 00D47CD0 | 00E05240 | Unresolved | Open |

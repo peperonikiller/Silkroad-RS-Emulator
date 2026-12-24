@@ -9,19 +9,23 @@ pub struct MentorPageRequest {
 }
 
 // 1.696 DE5150 reads success, page count, zero-based current page and
-// entry count. There is no academy registration store on this shard yet.
+// entry count. The rows come from the academies that look for members.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0xB47D)]
 pub struct MentorPageResponse {
     result: u8,
-    pages: u8,
-    page: u8,
-    count: u8,
+    pub pages: u8,
+    pub page: u8,
+    pub rows: Vec<crate::academy::AcademyListing>,
 }
 
 impl MentorPageResponse {
     pub fn empty() -> Self {
-        Self { result: 1, pages: 0, page: 0, count: 0 }
+        Self::page(0, 0, Vec::new())
+    }
+
+    pub fn page(pages: u8, page: u8, rows: Vec<crate::academy::AcademyListing>) -> Self {
+        Self { result: 1, pages, page, rows }
     }
 }
 
@@ -263,7 +267,8 @@ pub trait CommunityPacketRegistryExt {
 
 impl CommunityPacketRegistryExt for PacketRegistryBuilder {
     fn register_community_packets(self) -> Self {
-        self.register::<FriendListInfo>()
+        crate::academy::register(self)
+            .register::<FriendListInfo>()
             .register_incoming::<MentorPageRequest>()
             .register_outgoing::<MentorPageResponse>()
             .register_incoming::<AddFriend>()

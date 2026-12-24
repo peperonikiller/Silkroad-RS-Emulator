@@ -129,6 +129,20 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::union_party::UnionCreateRequest,
             silkroad_protocol::union_party::UnionInviteRequest,
             silkroad_protocol::union_party::UnionLeaveRequest,
+            MentorPageRequest,
+            silkroad_protocol::academy::AcademyFound,
+            silkroad_protocol::academy::AcademyDisband,
+            silkroad_protocol::academy::AcademyInvite,
+            silkroad_protocol::academy::AcademyBan,
+            silkroad_protocol::academy::AcademyLeave,
+            silkroad_protocol::academy::AcademyGraduate,
+            silkroad_protocol::academy::AcademyForceGraduate,
+            silkroad_protocol::academy::AcademyNotice,
+            silkroad_protocol::academy::AcademyPublish,
+            silkroad_protocol::academy::AcademyEdit,
+            silkroad_protocol::academy::AcademyUnpublish,
+            silkroad_protocol::academy::AcademyApply,
+            silkroad_protocol::academy::AcademyApplicantAnswer,
             GuildRequest,
             GuildCreate,
             GuildBreak,
@@ -230,7 +244,7 @@ pub(crate) fn handle_packet_inputs(
                         continue;
                     }
 
-                    if packet.opcode() == MentorPageRequest::ID && health.is_some() {
+                    if packet.opcode() == MentorPageRequest::ID && health.is_some() && !settings.systems.academy {
                         if let Some(request) = packet.as_packet::<MentorPageRequest>() {
                             tracing::debug!(page = request.page, "Mentor matching list requested");
                             client.send(MentorPageResponse::empty());

@@ -57,6 +57,9 @@ pub enum PartyInvitation {
     Resurrection { inviter: u32 },
     #[silkroad(value = 5)]
     Guild { uid: u32, sender: String, guild: String },
+    /// The guardian must be in view of the invited player.
+    #[silkroad(value = 9)]
+    Academy { inviter: u32, name: String },
     #[silkroad(value = 12)]
     UnionCreate { inviter: u32, options: u8 },
     #[silkroad(value = 13)]

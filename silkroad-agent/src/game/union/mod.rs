@@ -241,7 +241,7 @@ fn finish(
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-struct Prompts<'w> {
+pub(super) struct Prompts<'w> {
     guilds: Res<'w, Directory>,
     exchanges: Res<'w, super::exchange::Exchanges>,
     revivals: Res<'w, super::revival::Offers>,
@@ -249,7 +249,7 @@ struct Prompts<'w> {
 }
 
 impl Prompts<'_> {
-    fn free(&self, parties: &Parties, player: Entity) -> bool {
+    pub(super) fn free(&self, parties: &Parties, player: Entity) -> bool {
         !(self.guilds.has_prompt(player)
             || self.revivals.has_prompt(player, self.clock.elapsed())
             || self.exchanges.busy(player)
@@ -325,7 +325,7 @@ fn answers(
     }
 }
 
-fn requests(
+pub(super) fn requests(
     config: Res<GameConfig>,
     mut unions: ResMut<Unions>,
     mut parties: ResMut<Parties>,

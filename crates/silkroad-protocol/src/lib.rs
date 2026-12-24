@@ -1,3 +1,4 @@
+pub mod academy;
 pub mod alchemy;
 pub mod attendance;
 pub mod auth;
