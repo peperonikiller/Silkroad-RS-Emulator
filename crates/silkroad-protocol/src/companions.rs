@@ -1,73 +1,13 @@
 //! Native 1.696 pet messages. Every layout was read from the client code named
 //! next to it. See docs/systems/companions.md for what is still missing.
-use crate::inventory::{InventoryItemData, PetScrollRecord, PetScrollState};
-use crate::mounts::{CompanionRequest, CompanionResponse};
-use crate::spawn::{is_ability_pet_ref, is_attack_pet_ref, is_named_companion_ref, is_riding_vehicle_ref};
+use crate::inventory::{PetScrollRecord, PetScrollState};
+use crate::mounts::{CompanionRequest, CompanionResponse, DismissPet, DismissPetResult, RidingInfo};
+use crate::spawn::{is_ability_pet_ref, is_named_companion_ref};
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, Serialize};
 
 /// Largest pet bag that the server creates: five pages of 28.
 pub const PET_BAG_PAGE: u8 = 28;
-
-/// Sent to the owner before the 3015 spawn (00DD4840, 00AD2FE0, 00754ED0).
-/// The client stops if it still has a window for the same world ID.
-#[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
-#[packet(opcode = 0x30C8)]
-pub struct CompanionInfo {
-    pub companion: u32,
-    pub reference: u32,
-    pub hp: u32,
-    pub max_hp: u32,
-    #[silkroad(when = "is_attack_pet_ref(reference)")]
-    pub growth: Option<PetGrowth>,
-    #[silkroad(when = "is_named_companion_ref(reference)")]
-    pub settings: Option<u32>,
-    #[silkroad(when = "is_named_companion_ref(reference)")]
-    pub name: Option<String>,
-    pub inventory_size: u8,
-    #[silkroad(when = "inventory_size != 0")]
-    pub items: Option<PetBagItems>,
-    /// Read and dropped by the client. Absent for ridden vehicles.
-    #[silkroad(when = "!is_riding_vehicle_ref(reference)")]
-    pub unused: Option<u32>,
-    /// Absolute bag position of the scroll that the pet came from.
-    #[silkroad(when = "is_ability_pet_ref(reference)")]
-    pub scroll_slot: Option<u8>,
-}
-
-/// Only attack pets have these (00754F9C).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
-pub struct PetGrowth {
-    /// Since the last level.
-    pub experience: u64,
-    pub level: u8,
-    /// 10000 is full. Other companions always count as full.
-    pub hunger: u32,
-}
-
-/// A count byte and that many items.
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
-pub struct PetBagItems {
-    pub items: Vec<InventoryItemData>,
-}
-
-impl CompanionInfo {
-    pub fn vehicle(companion: u32, reference: u32, hp: u32, max_hp: u32) -> Self {
-        Self {
-            companion,
-            reference,
-            hp,
-            max_hp,
-            growth: None,
-            settings: None,
-            name: None,
-            inventory_size: 0,
-            items: None,
-            unused: None,
-            scroll_slot: None,
-        }
-    }
-}
 
 /// 00DD3CD0. Operations 2, 8 and 9 are not sent. Operation 6 stops the client.
 #[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
@@ -109,22 +49,6 @@ pub struct PetReleaseRequest {
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0xB0C6)]
 pub enum PetReleaseResponse {
-    #[silkroad(value = 1)]
-    Success,
-    #[silkroad(value = 2)]
-    Failure { reason: u16 },
-}
-
-/// Put any other pet away (sender 00D3CD70).
-#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
-#[packet(opcode = 0x7116)]
-pub struct PetDismissRequest {
-    pub pet: u32,
-}
-
-#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
-#[packet(opcode = 0xB116)]
-pub enum PetDismissResponse {
     #[silkroad(value = 1)]
     Success,
     #[silkroad(value = 2)]
@@ -222,14 +146,14 @@ pub fn register_agent_packets(
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
     builder
         .register_incoming::<CompanionRequest>()
-        .register_incoming::<PetDismissRequest>()
+        .register_incoming::<DismissPet>()
         .register_incoming::<PetReleaseRequest>()
         .register_incoming::<PetRenameRequest>()
         .register_incoming::<PetSettingsRequest>()
         .register_outgoing::<CompanionResponse>()
-        .register_outgoing::<CompanionInfo>()
+        .register_outgoing::<RidingInfo>()
         .register_outgoing::<CompanionUpdate>()
-        .register_outgoing::<PetDismissResponse>()
+        .register_outgoing::<DismissPetResult>()
         .register_outgoing::<PetReleaseResponse>()
         .register_outgoing::<PetRenameResponse>()
         .register_outgoing::<PetSettingsResponse>()
@@ -241,6 +165,7 @@ mod tests {
     use super::*;
     use skrillax_serde::SerdeContext;
     use crate::inventory::*;
+    use crate::mounts::*;
     use crate::spawn::tests::*;
 
     const PET: u32 = 0x01020304;
@@ -269,16 +194,16 @@ mod tests {
     #[test]
     fn pet_commands_match_the_1696_senders_and_readers() {
         assert_eq!(
-            [PetDismissRequest::ID, PetRenameRequest::ID, PetSettingsRequest::ID],
+            [DismissPet::ID, PetRenameRequest::ID, PetSettingsRequest::ID],
             [0x7116, 0x7117, 0x7420]
         );
-        exact(PetDismissRequest { pet: PET }, &[4, 3, 2, 1]);
-        exact(PetDismissResponse::Success, &[1]);
+        exact(DismissPet { unique_id: PET }, &[4, 3, 2, 1]);
+        exact(DismissPetResult::Success, &[1]);
         assert_eq!((PetReleaseRequest::ID, PetReleaseResponse::ID), (0x70C6, 0xB0C6));
         exact(PetReleaseRequest { pet: PET }, &[4, 3, 2, 1]);
         exact(PetReleaseResponse::Success, &[1]);
         exact(PetReleaseResponse::Failure { reason: 0x1803 }, &[2, 3, 0x18]);
-        exact(PetDismissResponse::Failure { reason: 0x1803 }, &[2, 3, 0x18]);
+        exact(DismissPetResult::Failure { reason: 0x1803 }, &[2, 3, 0x18]);
         exact(PetRenameRequest { pet: PET, name: "Bo".into() }, &[4, 3, 2, 1, 2, 0, b'B', b'o']);
         exact(PetRenameResponse::Success, &[1]);
         exact(PetRenameResponse::Failure { reason: 0x1803 }, &[2, 3, 0x18]);
@@ -324,7 +249,7 @@ mod tests {
 
     #[test]
     fn owner_window_carries_the_pet_bag_and_scroll_position() {
-        assert_eq!(CompanionInfo::ID, 0x30c8);
+        assert_eq!(RidingInfo::ID, 0x30c8);
         let mut wire = vec![4, 3, 2, 1];
         wire.extend(MODEL);
         wire.extend([109, 0, 0, 0, 109, 0, 0, 0, 0x80, 0, 0, 0, 2, 0, b'B', b'o', 140, 1]);
@@ -332,24 +257,18 @@ mod tests {
         wire.extend([30, 0, 0, 0, 0, 5, 0, 0, 0, 7, 0]);
         wire.extend([0, 0, 0, 0, 17]);
         exact(
-            CompanionInfo {
-                companion: PET,
-                reference: TEST_ABILITY_PET,
-                hp: 109,
-                max_hp: 109,
-                growth: None,
-                settings: Some(0x80),
-                name: Some("Bo".into()),
-                inventory_size: 140,
+            RidingInfo {
+                pet: Some(PetInfo { settings: 0x80, name: "Bo".into() }),
+                inventory_slots: 140,
                 items: Some(PetBagItems { items: vec![InventoryItemData::new(30, RentInfo::Empty, potion(7))] }),
-                unused: Some(0),
-                scroll_slot: Some(17),
+                source: Some(PetSource { owner: 0, slot: 17 }),
+                ..RidingInfo::vehicle(PET, TEST_ABILITY_PET, 109, 109)
             },
             &wire,
         );
         // A ridden horse keeps the short form of docs/riding-horses.md.
         exact(
-            CompanionInfo::vehicle(PET, 2191, 982, 983),
+            RidingInfo::vehicle(PET, 2191, 982, 983),
             &[4, 3, 2, 1, 143, 8, 0, 0, 214, 3, 0, 0, 215, 3, 0, 0, 0],
         );
         assert_eq!(CompanionUpdate::ID, 0x30c9);
@@ -433,19 +352,18 @@ mod tests {
     #[test]
     fn transports_and_attack_pets_open_their_own_window() {
         ensure_test_ref_ids();
-        let mut info = CompanionInfo::vehicle(PET, TEST_TRANSPORT, 5, 6);
-        info.inventory_size = 32;
+        let mut info = RidingInfo::vehicle(PET, TEST_TRANSPORT, 5, 6);
+        info.inventory_slots = 32;
         info.items = Some(PetBagItems { items: vec![] });
-        info.unused = Some(0);
+        info.cargo_owner = Some(0);
         exact(info, &[4, 3, 2, 1, 0x92, 0x5f, 1, 0, 5, 0, 0, 0, 6, 0, 0, 0, 32, 0, 0, 0, 0, 0]);
-        let mut info = CompanionInfo::vehicle(PET, TEST_ATTACK_PET, 5, 6);
-        info.growth = Some(PetGrowth { experience: 8, level: 7, hunger: 10000 });
-        info.settings = Some(1);
-        info.name = Some("Bo".into());
-        info.unused = Some(0);
+        let mut info = RidingInfo::vehicle(PET, TEST_ATTACK_PET, 5, 6);
+        info.growth = Some(PetGrowth { experience: 8, level: 7, satiety: 10000 });
+        info.pet = Some(PetInfo { settings: 1, name: "Bo".into() });
+        info.source = Some(PetSource { owner: 0, slot: 17 });
         exact(info, &[
             4, 3, 2, 1, 0x93, 0x5f, 1, 0, 5, 0, 0, 0, 6, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 7, 0x10, 0x27, 0, 0, 1, 0, 0,
-            0, 2, 0, b'B', b'o', 0, 0, 0, 0, 0,
+            0, 2, 0, b'B', b'o', 0, 0, 0, 0, 0, 17,
         ]);
         let update = |change| CompanionUpdate { companion: PET, change };
         exact(
@@ -508,7 +426,7 @@ mod tests {
         wire.extend_from_slice(&middle);
         // options, pet name, owner name, job, owner, summon effect
         wire.extend([0, 2, 0, b'B', b'o', 2, 0, b'M', b'e', 0, 8, 0, 0, 0, 1]);
-        let spawn = EntitySpawn::new(EntityTypeSpawnData::AbilityPet {
+        let spawn = EntitySpawn::new(EntityTypeSpawnData::Companion {
             ref_id: TEST_ABILITY_PET,
             unique_id: PET,
             position,
@@ -517,7 +435,8 @@ mod tests {
             interaction_options: InteractOptions::None,
             name: "Bo".into(),
             owner_name: "Me".into(),
-            owner_job: 0,
+            job_type: 0,
+            attack_state: None,
             owner: 8,
             spawn_event: 1,
         });
@@ -551,7 +470,7 @@ mod tests {
         wire.extend([4, 3, 2, 1]);
         wire.extend_from_slice(&middle);
         wire.extend([0, 2, 0, b'B', b'o', 2, 0, b'M', b'e', 1, 0, 8, 0, 0, 0, 0]);
-        let spawn = EntitySpawn::new(EntityTypeSpawnData::AttackPet {
+        let spawn = EntitySpawn::new(EntityTypeSpawnData::Companion {
             ref_id: TEST_ATTACK_PET,
             unique_id: PET,
             position,
@@ -560,8 +479,8 @@ mod tests {
             interaction_options: InteractOptions::None,
             name: "Bo".into(),
             owner_name: "Me".into(),
-            owner_job: 1,
-            state: 0,
+            job_type: 1,
+            attack_state: Some(0),
             owner: 8,
             spawn_event: 0,
         });

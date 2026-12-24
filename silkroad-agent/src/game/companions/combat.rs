@@ -13,7 +13,7 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity, Health};
-use crate::event::{DamageReceiveEvent, EntityDeath, SkillDefinition};
+use crate::event::{DamageOrigin, DamageReceiveEvent, EntityDeath, SkillDefinition};
 use crate::ext::{ActionIdCounter, DbPool, Navmesh};
 use crate::game::attack::Attack;
 use crate::game::exp::calculate_exp_and_sp;
@@ -164,10 +164,9 @@ pub(super) fn fight(
             primary: prey,
             source: EntityReference(entity, active.owner),
             target: prey,
-            attack: SkillDefinition { secondary_effect: false, skill, instance: ids.next(), prepared: false },
+            attack: SkillDefinition { origin: DamageOrigin::Companion(active.object.unique_id), skill, instance: ids.next(), prepared: false },
             hits,
             threat_pct,
-            pet: Some(active.object.unique_id),
         });
     }
 }

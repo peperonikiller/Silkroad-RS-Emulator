@@ -369,7 +369,7 @@ impl Game {
             .add_message::<PlayerInputEvent<ItemUseRequest>>()
             .add_message::<PlayerInputEvent<InventoryOperation>>()
             .add_message::<PlayerInputEvent<CompanionRequest>>()
-            .add_message::<PlayerInputEvent<PetDismissRequest>>()
+            .add_message::<PlayerInputEvent<DismissPet>>()
             .add_message::<PlayerInputEvent<PetReleaseRequest>>()
             .add_message::<PlayerInputEvent<PetRenameRequest>>()
             .add_message::<PlayerInputEvent<PetSettingsRequest>>()
@@ -466,7 +466,7 @@ impl Game {
 }
 
 pub(super) enum Sent {
-    Window(CompanionInfo),
+    Window(RidingInfo),
     Closed(u32),
     Spawn(u32),
     Despawn(u32),
@@ -479,7 +479,7 @@ pub(super) enum Sent {
 pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
     std::iter::from_fn(|| peer.sent())
         .map(|packet| {
-            let packet = match packet.into_packet::<CompanionInfo>() {
+            let packet = match packet.into_packet::<RidingInfo>() {
                 Ok(info) => return Sent::Window(info),
                 Err(packet) => packet,
             };
@@ -489,7 +489,7 @@ pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
                 Err(packet) => packet,
             };
             let packet = match packet.into_packet::<EntitySpawn>() {
-                Ok(EntitySpawn { data: EntityTypeSpawnData::AbilityPet { unique_id, .. } }) => return Sent::Spawn(unique_id),
+                Ok(EntitySpawn { data: EntityTypeSpawnData::Companion { unique_id, .. } }) => return Sent::Spawn(unique_id),
                 Ok(_) => return Sent::Other,
                 Err(packet) => packet,
             };
@@ -523,16 +523,16 @@ fn a_pet_is_shown_once_and_leaves_with_its_window() {
     let uid = game.shown(owner).unwrap();
     let messages = sent(&peer);
     assert!(matches!(messages[0], Sent::Used(true)));
-    assert!(messages.iter().any(|m| matches!(m, Sent::Window(info) if info.companion == uid)));
+    assert!(messages.iter().any(|m| matches!(m, Sent::Window(info) if info.vehicle == uid)));
     assert!(matches!(messages.last(), Some(Sent::Spawn(id)) if *id == uid));
     game.use_scroll(owner);
     assert!(sent(&peer).iter().all(|m| matches!(m, Sent::Used(false))), "one pet at a time");
 
     // Someone else's number is refused.
-    game.send(owner, PetDismissRequest { pet: uid + 1 });
+    game.send(owner, DismissPet { unique_id: uid + 1 });
     assert_eq!(game.shown(owner), Some(uid));
     sent(&peer);
-    game.send(owner, PetDismissRequest { pet: uid });
+    game.send(owner, DismissPet { unique_id: uid });
     let messages = sent(&peer);
     assert_eq!(game.shown(owner), None);
     assert_eq!(messages.iter().filter(|m| matches!(m, Sent::Closed(id) if *id == uid)).count(), 1);
@@ -589,7 +589,7 @@ fn a_stored_move_changes_both_bags_and_a_rejected_one_changes_nothing() {
     let answer = game.deposit(owner, uid);
     game.app.update();
     assert_eq!(held(&game), (true, false, true), "nothing changes before the commit");
-    game.send(owner, PetDismissRequest { pet: uid });
+    game.send(owner, DismissPet { unique_id: uid });
     assert_eq!(game.shown(owner), Some(uid), "the pet stays while its bag is locked");
     sent(&peer);
     answer.send(WriteOutcome::Rejected).ok();

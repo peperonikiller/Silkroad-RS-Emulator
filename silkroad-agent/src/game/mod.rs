@@ -71,6 +71,8 @@ pub(crate) mod mastery;
 mod movement;
 #[cfg(feature = "riding-horses")]
 pub(crate) mod mounts;
+#[cfg(feature = "riding-horses")]
+mod pets;
 pub(crate) mod party;
 mod party_guide;
 pub(crate) mod revival;
@@ -107,6 +109,8 @@ impl Plugin for GamePlugin {
         mounts::install(app);
         companions::install(app);
         jobs::install(app);
+        #[cfg(feature = "riding-horses")]
+        pets::install(app);
         prompts::install(app);
         block_list::install(app);
         union::install(app);

@@ -1,5 +1,36 @@
 # Silkroad SMC
 
+## Local Windows server
+
+Use Node.js 20 or newer. Run these commands from the server repository. The local mode works without a managed profile or a public deployment receipt.
+
+* Add `& ".\tools\smc\Local-SMC.ps1"` to the host's startup script after starting the services. Repeating it checks and reuses the existing local dashboard. Add `-Stop` on shutdown to stop only that dashboard.
+* Open [localhost:17888](http://localhost:17888/) directly to view service health, player counts, regions and rates, edit the eight game settings or send notices. The optional `-Open` switch and the play host shortcut open this same address. Refresh older tabs once after upgrading.
+* Use this mode on a trusted server PC. Anyone using the computer can administer the local console, including software running locally. The page requests access automatically from the same origin and holds its temporary key in memory. Keep port 17888 on loopback and outside any proxy. The console does not offer SQL access.
+* On first setup, apply migrations through `20261227000001_local_console.sql` and start the dashboard to create the settings file and private `agent.key`. Start the updated agent with `SKRILLAX_SMC_SETTINGS` pointing to `%LOCALAPPDATA%\SilkyRoad\SMC\smc-settings.json`. The agent mounts the additional endpoints only with this setting and a loopback RPC listener. The dashboard reads the key from the same directory. Keep it private.
+
+### Restart after saving
+
+Save settings, then choose **Restart game agent** under Services. The console checks the settings revision, service status, agent executable and listening process. The agent closes admission under the login lock only when there are no sessions, reservations or edits. The console waits for graceful exit and confirms that the replacement owns both game and status ports. It leaves PostgreSQL, the gateway, shard and game server running. If any check fails, inspect the service status and local SMC logs before retrying.
+
+This restart path is for the local Windows layout with `target\debug\silkroad-agent.exe`, TCP 15780 and RPC 127.0.0.1 port 15337. The service inherits the dashboard environment, loads the saved overlay and logs to the SMC directory. Managed profiles have their own controls.
+
+### Player management
+
+Find a character by name or character ID. Sign out of the whole account, including character selection, and search again. Edits exclude pending logins and other edits and reject stale data. Skill points are the new total. A level change clears current level XP and adjusts Strength, Intelligence and free stat points by 1, 1 and 3 per level. Reductions need enough unspent points and cannot leave over-level gear or masteries.
+
+Search the item catalogue by display name, internal code or ID. The first search after agent startup rebuilds the per-server PostgreSQL lookup from active inventory items in the local Media archive. Icons are decoded on demand. Review the ID, recipient and quantity before confirming. Grants use empty backpack slots and split stacks to the game's limit. A full bag rejects the entire change. The database records one receipt per confirmed request in `smc_player_actions` in the same transaction. Players see changes at their next login.
+
+### Server notices
+
+In **Server notices**, type a single line, select **Review notice**, check the preview and choose **Send to everyone**. The console allows 240 UTF-8 bytes and enforces a three-second interval. The message goes to players online at that moment. Shard acceptance does not confirm that a particular player saw it.
+
+The console uses the existing local shard on `127.0.0.1:15900`. It reads the quoted top-level `admin_listen_addr` and `admin_token` fields in `configs/cluster/shard.toml` on the server. Keep this file private and the shard admin port on loopback. The browser never receives the shard credential.
+
+The local audit in `%LOCALAPPDATA%\SilkyRoad\SMC\smc-audit.jsonl` records request IDs and counts. Look for `3026 server notice broadcast` in the agent log for the player count. Check the log before retrying a timed-out send.
+
+Run `node --test tools/smc/*.test.mjs` for isolated dashboard checks. See [the iSRO notice packet](../../docs/server-notices.md) for wire format and live verification.
+
 لوحة إدارة محلية لـ iSRO v1.696 على Windows. تحتاج Node.js 20 أو أحدث.
 
 ## مراقبة السيرفر الحالي

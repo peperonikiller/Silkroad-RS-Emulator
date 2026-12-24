@@ -171,7 +171,7 @@ fn only_a_hunter_or_thief_leads_a_transport_and_only_one() {
     assert!(game.keeper(owner).leads_transport() && game.keeper(owner).has_cargo());
     let messages = sent(&peer);
     assert!(messages.iter().any(|m| matches!(m, Sent::Window(info)
-        if info.companion == uid && info.name.is_none() && info.scroll_slot.is_none() && info.inventory_size == 3)));
+        if info.vehicle == uid && info.pet.is_none() && info.source.is_none() && info.inventory_slots == 3)));
     game.lead(owner);
     assert!(sent(&peer).iter().all(|m| matches!(m, Sent::Used(false))));
 
@@ -296,7 +296,7 @@ fn a_transport_leaves_through_its_own_request_only() {
             .map(|answer| matches!(answer, PetReleaseResponse::Success))
             .collect()
     };
-    game.send(owner, PetDismissRequest { pet: uid });
+    game.send(owner, DismissPet { unique_id: uid });
     game.send(owner, PetReleaseRequest { pet: uid + 1 });
     assert_eq!((answers(&peer), game.cart(owner)), (vec![false], Some(uid)));
     game.send(owner, PetReleaseRequest { pet: uid });

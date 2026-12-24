@@ -30,6 +30,8 @@ use system::{collect_movement_starts, collect_movement_transitions};
 mod equipment;
 mod reset;
 mod system;
+#[cfg(feature = "riding-horses")]
+pub(crate) use system::companion_move;
 
 pub(crate) use equipment::LastSynchronizedEquipment;
 pub(crate) use system::synchronize_updates;

@@ -19,8 +19,16 @@ pub(crate) struct UniqueKilledEvent {
     pub unique: GameEntity,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DamageOrigin {
+    Direct,
+    Effect,
+    /// World ID of the pet that strikes for its owner. It is shown as the attacker.
+    Companion(u32),
+}
+
 pub(crate) struct SkillDefinition {
-    pub secondary_effect: bool,
+    pub origin: DamageOrigin,
     pub skill: &'static RefSkillData,
     pub instance: u32,
     pub prepared: bool,
@@ -43,8 +51,6 @@ pub(crate) struct DamageReceiveEvent {
     pub attack: SkillDefinition,
     pub hits: Vec<DamageHitInstance>,
     pub threat_pct: u64,
-    /// World ID of the pet that strikes for `source`. It is shown as the attacker.
-    pub pet: Option<u32>,
 }
 
 #[derive(Message)]

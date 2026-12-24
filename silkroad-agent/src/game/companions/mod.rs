@@ -28,7 +28,7 @@ use silkroad_definitions::type_id::TypeId;
 use silkroad_game_base::{Inventory, Item, MainInventorySlot};
 use silkroad_protocol::companions::*;
 use silkroad_protocol::inventory::ItemUseRequest;
-use silkroad_protocol::mounts::{CompanionRequest, COMPANION_ATTACK};
+use silkroad_protocol::mounts::{CompanionRequest, DismissPet, DismissPetResult, RidingInfo, COMPANION_ATTACK};
 
 const INVALID_ITEM: u16 = 0x1803;
 const LEVEL_TOO_LOW: u16 = 0x1810;
@@ -45,7 +45,7 @@ pub(crate) fn install(app: &mut App) {
     app.init_resource::<world::Companions>()
         .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
-        .add_message::<PlayerInputEvent<PetDismissRequest>>()
+        .add_message::<PlayerInputEvent<DismissPet>>()
         .add_message::<PlayerInputEvent<PetReleaseRequest>>()
         .add_message::<PlayerInputEvent<PetRenameRequest>>()
         .add_message::<PlayerInputEvent<PetSettingsRequest>>()

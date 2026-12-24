@@ -118,8 +118,7 @@ fn hit(app: &mut App, source: EntityReference, target: EntityReference, amount: 
         primary: target,
         source,
         target,
-        attack: SkillDefinition { secondary_effect: false, skill, instance: source.1.unique_id, prepared: false },
-        pet: None,
+        attack: SkillDefinition { origin: crate::event::DamageOrigin::Direct, skill, instance: source.1.unique_id, prepared: false },
         hits: vec![DamageHitInstance {
             amount,
             is_crit: false,

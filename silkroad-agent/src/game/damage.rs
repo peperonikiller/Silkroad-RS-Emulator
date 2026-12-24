@@ -83,7 +83,8 @@ pub(crate) fn handle_damage(
             splash.clear();
             batch = Some(key);
         }
-        let indirect=damage_event.attack.secondary_effect;
+        use crate::event::DamageOrigin;
+        let indirect = damage_event.attack.origin != DamageOrigin::Direct;
         let secondary = damage_event.target != damage_event.primary;
         if secondary && !entities.get(damage_event.primary.0).is_ok_and(|(hp,_,_,_,_,id,..)| {
             *id == damage_event.primary.1 && !hp.is_dead()
@@ -95,15 +96,12 @@ pub(crate) fn handle_damage(
             else {
                 continue;
             };
-            // A pet strikes on its own. Its owner keeps the current action,
-            // the imbue and the condition of the weapon.
-            let own = damage_event.pet.is_none();
             (
                 *attacker,
                 attacker_player.is_some(),
-                own && attacker_client.is_some(),
-                own && attacker_skill.is_some_and(|s| s.parameter.target.is_entity(damage_event.target.0)),
-                attacker_status.active_imbue().filter(|_| own).cloned(),
+                attacker_client.is_some(),
+                attacker_skill.is_some_and(|s| s.parameter.target.is_entity(damage_event.target.0)),
+                attacker_status.active_imbue().cloned(),
             )
         };
 
@@ -129,7 +127,9 @@ pub(crate) fn handle_damage(
             continue;
         }
         // Last line of defence for area effects, pulses and summons.
-        if !fighters.allowed(damage_event.source.0, damage_event.target.0) {
+        // The source of a pet's hit is its owner, but a pet never hurts players.
+        let pet = matches!(damage_event.attack.origin, DamageOrigin::Companion(_));
+        if !fighters.allowed(damage_event.source.0, damage_event.target.0) || (pet && target_player.is_some()) {
             continue;
         }
 
@@ -234,7 +234,7 @@ pub(crate) fn handle_damage(
         // A fight between players costs neither side any item condition.
         if !indirect && !duel && landed != 0 && damage_event.source.0 != damage_event.target.0 {
             for (entity, attacking) in [(damage_event.source.0, true), (damage_event.target.0, false)] {
-                if attacking && (secondary || damage_event.pet.is_some()) { continue; }
+                if attacking && secondary { continue; }
                 if let Ok((mut inventory, client)) = equipment.get_mut(entity) {
                     for _ in 0..landed {
                         if let Some(update) = wear_hit(inventory.bypass_change_detection(), attacking) {
@@ -269,8 +269,8 @@ pub(crate) fn handle_damage(
         }
 
         let part = PerEntityDamage { target: target.unique_id, damage:hit_parts };
-        if indirect {
-            // HP sync carries the loss. Replaying B070 here would restart the summon animation.
+        if damage_event.attack.origin == DamageOrigin::Effect {
+            // HP sync carries periodic damage without replaying the summon or cast.
         } else if secondary {
             splash.push(part);
         } else {
@@ -297,9 +297,14 @@ pub(crate) fn handle_damage(
                     },
                 ));
             } else {
+                // Only the displayed attacker changes. Threat, loot and XP stay with the owner.
+                let attacker = match damage_event.attack.origin {
+                    DamageOrigin::Companion(uid) => uid,
+                    _ => attacker_entity.unique_id,
+                };
                 let packet = PerformActionUpdate::success(
                     damage_event.attack.skill.ref_id,
-                    damage_event.pet.unwrap_or(attacker_entity.unique_id),
+                    attacker,
                     target.unique_id,
                     instance,
                     kind,
@@ -488,11 +493,10 @@ mod tests {
     fn hit(app: &mut App, source: EntityReference, target: EntityReference, amounts: &[u32]) {
         let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![])));
         app.world_mut().write_message(DamageReceiveEvent {
-            pet: None,
             primary: target,
             source,
             target,
-            attack: SkillDefinition { secondary_effect: false, skill, instance: source.1.unique_id, prepared: false },
+            attack: SkillDefinition { origin: crate::event::DamageOrigin::Direct, skill, instance: source.1.unique_id, prepared: false },
             hits: amounts
                 .iter()
                 .map(|&amount| DamageHitInstance {

@@ -643,11 +643,10 @@ pub(crate) fn action(
                         });
                     }
                     cmd.write_message(DamageReceiveEvent {
-                        pet: None,
                         primary,
                         source: EntityReference(entity, *game_entity),
                         target: victim,
-                        attack: SkillDefinition { skill, instance, prepared, secondary_effect:false },
+                        attack: SkillDefinition { skill, instance, prepared, origin: crate::event::DamageOrigin::Direct },
                         hits,
                         threat_pct,
                     });

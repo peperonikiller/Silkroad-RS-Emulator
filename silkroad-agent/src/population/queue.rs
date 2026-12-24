@@ -62,7 +62,16 @@ impl Drop for SessionToken {
 #[derive(Default)]
 struct QueueState {
     reservations: Vec<Reservation<ServerUser>>,
+    editing: std::collections::HashSet<i32>,
     draining: bool,
+}
+
+pub(crate) struct EditHold(LoginQueue, i32);
+
+impl Drop for EditHold {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().editing.remove(&self.1);
+    }
 }
 
 #[derive(Clone, Resource)]
@@ -91,7 +100,7 @@ impl LoginQueue {
     /// player whose connection was lost is not locked out by the old session.
     pub(crate) fn reserve_spot(&self, content: ServerUser) -> Result<(u32, Duration), ReservationError> {
         let mut state = self.state.lock().expect("Reservation mutex should not be poisoned");
-        if state.draining {
+        if state.draining || state.editing.contains(&content.id) {
             return Err(ReservationError::NoSpotsAvailable);
         }
         let reservations = &mut state.reservations;
@@ -180,6 +189,39 @@ impl LoginQueue {
         self.capacity.admitted() == 0
     }
 
+    // Check and close admission under the reservation lock. A new login either wins
+    // the lock and blocks the restart, or finds admission closed.
+    pub(crate) fn try_idle_restart(&self) -> bool {
+        let mut state = self.state.lock().unwrap();
+        Self::cleanup_registrations(&mut state.reservations);
+        if state.draining || !state.editing.is_empty() || self.capacity.admitted() != 0
+            || !self.sessions.lock().unwrap().is_empty() {
+            return false;
+        }
+        state.draining = true;
+        true
+    }
+
+    fn busy(&self, state: &mut QueueState, user: i32) -> bool {
+        Self::cleanup_registrations(&mut state.reservations);
+        state.draining || state.editing.contains(&user)
+            || state.reservations.iter().any(|r| r.content.id == user)
+            || self.sessions.lock().unwrap().contains_key(&user)
+    }
+
+    pub(crate) fn account_busy(&self, user: i32) -> bool {
+        self.busy(&mut self.state.lock().unwrap(), user)
+    }
+
+    pub(crate) fn hold_offline(&self, user: i32) -> Option<EditHold> {
+        let mut state = self.state.lock().unwrap();
+        if self.busy(&mut state, user) {
+            return None;
+        }
+        state.editing.insert(user);
+        Some(EditHold(self.clone(), user))
+    }
+
     pub(crate) fn status(&self) -> (bool, u16, usize) {
         let mut state = self.state.lock().expect("Reservation mutex should not be poisoned");
         Self::cleanup_registrations(&mut state.reservations);
@@ -210,6 +252,28 @@ mod tests {
 
     fn queue(capacity: u16) -> LoginQueue {
         LoginQueue::new(CapacityController::new(capacity), 30)
+    }
+
+    #[test]
+    fn dashboard_admission_interlock() {
+        let queue = queue(2);
+        let hold = queue.hold_offline(1).unwrap();
+        assert!(queue.reserve_spot(user(1, "one")).is_err());
+        assert!(!queue.try_idle_restart());
+        drop(hold);
+        let (token, _) = queue.reserve_spot(user(1, "one")).unwrap();
+        assert!(queue.hold_offline(1).is_none());
+        assert!(!queue.try_idle_restart());
+        let (session, _) = queue.hand_in_reservation(token, "one").unwrap();
+        assert!(queue.hold_offline(1).is_none());
+        assert!(queue.hold_offline(2).is_some());
+        assert!(!queue.try_idle_restart());
+        assert!(!session.is_replaced());
+        drop(session);
+        assert!(queue.try_idle_restart());
+        assert!(!queue.try_idle_restart());
+        assert!(queue.reserve_spot(user(2, "two")).is_err());
+        assert!(queue.hold_offline(2).is_none());
     }
 
     #[test]

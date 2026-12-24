@@ -18,7 +18,7 @@ use silkroad_definitions::type_id::{
 };
 use silkroad_game_base::{Inventory, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::{
-    companions::{CompanionChange, CompanionInfo, CompanionUpdate, PetReleaseRequest, PetReleaseResponse},
+    companions::{CompanionChange, CompanionUpdate, PetReleaseRequest, PetReleaseResponse},
     mounts::*,
     movement::{MovementTarget, PlayerMovementRequest},
     spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData},
@@ -260,7 +260,7 @@ impl Ride {
         let vehicle = object.unique_id;
         if owner {
             tracing::info!(vehicle, model = object.ref_id, hp, "30C8 riding horse spawned");
-            client.send(CompanionInfo::vehicle(vehicle, object.ref_id, hp, hp));
+            client.send(RidingInfo::vehicle(vehicle, object.ref_id, hp, hp));
         }
         client.send(EntitySpawn::new(EntityTypeSpawnData::RidingHorse {
             ref_id: object.ref_id,

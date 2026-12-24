@@ -16,6 +16,10 @@ impl From<Arc<Runtime>> for TaskCreator {
 }
 
 impl TaskCreator {
+    pub(crate) fn idle(&self) -> bool {
+        self.1.is_empty()
+    }
+
     pub fn spawn<F>(&self, task: F) -> JoinHandle<F::Output>
     where
         F: Future + Send + 'static,

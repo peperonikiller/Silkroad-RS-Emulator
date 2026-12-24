@@ -170,7 +170,6 @@ pub(super) fn tick(
                 }
                 for _ in 0..ticks {
                     out.write(DamageReceiveEvent {
-                        pet: None,
                         source: src,
                         target: dst,
                         primary: dst,
@@ -178,7 +177,7 @@ pub(super) fn tick(
                             skill: p.skill,
                             instance,
                             prepared: false,
-                            secondary_effect: true,
+                            origin: crate::event::DamageOrigin::Effect,
                         },
                         hits: vec![hit],
                         threat_pct,
@@ -299,7 +298,6 @@ pub(super) fn auras(
                     amount.saturating_mul(100 - loss) / 100
                 };
                 out.write(DamageReceiveEvent {
-                    pet: None,
                     source: EntityReference(e, *id),
                     target,
                     primary: target,
@@ -308,7 +306,7 @@ pub(super) fn auras(
                         skill,
                         instance: ids.next(),
                         prepared: false,
-                        secondary_effect: true,
+                        origin: crate::event::DamageOrigin::Effect,
                     },
                     hits: vec![DamageHitInstance {
                         amount,

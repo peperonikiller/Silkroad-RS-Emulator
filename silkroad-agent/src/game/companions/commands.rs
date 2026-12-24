@@ -600,7 +600,7 @@ pub(super) fn valid_name(name: &str) -> bool {
 }
 
 pub(super) fn pet_requests(
-    mut dismissals: MessageReader<PlayerInputEvent<PetDismissRequest>>,
+    mut dismissals: MessageReader<PlayerInputEvent<DismissPet>>,
     mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     mut names: MessageReader<PlayerInputEvent<PetRenameRequest>>,
@@ -612,7 +612,7 @@ pub(super) fn pet_requests(
     pool: Res<DbPool>,
 ) {
     // The client sends one request for transports and one for all other pets.
-    let dismissals = dismissals.read().map(|event| (event.player, event.input.pet, false));
+    let dismissals = dismissals.read().map(|event| (event.player, event.input.unique_id, false));
     let releases = releases.read().map(|event| (event.player, event.input.pet, true));
     for (player, uid, transport) in dismissals.chain(releases) {
         // The riding system answers for its horses.
@@ -636,14 +636,14 @@ pub(super) fn pet_requests(
             if transport {
                 owner.client.send(PetReleaseResponse::Failure { reason });
             } else {
-                owner.client.send(PetDismissResponse::Failure { reason });
+                owner.client.send(DismissPetResult::Failure { reason });
             }
             continue;
         }
         if transport {
             owner.client.send(PetReleaseResponse::Success);
         } else {
-            owner.client.send(PetDismissResponse::Success);
+            owner.client.send(DismissPetResult::Success);
         }
         companions.dismiss(player, uid);
     }

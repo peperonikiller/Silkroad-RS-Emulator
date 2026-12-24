@@ -255,7 +255,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::party_guide::ReversePartyRequest,
             silkroad_protocol::target_support::TargetSupport,
             silkroad_protocol::mounts::CompanionRequest,
-            silkroad_protocol::companions::PetDismissRequest,
+            silkroad_protocol::mounts::DismissPet,
             silkroad_protocol::companions::PetReleaseRequest,
             silkroad_protocol::companions::PetRenameRequest,
             silkroad_protocol::companions::PetSettingsRequest,

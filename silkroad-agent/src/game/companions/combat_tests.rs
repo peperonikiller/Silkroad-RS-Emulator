@@ -167,7 +167,7 @@ fn an_attack_pet_shows_its_growth_and_refuses_wrong_targets() {
     (pet.experience, pet.hunger) = (55, 4_000);
     let (owner, peer, uid) = game.tamer(pet, place(1000.0));
     let growth = sent(&peer).into_iter().find_map(|message| match message {
-        Sent::Window(info) => info.growth.map(|growth| (growth.experience, growth.level, growth.hunger)),
+        Sent::Window(info) => info.growth.map(|growth| (growth.experience, growth.level, growth.satiety)),
         _ => None,
     });
     assert_eq!(growth, Some((55, 7, 4_000)));

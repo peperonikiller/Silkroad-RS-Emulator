@@ -1,5 +1,6 @@
-//! Native 1.696 riding vehicles. These narrow layouts must not be reused for
-//! attack pets, trade transports or pickup pets. See docs/riding-horses.md.
+//! Native 1.696 riding vehicles and companion scrolls. The owner packet
+//! varies by COS subtype. `companions` holds the messages that only pets use.
+use crate::inventory::InventoryItemData;
 use crate::movement::MovementTarget;
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
@@ -20,14 +21,91 @@ pub enum RideResponse {
     Failure { reason: u16 },
 }
 
-#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+/// Sent to the owner before the 3015 spawn (00DD4840, 00AD2FE0, 00754ED0).
+/// The client stops if it still has a window for the same world ID.
+#[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x30C8)]
 pub struct RidingInfo {
     pub vehicle: u32,
     pub reference: u32,
     pub hp: u32,
     pub max_hp: u32,
+    #[silkroad(when = "crate::spawn::is_attack_pet_ref(reference)")]
+    pub growth: Option<PetGrowth>,
+    #[silkroad(when = "crate::spawn::is_pet_ref(reference)")]
+    pub pet: Option<PetInfo>,
     pub inventory_slots: u8,
+    #[silkroad(when = "inventory_slots != 0")]
+    pub items: Option<PetBagItems>,
+    /// The scroll slot follows for every kind with a name (00754CF0).
+    #[silkroad(when = "crate::spawn::is_pet_ref(reference)")]
+    pub source: Option<PetSource>,
+    /// A transport has the u32 at 00755209 without a slot. Ridden vehicles have neither.
+    #[silkroad(when = "crate::spawn::is_transport_ref(reference)")]
+    pub cargo_owner: Option<u32>,
+}
+
+impl RidingInfo {
+    pub fn vehicle(vehicle: u32, reference: u32, hp: u32, max_hp: u32) -> Self {
+        Self {
+            vehicle,
+            reference,
+            hp,
+            max_hp,
+            growth: None,
+            pet: None,
+            inventory_slots: 0,
+            items: None,
+            source: None,
+            cargo_owner: None,
+        }
+    }
+}
+
+/// A count byte and that many items.
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct PetBagItems {
+    pub items: Vec<InventoryItemData>,
+}
+
+/// Only attack pets have these (00754F9C).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct PetGrowth {
+    /// Since the last level.
+    pub experience: u64,
+    pub level: u8,
+    /// 10000 is full. Other companions always count as full.
+    pub satiety: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct PetInfo {
+    pub settings: u32,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct PetSource {
+    /// Read and dropped by the client.
+    pub owner: u32,
+    /// Absolute bag position of the scroll. The client stops below 17.
+    pub slot: u8,
+}
+
+/// Put any pet but a horse or transport away (sender 00D3CD70).
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x7116)]
+pub struct DismissPet {
+    pub unique_id: u32,
+}
+
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0xB116)]
+pub enum DismissPetResult {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { reason: u16 },
 }
 
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
@@ -204,7 +282,12 @@ mod tests {
                 reference: 2191,
                 hp: 982,
                 max_hp: 983,
+                growth: None,
+                pet: None,
+                source: None,
                 inventory_slots: 0,
+                items: None,
+                cargo_owner: None,
             },
             &[4, 3, 2, 1, 143, 8, 0, 0, 214, 3, 0, 0, 215, 3, 0, 0, 0],
         );
