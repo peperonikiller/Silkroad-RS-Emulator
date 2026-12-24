@@ -99,7 +99,7 @@ fn a_drop_stays_in_its_copy() {
     for (number, taken) in [(2, false), (1, true)] {
         let world = app.world_mut();
         let drop = Drop {
-            owner: None, owner_character: None, shared_party: None, quest_id: None, claimed: false,
+            owner: None, owner_character: None, shared_party: None, quest_id: None, trader: None, claimed: false,
             item: stack(definition("ITEM", true), 3),
         };
         let drop = world.spawn((drop, copy(1), GameEntity { unique_id: 9, ref_id: 1 })).id();

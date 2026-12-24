@@ -38,6 +38,9 @@ pub(in crate::game) enum Receipt {
     },
     Withdrawal(crate::game::withdrawal::Reply),
     Crafting(crate::game::crafting::Reply),
+    Event(crate::game::events::Reply),
+    Avatar(crate::game::avatar_options::Reply),
+    Lock(crate::game::item_lock::Reply),
 }
 
 impl Receipt {
@@ -56,6 +59,9 @@ impl Receipt {
             Self::Alchemy { reply, .. } => reply.send(client),
             Self::Withdrawal(reply) => reply.send(client),
             Self::Crafting(reply) => reply.send(client),
+            Self::Event(reply) => reply.send(client),
+            Self::Avatar(reply) => reply.send(client),
+            Self::Lock(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
@@ -82,6 +88,9 @@ impl Receipt {
             Self::Alchemy { reply, .. } => reply.reject(client),
             Self::Withdrawal(reply) => reply.reject(client),
             Self::Crafting(reply) => reply.reject(client),
+            Self::Event(reply) => reply.reject(client),
+            Self::Avatar(reply) => reply.reject(client),
+            Self::Lock(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -98,9 +107,11 @@ pub(in crate::game) struct Draft {
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
     guild: Option<u32>,
-    /// Skill, mastery or recipe that changes together with the bag and gold.
+    /// Skill, mastery, recipe or event count that changes together with the bag and gold.
     pub(in crate::game) progress: Option<Progress>,
     pub bill: Option<Bill>,
+    /// Already part of the change in gold.
+    pub tax: Option<crate::game::fortress::Tax>,
 }
 
 impl Draft {
@@ -167,6 +178,7 @@ impl Draft {
             guild: None,
             progress: None,
             bill: None,
+            tax: None,
         }
     }
 }
@@ -180,6 +192,7 @@ struct Stored {
     magic: Vec<i64>,
     advanced: i16,
     sockets: Vec<i64>,
+    locked: bool,
     variance: Option<i64>,
     durability: Option<i32>,
 }
@@ -194,6 +207,7 @@ impl Stored {
             magic: item.saved_magic(),
             advanced: i16::from(item.advanced),
             sockets: item.sockets.to_vec(),
+            locked: item.locked,
             variance: item.variance.map(|v| v as i64),
             durability: item.type_data.durability().map(|v| v as i32),
         }
@@ -208,6 +222,7 @@ struct Commit {
     storage: Option<StorageEdit>,
     vault: Vault,
     bill: Option<Bill>,
+    tax: Option<crate::game::fortress::Tax>,
     slots: Vec<i16>,
     expected: Vec<Stored>,
     changes: Vec<InventoryChange>,
@@ -273,6 +288,7 @@ impl Commit {
                 None => Vault::Account(account),
             },
             bill: draft.bill,
+            tax: draft.tax,
             slots: bag,
             expected: slots.into_values().flatten().collect(),
             changes,
@@ -319,7 +335,7 @@ impl Commit {
         }
         if !self.slots.is_empty() {
             let actual = sqlx::query_as::<_, Stored>(
-                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets FROM character_items
+                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets, locked FROM character_items
                  WHERE character_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
             )
             .bind(self.character as i32)
@@ -348,6 +364,9 @@ impl Commit {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }
+        }
+        if let Some(tax) = self.tax {
+            tax.write(&mut tx).await?;
         }
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
@@ -502,7 +521,7 @@ pub(crate) fn finish(
         }
         if let Ok((mut bag, mut wallet, client, player, mut parts, chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
-            // A recipe has no hold. The one that is there belongs to another transaction.
+            // A recipe and an event count have no hold. The one that is there belongs to another transaction.
             if draft.progress.as_ref().is_some_and(Progress::moves_points) {
                 cmd.entity(entity).try_remove::<crate::persistence::ProgressHold>();
             }

@@ -32,6 +32,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 | 8410, 8416 | In a party, in party matching or selling by consignment |
 | 8411 | No new guild name while the job outfit is worn |
 | 8412 | Only the guild master |
+| 8413 | Not during a guild war |
 
 ## Rules
 
@@ -43,6 +44,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - **Alias.** The character needs a job and an alias. The new alias follows the rules for a first alias and must differ from every other alias and character name on the server. A new character name must differ from every alias in the same way.
 - After a new alias the player stays in the game. The server sends the success and then `B533` with action 2, which sets the alias in the client (00DC89C0). Others see it when the outfit is put on.
 - If the result of the transaction is unknown, the bag stays locked and the player is disconnected.
+- A guild at war keeps its name (`8413`).
 
 ## Where names are used
 
@@ -68,7 +70,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - Academy members who are online see the old name until the academy list is sent again.
 - With `guild-extras` off, players nearby see the old guild name until the member leaves their view.
 - A new character is not checked against aliases. It can take a name that somebody uses as an alias.
-- The errors for guild wars and fortresses, because the server has none of them yet.
+- The error for fortresses, because the server has none yet.
 
 ## Test with the official client
 

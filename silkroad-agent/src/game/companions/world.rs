@@ -1,7 +1,9 @@
 //! The pet in the world. It has no entity of its own: the owner's session
 //! drives it, and every player who sees the owner sees the pet.
 use super::combat::Fight;
+use super::health::Body;
 use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
+use super::raid::Raid;
 use super::*;
 use crate::agent::component::Agent;
 use crate::agent::system::{may_pick_up, receive_pickup, PARTY_PICKUP_RANGE_SQUARED};
@@ -69,6 +71,8 @@ pub(super) struct Active {
     pub destination: Option<GlobalPosition>,
     pub speed: Agent,
     pub hp: u32,
+    pub full_hp: u32,
+    pub level: u8,
     pub job: Option<Job>,
     pub viewers: HashSet<Entity>,
     /// The owner's client still has a window for this ID from before a reload.
@@ -82,12 +86,19 @@ pub(super) struct Active {
     /// Summoned after its time ran out, only to hand over its bag.
     pub farewell: bool,
     pub fight: Fight,
+    pub body: Body,
+    pub raid: Raid,
 }
 
 #[derive(Resource, Default)]
 pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
+    /// A pet or transport of this player is in the world.
+    pub(crate) fn accompany(&self, owner: Entity) -> bool {
+        Kind::ALL.into_iter().any(|kind| self.0.contains_key(&(owner, kind)))
+    }
+
     pub(super) fn active(&self, owner: Entity, kind: Kind) -> Option<u64> {
         self.0.get(&(owner, kind)).map(|active| active.pet)
     }
@@ -99,7 +110,31 @@ impl Companions {
 
     /// The pet behind a world ID that the owner's client can talk about.
     pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
-        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.pet)
+        let mut known = self.known(owner).filter(|active| active.hp > 0);
+        known.find(|active| active.object.unique_id == uid).map(|active| active.pet)
+    }
+
+    /// The transport that a player leads, if it can still carry something.
+    pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
+        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && active.hp > 0);
+        known.next().map(|active| (active.pet, active.position))
+    }
+
+    /// Hit a short time ago, so it cannot be sent away.
+    pub(super) fn pinned(&self, owner: Entity, uid: u32) -> bool {
+        self.known(owner).any(|active| active.object.unique_id == uid && active.raid.pinned.is_some())
+    }
+
+    pub(super) fn end(&mut self, owner: Entity, pet: u64) {
+        for kind in Kind::ALL {
+            if let Some(active) = self.0.get_mut(&(owner, kind)).filter(|active| active.pet == pet) {
+                active.ending = true;
+            }
+        }
+    }
+
+    pub(super) fn shown_active(&self, owner: Entity, uid: u32) -> Option<&Active> {
+        self.known(owner).find(|active| active.object.unique_id == uid)
     }
 
     /// The world ID of a pet, if the owner's client knows it.
@@ -140,7 +175,10 @@ impl Companions {
             position,
             destination: None,
             speed: Agent::from_character_data(pet.model),
-            hp: pet.model.hp.max(1),
+            // Local choice: a transport starts healthy each time it is called.
+            hp: if pet.kind == Kind::Attack { pet.hp } else { pet.full_hp() },
+            full_hp: pet.full_hp(),
+            level: pet.model.level,
             job: None,
             viewers: HashSet::new(),
             stale: None,
@@ -150,6 +188,8 @@ impl Companions {
             lost: false,
             farewell: pet.expired(),
             fight: Fight::default(),
+            body: Body::new(pet.hp),
+            raid: Raid::default(),
         };
         self.0.insert((owner, pet.kind), active);
         true
@@ -291,7 +331,7 @@ pub(super) fn advance(
     }
 
     for (&(entity, _), active) in &mut companions.0 {
-        if active.ending || active.hidden {
+        if active.ending || active.hidden || active.hp == 0 {
             continue;
         }
         let Ok(owner) = players.get(entity) else { continue };
@@ -301,6 +341,9 @@ pub(super) fn advance(
         active.farewell &= expired;
         if expired && !active.farewell && !keeper.locked {
             active.ending = true;
+            continue;
+        }
+        if active.hp == 0 {
             continue;
         }
         let owner_position = *owner.position;
@@ -347,7 +390,7 @@ pub(super) fn advance(
                 }),
                 (Some(_), Err(_)) => {},
             }
-        } else if active.fight.prey.is_none() {
+        } else if active.fight.prey.is_none() && !active.body.rooted() {
             target = active.follow(&owner_position);
         }
         if let Some(target) = target {

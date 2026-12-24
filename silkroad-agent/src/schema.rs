@@ -26,7 +26,21 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261227000016_guild_history", "local_guild_election", "guild_id"),
     ("20261227000017_mail_sender", "personal_mail", "sender_id"),
     ("20261227000018_guild_election_winner", "local_guild_election", "winner"),
+    ("20261229000004_pet_health", "character_pets", "hp"),
+    ("20261229000007_item_lock", "character_items", "locked"),
+    ("20261229000010_titles", "character_titles", "title_id"),
+    ("20261229000010_titles", "character_worn_title", "title_id"),
+    ("20261229000010_titles", "character_title_progress", "condition_id"),
+    ("20261229000013_guild_war", "local_guild_war", "ended_at"),
+    ("20261229000014_guild_roles", "local_guild_member", "role"),
+    ("20261229000015_guild_crests", "local_guild_crest", "pixels"),
+    ("20261229000015_guild_crests", "local_alliance_crest", "pixels"),
+    ("20261229000017_event_claims", "character_event_claims", "event"),
+    ("20261229000020_arena_rewards", "character_arena_rewards", "day"),
+    ("20261229000021_survival_records", "character_survival_records", "matching"),
     ("20261229000023_dungeon_entries", "character_dungeon_entries", "entries"),
+    ("20261229000026_fortress", "local_fortress", "tax_rate"),
+    ("20261229000026_fortress", "local_fortress_income", "amount"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -61,7 +75,10 @@ mod tests {
             .filter(|path| path.extension().is_some_and(|extension| extension == "sql"))
             .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
             // Later migrations belong to other work and need no entry here.
-            .filter(|name| ("20261227000002".."20261227000019").contains(&name.as_str()))
+            .filter(|name| {
+                ("20261227000002".."20261227000019").contains(&name.as_str())
+                    || ("20261229000001".."20261229000030").contains(&name.as_str())
+            })
             .collect();
         files.sort();
         // Nothing is there, so every file is named, once and in its order.

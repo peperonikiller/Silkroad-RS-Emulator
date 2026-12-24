@@ -208,7 +208,7 @@ fn packed_stones_and_worn_stats() {
         variance: None,
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
     };
     weapon.set_magic(&result.magic);
     let mut inv = PlayerInventory::for_test(22);

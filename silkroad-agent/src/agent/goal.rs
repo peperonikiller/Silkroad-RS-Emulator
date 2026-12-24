@@ -199,7 +199,8 @@ pub(crate) fn apply_goal(
             Option<&Client>,
             Option<&ActiveStatusEffects>,
         ),
-        Without<Dead>,
+        // A monster that turned to a pet does not follow its goal meanwhile.
+        (Without<Dead>, Without<crate::game::companions::FacingPet>),
     >,
     target_query: Query<(&Position, Option<&Dead>, Has<Monster>, Has<Player>), Without<Recovery>>,
     identities: Query<&GameEntity>,

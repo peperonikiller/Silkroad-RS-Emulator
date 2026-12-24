@@ -1,0 +1,200 @@
+use super::super::fixture::received;
+use super::super::guild_extras::tests::{app as base, ask, master, run_until};
+use super::*;
+use crate::game::spend_item::{bag, ticket};
+use silkroad_game_base::Item;
+use silkroad_protocol::local_guild::GuildState;
+use skrillax_server::DetachedPeer;
+use std::sync::Arc;
+use tokio::runtime::Runtime;
+
+const SLOT: u8 = 20;
+
+fn app(runtime: &Arc<Runtime>, on: bool) -> App {
+    let mut app = base(runtime, true);
+    app.world_mut().resource_mut::<GameConfig>().systems.guild_crests = on;
+    install(&mut app);
+    app
+}
+
+fn crest_item(ref_id: u32, params: [isize; 4]) -> Item {
+    let mut item = ticket(ref_id, "ITEM_ETC_GUILD_CREST", 1);
+    let mut reference = item.reference.clone();
+    reference.common.type_id = CREST_ITEM;
+    reference.params = params;
+    item.reference = Box::leak(Box::new(reference));
+    item
+}
+
+fn owner(app: &mut App, params: [isize; 4]) -> (Entity, DetachedPeer) {
+    let (entity, peer) = master(app, 1, 9, 0.0);
+    app.world_mut().entity_mut(entity).insert(bag(&[(SLOT, crest_item(9268, params))]));
+    (entity, peer)
+}
+
+fn using(extra: Vec<u8>) -> ItemUseRequest {
+    ItemUseRequest { slot: SLOT, type_id: CREST_ITEM.to_packed_le_bytes(), extra }
+}
+
+fn has_item(app: &App, player: Entity) -> bool {
+    claims_item_use(app.world().get::<PlayerInventory>(player).unwrap(), &using(vec![]))
+}
+
+fn answer(app: &mut App, outcome: Outcome) {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.world_mut().resource_mut::<Crests>().jobs[0].result = rx;
+    tx.send(outcome).unwrap();
+    app.update();
+}
+
+fn error(peer: &DetachedPeer) -> u16 {
+    match received::<ItemUseResponse>(peer).pop() {
+        Some(ItemUseResponse::Failure { error_code }) => error_code,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_item_decides_and_the_picture_has_one_size() {
+    let picture = [7; CREST_BYTES];
+    let guild = Order::read([1, 1, 0, 0], &picture).unwrap();
+    assert_eq!(guild, Order { kind: Kind::Guild, picture: Some(Box::new(picture)) });
+    assert_eq!(Order::read([2, 2, 0, 0], &[]), Some(Order { kind: Kind::Alliance, picture: None }));
+    for (params, extra) in [
+        ([1, 1, 0, 0], &picture[..255]),
+        ([1, 1, 0, 0], &[7; 257]),
+        ([1, 1, 0, 0], &[]),
+        ([1, 2, 0, 0], &picture),
+        ([3, 1, 0, 0], &picture),
+        ([-1, 1, 0, 0], &picture),
+        ([1, 3, 0, 0], &[]),
+    ] {
+        assert_eq!(Order::read(params, extra), None);
+    }
+}
+
+#[test]
+fn while_the_switch_is_off_nothing_is_answered() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, false);
+    let (player, peer) = owner(&mut app, [1, 1, 0, 0]);
+    ask(&mut app, player, using(vec![7; CREST_BYTES]));
+    ask(&mut app, player, CrestRequest { kind: GUILD_CREST, id: 9 });
+    let crests = app.world().resource::<Crests>();
+    assert!(peer.sent().is_none() && crests.jobs.is_empty() && crests.readings.is_empty());
+}
+
+#[test]
+fn the_item_is_used_up_only_after_the_commit() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = owner(&mut app, [1, 1, 0, 0]);
+    ask(&mut app, player, using(vec![7; CREST_BYTES]));
+    assert!(peer.sent().is_none() && has_item(&app, player));
+    assert!(app.world().get::<PlayerInventory>(player).unwrap().busy());
+    // A second use waits.
+    ask(&mut app, player, using(vec![7; CREST_BYTES]));
+    assert_eq!(error(&peer), BUSY);
+    assert_eq!(app.world().resource::<Crests>().jobs.len(), 1);
+    answer(&mut app, Outcome::Done);
+    let type_id = CREST_ITEM.to_packed_le_bytes();
+    let used = ItemUseResponse::Success { slot: SLOT, remaining_amount: 0, type_id };
+    assert_eq!(received::<ItemUseResponse>(&peer), [used]);
+    assert!(!has_item(&app, player) && !app.world().get::<PlayerInventory>(player).unwrap().busy());
+}
+
+#[test]
+fn a_refused_crest_keeps_the_item_and_a_lost_commit_disconnects() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = owner(&mut app, [1, 2, 0, 0]);
+    ask(&mut app, player, using(vec![]));
+    answer(&mut app, Outcome::Refused);
+    assert_eq!(error(&peer), INVALID_ITEM);
+    assert!(has_item(&app, player) && !app.world().get::<PlayerInventory>(player).unwrap().busy());
+    ask(&mut app, player, using(vec![]));
+    answer(&mut app, Outcome::Reload);
+    assert_eq!(app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 1);
+    assert!(app.world().get::<PlayerInventory>(player).unwrap().busy());
+}
+
+#[test]
+fn wrong_pictures_and_other_members_are_refused() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = owner(&mut app, [1, 1, 0, 0]);
+    ask(&mut app, player, using(vec![7; 255]));
+    assert_eq!(error(&peer), INVALID_ITEM);
+    ask(&mut app, player, ItemUseRequest { type_id: [0; 4], ..using(vec![7; CREST_BYTES]) });
+    assert_eq!(error(&peer), INVALID_ITEM);
+    app.world_mut().resource_mut::<Queue>().remember(player, GuildState { guild: 9, grade: 2, ..default() });
+    ask(&mut app, player, using(vec![7; CREST_BYTES]));
+    assert_eq!(error(&peer), INVALID_ITEM);
+    assert!(app.world().resource::<Crests>().jobs.is_empty() && has_item(&app, player));
+}
+
+#[test]
+fn pictures_are_read_once_and_at_a_limited_rate() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = master(&mut app, 1, 9, 0.0);
+    for id in [9, 9, 0, u32::MAX] {
+        app.world_mut().write_message(PlayerInputEvent::new(player, CrestRequest { kind: GUILD_CREST, id }));
+    }
+    app.world_mut().write_message(PlayerInputEvent::new(player, CrestRequest { kind: 3, id: 9 }));
+    app.update();
+    assert_eq!(app.world().resource::<Crests>().readings.len(), 1);
+    let reply = CrestReply::Success { kind: GUILD_CREST, number: 6, pixels: [7; CREST_BYTES], guild: "Dawn".into() };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.world_mut().resource_mut::<Crests>().readings[0].result = rx;
+    tx.send(Ok(vec![reply.clone()])).unwrap();
+    app.update();
+    assert_eq!(received::<CrestReply>(&peer), [reply]);
+    for id in 100..400 {
+        app.world_mut().write_message(PlayerInputEvent::new(player, CrestRequest { kind: ALLIANCE_CREST, id }));
+    }
+    app.update();
+    assert_eq!(app.world().resource::<Crests>().readings.len(), PICTURE_BURST as usize - 1);
+    // The database is not there, so nothing is answered.
+    run_until(&mut app, |app| app.world().resource::<Crests>().readings.is_empty());
+    assert!(peer.sent().is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires a local PostgreSQL connection, uses only temporary tables"]
+async fn crest_and_item_are_stored_together() -> Result<(), sqlx::Error> {
+    let pool = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap()).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE local_guild (id integer PRIMARY KEY, name varchar(16));
+         CREATE TEMP TABLE local_guild_member (character_id integer PRIMARY KEY, guild_id integer, grade smallint);
+         CREATE TEMP TABLE local_alliance (id integer PRIMARY KEY, leader integer);
+         CREATE TEMP TABLE local_alliance_guild (guild_id integer PRIMARY KEY, alliance_id integer);
+         CREATE TEMP TABLE character_items (character_id integer, slot smallint, item_obj_id integer, amount smallint);
+         INSERT INTO local_guild VALUES (9, 'Dawn'), (10, 'Dusk');
+         INSERT INTO local_guild_member VALUES (1, 9, 3), (2, 9, 2), (3, 10, 3);
+         INSERT INTO local_alliance VALUES (4, 9);
+         INSERT INTO local_alliance_guild VALUES (9, 4), (10, 4);
+         INSERT INTO character_items VALUES (1, 20, 9268, 1), (2, 20, 9268, 1), (3, 20, 9268, 1);",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let sql = include_str!("../../../../migrations/20261229000015_guild_crests.sql");
+    let sql = sql.replace("CREATE TABLE", "CREATE TEMP TABLE").replace("CREATE SEQUENCE", "CREATE TEMP SEQUENCE");
+    sqlx::raw_sql(&sql).execute(&mut *tx).await?;
+    let item = Spend::at(&bag(&[(SLOT, crest_item(9268, [1, 1, 0, 0]))]), SLOT, |_| true).unwrap();
+    let picture = Some(Box::new([7; CREST_BYTES]));
+    let guild = Order { kind: Kind::Guild, picture: picture.clone() };
+    assert_eq!(store::write(&mut tx, 2, 9, &guild, item).await?, Outcome::Refused);
+    let alliance = Order { kind: Kind::Alliance, picture };
+    assert_eq!(store::write(&mut tx, 3, 10, &alliance, item).await?, Outcome::Refused, "does not lead");
+    assert_eq!(store::write(&mut tx, 1, 9, &guild, item).await?, Outcome::Done);
+    assert_eq!(store::write(&mut tx, 1, 9, &guild, item).await?, Outcome::Refused, "delete the old one first");
+    // The item is gone, so the caller has to roll back.
+    assert_eq!(store::write(&mut tx, 1, 9, &alliance, item).await?, Outcome::Reload);
+    let shown = store::read(&mut tx, Kind::Guild, 9).await?;
+    assert!(matches!(&shown[..], [CrestReply::Success { kind: 1, guild, .. }] if guild == "Dawn"));
+    assert_eq!(store::read(&mut tx, Kind::Alliance, 4).await?.len(), 2);
+    assert!(store::read(&mut tx, Kind::Guild, 10).await?.is_empty());
+    tx.rollback().await
+}

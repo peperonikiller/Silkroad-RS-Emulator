@@ -102,11 +102,11 @@ pub(crate) fn handle_chat(
 
         // The writer sees the own line too and needs the same items for it.
         if let Some(items) = &linked {
-            client.send(items.clone());
+            items.send(client);
         }
         let say = |to: &Client, update: ChatUpdate| {
             if let Some(items) = &linked {
-                to.send(items.clone());
+                items.send(to);
             }
             to.send(update);
         };
@@ -354,7 +354,7 @@ pub(crate) fn handle_gm_commands(
                     Item {
                         magic: [0; 11],
                         advanced: 0,
-                        sockets: [-1; 3],
+                        sockets: [-1; 3], locked: false,
                         reference: item,
                         variance: None,
                         type_data: item_type,

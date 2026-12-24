@@ -138,9 +138,14 @@ pub(super) fn requests(
     npcs: Query<(&NPC, &Position)>,
     lookup: Res<EntityLookup>,
     exchanges: Res<Exchanges>,
+    settings: Res<GameConfig>,
     mut store: Store,
 ) {
     for event in events.read() {
+        // Investments and target trades belong to a system of their own.
+        if event.input.action() >= 4 && !settings.systems.job_progress {
+            continue;
+        }
         let Ok(mut worker) = workers.get_mut(event.player) else { continue };
         let request = &event.input;
         let refuse = |error| JobResponse::failure(request, error);
@@ -248,9 +253,13 @@ fn plan(worker: &WorkerItem, options: u64, request: &JobRequest) -> Result<Write
             let bag = take_items(&worker.bag, &cost.items).ok_or(JobError::PromotionItems)?;
             Ok(Write::Promote { level: career.level, from: career.rank, to, fee: cost.gold, bag: bag.into() })
         },
-        // Investments and target trades need trade goods and rules that the
-        // client does not contain. The window gets a clear refusal.
-        _ => Err(JobError::InvalidOperation),
+        // Neither can begin without the special goods boxes and a schedule that
+        // the client does not contain. Each window says so in its own words.
+        _ if !dressed => Err(JobError::OutfitNeeded),
+        JobRequest::OpenInvestment { .. } | JobRequest::Invest { .. } => Err(JobError::InvestmentClosed),
+        JobRequest::SettleInvestment { .. } => Err(JobError::NothingToSettle),
+        JobRequest::StartTargetTrade { .. } => Err(JobError::NoSpecialBoxes),
+        JobRequest::FinishTargetTrade { .. } => Err(JobError::NoTargetTrade),
     }
 }
 

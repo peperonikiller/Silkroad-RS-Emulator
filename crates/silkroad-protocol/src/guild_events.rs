@@ -26,6 +26,15 @@ impl GuildPlate {
     pub fn new(uid: u32, guild: u32, name: String, title: String, alliance: u32) -> Self {
         Self { uid, guild, name, title, emblem: 0, alliance, alliance_emblem: 0, siege: 0, friendly: 1 }
     }
+
+    /// The crest numbers of the guild and of its alliance, 0 for none.
+    pub fn with_crests(self, emblem: u32, alliance_emblem: u32) -> Self {
+        Self { emblem, alliance_emblem, ..self }
+    }
+
+    pub fn with_role(self, siege: u8) -> Self {
+        Self { siege, ..self }
+    }
 }
 
 /// Reader 00DC64E0. A visible character has no guild any more.

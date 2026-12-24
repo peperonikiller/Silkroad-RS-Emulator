@@ -1,6 +1,6 @@
 //! Player stalls of the official 1.696 client. See docs/systems/stalls.md for
-//! the client address behind every layout. The stall network (7461 to 7463) is
-//! not built, because two of its row fields are still unknown.
+//! the client address behind every layout. The search over all stalls is in
+//! stall_network.rs.
 use crate::inventory::{ItemContentData, RentInfo};
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
@@ -59,6 +59,7 @@ pub enum StallUpdate {
     },
     #[silkroad(value = 3)]
     Remove { slot: u8 },
+    /// The writer knows this kind, but none of its callers uses it.
     #[silkroad(value = 4)]
     Network { mode: u8 },
     #[silkroad(value = 5)]
@@ -281,7 +282,7 @@ pub struct StallTitle {
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
-    builder
+    crate::stall_network::register(builder)
         .register_incoming::<StallCreate>()
         .register_incoming::<StallClose>()
         .register_incoming::<StallEnter>()

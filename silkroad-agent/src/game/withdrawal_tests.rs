@@ -87,7 +87,7 @@ fn potion(id: u32, kind: u8) -> &'static RefItemData {
 fn put(bag: &mut Inventory, raw: u8, reference: &'static RefItemData, amount: u16) {
     let slot = bag.slot_from_raw(raw).unwrap();
     let type_data = ItemTypeData::Consumable { amount };
-    bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3] })
+    bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3], locked: false })
         .unwrap();
 }
 
@@ -113,6 +113,61 @@ fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
         let mut draft = Draft::new(&bag, GoldPouch::new(0));
         assert_eq!(take_potions(&mut draft, id, 1), Err(codes::NOT_ENOUGH_POTIONS));
     }
+}
+
+#[test]
+fn the_quest_potion_costs_a_fifth_of_the_points_and_gold_for_each_rank() {
+    // Level 80 has 305 in the first gold column of levelgold.txt.
+    // 305 / 0.8 * 80 * (m / 10 + 1): 30500 * 1.8 and 30500 * 1.5.
+    assert_eq!(fee(305, &[8]), 54_900);
+    assert_eq!(fee(305, &[5, 8]), 54_900 + 45_750);
+    assert_eq!(fee(305, &[]), 0);
+    let data = skills();
+    let (mut progress, _, count) = plan(&[(10, 3)], 103, 1, &[]).unwrap();
+    // The later stage 104 is no rank of its own.
+    assert_eq!(removed_levels(&progress, count, data.iter()), [5, 8]);
+    keep_a_fifth(&mut progress);
+    assert_eq!(progress, Progress::Skill { group: 10, from: 3, to: 1, refund: 256, sp: 1256 });
+    let mut mastery = Progress::Mastery { mastery: 257, to: 7, refund: 9, sp: 100 };
+    assert_eq!(removed_levels(&mastery, 3, data.iter()), [7, 8, 9]);
+    keep_a_fifth(&mut mastery);
+    // 1.8 points are lost. The part after the point is dropped.
+    assert_eq!(mastery, Progress::Mastery { mastery: 257, to: 7, refund: 8, sp: 99 });
+}
+
+fn quest_potion(kind: u8) -> &'static RefItemData {
+    let mut row = vec!["0".to_owned(); 160];
+    for (column, value) in [(0, 1), (1, QUEST_POTION), (9, 3), (10, 3), (11, kind.into()), (57, 5), (58, 2)] {
+        row[column] = value.to_string();
+    }
+    row[2] = "ITEM_TEST".into();
+    Box::leak(Box::new(row.join("\t").parse().unwrap()))
+}
+
+#[test]
+fn the_window_opens_only_with_the_quest_potion_and_not_twice_in_a_row() {
+    use crate::chat::fixture::{join, received};
+    let mut app = App::new();
+    app.init_resource::<Time>().add_systems(Update, open_window);
+    let click = |app: &mut App, bag: PlayerInventory| {
+        let (player, peer) = join(app, 1, "Buyer");
+        app.world_mut().entity_mut(player).insert((bag, WindowWanted));
+        app.update();
+        (player, peer)
+    };
+    let (_, peer) = click(&mut app, PlayerInventory::for_test(40));
+    // `received` drains the peer, so this is the only look at it.
+    assert_eq!(received::<NpcTalkResponse>(&peer).len(), 1);
+    let mut bag = PlayerInventory::for_test(40);
+    put(&mut bag, 20, quest_potion(9), 1);
+    let (player, peer) = click(&mut app, bag);
+    app.world_mut().entity_mut(player).insert(WindowWanted);
+    app.update();
+    assert_eq!(received::<OpenWithdrawal>(&peer).len(), 1);
+    app.world_mut().resource_mut::<Time>().advance_by(REOPEN_AFTER);
+    app.world_mut().entity_mut(player).insert(WindowWanted);
+    app.update();
+    assert_eq!(received::<OpenWithdrawal>(&peer).len(), 1);
 }
 
 #[test]

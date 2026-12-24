@@ -159,7 +159,7 @@ impl LootTables {
                     reference,
                     magic: [0; 11],
                     advanced: 0,
-                    sockets: [-1; 3],
+                    sockets: [-1; 3], locked: false,
                     variance: None,
                     type_data: ItemTypeData::Consumable { amount },
                 });
@@ -176,7 +176,7 @@ impl LootTables {
                     reference,
                     magic: [0; 11],
                     advanced: 0,
-                    sockets: [-1; 3],
+                    sockets: [-1; 3], locked: false,
                     variance: None,
                     type_data: ItemTypeData::Equipment { upgrade_level: upgrade, durability: None },
                 });

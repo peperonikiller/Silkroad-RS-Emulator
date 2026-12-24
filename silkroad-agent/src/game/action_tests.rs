@@ -76,7 +76,7 @@ fn packed_debuffs_out_of_range_walk_closer_and_pay_only_on_arrival() {
                 bag.set_item(MainInventorySlot::from_raw(slot).unwrap(), Item {
                     magic: [0; 11],
                     advanced: 0,
-                    sockets: [-1; 3],
+                    sockets: [-1; 3], locked: false,
                     reference,
                     variance: None,
                     type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },

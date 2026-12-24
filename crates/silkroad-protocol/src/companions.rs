@@ -318,6 +318,32 @@ mod tests {
         exact(flute, &[0x40, 0x1d, 0, 0, 4, 0x93, 0x5f, 1, 0, 2, 0, b'B', b'o', 7, 0]);
     }
 
+    /// 00885220 writes the three forms of 704C. 00DD4E00 reads 3057, 00DDA3E0
+    /// reads 30BF and 00DC34C0 reads 3040.
+    #[test]
+    fn care_and_death_of_a_pet() {
+        use crate::world::*;
+        assert_eq!((ItemUseRequest::ID, EntityBarsUpdate::ID, EntityUpdateState::ID), (0x704C, 0x3057, 0x30BF));
+        // Kits and cures name the pet, the revival item names the scroll.
+        for (wire, slot, extra) in [
+            (&[20, 0xEC, 0x20, 4, 0, 4, 3, 2, 1][..], 20, vec![4, 3, 2, 1]),
+            (&[21, 0xEC, 0x20, 6, 0, 17][..], 21, vec![17]),
+        ] {
+            let request = ItemUseRequest::read_from(&mut &wire[..], &SerdeContext::default()).unwrap();
+            assert_eq!(request, ItemUseRequest { slot, type_id: wire[1..5].try_into().unwrap(), extra });
+        }
+        exact(EntityBarsUpdate::hp(PET, EntityBarUpdateSource::Potion, 80), &[4, 3, 2, 1, 0x20, 0, 1, 80, 0, 0, 0]);
+        let updates = EntityBarUpdates::Status { effects: 0x18, levels: vec![5, 6] };
+        exact(
+            EntityBarsUpdate { unique_id: PET, source: EntityBarUpdateSource::Damage, updates },
+            &[4, 3, 2, 1, 1, 0, 4, 0x18, 0, 0, 0, 5, 6],
+        );
+        exact(EntityUpdateState::life(PET, AliveState::Dead), &[4, 3, 2, 1, 0, 2]);
+        ensure_test_ref_ids();
+        let dead = PetScrollState::Dead(PetScrollRecord::new(TEST_ATTACK_PET, "Bo".into(), 7, 9));
+        exact(PetScrollUpdate::new(17, &dead), &[0, 17, 0x00, 0x80, 4]);
+    }
+
     #[test]
     fn trade_goods_name_their_owner() {
         ensure_test_ref_ids();

@@ -120,6 +120,11 @@ impl Deserialize for GuildInformation {
 }
 
 impl GuildInformation {
+    /// 00A114E0 hands the last byte to 00A12BB0, as 30FF does with the role.
+    pub fn with_role(self, role: u8) -> Self {
+        Self { siege_unknown: role, ..self }
+    }
+
     pub fn new(
         id: u32,
         name: String,

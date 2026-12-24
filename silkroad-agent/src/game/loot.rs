@@ -65,6 +65,7 @@ pub(crate) fn generate_loot(
                 owner: event.killer.filter(|_| shared_party.is_none()),
                 shared_party,
                 quest_id: None,
+                trader: None,
             });
         }
     }

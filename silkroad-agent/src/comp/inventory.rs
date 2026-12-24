@@ -91,12 +91,13 @@ async fn apply_change(
         InventoryChange::AddItem { slot, item } => {
             sqlx::query(
                 "INSERT INTO character_items
-                 (character_id, item_obj_id, upgrade_level, slot, variance, amount, durability, magic, advanced, sockets)
-                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                 (character_id, item_obj_id, upgrade_level, slot, variance, amount, durability, magic, advanced, sockets, locked)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
                  ON CONFLICT(character_id, slot) DO UPDATE SET
                  item_obj_id = EXCLUDED.item_obj_id, upgrade_level = EXCLUDED.upgrade_level,
                  variance = EXCLUDED.variance, amount = EXCLUDED.amount, durability = EXCLUDED.durability,
-                 magic = EXCLUDED.magic, advanced = EXCLUDED.advanced, sockets = EXCLUDED.sockets",
+                 magic = EXCLUDED.magic, advanced = EXCLUDED.advanced, sockets = EXCLUDED.sockets,
+                 locked = EXCLUDED.locked",
             )
             .bind(character_id as i32)
             .bind(item.reference.common.ref_id as i32)
@@ -108,6 +109,7 @@ async fn apply_change(
             .bind(item.saved_magic())
             .bind(i16::from(item.advanced))
             .bind(item.sockets.as_slice())
+            .bind(item.locked)
             .execute(&mut **tx)
             .await?;
         },
@@ -252,6 +254,7 @@ impl PlayerInventory {
             magic: item.magic,
             advanced: item.advanced,
             sockets: item.sockets,
+            locked: item.locked,
             reference,
             variance: item.variance,
             type_data: Self::item_type_data_for(reference, item)?,
@@ -303,11 +306,11 @@ fn unused_pet_scrolls_and_devil_spirit_reload_with_distinct_payloads() {
     for id in [7489, 7488, 24391, 24395] {
         let def = items.find_id(id).unwrap();
         let row = CharacterWorldItem {
-            magic: [0; 11], advanced: 0, sockets: [-1; 3],
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], locked: false,
             slot: 17, reference_id: id, amount: 1, variance: None, upgrade_level: 0, durability: None,
         };
         let item = Item {
-            reference: def, magic: row.magic, advanced: row.advanced, sockets: row.sockets,
+            reference: def, magic: row.magic, advanced: row.advanced, sockets: row.sockets, locked: row.locked,
             variance: row.variance, type_data: PlayerInventory::item_type_data_for(def, &row).unwrap(),
         };
         let wire = crate::game::chest::build_item_content_data(&item);
@@ -326,7 +329,7 @@ fn fellow_equipment_reload_preserves_gear_fields() {
         let def = crate::world::packed_test_items().find_id(id).unwrap();
         assert!(matches!(ObjectType::from_type_id(&def.common.type_id), Some(ObjectType::Item(ObjectItem::Pet(_)))));
         let row = CharacterWorldItem {
-            magic: [0; 11], advanced: 0, sockets: [-1; 3],
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], locked: false,
             slot: 17, reference_id: id, amount: 1, variance: Some(0), upgrade_level: 2, durability: Some(34),
         };
         let data = PlayerInventory::item_type_data_for(def, &row).unwrap();

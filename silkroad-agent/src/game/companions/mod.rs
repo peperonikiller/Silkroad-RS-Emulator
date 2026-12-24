@@ -4,7 +4,10 @@
 mod cargo;
 mod combat;
 mod commands;
+mod health;
+mod manage;
 mod pet;
+pub(crate) mod raid;
 mod show;
 mod store;
 #[cfg(test)]
@@ -12,15 +15,22 @@ mod cargo_tests;
 #[cfg(test)]
 mod combat_tests;
 #[cfg(test)]
+mod health_tests;
+#[cfg(test)]
+mod raid_tests;
+#[cfg(test)]
 mod switch_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
 mod world;
+pub(crate) use world::Companions;
 
+pub(crate) use health::FacingPet;
 pub(crate) use pet::PetKeeper;
 pub(crate) use store::load;
 
 use crate::config::GameConfig;
+use crate::game::jobs::robbery_enabled;
 use crate::input::PlayerInputEvent;
 use pet::Kind;
 use crate::sync::SynchronizationStage;
@@ -35,6 +45,8 @@ use silkroad_protocol::mounts::{CompanionRequest, DismissPet, DismissPetResult, 
 const INVALID_ITEM: u16 = 0x1803;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 const BUSY: u16 = 0x181e;
+/// The pet of the scroll is dead or its time is over.
+const PET_IS_DEAD: u16 = 0x18a4;
 const TRANSPORT_OUT: u16 = 0x185c;
 const TRANSPORT_NOT_USABLE: u16 = 0x1871;
 const NOT_HUNGRY: u16 = 0x18b3;
@@ -48,6 +60,7 @@ pub(crate) const NO_VEHICLE_IN_DUNGEON: u16 = 0x1879;
 
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.companions;
+    let extras = |settings: Res<GameConfig>| settings.systems.pet_extras;
     app.init_resource::<world::Companions>()
         .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
@@ -59,11 +72,14 @@ pub(crate) fn install(app: &mut App) {
             Update,
             (
                 commands::settle,
+                raid::haul.run_if(robbery_enabled),
+                raid::fall.run_if(robbery_enabled),
                 commands::use_items,
                 commands::bag_operations,
-                commands::pet_requests,
+                manage::pet_requests,
                 world::advance,
                 combat::fight.before(super::damage::handle_damage),
+                health::suffer.before(super::damage::handle_damage).run_if(extras),
             )
                 .chain()
                 .before(super::inventory::handle_inventory_input)
@@ -71,6 +87,11 @@ pub(crate) fn install(app: &mut App) {
         )
         // A kill counts in the frame of the last hit.
         .add_systems(Update, combat::grow.after(super::damage::handle_damage).run_if(enabled))
+        // Before the next frame can tick an effect on a transport.
+        .add_systems(
+            Update,
+            raid::carts.after(super::damage::handle_damage).run_if(enabled).run_if(robbery_enabled),
+        )
         .add_systems(
             PostUpdate,
             show::replicate
@@ -124,11 +145,15 @@ pub(crate) fn is_used_scroll(item: &Item) -> bool {
 }
 
 /// Whether this system answers the item use instead of the general handler.
-pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool {
+/// `extras` is the switch for kits, cures and revival.
+pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest, extras: bool) -> bool {
     item_in_bag(bag, request.slot)
         .is_some_and(|(_, item)| {
             let reference = item.reference;
-            Kind::of_scroll(reference).is_some() || is_time_extension(reference) || is_pet_food(reference)
+            Kind::of_scroll(reference).is_some()
+                || is_time_extension(reference)
+                || is_pet_food(reference)
+                || (extras && health::is_care(reference))
         })
 }
 

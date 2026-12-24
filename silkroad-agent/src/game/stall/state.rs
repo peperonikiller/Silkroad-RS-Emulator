@@ -5,6 +5,7 @@ use crate::game::exchange::{Error as BagError, OfferedItem};
 use bevy::prelude::Entity;
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::stall::{error, StallGood, StallGoods, STALL_SLOTS};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// From the client's own text for a full stall.
@@ -15,8 +16,13 @@ pub(super) const PRICE_LIMIT: u64 = 1_000_000_000;
 /// have changed, a buyer needs a moment to see what is there now.
 pub(super) const REOPEN_DELAY: Duration = Duration::from_secs(2);
 
+/// Counts every good that is offered or changed.
+static OFFERS: AtomicU64 = AtomicU64::new(1);
+
 #[derive(Clone, Copy)]
 pub(super) struct Good {
+    /// New after every change, so a search result never fits a later offer.
+    pub offer: u64,
     /// The whole bag slot as it was when the owner offered it.
     pub offered: OfferedItem,
     /// Only the part that is for sale.
@@ -143,6 +149,11 @@ impl Stall {
         self.goods.get(usize::from(slot)).copied().flatten().ok_or(error::NOTHING_TO_SELL)
     }
 
+    /// What the stall network lists: place and good of an open stall.
+    pub fn listed(&self) -> impl Iterator<Item = (u8, &Good)> {
+        (0u8..).zip(&self.goods).filter(|_| self.is_open()).filter_map(|(slot, good)| Some((slot, good.as_ref()?)))
+    }
+
     pub fn sold(&mut self, slot: u8) {
         if let Some(place) = self.goods.get_mut(usize::from(slot)) {
             *place = None;
@@ -187,5 +198,5 @@ fn offer(bag: &Inventory, bag_slot: u8, amount: u16, price: u64) -> Result<Good,
     if let ItemTypeData::Consumable { amount: total } = &mut item.type_data {
         *total = amount;
     }
-    Ok(Good { offered, item, amount, price })
+    Ok(Good { offer: OFFERS.fetch_add(1, Ordering::Relaxed), offered, item, amount, price })
 }

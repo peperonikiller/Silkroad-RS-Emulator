@@ -84,8 +84,8 @@ fn member_share(total: u64, count: u64, index: u64) -> u64 {
 pub(crate) fn distribute_experience(
     mut death_events: MessageReader<EntityDeath>,
     mut experience_writer: MessageWriter<ReceiveExperienceEvent>,
-    // A player defeated in free PvP is worth nothing.
-    dead_query: Query<(&DamageReceiver, &Position, Option<&Monster>), Without<Player>>,
+    // A defeated player and a destroyed transport are worth nothing.
+    dead_query: Query<(&DamageReceiver, &Position, Option<&Monster>), (Without<Player>, Without<super::companions::raid::Cart>)>,
     lookup: Res<EntityLookup>,
     parties: Res<Parties>,
     receiver_query: Query<(

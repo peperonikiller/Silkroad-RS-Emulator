@@ -1,0 +1,107 @@
+//! Stored titles and progress. Every change is one transaction, and a change
+//! counts for the live character only after its COMMIT.
+use super::catalog::Achievement;
+use sqlx::{PgConnection, PgPool};
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Stored {
+    pub owned: BTreeSet<u32>,
+    pub worn: u32,
+    /// Condition to amount.
+    pub progress: HashMap<u32, u64>,
+}
+
+pub(super) async fn load(pool: &PgPool, character: i32) -> Result<Stored, sqlx::Error> {
+    let owned: Vec<i32> = sqlx::query_scalar("SELECT title_id FROM character_titles WHERE character_id=$1")
+        .bind(character)
+        .fetch_all(pool)
+        .await?;
+    let worn: Option<i32> = sqlx::query_scalar("SELECT title_id FROM character_worn_title WHERE character_id=$1")
+        .bind(character)
+        .fetch_optional(pool)
+        .await?;
+    let progress: Vec<(i32, i64)> =
+        sqlx::query_as("SELECT condition_id,amount FROM character_title_progress WHERE character_id=$1")
+            .bind(character)
+            .fetch_all(pool)
+            .await?;
+    Ok(Stored {
+        owned: owned.into_iter().map(|title| title as u32).collect(),
+        worn: worn.unwrap_or(0) as u32,
+        progress: progress.into_iter().map(|(condition, amount)| (condition as u32, amount as u64)).collect(),
+    })
+}
+
+/// Zero takes the title off. The foreign key refuses a title that the
+/// character does not own.
+pub(super) async fn wear(pool: &PgPool, character: i32, title: u32) -> Result<(), sqlx::Error> {
+    let query = if title == 0 {
+        sqlx::query("DELETE FROM character_worn_title WHERE character_id=$1").bind(character)
+    } else {
+        sqlx::query(
+            "INSERT INTO character_worn_title(character_id,title_id) VALUES($1,$2)
+             ON CONFLICT (character_id) DO UPDATE SET title_id=EXCLUDED.title_id",
+        )
+        .bind(character)
+        .bind(title as i32)
+    };
+    query.execute(pool).await.map(drop)
+}
+
+/// What one kill has changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Credit {
+    pub amount: u64,
+    pub gained: bool,
+}
+
+/// Counts one kill for a condition, and gives the title with the last one.
+pub(super) async fn credit(
+    pool: &PgPool,
+    character: i32,
+    achievement: &Achievement,
+    condition: u32,
+) -> Result<Credit, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let credit = count(&mut tx, character, achievement, condition).await?;
+    tx.commit().await?;
+    Ok(credit)
+}
+
+async fn count(
+    db: &mut PgConnection,
+    character: i32,
+    achievement: &Achievement,
+    condition: u32,
+) -> Result<Credit, sqlx::Error> {
+    let needed = |id: u32| achievement.conditions.iter().find(|other| other.id == id).map_or(0, |other| other.amount);
+    let amount: i64 = sqlx::query_scalar(
+        "INSERT INTO character_title_progress AS p (character_id,condition_id,amount) VALUES($1,$2,1)
+         ON CONFLICT (character_id,condition_id) DO UPDATE SET amount=GREATEST(p.amount,LEAST(p.amount+1,$3))
+         RETURNING amount",
+    )
+    .bind(character)
+    .bind(condition as i32)
+    .bind(needed(condition) as i64)
+    .fetch_one(&mut *db)
+    .await?;
+    let ids: Vec<i32> = achievement.conditions.iter().map(|condition| condition.id as i32).collect();
+    let progress: Vec<(i32, i64)> = sqlx::query_as(
+        "SELECT condition_id,amount FROM character_title_progress WHERE character_id=$1 AND condition_id=ANY($2)",
+    )
+    .bind(character)
+    .bind(&ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let complete =
+        progress.len() == ids.len() && progress.iter().all(|&(id, amount)| amount as u64 >= needed(id as u32));
+    if complete {
+        sqlx::query("INSERT INTO character_titles(character_id,title_id) VALUES($1,$2) ON CONFLICT DO NOTHING")
+            .bind(character)
+            .bind(achievement.title as i32)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(Credit { amount: amount as u64, gained: complete })
+}

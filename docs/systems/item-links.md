@@ -34,13 +34,14 @@ The text of `7025` and `3026` was written and read as UTF-16 before. Every line 
 
 ## Local choices
 
+- Link IDs start at 1,000,001. Titles use the same mark in a line, and the client looks for an item first (`00CEB3A0`). An item link never has the number of a title.
 - The last 16 links of a player stay usable. Six links can be made at once, then one every second.
 - Links work in every chat kind that the server passes on. The client has a text that limits them to global chat and whispers for some accounts. That rule is not applied.
 
 ## Unknown
 
 - The codes for the failure of `B505`. The client reads the code and shows nothing.
-- `7602` with a first byte of 2 links titles in the same way. It belongs to the missing title system.
+- Nothing else is open. `7602` with a first byte of 2 links titles in the same way. See [titles](titles.md).
 
 ## Test with the official client
 

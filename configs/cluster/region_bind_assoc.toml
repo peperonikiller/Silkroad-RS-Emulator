@@ -38,8 +38,8 @@ ARENA_OCCUPY = 1
 ARENA_JOB_WAR = 1
 # Battlefield of Infinity. Without it all eight battlefields stay closed.
 MUHAN = 1
-SURVIVAL_DESERT = 0
-SURVIVAL_PALACE = 0
+SURVIVAL_DESERT = 1
+SURVIVAL_PALACE = 1
 EVENT_GHOST = 0
 
 # --- High-Cap / Unused Continents (0 = UNLOADED to save RAM & CPU!) ---
