@@ -6,12 +6,12 @@ Switch: `battlefield-of-infinity` under `[game.systems]`, on by default. All eig
 
 | ID | Direction | Layout | Evidence | Address |
 | --- | --- | --- | --- | --- |
-| `705A` | client | u32 NPC, u8 2, u32 gate 228 to 235 | read. The window of menu entry 51 ends in the ordinary travel request | `00EF9E10`, `00D49050` |
+| `705A` | client | u32 NPC, u8 2, u32 gate 228 to 235 | read. The window of menu entry `51` (hexadecimal) ends in the ordinary travel request | `00EF9E10`, `00D49050` |
 | `B05A` | server | 1; or 2, u16 code (texts 0D) | read | known before |
 | `7588` | client | u8 1 begin; or u8 3, u32 NPC return to town | read. No sender of 2 was found | `00D2EC4F`, `00866CB9` |
 | `B588` | server | u8 kind, u8 1; or u8 kind, u8 2, u16 code (texts 27) | read | `00E0A760` |
 
-Menu bits in `B045`: 34 adds entry 51 "Battlefield of Infinity" to the manager in the town (NPC 26790), 35 adds entry 53 "Begin battle" to the manager inside.
+Menu bits in `B045` (hexadecimal): `34` adds entry `51` "Battlefield of Infinity" to the manager in the town (NPC 26790), `35` adds entry `53` "Begin battle" to the manager inside.
 
 ## What the game data says
 
