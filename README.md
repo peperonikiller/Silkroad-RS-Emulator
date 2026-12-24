@@ -10,6 +10,8 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 
 ## Current status
 
+The [local server console](tools/smc/README.md#local-windows-server) shows service health, sessions, pending logins and world rates. Use `tools/smc/Local-SMC.ps1 -Open` on the server PC to edit settings or review and send an in-game notice. Update the agent and Rust client together for the iSRO 1.696 notice encoding.
+
 Remote Rust sign-in now uses the [HTTPS launcher service](docs/launcher-service.md#remote-sign-in). Deploy the service and allow `POST /v1/login` through the HTTPS proxy before distributing the new client. No new migration is required for login or cooldowns. Existing official clients keep their native login path.
 
 HP, MP and Vigor each have a separate cooldown. The item consumed sets the timer for its whole group, even if the player switches stacks. See [cooldown durations, status effects and test cases](docs/auto-potion.md#recovery-item-cooldowns).

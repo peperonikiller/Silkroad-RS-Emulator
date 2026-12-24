@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Silkroad · Server console</title>
+<link rel="stylesheet" href="/smc.css">
+<script src="/smc.js" defer></script>
+</head>
+<body>
+<header><div class="wrap row">
+<div class="brand"><svg aria-hidden="true" width="38" height="38" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2">
+<path d="M20 2 38 20 20 38 2 20Z M8 26l10-16 9 15 4-6 4 4M13 29l5-9 6 12"/></svg>
+<strong>Silkroad</strong><span>Server console</span></div>
+<div id="role">Local access</div>
+</div></header>
+<main class="wrap">
+<section class="hero">
+<svg viewBox="0 0 620 190" aria-hidden="true" preserveAspectRatio="xMaxYMax meet">
+<circle cx="441" cy="87" r="48" fill="#f2bf79"/>
+<path fill="#445b65" d="M0 190 133 87 180 114 308 52 422 124 532 65 620 110V190Z"/>
+<path fill="#293f50" d="M36 190 213 96 324 156 371 105 432 133 571 76 620 91V190Z"/>
+<path fill="#1b3042" d="M105 190 238 145 337 170 411 142 475 121 548 135 620 86V190Z"/>
+<path fill="#112333" d="M0 190 260 175 398 152 510 157 620 112V190Z"/>
+<path stroke="#b99057" stroke-width="2" fill="none" d="M464 143Q358 157 411 167T347 190"/>
+<g fill="#112333"><path d="M465 148v-22h-12l21-10v-9h-14l18-10V87h-10l18-12 3-12 3 12 18 12h-10v10l18 10h-14v9l21 10h-12v31Z"/></g>
+</svg>
+<div><small>LOCAL WORLD &nbsp; / &nbsp; iSRO 1.696</small>
+<h1>Server overview</h1><p id="health" role="status">Checking local services…</p></div>
+</section>
+<section class="metrics" aria-label="World status">
+<div><span>Players online</span><strong id="online">—</strong></div>
+<div><span>Pending logins</span><strong id="pending">—</strong></div>
+<div><span>Loaded regions</span><strong id="regions">—</strong></div>
+<div><span>Level cap</span><strong id="level">—</strong></div>
+</section>
+<div class="grid">
+<section class="card" id="services"><div class="row"><h2>Services</h2><span id="time"></span></div>
+<ul id="list"></ul>
+<div class="row rates"><span id="xp">XP —</span><span id="sp">SP —</span><span id="loot">Loot —</span></div>
+</section>
+<section class="card" id="broadcast"><div class="row"><h2>Server notices</h2><small>IN GAME</small></div>
+<form id="composer">
+<label for="message">Broadcast to all players currently in the game</label>
+<textarea id="message" rows="3" required maxlength="240" placeholder="Write a server announcement…" disabled></textarea>
+<div class="row"><span id="hint">Open the admin shortcut to send notices.</span><span id="count">0 / 240 bytes</span></div>
+<div id="preview" hidden></div>
+<div class="buttons"><span role="status" id="result"></span>
+<button type="button" id="edit" class="secondary" hidden>Edit</button>
+<button type="submit" id="send" disabled>Review notice</button></div>
+</form>
+</section>
+</div>
+<section class="card" id="settings">
+<div class="row"><h2>Game settings</h2><small>AGENT RESTART REQUIRED</small></div>
+<p id="access">For admin controls, run <b>Open-Silkroad-Admin.cmd</b> in your SilkyRoad folder on the server PC.</p>
+<form id="tuning" hidden><p>Leave a value blank to use your server configuration. Saved changes take effect on the next agent start.</p>
+<div id="fields"></div>
+<div class="buttons"><span id="saveStatus" role="status"></span><button type="submit">Save settings</button></div>
+</form>
+</section>
+<footer>Silkroad SMC &nbsp; · &nbsp; Local access only</footer>
+</main>
+</body>
+</html>

@@ -1,18 +1,20 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
+import { noticeSender } from "./notices.mjs";
 import { agentStatus, checkEndpoint, localListeners, Supervisor } from "./supervisor.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
 const { values: args } = parseArgs({ options: {
+    local: { type: "boolean" },
     profile: { type: "string" },
     open: { type: "boolean" },
     port: { type: "string", default: "17888" },
@@ -81,6 +83,11 @@ function statusOf(profile) {
         if (cached && Date.now() - cached.checked < 4000) return Promise.resolve(cached);
         refresh ??= (async () => {
             const listeners = await localListeners();
+            // A TCP probe would start a game handshake on each status refresh.
+            if (!listeners && args.local && process.platform === "win32") {
+                if (cached) return cached;
+                throw new Error("Service list unavailable.");
+            }
             const [gateway, agent, database, rpc] = await Promise.all([
                 checkEndpoint(profile.gateway, listeners),
                 checkEndpoint(profile.agent, listeners),
@@ -98,13 +105,23 @@ function statusOf(profile) {
     };
 }
 
-const observed = observedDeployment();
+if (args.local && args.profile) throw new Error("Choose local monitoring or a managed profile.");
+const localDir = args.local && join(process.env.LOCALAPPDATA, "SilkyRoad", "SMC");
+if (localDir) mkdirSync(localDir, { recursive: true, mode: 0o700 });
+const observed = args.local ? {
+    name: "Local server",
+    agent: endpoint("127.0.0.1", 15780, "Agent"),
+    gateway: endpoint("127.0.0.1", 15779, "Gateway"),
+    rpc: endpoint("127.0.0.1", 15337, "Agent RPC"),
+    database: endpoint("127.0.0.1", 5432, "PostgreSQL"),
+} : observedDeployment();
 const managed = args.profile ? profileFromFile(args.profile) : null;
-const overlayPath = managed && join(managed.directory, "smc-settings.json");
+const settingsDir = localDir || managed?.directory;
+const overlayPath = settingsDir && join(settingsDir, "smc-settings.json");
 
 function audit(event, detail) {
     try {
-        appendFileSync(join(managed.directory, "smc-audit.jsonl"),
+        appendFileSync(join(settingsDir, "smc-audit.jsonl"),
             JSON.stringify({ at: new Date().toISOString(), event, ...detail }) + "\n");
     } catch (error) {
         console.error("Could not write SMC audit:", error.message);
@@ -121,7 +138,7 @@ function writeSettings(settings) {
 }
 
 let settings = null;
-if (managed) {
+if (settingsDir) {
     if (existsSync(overlayPath)) {
         const stored = readJson(overlayPath).smc;
         settings = { ...validateSettings(stored), revision: stored.revision };
@@ -133,13 +150,14 @@ if (managed) {
 const supervisor = managed && new Supervisor(managed, overlayPath, audit);
 const observedStatus = observed && statusOf(observed);
 const managedStatus = managed && statusOf(managed);
+const sendNotice = args.local && noticeSender(join(repo, "configs", "cluster", "shard.toml"), audit);
 
 const secret = randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
 const staticFiles = new Map([
-    ["/", ["index.html", "text/html; charset=utf-8"]],
-    ["/smc.css", ["smc.css", "text/css; charset=utf-8"]],
-    ["/smc.js", ["smc.js", "text/javascript; charset=utf-8"]],
+    ["/", [args.local ? "local.html" : "index.html", "text/html; charset=utf-8"]],
+    ["/smc.css", [args.local ? "local.css" : "smc.css", "text/css; charset=utf-8"]],
+    ["/smc.js", [args.local ? "local.js" : "smc.js", "text/javascript; charset=utf-8"]],
 ]);
 
 function reply(response, status, data, type = "application/json; charset=utf-8") {
@@ -176,14 +194,32 @@ async function jsonBody(request) {
 
 const server = createServer(async (request, response) => {
     try {
-        if (request.headers.host !== host) return reply(response, 403, { error: "Invalid host" });
+        const authority = request.headers.host;
+        if (authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
+            return reply(response, 403, { error: "Invalid host" });
+        }
+        if (request.headers.origin && request.headers.origin !== "http://" + authority) {
+            return reply(response, 403, { error: "Invalid origin" });
+        }
         const route = request.url;
         if (request.method === "GET" && staticFiles.has(route)) {
             const [file, type] = staticFiles.get(route);
             return reply(response, 200, readFileSync(join(here, "ui", file)), type);
         }
         if (!route.startsWith("/api/")) return reply(response, 404, { error: "Not found" });
-        if (!authorized(request)) return reply(response, 401, { error: "افتح رابط اللوحة من نافذة التشغيل." });
+        if (args.local && request.method === "GET" && route === "/api/health") {
+            return reply(response, 200, { service: "silkroad-local-smc", pid: process.pid });
+        }
+        if (args.local && request.method === "GET" && route === "/api/overview") {
+            const current = await observedStatus();
+            return reply(response, 200, { current, admin: authorized(request) });
+        }
+        if (!authorized(request)) return reply(response, 401, { error: args.local
+            ? "Open the admin shortcut on the server PC to unlock controls." : "افتح رابط اللوحة من نافذة التشغيل." });
+        if (sendNotice && request.method === "POST" && route === "/api/notice") {
+            const [code, result] = await sendNotice(await jsonBody(request));
+            return reply(response, code, result);
+        }
         if (request.method === "GET" && route === "/api/config") {
             return reply(response, 200, { fields, systems, observed, managed: managed && {
                 name: managed.name, agent: managed.agent, gateway: managed.gateway, database: managed.database,
@@ -205,17 +241,18 @@ const server = createServer(async (request, response) => {
         if (request.method === "GET" && route === "/api/logs") {
             return reply(response, 200, supervisor?.log ?? []);
         }
-        if (!supervisor) return reply(response, 409, { error: "لا يوجد ملف تشغيل مُدار." });
+        if (!settingsDir) return reply(response, 409, { error: "لا يوجد ملف تشغيل مُدار." });
         if (request.method === "PUT" && route === "/api/settings") {
             const body = await jsonBody(request);
-            if (supervisor.job || body.revision !== settings.revision) {
-                return reply(response, 409, { error: "الإعدادات تغيّرت أو فيه أمر تشغيل شغال. حدّث الصفحة وحاول مرة تانية." });
+            if (supervisor?.job || body.revision !== settings.revision) {
+                return reply(response, 409, { error: "Settings changed or a service is busy. Reload before saving." });
             }
+            if (args.local && body.zones?.length !== 0) return reply(response, 400, { error: "Region changes require a managed profile." });
             settings = writeSettings(validateSettings(body));
             audit("settings-saved", { revision: settings.revision });
             return reply(response, 200, settings);
         }
-        if (request.method === "POST" && route === "/api/action") {
+        if (supervisor && request.method === "POST" && route === "/api/action") {
             const { action, target } = await jsonBody(request);
             if (!["start", "stop", "restart"].includes(action) || !["stack", "agent", "gateway"].includes(target)) {
                 return reply(response, 400, { error: "أمر غير صالح." });
@@ -226,13 +263,16 @@ const server = createServer(async (request, response) => {
         }
         return reply(response, 404, { error: "Not found" });
     } catch (error) {
-        if (!response.headersSent) reply(response, 400, { error: error.message });
+        if (!response.headersSent) reply(response, 400, { error: args.local ? "Check the submitted values." : error.message });
         else response.end();
     }
 });
 server.listen(Number(args.port), "127.0.0.1", () => {
-    const url = "http://" + host + "/#" + secret;
-    console.log(url);
+    const url = "http://" + (args.local ? "localhost:" + Number(args.port) : host) + "/#" + secret;
+    if (args.local) {
+        writeFileSync(join(localDir, "session.key"), secret, { mode: 0o600 });
+        console.log("Silkroad SMC ready on http://localhost:" + Number(args.port) + "/");
+    } else console.log(url);
     if (args.open && process.platform === "win32") {
         const opener = spawn("rundll32.exe", ["url.dll,FileProtocolHandler", url], {
             stdio: "ignore", windowsHide: true,
