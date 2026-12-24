@@ -129,7 +129,6 @@ pub(crate) struct SystemsConfig {
     pub(crate) guild_crests: bool,
     pub(crate) mercenaries: bool,
     pub(crate) balloon_event: bool,
-    pub(crate) christmas_socks: bool,
     pub(crate) prize_draw: bool,
     pub(crate) egypt_temple: bool,
     pub(crate) capture_the_flag: bool,
@@ -171,7 +170,6 @@ impl SystemsConfig {
             guild_crests: on,
             mercenaries: on,
             balloon_event: on,
-            christmas_socks: on,
             prize_draw: on,
             egypt_temple: on,
             capture_the_flag: on,
@@ -371,7 +369,7 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (37, 0) } else { (0, 37) });
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (36, 0) } else { (0, 36) });
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);

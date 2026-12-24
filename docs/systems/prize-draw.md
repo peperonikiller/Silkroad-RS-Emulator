@@ -1,6 +1,6 @@
 # Prize draw
 
-Switch: `prize_draw` under `[game.systems]`, on by default. The draw stays closed until the owner enters dates and offers. It covers `74F6` and also `7679`, which was listed as a separate seasonal event. `7679` asks for the table of offers that the draw window shows.
+Switch: `prize-draw` under `[game.systems]`, on by default. The draw stays closed until the owner enters dates and offers. It covers `74F6` and also `7679`, which was listed as a separate seasonal event. `7679` asks for the table of offers that the draw window shows.
 
 A player opens the window at Event So-Ok, pays the items of an offer and learns at once whether the prize is won. It needs the migration `20261229000017_event_claims.sql`. It has not been tested with the official client or against a database yet.
 

@@ -29,13 +29,14 @@ impl Claim {
         Self { event: event.into(), period: opening.start, limit: 1 }
     }
 
-    /// False when the limit is reached. The caller rolls back then.
+    /// False when the limit is reached, or when the stored period is a later one
+    /// because the clock was set back. The caller rolls back then.
     pub(crate) async fn write(&self, tx: &mut sqlx::PgConnection, character: i32) -> Result<bool, sqlx::Error> {
         let counted = sqlx::query(
             "INSERT INTO character_event_claims AS stored(character_id, event, period, uses) VALUES ($1, $2, $3, 1)
              ON CONFLICT(character_id, event) DO UPDATE
              SET uses = CASE WHEN stored.period = EXCLUDED.period THEN stored.uses + 1 ELSE 1 END, period = EXCLUDED.period
-             WHERE stored.period <> EXCLUDED.period OR stored.uses < $4",
+             WHERE stored.period < EXCLUDED.period OR (stored.period = EXCLUDED.period AND stored.uses < $4)",
         )
         .bind(character)
         .bind(&self.event)
@@ -54,12 +55,14 @@ pub(crate) struct Claims(HashMap<String, (NaiveDateTime, u32)>);
 
 impl Claims {
     pub(crate) fn allows(&self, claim: &Claim) -> bool {
-        self.0.get(&claim.event).is_none_or(|&(period, uses)| period != claim.period || uses < claim.limit)
+        self.0.get(&claim.event).is_none_or(|&(period, uses)| {
+            period < claim.period || (period == claim.period && uses < claim.limit)
+        })
     }
 
     pub(in crate::game) fn record(&mut self, claim: Claim) {
         let entry = self.0.entry(claim.event).or_insert((claim.period, 0));
-        if entry.0 != claim.period {
+        if entry.0 < claim.period {
             *entry = (claim.period, 0);
         }
         entry.1 += 1;
@@ -117,14 +120,14 @@ mod tests {
     #[test]
     fn a_count_starts_again_with_the_next_day_or_opening() {
         let mut claims = Claims::default();
-        let today = Claim::daily("socks", 2, at("2026-12-23 10:00"));
+        let today = Claim::daily("draw", 2, at("2026-12-23 10:00"));
         for _ in 0..2 {
             assert!(claims.allows(&today));
             claims.record(today.clone());
         }
-        assert!(!claims.allows(&Claim::daily("socks", 2, at("2026-12-23 23:59"))));
+        assert!(!claims.allows(&Claim::daily("draw", 2, at("2026-12-23 23:59"))));
         assert!(claims.allows(&Claim::daily("balloon", 2, at("2026-12-23 23:59"))));
-        let tomorrow = Claim::daily("socks", 2, at("2026-12-24 00:00"));
+        let tomorrow = Claim::daily("draw", 2, at("2026-12-24 00:00"));
         assert!(claims.allows(&tomorrow));
         claims.record(tomorrow.clone());
         assert!(claims.allows(&tomorrow));
@@ -134,6 +137,19 @@ mod tests {
         claims.record(gift.clone());
         assert!(!claims.allows(&gift));
         assert!(claims.allows(&Claim::once("gift", opening("2026-12-23 11:00"))));
+    }
+
+    #[test]
+    fn a_clock_that_is_set_back_gives_no_new_count() {
+        let mut claims = Claims::default();
+        let today = Claim::daily("draw", 1, at("2026-12-23 10:00"));
+        claims.record(today.clone());
+        let yesterday = Claim::daily("draw", 1, at("2026-12-22 10:00"));
+        assert!(!claims.allows(&yesterday));
+        // Even a use that was on its way does not open an earlier day.
+        claims.record(yesterday.clone());
+        assert!(!claims.allows(&yesterday) && !claims.allows(&today));
+        assert!(claims.allows(&Claim::daily("draw", 1, at("2026-12-24 10:00"))));
     }
 
     #[tokio::test]
@@ -147,14 +163,16 @@ mod tests {
         )
         .execute(&mut *tx)
         .await?;
-        let today = Claim::daily("socks", 2, at("2026-12-23 10:00"));
+        let today = Claim::daily("draw", 2, at("2026-12-23 10:00"));
         assert!(today.write(&mut tx, 1).await?);
         assert!(today.write(&mut tx, 1).await?);
         assert!(!today.write(&mut tx, 1).await?);
         assert!(today.write(&mut tx, 2).await?);
-        assert!(Claim::daily("socks", 2, at("2026-12-24 10:00")).write(&mut tx, 1).await?);
+        assert!(Claim::daily("draw", 2, at("2026-12-24 10:00")).write(&mut tx, 1).await?);
         let uses: i32 = sqlx::query_scalar("SELECT uses FROM character_event_claims WHERE character_id = 1").fetch_one(&mut *tx).await?;
         assert_eq!(uses, 1);
+        // The clock was set back.
+        assert!(!today.write(&mut tx, 1).await?);
         tx.rollback().await
     }
 }

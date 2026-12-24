@@ -146,16 +146,6 @@ impl Rewards {
             roll < 0.0
         })
     }
-
-    /// Whether every entry would fit. Asked before a draw, so that a full bag
-    /// says nothing about the result.
-    pub(in crate::game) fn all_fit(&self, draft: &Draft, items: Items) -> Result<(), ProcessError> {
-        for reward in &self.0 {
-            let mut trial = Draft::new(&draft.inventory, draft.gold);
-            reward.give(&mut trial, items)?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -243,8 +233,7 @@ mod tests {
 
         let full: Vec<_> = (17..45).map(|slot| (slot, ticket(8, "POTION", 10))).collect();
         let full = bag(&full);
-        let rewards = Rewards::new(vec![Reward::gold(5, 0.5), Reward::item("POTION", 1, 0.5)]);
-        assert_eq!(rewards.all_fit(&Draft::new(&full, GoldPouch::new(0)), items()), Err(ProcessError::Full));
-        assert!(rewards.all_fit(&Draft::new(&live, GoldPouch::new(0)), items()).is_ok());
+        let mut draft = Draft::new(&full, GoldPouch::new(0));
+        assert_eq!(Reward::item("POTION", 1, 0.5).give(&mut draft, items()), Err(ProcessError::Full));
     }
 }

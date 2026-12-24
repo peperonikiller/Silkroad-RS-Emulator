@@ -22,9 +22,8 @@ use crate::input::PlayerInputEvent;
 use crate::world::monster_data::town_name;
 use bevy::prelude::*;
 use rand::{Rng, RngExt};
-use silkroad_data::itemdata::RefItemData;
 use silkroad_data::DataEntry;
-use silkroad_game_base::{Inventory, MainInventorySlot, SpawningState};
+use silkroad_game_base::{Inventory, Item, MainInventorySlot, SpawningState};
 use silkroad_protocol::balloon::{
     BalloonLevel, BalloonNotice, BalloonReply, BalloonRequest, BalloonSummoned, PumpError, PumpResult, TackError,
     TackResult, TOP_LEVEL,
@@ -115,10 +114,10 @@ pub(super) fn hand_out(draft: &mut Draft, items: Items, gift: Claim, rng: &mut i
     Some(if unicorn { "SN_TALK_QEV_CH_EVENT_CLOWN_101216_C" } else { "SN_TALK_QEV_CH_EVENT_CLOWN_101216_C_1" })
 }
 
-fn balloon_at(bag: &Inventory, raw: u8) -> Option<&'static RefItemData> {
+fn balloon_at(bag: &Inventory, raw: u8) -> Option<&Item> {
     let slot = bag.slot_from_raw(raw).ok().filter(|slot| matches!(slot, MainInventorySlot::Bag(_)))?;
     let item = bag.get_item_at(slot)?;
-    item.reference.code().starts_with(BALLOON_CODE).then_some(item.reference)
+    item.reference.code().starts_with(BALLOON_CODE).then_some(item)
 }
 
 fn slot_of(bag: &Inventory, balloon: u32) -> Option<MainInventorySlot> {
@@ -167,7 +166,8 @@ pub(super) fn summon(
     let mut summoned = HashSet::new();
     for event in requests.read() {
         let Ok((client, guest, bag, has_balloon)) = players.get(event.player) else { continue };
-        let Some(reference) = balloon_at(bag, event.input.slot) else { continue };
+        let Some(held) = balloon_at(bag, event.input.slot) else { continue };
+        let reference = held.reference;
         let refusal = if event.input.type_id != reference.common.type_id.to_packed_le_bytes() || !event.input.extra.is_empty() {
             Some(INVALID_ITEM)
         } else if !guest.free() || bag.busy() {
@@ -188,7 +188,9 @@ pub(super) fn summon(
             continue;
         }
         summoned.insert(event.player);
-        client.send(ItemUseResponse::Success { slot: event.input.slot, remaining_amount: 1, type_id: event.input.type_id });
+        // Nothing is used up yet, so the whole stack is left.
+        let remaining_amount = held.stack_size();
+        client.send(ItemUseResponse::Success { slot: event.input.slot, remaining_amount, type_id: event.input.type_id });
         let item = reference.common.ref_id;
         client.send(BalloonSummoned::Own { item });
         cmd.entity(event.player).try_insert(Balloon::new(item));

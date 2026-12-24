@@ -273,7 +273,6 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::crafting::LearnRecipeRequest,
             silkroad_protocol::crafting::CraftRequest,
             silkroad_protocol::balloon::BalloonRequest,
-            silkroad_protocol::christmas::GiveSocks,
             silkroad_protocol::prize_draw::PrizeTableRequest,
             silkroad_protocol::prize_draw::EnterPrizeDraw,
             silkroad_protocol::avatar_options::AvatarOptionRequest,

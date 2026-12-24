@@ -1,6 +1,6 @@
 # Balloon event
 
-Switch: `balloon_event` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply, a balloon in the bag is refused like any other unknown item and the Carnival Manager has no event text.
+Switch: `balloon-event` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply, a balloon in the bag is refused like any other unknown item and the Carnival Manager has no event text.
 
 A player gets a balloon from the Carnival Manager, summons it in town and pumps it up. Each pump can raise the level or burst the balloon. "Tack" ends it early for the gift of the present level. The event runs without any setup, ten minutes in every hour. It needs the migration `20261229000017_event_claims.sql`. It has not been tested with the official client or against a database yet.
 
@@ -26,11 +26,12 @@ A player gets a balloon from the Carnival Manager, summons it in town and pumps 
 - The server rolls each pump. The balloon item stays in the bag until the balloon ends. Then the item, the gift, the bag space and the count of the day are one transaction. The answer follows after the commit.
 - A repeated click before the answer changes nothing. A click while the bag is locked waits.
 - A burst uses the item, gives nothing and counts for the day.
-- Level 6 ends the balloon with its gift and the points.
+- Level 6 ends the balloon with its gift and the points. After the reply to the pump the server also sends the reply to a tack, because the client keeps the window and the model until then (`00DFAF10`, `00768F40`, `009D95E0`).
 - Logout, a crash, a teleport and a return to town end the balloon. Its level is lost, the item stays and nothing is counted. Death does not end it.
 - Each button needs the item in the bag. If it was put away, the balloon ends without a gift.
 - A balloon that is out when the event closes can be finished.
-- Players around see the balloon and its level.
+- Players around see the balloon and its level. They lose the model when it ends.
+- A count belongs to the day or the opening of the server's clock. If the clock is set back, no new count begins until the stored day is over.
 
 ## Configuration
 
