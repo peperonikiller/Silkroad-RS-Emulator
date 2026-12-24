@@ -18,6 +18,7 @@ pub mod consignment;
 pub mod gm;
 pub mod exchange;
 pub mod crafting;
+pub mod fortress;
 pub mod free_pvp;
 pub mod withdrawal;
 pub mod inventory;

@@ -145,6 +145,10 @@ pub struct TargetNPCData {
 pub struct StandardNpcTargetMenu {
     pub option_mask: u64,
     pub flag_war: u8,
+    /// Entries of a list that no NPC here uses (00DC70A7).
+    pub entries: u8,
+    /// Percent. The client reads it only for an NPC that pays taxes to a
+    /// fortress (00DC7374) and ignores it for all others.
     pub fortress_tax: i16,
 }
 
@@ -153,6 +157,7 @@ impl StandardNpcTargetMenu {
         Self {
             option_mask,
             flag_war: 0,
+            entries: 0,
             fortress_tax: 0,
         }
     }
@@ -423,6 +428,13 @@ impl TargetEntityResult {
             standard_npc_menu: Some(StandardNpcTargetMenu::new(option_mask)),
             gate_menu: None,
         })
+    }
+
+    pub fn with_fortress_tax(mut self, percent: i16) -> Self {
+        if let Self::Success(TargetSuccessData { standard_npc_menu: Some(menu), .. }) = &mut self {
+            menu.fortress_tax = percent;
+        }
+        self
     }
 
     pub fn success_teleport_gate(unique_id: u32, menu: u64, tax: Option<u16>) -> Self {
@@ -1274,7 +1286,7 @@ mod tests {
         let target = TargetEntityResult::success_standard_npc(7, true);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
-        assert_eq!(bytes.as_ref(), &[1, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes.as_ref(), &[1, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(target.byte_size(), bytes.len());
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()
@@ -1297,12 +1309,12 @@ mod tests {
             | (1u64 << NPC_MENU_BIT_SHOP)
             | (1u64 << NPC_MENU_BIT_TALK_START)
             | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC);
-        let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask);
+        let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask).with_fortress_tax(7);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
         assert_eq!(
             bytes.as_ref(),
-            &[1, 0x47, 0x1D, 0, 0, 0, 0x07, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0]
+            &[1, 0x47, 0x1D, 0, 0, 0, 0x07, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 7, 0]
         );
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()

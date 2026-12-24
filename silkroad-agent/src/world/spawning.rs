@@ -105,6 +105,9 @@ pub(crate) fn spawn_npcs(
                     if settings.systems.jobs {
                         mask |= crate::game::jobs::npc_options(&character_data.common.id);
                     }
+                    if settings.systems.fortress_war {
+                        mask |= crate::game::fortress::npc_options(&character_data.common.id);
+                    }
                     let menu = if has_shop { NpcMenu::Shop } else { NpcMenu::Standard };
                     (menu, mask)
                 },

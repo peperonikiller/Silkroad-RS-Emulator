@@ -101,6 +101,8 @@ pub(in crate::game) struct Draft {
     /// Skill, mastery or recipe that changes together with the bag and gold.
     pub(in crate::game) progress: Option<Progress>,
     pub bill: Option<Bill>,
+    /// Already part of the change in gold.
+    pub tax: Option<crate::game::fortress::Tax>,
 }
 
 impl Draft {
@@ -167,6 +169,7 @@ impl Draft {
             guild: None,
             progress: None,
             bill: None,
+            tax: None,
         }
     }
 }
@@ -208,6 +211,7 @@ struct Commit {
     storage: Option<StorageEdit>,
     vault: Vault,
     bill: Option<Bill>,
+    tax: Option<crate::game::fortress::Tax>,
     slots: Vec<i16>,
     expected: Vec<Stored>,
     changes: Vec<InventoryChange>,
@@ -273,6 +277,7 @@ impl Commit {
                 None => Vault::Account(account),
             },
             bill: draft.bill,
+            tax: draft.tax,
             slots: bag,
             expected: slots.into_values().flatten().collect(),
             changes,
@@ -348,6 +353,9 @@ impl Commit {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }
+        }
+        if let Some(tax) = self.tax {
+            tax.write(&mut tx).await?;
         }
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;

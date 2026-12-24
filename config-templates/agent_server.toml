@@ -30,6 +30,14 @@ data-location = "./Silkroad"
 # [game.starter-gear]
 # directory = "configs/starter-gear"
 
+# Fortresses without an owner go to these guilds when the agent starts. A
+# fortress that has an owner keeps it. See docs/systems/fortress-war.md.
+# [game.fortress.owners]
+# jangan = "GuildName"
+# hotan = "GuildName"
+# constantinople = "GuildName"
+# bandit = "GuildName"
+
 
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,

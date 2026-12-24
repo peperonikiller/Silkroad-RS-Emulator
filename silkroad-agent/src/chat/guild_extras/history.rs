@@ -88,6 +88,7 @@ pub(crate) struct Bill {
 pub(crate) struct Treasury<'w> {
     config: Option<Res<'w, GameConfig>>,
     directory: Option<Res<'w, Directory>>,
+    pub(crate) taxes: crate::game::fortress::Taxes<'w>,
 }
 
 impl Treasury<'_> {

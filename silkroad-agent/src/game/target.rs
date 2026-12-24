@@ -4,7 +4,7 @@ use crate::comp::net::Client;
 use crate::comp::npc::{NpcMenu, NPC};
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
-use crate::comp::Health;
+use crate::comp::{GameEntity, Health};
 use crate::ext::Navmesh;
 use crate::game::chest::{on_npc_storage_talk, AccountChest};
 use crate::game::quest::QuestSession;
@@ -78,7 +78,9 @@ pub(crate) fn player_update_target(
         Option<&NPC>,
         Option<&Player>,
         Option<&ReturnGate>,
+        Option<&GameEntity>,
     )>,
+    fortresses: Option<Res<crate::game::fortress::Fortresses>>,
     mut conversations: Query<&mut QuestSession>,
     mut reader_target: MessageReader<PlayerInputEvent<TargetEntity>>,
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
@@ -103,7 +105,7 @@ pub(crate) fn player_update_target(
         let target = &event.input;
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id) {
-            if let Ok((target_pos, health, monster, npc, player, gate)) = target_lookup.get(target_entity) {
+            if let Ok((target_pos, health, monster, npc, player, gate, model)) = target_lookup.get(target_entity) {
                 let distance = target_pos.position().distance2(pos.position().0);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
                 if distance >= MAX_TARGET_DISTANCE {
@@ -157,10 +159,12 @@ pub(crate) fn player_update_target(
                             mask |= 1u64 << GATE_MENU_BIT_TRAVEL;
                         }
                         tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
+                        let shop = model.map_or(0, |model| model.ref_id);
+                        let tax = fortresses.as_ref().map_or(0, |fortresses| i16::from(fortresses.rate_at(shop)));
                         let result = match npc.menu {
                             NpcMenu::Special => TargetEntityResult::success_npc(target.unique_id),
                             NpcMenu::Standard | NpcMenu::Shop => {
-                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, mask)
+                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, mask).with_fortress_tax(tax)
                             },
                         };
                         client.send(TargetEntityResponse::new(result));
@@ -210,7 +214,7 @@ pub(crate) fn player_update_target(
             let uid = event.input.unique_id;
             let merchant = current_target.map(|t| t.0).filter(|&id| !shopping
                 && (uid == 0 || lookup.get_entity_for_id(uid) == Some(id))
-                && matches!(target_lookup.get(id), Ok((_, _, _, Some(npc), _, _)) if npc.menu == NpcMenu::Shop
+                && matches!(target_lookup.get(id), Ok((_, _, _, Some(npc), _, _, _)) if npc.menu == NpcMenu::Shop
                     || has_option(npc.option_mask, NPC_OPTION_STORAGE)));
             let paired = merchant.is_some_and(|id| opening.iter().any(|&(who, shop)|
                 who == entity && lookup.get_entity_for_id(shop) == Some(id)));
