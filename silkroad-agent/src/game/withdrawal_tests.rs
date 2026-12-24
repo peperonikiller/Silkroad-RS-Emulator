@@ -87,7 +87,7 @@ fn potion(id: u32, kind: u8) -> &'static RefItemData {
 fn put(bag: &mut Inventory, raw: u8, reference: &'static RefItemData, amount: u16) {
     let slot = bag.slot_from_raw(raw).unwrap();
     let type_data = ItemTypeData::Consumable { amount };
-    bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3], locked: false })
+    bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3] })
         .unwrap();
 }
 

@@ -629,9 +629,6 @@ pub enum InventoryOperationError {
     TransportTooFar,
     #[silkroad(value = 0x18B4)]
     CompanionBagFull,
-    /// "Locked item cannot be traded" (00CDE110).
-    #[silkroad(value = 0x190A)]
-    ItemLocked,
 }
 
 #[derive(Clone, Deserialize, Serialize, ByteSize, Packet, Debug)]
@@ -738,15 +735,6 @@ impl InventoryItemBindingData {
             if word >= 0 {
                 result.entries.push(InventoryBindingEntry { slot: index as u8, packed: word as u64 });
             }
-        }
-        result
-    }
-
-    // Native reader 01061B20 shows the lock when bits 16 to 31 of a group 4 word hold 1.
-    pub fn locked(locked: bool) -> Self {
-        let mut result = Self::new(4, 0);
-        if locked {
-            result.entries.push(InventoryBindingEntry { slot: 0, packed: 1 << 16 });
         }
         result
     }

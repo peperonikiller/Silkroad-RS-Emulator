@@ -186,7 +186,7 @@ mod tests {
         let blade = |durability| Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: items.find_id(10775).unwrap(),
             type_data: ItemTypeData::Equipment {
                 upgrade_level: 3,
@@ -200,7 +200,7 @@ mod tests {
             Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 reference: items.find_id(4).unwrap(),
                 type_data: ItemTypeData::Consumable { amount: 17 },
                 variance: None,

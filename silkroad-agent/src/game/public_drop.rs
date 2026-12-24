@@ -14,7 +14,6 @@ pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, I
 
 /// Whether an item may lie on the ground for everybody.
 pub(crate) fn check(item: &Item) -> Result<(), InventoryOperationError> {
-    crate::game::item_lock::check(item)?;
     let reference = item.reference;
     if !reference.public_drop
         || !reference.common.service

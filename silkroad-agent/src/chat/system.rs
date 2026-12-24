@@ -353,7 +353,7 @@ pub(crate) fn handle_gm_commands(
                     Item {
                         magic: [0; 11],
                         advanced: 0,
-                        sockets: [-1; 3], locked: false,
+                        sockets: [-1; 3],
                         reference: item,
                         variance: None,
                         type_data: item_type,

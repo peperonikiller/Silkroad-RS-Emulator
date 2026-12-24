@@ -81,7 +81,7 @@ impl Purchase {
         let mut product = Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference,
             variance: type_data.upgrade_level().map(|_| 0),
             type_data,
@@ -196,7 +196,6 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
         return Err(Error::InvalidTarget);
     };
     let item = inventory.get_item_at(slot).ok_or(Error::InvalidTarget)?;
-    crate::game::item_lock::check(item)?;
     if amount == 0 || amount > item.stack_size() || amount > i16::MAX as u16 {
         return Err(Error::InvalidTarget);
     }
@@ -321,7 +320,7 @@ pub(super) mod tests {
         Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference,
             variance: None,
             type_data: ItemTypeData::Consumable { amount },
@@ -394,8 +393,6 @@ pub(super) mod tests {
     fn buyback_preserves_instance_and_does_not_consume_failed_requests() {
         let mut inv = PlayerInventory::for_test(18);
         let mut gold = GoldPouch::new(0);
-        bag(&mut inv, 17, Item { locked: true, ..weapon(12) });
-        assert!(matches!(sell(&mut inv, &mut gold, 17, 1), Err(Error::ItemLocked)));
         bag(&mut inv, 17, weapon(12));
         let sale = sell(&mut inv, &mut gold, 17, 1).unwrap();
         assert_eq!(record_sale(&mut inv, sale), 1);

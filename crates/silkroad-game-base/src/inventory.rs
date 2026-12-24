@@ -187,8 +187,6 @@ pub struct Item {
     pub advanced: u8,
     /// -1 closed, 0 open, otherwise (item ref << 32) | skill ref.
     pub sockets: [i64; 3],
-    /// Set with a lock tool. The item cannot leave the bag until it is unlocked.
-    pub locked: bool,
     pub reference: &'static RefItemData,
     pub variance: Option<u64>,
     pub type_data: ItemTypeData,
@@ -761,11 +759,7 @@ impl Inventory {
     }
 
     /// Removes and returns the item at `slot`, recording a tracked `RemoveItem` change if present.
-    /// A locked item stays.
     pub fn remove_from_slot(&mut self, slot: MainInventorySlot) -> Option<Item> {
-        if self.items.get(&slot)?.locked {
-            return None;
-        }
         let removed = self.items.remove(&slot)?;
         self.changes.push(InventoryChange::RemoveItem { slot });
         Some(removed)
@@ -774,7 +768,7 @@ impl Inventory {
     fn find_slots_matching(&self, item: Item) -> impl Iterator<Item = MainInventorySlot> + '_ {
         self.items
             .iter()
-            .filter(move |(_, existing)| !existing.locked && existing.same_stack_kind(&item))
+            .filter(move |(_, existing)| existing.same_stack_kind(&item))
             .map(|(slot, _)| slot)
             .copied()
     }
@@ -859,9 +853,6 @@ impl Inventory {
 
     pub fn take_from_slot(&mut self, slot: MainInventorySlot, amount: u16) -> Result<Item, MoveError> {
         let existing = self.items.get_mut(&slot).ok_or(MoveError::ItemDoesNotExist)?;
-        if existing.locked {
-            return Err(MoveError::Locked);
-        }
         if existing.stack_size() <= amount {
             let item = self.items.remove(&slot).unwrap();
             self.changes.push(InventoryChange::RemoveItem { slot });
@@ -937,8 +928,6 @@ pub enum MoveError {
     ItemDoesNotExist,
     #[error("item is not stackable")]
     NotStackable,
-    #[error("item is locked")]
-    Locked,
     #[error("inventory operation is impossible")]
     Impossible,
     #[error(transparent)]
@@ -1040,7 +1029,6 @@ mod test {
             magic: [0; 11],
             advanced: 2,
             sockets: [0, -1, -1],
-            locked: false,
             reference: FIRST_ITEM_DATA.deref(),
             variance: Some(17),
             type_data: ItemTypeData::Equipment { upgrade_level: 4, durability: None },
@@ -1065,7 +1053,7 @@ mod test {
         let stack = |amount| Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: SECOND_ITEM_DATA.deref(), variance: None,
             type_data: ItemTypeData::Consumable { amount },
         };
@@ -1124,7 +1112,7 @@ mod test {
             .add_item(Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 variance: None,
                 reference,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1135,7 +1123,7 @@ mod test {
             .add_item(Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 variance: None,
                 reference,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1164,7 +1152,7 @@ mod test {
             .add_item(Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 reference: first_item,
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1174,7 +1162,7 @@ mod test {
             .add_item(Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 reference: second_item,
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount: 5 },
@@ -1194,7 +1182,7 @@ mod test {
         let stack = Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: &FIRST_ITEM_DATA,
             variance: Some(42),
             type_data: ItemTypeData::Consumable { amount: 10 },
@@ -1230,7 +1218,7 @@ mod test {
         let stack = |amount| Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: &FIRST_ITEM_DATA,
             variance: None,
             type_data: ItemTypeData::Consumable { amount },
@@ -1265,7 +1253,7 @@ mod test {
         let item = |amount| Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             variance: None,
             reference,
             type_data: ItemTypeData::Consumable { amount },
@@ -1305,7 +1293,7 @@ mod test {
         let item = Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             variance: None,
             reference: item_ref,
             type_data: ItemTypeData::Consumable { amount: 5 },

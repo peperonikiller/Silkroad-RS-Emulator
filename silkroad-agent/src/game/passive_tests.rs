@@ -13,7 +13,7 @@ fn equip(inv: &mut PlayerInventory, raw: u8, id: u32) {
         Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: packed_test_items().find_id(id).unwrap(),
             type_data: ItemTypeData::Equipment {
                 upgrade_level: 0,

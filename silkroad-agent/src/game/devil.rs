@@ -330,7 +330,7 @@ pub(in crate::game) mod tests {
                 type_data,
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 variance: None,
             };
             inv.set_item(inv.slot_from_raw(raw).unwrap(), item).unwrap();

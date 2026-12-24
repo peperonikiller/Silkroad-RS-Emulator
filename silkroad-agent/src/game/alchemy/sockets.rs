@@ -204,7 +204,7 @@ mod tests {
             variance: None,
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
         };
         let mut sword = make(101);
         let mut rng = StdRng::seed_from_u64(11);

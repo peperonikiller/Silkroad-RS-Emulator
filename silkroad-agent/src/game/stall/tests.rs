@@ -65,7 +65,7 @@ pub(crate) fn stack(reference: &'static RefItemData, amount: u16) -> Item {
     Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3], locked: false,
+        sockets: [-1; 3],
         reference,
         type_data: ItemTypeData::Consumable { amount },
         variance: None,

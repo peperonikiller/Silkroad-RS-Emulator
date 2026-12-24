@@ -361,7 +361,7 @@ mod tests {
             let item = Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 reference: if position == 7 { shield } else { ring },
                 type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
                 variance: Some(variance),
@@ -392,7 +392,7 @@ mod tests {
             let piece = Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 reference: items.find_id(id).unwrap(),
                 type_data: ItemTypeData::Equipment {
                     upgrade_level: 2,
@@ -431,7 +431,7 @@ mod tests {
         let piece = |id| Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: items.find_id(id).unwrap(),
             type_data: if id == 62 {
                 ItemTypeData::Consumable { amount: 20 }
@@ -537,7 +537,7 @@ mod tests {
         let piece = |id| Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: items.find_id(id).unwrap(),
             type_data: if matches!(id, 62 | 10376) {
                 ItemTypeData::Consumable { amount: 20 }

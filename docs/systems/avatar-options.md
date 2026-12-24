@@ -24,7 +24,7 @@ The error texts are category `1E` in `00CD6ED0`: `E006` no room for another opti
 - The window shows no price, and the client has no text about one. Granting is free.
 - `magicoptionassign.txt` says which options fit: 6 for hats, 20 for dresses, 2 for attachments. The value comes from the `magicoption` tables. Each option has one fixed value.
 - An item has room for as many options as its item data says (column 158).
-- Refused: an item outside the bag, an item that is no avatar item, a locked item, an option of another part, no blacksmith in range, a held bag, and a dead, casting, returning, trading or loading player.
+- Refused: an item outside the bag, an item that is no avatar item, an option of another part, no blacksmith in range, a held bag, and a dead, casting, returning, trading or loading player.
 - The changed item is stored in one transaction. The player sees it after the commit. If the server does not learn the result of the commit, the player is disconnected and loads the stored state.
 
 ## Local choices

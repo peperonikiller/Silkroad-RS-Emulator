@@ -456,7 +456,7 @@ fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData
             .map(|_| Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 reference: item_def,
                 variance: row.variance,
                 type_data: ItemTypeData::Equipment {
@@ -475,7 +475,7 @@ fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData
         items.push(Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: item_def,
             variance: row.variance,
             type_data: ItemTypeData::Consumable { amount: stack },
@@ -584,7 +584,7 @@ mod tests {
             Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 reference: potion,
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount: 10 },
@@ -602,7 +602,7 @@ mod tests {
         Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: consumable_def(12, 50),
             variance: None,
             type_data: ItemTypeData::Consumable { amount },

@@ -392,7 +392,7 @@ fn materials(bag: &Inventory, recipe: &Recipe, slots: &[u8]) -> Result<Vec<(Main
         if !matches!(slot, MainInventorySlot::Bag(_)) {
             return Err(WRONG);
         }
-        let item = bag.get_item_at(slot).filter(|item| !item.locked && !is_used_scroll(item)).ok_or(WRONG)?;
+        let item = bag.get_item_at(slot).filter(|item| !is_used_scroll(item)).ok_or(WRONG)?;
         let id = item.reference.common.ref_id;
         let (index, amount) = recipe
             .slots
