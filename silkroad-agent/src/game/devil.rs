@@ -328,7 +328,7 @@ pub(in crate::game) mod tests {
                 type_data,
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3], locked: false,
+                sockets: [-1; 3],
                 variance: None,
             };
             inv.set_item(inv.slot_from_raw(raw).unwrap(), item).unwrap();
@@ -338,16 +338,21 @@ pub(in crate::game) mod tests {
     #[test]
     #[ignore = "requires local 1.696 Media.pk2"]
     fn devil_awakening_and_extension() {
+        // The low four bits are flags of the item.
+        let flagged = |kind: TypeId| {
+            let [first, a, b, c] = kind.to_packed_le_bytes();
+            [first | 1, a, b, c]
+        };
         let mut inv = setup();
         let wearer = Wearer::from_model(110, Race::Chinese, "CHAR_CH_MAN_TEST", None);
         let awake = ItemUseRequest {
             slot: 17,
-            type_id: SPIRIT.to_packed_le_bytes(),
+            type_id: flagged(SPIRIT),
             extra: vec![],
         };
         let mut extend = ItemUseRequest {
             slot: 18,
-            type_id: EXTENSION.to_packed_le_bytes(),
+            type_id: flagged(EXTENSION),
             extra: vec![17],
         };
         let time = now();

@@ -41,7 +41,6 @@ pub(in crate::game) enum Receipt {
     ItemExchange(silkroad_protocol::item_exchange::ItemExchangeReply),
     Event(crate::game::events::Reply),
     Avatar(crate::game::avatar_options::Reply),
-    Lock(crate::game::item_lock::Reply),
 }
 
 impl Receipt {
@@ -63,7 +62,6 @@ impl Receipt {
             Self::ItemExchange(reply) => client.send(reply),
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
-            Self::Lock(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
@@ -93,7 +91,6 @@ impl Receipt {
             Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
             Self::Event(reply) => reply.reject(client),
             Self::Avatar(reply) => reply.reject(client),
-            Self::Lock(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -195,7 +192,6 @@ struct Stored {
     magic: Vec<i64>,
     advanced: i16,
     sockets: Vec<i64>,
-    locked: bool,
     variance: Option<i64>,
     durability: Option<i32>,
 }
@@ -210,7 +206,6 @@ impl Stored {
             magic: item.saved_magic(),
             advanced: i16::from(item.advanced),
             sockets: item.sockets.to_vec(),
-            locked: item.locked,
             variance: item.variance.map(|v| v as i64),
             durability: item.type_data.durability().map(|v| v as i32),
         }
@@ -338,7 +333,7 @@ impl Commit {
         }
         if !self.slots.is_empty() {
             let actual = sqlx::query_as::<_, Stored>(
-                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets, locked FROM character_items
+                "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets FROM character_items
                  WHERE character_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
             )
             .bind(self.character as i32)

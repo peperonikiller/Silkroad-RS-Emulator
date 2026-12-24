@@ -19,6 +19,8 @@ use silkroad_protocol::world::{
     NPC_OPTION_TALK_END, NPC_SHOP_OPTION,
 };
 
+use super::withdrawal::ClientWindows;
+
 pub(crate) const MAX_TARGET_DISTANCE: f32 = 500. * 500.;
 
 #[derive(Component, Deref)]
@@ -136,6 +138,7 @@ pub(crate) fn player_update_target(
                         menu,
                         gate.has_tax.then_some(0),
                     )));
+                    ClientWindows::dialogue_shown(&mut cmd, entity);
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }
@@ -143,6 +146,7 @@ pub(crate) fn player_update_target(
                     // 00DC6520 reads the health and the menu options, without the monster's extra u32.
                     let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
                     client.send(TargetEntityResponse::new(result));
+                    ClientWindows::dialogue_shown(&mut cmd, entity);
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }
@@ -173,6 +177,7 @@ pub(crate) fn player_update_target(
                         let result =
                             TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax);
                         client.send(TargetEntityResponse::new(result));
+                        ClientWindows::dialogue_shown(&mut cmd, entity);
                     },
                     (Some(health), _, _, Some(player)) => {},
                     _ => {
@@ -231,6 +236,7 @@ pub(crate) fn player_update_target(
                     cmd.entity(entity).try_insert(ShopTransition(id, time.elapsed()));
                 }
                 client.send(UnTargetEntityResponse::new(true));
+                ClientWindows::closed(&mut cmd, entity);
             }
         }
     }
@@ -269,6 +275,7 @@ pub(crate) fn open_npc_shop(
         if option == NPC_OPTION_TALK_END {
             cmd.entity(event.player).try_remove::<Target>();
             client.send(UnTargetEntityResponse::new(true));
+            ClientWindows::closed(&mut cmd, event.player);
             continue;
         }
         // Never acknowledge an action from a stale or unrelated NPC menu.
@@ -306,6 +313,7 @@ pub(crate) fn open_npc_shop(
             if let Some(mut chest) = chest {
                 cmd.entity(event.player).try_insert(Target(entity));
                 on_npc_storage_talk(client, &mut chest, entity);
+                ClientWindows::trade_shown(&mut cmd, event.player);
             } else {
                 client.send(NpcTalkResponse::Failure { error: 0 });
             }
@@ -314,6 +322,7 @@ pub(crate) fn open_npc_shop(
         } else {
             if option == NPC_SHOP_OPTION {
                 cmd.entity(event.player).try_insert((Target(entity), OpenShop(entity)));
+                ClientWindows::trade_shown(&mut cmd, event.player);
             }
             client.send(NpcTalkResponse::Success { option });
         }

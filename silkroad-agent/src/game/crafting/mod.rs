@@ -91,6 +91,7 @@ pub(in crate::game) struct Crafting {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Reply {
     Learned { recipe: u32, code: String },
+    /// The item word of the request goes back with its flags.
     Studied { slot: u8, type_id: [u8; 4], recipe: u32, code: String },
     Crafted { success: bool, spent: Vec<SlotAmount> },
 }
@@ -391,7 +392,7 @@ fn materials(bag: &Inventory, recipe: &Recipe, slots: &[u8]) -> Result<Vec<(Main
         if !matches!(slot, MainInventorySlot::Bag(_)) {
             return Err(WRONG);
         }
-        let item = bag.get_item_at(slot).filter(|item| !item.locked && !is_used_scroll(item)).ok_or(WRONG)?;
+        let item = bag.get_item_at(slot).filter(|item| !is_used_scroll(item)).ok_or(WRONG)?;
         let id = item.reference.common.ref_id;
         let (index, amount) = recipe
             .slots

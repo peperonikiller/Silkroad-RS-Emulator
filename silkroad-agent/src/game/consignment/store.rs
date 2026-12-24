@@ -135,7 +135,6 @@ impl Listing {
                 magic,
                 advanced: u8::try_from(self.advanced).ok()?,
                 sockets: self.sockets.as_slice().try_into().ok()?,
-                locked: false,
                 durability: self.durability.map(u32::try_from).transpose().ok()?,
                 reference_id: reference.common.ref_id,
                 upgrade_level: u8::try_from(self.upgrade_level).ok()?,
@@ -149,7 +148,7 @@ impl Listing {
 
 /// Registering refuses these already. The sale checks the stored item again.
 pub(super) fn sellable(item: &Item) -> bool {
-    !item.locked && !crate::game::companions::is_used_scroll(item)
+    !crate::game::companions::is_used_scroll(item)
 }
 
 pub(super) fn info(item: &Item) -> ItemInfo {

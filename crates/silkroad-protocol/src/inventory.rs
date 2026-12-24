@@ -629,9 +629,6 @@ pub enum InventoryOperationError {
     TransportTooFar,
     #[silkroad(value = 0x18B4)]
     CompanionBagFull,
-    /// "Locked item cannot be traded" (00CDE110).
-    #[silkroad(value = 0x190A)]
-    ItemLocked,
 }
 
 #[derive(Clone, Deserialize, Serialize, ByteSize, Packet, Debug)]
@@ -738,15 +735,6 @@ impl InventoryItemBindingData {
             if word >= 0 {
                 result.entries.push(InventoryBindingEntry { slot: index as u8, packed: word as u64 });
             }
-        }
-        result
-    }
-
-    // Native reader 01061B20 shows the lock when bits 16 to 31 of a group 4 word hold 1.
-    pub fn locked(locked: bool) -> Self {
-        let mut result = Self::new(4, 0);
-        if locked {
-            result.entries.push(InventoryBindingEntry { slot: 0, packed: 1 << 16 });
         }
         result
     }
@@ -1728,6 +1716,16 @@ mod tests {
             InventoryOperationResult::Success(response).write_to(&mut wire, &ctx).unwrap();
             assert_eq!(&wire[..], &[1, op, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
         }
+    }
+
+    /// 00885220 writes the packed item word with its flags. This is the repair hammer in slot 17.
+    #[test]
+    fn an_item_use_keeps_the_flags_but_its_kind_leaves_them_out() {
+        let ctx = SerdeContext::default();
+        let bytes = [0x91, 0x31, 0x0c, 0x0d, 0x07];
+        let request = ItemUseRequest::read_from(&mut bytes.as_slice(), &ctx).unwrap();
+        assert_eq!((request.slot, request.type_id), (0x91, [0x31, 0x0c, 0x0d, 0x07]));
+        assert_eq!(request.kind(), [0x30, 0x0c, 0x0d, 0x07]);
     }
 
     #[test]

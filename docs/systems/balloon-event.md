@@ -16,7 +16,7 @@ A player gets a balloon from the Carnival Manager, summons it in town and pumps 
 | `3573` | Push | u8 1 started. 2 ended. 3 and u32 best score. 4, u32 best and u32 own score | Read | `00DFB470` |
 | `357C` | Push | u8 1 and u32 item for the own balloon. u8 2, u32 player, u32 item for another one | Read | `00DFB7E0` |
 | `357E` | Push | u32 player, u32 item, u8 level. Level 0 removes the balloon | Read | `00DFB8F0` |
-| `704C`, `B04C` | Both | An ordinary item use. Errors: `1905` wrong place, `1906` a pet is out, `190B` not now | Read | `00CDE110` |
+| `704C`, `B04C` | Both | An ordinary item use. The type is the packed word of the item. Its low four bits are flags, for example of cash items. The server compares only the type and answers with the whole word. Errors: `1905` wrong place, `1906` a pet is out, `190B` not now | Read | `00CDE110` |
 | `3013` | Push | Bit 4 of the event mask is set when the event is planned | Read | `00925220` |
 
 ## Rules

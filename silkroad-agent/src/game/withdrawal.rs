@@ -30,7 +30,6 @@ use silkroad_game_base::{Item, MainInventorySlot, SpawningState};
 use silkroad_protocol::inventory::InventoryOperationResult;
 use silkroad_protocol::withdrawal::*;
 use silkroad_protocol::world::{NpcTalkResponse, NPC_MENU_BIT_WITHDRAW_SKILL};
-use std::time::Duration;
 
 #[cfg(test)]
 #[path = "withdrawal_tests.rs"]
@@ -42,15 +41,13 @@ const POTIONS: [u32; 3] = [3828, 24440, 41619];
 const QUEST_POTION: u32 = 3673;
 /// From this level on the quest potion also costs gold (00C52A40).
 const FEE_LEVEL: u8 = 73;
-/// The client aborts if 3204 arrives while the window is open, so a repeated click stays unanswered.
-const REOPEN_AFTER: Duration = Duration::from_secs(2);
 
 pub(crate) fn install(app: &mut App) {
     app.add_message::<PlayerInputEvent<WithdrawSkillRequest>>()
         .add_message::<PlayerInputEvent<WithdrawMasteryRequest>>()
         .add_systems(
             Update,
-            (open_window.after(super::target::open_npc_shop), handle)
+            (note_potions.before(open_window), open_window.after(super::target::open_npc_shop), handle)
                 .after(super::mastery::learn_skill)
                 .after(super::mastery::handle_mastery_levelup)
                 .after(checkout::finish)
@@ -62,24 +59,77 @@ pub(crate) fn install(app: &mut App) {
 #[derive(Component)]
 pub(in crate::game) struct WindowWanted;
 
-#[derive(Component)]
-struct WindowOpened(Duration);
+/// What the client may still show. It aborts if 3204 arrives while the withdrawal window exists
+/// (00DCBC30). Only an answer B04B is known to close that window, and only if it finds neither a
+/// trade window nor the dialogue to close first (00893940).
+#[derive(Component, Default)]
+pub(in crate::game) struct ClientWindows {
+    trade: bool,
+    dialogue: bool,
+    withdrawal: bool,
+    /// A potion opens the window without a request, so nothing shows whether it is closed.
+    had_potion: bool,
+}
+
+impl ClientWindows {
+    fn may_open(&self) -> bool {
+        !self.withdrawal && !self.had_potion
+    }
+
+    fn open(&mut self) {
+        (self.dialogue, self.withdrawal) = (false, true);
+    }
+
+    fn close_one(&mut self) {
+        let top = [&mut self.trade, &mut self.dialogue, &mut self.withdrawal].into_iter().find(|shown| **shown);
+        if let Some(shown) = top {
+            *shown = false;
+        }
+    }
+
+    fn note(cmd: &mut Commands, player: Entity, change: impl FnOnce(&mut Self) + Send + 'static) {
+        cmd.entity(player).queue_silenced(move |mut player: EntityWorldMut| {
+            let mut windows = player.take::<Self>().unwrap_or_default();
+            change(&mut windows);
+            player.insert(windows);
+        });
+    }
+
+    /// B045 showed the menu of an NPC, a gate or a transport.
+    pub(in crate::game) fn dialogue_shown(cmd: &mut Commands, player: Entity) {
+        Self::note(cmd, player, |windows| windows.dialogue = true);
+    }
+
+    /// B046 opened a shop or the storage.
+    pub(in crate::game) fn trade_shown(cmd: &mut Commands, player: Entity) {
+        Self::note(cmd, player, |windows| windows.trade = true);
+    }
+
+    /// B04B was sent for a request of the client.
+    pub(in crate::game) fn closed(cmd: &mut Commands, player: Entity) {
+        Self::note(cmd, player, Self::close_one);
+    }
+}
+
+fn note_potions(bags: Query<(Entity, &PlayerInventory), Changed<PlayerInventory>>, mut cmd: Commands) {
+    for (entity, bag) in &bags {
+        if bag.items().any(|(_, item)| POTIONS.contains(&item.reference.common.ref_id)) {
+            ClientWindows::note(&mut cmd, entity, |windows| windows.had_potion = true);
+        }
+    }
+}
 
 fn open_window(
-    wanted: Query<(Entity, &Client, &PlayerInventory, Option<&WindowOpened>), With<WindowWanted>>,
-    time: Res<Time>,
+    wanted: Query<(Entity, &Client, &PlayerInventory, Option<&ClientWindows>), With<WindowWanted>>,
     mut cmd: Commands,
 ) {
-    for (entity, client, bag, opened) in &wanted {
+    for (entity, client, bag, windows) in &wanted {
         cmd.entity(entity).try_remove::<WindowWanted>();
-        if opened.is_some_and(|at| time.elapsed().saturating_sub(at.0) < REOPEN_AFTER) {
-            continue;
-        }
         let held = bag
             .items()
             .any(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && is_potion(item, QUEST_POTION));
-        if held {
-            cmd.entity(entity).try_insert(WindowOpened(time.elapsed()));
+        if held && windows.is_none_or(ClientWindows::may_open) {
+            ClientWindows::note(&mut cmd, entity, ClientWindows::open);
             client.send(OpenWithdrawal);
         } else {
             client.send(NpcTalkResponse::Failure { error: 0 });
@@ -224,13 +274,14 @@ fn handle(
 }
 
 /// The level by which the client prices each removed rank: the mastery level that a skill rank
-/// needs, or the mastery level below the removed one.
+/// needs, or the mastery level below the removed one. The client takes the second required level
+/// of a rank if the first is zero. No skill of the 1.696 data has one.
 fn removed_levels<'a>(progress: &Progress, count: u16, catalog: impl Iterator<Item = &'a RefSkillData>) -> Vec<u8> {
     match *progress {
         Progress::Skill { group, from, to, .. } => {
             let mut ranks: Vec<_> = catalog
                 .filter(|s| s.group == group && s.level > to && s.level <= from && learnable(s))
-                .map(|s| (s.level, s.mastery_level.map_or(0, |level| level.get())))
+                .map(|s| (s.level, s.mastery_level.or(s.second_mastery_level).map_or(0, |level| level.get())))
                 .collect();
             ranks.sort_unstable();
             ranks.dedup_by_key(|rank| rank.0);

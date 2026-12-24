@@ -27,7 +27,6 @@ pub mod error {
     pub const ALREADY_SETTLED: u16 = 0x701E;
     pub const CANNOT_CANCEL: u16 = 0x701F;
     pub const TEXT_TOO_SHORT: u16 = 0x7021;
-    pub const ITEM_LOCKED: u16 = 0x7025;
 }
 
 /// 00F25BC0 sends 1 for an own registration, 00F25DA0 sends 0 for a search row.

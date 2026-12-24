@@ -82,7 +82,7 @@ fn place(inv: &mut Inventory, data: Catalog, raw: u8, id: u32, amount: u16) {
             variance: None,
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
         },
     )
     .unwrap();

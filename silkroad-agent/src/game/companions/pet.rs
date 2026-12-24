@@ -180,7 +180,6 @@ pub(super) fn transfer(source: Item, target: Option<Item>, amount: u16) -> Resul
 /// Quest items stay where the quest log counts them. A scroll in a pet bag
 /// could hold the pet that carries it.
 pub(super) fn may_be_carried(item: &Item) -> Result<(), Error> {
-    crate::game::item_lock::check(item)?;
     if crate::game::quest::is_quest_item(item) || is_companion_scroll(item.reference) || is_trade_goods(item.reference)
     {
         return Err(Error::CannotBeStored);

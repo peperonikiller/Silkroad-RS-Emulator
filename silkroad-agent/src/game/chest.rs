@@ -334,7 +334,6 @@ impl AccountChest {
                     magic: saved.magic,
                     advanced: saved.advanced,
                     sockets: saved.sockets,
-                    locked: false,
                     reference: item_def,
                     variance: saved.variance,
                     type_data,
@@ -463,7 +462,6 @@ impl AccountChest {
                     magic: item.magic,
                     advanced: item.advanced,
                     sockets: item.sockets,
-                    locked: false,
                     reference: item.reference,
                     variance: item.variance,
                     type_data: ItemTypeData::Consumable { amount },
@@ -519,7 +517,7 @@ impl AccountChest {
                     let split = Item {
                         magic: [0; 11],
                         advanced: 0,
-                        sockets: [-1; 3], locked: false,
+                        sockets: [-1; 3],
                         reference: src_item.reference,
                         variance: src_item.variance,
                         type_data: ItemTypeData::Consumable { amount },
@@ -633,7 +631,6 @@ impl AccountChest {
     }
 
     fn check_storage_item(item: &Item) -> Result<(), InventoryOperationError> {
-        crate::game::item_lock::check(item)?;
         // The account chest is open to other characters. A pet belongs to one.
         if !item.reference.can_store
             || crate::game::quest::is_quest_item(item)
@@ -857,7 +854,7 @@ pub(crate) fn build_item_content_data(item: &Item) -> ItemContentData {
                 InventoryItemBindingData::sockets(&item.sockets),
                 InventoryItemBindingData::advanced(item.advanced),
                 InventoryItemBindingData::new(3, 0),
-                InventoryItemBindingData::locked(item.locked),
+                InventoryItemBindingData::new(4, 0),
             ),
         ),
         _ => {
@@ -993,7 +990,7 @@ mod tests {
         Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: def,
             variance: None,
             type_data: ItemTypeData::Consumable { amount },
@@ -1004,7 +1001,7 @@ mod tests {
         Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             reference: def,
             variance: Some(123),
             type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: None },
@@ -1164,14 +1161,6 @@ mod tests {
             assert_eq!(chest.get_item(4).unwrap().reference.ref_id(), 15);
             assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 8);
             assert!(inv.changes().is_empty());
-        }
-        inv.put_item_at(bag, Item { locked: true, ..equip_item(equipment_def(80)) }).unwrap();
-        for result in [
-            chest.deposit_from_inventory(&mut inv, bag, 3),
-            chest.deposit_from_inventory(&mut inv, bag, 4),
-            chest.withdraw_to_inventory(&mut inv, 4, bag),
-        ] {
-            assert!(matches!(result, Err(InventoryOperationError::ItemLocked)));
         }
     }
 

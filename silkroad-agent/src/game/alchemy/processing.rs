@@ -131,7 +131,7 @@ pub(in crate::game) fn output(catalog: Catalog, code: &str) -> Result<Item, Proc
         variance: None,
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3], locked: false,
+        sockets: [-1; 3],
     })
 }
 

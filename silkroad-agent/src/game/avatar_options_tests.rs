@@ -21,7 +21,6 @@ fn item(class: u8, part: u8, max: u8) -> Item {
         magic: [0; 11],
         advanced: 0,
         sockets: [-1; 3],
-        locked: false,
     }
 }
 
@@ -72,8 +71,6 @@ fn only_avatars_with_room_accept_an_option() {
         assert_eq!(catalog.grant(other, "MATTR_AVATAR_STR").err(), Some(codes::ONLY_AVATARS));
     }
     assert_eq!(catalog.grant(item(13, 1, 0), "MATTR_AVATAR_STR").err(), Some(codes::FULL));
-    let locked = Item { locked: true, ..item(13, 1, 4) };
-    assert_eq!(catalog.grant(locked, "MATTR_AVATAR_STR").err(), Some(codes::FAILED));
 }
 
 #[test]

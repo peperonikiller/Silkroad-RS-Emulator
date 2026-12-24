@@ -109,9 +109,6 @@ impl Catalog {
         if !item.reference.common.service || !matches!(item.type_data, ItemTypeData::Equipment { .. }) {
             return Err(codes::ONLY_AVATARS);
         }
-        if item.locked {
-            return Err(codes::FAILED);
-        }
         let mut options = item.magic_options().to_vec();
         if options.len() >= usize::from(item.reference.combat.max_magic_options).min(item.magic.len()) {
             return Err(codes::FULL);

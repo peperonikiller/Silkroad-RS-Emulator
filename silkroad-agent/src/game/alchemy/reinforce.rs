@@ -388,7 +388,7 @@ mod tests {
             reference,
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3], locked: false,
+            sockets: [-1; 3],
             variance: Some(24),
             type_data: ItemTypeData::Equipment {
                 upgrade_level: grade,

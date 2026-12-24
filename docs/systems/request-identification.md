@@ -30,7 +30,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `74B2` | Capture the flag, register or cancel | empty | NPC menu entry 38, `00D2E18E` | `34B1`. See [capture the flag](capture-the-flag.md) | Flag event |
 | `74DF` | List of temple points | u8 0, u32 NPC; or u8 1 | temple NPC, `00D47CD0` | `B4DF`: u8, two groups of nine u8, u32, u32; or 1, u8 | See [Egypt temple](egypt-temple.md) |
 | `74E0` | Refreshes temple points | empty | temple window, `00D47C30` | `B4E0`: four u32 | See [Egypt temple](egypt-temple.md) |
-| `7581` | Locks or unlocks an item | u8 bag position | item lock tool, `00885220` | `B581`: u16 1, u8 position; or u16 2, u16 code | Item lock, with `7580` and `7583` |
+| `7581` | Locks or unlocks an item | u8 bag position | item lock tool, `00885220` | `B581`: u16 1, u8 position; or u16 2, u16 code | Not wanted by the owner, see [item-extras.md](item-extras.md) |
 | `7586` | Opens an information or survey page | empty | `00AA3630`, `00F57120` | `B586`: 1, text | Web pages. Nothing waits for it |
 | `759D` | Confirms a monster transformation | empty | message box, `00D49700` | no handler found | Transformation event |
 | `766C` | Asks for a guild or alliance crest | u8 kind, u32 guild for both kinds | crest file missing, `009C2970` | `B66C`: u8 1, u8, u32, 256 bytes, text | Guild crest, see [guild-crests.md](guild-crests.md) |

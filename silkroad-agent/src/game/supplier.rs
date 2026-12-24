@@ -52,7 +52,7 @@ fn new_piece(reference: &'static RefItemData) -> Item {
     Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3], locked: false,
+        sockets: [-1; 3],
         reference,
         type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
         // The quest transaction stores NULL. A different value here makes the

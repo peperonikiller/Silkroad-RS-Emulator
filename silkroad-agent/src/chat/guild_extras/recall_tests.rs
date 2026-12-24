@@ -48,7 +48,7 @@ fn scroll(amount: u16) -> Item {
     Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3], locked: false,
+        sockets: [-1; 3],
         reference,
         variance: None,
         type_data: ItemTypeData::Consumable { amount },
@@ -107,7 +107,7 @@ fn a_member_who_agrees_starts_the_way_to_the_master() {
     ask(&mut app, one, request());
     assert!(matches!(
         received::<ItemUseResponse>(&one_peer)[..],
-        [ItemUseResponse::Success { slot: SLOT, remaining_amount: 1, .. }]
+        [ItemUseResponse::Success { slot: SLOT, remaining_amount: 1, type_id }] if type_id == request().type_id
     ));
     let offer = RecallOffer { job: 1, sender: 1, seconds: 30 };
     assert_eq!((received(&two_peer), received(&three_peer)), (vec![offer], vec![offer]));

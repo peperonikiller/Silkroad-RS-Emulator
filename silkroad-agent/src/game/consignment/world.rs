@@ -128,10 +128,6 @@ pub(super) fn offers(bag: &Inventory, request: &ConsignmentRegister) -> Result<V
         .offers
         .iter()
         .map(|offer| {
-            let locked = |raw| bag.get_item_at(bag.slot_from_raw(raw).ok()?).map(|item| item.locked);
-            if locked(offer.bag_slot) == Some(true) {
-                return Err(error::ITEM_LOCKED);
-            }
             let item = OfferedItem::from_bag(bag, offer.bag_slot).map_err(|_| error::NOT_FOR_SALE)?;
             let slot = MainInventorySlot::Bag(item.slot);
             // The client clears the whole bag slot, so a part cannot be offered.

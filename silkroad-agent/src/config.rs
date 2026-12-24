@@ -124,7 +124,6 @@ pub(crate) struct SystemsConfig {
     pub(crate) job_robbery: bool,
     pub(crate) pet_extras: bool,
     pub(crate) avatar_options: bool,
-    pub(crate) item_lock: bool,
     pub(crate) stall_network: bool,
     pub(crate) titles: bool,
     pub(crate) guild_wars: bool,
@@ -161,7 +160,6 @@ impl SystemsConfig {
             job_robbery: on,
             pet_extras: on,
             avatar_options: on,
-            item_lock: on,
             stall_network: on,
             titles: on,
             guild_wars: on,
@@ -364,7 +362,7 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (32, 0) } else { (0, 32) });
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (31, 0) } else { (0, 31) });
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);
