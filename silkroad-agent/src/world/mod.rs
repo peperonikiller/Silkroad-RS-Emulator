@@ -187,6 +187,9 @@ impl Plugin for WorldPlugin {
         }
 
         register_ref_id(object_map);
+        if app.world().resource::<GameConfig>().systems.fortress_war {
+            crate::game::fortress::catalog::load(&media_pk2).expect("Should be able to load fortress regions");
+        }
         register_teleport_gate_refs(WorldData::return_gates().map(|(_, building, tax)| (building.common.ref_id, tax)).collect());
 
         let starter_quests = StarterQuests::from_world(&npcs, &navmesh);

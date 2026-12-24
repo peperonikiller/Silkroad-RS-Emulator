@@ -284,6 +284,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::battle_arena::BattleArenaRequest,
             silkroad_protocol::survival_arena::SurvivalRequest,
             silkroad_protocol::survival_arena::RankingRequest,
+            silkroad_protocol::fortress::FortressReturn,
+            silkroad_protocol::fortress::ManageRequest,
             Rotation
         ]
     );

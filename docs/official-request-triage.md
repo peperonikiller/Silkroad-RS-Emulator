@@ -16,8 +16,8 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7031 | 1 | 00D404A0 | 00DE4C00 | Guild recall answer · `CIFGuildSummonReq` sends two u32 fields, then 0 or 1 from `00B3C6F0` or `00B3C740` respectively | Open |
 | 703F | 1 | 00884D20 | 00DC6230 | Mode 3 asserts false before writing NPC u32 and slot u8. The two direct calls at `00C89ABB` and `00BAAEF5` pass modes 1 and 2. No mode 3 action confirmed. | No reachable caller identified |
 | 705B | 2 | 00D3CE20 | 00D99A60 | Return channel cancellation · `UIIT_MSG_TRANSITION_CANCEL_RESULT` | Implemented with checks |
-| 705D | 1 | 00D3F980 | 00DEB1C0 | One u32 from `0087B20C` near message codes `7C07` and `7C08`, purpose unresolved | Open |
-| 705E | 4 | 00D3F1E0 | — | Multiple subcommands, purpose unresolved | Open |
+| 705D | 1 | 00D3F980 | 00DEB1C0 | Return to the own fortress. See [fortress war](systems/fortress-war.md) | Implemented, not tested with the official client |
+| 705E | 4 | 00D3F1E0 | 00DA3E40 | Fortress management. All subcommands are in [fortress war](systems/fortress-war.md) | Taxes implemented, not tested with the official client |
 | 7081 | 1 | 00D3EC60 | 00DBF6A0 | Trade window | Opt-in, two-window test pending |
 | 7082 | 1 | 00D3EBC0 | 00DB9750 | Trade window | Opt-in, two-window test pending |
 | 7083 | 1 | 00D3F000 | 00DC99F0 | Trade window | Opt-in, two-window test pending |

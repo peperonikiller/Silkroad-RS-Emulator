@@ -111,6 +111,9 @@ pub(crate) fn spawn_npcs(
                     if !settings.systems.item_extras {
                         mask &= !(1 << silkroad_protocol::world::NPC_MENU_BIT_WITHDRAW_SKILL);
                     }
+                    if settings.systems.fortress_war {
+                        mask |= crate::game::fortress::npc_options(&character_data.common.id);
+                    }
                     let menu = if has_shop { NpcMenu::Shop } else { NpcMenu::Standard };
                     (menu, mask)
                 },

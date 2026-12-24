@@ -22,7 +22,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | ID | Purpose | Layout | Trigger | Reply | System |
 | --- | --- | --- | --- | --- | --- |
 | `3567` | Skips a scripted scene | empty | Escape during a scene, `009A4CE0` | none | Scenes. The server starts none |
-| `705D` | Return to an owned fortress | u32 fortress ID | command in the main window, `00D3F980` | `B05D`: 2, u16 code. The success reply is not established | Fortress. See [events](events.md) |
+| `705D` | Return to an owned fortress | u32 fortress ID | command in the main window, `00D3F980` | `B05D`: 2, u16 code. A success is only the teleport | Built. See [fortress war](fortress-war.md) |
 | `70DB` | Cancels collecting a quest item | u32 | cancel of the progress bar, `00D3CE20` | `B0DB`: 1, u32; or u16 code | Quest collection. The start is not built |
 | `7450` | Rename after a server merge | u8 1 or 2, text old, text new; or u8 3, text to check | character selection, `00FE6800`, `00FE8BE0` | `B450` | Server merge. Not useful on one server |
 | `7451` | Opens the storage of the former server | u32 NPC, text server name | NPC menu, `00D2BBE5` | `B451`: 2, u16 code | Server merge. Not useful on one server |

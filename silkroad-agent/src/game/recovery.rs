@@ -134,6 +134,13 @@ fn teleport_position(gate: &silkroad_data::teleport::TeleportLocation) -> Positi
     Position::new(local.to_global(), Heading::from(0u16))
 }
 
+/// Where this gate lets players out, if the server has that place.
+pub(crate) fn gate_position(gate: u16, navmesh: &Navmesh) -> Option<Position> {
+    let gate = WorldData::teleports().get(&gate).filter(|gate| gate.active)?;
+    navmesh.mesh_ref_for(gate.spawn_region)?;
+    Some(teleport_position(gate))
+}
+
 pub(crate) fn player_return_point(race: Race, saved: Option<u16>, navmesh: &Navmesh) -> Option<Position> {
     let teleport_id = match saved.and_then(|id| WorldData::teleports().get(&id)) {
         Some(gate) if gate.active && gate.respawn_point => gate.ref_id,
@@ -249,6 +256,7 @@ pub(crate) fn begin_gate_travel(
         &mut GoalTracker, &mut AgentStateQueue, Option<&super::companions::PetKeeper>,
     ), (Without<Recovery>, Without<ReturnPointSave>)>,
     gates: Query<(&Position, Option<&ReturnGate>, Option<&crate::comp::npc::NPC>)>,
+    fortresses: super::fortress::Entrance,
     lookup: Res<EntityLookup>,
     navmesh: Res<Navmesh>,
     settings: Res<GameConfig>,
@@ -270,6 +278,12 @@ pub(crate) fn begin_gate_travel(
         if inventory.busy() || keeper.is_some_and(super::companions::PetKeeper::has_cargo) {
             client.send(GateTravelResult::Failure { code: 0x1C1C });
             continue;
+        }
+        if let GateTravelTarget::City(gate) = request.input.target {
+            if let Some(code) = fortresses.refusal(request.player, inventory, gate) {
+                client.send(GateTravelResult::Failure { code });
+                continue;
+            }
         }
         let selected_route = match request.input.target {
             GateTravelTarget::City(destination_id) => target

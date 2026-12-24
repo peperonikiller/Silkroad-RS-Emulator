@@ -25,6 +25,7 @@ pub mod exchange;
 pub mod avatar_options;
 pub mod crafting;
 pub mod item_lock;
+pub mod fortress;
 pub mod free_pvp;
 pub mod withdrawal;
 pub mod inventory;

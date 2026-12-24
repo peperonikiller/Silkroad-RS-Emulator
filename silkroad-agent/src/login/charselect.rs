@@ -717,6 +717,7 @@ pub(crate) fn send_spawn(
     let skill_data = WorldData::skills();
 
     let now = Utc::now();
+    let world = crate::game::fortress::catalog::world_at(position.location().region());
     let mut spawn = CharacterSpawn::new(
         silkroad_protocol::spawn::pack_client_server_time(now),
         entity.ref_id,
@@ -799,6 +800,10 @@ pub(crate) fn send_spawn(
     );
     spawn.unknown_18 = guide_flags;
     spawn.unknown_21 |= event_flags;
+    if let Some(world) = world {
+        // Game world in the low half (00DD88B6). The menus of a fortress need it.
+        spawn.unknown_20 = 0x0001_0000 | u32::from(world);
+    }
     [spawn.blocked_mail, spawn.blocked_whispers, spawn.blocked_party_matching] = blocks.names();
     spawn.quest_markers = starter_quests.markers(
         character_data.race, character_data.level, journal, position.as_protocol().region,

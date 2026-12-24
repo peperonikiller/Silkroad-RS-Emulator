@@ -107,6 +107,8 @@ pub(crate) fn blocked_for_owner(opcode: u16) -> bool {
             | PerformAction::ID
             | BerserkRequest::ID
             | GateTravel::ID
+            | silkroad_protocol::fortress::FortressReturn::ID
+            | silkroad_protocol::fortress::ManageRequest::ID
             | NpcTalkRequest::ID
             | StorageOpenRequest::ID
             | RideRequest::ID

@@ -4,6 +4,7 @@
 //! docs/systems/battle-arena.md and docs/systems/survival-arena.md.
 use super::contest::CONTESTS_OPEN;
 use super::recovery;
+use crate::world::WorldData;
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::GameEntity;
@@ -120,7 +121,7 @@ pub(crate) fn rescue(position: Position, player: &Player, navmesh: &Navmesh) -> 
     recovery::player_return_point(player.character.race, player.return_teleport_id, navmesh).unwrap_or(position)
 }
 
-/// The menus of the two arena managers.
+/// The parts of an NPC menu that depend on the kind of NPC.
 #[derive(SystemParam)]
 pub(crate) struct Menus<'w, 's> {
     arena: Option<Res<'w, Arena>>,
@@ -159,6 +160,9 @@ impl Menus<'_, '_> {
                     last_season: 0,
                 });
                 menu.survival_arena = Some(SurvivalMenu { entries: entries.to_vec() });
+            },
+            Ok(npc) if WorldData::character_code(npc).is_some_and(silkroad_protocol::world::is_specialty_trader) => {
+                menu.trader = Some(0);
             },
             _ => {},
         }

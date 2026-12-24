@@ -75,6 +75,25 @@ pub(crate) struct GameConfig {
     pub(crate) events: crate::game::events::config::EventsConfig,
     #[serde(default)]
     pub(crate) arena: crate::game::arena::ArenaConfig,
+    #[serde(default)]
+    pub(crate) fortress: FortressConfig,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct FortressConfig {
+    /// First owners by guild name. A fortress that has an owner keeps it.
+    #[serde(default)]
+    pub(crate) owners: FortressOwners,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct FortressOwners {
+    pub(crate) jangan: Option<String>,
+    pub(crate) hotan: Option<String>,
+    pub(crate) constantinople: Option<String>,
+    pub(crate) bandit: Option<String>,
 }
 
 /// Every system is on unless its owner turns it off with `<name> = false`.

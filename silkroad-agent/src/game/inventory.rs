@@ -342,11 +342,16 @@ pub(crate) fn handle_inventory_input(
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
                     .and_then(|shop| {
+                        let before = draft.gold.amount();
                         super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
                         merchant::trade(
                             &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
                         )
+                        .and_then(|reply| {
+                            draft.tax = treasury.taxes.collect(event.player, shop, before, &mut draft.gold)?;
+                            Ok(reply)
+                        })
                     });
                 match result {
                     Ok(response) => {

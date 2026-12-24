@@ -38,6 +38,8 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261229000017_event_claims", "character_event_claims", "event"),
     ("20261229000020_arena_rewards", "character_arena_rewards", "day"),
     ("20261229000021_survival_records", "character_survival_records", "matching"),
+    ("20261229000026_fortress", "local_fortress", "tax_rate"),
+    ("20261229000026_fortress", "local_fortress_income", "amount"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {

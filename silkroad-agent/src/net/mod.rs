@@ -55,6 +55,7 @@ impl Plugin for NetworkPlugin {
             let packets = silkroad_protocol::item_lock::register_agent_packets(packets);
             let packets = silkroad_protocol::battle_arena::register_agent_packets(packets);
             let packets = silkroad_protocol::survival_arena::register_agent_packets(packets);
+            let packets = silkroad_protocol::fortress::register_agent_packets(packets);
             #[cfg(feature = "riding-horses")]
             let packets = silkroad_protocol::mounts::register_agent_packets(packets);
             let packets = silkroad_protocol::stall::register_agent_packets(packets);
