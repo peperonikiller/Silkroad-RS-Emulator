@@ -83,7 +83,7 @@ impl Cast {
 pub(crate) struct Revival<'w, 's> {
     offers: ResMut<'w, Offers>,
     exchanges: Res<'w, super::exchange::Exchanges>,
-    dead: Query<'w, 's, (&'static Client, &'static Leveled), (With<Dead>, With<Player>, Without<Recovery>)>,
+    dead: Query<'w, 's, (&'static Client, &'static Leveled), (With<Dead>, With<Player>, Without<Recovery>, Without<super::arena::Contestant>)>,
     parties: Res<'w, Parties>,
     guilds: Res<'w, crate::chat::guild::Directory>,
 }

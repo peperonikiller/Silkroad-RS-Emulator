@@ -265,6 +265,9 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::withdrawal::WithdrawMasteryRequest,
             silkroad_protocol::crafting::LearnRecipeRequest,
             silkroad_protocol::crafting::CraftRequest,
+            silkroad_protocol::battle_arena::BattleArenaRequest,
+            silkroad_protocol::survival_arena::SurvivalRequest,
+            silkroad_protocol::survival_arena::RankingRequest,
             Rotation
         ]
     );

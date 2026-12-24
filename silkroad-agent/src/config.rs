@@ -71,6 +71,8 @@ pub(crate) struct GameConfig {
     /// Systems that have not passed a test with the official client yet.
     #[serde(default)]
     pub(crate) systems: SystemsConfig,
+    #[serde(default)]
+    pub(crate) arena: crate::game::arena::ArenaConfig,
 }
 
 /// Every system is on unless its owner turns it off with `<name> = false`.

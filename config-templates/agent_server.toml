@@ -30,6 +30,28 @@ data-location = "./Silkroad"
 # [game.starter-gear]
 # directory = "configs/starter-gear"
 
+# Battle arena and survival arena. These are the defaults, by the clock of this
+# machine. See docs/systems/battle-arena.md and docs/systems/survival-arena.md.
+# [game.arena]
+# from = "19:00"
+# to = "22:00"
+# min-level = 20
+# registration-minutes = 10
+# battle-minutes = 10
+# round-minutes = 5
+# party-size = 4
+# fill-seconds = 120
+# Finished matches a day that bring a character a reward.
+# daily-rewards = 5
+# win-rewards = [
+#     { item = "ITEM_ETC_HP_POTION_03", amount = 20 },
+#     { item = "ITEM_ETC_MP_POTION_03", amount = 20 },
+#     { item = "ITEM_ETC_SCROLL_RETURN_02", amount = 2 },
+# ]
+# other-rewards = [
+#     { item = "ITEM_ETC_HP_POTION_03", amount = 10 },
+#     { item = "ITEM_ETC_MP_POTION_03", amount = 10 },
+# ]
 
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,

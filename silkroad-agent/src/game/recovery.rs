@@ -89,6 +89,24 @@ pub(crate) fn start_scroll_teleport(
     now: Duration,
     commands: &mut Commands,
 ) {
+    let deadline = now + Duration::from_secs(timeout_secs);
+    start_teleport(entity, client, player, visibility, goals, queue, destination, None, deadline, commands);
+}
+
+/// `restore_vitals` takes effect on arrival. Without it a dead player stays dead.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn start_teleport(
+    entity: Entity,
+    client: &Client,
+    player: &mut Player,
+    visibility: &mut Visibility,
+    goals: &mut GoalTracker,
+    queue: &mut AgentStateQueue,
+    destination: Position,
+    restore_vitals: Option<super::revival::RevivalEffect>,
+    deadline: Duration,
+    commands: &mut Commands,
+) {
     let region = destination.position().region().id();
     player.character.state = SpawningState::Loading;
     *visibility = Visibility::with_radius(visibility.visibility_radius);
@@ -101,9 +119,9 @@ pub(crate) fn start_scroll_teleport(
             phase: Phase::AwaitingReset {
                 destination,
                 fare: None,
-                restore_vitals: None,
+                restore_vitals,
             },
-            deadline: now + Duration::from_secs(timeout_secs),
+            deadline,
         });
     client.send(WorldReset { region });
 }
@@ -332,7 +350,7 @@ pub(crate) fn begin_recovery(
     mut answers: MessageReader<super::prompts::Reply>,
     mut offers: ResMut<super::revival::Offers>,
     game_time: Res<Time>,
-    mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>)>,
+    mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>, Without<super::arena::Contestant>)>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
     time: Res<Time<Real>>,
