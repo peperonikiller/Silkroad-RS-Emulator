@@ -30,7 +30,7 @@ fn run(progress: Progress, outcome: Outcome) -> (App, Entity) {
             SkillBook::new(&[(10, 3)]),
             MasteryKnowledge::new(&[(257, 9)]),
             KnownRecipes::default(),
-            ProgressHold,
+            ProgressHold::new(&SP::new(1000)),
         ))
         .id();
     let receipt = match progress {

@@ -14,15 +14,16 @@ use crate::tasks::TaskCreator;
 pub use apply::ApplyToDatabase;
 pub(crate) use apply::VitalSnapshot;
 use bevy::ecs::component::ComponentId;
+use bevy::ecs::query::QueryData;
 use bevy::ecs::resource::IsResource;
 use bevy::prelude::*;
 use bevy::ptr::Ptr;
 use bevy::time::common_conditions::on_timer;
 use silkroad_game_base::{ChangeProvided, ChangeTracked, ToOptimizedChange};
 use sqlx::PgPool;
-use silkroad_agent_persistence::{SavedProgression, SavedStats};
+use silkroad_agent_persistence::{CharacterPersistence, SavedPoints, SavedProgression, SavedStats};
 use std::mem;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 mod apply;
@@ -32,9 +33,21 @@ pub struct Persistable;
 
 /// A transaction is changing the skill points, skills or masteries of this
 /// player. The live values are older than the stored ones until it is applied,
-/// so snapshots leave them out. It stays on a player that has to reload.
+/// so snapshots leave them out and only add the points gained since then. It
+/// stays on a player that has to reload.
 #[derive(Component)]
-pub(crate) struct ProgressHold;
+pub(crate) struct ProgressHold {
+    /// The live points when the transaction was queued. Nothing can spend any
+    /// until it is applied.
+    before: u32,
+    stored: Arc<OnceLock<i32>>,
+}
+
+impl ProgressHold {
+    pub(crate) fn new(points: &SP) -> Self {
+        Self { before: points.current(), stored: Arc::default() }
+    }
+}
 
 #[derive(Component)]
 pub(crate) struct PersistenceCollection<T: ChangeTracked + Component<Mutability = bevy::ecs::component::Mutable>> {
@@ -277,37 +290,25 @@ pub(crate) fn flush_skills(
     save_tracked(writes, tasks, pool, player, collected);
 }
 
-struct PointSnapshot(u32);
-
-#[async_trait::async_trait]
-impl ApplyToDatabase for PointSnapshot {
-    async fn apply(&self, character_id: u32, pool: &PgPool) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE characters SET sp = $1 WHERE id = $2")
-            .bind(i32::try_from(self.0).unwrap_or(i32::MAX))
-            .bind(character_id as i32)
-            .execute(pool)
-            .await
-            .map(drop)
-    }
-}
-
-/// Queue the masteries and the skill points as they are now. From the next
-/// moment a transaction holds them. If its result is lost the last save leaves
-/// both out, so what was learned and paid for has to be stored before.
-pub(crate) fn flush_points(
+/// Queue the masteries and the whole progress as they are now. From the next
+/// moment a transaction holds the points and masteries, so what was learned
+/// and paid for has to be stored before. The points go together with the EXP
+/// and the quest rewards they came from, or a crash could award them again.
+pub(crate) fn flush_progress(
     writes: &mut ProgressionWrites,
     tasks: &TaskCreator,
     pool: &PgPool,
     player: &Player,
-    points: &SP,
+    progress: Option<ProgressItem>,
     masteries: Option<&MasteryKnowledge>,
 ) {
-    let mut changes: Vec<Box<dyn ApplyToDatabase>> = Vec::new();
-    if let Some(masteries) = masteries {
-        changes.push(Box::new(masteries.as_change()));
+    if let Some(progress) = progress {
+        save_progression(writes, tasks, &CharacterPersistence::new(pool.clone()), player, progress);
     }
-    changes.push(Box::new(PointSnapshot(points.current())));
-    save_all(writes, tasks, pool, player.user.id, player.character.id, "masteries and skill points", changes);
+    if let Some(masteries) = masteries {
+        let changes: Vec<Box<dyn ApplyToDatabase>> = vec![Box::new(masteries.as_change())];
+        save_all(writes, tasks, pool, player.user.id, player.character.id, "masteries", changes);
+    }
 }
 
 pub(crate) fn flush_inventory(
@@ -383,7 +384,9 @@ fn apply_changes_combined(
             &mut progression_writes, &task_creator, &db_pool, player.user.id, character_id,
             VitalSnapshot::new(position, health, mana, gold),
         );
-        save_progression(&mut progression_writes, &task_creator, &repository, player, &entity);
+        if let Ok(progress) = entity.get_components::<Progress>() {
+            save_progression(&mut progression_writes, &task_creator, &repository, player, progress);
+        }
         execute_db_update(&components, &mut progression_writes, &task_creator, &db_pool, entity, player);
     }
 }
@@ -404,19 +407,32 @@ fn apply_changes_periodically(
             &mut progression_writes, &task_creator, &db_pool, player.user.id, character_id,
             VitalSnapshot::new(position, health, mana, gold),
         );
-        save_progression(&mut progression_writes, &task_creator, &repository, player, &entity);
+        if let Ok(progress) = entity.get_components::<Progress>() {
+            save_progression(&mut progression_writes, &task_creator, &repository, player, progress);
+        }
         execute_db_update(&components, &mut progression_writes, &task_creator, &db_pool, entity, player);
     }
+}
+
+/// Everything that one progress save contains.
+#[derive(QueryData)]
+pub(crate) struct Progress {
+    level: &'static Leveled,
+    exp: &'static Experienced,
+    sp: &'static SP,
+    stats: Option<&'static StatPoints>,
+    quests: Option<&'static QuestJournal>,
+    hold: Option<&'static ProgressHold>,
 }
 
 fn save_progression(
     writes: &mut ProgressionWrites,
     tasks: &TaskCreator,
-    repository: &CharacterPersistenceResource,
+    repository: &CharacterPersistence,
     player: &Player,
-    entity: &EntityRef,
+    progress: ProgressItem,
 ) {
-    let Some(snapshot) = progression_snapshot(entity) else { return };
+    let snapshot = progress.snapshot();
     let id = player.character.id;
     let repository = repository.clone();
     writes.save(tasks, player.user.id, "progression", move || {
@@ -425,22 +441,29 @@ fn save_progression(
     });
 }
 
-/// Without the skill points while a transaction holds them.
-fn progression_snapshot(entity: &EntityRef) -> Option<SavedProgression> {
-    let (level, exp, sp) = (entity.get::<Leveled>()?, entity.get::<Experienced>()?, entity.get::<SP>()?);
-    Some(SavedProgression {
-        level: level.current_level(),
-        max_level: level.max_level_reached(),
-        exp: exp.experience(),
-        sp_exp: exp.sp_experience(),
-        sp: (!entity.contains::<ProgressHold>()).then_some(sp.current()),
-        stats: entity.get::<StatPoints>().map(|points| SavedStats {
-            strength: points.stats().strength(),
-            intelligence: points.stats().intelligence(),
-            points: points.remaining_points(),
-        }),
-        settled_quests: entity.get::<QuestJournal>().map_or_else(Vec::new, QuestJournal::settled_rewards),
-    })
+impl ProgressItem<'_, '_> {
+    fn snapshot(&self) -> SavedProgression {
+        SavedProgression {
+            level: self.level.current_level(),
+            max_level: self.level.max_level_reached(),
+            exp: self.exp.experience(),
+            sp_exp: self.exp.sp_experience(),
+            sp: match self.hold {
+                None => SavedPoints::Known(self.sp.current()),
+                // The EXP and rewards of this save are gone if their points are left out.
+                Some(hold) => SavedPoints::Gained {
+                    amount: self.sp.current().saturating_sub(hold.before),
+                    stored: hold.stored.clone(),
+                },
+            },
+            stats: self.stats.map(|points| SavedStats {
+                strength: points.stats().strength(),
+                intelligence: points.stats().intelligence(),
+                points: points.remaining_points(),
+            }),
+            settled_quests: self.quests.map_or_else(Vec::new, QuestJournal::settled_rewards),
+        }
+    }
 }
 
 fn execute_db_update(
@@ -467,14 +490,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_save_leaves_out_skill_points_while_a_transaction_holds_them() {
+    fn a_save_adds_only_the_points_gained_while_a_transaction_holds_them() {
         let mut world = World::new();
         let player = world.spawn((Leveled::new(20, 20), Experienced::new(5, 6), SP::new(100))).id();
-        let saved = |world: &World| progression_snapshot(&world.entity(player).into()).unwrap();
-        assert_eq!(saved(&world).sp, Some(100));
-        world.entity_mut(player).insert(ProgressHold);
-        assert_eq!((saved(&world).sp, saved(&world).level), (None, 20));
+        let saved = |world: &World| world.entity(player).get_components::<Progress>().unwrap().snapshot().sp;
+        assert!(matches!(saved(&world), SavedPoints::Known(100)));
+        world.entity_mut(player).insert(ProgressHold::new(&SP::new(100)));
+        assert!(matches!(saved(&world), SavedPoints::Gained { amount: 0, .. }));
+        world.get_mut::<SP>(player).unwrap().gain(7);
+        let (SavedPoints::Gained { amount: 7, stored: first }, SavedPoints::Gained { amount: 7, stored: second }) =
+            (saved(&world), saved(&world))
+        else {
+            panic!("expected the gain");
+        };
+        assert!(Arc::ptr_eq(&first, &second), "repeated saves must share the balance they add to");
         world.entity_mut(player).remove::<ProgressHold>();
-        assert_eq!(saved(&world).sp, Some(100));
+        assert!(matches!(saved(&world), SavedPoints::Known(107)));
     }
 }

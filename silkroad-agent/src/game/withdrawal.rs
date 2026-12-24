@@ -17,7 +17,7 @@ use crate::game::chest::build_item_content_data;
 use crate::game::companions::is_used_scroll;
 use crate::game::inventory::checkout::{self, Draft, Progress, Receipt};
 use crate::input::PlayerInputEvent;
-use crate::persistence::{flush_points, flush_skills, PersistenceCollection, ProgressHold};
+use crate::persistence::{flush_progress, flush_skills, PersistenceCollection, Progress as SavedProgress, ProgressHold};
 use crate::world::WorldData;
 use bevy::prelude::*;
 use silkroad_data::skilldata::RefSkillData;
@@ -97,7 +97,7 @@ fn handle(
         &mut SkillBook,
         &mut PersistenceCollection<SkillBook>,
         Option<&ActiveStatusEffects>,
-        (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>),
+        (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>, Option<SavedProgress>),
     )>,
     guild: Option<Res<GuildWork>>,
     mut store: checkout::Store,
@@ -112,7 +112,7 @@ fn handle(
                 .map(|e| (e.player, e.input.potion, Ask::Mastery { id: e.input.mastery, keep: e.input.keep })),
         );
     for (entity, potion, ask) in requests {
-        let Ok((client, player, mut bag, gold, health, sp, masteries, mut skills, mut unsaved, effects, (returning, casting, held))) =
+        let Ok((client, player, mut bag, gold, health, sp, masteries, mut skills, mut unsaved, effects, (returning, casting, held, progress))) =
             players.get_mut(entity)
         else {
             continue;
@@ -148,11 +148,11 @@ fn handle(
         });
         match ready {
             Ok(reply) => {
-                flush_points(&mut store.progression, &store.tasks, &store.pool, player, sp, Some(masteries));
+                flush_progress(&mut store.progression, &store.tasks, &store.pool, player, progress, Some(masteries));
                 flush_skills(&mut store.progression, &store.tasks, &store.pool, player, &mut skills, &mut unsaved);
                 store.submit(entity, player, &mut bag, draft, Receipt::Withdrawal(reply), client);
                 if bag.busy() {
-                    cmd.entity(entity).try_insert(ProgressHold);
+                    cmd.entity(entity).try_insert(ProgressHold::new(sp));
                 }
             },
             Err(error) => ask.refuse(client, error),

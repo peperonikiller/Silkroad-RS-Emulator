@@ -24,7 +24,7 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 - A skill gives back the skill points of every removed rank from the game data. A mastery gives back what its removed levels cost. Learning uses the same tables.
 - A mastery cannot go below the level that a known skill needs. A skill cannot go below the rank that another known skill needs.
 - Refused: a rank that is not the current one, a level that is not lower, a dead, casting, returning or loading player, a locked bag, and a second request while the first is being stored.
-- Potions, skill or mastery, and skill points are one transaction. The player sees the result after the commit. While it runs, learning is refused, and saves leave the skill points and masteries out, so that a logout cannot store the old values over the new ones. If the server does not learn the result of the commit, the player is disconnected and loads the stored state.
+- Potions, skill or mastery, and skill points are one transaction. The player sees the result after the commit. While it runs, learning is refused, and saves leave the masteries out and only add skill points that were gained meanwhile, so that a logout cannot store the old values over the new ones. If the server does not learn the result of the commit, the player is disconnected and loads the stored state.
 
 ## Local choices
 

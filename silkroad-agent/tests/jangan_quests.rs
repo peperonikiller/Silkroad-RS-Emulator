@@ -1,5 +1,5 @@
 use silkroad_agent_persistence::{
-    CharacterOwner, CharacterPersistence, QuestState, QuestTransition as T, QuestWriteResult as R, SavedProgression,
+    CharacterOwner, CharacterPersistence, QuestState, QuestTransition as T, QuestWriteResult as R, SavedPoints, SavedProgression,
     SavedStats,
 };
 #[tokio::test]
@@ -87,7 +87,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
                 max_level: 8,
                 exp,
                 sp_exp: 0,
-                sp: Some(sp),
+                sp: SavedPoints::Known(sp),
                 stats: Some(SavedStats { strength: 27, intelligence: 27, points: 21 }),
                 settled_quests: vec![id],
             },
@@ -97,6 +97,17 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
         let stored=sqlx::query_as::<_,(i16,bool)>("SELECT state,reward_pending FROM character_quests WHERE character_id=1 AND quest_id=$1").bind(id as i32).fetch_one(&db).await?;
         assert_eq!(stored,(QuestState::Completed as i16,false));
     }
+    // Points gained during another transaction: repeated saves add them once.
+    let stored = std::sync::Arc::default();
+    for amount in [4, 4, 6] {
+        let gained = SavedPoints::Gained { amount, stored: std::sync::Arc::clone(&stored) };
+        let stats = Some(SavedStats { strength: 27, intelligence: 27, points: 21 });
+        repo.save_progression(1, SavedProgression { level: 8, max_level: 8, exp, sp_exp: 0, sp: gained, stats, settled_quests: vec![] })
+            .await?;
+        let total: i32 = sqlx::query_scalar("SELECT sp FROM characters WHERE id=1").fetch_one(&db).await?;
+        assert_eq!(total as u32, sp + amount);
+    }
+    sqlx::query("UPDATE characters SET sp=$1 WHERE id=1").bind(sp as i32).execute(&db).await?;
     assert_eq!(
         sqlx::query_as::<_, (i64, i32)>("SELECT exp,sp FROM characters WHERE id=1")
             .fetch_one(&db)
