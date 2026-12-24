@@ -141,11 +141,53 @@ pub struct TargetNPCData {
     talk_options: Option<InteractOptions>,
 }
 
-#[derive(Clone, Deserialize, Serialize, ByteSize, Debug, PartialEq, Eq)]
+/// Reader 00DC6520. The mask and the kind of NPC decide about the middle parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StandardNpcTargetMenu {
     pub option_mask: u64,
     pub flag_war: u8,
+    /// Read exactly when the mask has the battle arena bit. The meaning of the
+    /// second word that follows is unknown, so it is always 0.
+    pub battle_arena: u16,
+    /// Read exactly for `NPC_SURVIVAL_ARENA_MANAGER`.
+    pub survival_arena: Option<SurvivalMenu>,
+    /// Read exactly for the specialty traders, see `is_specialty_trader`. 0 or
+    /// 1. What it switches is unknown (009256F0).
+    pub trader: Option<u8>,
+    /// Percent. The client reads it only for an NPC that pays taxes to a
+    /// fortress (00DC7374) and ignores it for all others.
     pub fortress_tax: i16,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenu {
+    pub entries: Vec<SurvivalMenuEntry>,
+}
+
+/// One kind of survival arena in the menu of its manager.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenuEntry {
+    /// 0 party, 1 solo.
+    pub kind: u8,
+    pub open: Option<SurvivalMenuOpen>,
+    /// Past seasons that the ranking window offers. 0 and 0 offers none, and
+    /// the window calls the current one season 1 (00E310F0).
+    pub first_season: u16,
+    pub last_season: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenuOpen {
+    pub state: u8,
+    /// Seconds after midnight.
+    pub closes: Option<u32>,
+}
+
+/// The list in 00D98E70.
+pub fn is_specialty_trader(code_name: &str) -> bool {
+    let name = code_name.strip_prefix("NPC_");
+    let town = name.and_then(|name| name.strip_suffix("_COMMERCE1").or_else(|| name.strip_suffix("_COMMERCE2")));
+    matches!(town, Some("CH" | "WC" | "EU" | "CA" | "KT" | "SD" | "JUPITER" | "AR"))
 }
 
 impl StandardNpcTargetMenu {
@@ -153,8 +195,53 @@ impl StandardNpcTargetMenu {
         Self {
             option_mask,
             flag_war: 0,
+            battle_arena: 0,
+            survival_arena: None,
+            trader: None,
             fortress_tax: 0,
         }
+    }
+
+    fn has_battle_arena(&self) -> bool {
+        self.option_mask & (1 << crate::battle_arena::NPC_MENU_BIT_BATTLE_ARENA) != 0
+    }
+}
+
+impl ByteSize for StandardNpcTargetMenu {
+    fn byte_size(&self) -> usize {
+        let arena = if self.has_battle_arena() { 4 } else { 0 };
+        11 + arena + self.survival_arena.as_ref().map_or(0, ByteSize::byte_size) + usize::from(self.trader.is_some())
+    }
+}
+
+impl Serialize for StandardNpcTargetMenu {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.option_mask.write_to(writer, ctx)?;
+        self.flag_war.write_to(writer, ctx)?;
+        if self.has_battle_arena() {
+            self.battle_arena.write_to(writer, ctx)?;
+            0u16.write_to(writer, ctx)?;
+        }
+        if let Some(entries) = &self.survival_arena {
+            entries.write_to(writer, ctx)?;
+        }
+        self.trader.map_or(Ok(()), |trader| trader.write_to(writer, ctx))?;
+        self.fortress_tax.write_to(writer, ctx)
+    }
+}
+
+/// Reads every NPC but the survival arena manager and the specialty traders,
+/// whose kind the packet does not tell.
+impl Deserialize for StandardNpcTargetMenu {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        let mut menu = Self::new(u64::read_from(reader, ctx)?);
+        menu.flag_war = u8::read_from(reader, ctx)?;
+        if menu.has_battle_arena() {
+            menu.battle_arena = u16::read_from(reader, ctx)?;
+            u16::read_from(reader, ctx)?;
+        }
+        menu.fortress_tax = i16::read_from(reader, ctx)?;
+        Ok(menu)
     }
 }
 
@@ -376,6 +463,18 @@ impl TargetEntityResult {
         TargetEntityResult::Failure { error }
     }
 
+    /// A pet or transport: only the health (00DC6520).
+    pub fn success_transport(unique_id: u32, health: u32) -> Self {
+        TargetEntityResult::Success(TargetSuccessData {
+            unique_id,
+            health: Some(health),
+            monster_data: None,
+            npc_data: None,
+            standard_npc_menu: None,
+            gate_menu: None,
+        })
+    }
+
     pub fn success_monster(unique_id: u32, health: u32) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
@@ -415,14 +514,25 @@ impl TargetEntityResult {
     }
 
     pub fn success_standard_npc_with_mask(unique_id: u32, option_mask: u64) -> Self {
+        Self::success_standard_npc_with_menu(unique_id, StandardNpcTargetMenu::new(option_mask))
+    }
+
+    pub fn success_standard_npc_with_menu(unique_id: u32, menu: StandardNpcTargetMenu) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
             health: None,
             monster_data: None,
             npc_data: None,
-            standard_npc_menu: Some(StandardNpcTargetMenu::new(option_mask)),
+            standard_npc_menu: Some(menu),
             gate_menu: None,
         })
+    }
+
+    pub fn with_fortress_tax(mut self, percent: i16) -> Self {
+        if let Self::Success(TargetSuccessData { standard_npc_menu: Some(menu), .. }) = &mut self {
+            menu.fortress_tax = percent;
+        }
+        self
     }
 
     pub fn success_teleport_gate(unique_id: u32, menu: u64, tax: Option<u16>) -> Self {
@@ -1129,6 +1239,14 @@ mod tests {
     use crate::wire_entity::WireEntityCatalog;
     use std::io::Cursor;
 
+    #[test]
+    fn a_selected_transport_is_answered_with_its_health_alone() {
+        let context = context_with(42, WireEntityKind::Other);
+        let mut bytes = BytesMut::new();
+        TargetEntityResponse::new(TargetEntityResult::success_transport(42, 700)).write_to(&mut bytes, &context).unwrap();
+        assert_eq!(&bytes[..], &[1, 42, 0, 0, 0, 1, 188, 2, 0, 0]);
+    }
+
     fn context_with(unique_id: u32, kind: WireEntityKind) -> SerdeContext {
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context).record_spawn(unique_id, 1000, kind);
@@ -1288,7 +1406,7 @@ mod tests {
         let target = TargetEntityResult::success_standard_npc(7, true);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
-        assert_eq!(bytes.as_ref(), &[1, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes.as_ref(), &[1, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(target.byte_size(), bytes.len());
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()
@@ -1304,6 +1422,25 @@ mod tests {
         assert_eq!(menu.fortress_tax, 0);
     }
 
+    /// 00D98E70 compares the code name with these 16 names.
+    #[test]
+    fn only_specialty_traders_carry_one_more_byte() {
+        for name in ["NPC_CH_COMMERCE1", "NPC_JUPITER_COMMERCE2", "NPC_AR_COMMERCE1"] {
+            assert!(is_specialty_trader(name), "{name}");
+        }
+        for name in ["NPC_CH_SMITH", "NPC_XX_COMMERCE1", "NPC_CH_COMMERCE3", "NPC_SURVIVAL_ARENA_MANAGER"] {
+            assert!(!is_specialty_trader(name), "{name}");
+        }
+        let context = context_with(7495, WireEntityKind::StandardNpc);
+        let mut menu = StandardNpcTargetMenu::new(3);
+        (menu.trader, menu.fortress_tax) = (Some(0), 7);
+        let target = TargetEntityResult::success_standard_npc_with_menu(7495, menu);
+        let mut bytes = BytesMut::new();
+        target.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes.as_ref(), &[1, 0x47, 0x1D, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0]);
+        assert_eq!(bytes.len(), target.byte_size());
+    }
+
     #[test]
     fn standard_smith_target_has_talk_shop_avatar_magic_and_end_bits() {
         let context = context_with(7495, WireEntityKind::StandardNpc);
@@ -1311,12 +1448,12 @@ mod tests {
             | (1u64 << NPC_MENU_BIT_SHOP)
             | (1u64 << NPC_MENU_BIT_TALK_START)
             | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC);
-        let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask);
+        let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask).with_fortress_tax(7);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
         assert_eq!(
             bytes.as_ref(),
-            &[1, 0x47, 0x1D, 0, 0, 0, 0x07, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0]
+            &[1, 0x47, 0x1D, 0, 0, 0, 0x07, 0, 0, 0x40, 0, 0, 0, 0, 0, 7, 0]
         );
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()

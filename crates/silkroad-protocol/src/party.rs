@@ -67,6 +67,9 @@ pub enum PartyInvitation {
     // 00DC2A3E reads nothing after the ID of the asking guild master.
     #[silkroad(value = 6)]
     Alliance { uid: u32 },
+    // 00DC26D8 reads the rest with 00DB8FC0. Nobody has to be in view.
+    #[silkroad(value = 10)]
+    War { uid: u32, guild: String, terms: crate::guild_war::WarTerms },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]

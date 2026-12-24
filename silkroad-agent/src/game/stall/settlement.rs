@@ -28,7 +28,7 @@ impl Sale {
         if OfferedItem::from_bag(seller.inventory, good.offered.raw()) != Ok(good.offered) {
             return Err(error::ITEM_LOCKED);
         }
-        if crate::game::companions::is_used_scroll(&good.item) {
+        if good.item.locked || crate::game::companions::is_used_scroll(&good.item) {
             return Err(error::ITEM_LOCKED);
         }
         let paid = buyer.gold.checked_sub(good.price).ok_or(error::NOT_ENOUGH_GOLD)?;

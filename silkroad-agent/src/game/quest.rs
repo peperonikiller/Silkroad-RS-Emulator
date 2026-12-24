@@ -663,7 +663,7 @@ impl InventoryPlan {
 
 fn quest_item(id: u32, amount: u16) -> Option<Item> {
     let reference = WorldData::items().find_id(id).filter(|item| item.common.service && amount <= item.max_stack_size)?;
-    Some(Item { magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, type_data: ItemTypeData::Consumable { amount }, variance: None })
+    Some(Item { magic: [0; 11], advanced: 0, sockets: [-1; 3], locked: false, reference, type_data: ItemTypeData::Consumable { amount }, variance: None })
 }
 
 pub(crate) fn is_quest_item(item: &Item) -> bool {
@@ -909,7 +909,7 @@ fn npc_dialogue_uses_local_keys_and_stable_page_choices() {
 pub(crate) fn open_dialogue(
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     mut players: Query<(QuestPlayer, &mut QuestSession), Without<Recovery>>,
-    npcs: Query<(&NPC, &Position, &GameEntity)>,
+    npcs: Query<(&NPC, &Position, &GameEntity), Without<super::events::HoldsEvent>>,
     lookup: Res<EntityLookup>,
     rules: Res<StarterQuests>,
     time: Res<Time<Real>>,
@@ -1357,6 +1357,7 @@ pub(crate) fn credit_kills(
                                 fallback_y: position.position().y,
                                 owner: Some(killer),
                                 quest_id: Some(id),
+                                trader: None,
                             });
                         }
                     }

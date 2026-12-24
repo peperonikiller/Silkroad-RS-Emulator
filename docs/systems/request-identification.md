@@ -15,27 +15,27 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `7461`, `7462`, `7463` | Stall network: search, close, buy | see [stalls](stalls.md) | stall network window, `00D48AC0`, `00D48BA0`, `00D48990` | `B461`, `B462`, `B463` | read. See [stalls](stalls.md) |
 | `7602` | Wears a title, or links titles in chat | u8 1, u32 title; or u8 2, chat kind, text recipient (kind 2), u8 count, u32 each | title window `00F63CB0`, `00F63DB0`, chat `00A74140` | `B602` | read. See [titles](titles.md) |
 | `7539` | Party location pin | u16 region, three f32 | world map, `00F98A96` | `B539`, others get `3540` | read. See [party guide](party-guide.md) |
+| `74D3` | Battle arena, register or cancel | u8 2 to cancel; or u8 1, u8 type, u8 rule and member IDs | NPC menu entry 3A, `00D2E32F`, `00E40350` | `34D2` | read. See [battle arena](battle-arena.md) |
 
 ## Belongs to a missing system
 
 | ID | Purpose | Layout | Trigger | Reply | System |
 | --- | --- | --- | --- | --- | --- |
 | `3567` | Skips a scripted scene | empty | Escape during a scene, `009A4CE0` | none | Scenes. The server starts none |
-| `705D` | Return to an owned fortress | u32 fortress ID | command in the main window, `00D3F980` | `B05D`: 2, u16 code. The success reply is not established | Fortress. See [events](events.md) |
+| `705D` | Return to an owned fortress | u32 fortress ID | command in the main window, `00D3F980` | `B05D`: 2, u16 code. A success is only the teleport | Built. See [fortress war](fortress-war.md) |
 | `70DB` | Cancels collecting a quest item | u32 | cancel of the progress bar, `00D3CE20` | `B0DB`: 1, u32; or u16 code | Quest collection. The start is not built |
 | `7450` | Rename after a server merge | u8 1 or 2, text old, text new; or u8 3, text to check | character selection, `00FE6800`, `00FE8BE0` | `B450` | Server merge. Not useful on one server |
 | `7451` | Opens the storage of the former server | u32 NPC, text server name | NPC menu, `00D2BBE5` | `B451`: 2, u16 code | Server merge. Not useful on one server |
-| `74B2` | Capture the flag, register or cancel | empty | NPC menu entry 38, `00D2E18E` | no handler found | Flag event |
-| `74D3` | Battle arena | u8 to cancel; or three u8 and member IDs from the rules window | NPC menu entry 3A `00D2E32F`, `00E40350` | no handler for `B4D3` found | Battle arena |
-| `74DF` | List of temple points | u8 0, u32 NPC; or u8 1 | temple NPC, `00D47CD0` | `B4DF`: u8, two groups of nine u8, u32, u32; or 1, u8 | Egypt temple |
-| `74E0` | Refreshes temple points | empty | temple window, `00D47C30` | `B4E0`: four u32 | Egypt temple |
+| `74B2` | Capture the flag, register or cancel | empty | NPC menu entry 38, `00D2E18E` | `34B1`. See [capture the flag](capture-the-flag.md) | Flag event |
+| `74DF` | List of temple points | u8 0, u32 NPC; or u8 1 | temple NPC, `00D47CD0` | `B4DF`: u8, two groups of nine u8, u32, u32; or 1, u8 | See [Egypt temple](egypt-temple.md) |
+| `74E0` | Refreshes temple points | empty | temple window, `00D47C30` | `B4E0`: four u32 | See [Egypt temple](egypt-temple.md) |
 | `7519` | Summons party members | u32 NPC | NPC menu entry 3D, `00D48EF0` | `B519`: 1, u8 count, rows of u32, u8, u8, u16; or u16 code | Party summon, with `751A` and `751C` |
 | `751D` | Leaves a dungeon | u32 NPC | NPC menu entry 3E, `00D491B0` | `B51D`: 1; or u16 code | Dungeons |
 | `7581` | Locks or unlocks an item | u8 bag position | item lock tool, `00885220` | `B581`: u16 1, u8 position; or u16 2, u16 code | Item lock, with `7580` and `7583` |
 | `7586` | Opens an information or survey page | empty | `00AA3630`, `00F57120` | `B586`: 1, text | Web pages. Nothing waits for it |
 | `759D` | Confirms a monster transformation | empty | message box, `00D49700` | no handler found | Transformation event |
-| `766C` | Asks for a guild or alliance crest | u8 kind, u32 ID | crest file missing, `009C2970` | `B66C`: u8 1, u8, u32, 256 bytes, text | Guild crest, with `347F` |
-| `7679` | Asks for the table of a seasonal event | empty | click on an NPC while event flag 40 is set, `0087EF60` | `B679` | Seasonal event. The server never sets the flag |
+| `766C` | Asks for a guild or alliance crest | u8 kind, u32 ID | crest file missing, `009C2970` | `B66C`: u8 1, u8, u32, 256 bytes, text | Guild crest, see [guild-crests.md](guild-crests.md) |
+| `7679` | Asks for the table of a seasonal event | empty | click on an NPC while event flag 40 is set, `0087EF60` | `B679` | Built. The offers of the [prize draw](prize-draw.md) |
 | `7680` | Exchanges or opens a special item | u8 kind, u8 bag position; three u8 from the exchange window | item use `00885220`, `00EC0260` | `B680`: u8 result, u8 kind, then u32 item or u16 code | Item exchange. The rewards are not in the client |
 
 ## Dead or for developers

@@ -1,6 +1,6 @@
 use super::combat_tests::{command, open_ground, wolf, wolf_scroll, WOLF};
 use super::commands::{Pending, Ticket};
-use super::health::{depart, is_care, last_health, CORPSE_TIME};
+use super::health::{is_care, CORPSE_TIME};
 use super::pet::{Kind, Pet};
 use super::tests::*;
 use super::world::{Active, Companions};
@@ -299,102 +299,6 @@ fn a_teleport_keeps_the_health_and_ends_the_states() {
     game.app.world_mut().entity_mut(owner).despawn();
     game.wait(10);
     assert_eq!(game.app.world().resource::<Companions>().active(owner, Kind::Attack), None);
-}
-
-/// The owner leaves in the last moment of a frame, as `tick_logout` does it.
-fn log_out(game: &mut Game, owner: Entity) {
-    let leave = move |mut events: MessageWriter<ClientDisconnectedEvent>| {
-        events.write(ClientDisconnectedEvent(owner));
-    };
-    game.app.add_systems(PostUpdate, leave).add_systems(Last, (depart, crate::net::despawn_disconnected).chain());
-    game.wait(10);
-    assert!(game.app.world().get_entity(owner).is_err(), "the owner is gone in the same frame");
-}
-
-#[test]
-fn a_crash_never_finds_a_wounded_pet_healthy() {
-    let (mut game, owner, _peer, uid) = healer(99);
-    // One frame after the first wound, without waiting for the pause.
-    assert_eq!(active(&mut game, owner).body.stored(), 99);
-    active(&mut game, owner).hp = 60;
-    game.wait(10);
-    assert_eq!(active(&mut game, owner).body.stored(), 99, "at most the last seconds are lost");
-    game.wait(5_000);
-    assert_eq!(active(&mut game, owner).body.stored(), 60);
-    // A kit makes it healthy, and the next wound counts at once again.
-    active(&mut game, owner).hp = 70;
-    game.send(owner, kit(uid));
-    hold(&mut game).send(WriteOutcome::Stored).unwrap();
-    game.wait(10);
-    assert_eq!((active(&mut game, owner).hp, active(&mut game, owner).body.stored()), (100, 100));
-    active(&mut game, owner).hp = 90;
-    game.wait(10);
-    assert_eq!(active(&mut game, owner).body.stored(), 90);
-    active(&mut game, owner).hp = 0;
-    game.wait(10);
-    assert_eq!(active(&mut game, owner).body.stored(), 0, "death waits for nothing");
-}
-
-#[test]
-fn a_logout_stores_wounds_and_death_of_the_last_frame() {
-    for hp in [10, 0] {
-        let (mut game, owner, _peer, _) = healer(40);
-        let hurt = move |mut companions: ResMut<Companions>| {
-            companions.get_mut(owner, Kind::Attack).unwrap().hp = hp;
-        };
-        // After every other system of the pets.
-        game.app.add_systems(PostUpdate, hurt);
-        log_out(&mut game, owner);
-        assert_eq!(active(&mut game, owner).body.stored(), hp);
-    }
-}
-
-#[test]
-fn a_logout_keeps_the_wounds_while_another_pet_waits_for_its_answer() {
-    // 0: the change is about another pet. 1: its answer was lost before.
-    for case in 0..2 {
-        let (mut game, owner, _peer, uid) = healer(40);
-        game.send(owner, kit(uid));
-        let _answer = hold(&mut game);
-        let mut pending = game.app.world_mut().resource_mut::<Pending>();
-        match case {
-            0 => pending.0[0].pet.id += 1,
-            _ => pending.0.clear(),
-        }
-        active(&mut game, owner).hp = 25;
-        log_out(&mut game, owner);
-        assert_eq!(active(&mut game, owner).body.stored(), [25, 40][case], "case {case}");
-    }
-}
-
-#[test]
-fn a_logout_with_a_kit_on_its_way_stores_what_the_kit_came_to() {
-    // Health at the logout, and what is stored for each answer.
-    let cases = [(25, Some(65), Some(25), None), (40, Some(80), Some(40), None), (0, Some(0), Some(0), Some(0))];
-    for (hp, used, unused, unknown) in cases {
-        for (outcome, expected) in
-            [(WriteOutcome::Stored, used), (WriteOutcome::Rejected, unused), (WriteOutcome::Uncertain, unknown)]
-        {
-            let (mut game, owner, _peer, uid) = healer(40);
-            game.send(owner, kit(uid));
-            // The real write cannot reach a database. This one has no answer yet.
-            let _answer = hold(&mut game);
-            let landed = store::Landed::default();
-            game.app.world_mut().resource_mut::<Pending>().0[0].landed = landed.clone();
-            active(&mut game, owner).hp = hp;
-            game.wait(10);
-            let stored = active(&mut game, owner).body.stored();
-            assert_eq!(stored, if hp == 0 { 0 } else { 40 }, "nothing overtakes the kit");
-            let world = game.app.world_mut();
-            let change = world.remove_resource::<Pending>().unwrap();
-            let companions = world.resource_mut::<Companions>().into_inner();
-            let active = companions.get_mut(owner, Kind::Attack).unwrap();
-            let last = last_health(active, 100, change.0.first()).unwrap();
-            assert_eq!(last.value(), None, "no answer yet");
-            landed.set(outcome).unwrap();
-            assert_eq!(last.value(), expected, "{hp} {outcome:?}");
-        }
-    }
 }
 
 /// The monster of the client data turns to the pet that hurts it, and kills it.

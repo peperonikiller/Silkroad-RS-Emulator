@@ -36,6 +36,8 @@ pub mod reason {
     /// In a party, listed for party matching or selling by consignment.
     pub const ENGAGED: u16 = 0x8410;
     pub const NOT_MASTER: u16 = 0x8412;
+    /// Table 00DB86D0 of the reader 00DB7560.
+    pub const GUILD_AT_WAR: u16 = 0x8413;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]

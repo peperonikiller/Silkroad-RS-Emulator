@@ -9,7 +9,7 @@ use tokio::runtime::Runtime;
 /// Three members at the manager who know each other's roster.
 fn members(app: &mut App) -> [(Entity, DetachedPeer); 3] {
     let people: BTreeMap<u32, Person> = [1, 2, 3]
-        .map(|id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new() }))
+        .map(|id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new(), role: 0 }))
         .into();
     [1, 2, 3].map(|id| {
         let member = master(app, id, 9, 0.0);

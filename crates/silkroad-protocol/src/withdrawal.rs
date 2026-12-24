@@ -23,6 +23,12 @@ pub struct WithdrawMasteryRequest {
     pub keep: u8,
 }
 
+/// Reader 00DCBC30. Empty. Opens the window for the quest potion 3673. The client aborts if the
+/// window is open already.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x3204)]
+pub struct OpenWithdrawal;
+
 /// Reader 00DCBAC0. The ID of the rank the player knew means that the skill is
 /// forgotten. Any other ID is the rank that remains.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
@@ -49,6 +55,7 @@ pub mod codes {
     pub const NOT_LEARNED: u16 = 0x7801;
     pub const INVALID_LEVEL: u16 = 0x7802;
     pub const UNKNOWN: u16 = 0x7803;
+    pub const NOT_ENOUGH_GOLD: u16 = 0x7804;
     pub const NOT_ENOUGH_POTIONS: u16 = 0x7805;
     pub const REQUIRED_BY_ANOTHER_SKILL: u16 = 0x7806;
 }
@@ -59,6 +66,7 @@ pub fn register_agent_packets(
     builder
         .register_incoming::<WithdrawSkillRequest>()
         .register_incoming::<WithdrawMasteryRequest>()
+        .register_outgoing::<OpenWithdrawal>()
         .register_outgoing::<WithdrawSkillReply>()
         .register_outgoing::<WithdrawMasteryReply>()
 }

@@ -1,6 +1,6 @@
 //! World adapter. Answers requests, watches owners and visitors, and applies a
 //! purchase only after its transaction is stored.
-mod network;
+pub(super) mod network;
 
 use super::{
     settlement::Sale,
@@ -469,6 +469,7 @@ pub(super) fn serve(
     stalls.searches.retain(|player, _| live.peers.contains(*player));
     let now = time.elapsed();
     stalls.upkeep(&mut live);
+    stalls.answer_waiting(now, &live);
     for request in requests.read() {
         let player = request.player;
         match &request.input {
@@ -520,7 +521,10 @@ pub(super) fn serve(
             // While the network is off, its requests stay without a reply.
             Command::Search(_) | Command::EndSearch | Command::BuyRemote(_) if !config.systems.stall_network => {},
             Command::Search(input) => stalls.search(player, input, now, &live),
-            Command::EndSearch => live.send(player, StallNetworkCloseResponse { result: 1 }),
+            Command::EndSearch => {
+                stalls.end_search(player);
+                live.send(player, StallNetworkCloseResponse { result: 1 });
+            },
             Command::BuyRemote(input) => {
                 if let Err(code) = stalls.buy_remote(player, input, now, &mut live, &mut store) {
                     live.send(player, StallNetworkBuyResponse::Failure { code });

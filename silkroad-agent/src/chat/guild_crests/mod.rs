@@ -1,0 +1,269 @@
+//! Guild and alliance crests, switch `guild-crests`. An item carries the picture
+//! to the server. Clients ask for the pictures that they have no file for.
+mod store;
+
+use super::guild::{Directory, Queue};
+use super::limits::Throttle;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::Health;
+use crate::config::GameConfig;
+use crate::event::ClientDisconnectedEvent;
+use crate::ext::DbPool;
+use crate::game::spend_item::Spend;
+use crate::input::PlayerInputEvent;
+use crate::persistence::{flush_inventory, ProgressionWrites};
+use crate::tasks::TaskCreator;
+use bevy::prelude::*;
+use silkroad_definitions::TypeId;
+use silkroad_game_base::{Inventory, SpawningState};
+use silkroad_protocol::guild_crest::*;
+use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
+use std::collections::HashSet;
+use std::time::Duration;
+use store::Outcome;
+use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+
+/// Items 9268 to 9271.
+const CREST_ITEM: TypeId = TypeId(3, 3, 12, 2);
+const INVALID_ITEM: u16 = 0x1803;
+const BUSY: u16 = 0x181e;
+/// Local choice. A busy town can show many guilds at once.
+const PICTURE_BURST: u32 = 60;
+const PICTURE_INTERVAL: Duration = Duration::from_millis(500);
+const OPEN_READS: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kind {
+    Guild,
+    Alliance,
+}
+
+impl Kind {
+    fn of(kind: u8) -> Option<Self> {
+        match kind {
+            GUILD_CREST => Some(Kind::Guild),
+            ALLIANCE_CREST => Some(Kind::Alliance),
+            _ => None,
+        }
+    }
+
+    fn wire(self) -> u8 {
+        match self {
+            Kind::Guild => GUILD_CREST,
+            Kind::Alliance => ALLIANCE_CREST,
+        }
+    }
+}
+
+/// What a crest item does. Without a picture it deletes the crest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Order {
+    kind: Kind,
+    picture: Option<Box<[u8; CREST_BYTES]>>,
+}
+
+impl Order {
+    /// The item decides what happens. The client only adds the picture, and any
+    /// 256 bytes are one, because each byte is a number in its palette.
+    fn read(params: [isize; 4], extra: &[u8]) -> Option<Self> {
+        let kind = u8::try_from(params[0]).ok().and_then(Kind::of)?;
+        let picture = match params[1] {
+            1 => Some(Box::new(<[u8; CREST_BYTES]>::try_from(extra).ok()?)),
+            2 if extra.is_empty() => None,
+            _ => return None,
+        };
+        Some(Order { kind, picture })
+    }
+}
+
+/// The item use belongs to this module and not to the general handler.
+pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool {
+    let item = bag.slot_from_raw(request.slot).ok().and_then(|slot| bag.get_item_at(slot));
+    item.is_some_and(|item| item.reference.common.type_id == CREST_ITEM)
+}
+
+struct Job {
+    player: Entity,
+    character: u32,
+    guild: u32,
+    request: (u8, [u8; 4]),
+    /// The bag is locked until this is settled.
+    item: Spend,
+    result: Receiver<Outcome>,
+}
+
+struct Reading {
+    player: Entity,
+    crest: (Kind, u32),
+    result: Receiver<Result<Vec<CrestReply>, sqlx::Error>>,
+}
+
+#[derive(Resource)]
+struct Crests {
+    jobs: Vec<Job>,
+    readings: Vec<Reading>,
+    pictures: Throttle,
+    attempts: Throttle,
+}
+
+impl Default for Crests {
+    fn default() -> Self {
+        Crests {
+            jobs: Vec::new(),
+            readings: Vec::new(),
+            pictures: Throttle::new(PICTURE_BURST, PICTURE_INTERVAL),
+            attempts: Throttle::new(2, Duration::from_secs(5)),
+        }
+    }
+}
+
+fn enabled(config: Res<GameConfig>) -> bool {
+    config.systems.guild_crests && config.systems.guild_extras
+}
+
+pub(super) fn install(app: &mut App) {
+    app.init_resource::<Crests>()
+        .add_message::<PlayerInputEvent<ItemUseRequest>>()
+        .add_message::<PlayerInputEvent<CrestRequest>>()
+        .add_systems(Update, (settle, use_item, show).chain().before(super::guild::handle).run_if(enabled));
+}
+
+type Owner = (&'static Client, &'static Player, &'static Health, &'static mut PlayerInventory);
+
+fn use_item(
+    mut requests: MessageReader<PlayerInputEvent<ItemUseRequest>>,
+    mut players: Query<Owner>,
+    mut crests: ResMut<Crests>,
+    mut writes: ResMut<ProgressionWrites>,
+    directory: Res<Directory>,
+    queue: Res<Queue>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+    time: Res<Time>,
+) {
+    for event in requests.read() {
+        let Ok((client, player, health, mut bag)) = players.get_mut(event.player) else { continue };
+        let input = &event.input;
+        if !claims_item_use(&bag, input) {
+            continue;
+        }
+        let guild = directory.0.get(&event.player).map(|guild| guild.0).filter(|_| queue.is_master(event.player));
+        let item = Spend::at(&bag, input.slot, |item| item.common.type_id == CREST_ITEM);
+        let params = bag.slot_from_raw(input.slot).ok().and_then(|slot| bag.get_item_at(slot)).map(|item| item.reference.params);
+        let order = params.and_then(|params| Order::read(params, &input.extra));
+        let (account, character) = (player.user.id, player.character.id);
+        let checked = if player.character.state != SpawningState::Finished || bag.busy() {
+            Err(BUSY)
+        } else if input.type_id != CREST_ITEM.to_packed_le_bytes() || health.is_dead() {
+            Err(INVALID_ITEM)
+        } else {
+            match (guild, item, order) {
+                (Some(guild), Some(item), Some(order)) => Ok((guild, item, order)),
+                _ => Err(INVALID_ITEM),
+            }
+        };
+        let checked = checked.and_then(|found| {
+            crests.attempts.allow(account, time.elapsed()).then_some(found).ok_or(BUSY)
+        });
+        let (guild, item, order) = match checked {
+            Ok(found) => found,
+            Err(error_code) => {
+                client.send(ItemUseResponse::Failure { error_code });
+                continue;
+            },
+        };
+        flush_inventory(&mut writes, &tasks, &pool, player, &mut bag);
+        bag.quest_pending = true;
+        let result = writes.enqueue(&tasks, account, store::change((**pool).clone(), character, guild, order, item));
+        let request = (input.slot, input.type_id);
+        crests.jobs.push(Job { player: event.player, character, guild, request, item, result });
+    }
+}
+
+fn settle(
+    mut crests: ResMut<Crests>,
+    mut queue: ResMut<Queue>,
+    mut players: Query<Owner>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+) {
+    for i in (0..crests.jobs.len()).rev() {
+        let outcome = match crests.jobs[i].result.try_recv() {
+            Err(TryRecvError::Empty) => continue,
+            Err(TryRecvError::Closed) => Outcome::Reload,
+            Ok(outcome) => outcome,
+        };
+        let job = crests.jobs.swap_remove(i);
+        if outcome != Outcome::Refused {
+            // The members and their allies learn the new number from this.
+            queue.sync(vec![job.guild as i32]);
+        }
+        let Ok((client, player, _, mut bag)) = players.get_mut(job.player) else { continue };
+        if player.character.id != job.character {
+            continue;
+        }
+        let (slot, type_id) = job.request;
+        match outcome {
+            Outcome::Done if job.item.show(&mut bag).is_some() => {
+                bag.quest_pending = false;
+                let left = bag.slot_from_raw(slot).ok().and_then(|slot| bag.get_item_at(slot));
+                let remaining_amount = left.map_or(0, |item| item.stack_size());
+                client.send(ItemUseResponse::Success { slot, remaining_amount, type_id });
+            },
+            Outcome::Refused => {
+                bag.quest_pending = false;
+                client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+            },
+            // Only a reload can tell what the bag holds. It stays locked.
+            Outcome::Done | Outcome::Reload => {
+                tracing::warn!(character = job.character, "Crest change was not acknowledged. Reload required.");
+                disconnect.write(ClientDisconnectedEvent(job.player));
+            },
+        }
+    }
+}
+
+/// 766C. The client draws nothing until the answer comes, so an unknown crest
+/// needs no answer.
+fn show(
+    mut requests: MessageReader<PlayerInputEvent<CrestRequest>>,
+    mut crests: ResMut<Crests>,
+    players: Query<(&Client, &Player)>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+    time: Res<Time>,
+) {
+    crests.readings.retain_mut(|reading| {
+        let replies = match reading.result.try_recv() {
+            Err(TryRecvError::Empty) => return true,
+            Err(TryRecvError::Closed) => Vec::new(),
+            Ok(replies) => {
+                replies.inspect_err(|error| tracing::error!(%error, "Crest was not read")).unwrap_or_default()
+            },
+        };
+        if let Ok((client, _)) = players.get(reading.player) {
+            replies.into_iter().for_each(|reply| client.send(reply));
+        }
+        false
+    });
+    let mut asked: HashSet<_> = crests.readings.iter().map(|reading| (reading.player, reading.crest)).collect();
+    for event in requests.read() {
+        let (Ok((_, player)), Some(kind)) = (players.get(event.player), Kind::of(event.input.kind)) else { continue };
+        let Ok(id) = i32::try_from(event.input.id) else { continue };
+        let crest = (kind, event.input.id);
+        if id == 0
+            || crests.readings.len() >= OPEN_READS
+            || asked.contains(&(event.player, crest))
+            || !crests.pictures.allow(player.user.id, time.elapsed())
+        {
+            continue;
+        }
+        asked.insert((event.player, crest));
+        let result = tasks.create_task(store::picture((**pool).clone(), kind, id));
+        crests.readings.push(Reading { player: event.player, crest, result });
+    }
+}
+
+#[cfg(test)]
+mod tests;

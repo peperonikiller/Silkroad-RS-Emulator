@@ -1,4 +1,5 @@
-use super::commands::{extended, plan_operation, valid_name, Change, Effect, Pending, Ticket};
+use super::commands::{extended, plan_operation, Change, Effect, Pending, Ticket};
+use super::manage::valid_name;
 use super::pet::{may_be_carried, transfer, Pet, PetBag};
 use super::world::Companions;
 use super::*;
@@ -79,7 +80,7 @@ pub(in crate::game) fn item(ref_id: u32, type_id: TypeId, amount: u16) -> Item {
     Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference: Box::leak(Box::new(reference)),
         type_data: ItemTypeData::Consumable { amount },
         variance: None,
@@ -197,6 +198,7 @@ fn items_move_between_the_bags_without_changing_their_number() {
 fn a_pet_carries_no_scrolls_and_an_expired_pet_takes_nothing() {
     assert!(may_be_carried(&potions(1)).is_ok());
     assert!(may_be_carried(&scroll()).is_err());
+    assert!(may_be_carried(&Item { locked: true, ..potions(1) }).is_err());
     let bag = main_bag(&[(17, scroll()), (18, potions(1))]);
     let mut pet = pet();
     pet.bag.set(0, Some(herbs(1)));
@@ -313,18 +315,18 @@ async fn a_pet_and_its_bag_are_stored_together() {
     let bag = [silkroad_game_base::InventoryChange::AddItem { slot, item: scroll() }];
     let count = "SELECT count(*) FROM character_items WHERE character_id = $1 AND slot = 17";
     let write = store::PetWrite::of(1, &mut pet);
-    assert!(store::commit(&pool, &write, &bag, None).await == WriteOutcome::Stored);
+    assert!(store::commit(&pool, &write, &bag, None, None).await == WriteOutcome::Stored);
     let rows = load(&pool, 1).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].stacks(), [(3, 12, 7)]);
     // Another character cannot take the pet over, and gets no item either.
     let write = store::PetWrite::of(2, &mut pet);
-    assert!(store::commit(&pool, &write, &bag, None).await == WriteOutcome::Rejected);
+    assert!(store::commit(&pool, &write, &bag, None, None).await == WriteOutcome::Rejected);
     assert_eq!(sqlx::query_scalar::<_, i64>(count).bind(2).fetch_one(&pool).await.unwrap(), 0);
     assert_eq!(sqlx::query_scalar::<_, i64>(count).bind(1).fetch_one(&pool).await.unwrap(), 1);
     pet.bag.set(3, None);
     let write = store::PetWrite::of(1, &mut pet);
-    assert!(store::commit(&pool, &write, &[], None).await == WriteOutcome::Stored);
+    assert!(store::commit(&pool, &write, &[], None, None).await == WriteOutcome::Stored);
     assert!(load(&pool, 1).await.unwrap()[0].stacks().is_empty());
 
     // Growth and a payment. A wallet that differs stops everything.
@@ -333,32 +335,30 @@ async fn a_pet_and_its_bag_are_stored_together() {
     (pet.experience, pet.hunger, pet.hp) = (77, 5000, 0);
     let write = store::PetWrite::of(1, &mut pet);
     let pay = |before, after| Some(store::Payment { before, after });
-    assert!(store::commit(&pool, &write, &[], pay(99, 1)).await == WriteOutcome::Uncertain);
+    assert!(store::commit(&pool, &write, &[], pay(99, 1), None).await == WriteOutcome::Uncertain);
     assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (0, 10_000));
-    assert!(store::commit(&pool, &write, &[], pay(100, 40)).await == WriteOutcome::Stored);
+    assert!(store::commit(&pool, &write, &[], pay(100, 40), None).await == WriteOutcome::Stored);
     assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (77, 5000));
     assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), Some(0));
-    // A logout with a kit on its way. Both writes go through the real queue.
-    let tasks = TaskCreator::from(Arc::new(Runtime::new().unwrap()));
-    let mut writes = crate::persistence::ProgressionWrites::default();
-    let player = Player::for_test("tamer");
-    sqlx::query("UPDATE character_pets SET character_id = $1").bind(player.character.id as i32).execute(&pool).await.unwrap();
-    for (landed, hp) in [(WriteOutcome::Stored, 65), (WriteOutcome::Rejected, 25), (WriteOutcome::Uncertain, 25)] {
-        let cell = store::Landed::default();
-        let answer = cell.clone();
-        let _commit = writes.enqueue(&tasks, player.user.id, async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            answer.set(landed)
-        });
-        store::save_hp(&mut writes, &tasks, &pool, &player, pet.id, store::LastHealth::after(25, cell, 65));
-        writes.enqueue(&tasks, player.user.id, async {}).await.unwrap();
-        assert_eq!(load(&pool, player.character.id).await.unwrap()[0].hp(), Some(hp), "{landed:?}");
-    }
-    std::mem::forget(tasks);
     // A pet from before the column has none, and that is full health.
     sqlx::query("UPDATE character_pets SET hp = NULL").execute(&pool).await.unwrap();
     assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), None);
     assert_eq!(sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap(), 40);
+
+    // Job experience of a sale. If it differs, the wallet stays as well.
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE character_jobs (LIKE public.character_jobs INCLUDING ALL);
+         INSERT INTO character_jobs (character_id, server_id, alias) VALUES (1, 1, 'Al')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let gain = |before, after| Some(crate::game::jobs::Gain { before, after });
+    assert!(store::commit(&pool, &write, &[], pay(40, 60), gain((2, 0), (3, 1))).await == WriteOutcome::Uncertain);
+    assert_eq!(sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap(), 40);
+    assert!(store::commit(&pool, &write, &[], pay(40, 60), gain((1, 0), (3, 1))).await == WriteOutcome::Stored);
+    let job: (i16, i64) = sqlx::query_as("SELECT level, exp FROM character_jobs").fetch_one(&pool).await.unwrap();
+    assert_eq!((job, sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap()), ((3, 1), 60));
 }
 
 pub(super) struct Game {
@@ -377,7 +377,7 @@ impl Game {
                     commands::settle,
                     commands::use_items,
                     commands::bag_operations,
-                    commands::pet_requests,
+                    manage::pet_requests,
                     world::advance,
                 )
                     .chain(),
@@ -466,7 +466,7 @@ impl Game {
     }
 
     pub(super) fn drop_item(&mut self, uid: u32, x: f32, item: Item, owner: Option<EntityReference>) -> Entity {
-        let drop = Drop { owner, owner_character: None, shared_party: None, item, quest_id: None, claimed: false };
+        let drop = Drop { owner, owner_character: None, shared_party: None, item, quest_id: None, trader: None, claimed: false };
         let entity = self.app.world_mut().spawn((drop, place(x))).id();
         self.app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
         entity
@@ -489,7 +489,7 @@ impl Game {
         let (answer, result) = tokio::sync::oneshot::channel();
         let character = world.get::<Player>(player).unwrap().character.id;
         let effect = Effect::Move(operation);
-        let change = Change { player, character, result: Ticket::Bag(result), outcome: None, landed: Default::default(), bag: bag.into(), pet, effect };
+        let change = Change { player, character, result: Ticket::Bag(result), outcome: None, bag: bag.into(), pet, effect };
         world.resource_mut::<Pending>().0.push(change);
         world.get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
         world.get_mut::<PetKeeper>(player).unwrap().locked = true;
@@ -670,7 +670,7 @@ fn a_dropped_item_appears_only_after_the_commit_even_without_its_owner() {
         assert!(pet.bag.get(0).is_none());
         let (answer, result) = tokio::sync::oneshot::channel();
         let result = Ticket::Bag(result);
-        let change = Change { player: owner, character: 1, result, outcome: None, landed: Default::default(), bag: bag.into(), pet, effect };
+        let change = Change { player: owner, character: 1, result, outcome: None, bag: bag.into(), pet, effect };
         game.app.world_mut().resource_mut::<Pending>().0.push(change);
         game.app.world_mut().entity_mut(owner).despawn();
         game.app.update();

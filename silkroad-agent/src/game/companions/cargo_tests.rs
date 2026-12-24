@@ -17,9 +17,9 @@ use silkroad_protocol::inventory::{
     InventoryOperationError as Error, InventoryOperationRequest as Operation, InventoryOperationResponseData as Reply,
 };
 
-const CART: u64 = 88;
+pub(super) const CART: u64 = 88;
 
-fn goods(ref_id: u32, amount: u16) -> Item {
+pub(super) fn goods(ref_id: u32, amount: u16) -> Item {
     let mut item = item(ref_id, TypeId(3, 3, 8, 1), amount);
     let mut reference = item.reference.clone();
     reference.max_stack_size = 40;
@@ -28,7 +28,7 @@ fn goods(ref_id: u32, amount: u16) -> Item {
     item
 }
 
-fn cart(slots: u16) -> Pet {
+pub(super) fn cart(slots: u16) -> Pet {
     let model = RefCharacterData {
         common: common(901, TypeId(1, 2, 3, 2)),
         pickup_range: std::num::NonZeroU16::new(slots),
@@ -37,11 +37,11 @@ fn cart(slots: u16) -> Pet {
     Pet::new(CART, 15, Kind::Transport, Box::leak(Box::new(model)), i64::MAX)
 }
 
-fn cart_scroll() -> Item {
+pub(super) fn cart_scroll() -> Item {
     Item { variance: Some(CART), ..item(15, TypeId(3, 2, 1, 4), 1) }
 }
 
-fn outfit(kind: u8) -> Item {
+pub(super) fn outfit(kind: u8) -> Item {
     let mut outfit = item(16, TypeId(3, 1, 7, kind), 1);
     outfit.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability: None };
     outfit
@@ -65,7 +65,7 @@ fn sell(slot: u8, amount: u16) -> Operation {
     Operation::SellCargo { pet: 1, slot, amount, npc_unique_id: 9 }
 }
 
-fn stacks(pet: &Pet) -> Vec<(u8, u32, u16)> {
+pub(super) fn stacks(pet: &Pet) -> Vec<(u8, u32, u16)> {
     pet.bag.items().map(|(slot, item)| (slot, item.reference.common.ref_id, item.stack_size())).collect()
 }
 
@@ -135,12 +135,12 @@ fn goods_never_leave_a_transport_by_hand() {
 }
 
 impl Game {
-    fn lead(&mut self, player: Entity) {
+    pub(super) fn lead(&mut self, player: Entity) {
         let type_id = TypeId(3, 2, 1, 4).to_packed_le_bytes();
         self.send(player, ItemUseRequest { slot: 17, type_id, extra: vec![] });
     }
 
-    fn cart(&self, player: Entity) -> Option<u32> {
+    pub(super) fn cart(&self, player: Entity) -> Option<u32> {
         self.app.world().resource::<Companions>().shown_pet(player, CART)
     }
 
@@ -214,10 +214,10 @@ fn a_trade_is_applied_after_its_commit() {
         world.resource_scope(|world, mut writes: Mut<ProgressionWrites>| {
             world.resource_scope(|world, mut vitals: Mut<VitalWrites>| {
                 let write = writes.enqueue_wallet(&mut vitals, world.resource::<TaskCreator>(), 1, 1, work).unwrap();
-                let effect = Effect::Trade { payment: Payment { before: 50_000, after: gold }, reply };
+                let effect = Effect::Trade { payment: Payment { before: 50_000, after: gold }, gain: None, reply };
                 let result = Ticket::Wallet(write);
                 let change =
-                    Change { player: owner, character: 1, result, outcome: None, landed: Default::default(), bag: vec![].into(), pet, effect };
+                    Change { player: owner, character: 1, result, outcome: None, bag: vec![].into(), pet, effect };
                 world.resource_mut::<Pending>().0.push(change);
             });
         });

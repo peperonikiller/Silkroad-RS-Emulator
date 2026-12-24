@@ -19,13 +19,17 @@ pub(crate) struct Plate {
     /// The client keeps one object per guild, so 0 would also clear the
     /// alliance in the guild window of an ally.
     alliance: u32,
+    /// Crest numbers of the guild and the alliance.
+    crests: (u32, u32),
+    role: u8,
 }
 
 impl Plate {
     /// The tail of the spawn message. Its text is the title. The guild name has
     /// a field of its own in front of it.
     pub(crate) fn information(&self) -> GuildInformation {
-        GuildInformation::new(self.guild, self.title.clone(), 0, self.alliance, 0, 0)
+        let (guild, alliance) = self.crests;
+        GuildInformation::new(self.guild, self.title.clone(), guild, self.alliance, alliance, 0).with_role(self.role)
     }
 }
 
@@ -63,7 +67,7 @@ fn spawn_messages_only_change_when_the_switch_is_on() {
     plates.enabled = true;
     let untitled = GuildInformation::new(7, String::new(), 0, 0, 0, 0);
     assert_eq!(plates.spawn_fields(entity, Some(&guild)), ("Guild".to_owned(), untitled));
-    let plate = Plate { guild: 7, name: "Guild".into(), title: "Scout".into(), alliance: 3 };
+    let plate = Plate { guild: 7, name: "Guild".into(), title: "Scout".into(), alliance: 3, crests: (6, 0), role: 2 };
     plates.shown.insert(entity, plate.clone());
     assert_eq!(plates.spawn_fields(entity, Some(&guild)), ("Guild".to_owned(), plate.information()));
     assert_eq!(plates.spawn_fields(entity, None).0, "Guild");
@@ -95,13 +99,21 @@ pub(super) fn refresh(
             continue;
         }
         let sheet = queue.sheet(entity).filter(|sheet| sheet.guild == *guild);
-        let title = sheet.and_then(|sheet| sheet.people.get(&player.character.id)).map_or("", |person| &person.title);
-        let alliance = sheet.and_then(|sheet| sheet.alliance.as_ref()).map_or(0, |alliance| alliance.id);
+        let person = sheet.and_then(|sheet| sheet.people.get(&player.character.id));
+        let (title, role) = person.map_or(("", 0), |person| (&*person.title, person.role));
+        let alliance = sheet.and_then(|sheet| sheet.alliance.as_ref());
+        let crests = (sheet.map_or(0, |sheet| sheet.crest), alliance.map_or(0, |alliance| alliance.emblem));
+        let alliance = alliance.map_or(0, |alliance| alliance.id);
         let same = plates.shown.get(&entity).is_some_and(|plate| {
-            plate.guild == *guild && plate.name == *name && plate.title == title && plate.alliance == alliance
+            plate.guild == *guild
+                && plate.name == *name
+                && plate.title == title
+                && plate.alliance == alliance
+                && plate.crests == crests
+                && plate.role == role
         });
         if !same {
-            let plate = Plate { guild: *guild, name: name.clone(), title: title.into(), alliance };
+            let plate = Plate { guild: *guild, name: name.clone(), title: title.into(), alliance, crests, role };
             plates.shown.insert(entity, plate.clone());
             changed.push((entity, Some(plate)));
         }
@@ -121,13 +133,11 @@ pub(super) fn refresh(
                 continue;
             }
             match &plate {
-                Some(plate) => client.send(GuildPlate::new(
-                    model.unique_id,
-                    plate.guild,
-                    plate.name.clone(),
-                    plate.title.clone(),
-                    plate.alliance,
-                )),
+                Some(plate) => {
+                    let (uid, name, title) = (model.unique_id, plate.name.clone(), plate.title.clone());
+                    let sent = GuildPlate::new(uid, plate.guild, name, title, plate.alliance);
+                    client.send(sent.with_crests(plate.crests.0, plate.crests.1).with_role(plate.role));
+                },
                 None => client.send(GuildPlateGone { uid: model.unique_id }),
             }
         }

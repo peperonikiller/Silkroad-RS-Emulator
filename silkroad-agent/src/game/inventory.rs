@@ -342,11 +342,16 @@ pub(crate) fn handle_inventory_input(
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
                     .and_then(|shop| {
+                        let before = draft.gold.amount();
                         super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
                         merchant::trade(
                             &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
                         )
+                        .and_then(|reply| {
+                            draft.tax = treasury.taxes.collect(event.player, shop, before, &mut draft.gold)?;
+                            Ok(reply)
+                        })
                     });
                 match result {
                     Ok(response) => {
@@ -773,7 +778,14 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.guild_crests && settings.systems.guild_extras
+            && crate::chat::guild_crests::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.balloon_event && super::events::claims_item_use(&inventory, &event.input) {
             continue;
         }
         if inventory.busy() {
@@ -1396,7 +1408,7 @@ mod item_use_tests {
                 Item {
                     magic: [0; 11],
                     advanced: 0,
-                    sockets: [-1; 3],
+                    sockets: [-1; 3], locked: false,
                     reference,
                     variance: None,
                     type_data: ItemTypeData::Consumable { amount: 2 },
@@ -1428,7 +1440,7 @@ mod item_use_tests {
         inv.set_item(inv.slot_from_raw(raw).unwrap(), Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3],
+            sockets: [-1; 3], locked: false,
             reference: Box::leak(Box::new(gear)),
             type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: Some(durability) },
             variance: Some(variance),
@@ -1450,7 +1462,7 @@ mod item_use_tests {
             variance: None,
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3],
+            sockets: [-1; 3], locked: false,
             type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: Some(1) },
         };
         inv.set_item(slot, item).unwrap();
@@ -1550,7 +1562,7 @@ mod item_use_tests {
             .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
         sqlx::raw_sql("CREATE TEMP TABLE character_items (
             character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot),
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', locked boolean DEFAULT false, PRIMARY KEY(character_id, slot),
             CONSTRAINT reject_swap CHECK (slot <> 17 OR amount <> 20))")
             .execute(&pool).await?;
         save_inventory(&pool, 1, &bag.changes(), None).await?;
@@ -1626,7 +1638,7 @@ mod item_use_tests {
             .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
         sqlx::raw_sql("CREATE TEMP TABLE character_items (
             character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot))")
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', locked boolean DEFAULT false, PRIMARY KEY(character_id, slot))")
             .execute(&pool).await?;
         crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
         sqlx::query("INSERT INTO pg_temp.character_items VALUES (1,18,5,0,0,1,NULL)").execute(&pool).await?;
@@ -1688,7 +1700,7 @@ mod item_use_tests {
         let gear = Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3],
+            sockets: [-1; 3], locked: false,
             reference: stack.reference,
             variance: Some(45),
             type_data: ItemTypeData::Equipment { upgrade_level: 7, durability: Some(18) },

@@ -94,6 +94,7 @@ pub struct ItemCombatStats {
     pub chr_l: f32,              // col 116
     pub chr_u: f32,              // col 117
     pub max_sockets: u8,         // col 156
+    pub max_magic_options: u8,   // col 158
 }
 
 impl ItemCombatStats {
@@ -394,6 +395,7 @@ impl FromStr for RefItemData {
             chr_l: col_f32(116),
             chr_u: col_f32(117),
             max_sockets: col_u8(156),
+            max_magic_options: col_u8(158),
         };
 
         let type_id = common.type_id;

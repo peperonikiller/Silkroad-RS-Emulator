@@ -28,6 +28,13 @@ impl Spend {
             .map(|(slot, item)| Spend { slot, reference: item.reference.common.ref_id, amount: item.stack_size() })
     }
 
+    /// One of the item in this slot of the bag, which the player used.
+    pub(crate) fn at(inventory: &PlayerInventory, slot: u8, wanted: impl Fn(&RefItemData) -> bool) -> Option<Self> {
+        let item = inventory.slot_from_raw(slot).ok().and_then(|place| inventory.get_item_at(place))?;
+        let usable = slot >= FIRST_BAG_SLOT && item.stack_size() > 0 && wanted(item.reference);
+        usable.then(|| Spend { slot, reference: item.reference.common.ref_id, amount: item.stack_size() })
+    }
+
     /// Returns false when the stored bag differs. The caller rolls back then.
     pub(crate) async fn write(self, db: &mut PgConnection, character: i32) -> Result<bool, sqlx::Error> {
         let sql = if self.amount == 1 {
@@ -108,7 +115,7 @@ pub(crate) fn ticket(ref_id: u32, code: &str, amount: u32) -> silkroad_game_base
     silkroad_game_base::Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference: Box::leak(Box::new(reference)),
         type_data: silkroad_game_base::ItemTypeData::Consumable { amount: amount as _ },
         variance: None,

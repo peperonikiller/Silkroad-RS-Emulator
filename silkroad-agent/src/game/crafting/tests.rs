@@ -94,7 +94,7 @@ fn put(bag: &mut Inventory, raw: u8, id: u32, amount: u16) {
     let slot = bag.slot_from_raw(raw).unwrap();
     let reference = items().find_id(id).unwrap();
     let type_data = ItemTypeData::Consumable { amount };
-    bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3] })
+    bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3], locked: false })
         .unwrap();
 }
 
@@ -165,6 +165,11 @@ fn materials_must_fill_every_slot_of_the_recipe_once() {
     for slots in refused {
         assert_eq!(ask(&bag, slots), Err(codes::CONDITION_NOT_MET), "{slots:?}");
     }
+    let slot = bag.slot_from_raw(17).unwrap();
+    let item = *bag.get_item_at(slot).unwrap();
+    bag.set_item(slot, Item { locked: true, ..item }).unwrap();
+    assert_eq!(ask(&bag, &[17, 20, 19]), Err(codes::CONDITION_NOT_MET), "locked");
+    bag.set_item(slot, item).unwrap();
     put(&mut bag, 19, POWDER, 2);
     assert_eq!(ask(&bag, &[17, 20, 19]), Err(codes::CONDITION_NOT_MET), "too few");
 }

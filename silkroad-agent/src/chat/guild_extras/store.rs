@@ -17,6 +17,8 @@ pub(super) enum Change {
     Ally { master: i32, guild: i32 },
     LeaveAlliance,
     ExpelAlly { guild: i32 },
+    /// 0 takes the role away.
+    Role { member: i32, role: u8 },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -174,6 +176,7 @@ pub(super) async fn apply(
             leave(db, alliance, guild, leader == guild || guilds.len() <= 2).await?;
             return Ok(Ok(guilds));
         },
+        Change::Role { member, role } => return assign(db, guild, seat, *member, *role).await,
         Change::ExpelAlly { guild: target } => {
             if *target == guild {
                 return Ok(Err(OWN_GUILD));
@@ -188,6 +191,59 @@ pub(super) async fn apply(
             }
         },
     }
+    Ok(Ok(vec![guild]))
+}
+
+/// Nobody owns a fortress until the fortress war is built. It connects here.
+async fn owns_fortress(_db: &mut PgConnection, _guild: i32) -> Result<bool, sqlx::Error> {
+    Ok(false)
+}
+
+async fn assign(
+    db: &mut PgConnection,
+    guild: i32,
+    actor: Seat,
+    member: i32,
+    role: u8,
+) -> Result<Result<Vec<i32>, u16>, sqlx::Error> {
+    if !actor.master() {
+        return Ok(Err(DENIED));
+    }
+    let known: Option<(i16, i16)> =
+        sqlx::query_as("SELECT grade, role FROM local_guild_member WHERE character_id = $1 AND guild_id = $2")
+            .bind(member)
+            .bind(guild)
+            .fetch_optional(&mut *db)
+            .await?;
+    let refusal = match known {
+        None => Some(NO_MEMBER),
+        Some((3, _)) => Some(ROLE_OF_MASTER),
+        Some((_, 0)) if role == 0 => Some(NO_ROLE),
+        Some(_) if role == 0 => None,
+        Some((_, 0)) => match role_rules(role) {
+            None => Some(NOT_DONE),
+            Some((_, true)) if !owns_fortress(db, guild).await? => Some(NO_FORTRESS),
+            Some((limit, _)) => {
+                let holders: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM local_guild_member WHERE guild_id = $1 AND role = $2")
+                        .bind(guild)
+                        .bind(i16::from(role))
+                        .fetch_one(&mut *db)
+                        .await?;
+                (holders >= limit).then_some(ROLE_TAKEN)
+            },
+        },
+        Some(_) => Some(HAS_ROLE),
+    };
+    if let Some(error) = refusal {
+        return Ok(Err(error));
+    }
+    sqlx::query("UPDATE local_guild_member SET role = $1 WHERE character_id = $2 AND guild_id = $3")
+        .bind(i16::from(role))
+        .bind(member)
+        .bind(guild)
+        .execute(db)
+        .await?;
     Ok(Ok(vec![guild]))
 }
 

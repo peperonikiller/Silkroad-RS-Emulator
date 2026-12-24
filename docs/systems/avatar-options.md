@@ -1,0 +1,52 @@
+# Avatar options
+
+Switch: `avatar-options` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply and blacksmiths do not show the menu entry.
+
+It lets a player give magic options to an avatar item at a blacksmith. It needs no migration. It has not been tested with the official client or against a database yet.
+
+## Messages
+
+"Read" means that the layout was read completely from the client function at the given address. All numbers are little endian. "Text" is a byte string with a u16 length. Slots are raw bag slots, so the first bag slot is 17.
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| `B045` | Reply | NPC menu bit `1E` | Read | `00D16A90` |
+| `7046`, `B046` | Both | option `1E` opens the window | Read | `00DBF370` |
+| `34A9` | Request | u8 slot, text with the code of the option, such as `MATTR_AVATAR_STR` | Read | `00D3E340` |
+| `34AA` | Reply | `1`, u8 that is not 0, u8 slot, then the complete item as in `B034`, or `2` and u16 error | Read | `00DF83A0`, item `01062340` |
+
+The client aborts if the second byte of a success is 0. Its meaning is unknown. The server sends 1.
+
+The error texts are category `1E` in `00CD6ED0`: `E006` no room for another option, `E007` failed, `E008` only avatar items, `E00A` wrong option.
+
+## Rules
+
+- The window shows no price, and the client has no text about one. Granting is free.
+- `magicoptionassign.txt` says which options fit: 6 for hats, 20 for dresses, 2 for attachments. The value comes from the `magicoption` tables. Each option has one fixed value.
+- An item has room for as many options as its item data says (column 158).
+- Refused: an item outside the bag, an item that is no avatar item, a locked item, an option of another part, no blacksmith in range, a held bag, and a dead, casting, returning, trading or loading player.
+- The changed item is stored in one transaction. The player sees it after the commit. If the server does not learn the result of the commit, the player is disconnected and loads the stored state.
+
+## Local choices
+
+- Each option fits once on an item. The original rule is unknown.
+- The request names no NPC. The server accepts it while any blacksmith with the menu entry is in range.
+- A blacksmith is a merchant with `_SMITH` in its code name. This rule existed before.
+
+## Not built
+
+- The options have no effect on the character yet, because this server does not let players wear ordinary avatar items. Only Devil's Spirits can be worn, see [devil-spirit.md](../devil-spirit.md).
+- Attachments of kind 4 (`avatar_extra`). Their options come from a gacha machine.
+- Removing an option. The client window has no such action.
+
+## Unknown
+
+- The code in the request is inferred to be the code name of the option (`00B331E0`). If the client sends another name, the reply is `E00A`.
+
+## Test with the official client
+
+1. Give a test character a hat, a dress and an attachment. Talk to a blacksmith and open the entry for avatar options.
+2. Add an option to the dress. The tooltip should show it at once, and the gold should not change.
+3. Try the same option again, and add options until the item is full. Check the texts.
+4. Put a weapon into the window. The client or the server should refuse it.
+5. Log out and return. The options must be the same.

@@ -2,7 +2,8 @@
 //! players of other teams outside towns. `hostile_action_allowed` holds the
 //! rule. See docs/systems/free-pvp.md.
 use super::attack::{Fighter, hostile_action_allowed};
-use super::contest::{CONTESTS_OPEN, Contests};
+use super::companions::raid::Cart;
+use super::contest::{CONTESTS_OPEN, ContestKind, Contests};
 use super::party::Parties;
 use super::recovery::Recovery;
 use crate::comp::monster::Monster;
@@ -80,12 +81,21 @@ fn set_opponents(source: &mut Option<Fighter>, target: &mut Option<Fighter>, con
     }
 }
 
+/// A transport takes the side of its owner in the job robbery and in nothing
+/// else. Free PvP or a guild war does not open it. Monsters leave it alone.
+fn may_raid(attacker: Option<Fighter>, target: Entity, cart: &Cart, contests: [Option<&Contests>; 2]) -> bool {
+    let opponent = CONTESTS_OPEN && matches!(contests, [Some(a), Some(b)] if a.opposes_in(ContestKind::Job, b));
+    let victim = Fighter { id: target, team: 0, in_town: cart.in_town, opponent };
+    attacker.is_some_and(|attacker| hostile_action_allowed(Some(Fighter { team: 0, opponent, ..attacker }), Some(victim)))
+}
+
 /// Answers the free PvP rule for any two entities.
 #[derive(SystemParam)]
 pub(crate) struct Fighters<'w, 's> {
     players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>), With<Player>>,
     contests: Query<'w, 's, &'static Contests, With<Player>>,
     monsters: Query<'w, 's, (), With<Monster>>,
+    carts: Query<'w, 's, &'static Cart>,
     parties: Option<Res<'w, Parties>>,
 }
 
@@ -99,6 +109,9 @@ impl Fighters<'_, '_> {
     }
 
     pub(crate) fn allowed(&self, source: Entity, target: Entity) -> bool {
+        if let Ok(cart) = self.carts.get(target) {
+            return may_raid(self.get(source), target, cart, [source, cart.owner].map(|player| self.contests.get(player).ok()));
+        }
         let (mut attacker, mut victim) = (self.get(source), self.get(target));
         set_opponents(&mut attacker, &mut victim, [source, target].map(|player| self.contests.get(player).ok()));
         // Pets, NPCs and everything else that is no monster cannot be hurt by players.
@@ -123,13 +136,17 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>)>;
 
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
-        let (player, monster, pvp, contests) = kinds.get(entity).ok()?;
+        let (player, monster, pvp, contests, _) = kinds.get(entity).ok()?;
         Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok())), monster, contests))
     };
+    if let Ok((.., Some(cart))) = kinds.get(target) {
+        let sides = [source, cart.owner].map(|player| kinds.get(player).ok().and_then(|(_, _, _, contests, _)| contests));
+        return may_raid(get(source).and_then(|(attacker, ..)| attacker), target, cart, sides);
+    }
     match (get(source), get(target)) {
         // Pets and NPCs are neither.
         (Some((Some(_), ..)), Some((None, false, _))) => false,

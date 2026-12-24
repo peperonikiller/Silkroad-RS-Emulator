@@ -42,6 +42,11 @@ static FORTRESS_GATES: OnceCell<HashSet<String>> = OnceCell::new();
 pub struct WorldData;
 
 impl WorldData {
+    /// None also while no data is loaded, as in most tests.
+    pub(crate) fn character_code(ref_id: u32) -> Option<&'static str> {
+        CHARACTERS.get()?.find_id(ref_id).map(|character| character.common.id.as_str())
+    }
+
     pub(crate) fn load_data_from(media_pk2: &Pk2<impl std::io::Read + std::io::Seek>) -> Result<(), FileError> {
         let levels = load_level_map(media_pk2)?;
         let gold = load_gold_map(media_pk2)?;
@@ -53,6 +58,7 @@ impl WorldData {
         }
         crate::game::crafting::catalog::load(media_pk2, &items);
         crate::game::item_exchange::catalog::load(media_pk2, &items);
+        crate::game::avatar_options::load(media_pk2);
         crate::game::consignment::catalog::load(media_pk2);
         crate::game::titles::catalog::load(media_pk2);
         crate::game::devil::load(media_pk2, &items)?;
@@ -211,9 +217,11 @@ impl WorldData {
         Self::teleports().values().filter_map(move |gate| {
             let building = buildings.find_id(u32::from(gate.npc_id?.get()))?;
             (gate.active
-                && (gate.respawn_point || Self::city_gate(&gate.code))
                 && building.common.service
-                && building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0))
+                && (building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0)
+                    && (gate.respawn_point || Self::city_gate(&gate.code))
+                    || building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 1)
+                        && crate::game::fortress::catalog::is_gate(gate.ref_id)))
                 .then(|| (gate, building, fortresses.contains(&gate.code)))
         })
     }

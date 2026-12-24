@@ -14,10 +14,11 @@ Claude · Handoff · Priority 1, server first. Assigned by the lead. The officia
 - Switch `titles`: eight titles for kills, with lists, progress, wearing, the title in the spawn and title links in chat.
 - Item link IDs now start above every title ID, because both use the same mark in a chat line.
 - 3567, 70DB, 7586, 759D, 7450 and 7451 stay unhandled. The reasons are in `docs/systems/request-identification.md`.
+- After a review: title progress is sent only for achievements the client knows, and a page of the stall network waits while a purchase is being saved.
 
 ## Verification
 
-- `silkroad-agent` with `player-exchange` and `riding-horses`: 455 passed, 84 ignored, 1 failed. The failure is `every_migration_of_these_systems_is_looked_for`. Its date range ends before the new migration, and the lead widens it.
+- `silkroad-agent` with `player-exchange` and `riding-horses`, after merging `feature/remaining-systems`: 469 passed, 85 ignored, none failed.
 - `silkroad-protocol` with `v657`: 170 passed. `cargo check` of the agent without features passed.
 - Run alone with the local media archive: both `full_schedule` tests and the test of the title tables passed.
 - Not run: `stored_kills_give_one_title`, which needs a disposable migrated database. The SQL was checked by eye only.

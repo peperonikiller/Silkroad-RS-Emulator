@@ -89,6 +89,24 @@ pub(crate) fn start_scroll_teleport(
     now: Duration,
     commands: &mut Commands,
 ) {
+    let deadline = now + Duration::from_secs(timeout_secs);
+    start_teleport(entity, client, player, visibility, goals, queue, destination, None, deadline, commands);
+}
+
+/// `restore_vitals` takes effect on arrival. Without it a dead player stays dead.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn start_teleport(
+    entity: Entity,
+    client: &Client,
+    player: &mut Player,
+    visibility: &mut Visibility,
+    goals: &mut GoalTracker,
+    queue: &mut AgentStateQueue,
+    destination: Position,
+    restore_vitals: Option<super::revival::RevivalEffect>,
+    deadline: Duration,
+    commands: &mut Commands,
+) {
     let region = destination.position().region().id();
     player.character.state = SpawningState::Loading;
     *visibility = Visibility::with_radius(visibility.visibility_radius);
@@ -101,9 +119,9 @@ pub(crate) fn start_scroll_teleport(
             phase: Phase::AwaitingReset {
                 destination,
                 fare: None,
-                restore_vitals: None,
+                restore_vitals,
             },
-            deadline: now + Duration::from_secs(timeout_secs),
+            deadline,
         });
     client.send(WorldReset { region });
 }
@@ -114,6 +132,13 @@ fn teleport_position(gate: &silkroad_data::teleport::TeleportLocation) -> Positi
         Vector3::new(gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into()),
     );
     Position::new(local.to_global(), Heading::from(0u16))
+}
+
+/// Where this gate lets players out, if the server has that place.
+pub(crate) fn gate_position(gate: u16, navmesh: &Navmesh) -> Option<Position> {
+    let gate = WorldData::teleports().get(&gate).filter(|gate| gate.active)?;
+    navmesh.mesh_ref_for(gate.spawn_region)?;
+    Some(teleport_position(gate))
 }
 
 pub(crate) fn player_return_point(race: Race, saved: Option<u16>, navmesh: &Navmesh) -> Option<Position> {
@@ -231,6 +256,7 @@ pub(crate) fn begin_gate_travel(
         &mut GoalTracker, &mut AgentStateQueue, Option<&super::companions::PetKeeper>,
     ), (Without<Recovery>, Without<ReturnPointSave>)>,
     gates: Query<(&Position, Option<&ReturnGate>, Option<&crate::comp::npc::NPC>)>,
+    fortresses: super::fortress::Entrance,
     lookup: Res<EntityLookup>,
     navmesh: Res<Navmesh>,
     settings: Res<GameConfig>,
@@ -252,6 +278,12 @@ pub(crate) fn begin_gate_travel(
         if inventory.busy() || keeper.is_some_and(super::companions::PetKeeper::has_cargo) {
             client.send(GateTravelResult::Failure { code: 0x1C1C });
             continue;
+        }
+        if let GateTravelTarget::City(gate) = request.input.target {
+            if let Some(code) = fortresses.refusal(request.player, inventory, gate) {
+                client.send(GateTravelResult::Failure { code });
+                continue;
+            }
         }
         let selected_route = match request.input.target {
             GateTravelTarget::City(destination_id) => target
@@ -332,7 +364,7 @@ pub(crate) fn begin_recovery(
     mut answers: MessageReader<super::prompts::Reply>,
     mut offers: ResMut<super::revival::Offers>,
     game_time: Res<Time>,
-    mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>)>,
+    mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>, Without<super::arena::Contestant>)>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
     time: Res<Time<Real>>,
@@ -499,6 +531,7 @@ pub(crate) fn finish_reset(
             &player.position,
             &player.agent,
             settings.max_level,
+            crate::game::events::client_flags(&settings),
             &settings.masteries,
             player.hotbar,
             player.journal,

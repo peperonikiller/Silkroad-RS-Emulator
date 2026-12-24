@@ -17,11 +17,12 @@ pub(crate) struct SpawnDrop {
     pub owner: Option<EntityReference>,
     pub shared_party: Option<u32>,
     pub quest_id: Option<u32>,
+    pub trader: Option<String>,
 }
 
 impl SpawnDrop {
     pub(crate) fn new(item: Item, relative_position: GlobalLocation, owner: Option<EntityReference>) -> Self {
-        Self { item, relative_position, fallback_y: 0.0, owner, shared_party: None, quest_id: None }
+        Self { item, relative_position, fallback_y: 0.0, owner, shared_party: None, quest_id: None, trader: None }
     }
 }
 
@@ -53,6 +54,7 @@ pub(crate) fn create_drops(
                 shared_party: spawn.shared_party,
                 item: spawn.item,
                 quest_id: spawn.quest_id,
+                trader: spawn.trader.clone(),
                 claimed: false,
             },
             position: Position::new(pos, Heading(rotation)),
@@ -92,7 +94,7 @@ fn a_drop_remembers_the_character_who_owns_it() {
     let item = Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference: Box::leak(Box::new(crate::game::loot::fake_gold_item(1))),
         variance: None,
         type_data: silkroad_game_base::ItemTypeData::Gold { amount: 1 },

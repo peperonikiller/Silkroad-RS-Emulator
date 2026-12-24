@@ -1,6 +1,7 @@
 use super::pet::{Kind, Pet, PetKeeper, FULL_HUNGER};
 use crate::comp::inventory::{apply_inventory_tx, item_from_stored};
 use crate::comp::player::Player;
+use crate::game::jobs::Gain;
 use crate::persistence::{retry_rolled_back, ProgressionWrites, WriteOutcome};
 use crate::tasks::TaskCreator;
 use crate::world::WorldData;
@@ -9,7 +10,7 @@ use silkroad_data::DataEntry;
 use silkroad_game_base::{InventoryChange, Item};
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 pub(crate) struct StoredPet {
     id: i64,
@@ -51,6 +52,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
             magic: std::array::from_fn(|i| magic.get(i).copied().unwrap_or_default() as u64),
             advanced: advanced.try_into().map_err(|_| invalid())?,
             sockets: sockets.try_into().map_err(|_| invalid())?,
+            locked: false,
             durability: durability.map(|value| value.max(0) as u32),
             reference_id: reference as u32,
             upgrade_level: upgrade.try_into().map_err(|_| invalid())?,
@@ -215,9 +217,10 @@ pub(super) struct Payment {
     pub after: u64,
 }
 
-/// Store a pet, the main bag slots and the wallet of the same action together.
+/// Store a pet, the main bag slots, the wallet and the job experience of the
+/// same action together.
 pub(super) async fn commit(
-    pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange], payment: Option<Payment>,
+    pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange], payment: Option<Payment>, gain: Option<Gain>,
 ) -> WriteOutcome {
     let result = retry_rolled_back(|| async {
         let mut tx = pool.begin().await?;
@@ -230,6 +233,22 @@ pub(super) async fn commit(
                 .await?;
             // The stored wallet is not the one that the price was checked with.
             if paid.rows_affected() != 1 {
+                tx.rollback().await?;
+                return Ok(WriteOutcome::Uncertain);
+            }
+        }
+        if let Some(Gain { before, after }) = gain {
+            let grown = sqlx::query(
+                "UPDATE character_jobs SET level = $1, exp = $2 WHERE character_id = $3 AND level = $4 AND exp = $5",
+            )
+            .bind(i16::from(after.0))
+            .bind(after.1 as i64)
+            .bind(pet.character as i32)
+            .bind(i16::from(before.0))
+            .bind(before.1 as i64)
+            .execute(&mut *tx)
+            .await?;
+            if grown.rows_affected() != 1 {
                 tx.rollback().await?;
                 return Ok(WriteOutcome::Uncertain);
             }
@@ -260,52 +279,15 @@ pub(super) fn save(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &P
     });
 }
 
-/// What a change of a pet came to. Known before the next write of the account runs.
-pub(super) type Landed = Arc<OnceLock<WriteOutcome>>;
-
-/// The health to store. A kit that is still on its way decides which value is right.
-#[derive(Clone, Debug)]
-pub(super) struct LastHealth {
-    hp: u32,
-    /// The answer, and the health if the item was used up.
-    pending: Option<(Landed, u32)>,
-}
-
-impl From<u32> for LastHealth {
-    fn from(hp: u32) -> Self {
-        Self { hp, pending: None }
-    }
-}
-
-impl LastHealth {
-    pub fn after(hp: u32, landed: Landed, treated: u32) -> Self {
-        Self { hp, pending: Some((landed, treated)) }
-    }
-
-    /// Nothing to write if nobody knows whether the kit was used up. The
-    /// database then holds the kit and the old health, or the new health alone.
-    pub fn value(&self) -> Option<u32> {
-        let Some((landed, treated)) = &self.pending else { return Some(self.hp) };
-        match landed.get()? {
-            WriteOutcome::Stored => Some(*treated),
-            WriteOutcome::Rejected => Some(self.hp),
-            // A dead pet is dead in both cases.
-            WriteOutcome::Uncertain => (*treated == self.hp).then_some(self.hp),
-        }
-    }
-}
-
 /// Queue the health alone. It touches nothing that a pending change of the pet
 /// holds, so it may follow such a change at any time.
 pub(super) fn save_hp(
-    writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, pet: u64, hp: LastHealth,
+    writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, pet: u64, hp: u32,
 ) {
     let (character, pool) = (player.character.id as i32, pool.clone());
     writes.save(tasks, player.user.id, "pet health", move || {
-        // Every earlier change of the pet has its outcome by now.
-        let (pool, hp) = (pool.clone(), hp.value());
+        let pool = pool.clone();
         async move {
-            let Some(hp) = hp else { return Ok(()) };
             sqlx::query("UPDATE character_pets SET hp = $1 WHERE id = $2 AND character_id = $3")
                 .bind(hp.min(i32::MAX as u32) as i32)
                 .bind(pet as i64)

@@ -253,7 +253,7 @@ fn storage_reorder_cannot_truncate_merged_quantities() {
     let stack = |amount| Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference,
         variance: None,
         type_data: ItemTypeData::Consumable { amount },
@@ -312,12 +312,12 @@ async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
         CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, gold bigint, deletion_end timestamp);
         CREATE TEMP TABLE character_items (
             character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot));
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', locked boolean DEFAULT false, PRIMARY KEY(character_id, slot));
         CREATE TEMP TABLE account_chest (
             user_id int PRIMARY KEY, capacity smallint DEFAULT 150, gold bigint DEFAULT 0);
         CREATE TEMP TABLE account_chest_items (
             user_id int, slot smallint, item_obj_id int, upgrade_level smallint,
-            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(user_id, slot));
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', locked boolean DEFAULT false, PRIMARY KEY(user_id, slot));
         INSERT INTO characters VALUES(11, 7, 100000, NULL);
     ",
     )
@@ -334,7 +334,7 @@ async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
     let gear = |id, variance| Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference: items.find_id(id).unwrap(),
         variance: Some(variance),
         type_data: ItemTypeData::Equipment {

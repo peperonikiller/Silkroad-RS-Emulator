@@ -104,18 +104,19 @@ Kits, cures, death and revival add these:
 
 ## Rules for transports
 
-- The scrolls 43087 to 43101 and the goods 43102 to 43126 are in the shop lists of the trade merchants. Older transport scrolls of another item type stay unhandled.
-- A player needs the outfit of a hunter or thief. A thief cannot summon in a town. The level on a scroll is a job level (requirement type 6, used by these scrolls only). The donkey, the lizard and the behemoth have none. Nothing raises the job level yet, so the others cannot be used.
+- The scrolls 43087 to 43101 and the goods 43102 to 43126 are in the shop lists of the trade merchants. The client places none of these merchants, so the server does, see [jobs](jobs.md). Older transport scrolls of another item type stay unhandled.
+- A player needs the outfit of a hunter or thief. A thief cannot summon in a town. The level on a scroll is a job level (requirement type 6, used by these scrolls only). The donkey, the lizard and the behemoth have none. The job level grows with sold goods, see [jobs](jobs.md).
 - One transport at a time. It walks behind its owner. Riding it is refused.
 - Goods exist only in a transport. The merchant must sell goods to buy any. The price comes from the shop list of the server, the outfit is checked again, and goods, wallet and answer belong to one transaction.
-- Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged.
+- Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged. They fall to the ground only when the transport is destroyed.
 - The outfit cannot be changed while a transport is out. If it is gone for another reason, the transport leaves.
 - Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. Stored goods hold nobody back who has no job, or while the switch `jobs` is off. A return after death is allowed, and the transport follows.
 - A return scroll or recall that is still counting down ends when a transport appears.
 - A guild recall is refused with a transport or stored goods.
 - Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
-- Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are never lost. On death the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
-- A transport cannot be hurt, so its health is always full and a kit is refused with `187A`. Robbing it needs player fights, which are allowed only through free PvP.
+- Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are lost only with a destroyed transport. On the death of the owner the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
+- Only the robbery between jobs can hurt a transport, see [jobs](jobs.md). With `job_robbery = false` nothing can. Then thieves trade at the normal merchants.
+- A kit heals a transport that was hit. At full health it is refused with `187A`. States never stay on a transport, so there is nothing to cure. It starts with full health each time it is called.
 
 ## Rules for attack pets
 
@@ -186,7 +187,6 @@ These need the switch `pet_extras`.
 | 715F | Not a pet request, see below |
 | 758A, 758B, 7591 | Not pet requests either, see [item-exchange](item-exchange.md) |
 | 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |
-| Robbery | Goods on the ground and attacks on a transport are not built |
 
 ### 715F
 

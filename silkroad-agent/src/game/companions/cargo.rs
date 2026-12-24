@@ -24,6 +24,12 @@ pub(crate) fn may_buy(enabled: bool, shop: u32, operation: &Operation) -> Result
     if is_trade_goods(item) { Err(Error::NoTransport) } else { Ok(()) }
 }
 
+/// Whether goods of this kind come from this merchant. Bringing them back to
+/// where they are sold is no trade.
+pub(super) fn sold_here(shop: u32, goods: u32) -> bool {
+    (0..16).any(|tab| (0..100).any(|slot| WorldData::get_npc_shop_item(shop, tab, slot).is_some_and(|offer| offer.item_id == goods)))
+}
+
 /// A checked trade: the cargo and the wallet afterwards, and what to answer.
 pub(super) struct Deal {
     pub pet: Pet,
@@ -51,7 +57,7 @@ pub(super) fn plan(
             let bought = Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3],
+                sockets: [-1; 3], locked: false,
                 reference,
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount },
@@ -71,11 +77,21 @@ pub(super) fn plan(
             };
             Ok(Deal { pet, gold, reply })
         },
-        Operation::SellCargo { pet: uid, slot, amount, npc_unique_id } => {
+        Operation::SellCargo { .. } => {
             // More tabs and slots than any shop list has.
             if !(0..16).any(|tab| (0..100).any(|slot| goods(tab, slot).is_some())) {
                 return Err(Error::NoTradeGoodsDealer);
             }
+            sell(pet, gold, operation)
+        },
+        _ => Err(Error::InvalidTarget),
+    }
+}
+
+/// Take goods out of a transport for a buyer who is known to want them.
+pub(super) fn sell(mut pet: Pet, gold: u64, operation: Operation) -> Result<Deal, Error> {
+    match operation {
+        Operation::SellCargo { pet: uid, slot, amount, npc_unique_id } if pet.kind == Kind::Transport => {
             let held = *pet.bag.get(slot).ok_or(Error::InvalidTarget)?;
             let left = held.stack_size().checked_sub(amount).filter(|_| amount > 0).ok_or(Error::InvalidTarget)?;
             // Local choice: the sale price of the item data, everywhere.

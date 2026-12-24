@@ -1,7 +1,8 @@
-//! Skill, mastery and recipe changes that share a transaction with the bag.
+//! Skill, mastery, recipe and event count changes that share a transaction with the bag.
 use super::*;
 use crate::comp::skill::SkillBook;
 use crate::game::crafting::KnownRecipes;
+use crate::game::events::claims::{Claim, Claims};
 
 /// The new values are complete, not differences, so that the stored state
 /// equals the live state from which the change was planned.
@@ -10,6 +11,7 @@ pub(in crate::game) enum Progress {
     Skill { group: u32, from: u8, to: u8, refund: u32, sp: u32 },
     Mastery { mastery: u32, to: u8, refund: u32, sp: u32 },
     Recipe { recipe: u32 },
+    Event(Claim),
 }
 
 pub(super) type ProgressParts = (
@@ -17,11 +19,12 @@ pub(super) type ProgressParts = (
     Option<&'static mut MasteryKnowledge>,
     Option<&'static mut SP>,
     Option<&'static mut KnownRecipes>,
+    Option<&'static mut Claims>,
 );
 
 impl Progress {
     pub(super) fn moves_points(&self) -> bool {
-        !matches!(self, Self::Recipe { .. })
+        !matches!(self, Self::Recipe { .. } | Self::Event(_))
     }
 
     /// False when the stored state is not the one that the change was planned for.
@@ -30,6 +33,9 @@ impl Progress {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         character: i32,
     ) -> Result<bool, sqlx::Error> {
+        if let Self::Event(claim) = self {
+            return claim.write(&mut **tx, character).await;
+        }
         let changed = match *self {
             Self::Skill { group, from, to: 0, .. } => {
                 sqlx::query("DELETE FROM character_skills WHERE character_id = $1 AND skill_group_id = $2 AND level = $3")
@@ -70,6 +76,7 @@ impl Progress {
                     .execute(&mut **tx)
                     .await?
             },
+            Self::Event(_) => return Ok(false),
         };
         if changed.rows_affected() != 1 {
             return Ok(false);
@@ -86,7 +93,7 @@ impl Progress {
     }
 
     /// Skill points that the player gained meanwhile stay, so add the refund.
-    pub(super) fn apply(self, (skills, masteries, points, recipes): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>) {
+    pub(super) fn apply(self, (skills, masteries, points, recipes, claims): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>) {
         let refund = match self {
             Self::Skill { group, to, refund, .. } => {
                 if let Some(skills) = skills {
@@ -103,6 +110,12 @@ impl Progress {
             Self::Recipe { recipe } => {
                 if let Some(recipes) = recipes {
                     recipes.learn(recipe);
+                }
+                return;
+            },
+            Self::Event(claim) => {
+                if let Some(claims) = claims {
+                    claims.record(claim);
                 }
                 return;
             },
