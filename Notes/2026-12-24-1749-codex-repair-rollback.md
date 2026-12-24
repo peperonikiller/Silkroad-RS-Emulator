@@ -1,6 +1,6 @@
 # Paid Repair All rollback
 
-Codex · In progress · Roadmap priority 1, stage 2. Check both damaged items and gold after a rejected debit.
+Codex · Handoff · Roadmap priority 1, stage 2. Check both damaged items and gold after a rejected debit.
 
 **Branch and pull request** `test/repair-all-debit-rollback`
 
@@ -14,7 +14,7 @@ Force a database failure on a 62 gold Repair All with a worn equipped sword and 
 
 ## Verification
 
-Pending disposable PostgreSQL and local 1.696 item data. Live official and Rust clients pending.
+Workspace check passed. Default server suites passed 833 tests with 106 ignored. Separate checkout, merchant and equipment run passed 46 tests, including the rollback, fresh retry and stale write rejection, using isolated PostgreSQL 16 temporary tables and local 1.696 data. Used an offline vendored workspace with the current main checkout test file. Official and Rust live UI and reconnect pending. No migration, restart or client change required.
 
 ## Next
 
