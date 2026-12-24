@@ -53,6 +53,7 @@ pub(crate) mod guild_storage;
 pub(crate) mod social;
 pub(crate) mod drop;
 pub(crate) mod exp;
+pub(crate) mod events;
 pub(crate) mod hwan;
 mod hotbar;
 pub(crate) mod devil;
