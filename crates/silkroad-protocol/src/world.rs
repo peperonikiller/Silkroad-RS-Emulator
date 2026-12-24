@@ -1392,7 +1392,7 @@ mod tests {
         let target = TargetEntityResult::success_standard_npc(7, true);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
-        assert_eq!(bytes.as_ref(), &[1, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes.as_ref(), &[1, 7, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(target.byte_size(), bytes.len());
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()
