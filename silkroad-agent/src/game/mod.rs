@@ -82,7 +82,7 @@ mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
 mod unique;
-mod visibility;
+pub(crate) mod visibility;
 
 pub(crate) struct GamePlugin;
 

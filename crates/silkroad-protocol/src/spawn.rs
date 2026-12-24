@@ -751,6 +751,7 @@ pub enum EntityTypeSpawnData {
         unknown_8a6: u8,
         unknown_8aa: u8,
         stall_flag: u8,
+        /// The guild name, read at 00A11A9E. The title of the member is in `guild`.
         guild_title: String,
         guild: GuildInformation,
         unknown_8a4: u8,

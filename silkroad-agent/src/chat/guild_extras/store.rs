@@ -1,7 +1,9 @@
 //! The guild transactions. Each one reads grade, rights, level and points
 //! again behind the lock that every other guild command takes.
 use super::rules::*;
+use super::history::record;
 use crate::persistence::WriteOutcome;
+use silkroad_protocol::guild_events::SPENT_ON_LEVEL;
 use silkroad_protocol::guild_extras::*;
 use sqlx::{PgConnection, PgPool};
 
@@ -329,7 +331,8 @@ pub(super) async fn try_raise(
     sqlx::query("UPDATE local_guild SET level = level + 1, points = points - $1 WHERE id = $2")
         .bind(points as i32)
         .bind(guild)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
+    record(db, guild, actor, points as i32, SPENT_ON_LEVEL).await?;
     Ok(Raised::Saved { cost })
 }

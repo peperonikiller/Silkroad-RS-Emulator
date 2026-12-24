@@ -21,6 +21,7 @@ pub(super) const FOUNDER_LEVEL: u16 = 0x4c2a;
 pub(super) const JOINER_LEVEL: u16 = 0x4c2b;
 pub(super) const FEW_GOLD: u16 = 0x4c31;
 pub(super) const FEW_POINTS: u16 = 0x4c32;
+pub(super) const NO_ELECTION: u16 = 0x4c33;
 pub(super) const BAD_LETTERS: u16 = 0x4c4d;
 pub(super) const TOO_FAR: u16 = 0x4c60;
 

@@ -90,7 +90,7 @@ pub(crate) fn visibility_update(
 }
 
 pub(crate) fn player_visibility_update(
-    guilds:Res<crate::chat::guild::Directory>,
+    plates: Option<Res<crate::chat::guild_extras::Plates>>,
     mut query: Query<(&Client, &GameEntity, &mut Visibility), Without<Recovery>>,
     lookup: Query<
         (
@@ -165,6 +165,7 @@ pub(crate) fn player_visibility_update(
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let plate = plates.as_ref().and_then(|plates| plates.0.get(&added));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::character(
                         entity.ref_id,
                         player.character.scale,
@@ -182,8 +183,9 @@ pub(crate) fn player_visibility_update(
                         state,
                         player.character.name.clone(),
                         PlayerKillState::None,
-                        String::new(),
-                        guilds.0.get(&added).map(|(id,name)| GuildInformation::new(*id,name.clone(),0,0,0,0)).unwrap_or_default(),
+                        // 00A114E0 reads the guild name here and the title after the ID.
+                        plate.map(|plate| plate.name.clone()).unwrap_or_default(),
+                        plate.map_or_else(GuildInformation::default, |plate| plate.information()),
                     )));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();

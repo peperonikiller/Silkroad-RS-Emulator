@@ -398,6 +398,84 @@ fn members_receive_differences_and_a_roster_only_when_they_need_one() {
 }
 
 #[test]
+fn a_failed_read_after_a_change_runs_again_later() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    app.world_mut().resource_mut::<Queue>().sync(vec![9]);
+    let failed = |app: &App| app.world().resource::<Queue>().retry_at > Duration::ZERO;
+    app.update();
+    assert!(app.world().resource::<Queue>().stale.is_empty());
+    run_until(&mut app, failed);
+    let state = |app: &App| {
+        let queue = app.world().resource::<Queue>();
+        (queue.stale.iter().copied().collect::<Vec<_>>(), queue.active.is_some())
+    };
+    app.update();
+    assert_eq!(state(&app), (vec![9], false), "it waits");
+    app.world_mut().resource_mut::<Time>().advance_by(SYNC_RETRY);
+    app.update();
+    assert_eq!(state(&app), (vec![], true));
+}
+
+#[test]
+fn the_guild_stays_the_same_during_a_vote() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let mut config = crate::config::GameConfig::default();
+    config.systems.guild_extras = true;
+    app.insert_resource(config);
+    let (one, one_peer) = join(&mut app, 1, "One");
+    let (two, two_peer) = join(&mut app, 2, "Two");
+    for player in [one, two] {
+        app.world_mut().resource_mut::<Queue>().last.insert(player, default());
+    }
+    let person = |id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new() });
+    let mut sheet = Sheet { guild: 9, people: [person(1), person(2)].into(), ..default() };
+    let states = |sheet: &Sheet| -> States {
+        let mut state = guild(1).0;
+        state.status.clear();
+        let entry = (state, guild(1).1, sheet.clone());
+        [(1, entry.clone()), (2, entry)].into()
+    };
+    let vote = Election::new(4, vec![1, 2], Duration::ZERO);
+    app.world_mut().resource_mut::<Queue>().elections.insert(9, vote);
+    // A roster that arrives during the vote names it.
+    finish_job(&mut app, one, REFRESH, states(&sheet));
+    let votes = received::<GuildRoster>(&one_peer).remove(0).votes;
+    assert_eq!((votes.len(), votes[0].key, votes[0].remaining_ms), (1, 4, 600_000));
+    app.update();
+    opcodes(&one_peer);
+    opcodes(&two_peer);
+
+    for (op, error) in [(LEAVE, 0x4c38), (REMOVE, 0x4c39), (TRANSFER, 0x4c06), (INVITE, 0x4c06)] {
+        let request = GuildRequest { op, guild: 9, argument: "2".into() };
+        app.world_mut().resource_mut::<Queue>().jobs.push_back((one, request));
+        app.update();
+        let packet = one_peer.sent().unwrap();
+        let result = match op {
+            LEAVE => packet.into_packet::<GuildLeaveReply>().ok().unwrap().result,
+            REMOVE => packet.into_packet::<GuildKickReply>().ok().unwrap().result,
+            TRANSFER => packet.into_packet::<GuildTransferReply>().ok().unwrap().result,
+            _ => packet.into_packet::<GuildInviteReply>().ok().unwrap().result,
+        };
+        assert!(matches!(result, GuildAck::Failure { error: code } if code == error));
+        assert!(app.world().resource::<Queue>().active.is_none());
+    }
+
+    // An alliance would need a new roster. It waits for the end of the vote.
+    let info = |id| silkroad_protocol::guild_extras::AllianceInfo { id, emblem: 0, leader: 9, guilds: vec![] };
+    sheet.alliance = Some(info(1));
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
+    assert!(opcodes(&two_peer).is_empty());
+
+    // Other people than at the start end it before the new roster arrives.
+    sheet.people.remove(&2);
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
+    assert_eq!(opcodes(&two_peer), [0x3908, 0x34b3, 0x3101, 0x34b4, 0x3102]);
+    assert!(app.world().resource::<Queue>().elections.is_empty());
+}
+
+#[test]
 fn while_the_switch_is_off_nobody_is_told_about_presence() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime);

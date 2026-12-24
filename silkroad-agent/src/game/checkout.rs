@@ -1,6 +1,7 @@
 //! Hold inventory moves, merchant, portable repair and storage replies until all changes commit.
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
+use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
 use crate::game::chest::Vault;
 use crate::game::guild_storage::{self, GuildStorage};
@@ -85,6 +86,7 @@ pub(in crate::game) struct Draft {
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
     guild: Option<u32>,
+    pub bill: Option<Bill>,
 }
 
 impl Draft {
@@ -149,6 +151,7 @@ impl Draft {
             before: gold.amount(),
             storage: None,
             guild: None,
+            bill: None,
         }
     }
 }
@@ -189,6 +192,7 @@ struct Commit {
     after: u64,
     storage: Option<StorageEdit>,
     vault: Vault,
+    bill: Option<Bill>,
     slots: Vec<i16>,
     expected: Vec<Stored>,
     changes: Vec<InventoryChange>,
@@ -252,6 +256,7 @@ impl Commit {
                 Some(guild) => Vault::Guild { guild: guild as i32, holder: character as i32 },
                 None => Vault::Account(account),
             },
+            bill: draft.bill,
             slots: bag,
             expected: slots.into_values().flatten().collect(),
             changes,
@@ -276,6 +281,13 @@ impl Commit {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
             .execute(&mut *tx)
             .await?;
+        if let Some(bill) = self.bill {
+            // First, because every guild command takes this lock before a character.
+            if !spend(&mut tx, bill, self.character as i32).await? {
+                tx.rollback().await?;
+                return Ok(Outcome::RolledBack);
+            }
+        }
         let owner = sqlx::query(
             "SELECT id FROM characters WHERE id=$1 AND user_id=$2 AND gold=$3 AND deletion_end IS NULL FOR UPDATE",
         )
@@ -418,6 +430,7 @@ pub(crate) fn finish(
     )>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    mut spent: Option<ResMut<Spent>>,
 ) {
     for i in (0..pending.0.len()).rev() {
         let job = &mut pending.0[i];
@@ -459,6 +472,9 @@ pub(crate) fn finish(
         let Order {
             draft, receipt, write, ..
         } = pending.0.swap_remove(i);
+        if let (Outcome::Saved, Some(bill), Some(spent)) = (&result, draft.bill, &mut spent) {
+            spent.0.push(bill.guild);
+        }
         if let Ok((mut bag, mut wallet, client, player, chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
             if matches!(result, Outcome::Saved) {

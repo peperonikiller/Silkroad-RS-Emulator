@@ -109,6 +109,7 @@ pub(crate) fn handle_inventory_input(
     mut store: checkout::Store,
     mut commands: Commands,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    treasury: crate::chat::guild_extras::Treasury,
 ) {
     // The bag and wallet stay locked until the player is gone, so the final save
     // cannot overwrite what the database really has.
@@ -318,9 +319,12 @@ pub(crate) fn handle_inventory_input(
                 let mut draft = checkout::Draft::new(&inventory, *gold);
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
-                    .and_then(|shop| merchant::trade(
-                        &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
-                    ));
+                    .and_then(|shop| {
+                        draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
+                        merchant::trade(
+                            &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
+                        )
+                    });
                 match result {
                     Ok(response) => {
                         store.submit(
@@ -739,6 +743,9 @@ pub(crate) fn handle_item_use_input(
         };
 
         if settings.systems.companions && super::companions::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {
             continue;
         }
         if inventory.busy() {

@@ -5,6 +5,7 @@ use crate::comp::net::Client;
 use silkroad_protocol::guild_extras::{
     AllianceGuild, AllianceInfo, GuildInfo, MemberInfo, Notice, TitleChange,
 };
+use silkroad_protocol::guild_events::OpenVote;
 use silkroad_protocol::local_guild::{GuildBegin, GuildChange, GuildEnd, GuildRoster, GuildRow, GuildState};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -99,7 +100,13 @@ impl Sheet {
         }
     }
 
-    pub(in crate::chat) fn send_roster(&self, state: &GuildState, members: Vec<GuildRow>, client: &Client) {
+    pub(in crate::chat) fn send_roster(
+        &self,
+        state: &GuildState,
+        members: Vec<GuildRow>,
+        votes: Vec<OpenVote>,
+        client: &Client,
+    ) {
         client.send(GuildBegin);
         client.send(GuildRoster {
             id: state.guild,
@@ -111,7 +118,7 @@ impl Sheet {
             emblem: 0,
             flags: 0,
             members,
-            alliances: 0,
+            votes,
         });
         client.send(GuildEnd);
         if let Some(alliance) = &self.alliance {
@@ -136,6 +143,21 @@ impl Presence {
         self.0 = now;
         changes.into_iter().map(|(id, offline)| MemberInfo::offline(id, offline)).collect()
     }
+}
+
+/// These guilds and every guild that is allied with one of them.
+pub(in crate::chat) async fn with_allies(db: &mut PgConnection, guilds: Vec<i32>) -> Result<Vec<i32>, sqlx::Error> {
+    if guilds.is_empty() {
+        return Ok(guilds);
+    }
+    sqlx::query_scalar(
+        "SELECT unnest($1::integer[]) UNION
+         SELECT o.guild_id FROM local_alliance_guild p
+         JOIN local_alliance_guild o ON o.alliance_id = p.alliance_id WHERE p.guild_id = ANY($1)",
+    )
+    .bind(guilds)
+    .fetch_all(db)
+    .await
 }
 
 /// The sheets of these guilds without their people.

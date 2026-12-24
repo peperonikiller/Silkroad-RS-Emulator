@@ -3,6 +3,7 @@ pub mod attendance;
 pub mod auth;
 pub mod character;
 pub mod chat;
+pub mod guild_events;
 pub mod guild_extras;
 pub mod local_guild;
 pub mod mail;
