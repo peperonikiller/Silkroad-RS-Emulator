@@ -288,8 +288,11 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
-                let can_reach = stroll.is_none()
-                    || navmesh.clear_segment(position.location(), target_pos.location(), |_| true);
+                let can_reach = if stroll.is_none() {
+                    !navmesh.separated(position, target_pos)
+                } else {
+                    navmesh.clear_segment(position, target_pos, |_| true)
+                };
 
                 if inventory.is_some() && goal.should_notify() && moving.is_none() {
                     tracing::info!(source = game_entity.unique_id, skill = skill.ref_id, distance = range_to_target.sqrt(), range, can_reach, "attack goal");
@@ -307,7 +310,8 @@ pub(crate) fn apply_goal(
                     };
                     let new_target_position = if let Some(stroll) = stroll {
                         let allowed = |point| stroll.in_pursuit_area(point);
-                        let Some(wp) = navmesh.next_waypoint(position.location(), destination, allowed) else {
+                        let goal_spot = destination.with_y(target_pos.position().y);
+                        let Some(wp) = navmesh.next_waypoint(position, goal_spot, allowed) else {
                             goal.reset();
                             continue;
                         };
@@ -324,10 +328,10 @@ pub(crate) fn apply_goal(
                     };
                     let new_height = if stroll.is_some() {
                         navmesh
-                            .height_for(new_target_position)
+                            .footing(position.position(), new_target_position)
                             .unwrap_or(target_pos.position().y)
                     } else {
-                        match navmesh.height_for(new_target_position) {
+                        match navmesh.footing(position.position(), new_target_position) {
                             Some(terrain_y) => target_pos.position().y.max(terrain_y),
                             None => target_pos.position().y,
                         }
@@ -354,12 +358,17 @@ pub(crate) fn apply_goal(
                             if idle.is_none() {
                                 continue;
                             }
-                            if let Some(next) = navmesh.next_waypoint(position.location(), target_pos.to_location(), |point| {
+                            if let Some(next) = navmesh.next_waypoint(position, *target_pos, |point| {
                                 stroll.map_or(!is_town(point.region()), |stroll| {
                                     stroll.in_pursuit_area(point) || (stroll.returning && !is_town(point.region()))
                                 })
                             }) {
-                                let height = navmesh.walkable_height(next).unwrap_or(target_pos.0.y);
+                                let height = if next.region().is_dungeon() {
+                                    navmesh.footing(position.position(), next)
+                                } else {
+                                    navmesh.walkable_height(next)
+                                };
+                                let height = height.unwrap_or(target_pos.0.y);
                                 next_state = Some(AgentState::Moving(MovementTarget::Location(next.with_y(height))));
                             } else {
                                 goal.reset();
@@ -401,7 +410,7 @@ pub(crate) fn apply_goal(
                     continue;
                 }
 
-                if target_pos.distance_to(position) <= range.powf(2.0) {
+                if target_pos.distance_to(position) <= range.powf(2.0) && !navmesh.separated(position, target_pos) {
                     if idle.is_some() || moving.is_some() {
                         let next_state = AgentState::PickingUp((*args).into());
                         state.push(Transition::create(next_state, TransitionPriority::Default, true));
@@ -410,7 +419,7 @@ pub(crate) fn apply_goal(
                     let my_location = position.location();
                     let target_movement_pos = my_location.point_in_line_with_range(target_pos.location(), range - 0.1);
 
-                    let target_height = match navmesh.height_for(target_movement_pos) {
+                    let target_height = match navmesh.footing(position.position(), target_movement_pos) {
                         Some(terrain_y) => target_pos.position().y.max(position.position().y).max(terrain_y),
                         None => target_pos.position().y,
                     };
@@ -439,7 +448,7 @@ pub(crate) fn apply_goal(
                         target_pos.location(),
                         args.distance_squared.sqrt(),
                     );
-                    let height = match navmesh.height_for(target_location) {
+                    let height = match navmesh.footing(position.position(), target_location) {
                         Some(terrain_y) => target_pos.position().y.max(terrain_y),
                         None => target_pos.position().y,
                     };
@@ -475,7 +484,7 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
-                if position.distance_to(target_pos) <= range * range {
+                if position.distance_to(target_pos) <= range * range && !navmesh.separated(position, target_pos) {
                     // Nothing is paid yet. The ordinary request path checks everything again.
                     requests.write(PlayerInputEvent::new(entity, PerformAction::Do(DoActionType::UseSkill {
                         ref_id: args.skill.ref_id,
@@ -484,7 +493,7 @@ pub(crate) fn apply_goal(
                     goal.reset();
                 } else if !rooted {
                     let destination = position.location().point_in_line_with_range(target_pos.location(), (range - 5.0).max(5.0));
-                    let height = match navmesh.height_for(destination) {
+                    let height = match navmesh.footing(position.position(), destination) {
                         Some(terrain_y) => target_pos.position().y.max(terrain_y),
                         None => target_pos.position().y,
                     };

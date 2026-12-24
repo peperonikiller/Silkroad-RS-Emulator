@@ -138,14 +138,7 @@ pub(crate) fn player_visibility_update(
                     };
                     match moving.map(|moving| moving.parameter) {
                         Some(MovementTarget::Location(destination)) if !dead => {
-                            let local = destination.to_local();
-                            EntityMovementState::moving(
-                                mode,
-                                local.0.id(),
-                                local.1.x.round().clamp(0.0, 1920.0) as u16,
-                                local.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
-                                local.1.z.round().clamp(0.0, 1920.0) as u16,
-                            )
+                            crate::comp::pos::seen_moving(mode, destination.to_local())
                         },
                         _ => EntityMovementState::standing(mode, 0, pos.rotation().into()),
                     }

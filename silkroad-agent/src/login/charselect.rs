@@ -415,6 +415,8 @@ pub(crate) fn handle_character_join_received(
         let location = loaded.location;
         let spawn_xy = LocalLocation((location.region).into(), Vector2::new(location.x, location.z));
         let spawn_y = match navmesh.height_for(spawn_xy) {
+            // The place is checked below, on the floor where the player was.
+            _ if spawn_xy.0.is_dungeon() => location.y,
             Some(terrain_y) if location.y < terrain_y - 5.0 => terrain_y,
             _ => location.y,
         };
@@ -427,6 +429,8 @@ pub(crate) fn handle_character_join_received(
             Heading::from(location.heading),
         );
         let position = crate::game::arena::rescue(position, &player, &navmesh);
+        let position =
+            crate::game::caves::settle(position, player.character.race, player.return_teleport_id, &navmesh);
         let agent = Agent::from_character_data(character_data);
         let game_entity = GameEntity {
             ref_id: loaded.reference_id,

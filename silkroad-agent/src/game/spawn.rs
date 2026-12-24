@@ -34,7 +34,12 @@ pub(crate) fn do_spawn_mobs(
             .find_id(event.ref_id)
             .expect("Should have character definition for monster spawn.");
         let unique_id = id_pool.request_id().unwrap();
-        let height = mesh.height_for(event.location).unwrap_or(0.0);
+        let near = event.beside.map(|near| near.position());
+        let height = match near {
+            Some(near) if near.region().is_dungeon() => mesh.footing(near, event.location),
+            _ => mesh.height_for(event.location),
+        };
+        let height = height.unwrap_or_else(|| near.map_or(0.0, |near| near.0.y));
         let position = event.location.with_y(height);
 
         if character_def.rarity == EntityRarityType::Unique {

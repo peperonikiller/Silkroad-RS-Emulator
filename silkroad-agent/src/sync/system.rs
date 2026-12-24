@@ -20,7 +20,7 @@ use silkroad_game_base::{Heading, LocalPosition, MovementSpeed};
 use silkroad_protocol::character::CharacterStatsMessage;
 use silkroad_protocol::combat::ReceiveExperience;
 use silkroad_protocol::movement::{
-    EntityMovementInterrupt, MovementDestination, MovementSource, PlayerMovementResponse,
+    EntityMovementInterrupt, MovementDestination, PlayerMovementResponse,
 };
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
@@ -326,18 +326,13 @@ pub(crate) fn collect_movement_starts(
                 };
                 let proj_loc = silkroad_game_base::GlobalLocation(pos.location().0 + dir_vec * 400.0);
                 let proj_y = navmesh
-                    .height_for(proj_loc.to_local())
+                    .footing(pos.position(), proj_loc)
                     .unwrap_or(pos.position().0.y);
                 let local_dest = proj_loc.with_y(proj_y).to_local();
                 let local_cur = pos.position().to_local();
                 let self_pkt = PlayerMovementResponse::new(
                     game_entity.unique_id,
-                    MovementDestination::location(
-                        local_dest.0.id(),
-                        local_dest.1.x.round().clamp(0.0, 1920.0) as u16,
-                        local_dest.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
-                        local_dest.1.z.round().clamp(0.0, 1920.0) as u16,
-                    ),
+                    crate::comp::pos::destination(local_dest),
                     None,
                 );
                 let others_pkt = create_movement_packet(
@@ -387,28 +382,13 @@ fn create_movement_packet(entity: &GameEntity, update: MovementUpdate) -> Player
     match update {
         MovementUpdate::StartMove(current, target) => PlayerMovementResponse::new(
             entity.unique_id,
-            MovementDestination::location(
-                target.0.id(),
-                target.1.x.round().clamp(0.0, 1920.0) as u16,
-                target.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
-                target.1.z.round().clamp(0.0, 1920.0) as u16,
-            ),
-            Some(MovementSource::new(
-                current.0.id(),
-                (current.1.x * 10.).round().clamp(0.0, 19200.0) as u16,
-                current.1.y,
-                (current.1.z * 10.).round().clamp(0.0, 19200.0) as u16,
-            )),
+            crate::comp::pos::destination(target),
+            Some(crate::comp::pos::source(current)),
         ),
         MovementUpdate::StartMoveTowards(current, direction) => PlayerMovementResponse::new(
             entity.unique_id,
             MovementDestination::direction(true, direction.into()),
-            Some(MovementSource::new(
-                current.0.id(),
-                (current.1.x * 10.).round().clamp(0.0, 19200.0) as u16,
-                current.1.y,
-                (current.1.z * 10.).round().clamp(0.0, 19200.0) as u16,
-            )),
+            Some(crate::comp::pos::source(current)),
         ),
         MovementUpdate::StopMove(heading) | MovementUpdate::Turn(heading) => PlayerMovementResponse::new(
             entity.unique_id,

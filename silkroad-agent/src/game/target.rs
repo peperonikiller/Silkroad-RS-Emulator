@@ -133,11 +133,16 @@ pub(crate) fn player_update_target(
                     ) {
                         menu |= 1u64 << GATE_MENU_BIT_TRAVEL;
                     }
-                    client.send(TargetEntityResponse::new(TargetEntityResult::success_teleport_gate(
+                    let mut reply = TargetEntityResult::success_teleport_gate(
                         target.unique_id,
                         menu,
                         gate.has_tax.then_some(0),
-                    )));
+                    );
+                    if model.is_some_and(|model| silkroad_protocol::world::TEMPLE_GATES.contains(&model.ref_id)) {
+                        // The players inside are not counted. The client shows the numbers from 30 on.
+                        reply = reply.with_gate_crowd(0, 0);
+                    }
+                    client.send(TargetEntityResponse::new(reply));
                     ClientWindows::dialogue_shown(&mut cmd, entity);
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;

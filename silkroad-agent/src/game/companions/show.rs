@@ -178,16 +178,7 @@ impl Active {
 
     fn spawn(&self, pet: &Pet, owner_name: &str) -> EntitySpawn {
         let movement = match self.destination {
-            Some(target) => {
-                let local = target.to_local();
-                EntityMovementState::moving(
-                    MovementType::Running,
-                    local.0.id(),
-                    local.1.x.round().clamp(0.0, 1920.0) as u16,
-                    local.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
-                    local.1.z.round().clamp(0.0, 1920.0) as u16,
-                )
-            },
+            Some(target) => crate::comp::pos::seen_moving(MovementType::Running, target.to_local()),
             None => self.position.as_standing(),
         };
         let entity_state = EntityState {

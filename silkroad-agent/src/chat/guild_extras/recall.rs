@@ -206,7 +206,7 @@ pub(super) fn answers(
         let free = !health.is_dead()
             && player.character.state == SpawningState::Finished
             && directory.0.get(&entity).is_some_and(|guild| guild.0 == call.guild)
-            && !position.position().region().is_dungeon()
+            && position.copy_number() == 0
             && !bag.busy()
             && !exchanges.busy(entity)
             && !status.is_action_blocked()

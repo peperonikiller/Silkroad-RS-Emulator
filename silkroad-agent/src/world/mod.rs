@@ -45,6 +45,8 @@ pub(crate) fn packed_test_items() -> &'static silkroad_data::DataMap<silkroad_da
 mod lookup;
 pub(crate) mod monster_data;
 mod spawning;
+#[cfg(test)]
+pub(crate) use spawning::spawn_monsters;
 
 pub(crate) const BLOWFISH_KEY: &str = "169841";
 
@@ -152,11 +154,17 @@ impl Plugin for WorldPlugin {
             }
         }
         let mut npcs: NpcPositionList = NpcPosition::from(&media_pk2).unwrap().into();
-        let navmesh =
-            NavmeshBuilder::build_filtered(&data_pk2, |region| !effective_disabled_regions.contains(&region.id()))
-                .expect("Should be able to load navmesh from data");
+        let caves = app.world().resource::<GameConfig>().systems.caves;
+        if caves {
+            crate::game::caves::load(&media_pk2).expect("Should be able to load event zones");
+        }
+        let navmesh = NavmeshBuilder::build_filtered(&data_pk2, |region| {
+            !effective_disabled_regions.contains(&region.id()) && (caves || !region.is_dungeon())
+        })
+        .expect("Should be able to load navmesh from data");
         tracing::info!(
             loaded_regions = navmesh.region_count(),
+            loaded_dungeons = navmesh.dungeon_count(),
             disabled_regions = effective_disabled_regions.len(),
             "World navigation loaded"
         );

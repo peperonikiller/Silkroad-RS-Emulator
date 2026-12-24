@@ -26,11 +26,12 @@ Entrance by NPC 42398, gate 340 to 341, region 801A, level 70 and more. A party 
 
 ## Why it is not built
 
-- **No floor.** Region 801A is a dungeon region. The server loads no floor and walls for those. Monsters could neither walk nor attack, and the server could not check where a player walks.
-- **Movement in dungeon regions.** The client probably sends and reads wider coordinates there. That form of `7021` and `B021` was not read, and the server knows only the form of the open world.
-- **The spot of a released boss** is not in the data that was read.
+The floor and the movement in dungeon regions exist now, see [caves and dungeons](caves.md). What is missing:
 
-The copies of a map from [dungeon calls](dungeon-calls.md) can carry this dungeon once the first two exist. The ordinary travel list refuses gates 340 and 341.
+- **The spot of a released boss** is not in the data that was read. The six records of the region are the five stones and the way out.
+- **What a boss does after its release,** such as its helpers and the end of a run, is not in the data either.
+
+The copies of a map from [dungeon calls](dungeon-calls.md) can carry this dungeon once both are known. The ordinary travel list refuses gates 340 and 341.
 
 ## Test with the official client
 

@@ -286,7 +286,7 @@ pub(super) fn auras(
                     && !life.is_dead()
                     && d <= f32::from(radius).powi(2)
                     && !is_town(to.location().region())
-                    && nav.clear_segment(pos.location(), to.location(), |_| true)
+                    && nav.clear_segment(pos, to, |_| true)
                 {
                     targets.push((d, target));
                 }

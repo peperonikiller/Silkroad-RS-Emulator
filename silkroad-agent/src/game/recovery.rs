@@ -54,7 +54,7 @@ const RETURN_POINT_REJECTED: SetReturnPointResult = SetReturnPointResult::Failur
 
 pub(crate) fn available_return_point(teleport_id: u16, navmesh: &Navmesh) -> Option<Position> {
     let gate = WorldData::teleports().get(&teleport_id)?;
-    if !gate.active || !gate.respawn_point || navmesh.mesh_ref_for(gate.spawn_region).is_none() {
+    if !gate.active || !gate.respawn_point || !navmesh.has_region(gate.spawn_region) {
         return None;
     }
     Some(teleport_position(gate))
@@ -62,7 +62,7 @@ pub(crate) fn available_return_point(teleport_id: u16, navmesh: &Navmesh) -> Opt
 
 pub(crate) fn optional_teleport_to_id(teleport_id: u32, level: u8, navmesh: &Navmesh) -> Option<Position> {
     let dest = WorldData::optional_teleports().get(&teleport_id)?;
-    if !dest.available(level) || navmesh.mesh_ref_for(dest.region).is_none() {
+    if !dest.available(level) || !navmesh.has_region(dest.region) || !super::caves::admits(dest.region, level, navmesh) {
         return None;
     }
     let mut y = dest.y;
@@ -71,6 +71,8 @@ pub(crate) fn optional_teleport_to_id(teleport_id: u32, level: u8, navmesh: &Nav
         dest.y,
     ) {
         y = snapped;
+    } else if dest.region.is_dungeon() {
+        return None;
     }
     let local = LocalPosition(dest.region, Vector3::new(dest.x, y, dest.z));
     Some(Position::new(local.to_global(), Heading::from(0u16)))
@@ -137,8 +139,17 @@ fn teleport_position(gate: &silkroad_data::teleport::TeleportLocation) -> Positi
 /// Where this gate lets players out, if the server has that place.
 pub(crate) fn gate_position(gate: u16, navmesh: &Navmesh) -> Option<Position> {
     let gate = WorldData::teleports().get(&gate).filter(|gate| gate.active)?;
-    navmesh.mesh_ref_for(gate.spawn_region)?;
-    Some(teleport_position(gate))
+    arrival(gate, navmesh)
+}
+
+/// The place behind a gate. In a dungeon it has to be on a floor.
+fn arrival(gate: &silkroad_data::teleport::TeleportLocation, navmesh: &Navmesh) -> Option<Position> {
+    let position = teleport_position(gate);
+    if gate.spawn_region.is_dungeon() {
+        let floor = navmesh.dungeon_floor(position.position())?;
+        return Some(Position::new(position.location().with_y(floor), position.rotation()));
+    }
+    navmesh.has_region(gate.spawn_region).then_some(position)
 }
 
 pub(crate) fn player_return_point(race: Race, saved: Option<u16>, navmesh: &Navmesh) -> Option<Position> {
@@ -230,12 +241,11 @@ fn city_route(
         || !destination.active
         || (source.travel_npc().is_some() && destination.spawn_region.is_dungeon())
         || disabled_regions.contains(&destination.spawn_region.id())
-        || navmesh.mesh_ref_for(destination.spawn_region).is_none()
     {
         return None;
     }
 
-    Some(teleport_position(destination))
+    arrival(destination, navmesh)
 }
 
 pub(crate) fn has_city_route(
@@ -262,6 +272,7 @@ pub(crate) fn begin_gate_travel(
     navmesh: Res<Navmesh>,
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,
+    riders: super::caves::Riders,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -318,6 +329,10 @@ pub(crate) fn begin_gate_travel(
             client.send(GateTravelResult::Failure { code: 0x1C1C });
             continue;
         };
+        if destination.position().region().is_dungeon() && riders.mounted(request.player) {
+            client.send(GateTravelResult::Failure { code: super::caves::WHILE_RIDING });
+            continue;
+        }
 
         player.reverse.recall(*position);
         player.character.state = SpawningState::Loading;

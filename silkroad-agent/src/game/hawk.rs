@@ -87,7 +87,7 @@ pub(crate) fn strike(
             || is_town(from.location().region())
             || is_town(to.location().region())
             || from.distance_to(to) > AttackSkill::get_range_for_attack(skill, Some(weapon.reference)).powi(2)
-            || !nav.clear_segment(from.location(), to.location(), |_| true)
+            || !nav.clear_segment(from, to, |_| true)
         {
             continue;
         }

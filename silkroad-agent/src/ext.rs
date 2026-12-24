@@ -5,7 +5,7 @@ use id_pool::IdPool;
 use silkroad_agent_persistence::{CharacterPersistence, UserPersistence};
 use silkroad_data::npc_pos::NpcPosition;
 use silkroad_definitions::Region;
-use silkroad_game_base::{GlobalLocation, LocalLocation};
+use silkroad_game_base::{GlobalLocation, GlobalPosition, LocalLocation};
 use silkroad_navmesh::GlobalNavmesh;
 use skrillax_server::Server;
 use sqlx::PgPool;
@@ -32,7 +32,53 @@ pub struct UserPersistenceResource(UserPersistence);
 #[derive(Resource, Deref, From)]
 pub struct Navmesh(GlobalNavmesh);
 
+/// Where a way begins or ends. A dungeon has floors above each other, so there the height counts.
+/// In the field it is ignored.
+#[derive(Copy, Clone)]
+pub struct Spot {
+    location: GlobalLocation,
+    y: Option<f32>,
+}
+
+impl From<GlobalLocation> for Spot {
+    fn from(location: GlobalLocation) -> Self {
+        Self { location, y: None }
+    }
+}
+
+impl From<GlobalPosition> for Spot {
+    fn from(position: GlobalPosition) -> Self {
+        Self { location: position.to_location(), y: Some(position.0.y) }
+    }
+}
+
+impl From<&crate::comp::pos::Position> for Spot {
+    fn from(position: &crate::comp::pos::Position) -> Self {
+        position.position().into()
+    }
+}
+
 impl Navmesh {
+    /// The floor of a dungeon next to this height.
+    pub fn dungeon_floor(&self, position: GlobalPosition) -> Option<f32> {
+        let local = position.to_local();
+        self.0.dungeon(local.0)?.height(local.1.x, local.1.z, Some(local.1.y))
+    }
+
+    /// The height at `to` for somebody who goes there from `from`.
+    pub fn footing(&self, from: GlobalPosition, to: GlobalLocation) -> Option<f32> {
+        if !to.region().is_dungeon() {
+            return self.height_for(to);
+        }
+        self.walk(from, to, |_| true).or_else(|| self.dungeon_floor(to.with_y(from.0.y)))
+    }
+
+    /// Whether a wall, a gap or another floor lies between two places in a dungeon. The field has
+    /// its own rules for each action.
+    pub fn separated(&self, from: &crate::comp::pos::Position, to: &crate::comp::pos::Position) -> bool {
+        from.location().region().is_dungeon() && !self.clear_segment(from, to, |_| true)
+    }
+
     fn height_for_location(&self, local: LocalLocation) -> Option<f32> {
         self.0
             .resolve_height(local.0, local.1.x, local.1.y, None)
@@ -57,30 +103,39 @@ impl Navmesh {
     /// Whether a step ends in a region that has no navmesh. Movement within or
     /// out of such a region stays possible, so nobody who starts there is stuck.
     pub fn leaves_navmesh(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
-        enters_unknown_region(from, to, |region| self.0.mesh_ref_for(region).is_some())
+        enters_unknown_region(from, to, |region| self.0.has_region(region))
     }
 
     pub fn clear_segment(
-        &self, from: GlobalLocation, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+        &self, from: impl Into<Spot>, to: impl Into<Spot>, allowed: impl Fn(GlobalLocation) -> bool,
     ) -> bool {
+        let to = to.into();
+        let end = self.walk(from, to.location, allowed);
+        let there = to.y.filter(|_| to.location.region().is_dungeon());
+        end.is_some_and(|end| there.is_none_or(|y| (end - y).abs() <= silkroad_navmesh::collision::OBJECT_VERTICAL_TOLERANCE))
+    }
+
+    /// Go straight ahead over open ground. Returns the height at the end.
+    pub fn walk(
+        &self, from: impl Into<Spot>, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<f32> {
+        let Spot { location: from, y } = from.into();
         let length = from.0.distance(to.0);
         if !length.is_finite() || length > 3840.0 {
-            return false;
+            return None;
         }
         let segments = (length / 8.0).ceil().max(1.0) as u32;
         let mut prev = from;
-        let mut prev_y = match self.walkable_height(from) {
-            Some(y) => y,
-            None => return false,
+        let mut prev_y = match y.filter(|_| from.region().is_dungeon()) {
+            Some(y) => self.walkable_height_near(from, y)?,
+            None => self.walkable_height(from)?,
         };
         for index in 1..=segments {
             let point = GlobalLocation(from.0 + (to.0 - from.0) * (index as f32 / segments as f32));
             if !allowed(point) {
-                return false;
+                return None;
             }
-            let Some(next_y) = self.walkable_height_near(point, prev_y) else {
-                return false;
-            };
+            let next_y = self.walkable_height_near(point, prev_y)?;
             let prev_local = prev.to_local();
             let next_local = point.to_local();
             if prev_local.0 == next_local.0
@@ -91,20 +146,25 @@ impl Navmesh {
                     prev_y,
                 )
             {
-                return false;
+                return None;
             }
             prev = point;
             prev_y = next_y;
         }
-        true
+        Some(prev_y)
     }
 
     pub fn next_waypoint(
-        &self, from: GlobalLocation, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+        &self, from: impl Into<Spot>, to: impl Into<Spot>, allowed: impl Fn(GlobalLocation) -> bool,
     ) -> Option<GlobalLocation> {
+        let (from, to) = (from.into(), to.into());
         if self.clear_segment(from, to, &allowed) {
-            return Some(to);
+            return Some(to.location);
         }
+        if from.location.region().is_dungeon() {
+            return self.next_dungeon_waypoint(from, to, allowed);
+        }
+        let (from, to) = (from.location, to.location);
         // Search the same 20-unit tiles used by the outdoor collision map.
         use std::cmp::Reverse;
         use std::collections::{BinaryHeap, HashMap};
@@ -151,6 +211,58 @@ impl Navmesh {
             }
         }
         Some(center(tile))
+    }
+
+    /// The same search on the floors of a dungeon. A tile can be there once for each floor.
+    fn next_dungeon_waypoint(&self, from: Spot, to: Spot, allowed: impl Fn(GlobalLocation) -> bool) -> Option<GlobalLocation> {
+        use std::cmp::Reverse;
+        use std::collections::{BinaryHeap, HashMap};
+        const TILE: f32 = 20.0;
+        // Floors lie more than this apart almost everywhere. A wrong guess only costs a detour.
+        const LAYER: f32 = 80.0;
+        type Tile = (i32, i32, i32);
+        let tile = |place: GlobalLocation, y: f32| -> Tile {
+            ((place.0.x / TILE) as i32, (place.0.y / TILE) as i32, (y / LAYER).round() as i32)
+        };
+        let centre = |(x, z, _): Tile| GlobalLocation(Vector2::new((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE));
+        let start = tile(from.location, from.y?);
+        let goal = tile(to.location, 0.0);
+        let distance = |tile: Tile| tile.0.abs_diff(goal.0) + tile.1.abs_diff(goal.1);
+        if distance(start) > 120 {
+            return None;
+        }
+        let mut open = BinaryHeap::from([Reverse((distance(start), 0, start))]);
+        let mut visited = HashMap::from([(start, (0, start, from))]);
+        let mut found = None;
+        while let Some(Reverse((_, cost, current))) = open.pop() {
+            if visited.len() >= 1024 {
+                break;
+            }
+            let origin = visited[&current].2;
+            if distance(current) == 0 && self.clear_segment(origin, to, &allowed) {
+                found = Some(current);
+                break;
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let place = centre((current.0 + dx, current.1 + dz, 0));
+                let Some(y) = self.walk(origin, place, &allowed) else { continue };
+                let (neighbor, next_cost) = (tile(place, y), cost + 1);
+                if visited.get(&neighbor).is_some_and(|(best, ..)| *best <= next_cost) {
+                    continue;
+                }
+                visited.insert(neighbor, (next_cost, current, place.with_y(y).into()));
+                open.push(Reverse((next_cost + distance(neighbor), next_cost, neighbor)));
+            }
+        }
+        let mut current = found?;
+        while current != start {
+            let (_, previous, spot) = visited[&current];
+            if self.clear_segment(from, spot, &allowed) {
+                return Some(spot.location);
+            }
+            current = previous;
+        }
+        None
     }
 
     pub fn height_for<T: Into<LocalLocation>>(&self, location: T) -> Option<f32> {

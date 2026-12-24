@@ -73,6 +73,7 @@ use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
 const INVALID_ITEM: u16 = 0x1803;
+const LEVEL_TOO_LOW: u16 = 0x1810;
 const MAX_SHOP_INTERACTION_DISTANCE_SQ: f32 = 500.0 * 500.0;
 
 pub(crate) fn current_unix_ms() -> i64 {
@@ -843,7 +844,6 @@ pub(crate) fn handle_item_use_input(
             if pending_return_point || channeling || status.is_action_blocked() || raw_slot < 17
                 || health.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished
                 || !names_item(&event.input, raw_slot, reference.common.type_id.to_packed_le_bytes())
-                || position.position().region().is_dungeon()
             {
                 client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
                 continue;
@@ -857,6 +857,10 @@ pub(crate) fn handle_item_use_input(
             target.filter(|pos| super::reverse::allowed(pos, &navmesh)
                 && !settings.disabled_regions.contains(&pos.position().region().id()))
         } else { None };
+        if reverse_destination.is_some_and(|pos| !super::caves::admits(pos.location().region(), level.current_level(), &navmesh)) {
+            client.send(ItemUseResponse::Failure { error_code: LEVEL_TOO_LOW });
+            continue;
+        }
         let Some((family, ms, channel)) = ready_item_reuse(
             &player.timers,
             reference,
@@ -911,7 +915,7 @@ pub(crate) fn handle_item_use_input(
             let result = if channeling || pending_return_point || goals.has_goal() || status.is_action_blocked()
                 || !names_item(&event.input, raw_slot, reference.common.type_id.to_packed_le_bytes()) {
                 Err(INVALID_ITEM)
-            } else if position.copy_number() != 0 {
+            } else if position.copy_number() != 0 || position.location().region().is_dungeon() {
                 Err(super::companions::NO_VEHICLE_IN_DUNGEON)
             } else {
                 inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM).and_then(|slot|

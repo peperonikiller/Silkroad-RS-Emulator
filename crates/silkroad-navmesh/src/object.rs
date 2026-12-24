@@ -52,7 +52,7 @@ pub enum Object {
     Mesh(JmxBMesh),
 }
 
-fn load_collision_bms(res: &JmxRes, loader: &dyn FileLoader) -> Option<JmxBMesh> {
+pub(crate) fn load_collision_bms(res: &JmxRes, loader: &dyn FileLoader) -> Option<JmxBMesh> {
     let raw_path = res.bounding_box.collision_mesh.trim();
     if raw_path.is_empty() {
         return None;

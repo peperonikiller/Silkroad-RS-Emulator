@@ -414,17 +414,19 @@ fn the_shipped_gates_lead_into_their_fortress() {
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
     WorldData::load_data_from(&media).unwrap();
     catalog::load(&media).unwrap();
-    // `00DC6520` reads one more block for these before the menu.
+    // `00DC6520` reads one more block for these before the menu. The server knows it for the temple.
+    let mut temple = Vec::new();
     for (gate, building, _) in WorldData::return_gates() {
         let name = building.common.id.as_str();
-        assert!(
-            !["TOMB_GATE_IN", "DESERT_MERCHANT_HUNTER_GATE", "DESERT_THIEF_GATE", "SETH_TELEPORT", "TAHOMET_GATE"]
-                .iter()
-                .any(|special| name.contains(special)),
-            "{}",
-            gate.code
-        );
+        let special = ["TOMB_GATE_IN", "DESERT_MERCHANT_HUNTER_GATE", "DESERT_THIEF_GATE", "SETH_TELEPORT", "TAHOMET_GATE"]
+            .iter()
+            .any(|special| name.contains(special));
+        let known = silkroad_protocol::world::TEMPLE_GATES.contains(&building.common.ref_id);
+        assert_eq!(special, known, "{}", gate.code);
+        temple.extend(known.then_some(building.common.ref_id));
     }
+    temple.sort();
+    assert_eq!(temple, silkroad_protocol::world::TEMPLE_GATES);
     let mut gates = 0;
     for (gate, building, has_tax) in WorldData::return_gates().filter(|(gate, ..)| catalog::is_gate(gate.ref_id)) {
         let fortress = catalog::entered_by(gate.ref_id.into()).map(|fortress| fortress.id);

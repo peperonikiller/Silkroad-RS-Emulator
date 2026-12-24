@@ -136,6 +136,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) battlefield_of_infinity: bool,
     pub(crate) dungeon_calls: bool,
     pub(crate) fortress_war: bool,
+    pub(crate) caves: bool,
 }
 
 impl SystemsConfig {
@@ -172,6 +173,7 @@ impl SystemsConfig {
             battlefield_of_infinity: on,
             dungeon_calls: on,
             fortress_war: on,
+            caves: on,
         }
     }
 
@@ -362,7 +364,7 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (31, 0) } else { (0, 31) });
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (32, 0) } else { (0, 32) });
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);

@@ -225,7 +225,7 @@ pub(crate) fn unique_minion_waves(
             let spawn_loc = GlobalLocation(origin.0 + offset);
             if is_town(spawn_loc.region())
                 || nav.walkable_height_near(spawn_loc, pos.position().0.y).is_none()
-                || !nav.clear_segment(origin, spawn_loc, |_| true)
+                || !nav.clear_segment(pos, spawn_loc, |_| true)
             {
                 continue;
             }

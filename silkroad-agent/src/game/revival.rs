@@ -112,7 +112,7 @@ impl Revival<'_, '_> {
             && !self.guilds.has_prompt(e)
             && (!cast.group || self.parties.members(actor).is_some_and(|m| m.contains(&e)))
             && from.distance_to(to) <= f32::from(cast.radius).powi(2)
-            && nav.clear_segment(from.location(), to.location(), |_| true)
+            && nav.clear_segment(from, to, |_| true)
     }
     pub(super) fn release(
         &mut self,

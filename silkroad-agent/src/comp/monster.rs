@@ -53,6 +53,8 @@ pub struct MonsterAiBundle {
 #[derive(Component)]
 pub struct RandomStroll {
     pub(crate) home: GlobalLocation,
+    /// The floor of the home in a dungeon, where several can lie above each other.
+    pub(crate) home_floor: Option<f32>,
     pub(crate) center: GlobalLocation,
     pub(crate) radius: f32,
     pub(crate) leash: f32,
@@ -66,6 +68,7 @@ impl RandomStroll {
     pub fn new(origin: GlobalLocation, radius: f32, timer_range: Range<u64>) -> Self {
         Self {
             home: origin,
+            home_floor: None,
             center: origin,
             radius,
             leash: radius,

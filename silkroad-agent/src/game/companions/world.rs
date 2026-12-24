@@ -29,7 +29,7 @@ use silkroad_protocol::inventory::{
     InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData,
 };
 use silkroad_protocol::mounts::{CompanionResponse, COMPANION_PICKUP};
-use silkroad_protocol::movement::{MovementDestination, MovementSource, PlayerMovementResponse};
+use silkroad_protocol::movement::PlayerMovementResponse;
 use silkroad_protocol::world::JobType;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -223,18 +223,8 @@ impl Active {
         let (from, to) = (self.position.position().to_local(), target.to_local());
         PlayerMovementResponse::new(
             self.object.unique_id,
-            MovementDestination::location(
-                to.0.id(),
-                to.1.x.round().clamp(0.0, 1920.0) as u16,
-                to.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
-                to.1.z.round().clamp(0.0, 1920.0) as u16,
-            ),
-            Some(MovementSource::new(
-                from.0.id(),
-                (from.1.x * 10.).round().clamp(0.0, 19200.0) as u16,
-                from.1.y,
-                (from.1.z * 10.).round().clamp(0.0, 19200.0) as u16,
-            )),
+            crate::comp::pos::destination(to),
+            Some(crate::comp::pos::source(from)),
         )
     }
 

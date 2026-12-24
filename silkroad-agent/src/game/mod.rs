@@ -100,6 +100,7 @@ pub(crate) mod status;
 pub(crate) mod target;
 pub(crate) mod titles;
 pub(crate) mod academy;
+pub(crate) mod caves;
 mod renaming;
 pub(crate) mod union;
 mod target_support;
@@ -131,6 +132,7 @@ impl Plugin for GamePlugin {
         avatar_options::install(app);
         arena::install(app);
         fortress::install(app);
+        caves::install(app);
         stall::install(app);
         consignment::install(app);
         party_guide::install(app);
