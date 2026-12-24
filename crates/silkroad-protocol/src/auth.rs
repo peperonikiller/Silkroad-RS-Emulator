@@ -189,6 +189,20 @@ pub struct UnknownLargePacket {
     entries: Vec<UnknownPacketEntry>,
 }
 
+/// The achievement list under its older name. An opcode has one registered type.
+impl From<UnknownLargePacket> for crate::titles::AchievementUpdate {
+    fn from(list: UnknownLargePacket) -> Self {
+        use crate::titles::{AchievementProgress, AchievementRow, AchievementState};
+        let progress = |part: UnknownPacketEntry2| AchievementProgress { condition: part.kind, amount: part.data };
+        let rows = list.entries.into_iter().map(|entry| AchievementRow {
+            achievement: entry.entry_id,
+            state: if entry.unknown_flag == 2 { AchievementState::Complete } else { AchievementState::Open },
+            progress: entry.elements.into_iter().map(progress).collect(),
+        });
+        Self::List { rows: rows.collect() }
+    }
+}
+
 impl UnknownLargePacket {
     pub fn new() -> Self {
         UnknownLargePacket {
@@ -342,7 +356,7 @@ impl AuthPacketRegistryExt for PacketRegistryBuilder {
             .register_outgoing::<CancelLogoutResponse>()
             .register::<LogoutFinished>()
             .register::<Disconnect>()
-            .register::<UnknownLargePacket>()
+            .register::<crate::titles::AchievementUpdate>()
     }
 }
 

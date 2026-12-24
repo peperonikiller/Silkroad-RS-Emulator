@@ -4,8 +4,10 @@
 mod cargo;
 mod combat;
 mod commands;
+mod defence;
 mod health;
 mod manage;
+pub(crate) use defence::PetDefence;
 mod pet;
 pub(crate) mod raid;
 mod show;
@@ -25,7 +27,6 @@ pub(in crate::game) mod tests;
 mod world;
 pub(crate) use world::Companions;
 
-pub(crate) use health::FacingPet;
 pub(crate) use pet::PetKeeper;
 pub(crate) use store::load;
 
@@ -120,7 +121,16 @@ fn is_pickup_pet_scroll(reference: &RefItemData) -> bool {
     reference.common.type_id == TypeId(3, 2, 1, 2)
 }
 
-/// Food for attack pets. Param5 marks the food of fellow pets (00885220).
+/// The classic pet supplies exclude fellow-only items (Param5, 00885220).
+fn is_pet_supply(reference: &RefItemData) -> bool {
+    matches!(reference.common.type_id, TypeId(3, 3, 1, 4 | 6 | 9)) && reference.extra_params[0] != 1
+}
+
+/// Cures for pets. The columns of fellow supplies are states here.
+fn is_cure(reference: &RefItemData) -> bool {
+    reference.common.type_id == TypeId(3, 3, 2, 7)
+}
+
 fn is_pet_food(reference: &RefItemData) -> bool {
     reference.common.type_id == TypeId(3, 3, 1, 9) && reference.extra_params[0] != 1
 }
@@ -143,15 +153,15 @@ pub(crate) fn is_used_scroll(item: &Item) -> bool {
 }
 
 /// Whether this system answers the item use instead of the general handler.
-/// `extras` is the switch for kits, cures and revival.
+/// `extras` is the switch for cures. Food, kits and revival need no switch.
 pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest, extras: bool) -> bool {
     item_in_bag(bag, request.slot)
         .is_some_and(|(_, item)| {
             let reference = item.reference;
             Kind::of_scroll(reference).is_some()
                 || is_time_extension(reference)
-                || is_pet_food(reference)
-                || (extras && health::is_care(reference))
+                || is_pet_supply(reference)
+                || (extras && is_cure(reference))
         })
 }
 

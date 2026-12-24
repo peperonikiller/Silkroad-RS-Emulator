@@ -93,7 +93,8 @@ pub(crate) fn visibility_update(
 pub(crate) fn player_visibility_update(
     plates: Res<crate::chat::guild_extras::Plates>,
     guilds: Res<crate::chat::guild::Directory>,
-    mut query: Query<(&Client, &GameEntity, &mut Visibility), Without<Recovery>>,
+    parties: Res<super::party::Parties>,
+    mut query: Query<(Entity, &Client, &GameEntity, &Player, &mut Visibility), Without<Recovery>>,
     lookup: Query<
         (
             &Position,
@@ -115,7 +116,7 @@ pub(crate) fn player_visibility_update(
         (Without<Invisible>, Without<Recovery>),
     >,
 ) {
-    for (client, player, mut visibility) in query.iter_mut() {
+    for (viewer, client, player, account, mut visibility) in query.iter_mut() {
         let mut spawns = Vec::new();
         let mut appearances = Vec::new();
         for reference in visibility.added_entities.iter() {
@@ -211,7 +212,7 @@ pub(crate) fn player_visibility_update(
                     )));
                 } else if let Some(drop) = item_opt {
                     spawns.push(GroupSpawnDataContent::spawn(spawndata_from_item(
-                        entity, pos, drop, player,
+                        entity, pos, drop, drop_owner(drop, viewer, player, account, &parties),
                     )));
                 } else if gate {
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::TeleportGate {
@@ -283,11 +284,19 @@ fn entity_state_from_agent(
     }
 }
 
+// 00D38280 retains the JID for the pickup filter (0075BA40) even after
+// unlocking the pile locally. Never disclose another account's JID.
+pub(super) fn drop_owner(drop: &Drop, viewer: Entity, object: &GameEntity, player: &Player, parties: &super::party::Parties) -> Option<u32> {
+    drop.owner?;
+    let allowed = crate::agent::system::may_pick_up(drop, viewer, object, player.character.id, parties);
+    Some(if allowed { player.user.id as u32 } else { u32::MAX })
+}
+
 fn spawndata_from_item(
     entity: GameEntity,
     pos: &Position,
     drop: &Drop,
-    for_player: &GameEntity,
+    owner: Option<u32>,
 ) -> EntityTypeSpawnData {
     match drop.item.type_data {
         ItemTypeData::Equipment { upgrade_level, .. } => EntityTypeSpawnData::equipable_item(
@@ -295,18 +304,14 @@ fn spawndata_from_item(
             upgrade_level,
             entity.unique_id,
             pos.as_protocol(),
-            drop.owner
-                .map(|owner| owner.1.unique_id)
-                .filter(|id| *id != for_player.unique_id),
+            owner,
             0,
         ),
         ItemTypeData::COS | ItemTypeData::Consumable { .. } => EntityTypeSpawnData::consumable_item(
             entity.ref_id,
             entity.unique_id,
             pos.as_protocol(),
-            drop.owner
-                .map(|owner| owner.1.unique_id)
-                .filter(|id| *id != for_player.unique_id),
+            owner,
             0,
         )
         .with_owner_name(drop.trader.as_deref().unwrap_or_default()),
@@ -315,9 +320,7 @@ fn spawndata_from_item(
             amount,
             entity.unique_id,
             pos.as_protocol(),
-            drop.owner
-                .map(|owner| owner.1.unique_id)
-                .filter(|id| *id != for_player.unique_id),
+            owner,
             0,
         ),
     }

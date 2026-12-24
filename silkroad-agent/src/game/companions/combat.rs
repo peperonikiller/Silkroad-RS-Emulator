@@ -1,5 +1,6 @@
 //! What an attack pet does beside following: it fights the monster that its
-//! owner names, earns experience and gets hungry. `health` is about what it suffers.
+//! owner names, earns experience and gets hungry. Monsters can strike back,
+//! see `defence` and `health`.
 use super::pet::{Kind, Pet, FULL_HUNGER};
 use super::store;
 use super::world::{beside, flat, Collector, Companions, LOST};
@@ -26,7 +27,6 @@ use silkroad_data::skilldata::RefSkillData;
 use silkroad_data::DataEntry;
 use silkroad_game_base::{AttackSkill, SpawningState};
 use silkroad_protocol::mounts::CompanionResponse;
-use std::collections::HashMap;
 use std::time::Duration;
 
 /// Local choice: a monster this far from the owner is out of reach.
@@ -46,9 +46,8 @@ const TOO_FAR: u16 = 0x3007;
 #[derive(Default)]
 pub(super) struct Fight {
     pub prey: Option<EntityReference>,
+    pub(super) engaged: Option<EntityReference>,
     next_hit: Duration,
-    /// Damage dealt to monsters that are alive or whose death is not counted yet.
-    pub(super) dealt: HashMap<Entity, u64>,
     /// Experience and its source that wait until the pet may change.
     earned: Vec<(u64, u32)>,
     /// Time since the last step of hunger.
@@ -62,7 +61,6 @@ pub(super) fn fight(
     mut companions: ResMut<Companions>,
     owners: Query<(Collector, &Visibility), Without<Recovery>>,
     monsters: Query<Prey, (With<Monster>, Without<Dead>)>,
-    known: Query<(), With<Monster>>,
     clients: Query<&Client, Without<Recovery>>,
     (lookup, nav, ids, time): (Res<EntityLookup>, Res<Navmesh>, Res<ActionIdCounter>, Res<Time>),
     mut damage: MessageWriter<DamageReceiveEvent>,
@@ -84,6 +82,7 @@ pub(super) fn fight(
             continue;
         };
         let Some(prey) = attack else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -99,7 +98,7 @@ pub(super) fn fight(
         });
         let refused = match prey {
             None => Some(WRONG_TARGET),
-            _ if active.hp == 0 || hungry || owner.health.is_dead() || is_town(owner.position.location().region()) => Some(WRONG_TARGET),
+            _ if hungry || owner.health.is_dead() || is_town(owner.position.location().region()) => Some(WRONG_TARGET),
             Some((_, place)) if flat(place.position(), owner.position.position()) > FIGHT_RANGE => Some(TOO_FAR),
             _ => None,
         };
@@ -110,9 +109,9 @@ pub(super) fn fight(
     }
 
     for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
-        active.fight.dealt.retain(|&monster, _| known.contains(monster));
         let Some(prey) = active.fight.prey else { continue };
         let Ok((owner, view)) = owners.get(entity) else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -126,9 +125,10 @@ pub(super) fn fight(
                 && !is_town(active.position.location().region())
                 && flat(position.position(), place.position()) <= LOST
         });
-        let Some((object, position, health, monster, status)) = target.filter(|_| {
+        let Some((object, position, _, monster, status)) = target.filter(|_| {
             !active.ending && !hungry && !owner.health.is_dead() && !is_town(place.location().region())
         }) else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -136,6 +136,7 @@ pub(super) fn fight(
             continue;
         }
         let Some(skill) = Attack::find_attack_for_monster(active.object) else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -144,6 +145,7 @@ pub(super) fn fight(
         if !near || !nav.clear_segment(active.position.location(), position.location(), |_| true) {
             if near {
                 // It stands behind something.
+                active.fight.engaged = None;
                 active.fight.prey = None;
             } else if !active.body.rooted() && active.destination.is_none_or(|old| flat(old, position.position()) > reach) {
                 let goal = beside(position.position(), active.position.position(), reach / 2.0);
@@ -159,8 +161,9 @@ pub(super) fn fight(
         }
         active.fight.next_hit = time.elapsed() + pause(skill);
         let (hits, threat_pct) = companion_hits(&active.object, skill, object, monster, status);
-        let total: u64 = hits.iter().map(|hit| u64::from(hit.amount)).sum();
-        *active.fight.dealt.entry(prey.0).or_default() += total.min(u64::from(health.current_health));
+        if hits.iter().any(|hit| !hit.is_blocked && hit.amount > 0) {
+            active.fight.engaged = Some(prey);
+        }
         damage.write(DamageReceiveEvent {
             primary: prey,
             source: EntityReference(entity, active.owner),
@@ -183,23 +186,41 @@ pub(super) fn pause(skill: &RefSkillData) -> Duration {
     Duration::from_millis(swing.max(wait).max(SHORTEST_PAUSE))
 }
 
-/// Experience for monsters that the pet helped to kill, and its hunger.
+/// Experience from the owner and pet together, and hunger.
 pub(super) fn grow(
     mut deaths: MessageReader<EntityDeath>,
     mut companions: ResMut<Companions>,
     mut owners: Query<Collector, Without<Recovery>>,
-    receivers: Query<&DamageReceiver>,
+    receivers: Query<(&DamageReceiver, &Position), With<Monster>>,
     (settings, time): (Res<GameConfig>, Res<Time>),
     (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
 ) {
     for death in deaths.read() {
-        let total = receivers.get(death.died.0).map_or(0, DamageReceiver::total_damage);
+        let Ok((damage, position)) = receivers.get(death.died.0) else { continue };
+        let total = damage.total_damage();
+        if total == 0 {
+            continue;
+        }
+        let Some(monster) = WorldData::characters().find_id(death.died.1.ref_id) else { continue };
         for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
-            let Some(dealt) = active.fight.dealt.remove(&death.died.0).filter(|&dealt| dealt > 0) else { continue };
-            let pet = owners.get(entity).ok().and_then(|owner| owner.keeper?.get(active.pet).map(|pet| pet.model.level));
-            let monster = WorldData::characters().find_id(death.died.1.ref_id);
-            let (Some(level), Some(monster)) = (pet, monster) else { continue };
-            let share = dealt as f32 / total.max(dealt) as f32;
+            // handle_damage credits actual HP removed by either attacker to
+            // the owner. Counting predicted pet hits again would double pay.
+            let dealt = damage.total_damage_of(active.owner.unique_id);
+            if dealt == 0 || active.hidden || active.ending || !active.viewers.contains(&entity) {
+                continue;
+            }
+            let Ok(owner) = owners.get(entity) else { continue };
+            if owner.health.is_dead() || owner.player.character.state != SpawningState::Finished
+                || flat(position.position(), owner.position.position()) > LOST
+            {
+                continue;
+            }
+            let Some(pet) = owner.keeper.and_then(|keeper| keeper.get(active.pet)) else { continue };
+            if pet.hunger == 0 {
+                continue;
+            }
+            let level = pet.model.level;
+            let share = dealt as f32 / total as f32;
             let rate = settings.drop.experience;
             let (experience, _) = calculate_exp_and_sp(monster, level, level, 1.0, share, 1.0, rate, rate);
             active.fight.earned.push((experience, death.died.1.unique_id));
@@ -207,7 +228,7 @@ pub(super) fn grow(
     }
     for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
         let Ok(mut owner) = owners.get_mut(entity) else { continue };
-        if active.hidden || active.ending || active.hp == 0 || owner.player.character.state != SpawningState::Finished {
+        if active.hidden || active.ending || owner.player.character.state != SpawningState::Finished {
             continue;
         }
         // The client must know the pet, and no other change may be on its way.
@@ -240,8 +261,7 @@ pub(super) fn grow(
         if pet.model.level != level {
             // Every level is another model, so everybody has to see it again.
             active.object.ref_id = pet.model.ref_id();
-            active.hp = pet.full_hp();
-            pet.hp = active.hp;
+            pet.hp = pet.model.hp.max(1);
             active.lost = true;
         }
         store::save(&mut writes, &tasks, &pool, owner.player, pet);

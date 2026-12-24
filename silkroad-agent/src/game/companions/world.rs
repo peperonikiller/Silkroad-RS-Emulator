@@ -70,9 +70,6 @@ pub(super) struct Active {
     pub position: Position,
     pub destination: Option<GlobalPosition>,
     pub speed: Agent,
-    pub hp: u32,
-    pub full_hp: u32,
-    pub level: u8,
     pub job: Option<Job>,
     pub viewers: HashSet<Entity>,
     /// The owner's client still has a window for this ID from before a reload.
@@ -110,13 +107,13 @@ impl Companions {
 
     /// The pet behind a world ID that the owner's client can talk about.
     pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
-        let mut known = self.known(owner).filter(|active| active.hp > 0);
+        let mut known = self.known(owner).filter(|active| !active.wrecked());
         known.find(|active| active.object.unique_id == uid).map(|active| active.pet)
     }
 
     /// The transport that a player leads, if it can still carry something.
     pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, GlobalPosition)> {
-        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && active.hp > 0);
+        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && !active.wrecked());
         known.next().map(|active| (active.pet, active.position.position()))
     }
 
@@ -162,7 +159,7 @@ impl Companions {
         pet: &Pet,
         ids: &mut EntityIdPool,
     ) -> bool {
-        if self.0.contains_key(&(owner, pet.kind)) {
+        if pet.hp == 0 || self.0.contains_key(&(owner, pet.kind)) {
             return false;
         }
         let Some(unique_id) = ids.request_id() else { return false };
@@ -175,10 +172,6 @@ impl Companions {
             position,
             destination: None,
             speed: Agent::from_character_data(pet.model),
-            // Local choice: a transport starts healthy each time it is called.
-            hp: if pet.kind == Kind::Attack { pet.hp } else { pet.full_hp() },
-            full_hp: pet.full_hp(),
-            level: pet.model.level,
             job: None,
             viewers: HashSet::new(),
             stale: None,
@@ -188,8 +181,9 @@ impl Companions {
             lost: false,
             farewell: pet.expired(),
             fight: Fight::default(),
-            body: Body::new(pet.hp),
-            raid: Raid::default(),
+            body: Body::default(),
+            // Local choice: a transport starts healthy each time it is called.
+            raid: Raid::new(pet),
         };
         self.0.insert((owner, pet.kind), active);
         true
@@ -205,6 +199,16 @@ impl Companions {
 }
 
 impl Active {
+    /// A transport without health. It stays until its goods are stored as lost.
+    pub(super) fn wrecked(&self) -> bool {
+        self.kind == Kind::Transport && self.raid.hp == 0
+    }
+
+    /// Transports have their health only while they are in the world.
+    pub(super) fn health(&self, pet: &Pet) -> u32 {
+        if self.kind == Kind::Transport { self.raid.hp } else { pet.hp }
+    }
+
     /// Set a new destination. Returns the message for everybody who sees it.
     pub(super) fn head_to(&mut self, target: GlobalPosition) -> PlayerMovementResponse {
         self.destination = Some(target);
@@ -326,7 +330,7 @@ pub(super) fn advance(
     }
 
     for (&(entity, _), active) in &mut companions.0 {
-        if active.ending || active.hidden || active.hp == 0 {
+        if active.ending || active.hidden || active.wrecked() {
             continue;
         }
         let Ok(owner) = players.get(entity) else { continue };
@@ -336,9 +340,6 @@ pub(super) fn advance(
         active.farewell &= expired;
         if expired && !active.farewell && !keeper.locked {
             active.ending = true;
-            continue;
-        }
-        if active.hp == 0 {
             continue;
         }
         let owner_position = *owner.position;

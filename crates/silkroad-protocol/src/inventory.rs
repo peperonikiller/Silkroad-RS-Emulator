@@ -951,6 +951,16 @@ pub struct ItemUseRequest {
     pub extra: Vec<u8>,
 }
 
+impl ItemUseRequest {
+    /// The client copies the whole item word (00885220). Its low four bits are
+    /// flags of the item, outside of the four type fields. Answers repeat the word.
+    pub fn is_for(&self, type_id: silkroad_definitions::TypeId) -> bool {
+        let mut kind = self.type_id;
+        kind[0] &= 0xf0;
+        kind == type_id.to_packed_le_bytes()
+    }
+}
+
 /// iSRO 1.696 item-use suffix. The party target is followed by an inventory
 /// selector and the source slot again. No coordinates come from the sender.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

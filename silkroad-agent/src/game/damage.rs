@@ -49,6 +49,7 @@ pub(super) fn wear_hit(inventory: &mut PlayerInventory, attacking: bool) -> Opti
 }
 
 pub(crate) fn handle_damage(
+    mut pets: super::companions::PetDefence,
     mut equipment: Query<(&mut PlayerInventory, &Client)>,
     mut pulses:ResMut<super::pulses::Pulses>,
     time:Res<Time>,
@@ -153,6 +154,14 @@ pub(crate) fn handle_damage(
                     .try_remove::<PerformingSkill>()
                     .try_insert(Idle);
             }
+            continue;
+        }
+
+        // Redirect a single monster swing only after the usual combat checks.
+        if !attacker_is_player && !indirect && !secondary && splash.is_empty()
+            && invincible.is_none() && !damage_event.attack.prepared
+            && target_player.as_deref().is_some_and(|owner| pets.retaliate(damage_event, owner))
+        {
             continue;
         }
 

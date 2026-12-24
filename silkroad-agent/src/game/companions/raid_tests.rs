@@ -1,7 +1,7 @@
 //! Robbery with the systems in their real order. The test plays the database:
 //! `answer` decides how the oldest open write ended.
 use super::cargo_tests::*;
-use super::commands::{Pending, Ticket};
+use super::commands::{Effect, Pending, Ticket};
 use super::pet::Pet;
 use super::raid::{Cart, GoodsWanted};
 use super::tests::*;
@@ -10,6 +10,7 @@ use super::*;
 use crate::comp::damage::DamageReceiver;
 use crate::comp::drop::Drop;
 use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
 use crate::comp::npc::{NpcMenu, NPC};
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{EntityReference, GameEntity, Health};
@@ -493,7 +494,7 @@ fn a_kit_and_a_hit_on_a_transport_both_count() {
     let (thief, _) = game.leader(2, THIEF, &[]);
     let hp = |game: &mut Game| {
         let mut companions = game.app.world_mut().resource_mut::<Companions>();
-        companions.get_mut(trader, Kind::Transport).unwrap().hp
+        companions.get_mut(trader, Kind::Transport).unwrap().raid.hp
     };
     let full = hp(&mut game);
     assert!(full > 60);
@@ -502,10 +503,23 @@ fn a_kit_and_a_hit_on_a_transport_both_count() {
     assert_eq!(hp(&mut game), full - 60);
     // The kit is paid, and before the next frame another hit lands.
     let mut companions = game.app.world_mut().resource_mut::<Companions>();
-    companions.get_mut(trader, Kind::Transport).unwrap().treat(Care::Heal(40), full);
+    companions.get_mut(trader, Kind::Transport).unwrap().treat(Care::Mend(40));
     game.strike(thief, trader, 10);
     game.app.update();
     assert_eq!(hp(&mut game), full - 30);
     let body = game.body(trader).unwrap().0;
     assert_eq!(game.app.world().get::<Health>(body).unwrap().current_health, full - 30);
+    // The request of the client takes the same way, with the flags of the item.
+    let kit = super::health_tests::remedy(31, TypeId(3, 3, 1, 4), [30, 10, -1, -1], [-1; 4]);
+    let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(trader).unwrap();
+    let slot = bag_slot(&bag, 40);
+    bag.put_item_at(slot, kit).unwrap();
+    bag.take_final_slots();
+    let uid = game.app.world().resource::<Companions>().shown_pet(trader, CART).unwrap();
+    let mut type_id = TypeId(3, 3, 1, 4).to_packed_le_bytes();
+    type_id[0] |= 5;
+    game.send(trader, ItemUseRequest { slot: 40, type_id, extra: uid.to_le_bytes().to_vec() });
+    let pending = &game.app.world().resource::<Pending>().0;
+    let gain = 30 + full / 10;
+    assert!(matches!(pending[0].effect, Effect::Care { care: Care::Mend(paid), .. } if paid == gain));
 }

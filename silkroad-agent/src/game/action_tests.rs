@@ -134,3 +134,88 @@ fn packed_debuffs_out_of_range_walk_closer_and_pay_only_on_arrival() {
     }
     assert!(tested > 100, "only {tested} debuffs were cast");
 }
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn ghost_walk_dash_reaches_caster_and_observer_without_a_position_snap() {
+    use crate::agent::state::MovementTarget;
+    use silkroad_game_base::{LocalLocation, SpawningState};
+    use silkroad_protocol::movement::{EntityMovementInterrupt, PlayerMovementResponse};
+
+    let open = |key| pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os(key).unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&open("SILKROAD_MEDIA_PK2")).unwrap();
+    let region = silkroad_definitions::Region::from(25004u16);
+    let data = open("SILKROAD_DATA_PK2");
+    let nav = Navmesh::from(silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |r| r == region).unwrap());
+    let (start, point) = (1..8).flat_map(|x| (1..9).map(move |z| (x * 200, z * 200))).find_map(|(x, z)| {
+        let from = LocalLocation(region, cgmath::Vector2::new(x as f32, z as f32)).to_global();
+        let start = Position::new(from.with_y(nav.walkable_height(from)?), Heading(90.));
+        let point = SkillPoint { region: region.id(), x: x + 300, y: 0, z };
+        blink_destination(&start, &ActionTarget::Area(point), 250, &nav)?;
+        Some((start, point))
+    }).unwrap();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.insert_resource(nav);
+    crate::sync::install_movement_sync(&mut app);
+    let mut count = 0;
+    for skill in WorldData::skills().iter().filter(|s| matches!(s.group, 261 | 768)) {
+        let distance = skill.params.iter().find_map(|p| match p {
+            SkillParam::Teleport { duration: 500, distance } => Some(*distance),
+            _ => None,
+        }).unwrap();
+        let (owner, caster_peer) = Connection::detached();
+        let (other, observer_peer) = Connection::detached();
+        let mut player = Player::for_test("observer");
+        player.character.state = SpawningState::Finished;
+        let witness = app.world_mut().spawn((Client(other), player)).id();
+        let mut view = Visibility::with_radius(500.);
+        view.entities_in_radius.insert(EntityReference(witness, GameEntity { unique_id: 2, ref_id: 1907 }));
+        let caster = app.world_mut().spawn((
+            (Client(owner), Player::for_test("caster"), GameEntity { unique_id: 1, ref_id: 1907 }, start, view),
+            (GoalTracker::default(), AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default()),
+            (Health::new(100_000), Mana::with_max(100_000), SkillBook::new(&[(skill.group, skill.level)]),
+                PlayerInventory::for_test(20), MovementState::default_player()),
+        )).id();
+        if count % 2 == 0 {
+            app.world_mut().entity_mut(caster).insert(Moving::new(MovementTarget::Direction(Heading(90.))));
+        } else {
+            app.world_mut().entity_mut(caster).insert(Idle);
+        }
+        let cast = || PlayerInputEvent::new(caster, PerformAction::Do(DoActionType::UseSkill {
+            ref_id: skill.ref_id, target: ActionTarget::Area(point),
+        }));
+        app.world_mut().write_message(cast());
+        step(&mut app);
+        let end = app.world().get::<Position>(caster).unwrap().position();
+        assert!((end.0.x - start.position().0.x - f32::from(distance)).abs() < 0.1, "{}", skill.id);
+        app.world_mut().write_message(cast()); // still cooling down
+        step(&mut app);
+        assert_eq!(app.world().get::<Mana>(caster).unwrap().current_mana, 100_000 - skill.consumed_mp);
+        for peer in [&caster_peer, &observer_peer] {
+            let mut casts = 0;
+            while let Some(packet) = peer.sent() {
+                assert!(packet.as_packet::<EntityMovementInterrupt>().is_none(), "B023 on {}", skill.id);
+                assert!(packet.as_packet::<PlayerMovementResponse>().is_none(), "B021 on {}", skill.id);
+                if let Some(PerformActionUpdate::Success { skill_id, kind: ActionType::Teleport { destination }, .. })
+                    = packet.as_packet::<PerformActionUpdate>()
+                {
+                    assert_eq!(*skill_id, skill.ref_id);
+                    assert_eq!(destination.x, point.x - 300 + i32::from(distance));
+                    casts += 1;
+                }
+            }
+            assert_eq!(casts, 1, "{}", skill.id);
+        }
+        // A later real correction must still reach both clients.
+        app.world_mut().get_mut::<Position>(caster).unwrap().move_to(start.position());
+        step(&mut app);
+        for peer in [&caster_peer, &observer_peer] {
+            assert!(std::iter::from_fn(|| peer.sent()).any(|p| p.as_packet::<EntityMovementInterrupt>().is_some()));
+        }
+        app.world_mut().despawn(caster);
+        app.world_mut().despawn(witness);
+        count += 1;
+    }
+    assert_eq!(count, 20);
+}

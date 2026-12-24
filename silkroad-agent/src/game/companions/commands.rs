@@ -1,10 +1,10 @@
 //! Requests of the owner. A change of the main bag and the pet bag is one
 //! transaction: both stay locked and unchanged until it is stored.
 use super::cargo::{self, Deal, TRADE_RANGE};
-use super::health::{self, Care};
+use super::health::Care;
 use super::pet::{may_be_carried, transfer, Kind, Pet, PetKeeper};
 use super::store::{self, Payment, PetWrite};
-use super::world::{flat, Companions};
+use super::world::{flat, Active, Companions};
 use super::*;
 use crate::comp::drop::Drop;
 use crate::comp::exp::Leveled;
@@ -51,10 +51,10 @@ pub(super) enum Effect {
     Move(Operation),
     /// An item that leaves the character. It appears once it is stored.
     Drop { operation: Operation, spawn: Option<SpawnDrop> },
-    Extend { slot: u8, remaining: u16, type_id: [u8; 4], scroll: MainInventorySlot },
-    /// An attack pet ate something.
+    ScrollChange { slot: u8, remaining: u16, type_id: [u8; 4], scroll: MainInventorySlot },
+    /// Food or a recovery potion for a living attack pet.
     Feed { slot: u8, remaining: u16, type_id: [u8; 4] },
-    /// A kit, a cure or a revival item.
+    /// A cure for an attack pet or a kit for a transport.
     Care { slot: u8, remaining: u16, type_id: [u8; 4], care: Care },
     /// Goods bought or sold. The answer already names slot and count.
     Trade { payment: Payment, gain: Option<Gain>, reply: Reply },
@@ -294,7 +294,7 @@ fn settle_one(
                 owner.client.send(InventoryOperationResult::Success(reply));
             }
         },
-        Effect::Extend { slot, remaining, type_id, scroll } => {
+        Effect::ScrollChange { slot, remaining, type_id, scroll } => {
             owner.client.send(ItemUseResponse::Success {
                 slot: *slot,
                 remaining_amount: *remaining,
@@ -314,8 +314,13 @@ fn settle_one(
                 type_id: *type_id,
             });
             if let Some(companion) = shown {
-                let change = CompanionChange::Hunger(change.pet.hunger);
-                owner.client.send(CompanionUpdate { companion, change });
+                if type_id[3] == 4 {
+                    use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarsUpdate};
+                    owner.client.send(EntityBarsUpdate::hp(companion, EntityBarUpdateSource::Potion, change.pet.hp));
+                } else {
+                    let change = CompanionChange::Hunger(change.pet.hunger);
+                    owner.client.send(CompanionUpdate { companion, change });
+                }
             }
         },
         Effect::Care { slot, remaining, type_id, care } => {
@@ -325,10 +330,8 @@ fn settle_one(
                 type_id: *type_id,
             });
             let active = companions.get_mut(change.player, change.pet.kind).filter(|active| active.pet == change.pet.id);
-            if let Care::Revive(scroll) = *care {
-                owner.client.send(PetScrollUpdate::new(scroll.into(), &change.pet.resting()));
-            } else if let Some(active) = active {
-                active.treat(*care, change.pet.full_hp());
+            if let Some(active) = active {
+                active.treat(*care);
             }
         },
         Effect::Trade { payment, gain, reply } => {
@@ -356,7 +359,7 @@ fn settle_one(
 
 fn refuse(client: &Client, effect: &Effect) {
     match effect {
-        Effect::Summon { .. } | Effect::Extend { .. } | Effect::Feed { .. } | Effect::Care { .. } => {
+        Effect::Summon { .. } | Effect::ScrollChange { .. } | Effect::Feed { .. } | Effect::Care { .. } => {
             client.send(ItemUseResponse::Failure { error_code: BUSY })
         },
         Effect::Move(_) | Effect::Drop { .. } | Effect::Trade { .. } | Effect::Haul { .. } => {
@@ -389,7 +392,7 @@ pub(super) fn use_items(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
     mut store: Store,
-    (settings, time): (Res<GameConfig>, Res<Time>),
+    settings: Res<GameConfig>,
 ) {
     for event in requests.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
@@ -401,19 +404,14 @@ pub(super) fn use_items(
             owner.client.send(ItemUseResponse::Failure { error_code: BUSY });
             continue;
         }
-        if extras && item_in_bag(&owner.inventory, event.input.slot).is_some_and(|(_, item)| health::is_care(item.reference)) {
-            let Some(keeper) = owner.keeper.as_deref_mut() else { continue };
-            let context = (event.player, owner.level.current_level(), time.elapsed());
-            match health::plan(&owner.inventory, keeper, &companions, context, &event.input) {
-                Ok((bag, pet, effect)) => store.submit(event.player, &mut owner, bag, pet, effect),
-                Err(error_code) => owner.client.send(ItemUseResponse::Failure { error_code }),
-            }
-            continue;
-        }
-        let shown = |uid| companions.shown_to_owner(event.player, uid);
-        let result = plan_use(&owner, &event.input, |kind| companions.active(event.player, kind).is_some(), shown);
+        let shown = |uid| companions.shown_active(event.player, uid);
+        let result = plan_use(&owner, &event.input, extras, |kind| companions.active(event.player, kind).is_some(), shown);
         match result {
-            Err(error_code) => owner.client.send(ItemUseResponse::Failure { error_code }),
+            Err(error_code) => {
+                tracing::info!(slot = event.input.slot, kind = ?event.input.type_id, extra = event.input.extra.len(),
+                    error_code, "704C companion item refused");
+                owner.client.send(ItemUseResponse::Failure { error_code });
+            },
             Ok(Use::Store { bag, pet, effect }) => store.submit(event.player, &mut owner, bag, pet, effect),
             Ok(Use::Return(id)) => {
                 let summoned = owner.keeper.as_ref().and_then(|keeper| keeper.get(id)).is_some_and(|pet| {
@@ -439,27 +437,40 @@ enum Use {
     Store { bag: Vec<InventoryChange>, pet: Pet, effect: Effect },
 }
 
-fn plan_use(
+fn plan_use<'a>(
     owner: &OwnerItem,
     request: &ItemUseRequest,
+    extras: bool,
     summoned: impl Fn(Kind) -> bool,
-    shown: impl Fn(u32) -> Option<u64>,
+    shown: impl Fn(u32) -> Option<&'a Active>,
 ) -> Result<Use, u16> {
     let keeper = owner.keeper.as_deref().ok_or(BUSY)?;
     let (slot, item) = item_in_bag(&owner.inventory, request.slot).ok_or(INVALID_ITEM)?;
     let reference = item.reference;
-    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != request.type_id {
+    // Keep the original word with its flags for B04C.
+    if !reference.common.service || !request.is_for(reference.common.type_id) {
         return Err(INVALID_ITEM);
     }
     let mut bag = owner.inventory.merchant_preview();
-    if is_time_extension(reference) {
+    let revival = reference.common.type_id == TypeId(3, 3, 1, 6);
+    if is_time_extension(reference) || revival {
         let &[target] = request.extra.as_slice() else { return Err(INVALID_ITEM) };
         let (scroll, target) = item_in_bag(&owner.inventory, target).ok_or(INVALID_ITEM)?;
-        let pet = keeper.of_scroll(&target).ok().flatten().filter(|pet| pet.kind == Kind::Pickup);
-        let mut pet = pet.ok_or(INVALID_ITEM)?.clone();
-        pet.expires_at = extended(pet.expires_at, unix_now(), reference.params[0] as i64).ok_or(INVALID_ITEM)?;
+        let mut pet = keeper.of_scroll(&target).ok().flatten().ok_or(INVALID_ITEM)?.clone();
+        if revival {
+            // 00885220 accepts only a state-4 scroll of the correct family.
+            if pet.kind != Kind::Attack || pet.hp != 0 || summoned(Kind::Attack) {
+                return Err(INVALID_ITEM);
+            }
+            pet.hp = pet.model.hp.max(1);
+        } else {
+            if pet.kind != Kind::Pickup {
+                return Err(INVALID_ITEM);
+            }
+            pet.expires_at = extended(pet.expires_at, unix_now(), reference.params[0] as i64).ok_or(INVALID_ITEM)?;
+        }
         bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
-        let effect = Effect::Extend {
+        let effect = Effect::ScrollChange {
             slot: request.slot,
             remaining: bag.get_item_at(slot).map_or(0, Item::stack_size),
             type_id: request.type_id,
@@ -467,18 +478,47 @@ fn plan_use(
         };
         return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
     }
-    if is_pet_food(reference) {
+    if is_pet_supply(reference) || (extras && is_cure(reference)) {
+        if reference.required_level.is_some_and(|needed| owner.level.current_level() < needed.get()) {
+            return Err(LEVEL_TOO_LOW);
+        }
         // The world ID of the pet (00885220).
         let uid = request.extra.as_slice().try_into().map(u32::from_le_bytes).map_err(|_| INVALID_ITEM)?;
-        let pet = shown(uid).and_then(|id| keeper.get(id)).filter(|pet| pet.kind == Kind::Attack);
-        let mut pet = pet.ok_or(INVALID_ITEM)?.clone();
-        let percent = u32::try_from(reference.params[0]).ok().filter(|&percent| percent > 0).ok_or(INVALID_ITEM)?;
-        pet.feed(percent).ok_or(NOT_HUNGRY)?;
+        let active = shown(uid).ok_or(INVALID_ITEM)?;
+        let mut pet = keeper.get(active.pet).ok_or(INVALID_ITEM)?.clone();
+        // Only an attack pet eats, falls ill and keeps its health.
+        let care = if is_cure(reference) || pet.kind != Kind::Attack {
+            Some(super::health::plan(active, &pet, reference).filter(|_| extras).ok_or(INVALID_ITEM)?)
+        } else {
+            None
+        };
+        if active.health(&pet) == 0 {
+            return Err(INVALID_ITEM);
+        }
+        let amount = u32::try_from(reference.params[0]).unwrap_or(0);
+        if care.is_some() {
+            // The pet itself does not change. `Active` does after the commit.
+        } else if is_pet_food(reference) {
+            if amount == 0 {
+                return Err(INVALID_ITEM);
+            }
+            pet.feed(amount).ok_or(NOT_HUNGRY)?;
+        } else {
+            let max = pet.model.hp.max(1);
+            // Zombies take harm from it, as players do.
+            let percent = reference.params[1].clamp(0, 100) as u32;
+            let gain = amount.saturating_add((u64::from(max) * u64::from(percent) / 100) as u32);
+            if gain == 0 || pet.hp >= max {
+                return Err(INVALID_ITEM);
+            }
+            pet.hp = active.body.healed(pet.hp, gain).min(max);
+        }
         bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
-        let effect = Effect::Feed {
-            slot: request.slot,
-            remaining: bag.get_item_at(slot).map_or(0, Item::stack_size),
-            type_id: request.type_id,
+        let (slot, remaining, type_id) =
+            (request.slot, bag.get_item_at(slot).map_or(0, Item::stack_size), request.type_id);
+        let effect = match care {
+            Some(care) => Effect::Care { slot, remaining, type_id, care },
+            None => Effect::Feed { slot, remaining, type_id },
         };
         return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
     }

@@ -326,10 +326,16 @@ mod tests {
         assert_eq!((ItemUseRequest::ID, EntityBarsUpdate::ID, EntityUpdateState::ID), (0x704C, 0x3057, 0x30BF));
         // Kits and cures name the pet, the revival item names the scroll.
         for (wire, slot, extra) in [
-            (&[20, 0xEC, 0x20, 4, 0, 4, 3, 2, 1][..], 20, vec![4, 3, 2, 1]),
-            (&[21, 0xEC, 0x20, 6, 0, 17][..], 21, vec![17]),
+            (&[20, 0x30, 0x0C, 1, 4, 4, 3, 2, 1][..], 20, vec![4, 3, 2, 1]),
+            (&[21, 0x30, 0x0C, 1, 6, 17][..], 21, vec![17]),
         ] {
             let request = ItemUseRequest::read_from(&mut &wire[..], &SerdeContext::default()).unwrap();
+            // Flags of the item sit in the low four bits of the word.
+            let types = [4, 6].map(|kind| silkroad_definitions::TypeId(3, 3, 1, kind));
+            let mut flagged = request.clone();
+            flagged.type_id[0] |= 0x0f;
+            assert_eq!(types.map(|kind| request.is_for(kind)), [slot == 20, slot == 21]);
+            assert_eq!(types.map(|kind| flagged.is_for(kind)), [slot == 20, slot == 21]);
             assert_eq!(request, ItemUseRequest { slot, type_id: wire[1..5].try_into().unwrap(), extra });
         }
         exact(EntityBarsUpdate::hp(PET, EntityBarUpdateSource::Potion, 80), &[4, 3, 2, 1, 0x20, 0, 1, 80, 0, 0, 0]);
