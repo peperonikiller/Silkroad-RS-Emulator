@@ -541,6 +541,7 @@ fn companion_scrolls_match_packed_data_and_enforce_ownership() {
             let me = EntityReference(owner, object);
             let mut drop = Drop {
                 owner: Some(me),
+                owner_character: None,
                 item,
                 shared_party: None,
                 quest_id: None,

@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
 import { noticeSender } from "./notices.mjs";
+import { agentKey, localAgent } from "./local-agent.mjs";
 import { agentStatus, checkEndpoint, localListeners, Supervisor } from "./supervisor.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -151,6 +152,7 @@ const supervisor = managed && new Supervisor(managed, overlayPath, audit);
 const observedStatus = observed && statusOf(observed);
 const managedStatus = managed && statusOf(managed);
 const sendNotice = args.local && noticeSender(join(repo, "configs", "cluster", "shard.toml"), audit);
+const agent = args.local && localAgent(agentKey(localDir), observedStatus, audit);
 
 const secret = randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
@@ -164,7 +166,7 @@ function reply(response, status, data, type = "application/json; charset=utf-8")
     response.writeHead(status, {
         "Content-Type": type,
         "Cache-Control": "no-store",
-        "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff",
         "Cross-Origin-Resource-Policy": "same-origin",
         "Referrer-Policy": "no-referrer",
@@ -227,10 +229,15 @@ const server = createServer(async (request, response) => {
         }
         if (args.local && request.method === "GET" && route === "/api/overview") {
             const current = await observedStatus();
-            return reply(response, 200, { current, admin: authorized(request) });
+            const admin = authorized(request);
+            return reply(response, 200, { current, admin, agent: admin ? agent.state : undefined });
         }
         if (!authorized(request)) return reply(response, 401, { error: args.local
             ? "Dashboard session expired. Refresh the page and try again." : "افتح رابط اللوحة من نافذة التشغيل." });
+        if (agent && request.method === "POST" && ["/api/players", "/api/items", "/api/change", "/api/restart"].includes(route)) {
+            const [code, result] = await agent.call(route.slice(5), await jsonBody(request), settings.revision);
+            return reply(response, code, result);
+        }
         if (sendNotice && request.method === "POST" && route === "/api/notice") {
             const [code, result] = await sendNotice(await jsonBody(request));
             return reply(response, code, result);
@@ -259,7 +266,7 @@ const server = createServer(async (request, response) => {
         if (!settingsDir) return reply(response, 409, { error: "لا يوجد ملف تشغيل مُدار." });
         if (request.method === "PUT" && route === "/api/settings") {
             const body = await jsonBody(request);
-            if (supervisor?.job || body.revision !== settings.revision) {
+            if (agent?.restarting || supervisor?.job || body.revision !== settings.revision) {
                 return reply(response, 409, { error: "Settings changed or a service is busy. Reload before saving." });
             }
             if (args.local && body.zones?.length !== 0) return reply(response, 400, { error: "Region changes require a managed profile." });

@@ -38,6 +38,7 @@
 <section class="card" id="services"><div class="row"><h2>Services</h2><span id="time"></span></div>
 <ul id="list"></ul>
 <div class="row rates"><span id="xp">XP —</span><span id="sp">SP —</span><span id="loot">Loot —</span></div>
+<div class="buttons"><span id="restartHint" role="status"></span><button id="restart" type="button" class="secondary" disabled>Restart game agent</button></div>
 </section>
 <section class="card" id="broadcast"><div class="row"><h2>Server notices</h2><small>IN GAME</small></div>
 <form id="composer">
@@ -51,6 +52,46 @@
 </form>
 </section>
 </div>
+<section class="card" id="players" hidden>
+<div class="row"><h2>Player management</h2><small>OFFLINE EDITS</small></div>
+<div class="desk">
+<div>
+<form id="playerSearch">
+<label for="playerTerm">Character name or ID</label>
+<div class="search"><input id="playerTerm" required maxlength="64" placeholder="Search characters" autocomplete="off"><button>Find</button></div>
+</form>
+<div id="playerResults" class="matches" role="group" aria-label="Characters"></div>
+<div id="playerPager" class="row" hidden><button class="secondary" id="playerPrev">Previous</button><button class="secondary" id="playerNext">Next</button></div>
+</div>
+<div>
+<div id="emptyPlayer" class="empty"><strong>Select a character</strong><p>Find a player to edit their level, set skill points or give an item. Log the account out before making changes.</p></div>
+<div id="editor" hidden>
+<div class="row"><h2 id="character"></h2><span id="presence"></span></div>
+<form id="stats" class="search">
+<label>Level<input type="number" id="newLevel" required min="1" step="1"></label>
+<label>Skill points<input type="number" id="newSp" required min="0" max="2147483647" step="1"></label>
+<button id="changeStats">Review changes</button>
+</form>
+<form id="itemSearch">
+<label for="itemTerm">Item catalogue</label>
+<div class="search"><input id="itemTerm" required maxlength="100" placeholder="Name, item code or ID" autocomplete="off"><button class="secondary">Search</button></div>
+</form>
+<div id="itemResults" class="matches" role="group" aria-label="Items"></div>
+<div id="itemPager" class="row" hidden><button class="secondary" id="itemPrev">Previous</button><button class="secondary" id="itemNext">Next</button></div>
+<form id="grant" class="search" hidden>
+<div id="selectedItem"></div>
+<label>Quantity<input type="number" id="quantity" value="1" required min="1" max="32767" step="1"></label>
+<button id="give">Review gift</button>
+</form>
+</div>
+</div>
+</div>
+<div id="playerStatus" role="status"></div>
+</section>
+<dialog id="confirm" aria-labelledby="confirmTitle">
+<h2 id="confirmTitle"></h2><p id="confirmDetail"></p>
+<form method="dialog" class="buttons"><button class="secondary" value="cancel" autofocus>Cancel</button><button id="confirmAction" value="apply">Confirm</button></form>
+</dialog>
 <section class="card" id="settings">
 <div class="row"><h2>Game settings</h2><small>AGENT RESTART REQUIRED</small></div>
 <p id="access" role="status">Loading game settings…</p>

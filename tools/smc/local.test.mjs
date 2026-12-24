@@ -56,6 +56,12 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.match(key, /^[a-f0-9]{64}$/);
     assert.equal(String(output[0]).includes(key) || html.includes(key), false);
     const headers = { Authorization: "Bearer " + key, Origin: base, "Content-Type": "application/json" };
+    for (const name of ["players", "items", "change", "restart"]) {
+        const url = base + "/api/" + name;
+        assert.equal((await fetch(url, { method: "POST", body: "{}" })).status, 401);
+        assert.equal((await fetch(url, { method: "POST", headers: { ...headers, Origin: "https://elsewhere.invalid" }, body: "{}" })).status, 403);
+    }
+    assert.equal((await fetch(base + "/api/restart", {method:"POST", headers, body:"{}"})).status, 409);
     assert.equal((await fetch(base + "/api/notice", {
         method: "POST", headers: { ...headers, Origin: "https://example.invalid" }, body: "{}",
     })).status, 403);

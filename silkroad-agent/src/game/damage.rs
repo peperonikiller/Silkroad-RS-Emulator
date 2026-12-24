@@ -489,7 +489,7 @@ mod tests {
             primary: target,
             source,
             target,
-            attack: SkillDefinition { secondary_effect: false, skill, instance: source.1.unique_id, prepared: false },
+            attack: SkillDefinition { origin: crate::event::DamageOrigin::Direct, skill, instance: source.1.unique_id, prepared: false },
             hits: amounts
                 .iter()
                 .map(|&amount| DamageHitInstance {

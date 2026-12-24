@@ -1,4 +1,4 @@
-# Local server console. This process never starts or stops the game services.
+# Start or stop the dashboard only. The dashboard offers a separate idle agent restart.
 [CmdletBinding()]
 param([switch]$Stop, [switch]$Open, [ValidateRange(1,65535)][int]$Port=17888)
 $ErrorActionPreference = 'Stop'
