@@ -1,3 +1,6 @@
+use silkroad_data::teleport::{load_fortress_gates, load_teleport_buildings, load_teleport_map};
+use silkroad_protocol::spawn::register_teleport_gate_refs;
+
 use pk2_sync::sync::readonly::Pk2;
 use silkroad_data::{characterdata::load_character_map, itemdata::load_item_map};
 
@@ -61,6 +64,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let chars = load_character_map(&pk2)?;
     register_ref_id(items.iter().map(|entry| &entry.common).chain(chars.iter().map(|entry| &entry.common))
         .filter_map(|entry| ObjectType::from_type_id(&entry.type_id).map(|kind| (entry.ref_id, kind))).collect());
+    let gates = load_teleport_map(&pk2)?;
+    let buildings = load_teleport_buildings(&pk2)?;
+    let fortresses = load_fortress_gates(&pk2)?;
+    register_teleport_gate_refs(
+        gates.values().filter_map(|gate| {
+            let ref_id = u32::from(gate.npc_id?.get());
+            let building = buildings.find_id(ref_id)?;
+            (gate.active && building.common.service
+                && building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0))
+                .then(|| (ref_id, fortresses.contains(&gate.code)))
+        }).collect(),
+    );
     let registry = PacketRegistry::builder()
         .register_passive_handshake()
         .register::<IdentityInformation>()
@@ -377,7 +392,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         writer.write_packet(request(None)).await?;
         assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Failure { .. }));
         writer.write_packet(TargetEntity { unique_id }).await?;
-        assert!(matches!(receive::<TargetEntityResponse>(&mut reader).await.result, TargetEntityResult::Success(_)));
+        let response: TargetEntityResponse = receive(&mut reader).await;
+        let TargetEntityResult::Success(target) = response.result else { panic!("merchant target rejected") };
+        assert_eq!(target.standard_npc_menu().unwrap().option_mask, 0x4000_0017);
         writer.write_packet(NpcTalkRequest { unique_id, option: NPC_SHOP_OPTION }).await?;
         assert!(matches!(receive::<NpcTalkResponse>(&mut reader).await, NpcTalkResponse::Success { .. }));
         if fixture.as_deref() == Some("broken-weapon") {
