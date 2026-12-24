@@ -417,7 +417,7 @@ fn the_window_shows_who_can_be_called() {
     game.enter(inside, PARTY);
     let (npc, _) = game.manager(copy);
     game.send(leader, CallListRequest { npc: TOWN_NPC });
-    assert_eq!(sent::<CallListReply>(&pl), [CallListReply::Failure { code: codes::call::BUSY }]);
+    assert_eq!(sent::<CallListReply>(&pl), [CallListReply::Failure { code: codes::enter::BUSY }]);
     game.app.world_mut().write_message(PlayerInputEvent::new(leader, CallListRequest { npc }));
     game.app.update();
     let (reply, entries) = tokio::sync::oneshot::channel();
@@ -470,6 +470,75 @@ fn waves_follow_each_other_and_the_battle_starts_once() {
     game.step(2);
     assert!(game.arrive(leader) && game.arrive(member));
     assert_eq!((game.copy(leader), game.region(member), game.open_copies()), (0, 25000, 0));
+}
+
+#[test]
+fn anyone_inside_begins_when_the_leader_is_gone() {
+    let mut game = Game::new();
+    let [(leader, _pl), (member, pm)] = [1, 2].map(|id| game.join(id, 75));
+    game.party(&[leader, member]);
+    let copy = game.enter(leader, PARTY);
+    game.enter(member, PARTY);
+    let refused = [BattlefieldReply::failure(1, codes::battlefield::NOT_LEADER)];
+    // A leader who walked off the map comes back in a moment.
+    game.change(leader, |player| {
+        let place = *player.get::<Position>().unwrap();
+        player.insert(place.beside(town().position(), Heading(0.)));
+    });
+    game.app.update();
+    game.send(member, BattlefieldRequest::Begin);
+    assert_eq!(sent::<BattlefieldReply>(&pm), refused);
+    assert!(game.arrive(leader) && game.copy(leader) == copy);
+    let (npc, _) = game.manager(copy);
+    game.send(leader, LeaveDungeonRequest { npc });
+    assert!(game.arrive(leader));
+    game.send(member, BattlefieldRequest::Begin);
+    assert_eq!(sent::<BattlefieldReply>(&pm), [BattlefieldReply::success(1)]);
+    assert_eq!(game.monsters().len(), 1);
+}
+
+#[test]
+fn leaving_ends_a_return_scroll() {
+    use crate::comp::player::PendingReturnScroll;
+    // The exit, and the end of the time.
+    for closes in [false, true] {
+        let mut game = Game::new();
+        let (a, _peer) = game.join(1, 75);
+        let copy = game.enter(a, SOLO);
+        let (npc, _) = game.manager(copy);
+        game.change(a, |player| {
+            player.insert(PendingReturnScroll {
+                destination: town(), expires_at: Duration::MAX, record_recall: false, start_hp: 0,
+            });
+        });
+        if closes { game.step(601) } else { game.send(a, LeaveDungeonRequest { npc }) }
+        assert!(!game.app.world().entity(a).contains::<PendingReturnScroll>());
+        assert!(game.arrive(a) && game.copy(a) == 0);
+    }
+}
+
+#[test]
+fn late_things_vanish_after_the_last_copy_closed() {
+    let mut game = Game::new();
+    let (a, _peer) = game.join(1, 75);
+    game.enter(a, SOLO);
+    let inside = *game.app.world().get::<Position>(a).unwrap();
+    game.step(601);
+    assert!(game.arrive(a));
+    game.step(1);
+    assert_eq!(game.open_copies(), 0);
+    let late = game.app.world_mut().spawn(inside).id();
+    game.step(1);
+    assert!(game.app.world().get_entity(late).is_err());
+}
+
+#[test]
+fn a_contestant_of_an_arena_cannot_enter() {
+    let mut game = Game::new();
+    let (a, peer) = game.join(1, 75);
+    game.change(a, |player| { player.insert(crate::game::arena::Contestant::for_test(town())); });
+    assert!(!game.ask(a, SOLO));
+    assert_eq!(refused(&peer), Some(codes::enter::BUSY));
 }
 
 #[test]

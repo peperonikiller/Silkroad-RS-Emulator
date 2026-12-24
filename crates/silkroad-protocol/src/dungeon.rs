@@ -204,7 +204,7 @@ pub enum ShadowsNotice {
 
 /// Texts of 00CD6ED0. The category belongs to the message that carries the code.
 pub mod codes {
-    /// Category 21 (B519 and B51A).
+    /// Category 21 (B51A).
     pub mod call {
         pub const BUSY: u16 = 0x1c0b;
         pub const FULL: u16 = 0x1c25;
@@ -217,7 +217,7 @@ pub mod codes {
         pub const PENDING: u16 = 0x1c3a;
     }
 
-    /// Category 0D (B05A and B51C).
+    /// Category 0D (B05A, B519 and B51C).
     pub mod enter {
         pub const BUSY: u16 = 0x1c0b;
         /// "Unable to create instance dungeon now. Try later."

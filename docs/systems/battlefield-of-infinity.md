@@ -50,7 +50,7 @@ The region must be loaded: `MUHAN = 1` in `configs/cluster/region_bind_assoc.tom
 
 - The entry goes only through the manager in the town. The ordinary travel list never leads to these places, because it would put a player into the empty map of the open world.
 - Without a party one player enters. A player in a party cannot enter a battlefield for one.
-- Only the leader begins, once.
+- Only the leader begins, once. If the leader is not in the copy, any member inside may begin, because nobody enters twice.
 - All rules of [dungeon calls](dungeon-calls.md) for entering and leaving apply.
 
 ## Local choices

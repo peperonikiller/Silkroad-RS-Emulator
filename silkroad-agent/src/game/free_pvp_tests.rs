@@ -595,6 +595,95 @@ fn nobody_reaches_into_another_copy_of_the_map() {
     }
 }
 
+fn in_copy(number: u32, x: f32) -> Position {
+    let number = std::num::NonZeroU32::new(number).unwrap();
+    field(x).inside(crate::comp::pos::Copied::new(number, jangan().position()))
+}
+
+/// A guild war, a robbery and every other contest stop at the dungeon.
+#[test]
+fn no_contest_allows_a_fight_in_a_copy() {
+    use crate::game::contest::Side;
+    use ContestKind::*;
+    // The open world first, to show that the contest itself allows the fight.
+    for (a_at, b_at, allowed) in [
+        (field(0.), field(0.), true),
+        (in_copy(1, 0.), in_copy(1, 0.), false),
+        (in_copy(1, 0.), in_copy(2, 0.), false),
+        (in_copy(1, 0.), field(0.), false),
+        (field(0.), in_copy(1, 0.), false),
+    ] {
+        for kind in [GuildWar, Job, Arena, Flag, Fortress] {
+            let mut app = arena();
+            let [(a, _pa), (b, _pb)] = [(1, a_at), (2, b_at)].map(|(uid, at)| player(&mut app, uid, 0, at));
+            for (one, side) in [(a, 1), (b, 2)] {
+                let mut contests = Contests::default();
+                contests.join(Side { kind, id: 1, side });
+                put(&mut app, one, contests);
+            }
+            let cart = body(&mut app, 3, b_at);
+            put(&mut app, cart, Cart { owner: b.0, in_town: crate::game::companions::raid::in_town(&b_at, Some(&b_at)) });
+            app.world_mut()
+                .run_system_once(move |fighters: Fighters| {
+                    assert_eq!(fighters.allowed(a.0, b.0), allowed, "{kind:?}");
+                    assert_eq!(fighters.splash_allowed(a.0, b.0), allowed, "{kind:?}");
+                    assert_eq!(fighters.allowed(a.0, cart.0), allowed && kind == Job, "{kind:?}");
+                })
+                .unwrap();
+            app.world_mut()
+                .run_system_once(move |kinds: Kinds, positions: Query<&mut Position>| {
+                    assert_eq!(may_attack(a.0, b.0, &kinds, &positions), allowed, "{kind:?}");
+                    assert_eq!(may_attack(a.0, cart.0, &kinds, &positions), allowed && kind == Job, "{kind:?}");
+                })
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn area_damage_stays_in_its_copy() {
+    let mut app = arena();
+    app.insert_resource(Navmesh::flat_for_test(field(0.).position().region())).add_systems(Update, action);
+    let (a, _pa) = player(&mut app, 1, 0, in_copy(1, 0.));
+    let places = [in_copy(1, 2.), in_copy(1, 3.), in_copy(2, 3.), field(3.)];
+    let [main, near, other, outside] = std::array::from_fn(|index| mob(&mut app, 2 + index as u32, places[index]));
+    // Even if sight were wrong, the area itself keeps to the copy.
+    see(&mut app, a, &[main, near, other, outside]);
+    let mut bag = crate::comp::inventory::PlayerInventory::for_test(20);
+    bag.exchange_held = false;
+    put(&mut app, a, bag);
+    let skill = strike(vec![
+        SkillParam::FixedDamage(10),
+        SkillParam::AOE { origin: 1, area_type: 2, area_size: 100, unknown_type: 10, val1: 0, val2: 0 },
+    ]);
+    put(&mut app, a, PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(main.0), skill)));
+    step(&mut app, 5_000);
+    let mut hits = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>();
+    let mut victims: Vec<_> = hits.drain().map(|event| event.target.1.unique_id).collect();
+    victims.sort();
+    assert_eq!(victims, [2, 3]);
+}
+
+#[test]
+fn damage_over_time_ends_at_the_border_of_a_copy() {
+    let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::Duration(20_000), SkillParam::Interval(2_000)]);
+    skill.id = "SKILL_EU_WARLOCK_TEST".into();
+    let skill: &'static _ = Box::leak(Box::new(skill));
+    for leaves in [false, true] {
+        let mut app = arena();
+        app.add_systems(Update, (pulses::tick, crate::game::damage::handle_damage).chain());
+        let (a, _pa) = player(&mut app, 1, 0, in_copy(1, 0.));
+        let monster = mob(&mut app, 2, in_copy(1, 0.));
+        hit(&mut app, a, monster, 10, skill);
+        step(&mut app, 10);
+        if leaves {
+            put(&mut app, a, field(0.));
+        }
+        step(&mut app, 2_000);
+        assert_eq!(hp(&app, monster), if leaves { 90 } else { 80 });
+    }
+}
+
 #[test]
 fn party_members_can_still_choose_to_fight_each_other() {
     let mut app = arena();

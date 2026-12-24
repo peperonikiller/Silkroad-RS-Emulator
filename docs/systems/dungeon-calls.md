@@ -7,7 +7,7 @@ Switch: `dungeon-calls` under `[game.systems]`, on by default. It covers `7519`,
 | ID | Direction | Layout | Evidence | Address |
 | --- | --- | --- | --- | --- |
 | `7519` | client | u32 NPC | read | `00D48EF0`, menu entry 3D |
-| `B519` | server | 1, u8 count, rows of u32 member, u8 state, u8 entries left, u16 minutes left; or 2, u16 code | read. State must be 1 to 3, or the client aborts. Only 2 enables the button | `00E0B0D0` |
+| `B519` | server | 1, u8 count, rows of u32 member, u8 state, u8 entries left, u16 minutes left; or 2, u16 code (texts 0D) | read. State must be 1 to 3, or the client aborts. Only 2 enables the button | `00E0B0D0` |
 | `751A` | client | u32 member | read | `00D48FA0` |
 | `B51A` | server | 1; or 2, u16 code (texts 21) | read | `00E054B0` |
 | `751A` | server, unasked | u32 call, u32, u32, text leader | read. The first number comes back in the answer. No use of the next two was found, the server sends the leader and 0 | `00E05510` |
@@ -32,7 +32,7 @@ Each player in a copy keeps the place where they entered. Every save stores that
 - The rules for entering are checked at the call, at the answer, and again when the entry is counted.
 - A member must be alive, in a town, of the right level, without job outfit, cape, ride, transport, stall, trade or a running teleport.
 - 5 seconds between two calls, as the text of the client says.
-- Whoever leaves the party is sent home. If the party is gone, the players inside may finish.
+- Whoever leaves the party or is kicked is sent home while the party still exists. If the party is gone, the players inside may finish. A party of two ends with a kick, so there the kicked member stays inside. In a party of three they are sent home.
 - The copy ends with its time, or 5 minutes after the last player left. Then all monsters, drops and NPCs in it are removed.
 - Warnings come 30, 20, 10 and 5 minutes before the end, as the game data says.
 - Players do not fight each other in a copy, whatever their capes and contests are. They cannot trade, ride or summon a transport there.

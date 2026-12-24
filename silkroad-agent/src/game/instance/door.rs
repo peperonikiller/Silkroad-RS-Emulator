@@ -21,6 +21,7 @@ use crate::game::jobs::side_of;
 use crate::game::party::Parties;
 use crate::game::recovery::{start_scroll_teleport, Recovery, ReturnPointSave};
 use crate::game::stall::Stalls;
+use crate::game::arena::Contestant;
 use crate::game::target::MAX_TARGET_DISTANCE;
 use crate::input::PlayerInputEvent;
 use crate::persistence::ProgressionWrites;
@@ -108,8 +109,20 @@ pub(super) struct Visitor {
     pvp: Option<&'static FreePvp>,
     pets: Option<&'static PetKeeper>,
     pub(super) recovering: Has<Recovery>,
+    trip: Option<&'static Recovery>,
     returning: Has<PendingReturnScroll>,
     saving: Has<ReturnPointSave>,
+    contestant: Has<Contestant>,
+}
+
+impl VisitorReadOnlyItem<'_, '_> {
+    /// In this copy, or on a loading screen on the way into it.
+    pub(super) fn stays_in(&self, copy: u32) -> bool {
+        match self.trip.and_then(Recovery::destination) {
+            Some(destination) => destination.copy_number() == copy,
+            None => self.position.copy_number() == copy,
+        }
+    }
 }
 
 pub(super) enum Origin {
@@ -172,6 +185,7 @@ impl Door<'_, '_> {
         } else if row.recovering
             || row.returning
             || row.saving
+            || row.contestant
             || row.player.character.state != SpawningState::Finished
             || row.bag.busy()
             || self.exchanges.busy(player)
@@ -300,6 +314,8 @@ impl Door<'_, '_> {
         let destination = to(row.position);
         row.player.reverse.recall(*row.position);
         before(row.client);
+        // A scroll that still runs would start a second teleport later.
+        self.commands.entity(player).try_remove::<PendingReturnScroll>();
         start_scroll_teleport(
             player, row.client, &mut row.player, &mut row.visibility, &mut row.goals, &mut row.queue,
             destination, timeout.into(), now, &mut self.commands,

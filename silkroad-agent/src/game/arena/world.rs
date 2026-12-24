@@ -52,6 +52,13 @@ pub(crate) struct Contestant {
     trip: Option<Trip>,
 }
 
+#[cfg(test)]
+impl Contestant {
+    pub(crate) fn for_test(back: Position) -> Self {
+        Self { back, trip: None }
+    }
+}
+
 /// What keeps a player out of an arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Obstacle {

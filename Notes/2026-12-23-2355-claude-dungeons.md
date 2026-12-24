@@ -14,7 +14,7 @@ See [dungeon calls](../docs/systems/dungeon-calls.md), [Battlefield of Infinity]
 
 ## Verification
 
-Codec tests with exact bytes and behaviour tests pass. So do the test with the local Media.pk2 and Data.pk2 and the full schedule tests. The test of the entry table needs a database and did not run. `schema::tests::every_migration_of_these_systems_is_looked_for` fails until its range includes the new migration. Neither client was tested.
+Codec tests with exact bytes and behaviour tests pass. So do the test with the local Media.pk2 and Data.pk2 and the full schedule tests. The test of the entry table needs a database and did not run. Tests with two copies cover sight, attacks, contests, transports, area damage, damage over time, heals and shared loot. `world::tests::standard_merchant_target_has_shop_bit_without_flag_war_or_tax` in the protocol fails since the merge of the other systems, not because of the dungeons. Neither client was tested.
 
 ## Next
 

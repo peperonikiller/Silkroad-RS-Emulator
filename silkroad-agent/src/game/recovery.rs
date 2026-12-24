@@ -352,7 +352,7 @@ impl Recovery {
         Self { phase: Phase::AwaitingFinish, deadline: Duration::MAX }
     }
 
-    #[cfg(test)]
+    /// None once the player has been moved there.
     pub(crate) fn destination(&self) -> Option<Position> {
         match self.phase {
             Phase::AwaitingReset { destination, .. } => Some(destination),

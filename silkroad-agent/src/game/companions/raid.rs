@@ -125,7 +125,7 @@ fn scattered(place: &Position) -> Position {
     place.beside(GlobalPosition(spot), place.rotation())
 }
 
-fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
+pub(crate) fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
     let town = |position: &Position| position.copy_number() != 0 || is_town(position.location().region());
     town(cart) || owner.is_none_or(town)
 }

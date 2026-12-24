@@ -60,7 +60,7 @@ pub(super) fn list(mut requests: MessageReader<PlayerInputEvent<CallListRequest>
             .is_some_and(|npc| npc.option_mask & (1 << menu::CALL_PARTY) != 0);
         let waiting = door.instances.lists.iter().any(|list| list.leader == request.player);
         let Some((number, copy)) = led_copy(&door, request.player).filter(|_| offered && !waiting) else {
-            row.client.send(CallListReply::Failure { code: codes::call::BUSY });
+            row.client.send(CallListReply::Failure { code: codes::enter::BUSY });
             continue;
         };
         let gate = copy.arena.gate;
@@ -87,7 +87,7 @@ pub(super) fn list(mut requests: MessageReader<PlayerInputEvent<CallListRequest>
         let Ok(row) = door.players.get(list.leader) else { continue };
         let led = led_copy(&door, list.leader).filter(|(number, _)| *number == list.copy);
         let (Some(entries), Some((number, copy))) = (entries, led) else {
-            row.client.send(CallListReply::Failure { code: codes::call::BUSY });
+            row.client.send(CallListReply::Failure { code: codes::enter::BUSY });
             continue;
         };
         let minutes_left = (copy.closes_at.saturating_sub(door.now()).as_secs() / 60).min(u16::MAX.into()) as u16;

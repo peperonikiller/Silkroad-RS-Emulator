@@ -72,6 +72,7 @@ pub(crate) struct Instances {
     calls: Vec<calls::Call>,
     called_at: HashMap<Entity, Duration>,
     lists: Vec<calls::List>,
+    sweep_until: Duration,
 }
 
 struct MapCopy {

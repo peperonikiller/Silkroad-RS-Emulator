@@ -5,7 +5,6 @@ use crate::comp::monster::Monster;
 use crate::comp::pos::Position;
 use crate::comp::Health;
 use crate::event::SpawnMonster;
-use crate::game::party::Parties;
 use crate::input::PlayerInputEvent;
 use bevy::prelude::*;
 use silkroad_protocol::dungeon::{codes, BattlefieldReply, BattlefieldRequest};
@@ -17,12 +16,16 @@ const APPEARING: Duration = Duration::from_secs(3);
 /// GAMEWORLD_PLAY_END_TIME of these worlds in the game data.
 const TIME_TO_LEAVE: Duration = Duration::from_secs(5 * 60);
 
-impl MapCopy {
-    /// Without its party everybody who is left may begin.
-    fn may_begin(&self, player: Entity, parties: &Parties) -> bool {
-        self.party.and_then(|party| parties.roster(party)).is_none_or(|(members, _)| members.first() == Some(&player))
-    }
+/// The leader begins. If they are not in this copy, anyone inside may, because
+/// a leader who left cannot come back and the entries would be lost.
+fn may_begin(door: &Door, player: Entity, number: u32, copy: &MapCopy) -> bool {
+    let leader = copy.party.and_then(|party| door.parties.roster(party)).and_then(|(members, _)| members.first());
+    leader.is_none_or(|&leader| {
+        leader == player || !door.players.get(leader).is_ok_and(|row| row.stays_in(number))
+    })
+}
 
+impl MapCopy {
     fn start_wave(&mut self, wave: usize, now: Duration, spawns: &mut MessageWriter<SpawnMonster>) {
         self.stage = Stage::Fighting { wave, since: now };
         for &(ref_id, location) in self.fight.waves.get(wave).into_iter().flat_map(|wave| &wave.monsters) {
@@ -48,9 +51,9 @@ pub(super) fn requests(
         match request.input {
             BattlefieldRequest::Begin => {
                 let fail = |code| row.client.send(BattlefieldReply::failure(BattlefieldReply::BEGIN, code));
-                let instances = &mut *door.instances;
-                let Some(copy) = instances.copies.get_mut(&number) else { continue };
-                if !copy.may_begin(player, &door.parties) {
+                let allowed = door.instances.copies.get(&number).is_some_and(|copy| may_begin(&door, player, number, copy));
+                let Some(copy) = door.instances.copies.get_mut(&number) else { continue };
+                if !allowed {
                     fail(codes::battlefield::NOT_LEADER);
                 } else if copy.stage != Stage::Waiting {
                     fail(codes::battlefield::ALREADY_STARTED);

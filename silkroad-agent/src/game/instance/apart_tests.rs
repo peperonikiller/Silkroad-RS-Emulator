@@ -72,6 +72,10 @@ fn each_group_sees_only_its_own_copy() {
     place(world, 5, copy(1));
     place(world, 6, copy(2));
     app.update();
+    // Same region, but never the same group to look through.
+    let region = copy(1).position().region();
+    let buckets = [copy(1), copy(2), field()].map(|place| crate::game::visibility::bucket(&place, region));
+    assert!(buckets[0] != buckets[1] && buckets[0] != buckets[2] && buckets[1] != buckets[2]);
     let seen = players.map(|player| {
         let view = app.world().get::<Visibility>(player).unwrap();
         let mut uids: Vec<_> = view.entities_in_radius.iter().map(|other| other.1.unique_id).collect();
@@ -81,9 +85,8 @@ fn each_group_sees_only_its_own_copy() {
     assert_eq!(seen, [vec![2, 5], vec![1, 5], vec![6], vec![]]);
 }
 
-#[test]
-fn a_drop_stays_in_its_copy() {
-    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+/// The pickup system with a database that nobody reaches.
+fn ground(runtime: &Arc<tokio::runtime::Runtime>) -> App {
     let _guard = runtime.enter();
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
@@ -96,21 +99,66 @@ fn a_drop_stays_in_its_copy() {
         .insert_resource::<crate::ext::DbPool>(pool.into())
         .add_message::<QuestPickup>()
         .add_systems(Update, crate::agent::system::pickup);
+    app
+}
+
+fn drop_item(app: &mut App, shared_party: Option<u32>) -> Entity {
+    let item = stack(definition("ITEM", true), 3);
+    let drop =
+        Drop { owner: None, owner_character: None, shared_party, quest_id: None, trader: None, claimed: false, item };
+    app.world_mut().spawn((drop, copy(1), GameEntity { unique_id: 9, ref_id: 1 })).id()
+}
+
+fn collector(app: &mut App, uid: u32, place: Position) -> Entity {
+    let mut player = Player::for_test("player");
+    player.character.state = silkroad_game_base::SpawningState::Finished;
+    app.world_mut().spawn((
+        (Client(Connection::detached().0), player, place, Health::new(100)),
+        (PlayerInventory::for_test(20), GoldPouch::new(0), GameEntity { unique_id: uid, ref_id: 1907 }),
+    )).id()
+}
+
+fn pick_up(app: &mut App, player: Entity, target: Entity) {
+    app.world_mut().entity_mut(player).insert(PickingUp::new(PickupParameter { target }));
+    app.update();
+}
+
+fn carried(app: &App, player: Entity) -> usize {
+    app.world().get::<PlayerInventory>(player).unwrap().items().count()
+}
+
+#[test]
+fn a_drop_stays_in_its_copy() {
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = ground(&runtime);
     for (number, taken) in [(2, false), (1, true)] {
-        let world = app.world_mut();
-        let drop = Drop {
-            owner: None, owner_character: None, shared_party: None, quest_id: None, trader: None, claimed: false,
-            item: stack(definition("ITEM", true), 3),
-        };
-        let drop = world.spawn((drop, copy(1), GameEntity { unique_id: 9, ref_id: 1 })).id();
-        let player = world.spawn((
-            (Client(Connection::detached().0), Player::for_test("player"), copy(number), Health::new(100)),
-            (PlayerInventory::for_test(20), GoldPouch::new(0), GameEntity { unique_id: 1, ref_id: 1907 }),
-            PickingUp::new(PickupParameter { target: drop }),
-        )).id();
-        app.update();
+        let drop = drop_item(&mut app, None);
+        let player = collector(&mut app, 1, copy(number));
+        pick_up(&mut app, player, drop);
         assert_eq!(app.world().get_entity(drop).is_err(), taken);
-        let items = app.world().get::<PlayerInventory>(player).unwrap().items().count();
-        assert_eq!(items, usize::from(taken));
+        assert_eq!(carried(&app, player), usize::from(taken));
     }
+}
+
+#[test]
+fn shared_loot_goes_only_to_members_in_the_same_copy() {
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = ground(&runtime);
+    // Each stands at the same coordinates.
+    let places = [copy(1), copy(2), field(), copy(1)];
+    let members: Vec<_> = (1..).zip(places).map(|(uid, place)| collector(&mut app, uid, place)).collect();
+    app.insert_resource(Parties::for_test(&members, 3));
+    let party = app.world().resource::<Parties>().loot_party(members[0]);
+    assert!(party.is_some());
+    // The turn passes over everybody who is somewhere else.
+    for expected in [[1, 0, 0, 0], [1, 0, 0, 1]] {
+        let drop = drop_item(&mut app, party);
+        pick_up(&mut app, members[0], drop);
+        assert!(app.world().get_entity(drop).is_err());
+        assert_eq!(members.iter().map(|&member| carried(&app, member)).collect::<Vec<_>>(), expected);
+    }
+    // A member in another copy cannot take it from there either.
+    let drop = drop_item(&mut app, party);
+    pick_up(&mut app, members[1], drop);
+    assert!(app.world().get_entity(drop).is_ok());
 }

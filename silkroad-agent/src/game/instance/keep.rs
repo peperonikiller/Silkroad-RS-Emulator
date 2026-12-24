@@ -12,6 +12,8 @@ use std::time::Duration;
 
 /// Local choice. Long enough for a slow loading screen.
 const EMPTY_TIME: Duration = Duration::from_secs(5 * 60);
+/// How long to look for late things and old calls after the last copy closed.
+const SWEEP_TIME: Duration = Duration::from_secs(60);
 /// GAMEWORLD_DISAPPEARANCE_TIME of these worlds in the game data.
 const WARNINGS: [u8; 4] = [30, 20, 10, 5];
 
@@ -46,6 +48,11 @@ pub(super) fn keep(
         if number != 0 {
             inside.entry(number).or_default().push((row.entity, row.recovering, on_the_map(row.position)));
         }
+    }
+    if !door.instances.copies.is_empty() {
+        door.instances.sweep_until = now + SWEEP_TIME;
+    } else if inside.is_empty() && now >= door.instances.sweep_until {
+        return;
     }
     let mut messages = Vec::new();
     door.instances.copies.retain(|number, copy| {
