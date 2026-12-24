@@ -1,7 +1,10 @@
 mod postgres;
 mod quest;
 
-pub use quest::{QuestInventorySlot, QuestState, QuestTransition, QuestWriteResult, SavedPoints, SavedProgression, SavedStats, StoredQuest};
+pub use quest::{
+    advance as advance_quest, quest_day, Next as QuestNext, QuestInventorySlot, QuestJobGain, QuestLimit, QuestState, QuestTerms,
+    QuestTransition, QuestWriteResult, SavedPoints, SavedProgression, SavedStats, StoredQuest,
+};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
@@ -26,7 +29,15 @@ impl CharacterPersistence {
     pub async fn transition_quest(
         &self, owner: CharacterOwner, character: u32, id: u32, action: QuestTransition, inventory: Vec<QuestInventorySlot>,
     ) -> Result<QuestWriteResult, CharacterReadError> {
-        quest::transition(&self.pool, owner, character, id, action, inventory).await
+        self.transition_quest_on(owner, character, id, action, inventory, QuestTerms::default()).await
+    }
+
+    /// The same for a quest that can be repeated or belongs to a job.
+    pub async fn transition_quest_on(
+        &self, owner: CharacterOwner, character: u32, id: u32, action: QuestTransition,
+        inventory: Vec<QuestInventorySlot>, terms: QuestTerms,
+    ) -> Result<QuestWriteResult, CharacterReadError> {
+        quest::transition(&self.pool, owner, character, id, action, inventory, terms).await
     }
 
     pub async fn save_progression(&self, character: u32, snapshot: SavedProgression) -> Result<(), CharacterReadError> {

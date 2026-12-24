@@ -541,6 +541,9 @@ pub(crate) fn finish(
                 } else {
                     bag.accept_merchant(draft.inventory);
                 }
+                if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
+                    cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
+                }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts);
                 }

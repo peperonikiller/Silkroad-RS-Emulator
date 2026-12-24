@@ -5,6 +5,7 @@ import csv
 import re
 from pathlib import Path
 from npc_shops import rows
+from unoffered_quests import reason, reasons
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,7 +22,7 @@ def export(directory, report, output):
     names = {r[2]: r[9] for r in table("textquest_speech&name") if len(r) > 9 and r[9] != "0"}
     rewards = collections.Counter(int(r[0]) for r in rows(directory, "refquestrewarditems.txt"))
     supported = set()
-    for name in ["regional_quests", "egypt_data", "supplier_data"]:
+    for name in ["regional_quests", "egypt_data", "supplier_data", "more_quests_data"]:
         src = (ROOT / "silkroad-agent/src/game" / (name + ".rs")).read_text()
         for raw_id, code in re.findall(r'id: (\d+), code: "([^"]+)"', src):
             qid = int(raw_id)
@@ -36,14 +37,18 @@ def export(directory, report, output):
         raise ValueError("Run the packed_quest_routes test against this build first")
     with output.open("w", encoding="utf-8", newline="") as stream:
         out = csv.writer(stream, delimiter="\t", lineterminator="\n")
-        out.writerow(["id", "code", "level", "name", "status", "giver", "turn_in", "objectives", "item_reward_rows"])
+        out.writerow(["id", "code", "level", "name", "status", "giver", "turn_in", "objectives", "item_reward_rows", "reason"])
         counts = collections.Counter()
         for qid, row in sorted(quests.items()):
             info = contents[row[2]]
             status = blocked.get(qid, "AVAILABLE" if qid in supported else "NO_RULE")
             counts[status] += 1
+            why = reason(qid, int(row[3])) if status == "NO_RULE" else ""
             out.writerow([qid, row[2], row[3], names.get(row[5], row[5]), status, info[17], info[18],
-                          ", ".join(x for x in info[5:13] if x not in ("xxx", "0", "")), rewards[qid]])
+                          ", ".join(x for x in info[5:13] if x not in ("xxx", "0", "")), rewards[qid], why])
+    left_out = {q for q in reasons() if q in supported}
+    if left_out:
+        raise ValueError(("Offered in spite of a reason", left_out))
     print(len(quests), dict(counts))
 
 

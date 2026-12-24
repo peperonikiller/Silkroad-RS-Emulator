@@ -16,25 +16,105 @@ pub struct StoredQuest {
     pub state: QuestState,
     pub reward_pending: bool,
     pub objective_counts: Vec<u16>,
+    /// How often the quest was finished. The row of a quest that is done again
+    /// keeps the number, so quests that need this one stay open.
+    pub completions: u32,
+    /// UTC day of the last completion, counted from 1970-01-01.
+    pub completed_day: Option<i32>,
+    /// The job quest was taken in the client's Safe Mode.
+    pub safe_mode: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+impl StoredQuest {
+    pub fn new(id: u32, state: QuestState) -> Self {
+        Self {
+            id,
+            state,
+            reward_pending: false,
+            objective_counts: vec![],
+            completions: u32::from(state == QuestState::Completed),
+            completed_day: None,
+            safe_mode: false,
+        }
+    }
+
+    pub fn active(&self) -> bool {
+        self.state != QuestState::Completed
+    }
+}
+
+/// How often a quest can be finished.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuestLimit {
+    #[default]
+    Once,
+    Times(u16),
+    Unlimited,
+    /// Once per UTC day.
+    Daily,
+}
+
+impl QuestLimit {
+    /// Whether a quest in this state can be taken. `row` is None before the first time.
+    pub fn open(self, row: Option<&StoredQuest>, today: i32) -> bool {
+        let Some(row) = row else { return true };
+        !row.active()
+            && match self {
+                Self::Once => false,
+                Self::Times(limit) => row.completions < u32::from(limit),
+                Self::Unlimited => true,
+                Self::Daily => row.completed_day.is_none_or(|day| day < today),
+            }
+    }
+}
+
+/// Days since 1970-01-01, UTC. The attendance calendar uses the same day.
+pub fn quest_day() -> i32 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    (now.as_secs() / 86_400) as i32
+}
+
+/// Job level and experience before and after a turn-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuestJobGain {
+    pub before: (u8, u64),
+    pub after: (u8, u64),
+}
+
+/// The rules of a quest that the database has to enforce.
+#[derive(Clone, Debug, Default)]
+pub struct QuestTerms {
+    pub limit: QuestLimit,
+    /// Quests that count as the same daily quest. Only one of them can be taken a day.
+    pub same_day: &'static [u32],
+    pub safe_mode: bool,
+    /// The turn-in pays no EXP or skill points, so nothing is left to settle.
+    pub settled: bool,
+    pub job: Option<QuestJobGain>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuestTransition {
     Accept,
     CreditKill { index: u8, needed: u16, total: u16 },
     AcceptDelivery,
     ClaimGift,
     Collect { index: u8, needed: u16, total: u16 },
+    /// Fulfils the objectives of this bit mask at once. Each of them needs one.
+    Visit { done: u8, total: u16 },
     Complete,
+    /// Turns in what has been collected so far.
+    CompletePart,
     CompletePaid { balance: u64, price: u64 },
     CompleteReward { balance: u64, gold: u64 },
     Abandon,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuestWriteResult {
     Saved(StoredQuest),
-    Abandoned,
+    /// The row that is left if the quest had been finished before.
+    Abandoned(Option<StoredQuest>),
     Rejected,
     /// The connection was lost at COMMIT, so the change may be stored or not.
     /// Only a reload can tell.
@@ -48,7 +128,7 @@ pub struct QuestInventorySlot {
     pub after: Option<(u32, u16)>,
 }
 
-type QuestRow = (i32, i16, bool, Vec<i16>);
+type QuestRow = (i32, i16, bool, Vec<i16>, i32, Option<i32>, bool);
 
 /// The skill points of a saved snapshot.
 #[derive(Clone, Debug)]
@@ -99,7 +179,8 @@ pub struct SavedProgression {
     /// Level-ups award stat points. They are stored with the level and the
     /// settled rewards so that a crash cannot keep one without the other.
     pub stats: Option<SavedStats>,
-    pub settled_quests: Vec<u32>,
+    /// Quest and number of the completion whose EXP and skill points are included.
+    pub settled_quests: Vec<(u32, u32)>,
     pub academy_xp_applied: bool,
 }
 
@@ -115,8 +196,8 @@ pub(super) async fn load(
     character_id: i32,
 ) -> Result<Vec<StoredQuest>, CharacterReadError> {
     let rows: Vec<QuestRow> = sqlx::query_as(
-        "SELECT quest_id, state, reward_pending, objective_counts FROM character_quests
-         WHERE character_id = $1 ORDER BY quest_id",
+        "SELECT quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode
+         FROM character_quests WHERE character_id = $1 ORDER BY quest_id",
     )
     .bind(character_id)
     .fetch_all(&mut **transaction)
@@ -131,8 +212,10 @@ pub(super) async fn transition(
     quest: u32,
     action: QuestTransition,
     inventory: Vec<QuestInventorySlot>,
+    terms: QuestTerms,
 ) -> Result<QuestWriteResult, CharacterReadError> {
     let character_id = character as i32;
+    let today = quest_day();
     let mut tx = pool.begin().await?;
     let owned: Option<i32> = sqlx::query_scalar(
         "SELECT id FROM characters
@@ -147,105 +230,161 @@ pub(super) async fn transition(
         return Ok(QuestWriteResult::Rejected);
     }
 
-    match action {
-        QuestTransition::Accept | QuestTransition::AcceptDelivery => {
-            let delivery = matches!(action, QuestTransition::AcceptDelivery);
-            let inserted = sqlx::query(
-                "INSERT INTO character_quests (character_id, quest_id, state) VALUES ($1, $2, $3)
-                 ON CONFLICT (character_id, quest_id) DO NOTHING",
-            )
-            .bind(character_id)
-            .bind(quest as i32)
-            .bind(if delivery { QuestState::Ready } else { QuestState::Hunting } as i16)
-            .execute(&mut *tx)
-            .await?;
-            if inserted.rows_affected() != 1 || !apply_inventory(&mut tx, character_id, &inventory).await? {
-                return Ok(QuestWriteResult::Rejected);
+    if matches!(action, QuestTransition::Accept | QuestTransition::AcceptDelivery) && !terms.same_day.is_empty() {
+        let others: Vec<i32> = terms.same_day.iter().map(|&id| id as i32).filter(|&id| id != quest as i32).collect();
+        let taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM character_quests
+             WHERE character_id = $1 AND quest_id = ANY($2) AND (state <> 3 OR completed_day >= $3))",
+        )
+        .bind(character_id)
+        .bind(others)
+        .bind(today)
+        .fetch_one(&mut *tx)
+        .await?;
+        if taken {
+            return Ok(QuestWriteResult::Rejected);
+        }
+    }
+    let row = load_one(&mut tx, character_id, quest).await?;
+    let result = match advance(quest, row.as_ref(), action, &terms, today, &inventory) {
+        Next::Rejected => return Ok(QuestWriteResult::Rejected),
+        // A kill after the last one that counts. The client is already up to date.
+        Next::Unchanged => return Ok(row.map_or(QuestWriteResult::Rejected, QuestWriteResult::Saved)),
+        Next::Removed => {
+            sqlx::query("DELETE FROM character_quests WHERE character_id = $1 AND quest_id = $2")
+                .bind(character_id)
+                .bind(quest as i32)
+                .execute(&mut *tx)
+                .await?;
+            QuestWriteResult::Abandoned(None)
+        },
+        Next::Stored(next) => {
+            store(&mut tx, character_id, &next).await?;
+            if matches!(action, QuestTransition::Abandon) {
+                QuestWriteResult::Abandoned(Some(next))
+            } else {
+                QuestWriteResult::Saved(next)
             }
         },
-        QuestTransition::ClaimGift => {
+    };
+    if !apply_inventory(&mut tx, character_id, &inventory).await? {
+        return Ok(QuestWriteResult::Rejected);
+    }
+    if let Some(updated) = settled_balance(action) {
+        let Some(remaining) = updated else {
+            return Ok(QuestWriteResult::Rejected);
+        };
+        sqlx::query("UPDATE characters SET gold = $2 WHERE id = $1")
+            .bind(character_id)
+            .bind(remaining)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(QuestJobGain { before, after }) = terms.job {
+        let grown = sqlx::query(
+            "UPDATE character_jobs SET level = $1, exp = $2 WHERE character_id = $3 AND level = $4 AND exp = $5",
+        )
+        .bind(i16::from(after.0))
+        .bind(after.1 as i64)
+        .bind(character_id)
+        .bind(i16::from(before.0))
+        .bind(before.1 as i64)
+        .execute(&mut *tx)
+        .await?;
+        if grown.rows_affected() != 1 {
+            return Ok(QuestWriteResult::Rejected);
+        }
+    }
+    Ok(committed(tx, result).await)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next {
+    Stored(StoredQuest),
+    Removed,
+    Unchanged,
+    Rejected,
+}
+
+/// What a request makes of the stored row. This alone decides; the caller only
+/// writes the result, in one transaction with the items, the gold and the job.
+pub fn advance(
+    id: u32, row: Option<&StoredQuest>, action: QuestTransition, terms: &QuestTerms, today: i32,
+    inventory: &[QuestInventorySlot],
+) -> Next {
+    use QuestTransition as T;
+    match action {
+        T::Accept | T::AcceptDelivery => {
+            if !terms.limit.open(row, today) {
+                return Next::Rejected;
+            }
+            let state = if matches!(action, T::Accept) { QuestState::Hunting } else { QuestState::Ready };
+            // A reward that is still to be settled stays noted.
+            let kept = row.cloned().unwrap_or_else(|| StoredQuest::new(id, state));
+            Next::Stored(StoredQuest { state, objective_counts: vec![], safe_mode: terms.safe_mode, ..kept })
+        },
+        T::ClaimGift => {
             // Supplier gear and the one-time claim are inseparable, even on
             // disconnect or if the last free bag slot changed while saving.
-            if !(1052..=1115).contains(&quest)
+            if row.is_some()
+                || !(1052..=1115).contains(&id)
                 || !(1..=6).contains(&inventory.len())
                 || inventory.iter().any(|slot| slot.before.is_some() || !matches!(slot.after, Some((_, 1))))
             {
-                return Ok(QuestWriteResult::Rejected);
+                return Next::Rejected;
             }
-            let inserted = sqlx::query(
-                "INSERT INTO character_quests (character_id, quest_id, state, reward_pending)
-                 VALUES ($1, $2, 3, false) ON CONFLICT (character_id, quest_id) DO NOTHING",
-            )
-            .bind(character_id)
-            .bind(quest as i32)
-            .execute(&mut *tx)
-            .await?;
-            if inserted.rows_affected() != 1 || !apply_inventory(&mut tx, character_id, &inventory).await? {
-                return Ok(QuestWriteResult::Rejected);
-            }
+            Next::Stored(StoredQuest { completed_day: Some(today), ..StoredQuest::new(id, QuestState::Completed) })
         },
-        QuestTransition::Complete | QuestTransition::CompletePaid { .. } | QuestTransition::CompleteReward { .. } => {
-            let updated = sqlx::query(
-                "UPDATE character_quests SET state = 3, reward_pending = true
-                 WHERE character_id = $1 AND quest_id = $2 AND state = 2",
-            )
-            .bind(character_id)
-            .bind(quest as i32)
-            .execute(&mut *tx)
-            .await?;
-            if updated.rows_affected() != 1 || !apply_inventory(&mut tx, character_id, &inventory).await? {
-                return Ok(QuestWriteResult::Rejected);
-            }
-            if let Some(updated) = settled_balance(action) {
-                let Some(remaining) = updated else {
-                    return Ok(QuestWriteResult::Rejected);
-                };
-                sqlx::query("UPDATE characters SET gold = $2 WHERE id = $1")
-                    .bind(character_id)
-                    .bind(remaining)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        },
-        QuestTransition::Collect { index, needed, total } => {
-            let Some(mut row) = load_one(&mut tx, character_id, quest).await? else {
-                return Ok(QuestWriteResult::Rejected);
+        T::Complete | T::CompletePart | T::CompletePaid { .. } | T::CompleteReward { .. } => {
+            let wanted = if matches!(action, T::CompletePart) { QuestState::Hunting } else { QuestState::Ready };
+            // Two rewards of one quest cannot wait at the same time.
+            let Some(row) = row.filter(|row| row.state == wanted && !row.reward_pending) else {
+                return Next::Rejected;
             };
-            if row.state != QuestState::Hunting || !credit(&mut row, index, needed, total)
-                || inventory.is_empty() || !apply_inventory(&mut tx, character_id, &inventory).await?
-            {
-                return Ok(QuestWriteResult::Rejected);
+            if wanted == QuestState::Hunting && row.objective_counts.iter().all(|&count| count == 0) {
+                return Next::Rejected;
             }
-            update_counts(&mut tx, character_id, quest, &row).await?;
-            return Ok(committed(tx, QuestWriteResult::Saved(row)).await);
+            Next::Stored(StoredQuest {
+                state: QuestState::Completed,
+                reward_pending: !terms.settled,
+                completions: row.completions.saturating_add(1),
+                completed_day: Some(today),
+                safe_mode: false,
+                ..row.clone()
+            })
         },
-        QuestTransition::CreditKill { index, needed, total } => {
-            let Some(mut row) = load_one(&mut tx, character_id, quest).await? else {
-                return Ok(QuestWriteResult::Rejected);
+        T::Collect { index, needed, total } => {
+            let Some(mut row) = row.filter(|row| row.state == QuestState::Hunting && !inventory.is_empty()).cloned() else {
+                return Next::Rejected;
             };
+            if credit(&mut row, index, needed, total) { Next::Stored(row) } else { Next::Rejected }
+        },
+        T::Visit { done, total } => {
+            let Some(mut row) = row.filter(|row| row.state == QuestState::Hunting && done != 0).cloned() else {
+                return Next::Rejected;
+            };
+            let every = (0..8).filter(|index| done & (1 << index) != 0).all(|index| credit(&mut row, index, 1, total));
+            if every { Next::Stored(row) } else { Next::Rejected }
+        },
+        T::CreditKill { index, needed, total } => {
+            let Some(mut row) = row.cloned() else { return Next::Rejected };
             if row.state == QuestState::Hunting && credit(&mut row, index, needed, total) {
-                update_counts(&mut tx, character_id, quest, &row).await?;
+                Next::Stored(row)
+            } else {
+                Next::Unchanged
             }
-            return Ok(committed(tx, QuestWriteResult::Saved(row)).await);
         },
-        QuestTransition::Abandon => {
-            let deleted = sqlx::query(
-                "DELETE FROM character_quests WHERE character_id = $1 AND quest_id = $2 AND state IN (1, 2)",
-            )
-            .bind(character_id)
-            .bind(quest as i32)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
-                == 1;
-            if !deleted || !apply_inventory(&mut tx, character_id, &inventory).await? {
-                return Ok(QuestWriteResult::Rejected);
-            }
-            return Ok(committed(tx, QuestWriteResult::Abandoned).await);
+        T::Abandon => match row.filter(|row| row.active()) {
+            None => Next::Rejected,
+            Some(row) if row.completions == 0 => Next::Removed,
+            Some(row) => Next::Stored(StoredQuest {
+                state: QuestState::Completed,
+                objective_counts: vec![],
+                safe_mode: false,
+                ..row.clone()
+            }),
         },
     }
-    let row = load_one(&mut tx, character_id, quest).await?;
-    Ok(committed(tx, row.map_or(QuestWriteResult::Rejected, QuestWriteResult::Saved)).await)
 }
 
 /// The wallet after a turn-in that moves gold. `Some(None)` means that it
@@ -280,21 +419,26 @@ async fn committed(tx: Transaction<'_, Postgres>, result: QuestWriteResult) -> Q
     }
 }
 
-async fn update_counts(
-    tx: &mut Transaction<'_, Postgres>,
-    character_id: i32,
-    quest: u32,
-    row: &StoredQuest,
-) -> Result<(), sqlx::Error> {
+/// Every quest transaction holds the character row, so nothing changes in between.
+async fn store(tx: &mut Transaction<'_, Postgres>, character_id: i32, row: &StoredQuest) -> Result<(), sqlx::Error> {
     let counts: Vec<i16> = row.objective_counts.iter().map(|&count| count as i16).collect();
     sqlx::query(
-        "UPDATE character_quests SET objective_counts = $3, state = $4
-         WHERE character_id = $1 AND quest_id = $2",
+        "INSERT INTO character_quests
+            (character_id, quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (character_id, quest_id) DO UPDATE SET state = EXCLUDED.state,
+            reward_pending = EXCLUDED.reward_pending, objective_counts = EXCLUDED.objective_counts,
+            completions = EXCLUDED.completions, completed_day = EXCLUDED.completed_day,
+            safe_mode = EXCLUDED.safe_mode",
     )
     .bind(character_id)
-    .bind(quest as i32)
-    .bind(counts)
+    .bind(row.id as i32)
     .bind(row.state as i16)
+    .bind(row.reward_pending)
+    .bind(counts)
+    .bind(row.completions as i32)
+    .bind(row.completed_day)
+    .bind(row.safe_mode)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -354,8 +498,8 @@ async fn load_one(
     quest: u32,
 ) -> Result<Option<StoredQuest>, CharacterReadError> {
     let row: Option<QuestRow> = sqlx::query_as(
-        "SELECT quest_id, state, reward_pending, objective_counts FROM character_quests
-         WHERE character_id = $1 AND quest_id = $2",
+        "SELECT quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode
+         FROM character_quests WHERE character_id = $1 AND quest_id = $2",
     )
     .bind(character_id)
     .bind(quest as i32)
@@ -403,13 +547,18 @@ pub(super) async fn save_progression(
             .await?;
     }
     if !progress.settled_quests.is_empty() {
-        let ids: Vec<i32> = progress.settled_quests.into_iter().map(|id| id as i32).collect();
+        // An older save must not settle a later completion of the same quest.
+        let (ids, times): (Vec<i32>, Vec<i32>) =
+            progress.settled_quests.into_iter().map(|(id, time)| (id as i32, time as i32)).unzip();
         sqlx::query(
-            "UPDATE character_quests SET reward_pending = false
-             WHERE character_id = $1 AND quest_id = ANY($2) AND reward_pending",
+            "UPDATE character_quests q SET reward_pending = false
+             FROM unnest($2::integer[], $3::integer[]) AS paid (quest_id, completions)
+             WHERE q.character_id = $1 AND q.quest_id = paid.quest_id AND q.completions = paid.completions
+               AND q.reward_pending",
         )
         .bind(character_id)
         .bind(ids)
+        .bind(times)
         .execute(&mut *tx)
         .await?;
     }
@@ -417,7 +566,10 @@ pub(super) async fn save_progression(
     Ok(())
 }
 
-fn decode(character_id: i32, (id, state, reward_pending, counts): QuestRow) -> Result<StoredQuest, CharacterReadError> {
+fn decode(
+    character_id: i32,
+    (id, state, reward_pending, counts, completions, completed_day, safe_mode): QuestRow,
+) -> Result<StoredQuest, CharacterReadError> {
     let state = match state {
         1 => QuestState::Hunting,
         2 => QuestState::Ready,
@@ -429,5 +581,128 @@ fn decode(character_id: i32, (id, state, reward_pending, counts): QuestRow) -> R
         state,
         reward_pending,
         objective_counts: counts.into_iter().map(|count| count as u16).collect(),
+        completions: completions as u32,
+        completed_day,
+        safe_mode,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use QuestTransition as T;
+
+    const TODAY: i32 = 20_000;
+
+    fn stored(row: Option<&StoredQuest>, action: T, terms: &QuestTerms, today: i32) -> StoredQuest {
+        match advance(700, row, action, terms, today, &[]) {
+            Next::Stored(row) => row,
+            other => panic!("{action:?}: {other:?}"),
+        }
+    }
+
+    /// Accept, one kill, turn in.
+    fn finish(row: Option<&StoredQuest>, terms: &QuestTerms, today: i32) -> StoredQuest {
+        let row = stored(row, T::Accept, terms, today);
+        let row = stored(Some(&row), T::CreditKill { index: 0, needed: 1, total: 1 }, terms, today);
+        assert_eq!(row.state, QuestState::Ready);
+        stored(Some(&row), T::Complete, terms, today)
+    }
+
+    fn settle(mut row: StoredQuest) -> StoredQuest {
+        row.reward_pending = false;
+        row
+    }
+
+    #[test]
+    fn repeat_limits_hold() {
+        let limited = |limit| QuestTerms { limit, ..QuestTerms::default() };
+        let accept = |row: &StoredQuest, terms: &QuestTerms, today| advance(700, Some(row), T::Accept, terms, today, &[]);
+        let once = finish(None, &limited(QuestLimit::Once), TODAY);
+        assert_eq!((once.completions, once.completed_day, once.reward_pending), (1, Some(TODAY), true));
+        assert_eq!(accept(&once, &limited(QuestLimit::Once), TODAY + 9), Next::Rejected);
+
+        let three = limited(QuestLimit::Times(3));
+        let mut row = settle(finish(None, &three, TODAY));
+        for time in 2..=3 {
+            row = settle(finish(Some(&row), &three, TODAY));
+            assert_eq!(row.completions, time);
+        }
+        assert_eq!(accept(&row, &three, TODAY), Next::Rejected);
+        assert!(matches!(accept(&row, &limited(QuestLimit::Unlimited), TODAY), Next::Stored(_)));
+
+        let daily = limited(QuestLimit::Daily);
+        let row = settle(finish(None, &daily, TODAY));
+        assert_eq!(accept(&row, &daily, TODAY), Next::Rejected);
+        assert_eq!(accept(&row, &daily, TODAY - 1), Next::Rejected);
+        assert!(matches!(accept(&row, &daily, TODAY + 1), Next::Stored(_)));
+        // Rows from before the migration have no day.
+        let old = StoredQuest::new(700, QuestState::Completed);
+        assert!(matches!(accept(&old, &daily, TODAY), Next::Stored(_)));
+    }
+
+    #[test]
+    fn requests_out_of_order_change_nothing() {
+        let terms = QuestTerms { limit: QuestLimit::Unlimited, ..QuestTerms::default() };
+        let kill = T::CreditKill { index: 0, needed: 2, total: 2 };
+        let hunting = stored(None, T::Accept, &terms, TODAY);
+        let part = stored(Some(&hunting), kill, &terms, TODAY);
+        let ready = stored(Some(&part), kill, &terms, TODAY);
+        let next = |row: Option<&StoredQuest>, action| advance(700, row, action, &terms, TODAY, &[]);
+        for action in [T::Complete, T::CompletePart, T::Abandon, kill, T::Visit { done: 1, total: 1 }] {
+            assert_eq!(next(None, action), Next::Rejected, "{action:?}");
+        }
+        for row in [&hunting, &part, &ready] {
+            assert_eq!(next(Some(row), T::Accept), Next::Rejected);
+            assert_eq!(next(Some(row), T::AcceptDelivery), Next::Rejected);
+        }
+        assert_eq!(next(Some(&hunting), T::Complete), Next::Rejected);
+        assert_eq!(next(Some(&hunting), T::CompletePart), Next::Rejected);
+        assert!(matches!(next(Some(&part), T::CompletePart), Next::Stored(row) if row.completions == 1));
+        assert_eq!(next(Some(&ready), kill), Next::Unchanged);
+        // Without the item that comes with it, nothing was collected.
+        assert_eq!(next(Some(&part), T::Collect { index: 0, needed: 2, total: 2 }), Next::Rejected);
+        let done = stored(Some(&ready), T::Complete, &terms, TODAY);
+        assert_eq!(next(Some(&done), T::Complete), Next::Rejected);
+        assert_eq!(next(Some(&done), T::Abandon), Next::Rejected);
+    }
+
+    #[test]
+    fn a_second_reward_waits_for_the_first() {
+        let terms = QuestTerms { limit: QuestLimit::Unlimited, ..QuestTerms::default() };
+        let first = finish(None, &terms, TODAY);
+        let again = stored(Some(&first), T::AcceptDelivery, &terms, TODAY);
+        assert!(again.reward_pending && again.state == QuestState::Ready && again.objective_counts.is_empty());
+        assert_eq!(advance(700, Some(&again), T::Complete, &terms, TODAY, &[]), Next::Rejected);
+        let paid = settle(again);
+        assert_eq!(stored(Some(&paid), T::Complete, &terms, TODAY).completions, 2);
+        // Nothing to settle, so nothing to wait for.
+        let job = QuestTerms { settled: true, ..terms };
+        assert!(!finish(None, &job, TODAY).reward_pending);
+    }
+
+    #[test]
+    fn abandoning_a_repeat_keeps_what_was_finished() {
+        let terms = QuestTerms { limit: QuestLimit::Times(3), safe_mode: true, ..QuestTerms::default() };
+        let first = stored(None, T::Accept, &terms, TODAY);
+        assert!(first.safe_mode);
+        assert_eq!(advance(700, Some(&first), T::Abandon, &terms, TODAY, &[]), Next::Removed);
+        let done = finish(None, &terms, TODAY);
+        assert!(!done.safe_mode);
+        let again = stored(Some(&done), T::Accept, &terms, TODAY + 1);
+        let left = stored(Some(&again), T::Abandon, &terms, TODAY + 1);
+        assert_eq!((left.state, left.completions, left.completed_day), (QuestState::Completed, 1, Some(TODAY)));
+        assert!(left.reward_pending && !left.safe_mode && left.objective_counts.is_empty());
+    }
+
+    #[test]
+    fn a_visit_fulfils_its_objectives_together_and_once() {
+        let terms = QuestTerms::default();
+        let row = stored(None, T::Accept, &terms, TODAY);
+        let one = stored(Some(&row), T::Visit { done: 0b1100, total: 4 }, &terms, TODAY);
+        assert_eq!((one.state, &one.objective_counts[..]), (QuestState::Hunting, &[0, 0, 1, 1][..]));
+        assert_eq!(advance(700, Some(&one), T::Visit { done: 0b0110, total: 4 }, &terms, TODAY, &[]), Next::Rejected);
+        assert_eq!(advance(700, Some(&one), T::Visit { done: 0, total: 4 }, &terms, TODAY, &[]), Next::Rejected);
+        assert_eq!(stored(Some(&one), T::Visit { done: 0b0011, total: 4 }, &terms, TODAY).state, QuestState::Ready);
+    }
 }

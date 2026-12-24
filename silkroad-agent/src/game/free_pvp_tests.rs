@@ -385,6 +385,22 @@ fn damage_over_time_ends_with_the_fight_but_not_that_of_monsters() {
     }
 }
 
+/// Quests, loot and titles compare the whole reference of the killer.
+#[test]
+fn a_monster_that_dies_of_damage_over_time_names_its_killer_in_full() {
+    let mut app = arena();
+    app.add_systems(Update, tick_status_and_buffs);
+    let (hunter, _peer) = player(&mut app, 1, 0, field(0.));
+    let prey = mob(&mut app, 2, field(0.));
+    let mut status = ActiveStatusEffects::default();
+    status.bad_status.apply(BadStatusType::Burn, 60_000, 100, 1, 1);
+    put(&mut app, prey, status);
+    step(&mut app, 2_000);
+    let deaths = app.world_mut().resource_mut::<Messages<EntityDeath>>().drain().collect::<Vec<_>>();
+    let [death] = deaths.as_slice() else { panic!("expected one death, got {}", deaths.len()) };
+    assert!(death.died == prey && death.killer == Some(hunter));
+}
+
 /// Stun, bind, sleep and slow are effects of the same list as damage over time.
 #[test]
 fn control_effects_of_a_player_end_with_the_fight_and_the_clients_hear_it() {

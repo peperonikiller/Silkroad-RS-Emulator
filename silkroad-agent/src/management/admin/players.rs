@@ -75,12 +75,7 @@ async fn grant(tx: &mut Tx<'_>, server: i32, id: i32, item: i32, quantity: i32) 
             .fetch_all(&mut **tx)
             .await?
             .into_iter()
-            .map(|q| StoredQuest {
-                id: q as u32,
-                state: QuestState::Completed,
-                reward_pending: false,
-                objective_counts: vec![],
-            })
+            .map(|q| StoredQuest::new(q as u32, QuestState::Completed))
             .collect::<Vec<_>>();
     let occupied = sqlx::query_scalar::<_, i16>("SELECT slot FROM character_items WHERE character_id=$1")
         .bind(id)

@@ -83,7 +83,7 @@ What the server does:
 - Thieves gain from a sale to the buyer of stolen goods.
 - Experience carries over to the next levels. At the character level, at a missing promotion and at the end of the table it stops one point below the next level.
 - Goods, wallet and experience are one transaction. The player hears about the experience after the commit.
-- Kills give no job experience.
+- Kills give no job experience. Job quests do, see [further quests](../npc-quests.md#further-quests).
 
 ## Robbery
 
@@ -91,6 +91,7 @@ The owner decided on 2026-12-23 that it is allowed. Two sides: hunters, who are 
 
 - Both must wear the outfit, and both must be outside towns. Nobody else is involved. Nobody loses an item of the bag, gold or experience.
 - A transport can be hit by the other side only. The transport, its owner and the attacker must be outside towns. Free PvP and other contests do not open a transport. Area attacks, monsters and pets do not touch it. Poison, stun and similar effects do not work on it.
+- **Safe Mode.** A player on a job quest in Safe Mode takes no part in these fights, unless the transport carries goods. That exception is a local choice. See [further quests](../npc-quests.md#further-quests).
 - **Destroyed.** Its goods fall to the ground around it, one drop for each stack, and it leaves. The scroll stays and calls a new, whole and empty transport.
 - **Taking goods.** Anybody in an outfit with a transport of their own near the drop can take them by hand. The whole stack must fit. Without a transport the answer is 1861, with a full one 18B4. The former owner may take them back.
 - **Selling.** Thieves sell only to the buyer of stolen goods (42914), and only thieves can. Thieves cannot buy or sell at the merchants for trade goods. The price is the same 5000.
@@ -140,8 +141,6 @@ The client has the models, names and shop lists of the merchants 42904 to 42914,
 
 - **Investment.** It takes special goods boxes (35024). Nothing in the data says where they come from, when investments are open, how many are allowed or what comes back.
 - **Target trade.** The client data has the transports 35752 to 35754 and asks for rank 2, special boxes and a finish in Hotan. The boxes, the time limit and the reward are missing.
-- **Job quests.** Collection and delivery quests name their experience, but not the chance of an item to drop.
-- **The safe mode of a job.** The client has texts for it. How it is turned on was not traced.
 - **Class and tier in 3541.** Nothing says how a class is earned.
 - **Twenty seconds after a fight.** The client has a message for it (`1848`). The server does not record when a fight ended.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0, for the own character and for others.

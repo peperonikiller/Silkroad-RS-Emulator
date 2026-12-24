@@ -199,6 +199,33 @@ fn only_the_other_side_may_hit_a_transport_and_only_outside_towns() {
 }
 
 #[test]
+fn safe_mode_protects_a_job_quest_but_no_goods() {
+    let mut game = road(true);
+    let (trader, _h) = game.leader(1, HUNTER, &load());
+    let (walker, _w) = game.leader(2, HUNTER, &[]);
+    let (thief, _t) = game.leader(3, THIEF, &[]);
+    let journal = |state, safe_mode| {
+        let mut quest = silkroad_agent_persistence::StoredQuest::new(815, state);
+        quest.safe_mode = safe_mode;
+        crate::game::quest::QuestJournal::for_test(quest)
+    };
+    use silkroad_agent_persistence::QuestState::{Completed, Hunting, Ready};
+    for (state, safe_mode, open) in [
+        (Hunting, false, true), (Hunting, true, false), (Ready, true, false), (Completed, true, true),
+    ] {
+        for player in [trader, walker] {
+            game.app.world_mut().entity_mut(player).insert(journal(state, safe_mode));
+        }
+        game.app.update();
+        assert_eq!(game.may_attack(thief, walker), open, "{state:?} {safe_mode}");
+        // The player in Safe Mode cannot attack either.
+        assert_eq!(game.may_attack(walker, thief), open, "{state:?} {safe_mode}");
+        let cart = game.body(trader).unwrap().0;
+        assert!(game.may_attack(thief, trader) && game.may_attack(thief, cart), "goods are never safe");
+    }
+}
+
+#[test]
 fn without_the_switch_no_transport_can_be_hit() {
     let mut game = road(false);
     let (hunter, _h) = game.leader(1, HUNTER, &load());

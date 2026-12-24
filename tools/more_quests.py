@@ -1,0 +1,366 @@
+"""Generate the 1.696 quests that repeat, send the player around, belong to a
+job or ask for something outside of a quest.
+
+Run python tools/more_quests.py PATH_TO_TEXTDATA [--check].
+The tables below say which quests are offered and which speeches they use. The
+targets, amounts, people, repeat limits and rewards come from the client data.
+unoffered_quests.py has the reason for each quest that is left out.
+"""
+import argparse
+import collections
+import re
+from pathlib import Path
+from regional_quests import RACES, require
+
+OUTPUT = Path(__file__).resolve().parents[1] / 'silkroad-agent/src/game/more_quests_data.rs'
+
+
+def ids(text):
+    for part in text.split():
+        low, _, high = part.partition('-')
+        yield from range(int(low), int(high or low) + 1)
+
+
+def speeches(offer=1, again=None, accepted=2, refused=3, progress=4, full=None, turn=5, ready=6):
+    return dict(offer=offer, again=again or offer, accepted=accepted, refused=refused, progress=progress,
+                full=full or progress, turn=turn, ready=ready)
+
+
+REPEATED = dict(offer=1, again=2, accepted=3, refused=4, progress=5, turn=6, ready=7)
+TALK = dict(turn=5, ready=4)
+PARCEL = dict(full=5, turn=6, ready=4)
+AGAIN_LAST = dict(turn=5, again=6, ready=7)
+# Speech numbers, by quest. The client numbers them differently in each family.
+SPEECHES = {
+    '254-259 266 268 271 272 278-282 288-290 292 293': REPEATED,
+    '269': dict(REPEATED, full=8),
+    '270': dict(offer=1, again=2, accepted=4, refused=5, progress=6, turn=7, ready=8),
+    '261 263 267 274 283 284 89 127': {},
+    '260 262': TALK,
+    '275 134 719': PARCEL,
+    '264': dict(turn=8, ready=10),
+    '273': dict(full=5, turn=8, ready=10),
+    '285': dict(full=5, turn=9, ready=11),
+    '291': dict(turn=8, ready=10),
+    '295 297': dict(full=5, turn=6, ready=7),
+    '296': dict(accepted=4, refused=5, progress=6, turn=7, ready=8),
+    '38 44 45': REPEATED,
+    '46': dict(again=7),
+    '90 123': dict(full=5, turn=6, ready=7),
+    '124': {},
+    '125 126 135': AGAIN_LAST,
+    '132': dict(turn=5, ready=6, again=7),
+    '133': dict(full=5, turn=13, ready=16),
+    '136': TALK,
+    '559-573 579-584 590-597': {},
+    '603 605 606 718 758 785 800': TALK,
+    '413': dict(full=5, turn=6, ready=7),
+    '414': dict(full=5, turn=6, ready=13),
+    '416': dict(full=5, turn=11, ready=31),
+    '417': dict(turn=6, full=5, ready=9),
+    '419': dict(turn=6, full=5, ready=7),
+    '815-825 827-832 865-875 877-882': dict(accepted=2, refused=4, progress=5, turn=8, ready=9),
+    '833-853 855-864 883-903 905-914': dict(accepted=2, refused=4, progress=5, turn=7, ready=5),
+    '1528-1533 1661-1684': dict(turn=5, ready=6),
+}
+# The name of an earlier quest in brackets behind the repeat limit. Other
+# prerequisites are the links in QuestContentsData.
+NAMED = {256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 135: 90}
+# Which of several items a quest uses, if it is not each of them in order.
+ITEMS = {
+    44: [],  # A hunt. Its item is not mentioned anywhere.
+    46: ['01'],  # One objective. The other two items have no use in the texts.
+    269: ['01'],  # 02 is the reward.
+    134: ['01'],  # The speech asks for room for one key.
+}
+REWARD_ITEM = {269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 419: 10}
+GUILD_MANAGERS = ['NPC_CA_GUILD', 'NPC_EU_GUILD', 'NPC_WC_GUILD', 'NPC_KT_GUILD', 'NPC_SD_M_AREA_GUILD',
+                  'NPC_SD_T_AREA_GUILD2', 'NPC_AR_GUILD', 'NPC_CH_GENARAL_SP']
+# People on the way: who, items taken, items given, objectives fulfilled, and
+# the speeches: greeting, handing over, coming back, full bag, screen notice.
+# A quest starts with the items of the first entry and returns those of the last.
+ERRANDS = {
+    264: ([], [(['NPC_CH_SHAMAN'], [], ['01'], [0], 5, 10, 6, 7, None)], ['01']),
+    273: (['01'], [(['NPC_WC_GENARAL_SW'], ['01'], ['02', '03'], [0], 6, 10, 7, 5, None)], ['02', '03']),
+    285: (['01'], [(['NPC_CH_POTION'], ['01'], ['02'], [0], 6, 11, 7, 8, None)], ['02']),
+    291: ([], [(['NPC_CH_PRIEST'], [], ['01'], [0], 5, 10, 6, 7, None)], ['01']),
+    133: (['04'], [(['NPC_RM_SLAVE3'], ['04'], ['03', '01'], [2, 3], 6, 8, 17, 9, 15),
+                   (['NPC_RM_SLAVE2'], ['01'], ['02'], [0, 1], 10, 11, 18, 12, None)], ['02', '03']),
+    416: ([], [(GUILD_MANAGERS, [], [], [0], 8, 31, 31, 8, None)], []),
+}
+# The task text of these two belongs to another level. The name, the level and
+# the reward table of the quest agree with each other.
+WRONG_BAND = {827: (1, 9), 828: (10, 19)}
+# The quest table has a code that does not exist. The text sends the player to
+# WalYoung in the Wealthy Village, and that is where this NPC stands.
+RENAMED = {'NPC_TQ_MOONSHADOW': 'NPC_CH_MOONSHADOW'}
+DEEDS = {413: 'AcademyMatching', 414: 'FriendRequest', 417: 'Dismantling', 419: 'AcademyFounding'}
+JOB_ONLY = {605: 'Hunter', 606: 'Thief'}
+# Places that players can reach: the fields, the tomb up to its fourth floor and the temple.
+OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752}
+
+
+def load(root):
+    files = {p.name.lower(): p for p in root.glob('*') if p.is_file()}
+
+    def rows(name):
+        path = files[name.lower().removesuffix('.txt') + '.txt']
+        return [line.split('\t') for line in path.read_text(encoding='utf-16').splitlines() if line]
+
+    def table(name):
+        return [row for (part,) in rows(name) for row in rows(part) if row[0] == '1']
+
+    data = argparse.Namespace()
+    data.quests = {int(r[1]): r for r in table('QuestData')}
+    data.contents = {r[0]: r for r in rows('QuestContentsData')}
+    data.rewards = {int(r[0]): r for r in rows('RefQuestReward')}
+    data.gifts = collections.defaultdict(list)
+    for row in rows('RefQuestRewardItems'):
+        data.gifts[int(row[0])].append(row)
+    data.mobs = {r[2]: r[11].split(',') for r in rows('Quest') if len(r) > 11}
+    data.actors = {r[2]: r for r in table('CharacterData')}
+    data.items = {r[2]: int(r[1]) for r in table('ItemData')}
+    data.texts = {r[2]: r[9] for name in ('textquest_otherstring', 'textquest_queststring', 'textquest_speech&name')
+                  for r in table(name) if len(r) >= 10 and r[9] != '0'}
+    data.regions = collections.defaultdict(set)
+    for row in rows('NpcPos'):
+        data.regions[int(row[0])].add(int(row[1]))
+    return data
+
+
+def reachable(data, actor):
+    return any(region > 0 or region in OPEN_CAVES for region in data.regions[actor])
+
+
+def plain(text):
+    return re.sub(r'\s+', ' ', re.sub(r'<[^>]*>', ' ', text))
+
+
+def repeats(data, row):
+    note = data.texts.get(row[10], '') or re.search(
+        '(?:Format|Type) (.*?) \u25c8', plain(data.texts[row[8]]))[1]
+    if 'Once per day' in note:
+        return 'Daily'
+    if re.search(r'Can be repeat|Unlimited Repeatable', note):
+        return 'Unlimited'
+    match = re.search(r'Available (\d+) Times?', note)
+    if match and int(match[1]) > 1:
+        return f'Times({match[1]})'
+    require(match or re.search(r'Available Once|One-time Quest', note), (row[2], note))
+    return 'Once'
+
+
+def band(data, low, high):
+    """Ordinary monsters of these levels that stand where players can go."""
+    left_out = re.compile(r'MOB_QT_|EVENT|TREASUREBOX|SNAKETRAP')
+    found = [int(r[1]) for r in data.actors.values() if r[2].startswith('MOB_') and not left_out.search(r[2])
+             and r[15] == '0' and low <= int(r[57]) <= high and reachable(data, int(r[1]))]
+    require(found, (low, high))
+    return sorted(found)
+
+
+def rust(values):
+    return '&[' + ', '.join(str(v) for v in values) + ']'
+
+
+def bits(objectives):
+    return sum(1 << n for n in objectives)
+
+
+def generate(data):
+    speech = {}
+    for quests, lines in SPEECHES.items():
+        for i in ids(quests):
+            require(i not in speech, i)
+            speech[i] = speeches(**lines)
+    by_code = {row[2]: i for i, row in data.quests.items()}
+    previous = collections.defaultdict(list)
+    for i in speech:
+        for follower in data.contents[data.quests[i][2]][3].split(','):
+            if by_code.get(follower) in speech:
+                previous[by_code[follower]].append(i)
+    for i, first in NAMED.items():
+        name = data.texts[data.quests[first][5]]
+        require(name.lower().rstrip('s') in data.texts[data.quests[i][10]].lower(), (i, name))
+        previous[i] = [first]
+    order, done = [], set()
+    while len(order) < len(speech):
+        ready = [i for i in sorted(speech) if i not in done and set(previous[i]) <= done]
+        require(ready, 'circular links')
+        order += ready
+        done |= set(ready)
+
+    bands, out = {}, []
+    daily = collections.defaultdict(list)
+    for i in speech:
+        if data.quests[i][2].startswith('QSP_DAILY_'):
+            daily[data.quests[i][2][:12]].append(i)
+    for i in order:
+        out += quest(data, i, speech[i], previous[i], bands, daily)
+    yield '// Generated by tools/more_quests.py from Media textdata.'
+    yield '/// Ordinary monsters by level that stand in the fields and the open caves.'
+    for (low, high), name in sorted(bands.items()):
+        yield '#[rustfmt::skip]'
+        yield f'const {name}: &[(u32, u8)] = &['
+        found = band(data, low, high)
+        for start in range(0, len(found), 10):
+            yield '    ' + ' '.join(f'({m}, 100),' for m in found[start:start + 10])
+        yield '];'
+    yield '#[rustfmt::skip]'
+    yield 'const MORE: &[More] = &['
+    yield from out
+    yield '];'
+
+
+def quest(data, i, lines, previous, bands, daily):
+    row = data.quests[i]
+    code = row[2]
+    info = data.contents[code]
+    actor = {name: int(r[1]) for name, r in data.actors.items()}
+    texts = [data.texts[key] for key in info[5:13] if key != 'xxx']
+    pay = data.rewards.get(i)
+    exp, sp_exp, sp, gold, job_exp = (int(pay[n]) for n in (11, 12, 13, 10, 19)) if pay else (0,) * 5
+    prefix = 'ITEM_' + code.replace('BAEKRYOUNG', 'BAEKRYEONG') + '_'
+    if code.startswith('QSP_DAILY_'):
+        prefix = 'ITEM_' + code[:12] + '_'
+    items = {key.removeprefix(prefix): n for key, n in data.items.items() if key.startswith(prefix)}
+    chosen = [items[key] for key in ITEMS.get(i, sorted(items))]
+
+    def people(names):
+        codes = [n.strip() for n in names.lstrip('(').rstrip(')').split(',')]
+        found = [actor[n] for n in (RENAMED.get(n, n) for n in codes) if n in actor]
+        found = [n for n in found if reachable(data, n)]
+        require(found, (code, names))
+        return found
+    givers, receivers = people(info[-2]), people(info[-1])
+    if len(receivers) > 1 and len(givers) == 1:
+        # The marker leads back to the giver.
+        receivers.sort(key=lambda n: n not in givers)
+
+    limit = repeats(data, row)
+    collection, packages, also, visits, returns, reward = 'None', [], [], [], [], 'None'
+    job, deed, talk, same_day = 'None', 'None', code, []
+    if code.startswith('QSP_DAILY_'):
+        talk = code[:12]
+        same_day = daily[talk]
+        note = plain(data.texts[row[8]])
+        sp = int(re.search(r'Skill Points ([\d,]+) \(Reward grows', note)[1].replace(',', ''))
+    talk = talk.replace('BAEKRYOUNG', 'BAEKRYEONG')
+
+    counts = [re.match(r'(\w+) +(\d+) ', text) for text in texts]
+    if i in ERRANDS:
+        first, stops, last = ERRANDS[i]
+        packages, returns = [items[k] for k in first], [items[k] for k in last]
+        monsters = [(0, 1)] * len(texts)
+        for who, takes, gives, objectives, greeting, given, after, full, notice in stops:
+            who = [actor[name] for name in who if name in actor and reachable(data, actor[name])]
+            visits.append((who, [items[k] for k in takes], [items[k] for k in gives], bits(objectives),
+                           greeting, given, after, full, notice))
+        require(sum(v[3] for v in visits) == (1 << len(texts)) - 1, code)
+    elif i in DEEDS:
+        monsters, deed = [(0, 1)], f'Some(Deed::{DEEDS[i]})'
+        require(len(texts) == 1 and not items, code)
+    elif code.startswith('QNO_TRADE_') and '_B_' in code or not any(counts):
+        require(len(texts) == 1 and not data.mobs.get(code, ['xxx'])[0].startswith('MOB_'), (code, texts))
+        monsters, packages = [(0, 1)], chosen
+        require(bool(packages) == texts[0].startswith('Deliver ') or i == 262, (code, texts))
+    else:
+        require(all(counts), (code, texts))
+        amounts = [int(m[2]) for m in counts]
+        require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Collect', 'Collecting'} and all(0 < n <= 1000 for n in amounts), code)
+        level = re.search(r'Monsters? (?:Lv|level) ?(\d+) ?[-~] ?(\d+)', plain(data.texts.get(row[8], '')))
+        if level:
+            low, high = int(level[1]), int(level[2])
+            if i in WRONG_BAND:
+                low, high = WRONG_BAND[i]
+            require(low <= int(row[3]) <= high, (code, low, high))
+            name = bands.setdefault((low, high), f'LEVEL_{low}_TO_{high}')
+            require(len(chosen) == len(amounts) == 1, (code, chosen))
+            monsters = [(band(data, low, high)[0], amounts[0])]
+            collection = f'Some(CollectionDefinition {{ items: {rust(chosen)}, sources: {name} }})'
+        else:
+            sources = [actor[name] for name in data.mobs[code]]
+            require(all(reachable(data, n) for n in sources), code)
+            if counts[0][1].startswith('Collect'):
+                require(len(chosen) == len(amounts), (code, chosen, texts))
+                # One monster has every item, or several monsters have the same one.
+                if len(chosen) > 1:
+                    require(len(sources) == 1, (code, sources))
+                    sources *= len(chosen)
+                monsters = list(zip(sources, amounts))
+                drops = [(n, 100) for n in sources]
+                collection = f'Some(CollectionDefinition {{ items: {rust(chosen)}, sources: {rust(drops)} }})'
+            else:
+                require(not chosen or i == 123, (code, chosen))
+                require(len(sources) == len(amounts) or len(amounts) == 1, code)
+                monsters = list(zip(sources, amounts))
+                also = [(n, 0) for n in sources[len(amounts):]]
+
+    if i in REWARD_ITEM:
+        ((*_, item, _, _, _, amount, _, _, _),) = [r[:2] + r[3:] for r in data.gifts[i]]
+        require(int(amount) == REWARD_ITEM[i], (code, amount))
+        reward = f'Some(({data.items[item]}, {amount}))'
+    elif '_A_' not in code:
+        require(not data.gifts[i], code)
+
+    if code.startswith('QNO_TRADE_'):
+        side = 'Hunter' if '_HUNTER_' in code else 'Thief'
+        part = 'None'
+        note = plain(data.texts[row[8]])
+        if '_A_' in code:
+            each = int(re.search(r'([\d,]+) Job EXP / item \(10% bonus', note)[1].replace(',', ''))
+            # The texts of 827 and 828 name another amount. The reward table is right.
+            require(each == int(data.gifts[i][0][7]) or i in WRONG_BAND, (code, each))
+            each = int(data.gifts[i][0][7])
+            require(job_exp * 10 == each * monsters[0][1] * 11, (code, job_exp, each))
+            part = f'Some((7, {each}))'
+        job = (f'Some(JobTerms {{ side: JobType::{side}, outfit: true, transport: {str("_B_" in code).lower()}, '
+               f'modes: true, unfit: 6, danger: 3, exp: {job_exp}, part: {part} }})')
+        require('-50% in Safe Mode' in note and exp == sp == 0, code)
+    else:
+        require(job_exp == 0, code)
+        if i in JOB_ONLY:
+            job = (f'Some(JobTerms {{ side: JobType::{JOB_ONLY[i]}, outfit: false, transport: false, modes: false, '
+                   'unfit: 0, danger: 0, exp: 0, part: None })')
+
+    def line(number):
+        """0 stands for a speech without English text."""
+        return number if number and f'SN_TALK_{talk}_{number:02}' in data.texts else 0
+    said = {name: line(number) for name, number in lines.items()}
+    require(said['ready'] or said['progress'] or i in (416,), (code, 'no text to go by'))
+    yield '    More {'
+    yield '        rule: HuntDefinition {'
+    yield f'            id: {i}, code: "{code}", race: {RACES[info[2]]}, previous: {rust(previous)},'
+    yield (f'            giver: {givers[0]}, turn_in: {receivers[0]}, turn_in_line: {said["turn"]}, '
+           f'ready_line: {said["ready"]},')
+    yield f'            monsters: {rust(monsters)}, collection: {collection},'
+    yield f'            packages: {rust(packages)}, exp: {exp}, sp: {sp}, item_reward: {reward},'
+    yield '        },'
+    yield (f'        talk: "{talk}", lines: Lines {{ offer: {said["offer"]}, again: {said["again"]}, '
+           f'accepted: {said["accepted"]}, refused: {said["refused"]}, progress: {said["progress"]}, '
+           f'full: {said["full"]} }},')
+    yield (f'        limit: QuestLimit::{limit}, same_day: {rust(same_day)}, givers: {rust(givers)}, '
+           f'receivers: {rust(receivers)},')
+    yield f'        sp_exp: {sp_exp}, gold: {gold}, also: {rust(also)}, returns: {rust(returns)},'
+    yield '        visits: &['
+    for who, takes, gives, objectives, greeting, given, after, full, notice in visits:
+        shown = f'Some({line(notice)})' if notice else 'None'
+        yield (f'            Visit {{ npcs: {rust(who)}, takes: {rust(takes)}, gives: {rust(gives)}, done: {objectives}, '
+               f'speech: {line(greeting)}, given: {line(given)}, after: {line(after)}, full: {line(full)}, '
+               f'notice: {shown} }},')
+    yield '        ],'
+    yield f'        job: {job}, deed: {deed},'
+    yield '    },'
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('textdata', type=Path)
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    result = ('\n'.join(generate(load(args.textdata))) + '\n').encode()
+    if args.check:
+        require(OUTPUT.read_bytes() == result, 'stale output')
+    else:
+        OUTPUT.write_bytes(result)
+    print('Checked', result.count(b'    More {'), 'further quests')

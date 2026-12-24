@@ -233,6 +233,7 @@ impl Plugin for GamePlugin {
                         quest::abandon,
                         quest::pickup,
                         quest::credit_kills,
+                        quest::credit_deeds,
                     )
                         .chain()
                         .after(handle_damage)
