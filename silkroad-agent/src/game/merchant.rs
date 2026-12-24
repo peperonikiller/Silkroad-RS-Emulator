@@ -22,7 +22,7 @@ pub(in crate::game) fn shop_id(
         .then_some(entity.ref_id)
 }
 
-pub(super) fn can_repair(code: &str) -> bool {
+pub(crate) fn can_repair(code: &str) -> bool {
     code.ends_with("_SMITH") || code.ends_with("_ARMOR")
 }
 

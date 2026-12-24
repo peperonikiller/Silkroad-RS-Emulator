@@ -146,6 +146,9 @@ impl WorldData {
         }
         if has_shop && !is_warehouse && !is_gacha_machine {
             mask |= 1u64 << NPC_MENU_BIT_SHOP;
+            if crate::game::inventory::is_repair_vendor(code_name) {
+                mask |= 1u64 << silkroad_protocol::world::NPC_MENU_BIT_REPAIR;
+            }
             if code_name.contains("_POTION") {
                 mask |= 1u64 << NPC_MENU_BIT_WITHDRAW_SKILL;
             }
@@ -241,16 +244,18 @@ mod tests {
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_EU_GUILD"), 0x2005);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_QT_GENARAL_SP"), 5);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_SD_GUILD_AGENT3"), 5);
-        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_SMITH"), 0x4000_0007);
-        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_SMITH"), 0x4000_0007);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_SMITH"), 0x4000_0017);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_SMITH"), 0x4000_0017);
     }
 
     #[test]
     fn potion_warehouse_and_standard_npc_option_masks_match_client() {
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_POTION"), 0x0407);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_WAREHOUSE_M"), 0x0D);
-        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_ARMOR"), 0x07);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_EVENT_KISAENG2"), 0x1C_0000_0005);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_ARMOR"), 0x17);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_EU_SMITH"), 0x05);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_STABLE"), 0x07);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_SOLDIER_EAST1"), 0x05);
         assert_eq!(
             WorldData::compute_npc_option_mask(false, "NPC_KT_GACHA_MACHINE"),

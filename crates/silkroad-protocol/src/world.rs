@@ -231,15 +231,33 @@ impl Serialize for StandardNpcTargetMenu {
     }
 }
 
-/// Reads every NPC but the survival arena manager and the specialty traders,
-/// whose kind the packet does not tell.
+// B045 omits the model ID. Use the spawn catalog and the same Media data
+// that identifies specialty traders on the server.
+static TRADER_REFS: std::sync::OnceLock<std::collections::HashSet<u32>> = std::sync::OnceLock::new();
+pub const SURVIVAL_MANAGER_REF: u32 = 41224;
+
+pub fn register_trader_refs<'a>(models: impl Iterator<Item = (u32, &'a str)>) {
+    TRADER_REFS.get_or_init(|| models.filter(|(_, name)| is_specialty_trader(name)).map(|(id, _)| id).collect());
+}
+
 impl Deserialize for StandardNpcTargetMenu {
     fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        Self::read_for(reader, ctx, 0)
+    }
+}
+
+impl StandardNpcTargetMenu {
+    fn read_for<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext, ref_id: u32) -> Result<Self, SerializationError> {
         let mut menu = Self::new(u64::read_from(reader, ctx)?);
         menu.flag_war = u8::read_from(reader, ctx)?;
         if menu.has_battle_arena() {
             menu.battle_arena = u16::read_from(reader, ctx)?;
             u16::read_from(reader, ctx)?;
+        }
+        if ref_id == SURVIVAL_MANAGER_REF {
+            menu.survival_arena = Some(SurvivalMenu::read_from(reader, ctx)?);
+        } else if TRADER_REFS.get().is_some_and(|refs| refs.contains(&ref_id)) {
+            menu.trader = Some(u8::read_from(reader, ctx)?);
         }
         menu.fortress_tax = i16::read_from(reader, ctx)?;
         Ok(menu)
@@ -250,6 +268,8 @@ pub const NPC_MENU_BIT_TALK_END: u8 = 0;
 pub const NPC_MENU_BIT_SHOP: u8 = 1;
 pub const NPC_MENU_BIT_TALK_START: u8 = 2;
 pub const NPC_MENU_BIT_STORAGE: u8 = 3;
+/// Makes the native shop show Repair and Repair All. Requests still use 0x703E.
+pub const NPC_MENU_BIT_REPAIR: u8 = 4;
 pub const GATE_MENU_BIT_RETURN_POINT: u8 = 7;
 pub const GATE_MENU_BIT_TRAVEL: u8 = 8;
 pub const NPC_MENU_BIT_WITHDRAW_SKILL: u8 = 10;
@@ -424,13 +444,13 @@ impl Deserialize for TargetSuccessData {
         Self: Sized,
     {
         let unique_id = u32::read_from(reader, ctx)?;
-        let kind = WireEntityCatalog::for_context(ctx)
+        let record = WireEntityCatalog::for_context(ctx)
             .lookup(unique_id)
-            .map(|record| record.kind)
             .ok_or(SerializationError::UnknownVariation(
                 u64::from(unique_id),
                 "WireEntityCatalog unique_id",
             ))?;
+        let kind = record.kind;
         let mask = match kind {
             WireEntityKind::TeleportGate { .. } => 0,
             _ => u8::read_from(reader, ctx)?,
@@ -459,7 +479,7 @@ impl Deserialize for TargetSuccessData {
             WireEntityKind::Monster => result.monster_data = Some(TargetMonsterData::read_from(reader, ctx)?),
             WireEntityKind::Npc => result.npc_data = Some(TargetNPCData::read_from(reader, ctx)?),
             WireEntityKind::StandardNpc => {
-                result.standard_npc_menu = Some(StandardNpcTargetMenu::read_from(reader, ctx)?);
+                result.standard_npc_menu = Some(StandardNpcTargetMenu::read_for(reader, ctx, record.ref_id)?);
             },
             WireEntityKind::TeleportGate { has_tax } => {
                 let menu = u64::read_from(reader, ctx)?;
@@ -1487,6 +1507,39 @@ mod tests {
 
     /// 00D98E70 compares the code name with these 16 names.
     #[test]
+    fn npc_spawn_determines_extra_menu_fields_before_tax() {
+        register_trader_refs([(7070, "NPC_CH_COMMERCE1")].into_iter());
+        let ctx = SerdeContext::default();
+        let catalog = WireEntityCatalog::install(&ctx);
+        for model in [7070, SURVIVAL_MANAGER_REF, 1000] {
+            catalog.record_spawn(7495, model, WireEntityKind::StandardNpc);
+            let mut menu = StandardNpcTargetMenu::new(3);
+            menu.fortress_tax = 7;
+            if model == 7070 {
+                menu.trader = Some(1);
+            } else if model == SURVIVAL_MANAGER_REF {
+                menu.survival_arena = Some(SurvivalMenu {
+                    entries: vec![SurvivalMenuEntry {
+                        kind: 1,
+                        open: Some(SurvivalMenuOpen { state: 0, closes: Some(77700) }),
+                        first_season: 1,
+                        last_season: 3,
+                    }],
+                });
+            }
+            let target = TargetEntityResult::success_standard_npc_with_menu(7495, menu.clone());
+            let mut bytes = BytesMut::new();
+            target.write_to(&mut bytes, &ctx).unwrap();
+            let mut reader = Cursor::new(&bytes);
+            let TargetEntityResult::Success(decoded) = TargetEntityResult::read_from(&mut reader, &ctx).unwrap() else {
+                panic!("expected successful selection");
+            };
+            assert_eq!(decoded.standard_npc_menu(), Some(&menu));
+            assert_eq!(reader.position() as usize, bytes.len());
+        }
+    }
+
+    #[test]
     fn only_specialty_traders_carry_one_more_byte() {
         for name in ["NPC_CH_COMMERCE1", "NPC_JUPITER_COMMERCE2", "NPC_AR_COMMERCE1"] {
             assert!(is_specialty_trader(name), "{name}");
@@ -1505,18 +1558,19 @@ mod tests {
     }
 
     #[test]
-    fn standard_smith_target_has_talk_shop_avatar_magic_and_end_bits() {
+    fn standard_smith_target_includes_repair_and_avatar_magic() {
         let context = context_with(7495, WireEntityKind::StandardNpc);
         let option_mask = (1u64 << NPC_MENU_BIT_TALK_END)
             | (1u64 << NPC_MENU_BIT_SHOP)
             | (1u64 << NPC_MENU_BIT_TALK_START)
+            | (1u64 << NPC_MENU_BIT_REPAIR)
             | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC);
         let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask).with_fortress_tax(7);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
         assert_eq!(
             bytes.as_ref(),
-            &[1, 0x47, 0x1D, 0, 0, 0, 0x07, 0, 0, 0x40, 0, 0, 0, 0, 0, 7, 0]
+            &[1, 0x47, 0x1D, 0, 0, 0, 0x17, 0, 0, 0x40, 0, 0, 0, 0, 0, 7, 0]
         );
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()
@@ -1524,7 +1578,7 @@ mod tests {
             panic!("expected successful target");
         };
         let menu = decoded.standard_npc_menu().unwrap();
-        assert_eq!(menu.option_mask, 0x4000_0007);
+        assert_eq!(menu.option_mask, 0x4000_0017);
     }
 
     #[test]

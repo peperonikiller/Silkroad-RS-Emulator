@@ -343,6 +343,8 @@ pub enum AcademyUpdate {
 
 pub(crate) fn register(builder: PacketRegistryBuilder) -> PacketRegistryBuilder {
     builder
+        .register_incoming::<PanelQuery>()
+        .register_outgoing::<AcademyState>()
         .register_incoming::<AcademyFound>()
         .register_incoming::<AcademyDisband>()
         .register_incoming::<AcademyInvite>()
@@ -371,6 +373,75 @@ pub(crate) fn register(builder: PacketRegistryBuilder) -> PacketRegistryBuilder 
         .register_outgoing::<AcademyApplyResponse>()
         .register_outgoing::<AcademyInfo>()
         .register_outgoing::<AcademyUpdate>()
+}
+
+/// Optional loopback panel for Honor and enrollment details. No mutation opcode.
+pub const PAGE_SIZE: usize = 8;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x7f72)]
+pub struct PanelQuery {
+    pub page: u8,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Default, PartialEq, Eq)]
+pub struct Student {
+    pub name: String,
+    pub level: u8,
+    pub entry: u8,
+    pub role: u8,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub academy: u32,
+    pub guardian: String,
+    pub kind: u8,
+    pub honor: u32,
+    pub apprentices: u8,
+    pub assistants: u8,
+    pub recruiting: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, Default, PartialEq, Eq)]
+#[packet(opcode = 0xbf72)]
+pub struct AcademyState {
+    pub valid: bool,
+    pub status: String,
+    pub academy: u32,
+    pub role: u8,
+    pub recruiting: bool,
+    pub honor: u32,
+    pub graduates: u32,
+    pub page: u8,
+    pub more: bool,
+    pub roster: Vec<Student>,
+    pub listings: Vec<Listing>,
+}
+
+#[test]
+fn academy_snapshot_round_trip() {
+    let state = AcademyState {
+        honor: 300,
+        roster: vec![Student {
+            name: "Archer".into(),
+            level: 40,
+            entry: 10,
+            role: AcademyRole::Apprentice as u8,
+        }],
+        listings: vec![Listing {
+            academy: 7,
+            recruiting: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let ctx = SerdeContext::default();
+    let mut bytes = bytes::BytesMut::new();
+    state.write_to(&mut bytes, &ctx).unwrap();
+    let mut input = &bytes[..];
+    assert_eq!(AcademyState::read_from(&mut input, &ctx).unwrap(), state);
+    assert!(input.is_empty());
 }
 
 #[cfg(test)]

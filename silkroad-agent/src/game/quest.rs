@@ -434,6 +434,7 @@ impl StarterQuest {
 pub(crate) struct QuestJournal {
     quests: BTreeMap<u32, StoredQuest>,
     settled: Vec<u32>,
+    pub(crate) academy_xp_applied: bool,
 }
 
 impl QuestJournal {
@@ -441,6 +442,7 @@ impl QuestJournal {
         let mut journal = Self {
             quests: loaded.quests.iter().map(|row| (row.id, row.clone())).collect(),
             settled: Vec::new(),
+            academy_xp_applied: false,
         };
         let mut level = Leveled::new(loaded.level, loaded.max_level);
         let mut experience = Experienced::new(loaded.experience, loaded.skill_experience.into());
@@ -451,6 +453,11 @@ impl QuestJournal {
                 quest.grant_reward(&mut level, &mut experience, &mut sp, cap, |_| level_ups += 1);
                 journal.settled.push(row.id);
             }
+        }
+        // Recover a committed graduation if the session ended before its progression save.
+        if loaded.academy_xp > 0 && level.current_level() < cap {
+            apply_gain(&mut level, &mut experience, &mut sp, cap, loaded.academy_xp, 0, None, |_| level_ups += 1);
+            journal.academy_xp_applied = true;
         }
         award_level_ups(loaded, level_ups);
         if level.current_level() > loaded.level && loaded.current_hp > 0 {

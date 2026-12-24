@@ -354,6 +354,90 @@ fn equipment_followups_atomic_swap_stow_and_retry() {
     });
 }
 
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn npc_repair_cutoff_persists_free_and_paid_gear() -> Result<(), sqlx::Error> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+        .await?;
+    sqlx::raw_sql(
+        "SET search_path=pg_temp,pg_catalog;
+         CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint);
+         CREATE TEMP TABLE character_items (
+            character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+            variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}',
+            advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot))",
+    )
+    .execute(&pool)
+    .await?;
+    let items = crate::world::packed_test_items();
+    for (highest, initial, single, all) in [(72, 0, 0, 0), (73, 62, 29, 33)] {
+        sqlx::query("INSERT INTO characters VALUES ($1, 1, NULL, $2)")
+            .bind(i32::from(highest))
+            .bind(if highest == 73 { 61_i64 } else { 0 })
+            .execute(&pool)
+            .await?;
+        let mut bag = PlayerInventory::for_test(20);
+        for (slot, id, plus, wear) in [(6, 10775, 3, 40), (17, 10739, 2, 56)] {
+            sqlx::query("INSERT INTO character_items VALUES ($1,$2,$3,$4,0,1,$5)")
+                .bind(i32::from(highest))
+                .bind(i16::from(slot))
+                .bind(id as i32)
+                .bind(i16::from(plus))
+                .bind(wear as i32)
+                .execute(&pool)
+                .await?;
+            bag.set_item(
+                MainInventorySlot::from_raw(slot).unwrap(),
+                Item {
+                    reference: items.find_id(id).unwrap(),
+                    type_data: ItemTypeData::Equipment { upgrade_level: plus, durability: Some(wear) },
+                    variance: Some(0),
+                    magic: [0; 11],
+                    advanced: 0,
+                    sockets: [-1; 3],
+                },
+            )
+            .unwrap();
+        }
+        let mut gold = GoldPouch::new(initial);
+        let stored = || {
+            sqlx::query_as::<_, (i64, i16, i16, Option<i32>)>(
+                "SELECT gold,slot,upgrade_level,durability FROM characters JOIN character_items
+                 ON id=character_id WHERE id=$1 ORDER BY slot",
+            )
+            .bind(i32::from(highest))
+            .fetch_all(&pool)
+        };
+        if highest == 73 {
+            let mut poor = GoldPouch::new(initial - 1);
+            assert_eq!(repair(&mut bag, &mut poor, highest, request(None)).unwrap_err(), 0x180f);
+            assert_eq!(poor.amount(), 61);
+            assert_eq!(stored().await?, [(61, 6, 3, Some(40)), (61, 17, 2, Some(56))]);
+            sqlx::query("UPDATE characters SET gold=62 WHERE id=73").execute(&pool).await?;
+        }
+        for (target, price, slot, full) in [(Some(6), single, 6, 47), (None, all, 17, 66)] {
+            let mut draft = Draft::new(&bag, gold);
+            let (cost, updates) = repair(&mut draft.inventory, &mut draft.gold, highest, request(target)).unwrap();
+            assert_eq!((cost, updates.len()), (price, 1));
+            assert_eq!((updates[0].slot, updates[0].durability), (slot, full));
+            let plan = Commit::prepare(1, u32::from(highest), &bag, &mut draft).unwrap();
+            assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+            bag = draft.inventory;
+            gold = draft.gold;
+            let balance = if slot == 6 { all as i64 } else { 0 };
+            assert_eq!(gold.amount() as i64, balance);
+            let expected = [(balance, 6, 3, None), (balance, 17, 2, (slot == 6).then_some(56))];
+            assert_eq!(stored().await?, expected);
+            let (again, changes) = repair(&mut bag, &mut gold, highest, request(target)).unwrap();
+            assert_eq!((again, changes.len(), gold.amount() as i64), (0, 0, balance));
+            assert_eq!(stored().await?, expected);
+        }
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires SILKROAD_TEST_DATABASE_URL, temporary tables only"]
 fn merchant_atomic_repair_sale_buyback_and_rejoin() {

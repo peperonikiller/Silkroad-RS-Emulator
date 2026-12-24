@@ -47,7 +47,7 @@ impl Ask {
     }
 }
 
-pub(super) fn settle(mut academies: ResMut<Academies>, players: Query<(&Client, &Player)>) {
+pub(super) fn settle(mut academies: ResMut<Academies>, players: Query<(&Client, &Player)>, mut xp: MessageWriter<graduation::GraduationXp>) {
     let academies = &mut *academies;
     for mut job in std::mem::take(&mut academies.jobs) {
         let report = match job.result.try_recv() {
@@ -69,6 +69,9 @@ pub(super) fn settle(mut academies: ResMut<Academies>, players: Query<(&Client, 
         let mut refusal = Some(Refusal::from(reason::FAILED));
         match report {
             Some(report) => {
+                if let Some(character) = report.reward {
+                    xp.write(graduation::GraduationXp(character));
+                }
                 refusal = report.refusal;
                 academies.learn(report);
                 if asked.is_some() {

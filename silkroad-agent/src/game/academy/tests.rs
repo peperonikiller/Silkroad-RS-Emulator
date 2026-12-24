@@ -54,6 +54,7 @@ fn game(levels: [u8; 6]) -> Game {
         .init_resource::<Time<Real>>()
         .init_resource::<super::super::revival::Offers>()
         .init_resource::<super::super::exchange::Exchanges>()
+        .add_message::<crate::game::exp::LevelUpEvent>()
         .add_message::<Reply>()
         .add_message::<ClientDisconnectedEvent>();
     super::super::union::install(&mut app);
@@ -125,6 +126,7 @@ pub(super) fn group(revision: i32, seats: &[(u32, AcademyRole)]) -> Group {
                 level: 20,
                 max_level: 20,
                 joined: DateTime::UNIX_EPOCH,
+                entry: 10, honor: 0, graduates: 0,
             })
             .collect(),
     }
@@ -568,6 +570,8 @@ async fn rules_hold_in_the_database() -> Result<(), sqlx::Error> {
     .await?;
     sqlx::raw_sql(include_str!("../../../../migrations/20261227000007_academy.sql")).execute(&mut *tx).await?;
 
+    sqlx::raw_sql(include_str!("../../../../migrations/20261228000003_academy_rewards.sql")).execute(&mut *tx).await?;
+
     assert!(matches!(try_found(&mut tx, 1, 1, 149_999).await?, Founded::Reload));
     let Founded::Created(report) = try_found(&mut tx, 1, 1, 150_000).await? else { panic!() };
     let id = report.groups[0].id;
@@ -577,7 +581,7 @@ async fn rules_hold_in_the_database() -> Result<(), sqlx::Error> {
 
     macro_rules! run {
         ($actor:expr, $command:expr) => {
-            execute(&mut tx, $actor, $command).await?
+            execute(&mut tx, $actor, $command, true).await?
         };
     }
     macro_rules! refusal {
@@ -619,10 +623,24 @@ async fn rules_hold_in_the_database() -> Result<(), sqlx::Error> {
 
     // Graduation.
     assert_eq!(refusal!(4, Command::Graduate { level: 39 }), Some(reason::GRADUATION_LEVEL));
-    assert_eq!(run!(4, Command::Graduate { level: 40 }).exits, [(4, Exit::Graduated { forced: false })]);
+    let result = run!(4, Command::Graduate { level: 40 });
+    assert_eq!(result.exits, [(4, Exit::Graduated { forced: false })]);
+    assert_eq!(result.reward, Some(4));
+    assert_eq!(result.groups[0].guardian().unwrap().honor, 20);
+    assert_eq!(result.groups[0].seat(7).unwrap().honor, 2);
+    assert_eq!(result.groups[0].seat(8).unwrap().honor, 2);
+    assert_eq!(refusal!(4, Command::Graduate { level: 40 }), Some(reason::NOT_A_MEMBER));
     let force = |level| Command::ForceGraduate { name: "P5".into(), level };
     assert_eq!(refusal!(1, force(Some(40))), Some(reason::FORCE_LEVEL));
     assert_eq!(run!(1, force(Some(41))).exits, [(5, Exit::Graduated { forced: true })]);
+
+    let paid: (i64, i64) = sqlx::query_as("SELECT count(*),sum(pending_xp) FROM local_academy_graduation")
+        .fetch_one(&mut *tx).await?;
+    assert_eq!(paid, (2, 4_000_000));
+    let reload = run!(1, Command::Look);
+    assert_eq!(reload.groups[0].guardian().unwrap().graduates, 2);
+    assert_eq!(reload.groups[0].guardian().unwrap().honor, 40);
+    assert_eq!(reload.groups[0].seat(8).unwrap().honor, 4);
 
     // The assistant who joined first follows a deleted guardian.
     sqlx::raw_sql("UPDATE characters SET deletion_end=now()+interval '1 day' WHERE id=1").execute(&mut *tx).await?;

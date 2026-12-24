@@ -39,7 +39,7 @@ pub(crate) use world::Contestant;
 
 /// `NPC_BATTLE_ARENA_MANAGER` and `NPC_SURVIVAL_ARENA_MANAGER`.
 const BATTLE_MANAGER: u32 = 26790;
-const SURVIVAL_MANAGER: u32 = 41224;
+const SURVIVAL_MANAGER: u32 = silkroad_protocol::world::SURVIVAL_MANAGER_REF;
 
 /// The running registration of the battle arena.
 struct Registration {

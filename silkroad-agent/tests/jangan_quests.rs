@@ -90,6 +90,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
                 sp: SavedPoints::Known(sp),
                 stats: Some(SavedStats { strength: 27, intelligence: 27, points: 21 }),
                 settled_quests: vec![id],
+                academy_xp_applied: false,
             },
         )
         .await?;
@@ -102,7 +103,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
     for amount in [4, 4, 6] {
         let gained = SavedPoints::Gained { amount, stored: std::sync::Arc::clone(&stored) };
         let stats = Some(SavedStats { strength: 27, intelligence: 27, points: 21 });
-        repo.save_progression(1, SavedProgression { level: 8, max_level: 8, exp, sp_exp: 0, sp: gained, stats, settled_quests: vec![] })
+        repo.save_progression(1, SavedProgression { level: 8, max_level: 8, exp, sp_exp: 0, sp: gained, stats, academy_xp_applied: false, settled_quests: vec![] })
             .await?;
         let total: i32 = sqlx::query_scalar("SELECT sp FROM characters WHERE id=1").fetch_one(&db).await?;
         assert_eq!(total as u32, sp + amount);

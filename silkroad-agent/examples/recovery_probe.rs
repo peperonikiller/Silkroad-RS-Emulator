@@ -502,6 +502,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<std::collections::HashSet<_>>(),
     );
     let characters = Box::leak(Box::new(load_character_map(&pk2)?));
+    silkroad_protocol::world::register_trader_refs(characters.iter().map(|c| (c.common.ref_id, c.common.id.as_str())));
     if scenario == "monster-sync" {
         let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&pk2)?));
         verify_level_tokens(items, characters, gold);

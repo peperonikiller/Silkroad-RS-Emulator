@@ -64,7 +64,7 @@ When a deleted character is finally gone, its place is free. If it was the guard
 
 ## Not handled
 
-- 7478, the ranking, and the honour points and grades. The guide names some values, but not the evaluation points that order the list. The grade is always 0.
+- 7478, the ranking, and the honour points and grades. The guide names some values, but not the evaluation points that order the list. The native grade is always 0. [Local Honor and graduation testing](../academy.md) uses an optional ledger and simulated effects.
 - 7483, the academy buff. The guide describes it, but the meaning of the wire values and how the stored time is spent are not established.
 - The rating in 7475 is read and not kept, because its effect is unknown.
 - The honour shop.
