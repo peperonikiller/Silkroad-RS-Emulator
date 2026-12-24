@@ -5,15 +5,15 @@
 Use Node.js 20 or newer. Run these commands from the server repository. The local mode works without a managed profile or a public deployment receipt.
 
 * Add `& ".\tools\smc\Local-SMC.ps1"` to the host's startup script after starting the services. Repeating it checks and reuses the existing local dashboard. Add `-Stop` on shutdown to stop only that dashboard.
-* Open [localhost:17888](http://localhost:17888/) for a read-only view of the login gateway, agent, PostgreSQL listener, player and login counts, regions and rates. The console does not offer SQL access.
-* Run `powershell.exe -NoProfile -File .\tools\smc\Local-SMC.ps1 -Open` to open an administrator tab. On the play host the shortcut is `Open-Silkroad-Admin.cmd`. The key is private to this dashboard run. Open a new admin tab with the shortcut after restarting it.
+* Open [localhost:17888](http://localhost:17888/) directly to view service health, player counts, regions and rates, edit the eight game settings or send notices. The optional `-Open` switch and the play host shortcut open this same address. Refresh older tabs once after upgrading.
+* Use this mode on a trusted server PC. Anyone using the computer can administer the local console, including software running locally. The page requests access automatically from the same origin and holds its temporary key in memory. Keep port 17888 on loopback and outside any proxy. The console does not offer SQL access.
 * To apply saved settings, pass `%LOCALAPPDATA%\SilkyRoad\SMC\smc-settings.json` to the agent as `SKRILLAX_SMC_SETTINGS` if the file exists at startup. Wait for a planned agent restart to apply them. The host keeps its original configuration files.
 
 ### Server notices
 
 In **Server notices**, type a single line, select **Review notice**, check the preview and choose **Send to everyone**. The console allows 240 UTF-8 bytes and enforces a three-second interval. The message goes to players online at that moment. Shard acceptance does not confirm that a particular player saw it.
 
-The console uses the existing local shard on `127.0.0.1:15900`. It reads the quoted top-level `admin_listen_addr` and `admin_token` fields in `configs/cluster/shard.toml` on the server. Keep this file and the dashboard session key private. Keep the dashboard and shard admin port on loopback and outside the public proxy. The browser never receives the shard credential.
+The console uses the existing local shard on `127.0.0.1:15900`. It reads the quoted top-level `admin_listen_addr` and `admin_token` fields in `configs/cluster/shard.toml` on the server. Keep this file private and the shard admin port on loopback. The browser never receives the shard credential.
 
 The local audit in `%LOCALAPPDATA%\SilkyRoad\SMC\smc-audit.jsonl` records request IDs and counts. Look for `3026 server notice broadcast` in the agent log for the player count. Check the log before retrying a timed-out send.
 

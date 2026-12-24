@@ -166,6 +166,7 @@ function reply(response, status, data, type = "application/json; charset=utf-8")
         "Cache-Control": "no-store",
         "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
         "Referrer-Policy": "no-referrer",
     });
     response.end(type.startsWith("application/json") ? JSON.stringify(data) : data);
@@ -201,6 +202,10 @@ const server = createServer(async (request, response) => {
         if (request.headers.origin && request.headers.origin !== "http://" + authority) {
             return reply(response, 403, { error: "Invalid origin" });
         }
+        if (args.local && (request.socket.remoteAddress !== "127.0.0.1"
+            || Object.keys(request.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-")))) {
+            return reply(response, 403, { error: "Open the console directly on this PC." });
+        }
         const route = request.url;
         if (request.method === "GET" && staticFiles.has(route)) {
             const [file, type] = staticFiles.get(route);
@@ -210,12 +215,22 @@ const server = createServer(async (request, response) => {
         if (args.local && request.method === "GET" && route === "/api/health") {
             return reply(response, 200, { service: "silkroad-local-smc", pid: process.pid });
         }
+        // Only the directly served local UI can bootstrap in a browser. This is
+        // a trusted-PC mode; local processes are inside the trust boundary.
+        if (args.local && request.method === "POST" && route === "/api/local-session") {
+            if (request.headers.origin !== "http://" + authority
+                || request.headers["sec-fetch-site"] !== "same-origin"
+                || request.headers["x-silkroad-console"] !== "local") {
+                return reply(response, 403, { error: "Open the local dashboard in a browser on this PC." });
+            }
+            return reply(response, 200, { key: secret });
+        }
         if (args.local && request.method === "GET" && route === "/api/overview") {
             const current = await observedStatus();
             return reply(response, 200, { current, admin: authorized(request) });
         }
         if (!authorized(request)) return reply(response, 401, { error: args.local
-            ? "Open the admin shortcut on the server PC to unlock controls." : "افتح رابط اللوحة من نافذة التشغيل." });
+            ? "Dashboard session expired. Refresh the page and try again." : "افتح رابط اللوحة من نافذة التشغيل." });
         if (sendNotice && request.method === "POST" && route === "/api/notice") {
             const [code, result] = await sendNotice(await jsonBody(request));
             return reply(response, code, result);
@@ -268,11 +283,8 @@ const server = createServer(async (request, response) => {
     }
 });
 server.listen(Number(args.port), "127.0.0.1", () => {
-    const url = "http://" + (args.local ? "localhost:" + Number(args.port) : host) + "/#" + secret;
-    if (args.local) {
-        writeFileSync(join(localDir, "session.key"), secret, { mode: 0o600 });
-        console.log("Silkroad SMC ready on http://localhost:" + Number(args.port) + "/");
-    } else console.log(url);
+    const url = args.local ? "http://localhost:" + Number(args.port) + "/" : "http://" + host + "/#" + secret;
+    console.log(args.local ? "Silkroad SMC ready on " + url : url);
     if (args.open && process.platform === "win32") {
         const opener = spawn("rundll32.exe", ["url.dll,FileProtocolHandler", url], {
             stdio: "ignore", windowsHide: true,

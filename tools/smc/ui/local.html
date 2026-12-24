@@ -43,7 +43,7 @@
 <form id="composer">
 <label for="message">Broadcast to all players currently in the game</label>
 <textarea id="message" rows="3" required maxlength="240" placeholder="Write a server announcement…" disabled></textarea>
-<div class="row"><span id="hint">Open the admin shortcut to send notices.</span><span id="count">0 / 240 bytes</span></div>
+<div class="row"><span id="hint">Connecting to the local console…</span><span id="count">0 / 240 bytes</span></div>
 <div id="preview" hidden></div>
 <div class="buttons"><span role="status" id="result"></span>
 <button type="button" id="edit" class="secondary" hidden>Edit</button>
@@ -53,7 +53,7 @@
 </div>
 <section class="card" id="settings">
 <div class="row"><h2>Game settings</h2><small>AGENT RESTART REQUIRED</small></div>
-<p id="access">For admin controls, run <b>Open-Silkroad-Admin.cmd</b> in your SilkyRoad folder on the server PC.</p>
+<p id="access" role="status">Loading game settings…</p>
 <form id="tuning" hidden><p>Leave a value blank to use your server configuration. Saved changes take effect on the next agent start.</p>
 <div id="fields"></div>
 <div class="buttons"><span id="saveStatus" role="status"></span><button type="submit">Save settings</button></div>

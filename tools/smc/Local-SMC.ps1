@@ -41,8 +41,4 @@ if (!$panel) {
     if (!$panel -or $panel.Id -ne $child.Id) { throw "Dashboard did not start. Check $dir\panel.err" }
 }
 Write-Host "Server dashboard $base"
-if ($Open) {
-    $key = (Get-Content -LiteralPath "$dir\session.key" -Raw).Trim()
-    if ($key -notmatch '^[0-9a-f]{64}$') {throw 'Admin session key is invalid.'}
-    Start-Process -FilePath ($base + '#' + $key)
-}
+if ($Open) { Start-Process -FilePath $base }

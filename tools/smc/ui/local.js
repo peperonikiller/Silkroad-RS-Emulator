@@ -1,20 +1,20 @@
 const $ = id => document.getElementById(id);
 const text = (id, value) => { $(id).textContent = value ?? "—"; };
-if (/^#[a-f0-9]{64}$/.test(location.hash)) {
-    sessionStorage.setItem("smc-local", location.hash.slice(1));
-    history.replaceState(null, "", "/");
-}
-window.addEventListener("hashchange", () => location.reload());
-const key = sessionStorage.getItem("smc-local");
+// Strip obsolete shortcut URLs. Keep the new, per-run key only in memory.
+if (/^#[a-f0-9]{64}$/.test(location.hash)) history.replaceState(null, "", "/");
+let key;
 let admin = false;
 let revision;
 
 async function api(path, method = "GET", value) {
     const headers = { "Content-Type": "application/json" };
-    if (key) headers.Authorization = "Bearer " + key;
+    if (path === "local-session") headers["X-Silkroad-Console"] = "local";
+    else if (key) headers.Authorization = "Bearer " + key;
     const res = await fetch("/api/" + path, {
+        mode: "same-origin", referrerPolicy: "same-origin",
         method, headers, body: JSON.stringify(value), redirect: "error", signal: AbortSignal.timeout(9000),
     });
+    if (res.status === 401) key = null;
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || "Request failed.");
     return result;
@@ -68,11 +68,11 @@ async function loadSettings() {
         label.append(input);
         $("fields").append(label);
     }
-    $("tuning").hidden = false;
 }
 
 $("tuning").onsubmit = async event => {
     event.preventDefault();
+    if (!admin) return;
     const overrides = {};
     for (const [field, value] of new FormData($("tuning"))) {
         if (value !== "") overrides[field] = value === "true" || (value === "false" ? false : Number(value));
@@ -93,7 +93,7 @@ function controls() {
     const bytes = new TextEncoder().encode(message.value.trim()).length;
     const valid = bytes > 0 && bytes <= 240 && !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(message.value);
     text("count", bytes + " / 240 bytes");
-    text("hint", !admin ? "Run Open-Silkroad-Admin.cmd to send." : review ? "Send this to everyone online?"
+    text("hint", !admin ? "Waiting for the local console…" : review ? "Send this to everyone online?"
         : !valid && bytes ? "Use one line of up to 240 bytes." : "Visible for 7 seconds and saved in chat.");
     $("count").className = bytes > 240 ? "error" : "";
     message.disabled = !admin || sending;
@@ -131,22 +131,31 @@ $("composer").onsubmit = async event => {
         controls();
     }
 };
+async function connect() {
+    try {
+        if (!key) key = (await api("local-session", "POST")).key;
+        if (!revision) await loadSettings();
+        admin = true;
+    } catch (error) {
+        admin = false;
+        text("access", error.message + " Retrying…");
+    }
+    controls();
+    text("role", admin ? "Administrator" : "Connecting");
+    $("access").hidden = admin;
+    $("tuning").hidden = !admin;
+}
 async function refresh() {
+    if (!admin || !key) await connect();
+    // Polling must not reset edited fields or replay a notice after a restart.
     try {
         const result = await api("overview");
         showStatus(result.current);
-        admin = result.admin;
-        controls();
-        text("role", admin ? "Administrator" : "View only");
-        $("access").hidden = admin;
-        if (!admin) $("tuning").hidden = true;
-        if (admin && !revision) await loadSettings();
-    } catch {
-        admin = false;
-        controls();
-        $("tuning").hidden = true;
-        revision = null;
-        showStatus(null);
-    } finally { setTimeout(refresh, 5000); }
+        if (!result.admin && key) {
+            key = null;
+            await connect();
+        }
+    } catch { showStatus(null); }
+    setTimeout(refresh, 5000);
 }
 refresh();

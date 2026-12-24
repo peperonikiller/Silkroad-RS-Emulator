@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,14 +29,33 @@ test("local dashboard separates status, admin controls and cross-origin requests
     });
     const output = await Promise.race([once(child.stdout, "data"), done.then(() => null)]);
     assert.match(String(output?.[0]), /SMC ready/);
-    const secret = readFileSync(join(dir, "SilkyRoad", "SMC", "session.key"), "utf8").trim();
-    assert.equal(String(output[0]).includes(secret), false);
-    const headers = { Authorization: "Bearer " + secret, Origin: base, "Content-Type": "application/json" };
+    assert.equal(existsSync(join(dir, "SilkyRoad", "SMC", "session.key")), false);
     const home = await fetch(base);
     assert.equal(home.status, 200);
-    assert.match(await home.text(), /Server notices/);
+    const html = await home.text();
+    assert.match(html, /Server notices/);
+    assert.doesNotMatch(html, /Open-Silkroad-Admin/);
     assert.equal((await fetch(base + "/api/config")).status, 401);
     assert.equal((await fetch(base + "/api/notice", { method: "POST", body: "{}" })).status, 401);
+    const session = headers => fetch(base + "/api/local-session", { method: "POST", headers });
+    const browser = { Origin: base, "Sec-Fetch-Site": "same-origin", "X-Silkroad-Console": "local" };
+    for (const patch of [
+        { Origin: "" }, { Origin: "null" }, { Origin: "http://localhost:" + port },
+        { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" },
+        { "X-Silkroad-Console": "" }, { "X-Forwarded-For": "192.0.2.1" },
+        { Forwarded: "for=192.0.2.1" },
+    ]) {
+        assert.equal((await session({ ...browser, ...patch })).status, 403);
+    }
+    assert.equal((await session({})).status, 403);
+    assert.equal((await fetch(base + "/api/local-session")).status, 401);
+    const issued = await session(browser);
+    assert.equal(issued.status, 200);
+    assert.equal(issued.headers.get("cache-control"), "no-store");
+    const { key } = await issued.json();
+    assert.match(key, /^[a-f0-9]{64}$/);
+    assert.equal(String(output[0]).includes(key) || html.includes(key), false);
+    const headers = { Authorization: "Bearer " + key, Origin: base, "Content-Type": "application/json" };
     assert.equal((await fetch(base + "/api/notice", {
         method: "POST", headers: { ...headers, Origin: "https://example.invalid" }, body: "{}",
     })).status, 403);
