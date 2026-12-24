@@ -734,8 +734,10 @@ pub enum EntityTypeSpawnData {
         scale: u8,
         berserk_level: u8,
         pvp_cape: PvpCape,
+        // Read in this order at 00A11490 (+0x990) and 00A114C5 (+0x8A5). The
+        // reader of the own character (009F7D10) names both fields.
+        fortress_war_mark: u8,
         beginner: bool,
-        unknown_flag: u8,
         inventory_size: u8,
         equipment: Vec<CharacterSpawnEquipmentItem>,
         avatar_inventory_size: u8,
@@ -901,8 +903,8 @@ impl EntityTypeSpawnData {
             scale,
             berserk_level,
             pvp_cape,
+            fortress_war_mark: 0,
             beginner,
-            unknown_flag: 0,
             inventory_size,
             equipment,
             avatar_inventory_size,
@@ -1358,6 +1360,8 @@ pub(crate) mod tests {
         char_spawn.write_to(&mut bytes, &context).unwrap();
 
         assert_eq!(bytes.len(), 144);
+        // Scale, berserk level, cape, fortress war mark, beginner mark and bag size.
+        assert_eq!(&bytes[4..10], &[68, 0, 0, 0, 1, 49]);
 
         let mut cursor = std::io::Cursor::new(bytes.as_ref());
         let decoded = EntityTypeSpawnData::read_from(&mut cursor, &context).unwrap();
