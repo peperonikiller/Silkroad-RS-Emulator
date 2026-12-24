@@ -130,6 +130,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::union_party::UnionInviteRequest,
             silkroad_protocol::union_party::UnionLeaveRequest,
             MentorPageRequest,
+            silkroad_protocol::renaming::RenameRequest,
             silkroad_protocol::academy::AcademyFound,
             silkroad_protocol::academy::AcademyDisband,
             silkroad_protocol::academy::AcademyInvite,

@@ -88,6 +88,13 @@ impl Parties {
     pub(crate) fn has_prompt(&self, e: Entity) -> bool { self.owns_prompt(e) || self.other_prompts.contains(&e) }
     pub(super) fn owns_prompt(&self, e: Entity) -> bool { self.pending.contains_key(&e) }
 
+    /// Also while only listed for matching or waiting for an answer.
+    pub(super) fn engaged(&self, player: Entity) -> bool {
+        self.memberships.contains_key(&player)
+            || self.has_prompt(player)
+            || self.matching_requests.values().any(|request| request.applicant == player)
+    }
+
     /// ID, members with the leader first, and settings of a formed party.
     pub(super) fn formed(&self, member: Entity) -> Option<(u32, &[Entity], u8)> {
         let id = *self.memberships.get(&member)?;

@@ -82,6 +82,7 @@ mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
 pub(crate) mod academy;
+mod renaming;
 pub(crate) mod union;
 mod unique;
 mod visibility;
@@ -98,6 +99,7 @@ impl Plugin for GamePlugin {
         block_list::install(app);
         union::install(app);
         academy::install(app);
+        renaming::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

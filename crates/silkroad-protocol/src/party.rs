@@ -302,7 +302,7 @@ pub enum PartyMatchingMembers {
 }
 
 pub fn register_agent_packets(builder: PacketRegistryBuilder) -> PacketRegistryBuilder {
-    crate::union_party::register(builder)
+    crate::renaming::register(crate::union_party::register(builder))
         .register_incoming::<PartyCreateRequest>()
         .register_incoming::<PartyInviteRequest>()
         .register_incoming::<PartyLeaveRequest>()

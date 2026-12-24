@@ -22,6 +22,7 @@ pub mod quest;
 pub mod runtime;
 pub mod skill;
 pub mod spawn;
+pub mod renaming;
 pub mod union_party;
 pub mod wire_entity;
 pub mod world;

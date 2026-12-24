@@ -113,7 +113,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 750D | 2 | 00D45690 | 00E04570 | Consignment market | Open |
 | 7515 | 1 | 00D47060 | 00DC3260 | Offer-bound reward selection · `UIIT_STT_QUESTREWARD_ERROR` | Implemented with checks |
 | 7516 | 1 | 00D3FA30 | 00DE2920 | Free PvP · `UIIT_MGS_ERR_FRPVP_ON` | Open |
-| 7517 | 9 | 00D29F20, 00D2A770, 00D2B060 | 00DB7560 | Rename · `UIIT_MSG_ITEM_CHANGE_NAME_CONFIRM` | Open |
+| 7517 | 9 | 00D29F20, 00D2A770, 00D2B060 | 00DB7560 | Rename · `UIIT_MSG_ITEM_CHANGE_NAME_CONFIRM` | Built, off by default. See [name changes](systems/renaming.md) |
 | 7519 | 1 | 00D48EF0 | 00E0B0D0 | Unresolved | Open |
 | 751A | 1 | 00D48FA0 | 00E054B0 | Party summon into an instance dungeon | Not handled, no such dungeons. See [party extras](systems/party_extras.md) |
 | 751C | 1 | 00D3C2F0 | 00DF8620 | Party summon into an instance dungeon | Not handled, no such dungeons. See [party extras](systems/party_extras.md) |

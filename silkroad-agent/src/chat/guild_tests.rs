@@ -426,3 +426,24 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
     assert_eq!(left, 600_000 - FEE as i64);
     tx.rollback().await
 }
+
+#[test]
+fn members_of_a_renamed_guild_are_read_again() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let people: Vec<_> = [(1, 3), (2, 3), (3, 4)]
+        .map(|(id, guild)| {
+            let (entity, _peer) = join(&mut app, id, &format!("P{id}"));
+            app.world_mut().resource_mut::<Queue>().last.insert(entity, default());
+            app.world_mut().resource_mut::<Directory>().0.insert(entity, (guild, "Old".into()));
+            entity
+        })
+        .into();
+    app.world_mut().resource_mut::<Directory>().reload(3);
+    app.update();
+    let queue = app.world().resource::<Queue>();
+    let mut read: Vec<_> = queue.jobs.iter().map(|(entity, request)| (*entity, request.op)).collect();
+    read.extend(queue.active.as_ref().map(|job| (job.0, queue.active_op)));
+    read.sort_unstable_by_key(|(entity, _)| people.iter().position(|person| person == entity));
+    assert_eq!(read, [(people[0], REFRESH), (people[1], REFRESH)]);
+}

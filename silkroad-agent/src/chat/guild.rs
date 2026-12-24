@@ -26,7 +26,12 @@ struct Prompt {
     expires_at: Duration,
 }
 #[derive(Resource, Default)]
-pub(crate) struct Directory(pub HashMap<Entity, (u32, String)>, HashMap<Entity, Prompt>);
+pub(crate) struct Directory(
+    pub HashMap<Entity, (u32, String)>,
+    HashMap<Entity, Prompt>,
+    /// Members whose guild must be read again.
+    std::collections::HashSet<Entity>,
+);
 use silkroad_protocol::party::InvitationAnswer;
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Native<'w, 's> {
@@ -72,6 +77,10 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
 impl Directory {
     pub(crate) fn has_prompt(&self, e: Entity) -> bool {
         self.1.contains_key(&e)
+    }
+    /// Show this guild again to every member who is here.
+    pub(crate) fn reload(&mut self, guild: u32) {
+        self.2.extend(self.0.iter().filter(|(_, own)| own.0 == guild).map(|(&member, _)| member));
     }
     fn update(&mut self, entity: Entity, state: &GuildState) {
         if state.grade > 0 {
@@ -349,7 +358,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>) -> Result<States, sqlx::Erro
     Ok(states)
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     (3..=16).contains(&name.len())
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -520,6 +529,12 @@ pub(super) fn handle(
                     argument: String::new(),
                 },
             ));
+        }
+    }
+    for e in std::mem::take(&mut directory.2) {
+        if players.contains(e) && !q.jobs.iter().any(|(actor, _)| *actor == e) {
+            let request = GuildRequest { op: REFRESH, guild: 0, argument: String::new() };
+            q.jobs.push_back((e, request));
         }
     }
     // The shared 3080 answer has no invitation ID. Only route it to the
