@@ -56,6 +56,21 @@ pub(super) fn nest_rules() -> HashMap<NestKey, NestRules> {
         .collect()
 }
 
+/// The name of the town in the client's data, such as `Town_Jangan`.
+pub(crate) fn town_name(region: Region) -> Option<&'static str> {
+    static NAMES: OnceLock<HashMap<u16, &str>> = OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            include_str!("../../data/town-regions-1696.tsv")
+                .lines()
+                .map(|line| line.split_once('\t').unwrap())
+                .map(|(region, name)| (region.parse().unwrap(), name.trim()))
+                .collect()
+        })
+        .get(&region.id())
+        .copied()
+}
+
 pub(crate) fn is_town(region: Region) -> bool {
     static TOWNS: OnceLock<HashSet<u16>> = OnceLock::new();
     TOWNS

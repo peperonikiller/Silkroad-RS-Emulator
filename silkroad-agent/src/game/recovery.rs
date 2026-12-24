@@ -499,6 +499,7 @@ pub(crate) fn finish_reset(
             &player.position,
             &player.agent,
             settings.max_level,
+            crate::game::events::client_flags(&settings),
             &settings.masteries,
             player.hotbar,
             player.journal,

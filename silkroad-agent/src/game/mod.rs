@@ -53,6 +53,7 @@ pub(crate) mod guild_storage;
 pub(crate) mod social;
 pub(crate) mod drop;
 pub(crate) mod exp;
+pub(crate) mod events;
 pub(crate) mod hwan;
 mod hotbar;
 pub(crate) mod devil;
@@ -119,6 +120,7 @@ impl Plugin for GamePlugin {
         free_pvp::install(app);
         withdrawal::install(app);
         crafting::install(app);
+        events::install(app);
         stall::install(app);
         consignment::install(app);
         party_guide::install(app);

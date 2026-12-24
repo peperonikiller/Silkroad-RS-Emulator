@@ -23,6 +23,7 @@ mod switch_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
 mod world;
+pub(crate) use world::Companions;
 
 pub(crate) use health::FacingPet;
 pub(crate) use pet::PetKeeper;
