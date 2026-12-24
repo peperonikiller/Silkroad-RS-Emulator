@@ -54,6 +54,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "merchant.rs"]
 pub(in crate::game) mod merchant;
+pub(crate) use merchant::can_repair as is_repair_vendor;
 
 #[path = "checkout.rs"]
 pub(crate) mod checkout;

@@ -162,6 +162,8 @@ pub const NPC_MENU_BIT_TALK_END: u8 = 0;
 pub const NPC_MENU_BIT_SHOP: u8 = 1;
 pub const NPC_MENU_BIT_TALK_START: u8 = 2;
 pub const NPC_MENU_BIT_STORAGE: u8 = 3;
+/// Makes the native shop show Repair and Repair All. Requests still use 0x703E.
+pub const NPC_MENU_BIT_REPAIR: u8 = 4;
 pub const GATE_MENU_BIT_RETURN_POINT: u8 = 7;
 pub const GATE_MENU_BIT_TRAVEL: u8 = 8;
 pub const NPC_MENU_BIT_WITHDRAW_SKILL: u8 = 10;
@@ -1291,18 +1293,19 @@ mod tests {
     }
 
     #[test]
-    fn standard_smith_target_has_talk_shop_avatar_magic_and_end_bits() {
+    fn standard_smith_target_includes_repair_and_avatar_magic() {
         let context = context_with(7495, WireEntityKind::StandardNpc);
         let option_mask = (1u64 << NPC_MENU_BIT_TALK_END)
             | (1u64 << NPC_MENU_BIT_SHOP)
             | (1u64 << NPC_MENU_BIT_TALK_START)
+            | (1u64 << NPC_MENU_BIT_REPAIR)
             | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC);
         let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
         assert_eq!(
             bytes.as_ref(),
-            &[1, 0x47, 0x1D, 0, 0, 0, 0x07, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0]
+            &[1, 0x47, 0x1D, 0, 0, 0, 0x17, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0]
         );
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()
@@ -1310,7 +1313,7 @@ mod tests {
             panic!("expected successful target");
         };
         let menu = decoded.standard_npc_menu().unwrap();
-        assert_eq!(menu.option_mask, 0x4000_0007);
+        assert_eq!(menu.option_mask, 0x4000_0017);
     }
 
     #[test]

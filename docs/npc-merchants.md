@@ -63,6 +63,8 @@ The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The it
 
 ### Repair and wear
 
+The official shop reads capability 4 from the selected NPC before showing Repair and Repair All. The store handler at `00DC776A` tests the option through `00DB6480`, then `00CCAFE0` updates both controls. Send bit 4 in the standard `B045` menu for repair vendors with a shop. Balbardo previously sent `0x40000007` and both controls were missing. The smith mask is now `0x40000017` and the armor shop mask is `0x17`. This is a display capability. The agent still checks the open shop, target, range, vendor and wallet on repair.
+
 Apply `migrations/20261222000001_equipment_durability.sql` before building and restarting the agent. Character and account storage use NULL for full durability and zero for broken equipment. A repair with no changes needs no database write.
 
 Writer `00884D20` sends `703E` with the NPC ID followed by `81` and an absolute inventory slot or `82` for all. Quoting code at `00CC56B0` and `00CC9100` includes equipment slots 0 through 7 and bag gear (`00AE9890`, `00B4D520`). Companion repairs, `703F` and `7547` are separate and remain open. The agent validates the active nearby smith or armor shop and the entire bill before applying changes. A successful repair updates the affected slots with `3052` (slot byte and 32-bit current durability), reports gold and acknowledges the request with `B03E`.
@@ -78,6 +80,15 @@ The 1.696 equipment path from `01060C00` through `0075E730` to `0075EF20`, `0076
 The server deducts one weapon durability point every 100 direct hits landed on the primary target. Every 100 direct hits received, one eligible armor piece or shield loses one point in rotation. These counters are independent and reset on logout. Periodic ticks, misses and additional splash targets do not increase weapon wear. Broken items lose their stat contribution and broken weapons block attacks. This interval is a local balance setting in `game/damage.rs`.
 
 ### Reconnect regression
+
+For a database check without a game session, set `SILKROAD_MEDIA_PK2` to the local 1.696 Media.pk2 and `SILKROAD_TEST_DATABASE_URL` to a disposable PostgreSQL database. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent npc_repair_cutoff_persists_free_and_paid_gear -- --ignored`. The test uses temporary tables and reads back both item rows and the wallet after each commit.
+
+| Highest level | Starting gold | Single +3 sword, 40/47 | Repair All, +2 dagger 56/66 | Final gold |
+| --- | ---: | ---: | ---: | ---: |
+| 72 | 0 | 0 | 0 | 0 |
+| 73 | 62 | 29 | 33 | 0 |
+
+At 73, Repair All with 61 gold must fail before changing either piece. Repeating each successful request must cost zero and return no durability updates. A saved NULL durability means full. The database check does not exercise a client dialog or a new login. Compare those separately with the same gear and highest levels.
 
 Use an isolated migrated development agent and disposable characters near Balbardo. The `npc_menu_probe` example takes the agent address and a scenario as arguments, using the normal join-probe environment. Its trade scenarios change the fixture inventory and wallet.
 
