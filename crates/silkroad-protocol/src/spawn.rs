@@ -2,6 +2,7 @@ use crate::community::GuildInformation;
 use crate::inventory::{BagContent, CharacterSpawnEquipmentItem, CharacterSpawnItemData};
 use crate::movement::{EntityMovementState, Position};
 use crate::skill::{HotbarItem, MasteryData, SkillData};
+use crate::stall::StallSign;
 use crate::wire_entity::{WireEntityCatalog, WireEntityKind};
 use crate::world::{EntityState, InteractOptions, JobType, PlayerKillState, PvpCape};
 use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
@@ -659,6 +660,14 @@ fn is_riding_vehicle_ref(id: u32) -> bool {
         )))))
 }
 
+/// A pickup pet (type 1.2.3.4).
+pub(crate) fn is_ability_pet_ref(id: u32) -> bool {
+    matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
+            silkroad_definitions::type_id::ObjectPet::AbilityPet
+        )))))
+}
+
 fn is_npc_ref(id: u32) -> bool {
     let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
     found_ref
@@ -682,6 +691,9 @@ fn is_portal_ref(id: u32) -> bool {
         })
         .unwrap_or(false)
 }
+
+/// 30B8 sets the same value at +0x539.
+const STALL_FLAG: u8 = 3;
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 4)]
@@ -739,8 +751,13 @@ pub enum EntityTypeSpawnData {
         unknown_8a6: u8,
         unknown_8aa: u8,
         stall_flag: u8,
+        /// The guild name, read at 00A11A9E. The title of the member is in `guild`.
         guild_title: String,
         guild: GuildInformation,
+        // 00A11D04 compares the flag with 3 and then reads the title at
+        // 00A11D51 and the decoration at 00A11D6E.
+        #[silkroad(when = "stall_flag == STALL_FLAG")]
+        stall: Option<StallSign>,
         unknown_8a4: u8,
         unknown_336: u8,
         unknown_344: u32,
@@ -759,6 +776,24 @@ pub enum EntityTypeSpawnData {
         movement: EntityMovementState,
         entity_state: EntityState,
         interaction_options: InteractOptions,
+        spawn_event: u8,
+    },
+    // CICCos subtype 4 (009D1E90, 009D27D0). Unlike the other owned companions
+    // it has no byte between the job and the owner UID. The final event byte
+    // belongs to the single 3015 path only. Never batch this variant.
+    #[silkroad(when = "is_ability_pet_ref(tag)")]
+    AbilityPet {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        name: String,
+        owner_name: String,
+        owner_job: u8,
+        owner: u32,
         spawn_event: u8,
     },
     #[silkroad(when = "is_npc_ref(tag)")]
@@ -823,6 +858,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Character { ref_id, unique_id, .. }
             | EntityTypeSpawnData::NPC { ref_id, unique_id, .. }
             | EntityTypeSpawnData::RidingHorse { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::AbilityPet { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),
@@ -884,6 +920,7 @@ impl EntityTypeSpawnData {
             stall_flag: 0,
             guild_title,
             guild,
+            stall: None,
             unknown_8a4: 0,
             unknown_336: 0,
             unknown_344: 0,
@@ -891,6 +928,15 @@ impl EntityTypeSpawnData {
             unknown_8fa: 0,
             unknown_8f9: 0,
         }
+    }
+
+    /// Shows the stall of a player to somebody who arrives later.
+    pub fn with_stall(mut self, sign: Option<StallSign>) -> Self {
+        if let EntityTypeSpawnData::Character { stall_flag, stall, .. } = &mut self {
+            *stall_flag = if sign.is_some() { STALL_FLAG } else { 0 };
+            *stall = sign;
+        }
+        self
     }
 
     pub fn monster(
@@ -986,7 +1032,7 @@ impl SpawnPacketRegistryExt for PacketRegistryBuilder {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::wire_entity::{WireEntityRecord, WireEntityStatus};
 
@@ -1050,7 +1096,9 @@ mod tests {
         assert_eq!(decode_catalog.lookup(77).unwrap().status, WireEntityStatus::Retired);
     }
 
-    fn ensure_test_ref_ids() {
+    pub(crate) const TEST_ABILITY_PET: u32 = 90_004;
+
+    pub(crate) fn ensure_test_ref_ids() {
         let mut map = HashMap::new();
         map.insert(14717, ObjectType::Entity(ObjectEntity::Player));
         map.insert(
@@ -1081,6 +1129,10 @@ mod tests {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
+        map.insert(
+            TEST_ABILITY_PET,
+            ObjectType::from_type_id(&silkroad_definitions::type_id::TypeId(1, 2, 3, 4)).unwrap(),
+        );
         register_ref_id(map);
     }
 
@@ -1221,6 +1273,48 @@ mod tests {
         let start = empty.len() - rest.len() - 3;
         assert_eq!(filled[..start], empty[..start]);
         assert_eq!(filled[start..], [&[1, 1, 0, b'A', 0, 1, 2, 0, b'B', b'c'][..], &rest].concat());
+    }
+
+    /// 00A114E0 reads the title and the decoration between the guild and the
+    /// byte at 00A11F0E, and only behind the value 3.
+    #[test]
+    fn a_stall_adds_its_sign_right_after_the_guild() {
+        ensure_test_ref_ids();
+        let ctx = SerdeContext::default();
+        let spawn = || {
+            EntityTypeSpawnData::character(
+                14717, 68, 0, PvpCape::None, true, 49, vec![], 5, vec![], None, 1514,
+                Position::new(25000, 887.0, -35.0, 1055.0, 0),
+                EntityMovementState::standing(crate::movement::MovementType::Running, 0, 0),
+                EntityState::new(
+                    crate::world::AliveState::Alive,
+                    crate::world::ActionState::None,
+                    crate::world::BodyState::None,
+                    16.0, 50.0, 100.0, vec![],
+                ),
+                "Tester".into(), PlayerKillState::None, String::new(), GuildInformation::default(),
+            )
+        };
+        let bytes = |data: &EntityTypeSpawnData| {
+            let mut out = bytes::BytesMut::new();
+            data.write_to(&mut out, &ctx).unwrap();
+            assert_eq!(out.len(), data.byte_size());
+            out.to_vec()
+        };
+        let plain = bytes(&spawn());
+        let sign = StallSign { title: "ab".into(), decoration: 9 };
+        let seller = bytes(&spawn().with_stall(Some(sign.clone())));
+        // Behind the guild: two bytes, two u32 and two more bytes.
+        let tail = plain.len() - 12;
+        assert_eq!(seller[tail..tail + 8], [2, 0, b'a', b'b', 9, 0, 0, 0]);
+        assert_eq!(seller[tail + 8..], plain[tail..]);
+        let flag: Vec<_> = (0..tail).filter(|&i| plain[i] != seller[i]).collect();
+        assert_eq!(flag.len(), 1);
+        assert_eq!((plain[flag[0]], seller[flag[0]]), (0, STALL_FLAG));
+        let mut input = &seller[..];
+        let decoded = EntityTypeSpawnData::read_from(&mut input, &ctx).unwrap();
+        assert!(input.is_empty());
+        assert!(matches!(decoded, EntityTypeSpawnData::Character { stall: Some(read), .. } if read == sign));
     }
 
     #[test]

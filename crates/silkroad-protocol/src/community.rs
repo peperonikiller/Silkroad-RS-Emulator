@@ -42,6 +42,7 @@ fn empty_mentor_page_has_no_phantom_row() {
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
 pub struct GuildInformation {
     pub id: u32,
+    /// The title of the member. Reader 00A114E0 took the guild name before the ID.
     pub name: String,
     pub last_icon_rev: u32,
     pub union_id: u32,

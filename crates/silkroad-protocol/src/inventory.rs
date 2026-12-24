@@ -61,9 +61,54 @@ pub enum InventoryOperationRequest {
     },
     #[silkroad(value = 0x07)]
     DropItem { slot: u8 },
+    /// 1.696 codec 008781B0. Pet slots count from zero over all pages.
+    #[silkroad(value = 0x10)]
+    MovePetItem { pet: u32, source: u8, target: u8, amount: u16 },
+    #[silkroad(value = 0x12)]
+    DropPetItem { pet: u32, slot: u8 },
+    /// 1.696 codec 008778C0. The bag position is absolute, the pet slot is not.
+    #[silkroad(value = 0x1A)]
+    WithdrawPetItem { pet: u32, pet_slot: u8, inventory_slot: u8 },
+    #[silkroad(value = 0x1B)]
+    DepositPetItem { pet: u32, inventory_slot: u8, pet_slot: u8 },
+    // Guild storage. 00876440 selects the layout by operation, 00D986B0 the two windows.
+    #[silkroad(value = 0x1D)]
+    MoveGuild {
+        source: u8,
+        target: u8,
+        amount: u16,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x1E)]
+    DepositGuildItem {
+        inventory_slot: u8,
+        chest_slot: u8,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x1F)]
+    WithdrawGuildItem {
+        chest_slot: u8,
+        inventory_slot: u8,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x20)]
+    DepositGuildGold { amount: u64 },
+    #[silkroad(value = 0x21)]
+    WithdrawGuildGold { amount: u64 },
 }
 
 impl InventoryOperationRequest {
+    /// The companion whose bag this operation touches.
+    pub fn companion(&self) -> Option<u32> {
+        match *self {
+            Self::MovePetItem { pet, .. }
+            | Self::DropPetItem { pet, .. }
+            | Self::WithdrawPetItem { pet, .. }
+            | Self::DepositPetItem { pet, .. } => Some(pet),
+            _ => None,
+        }
+    }
+
     pub fn dropgold(amount: u64) -> Self {
         InventoryOperationRequest::DropGold { amount }
     }
@@ -192,6 +237,21 @@ pub enum InventoryOperationResponseData {
         chest_slot: u8,
         inventory_slot: u8,
     },
+    // Guild storage uses the same layouts as personal storage: 008776C0, 008775F0 and 00877530.
+    #[silkroad(value = 0x1D)]
+    MoveGuild {
+        source_slot: u8,
+        target_slot: u8,
+        amount: u16,
+    },
+    #[silkroad(value = 0x1E)]
+    DepositGuildItem { inventory_slot: u8, chest_slot: u8 },
+    #[silkroad(value = 0x1F)]
+    WithdrawGuildItem { chest_slot: u8, inventory_slot: u8 },
+    #[silkroad(value = 0x20)]
+    DepositGuildGold { amount: u64 },
+    #[silkroad(value = 0x21)]
+    WithdrawGuildGold { amount: u64 },
     #[silkroad(value = 0x04)]
     OfferItem { inventory_slot: u8, trade_slot: u8 },
     #[silkroad(value = 0x05)]
@@ -236,6 +296,20 @@ pub enum InventoryOperationResponseData {
         #[cfg(feature = "v657")]
         reason: u8,
     },
+    #[silkroad(value = 0x10)]
+    MovePetItem { pet: u32, source: u8, target: u8, amount: u16 },
+    /// The item carries the final count of its pet slot.
+    #[silkroad(value = 0x11)]
+    PetPickup { pet: u32, slot: u8, item: ItemInfo },
+    #[silkroad(value = 0x12)]
+    DropPetItem { pet: u32, slot: u8 },
+    #[silkroad(value = 0x1A)]
+    WithdrawPetItem { pet: u32, pet_slot: u8, inventory_slot: u8 },
+    #[silkroad(value = 0x1B)]
+    DepositPetItem { pet: u32, inventory_slot: u8, pet_slot: u8 },
+    /// Collected by the pet, received by the player. Gold always goes this way.
+    #[silkroad(value = 0x1C)]
+    PetPickupForOwner { pet: u32, received: ItemPickupData },
 }
 
 impl InventoryOperationResponseData {
@@ -281,6 +355,8 @@ impl InventoryOperationResponseData {
 pub enum ConsignmentErrorCode {
     #[silkroad(value = 0x700D)]
     NotEnoughGold,
+    #[silkroad(value = 0x701B)]
+    ListUnavailable,
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
@@ -302,12 +378,29 @@ impl ConsignmentResult {
 }
 
 // iSRO 1.696 at 0x01062B49 reads one state byte for a pet scroll in a bag.
-// Other states carry additional pet data. Reject them until that data is supported.
+// Every other state is followed by the record of the pet.
 #[cfg(feature = "v657")]
-#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
 pub enum PetScrollState {
     #[silkroad(value = 1)]
     Unused,
+    #[silkroad(value = 2)]
+    Summoned(PetScrollRecord),
+    #[silkroad(value = 3)]
+    Dismissed(PetScrollRecord),
+}
+
+/// The record of an ability pet. The client branches on the type of `model`:
+/// attack and fellow pets have a level byte instead of the remaining time.
+/// Those are not issued by the server, so they are not modelled.
+#[cfg(feature = "v657")]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+pub struct PetScrollRecord {
+    pub model: u32,
+    pub name: String,
+    pub remaining_seconds: u32,
+    /// Number of timed job entries that follow. The server has none.
+    pub timed_jobs: u8,
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
@@ -624,7 +717,8 @@ pub struct ConsignmentItem {
     pub price: u64,
     pub deposit: u64,
     pub fee: u64,
-    pub end_date: u32,
+    /// Seconds since 1970. 00E0300D reads eight bytes.
+    pub end_date: i64,
 }
 
 impl ConsignmentItem {
@@ -636,7 +730,7 @@ impl ConsignmentItem {
         price: u64,
         deposit: u64,
         fee: u64,
-        end_date: u32,
+        end_date: i64,
     ) -> Self {
         ConsignmentItem {
             personal_id,

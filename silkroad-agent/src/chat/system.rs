@@ -61,6 +61,8 @@ pub(crate) fn handle_chat(
     mut reader: MessageReader<PlayerInputEvent<ChatMessage>>,
     guilds: Res<super::guild::Directory>,
     parties: Res<Parties>,
+    stalls: Option<Res<crate::game::stall::Stalls>>,
+    mut links: Option<ResMut<super::links::ItemLinks>>,
     time: Res<Time>,
     mut rate: Local<ChatRate>,
 ) {
@@ -73,10 +75,19 @@ pub(crate) fn handle_chat(
 
         debug!(identifier = ?client.id(), "Received chat message: {} @ {}", message.message, message.index);
         // Staff commands are not chat. The packet budget still bounds them.
+        let mut linked = None;
         let text = if is_command(message, player) {
             Some(message.message.clone())
         } else {
-            chat_line(&message.message)
+            let claimed = links.as_mut().and_then(|links| links.claim(entity, message));
+            let line = match claimed {
+                Some((line, items)) => {
+                    linked = Some(items);
+                    Some(line)
+                },
+                None => chat_line(&message.message),
+            };
+            line
                 .filter(|_| can_send_message(message, player) && rate.0.allow(player.user.id, time.elapsed()))
         };
         let Some(text) = text else {
@@ -88,13 +99,24 @@ pub(crate) fn handle_chat(
             continue;
         };
 
+        // The writer sees the own line too and needs the same items for it.
+        if let Some(items) = &linked {
+            client.send(items.clone());
+        }
+        let say = |to: &Client, update: ChatUpdate| {
+            if let Some(items) = &linked {
+                to.send(items.clone());
+            }
+            to.send(update);
+        };
+
         match message.target {
             ChatTarget::Guild => {
                 let result=if let Some((id,_))=guilds.0.get(&entity) {
                     let update=ChatUpdate::new(ChatSource::guild(player.character.name.clone()),text.clone());
                     for (other,(guild,_)) in &guilds.0 {
                         if other!=&entity && guild==id {
-                            if let Ok((recipient,_))=others.get(*other){recipient.send(update.clone());}
+                            if let Ok((recipient,_))=others.get(*other){say(recipient, update.clone());}
                         }
                     }
                     ChatMessageResult::Success
@@ -113,7 +135,7 @@ pub(crate) fn handle_chat(
                     .iter()
                     .filter_map(|entity| others.get(entity.0).ok())
                     .for_each(|(client, _)| {
-                        client.send(ChatUpdate::new(
+                        say(client, ChatUpdate::new(
                             ChatSource::all(game_entity.unique_id),
                             text.clone(),
                         ));
@@ -136,7 +158,7 @@ pub(crate) fn handle_chat(
                     .filter(|(_, player)| player.user.permissions.can_open_console())
                     .filter(|(_, other)| other.user.id != player.user.id)
                     .for_each(|(client, _)| {
-                        client.send(ChatUpdate::new(
+                        say(client, ChatUpdate::new(
                             ChatSource::allgm(game_entity.unique_id),
                             text.clone(),
                         ));
@@ -161,7 +183,7 @@ pub(crate) fn handle_chat(
                         ));
                     },
                     Some((other, _)) => {
-                        other.send(ChatUpdate::new(
+                        say(other, ChatUpdate::new(
                             ChatSource::privatemessage(player.character.name.clone()),
                             text.clone(),
                         ));
@@ -184,7 +206,19 @@ pub(crate) fn handle_chat(
                 let result = if let Some(members) = parties.members(entity) {
                     let update = ChatUpdate::new(ChatSource::party(player.character.name.clone()), text.clone());
                     for (target, _) in members.iter().filter(|&&member| member != entity).filter_map(|&member| others.get(member).ok()) {
-                        target.send(update.clone());
+                        say(target, update.clone());
+                    }
+                    ChatMessageResult::Success
+                } else {
+                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            ChatTarget::Stall => {
+                let result = if let Some(inside) = stalls.as_ref().and_then(|stalls| stalls.others_inside(entity)) {
+                    let update = ChatUpdate::new(ChatSource::stall(player.character.name.clone()), text.clone());
+                    for (target, _) in inside.iter().filter_map(|&other| others.get(other).ok()) {
+                        say(target, update.clone());
                     }
                     ChatMessageResult::Success
                 } else {

@@ -17,7 +17,7 @@ The first five columns are NPC reference, tab, slot, product reference and prima
 
 Policy bits 8192, 16384 and 32768 correspond to the three level token tiers. The token exchange NPCs 38655 and 38656 offer the next tier for three tokens of the prior tier. The assignments of policies 64–512 to the four SD token tiers and 1024 to arena coins follow the corresponding regional shops and item tables. Verify these assignments in a live trade before treating them as confirmed.
 
-Unsupported rows include summon layouts, honor and guild point costs, survival currency and variable trade pricing. There is no fallback from a missing currency to gold. The ordinary merchant sale path checks the item's flags and PK2 sell value and rejects invalid counts, equipment slots and quest items.
+Unsupported rows include summon layouts, honor and guild point costs, survival currency and variable trade pricing. The guild recall scroll is the exception, see [guild extras](systems/guild-extras.md). There is no fallback from a missing currency to gold. The ordinary merchant sale path checks the item's flags and PK2 sell value and rejects invalid counts, equipment slots and quest items.
 
 ## Fellow Items
 

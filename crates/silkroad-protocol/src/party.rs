@@ -64,6 +64,9 @@ pub enum PartyInvitation {
     UnionCreate { inviter: u32, options: u8 },
     #[silkroad(value = 13)]
     UnionInvite { inviter: u32, options: u8 },
+    // 00DC2A3E reads nothing after the ID of the asking guild master.
+    #[silkroad(value = 6)]
+    Alliance { uid: u32 },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
