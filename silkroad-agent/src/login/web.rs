@@ -166,6 +166,7 @@ impl WebServer {
         token: String,
         listener: TcpListener,
         world: Option<WorldStatus>,
+        admin: Router,
     ) {
         let state = ServerState {
             user_persistence,
@@ -178,7 +179,8 @@ impl WebServer {
         let router = Router::new()
             .route("/status", get(handle_capacity))
             .route("/request", post(handle_spot_request))
-            .with_state(state);
+            .with_state(state)
+            .merge(admin);
 
         serve(listener, router.into_make_service())
             .await

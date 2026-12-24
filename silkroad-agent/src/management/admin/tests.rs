@@ -1,0 +1,109 @@
+use super::*;
+use serde_json::Value;
+use crate::{
+    population::CapacityController,
+    world::{WorldData, BLOWFISH_KEY},
+};
+use pk2_sync::sync::readonly::Pk2;
+
+#[test]
+#[ignore = "Needs a migrated test database, local Media.pk2 and an isolated test process"]
+fn console_player_round_trip() {
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let media = PathBuf::from(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap());
+    WorldData::load_data_from(&Pk2::open_readonly(&media, BLOWFISH_KEY).unwrap()).unwrap();
+    runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        // One private connection, shadow all tables, no permanent data or sequence writes.
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE characters (LIKE public.characters INCLUDING DEFAULTS);
+            CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING DEFAULTS);
+            ALTER TABLE character_items ALTER COLUMN id DROP DEFAULT, ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY;
+            CREATE TEMP TABLE character_quests (LIKE public.character_quests);
+            CREATE TEMP TABLE character_masteries (LIKE public.character_masteries);
+            CREATE TEMP TABLE smc_item_lookup (LIKE public.smc_item_lookup INCLUDING ALL);
+            CREATE TEMP TABLE smc_player_actions (LIKE public.smc_player_actions INCLUDING ALL);
+            INSERT INTO characters(id,charname,user_id,server_id,character_type,scale,level,stat_points,sp,exp)
+            VALUES(1,'Example',22,1,1907,0,1,0,5,80),(2,'Example',33,2,1907,0,1,0,5,80)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let admin = Admin {
+            server: 1,
+            cap: 110,
+            pool: pool.clone(),
+            queue: LoginQueue::new(CapacityController::new(5), 30),
+            tasks: TaskCreator::from(runtime.clone()),
+            shutdown: ShutdownRequest::default(),
+            media: Arc::new(media),
+            indexed: Arc::default(),
+        };
+        let search = |term: &str| {
+            Json(Search {
+                term: term.into(),
+                offset: 0,
+            })
+        };
+        let find = || players::players(State(admin.clone()), search("examp"));
+        let found = find().await.unwrap().0;
+        assert_eq!(found["players"].as_array().unwrap().len(), 1);
+        let old = &found["players"][0]["revision"];
+        let run = |rev: &Value, request: u32, action: Value| {
+            players::change(
+                State(admin.clone()),
+                Json(
+                    serde_json::from_value(json!({
+            "id":1,"revision":rev,"request":format!("00000000-0000-4000-8000-{request:012}"),"action":action}))
+                    .unwrap(),
+                ),
+            )
+        };
+        let set = json!({"kind":"Set","level":4,"sp":1234});
+        let hold = admin.queue.hold_offline(22).unwrap();
+        assert!(run(old, 1, set.clone()).await.is_err());
+        drop(hold);
+        assert!(run(old, 1, json!({"kind":"Set","level":111,"sp":1})).await.is_err());
+        let updated = run(old, 1, set.clone()).await.unwrap().0;
+        assert!(run(old, 2, set.clone()).await.is_err());
+        let rev = &updated["revision"];
+        assert!(run(rev, 1, set).await.is_err());
+        assert_eq!(
+            sqlx::query_as::<_, (i16, i16, i32, i64)>("SELECT level,stat_points,sp,exp FROM characters WHERE id=1")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            (4, 9, 1234, 0)
+        );
+        let items = catalogue::items(State(admin.clone()), search("Arrow")).await.unwrap().0;
+        let items = serde_json::to_value(items).unwrap();
+        assert!(items
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["icon"].as_str().is_some_and(|v| v.starts_with("iVBOR"))));
+        let give = |quantity| json!({"kind":"Give","item":62,"quantity":quantity});
+        assert!(run(rev, 2, give(32767)).await.is_err());
+        let receipt = run(rev, 2, give(251)).await.unwrap().0;
+        assert_eq!(receipt["slots"], json!([17, 18]));
+        assert!(run(&receipt["revision"], 2, give(251)).await.is_err());
+        assert_eq!(
+            sqlx::query_scalar::<_, i16>("SELECT amount FROM character_items ORDER BY slot")
+                .fetch_all(&pool)
+                .await
+                .unwrap(),
+            vec![250, 1]
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM smc_player_actions")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            2
+        );
+    });
+}

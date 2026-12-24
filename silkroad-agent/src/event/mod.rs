@@ -19,8 +19,16 @@ pub(crate) struct UniqueKilledEvent {
     pub unique: GameEntity,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DamageOrigin {
+    Direct,
+    Effect,
+    #[cfg(feature = "riding-horses")]
+    Companion(u32),
+}
+
 pub(crate) struct SkillDefinition {
-    pub secondary_effect: bool,
+    pub origin: DamageOrigin,
     pub skill: &'static RefSkillData,
     pub instance: u32,
     pub prepared: bool,

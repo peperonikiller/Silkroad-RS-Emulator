@@ -120,7 +120,7 @@ pub(super) fn debuff_threat(source: EntityReference, target: EntityReference, sk
         primary: target,
         source,
         target,
-        attack: SkillDefinition { secondary_effect: true, skill, instance, prepared: false },
+        attack: SkillDefinition { origin: crate::event::DamageOrigin::Effect, skill, instance, prepared: false },
         hits: Vec::new(),
         threat_pct: 100,
     }

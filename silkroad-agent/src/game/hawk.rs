@@ -96,7 +96,7 @@ pub(crate) fn strike(
                 skill,
                 instance: ids.next(),
                 prepared: false,
-                secondary_effect:true,
+                origin: crate::event::DamageOrigin::Effect,
             },
             hits: vec![DamageHitInstance {
                 amount,

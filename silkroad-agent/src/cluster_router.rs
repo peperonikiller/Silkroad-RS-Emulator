@@ -306,9 +306,12 @@ impl AgentClusterBridge {
                         }
                     },
                     ClusterFrame::GlobalNotice { message } => {
-                        info!(message = %message, "Cluster global notice queued for broadcast");
-                        if let Ok(mut q) = self.pending_notices.lock() {
-                            q.push_back(message);
+                        if let Some(text) = notice_text(&message) {
+                            if let Ok(mut q) = self.pending_notices.lock() {
+                                if q.len() < 32 {
+                                    q.push_back(text.to_owned());
+                                }
+                            }
                         }
                     },
                     ClusterFrame::GracefulShutdown { reason } => {
@@ -326,6 +329,20 @@ impl AgentClusterBridge {
             end = heartbeats => end,
             end = frames => end,
         }
+    }
+}
+
+fn notice_text(message: &str) -> Option<&str> {
+    let text = message.trim();
+    (!text.is_empty() && text.len() <= 240 && !message.chars().any(char::is_control)).then_some(text)
+}
+
+#[test]
+fn notices_are_bounded_single_lines() {
+    assert_eq!(notice_text("  Town is open  "), Some("Town is open"));
+    assert!(notice_text(&"é".repeat(120)).is_some());
+    for text in ["   ", "two\nlines", "bad\0text", &"é".repeat(121)] {
+        assert!(notice_text(text).is_none());
     }
 }
 
@@ -347,6 +364,7 @@ pub(crate) fn sync_cluster_metrics_and_notices(
         }
     }
     for msg in notices {
+        info!(players = player_count, bytes = msg.len(), "3026 server notice broadcast");
         let packet = ChatUpdate::new(ChatSource::Notice, msg);
         for client in &players {
             client.send(packet.clone());

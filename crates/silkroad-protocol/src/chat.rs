@@ -151,17 +151,90 @@ impl TextCharacterInitialization {
     }
 }
 
-#[derive(Clone, Serialize, ByteSize, Packet, Deserialize, Debug)]
+#[derive(Clone, Packet, Debug)]
 #[packet(opcode = 0x3026)]
 pub struct ChatUpdate {
     pub source: ChatSource,
-    #[silkroad(size = 2)]
     pub message: String,
+}
+
+// In 1.696 the type-7 arm at 00D9A95D reads a byte count and converts
+// UTF-8 with code page 65001. Keep existing chat encodings independent.
+#[derive(Deserialize)]
+struct NoticeBody {
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct ChatBody {
+    #[silkroad(size = 2)]
+    text: String,
+}
+
+impl ByteSize for ChatUpdate {
+    fn byte_size(&self) -> usize {
+        self.source.byte_size() + 2 + if matches!(self.source, ChatSource::Notice) {
+            self.message.len()
+        } else {
+            self.message.encode_utf16().count() * 2
+        }
+    }
+}
+
+impl Serialize for ChatUpdate {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        let notice = matches!(self.source, ChatSource::Notice);
+        let actual = if notice { self.message.len() } else { self.message.encode_utf16().count() };
+        let length = u16::try_from(actual).map_err(|_| SerializationError::LengthOutOfRange {
+            field: "message", actual, maximum: u64::from(u16::MAX), width: 2,
+        })?;
+        self.source.write_to(writer, ctx)?;
+        length.write_to(writer, ctx)?;
+        if notice {
+            writer.extend_from_slice(self.message.as_bytes());
+        } else {
+            for unit in self.message.encode_utf16() {
+                unit.write_to(writer, ctx)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Deserialize for ChatUpdate {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T, ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let source = ChatSource::read_from(reader, ctx)?;
+        let message = if matches!(source, ChatSource::Notice) {
+            NoticeBody::read_from(reader, ctx)?.text
+        } else {
+            ChatBody::read_from(reader, ctx)?.text
+        };
+        Ok(Self { source, message })
+    }
 }
 
 impl ChatUpdate {
     pub fn new(source: ChatSource, message: String) -> Self {
         ChatUpdate { source, message }
+    }
+}
+
+#[test]
+fn notice_has_no_sender_and_a_utf8_byte_count() {
+    let ctx = SerdeContext::default();
+    for (source, expected) in [
+        (ChatSource::Notice, vec![7, 3, 0, b'A', 0xc3, 0xa9]),
+        (ChatSource::All { sender: 53 }, vec![1, 53, 0, 0, 0, 2, 0, b'A', 0, 0xe9, 0]),
+    ] {
+        let update = ChatUpdate::new(source, "Aé".into());
+        let mut data = bytes::BytesMut::new();
+        update.write_to(&mut data, &ctx).unwrap();
+        assert_eq!(&data[..], expected);
+        assert_eq!(data.len(), update.byte_size());
+        assert_eq!(ChatUpdate::read_from(&mut &data[..], &ctx).unwrap().message, "Aé");
+        assert!(ChatUpdate::read_from(&mut &data[..data.len()-1], &ctx).is_err());
     }
 }
 

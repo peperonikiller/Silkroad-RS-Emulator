@@ -63,6 +63,8 @@ mod mastery;
 mod movement;
 #[cfg(feature = "riding-horses")]
 pub(crate) mod mounts;
+#[cfg(feature = "riding-horses")]
+mod pets;
 pub(crate) mod party;
 pub(crate) mod revival;
 pub(crate) mod prompts;
@@ -90,6 +92,8 @@ impl Plugin for GamePlugin {
         exchange::install(app);
         #[cfg(feature = "riding-horses")]
         mounts::install(app);
+        #[cfg(feature = "riding-horses")]
+        pets::install(app);
         prompts::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()

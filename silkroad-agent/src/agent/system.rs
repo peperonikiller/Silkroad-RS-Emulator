@@ -271,7 +271,7 @@ fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity, character
             && parties.loot_party(entity).is_some_and(|party| parties.loot_party(owner.0) == Some(party)))
 }
 
-fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
+pub(crate) fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
     let Some(stacks) = inventory.add_pickup(item) else { return false };
     for (slot, stack) in stacks {
         let content = crate::game::chest::build_item_content_data(&stack);
@@ -653,7 +653,7 @@ pub(crate) fn action(
                         primary,
                         source: EntityReference(entity, *game_entity),
                         target: victim,
-                        attack: SkillDefinition { skill, instance, prepared, secondary_effect:false },
+                        attack: SkillDefinition { skill, instance, prepared, origin: crate::event::DamageOrigin::Direct },
                         hits,
                         threat_pct,
                     });

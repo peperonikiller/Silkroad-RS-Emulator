@@ -1,3 +1,5 @@
+pub(crate) mod admin;
+
 use crate::comp::net::Client;
 use crate::comp::Playing;
 use crate::config::GameConfig;

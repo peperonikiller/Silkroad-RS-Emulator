@@ -1,0 +1,368 @@
+const $ = id => document.getElementById(id);
+const text = (id, value) => { $(id).textContent = value ?? "—"; };
+// Strip obsolete shortcut URLs. Keep the new, per-run key only in memory.
+if (/^#[a-f0-9]{64}$/.test(location.hash)) history.replaceState(null, "", "/");
+let key;
+let admin = false;
+let revision;
+let dirty = false;
+let restarting = false;
+let saving = false;
+let changing = false;
+let current;
+let remoteRestart = false;
+
+async function api(path, method = "GET", value) {
+    const headers = { "Content-Type": "application/json" };
+    if (path === "local-session") headers["X-Silkroad-Console"] = "local";
+    else if (key) headers.Authorization = "Bearer " + key;
+    const res = await fetch("/api/" + path, {
+        mode: "same-origin", referrerPolicy: "same-origin",
+        method, headers, body: JSON.stringify(value), redirect: "error",
+        signal: AbortSignal.timeout(path === "restart" ? 235000 : 35000),
+    });
+    if (res.status === 401) key = null;
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error || "Request failed.");
+    return result;
+}
+
+function metric(value) {
+    return Number.isFinite(value) ? value.toLocaleString("en-US") : "—";
+}
+function showStatus(status) {
+    const rpc = status?.rpc;
+    const world = rpc?.world;
+    const healthy = rpc?.healthy && rpc.accepting && status?.gateway && status?.agent && status?.database;
+    text("health", !status ? "Connection lost. Retrying…" : healthy ? "Online and accepting players" : "Check service availability");
+    $("health").className = healthy ? "live" : "error";
+    text("online", metric(rpc?.sessions));
+    text("pending", metric(rpc?.reservations));
+    text("regions", metric(world?.loaded_regions));
+    text("level", metric(world?.max_level));
+    for (const [id, label, rate] of [["xp","XP",world?.exp_rate], ["sp","SP",world?.sp_rate], ["loot","Loot",world?.loot_rate]]) {
+        text(id, label + "  " + (rate == null ? "—" : rate + "×"));
+    }
+    $("list").replaceChildren();
+    for (const [id, label] of [["gateway","Login gateway"],["agent","Game agent"],["database","PostgreSQL"]]) {
+        const li = document.createElement("li");
+        const state = document.createElement("span");
+        state.textContent = status?.[id] ? "Online" : status ? "Offline" : "Unknown";
+        state.className = status?.[id] ? "live" : "error";
+        li.append(label, state);
+        $("list").append(li);
+    }
+    text("time", status ? new Date(status.checked).toLocaleTimeString() : "Disconnected");
+}
+
+async function loadSettings() {
+    const { settings, fields } = await api("config");
+    revision = settings.revision;
+    $("fields").replaceChildren();
+    for (const f of fields) {
+        const label = document.createElement("label");
+        label.textContent = f.label;
+        const input = document.createElement(f.boolean ? "select" : "input");
+        input.name = f.key;
+        if (f.boolean) {
+            input.add(new Option("Server default", ""));
+            input.add(new Option("Enabled", "true"));
+            input.add(new Option("Disabled", "false"));
+        } else {
+            Object.assign(input, { type: "number", min: f.min, max: f.max, step: f.step, placeholder: "Server default" });
+        }
+        input.value = settings.overrides[f.key] ?? "";
+        label.append(input);
+        $("fields").append(label);
+    }
+}
+
+$("tuning").oninput = () => {
+    dirty = true;
+    text("saveStatus", "Unsaved changes");
+    updateControls();
+};
+$("tuning").onsubmit = async event => {
+    event.preventDefault();
+    if (!admin) return;
+    const overrides = {};
+    for (const [field, value] of new FormData($("tuning"))) {
+        if (value !== "") overrides[field] = value === "true" || (value === "false" ? false : Number(value));
+    }
+    saving = true;
+    updateControls();
+    try {
+        const result = await api("settings", "PUT", { revision, overrides, zones: [] });
+        revision = result.revision;
+        dirty = false;
+        text("saveStatus", "Saved for the next agent start.");
+    } catch (e) { text("saveStatus", e.message); }
+    finally { saving = false; updateControls(); }
+};
+let review = null;
+let sending = false;
+const message = $("message");
+function controls() {
+    const bytes = new TextEncoder().encode(message.value.trim()).length;
+    const valid = bytes > 0 && bytes <= 240 && !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(message.value);
+    text("count", bytes + " / 240 bytes");
+    text("hint", !admin ? "Waiting for the local console…" : review ? "Send this to everyone online?"
+        : !valid && bytes ? "Use one line of up to 240 bytes." : "Visible for 7 seconds and saved in chat.");
+    $("count").className = bytes > 240 ? "error" : "";
+    message.disabled = !admin || sending;
+    message.hidden = review !== null;
+    $("preview").hidden = !review;
+    text("preview", review ? review.message : "");
+    $("edit").hidden = !review || sending;
+    text("send", sending ? "Sending…" : review ? "Send to everyone" : "Review notice");
+    $("send").disabled = sending || !valid || !admin;
+}
+message.oninput = () => { text("result", ""); controls(); };
+$("edit").onclick = () => { review = null; controls(); message.focus(); };
+$("composer").onsubmit = async event => {
+    event.preventDefault();
+    if (sending || $("send").disabled) return;
+    if (!review) {
+        review = { id: crypto.randomUUID(), message: message.value.trim() };
+        text("result", "");
+        controls();
+        return;
+    }
+    sending = true;
+    controls();
+    try {
+        const ack = await api("notice", "POST", review);
+        text("result", "Broadcast accepted by the shard at " + new Date().toLocaleTimeString() + ".");
+        $("result").className = "live";
+        message.value = "";
+    } catch (e) {
+        $("result").className = "error";
+        text("result", e.name === "Error" ? e.message : "Delivery unknown. Check the server before resending.");
+    } finally {
+        sending = false;
+        review = null;
+        controls();
+    }
+};
+async function connect() {
+    try {
+        if (!key) key = (await api("local-session", "POST")).key;
+        if (!revision) await loadSettings();
+        admin = true;
+    } catch (error) {
+        admin = false;
+        text("access", error.message + " Retrying…");
+    }
+    controls();
+    text("role", admin ? "Administrator" : "Connecting");
+    $("access").hidden = admin;
+    $("tuning").hidden = !admin;
+}
+async function refresh() {
+    if (!admin || !key) await connect();
+    // Polling must not reset edited fields or replay a notice after a restart.
+    try {
+        const result = await api("overview");
+        current = result.current;
+        remoteRestart = !!result.agent?.restarting;
+        showStatus(current);
+        if (!result.admin && key) {
+            key = null;
+            await connect();
+        }
+    } catch { current = null; showStatus(null); }
+    updateControls();
+    setTimeout(refresh, 5000);
+}
+
+let player;
+let item;
+let restartResult = "";
+function updateControls() {
+    const rpc = current?.rpc;
+    const busy = restarting || remoteRestart;
+    const reason = busy ? "Restarting the game agent…" :
+        !admin || !current?.agent || !current?.database || !rpc?.healthy || !rpc.accepting ? "Agent unavailable" :
+        rpc.sessions !== 0 || rpc.reservations !== 0 ? "Waiting for players and logins to clear" :
+        saving || changing ? "Saving changes…" : dirty ? "Save settings first" : "";
+    $("restart").disabled = !!reason;
+    text("restartHint", reason || restartResult || "No active or pending logins");
+    $("tuning").querySelectorAll("input,select,button").forEach(el => el.disabled = busy || saving);
+    $("players").hidden = !admin;
+    $("players").querySelectorAll("input,button").forEach(el => {
+        el.disabled = busy || changing || el.dataset.boundary === "true";
+    });
+    if (player?.busy) {
+        $("changeStats").disabled = true;
+        $("give").disabled = true;
+    }
+}
+function confirmChange(title, detail, action) {
+    const dialog = $("confirm");
+    text("confirmTitle", title);
+    text("confirmDetail", detail);
+    text("confirmAction", action);
+    dialog.returnValue = "";
+    return new Promise(resolve => {
+        dialog.onclose = () => resolve(dialog.returnValue === "apply");
+        dialog.showModal();
+    });
+}
+$("restart").onclick = async () => {
+    const saved = revision;
+    if (!await confirmChange("Restart the game agent?",
+        "This applies your saved settings. The agent checks for players and pending logins again before stopping. The gateway and database stay online.", "Restart agent")) return;
+    if ($("restart").disabled) return;
+    restarting = true;
+    updateControls();
+    try {
+        await api("restart", "POST", { revision: saved });
+        restartResult = "Agent restarted";
+        text("saveStatus", "Agent restarted with the saved settings.");
+    } catch (e) { restartResult = e.message; }
+    finally { restarting = false; updateControls(); }
+};
+function feedback(value, error = false) {
+    $("playerStatus").className = error ? "error" : "live";
+    text("playerStatus", value);
+}
+function selectCharacter(p) {
+    player = p;
+    item = null;
+    $("emptyPlayer").hidden = true;
+    $("editor").hidden = false;
+    $("grant").hidden = true;
+    $("itemResults").replaceChildren();
+    $("itemPager").hidden = true;
+    $("itemTerm").value = "";
+    text("character", p.name + " · #" + p.id);
+    text("presence", p.busy ? "Account busy · Sign out and search again" : "Offline");
+    $("presence").className = p.busy ? "error" : "live";
+    $("newLevel").value = p.level;
+    $("newSp").value = p.sp;
+    updateControls();
+}
+function selectItem(entry) {
+    item = entry;
+    $("grant").hidden = false;
+    $("quantity").value = 1;
+    text("selectedItem", entry.name + " · #" + entry.id + " · " + entry.stack + " per slot");
+}
+function describe(p) {
+    return "Lv. " + p.level + " · " + metric(p.sp) + " SP · " + (p.busy ? "Busy" : "Offline");
+}
+function lookup(prefix, select) {
+    const characters = prefix === "player";
+    const results = $(prefix + "Results");
+    const prev = $(prefix + "Prev");
+    const next = $(prefix + "Next");
+    let offset = 0, term, generation = 0;
+    async function run(page) {
+        const attempt = ++generation;
+        const target = player;
+        offset = page;
+        results.replaceChildren();
+        $(prefix + "Pager").hidden = true;
+        if (characters) {
+            player = null;
+            $("editor").hidden = true;
+            $("emptyPlayer").hidden = false;
+        } else {
+            item = null;
+            $("grant").hidden = true;
+        }
+        feedback(characters ? "Searching characters…" : "Searching the item catalogue…");
+        try {
+            const data = await api(prefix + "s", "POST", { term, offset });
+            if (attempt !== generation || (!characters && player !== target)) return;
+            const rows = characters ? data.players : data;
+            if (characters) $("newLevel").max = data.cap;
+            feedback(rows.length ? "" : "No matches. Try a name or ID.");
+            for (const row of rows) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.setAttribute("aria-pressed", "false");
+                if (characters) button.dataset.character = row.id;
+                else if (row.icon) {
+                    const img = new Image(38, 38);
+                    img.alt = "";
+                    img.src = "data:image/png;base64," + row.icon;
+                    button.append(img);
+                } else {
+                    const icon = document.createElement("strong");
+                    icon.className = "fallback";
+                    icon.textContent = "◇";
+                    button.append(icon);
+                }
+                const info = document.createElement("div");
+                info.textContent = row.name + " · #" + row.id;
+                const detail = document.createElement("span");
+                detail.textContent = characters ? describe(row) : row.code + (row.level ? " · Lv. " + row.level : "");
+                info.append(detail);
+                button.append(info);
+                button.onclick = () => {
+                    for (const sibling of results.children) sibling.setAttribute("aria-pressed", String(sibling === button));
+                    feedback("");
+                    select(row);
+                };
+                results.append(button);
+            }
+            results.scrollTop = 0;
+            prev.dataset.boundary = String(offset === 0);
+            next.dataset.boundary = String(rows.length < 18);
+            $(prefix + "Pager").hidden = !offset && rows.length < 18;
+            updateControls();
+        } catch (e) {
+            if (attempt === generation && (characters || target === player)) feedback(e.message, true);
+        }
+    }
+    $(prefix + "Search").onsubmit = e => {
+        e.preventDefault();
+        term = $(prefix + "Term").value.trim();
+        run(0);
+    };
+    prev.onclick = () => run(Math.max(0, offset - 18));
+    next.onclick = () => run(offset + 18);
+}
+lookup("player", selectCharacter);
+lookup("item", selectItem);
+async function changePlayer(action, detail) {
+    if (!player || player.busy || changing) return;
+    const give = action.kind === "Give";
+    const change = { id: player.id, revision: player.revision, request: crypto.randomUUID(), action };
+    if (!await confirmChange(player.name + " · #" + player.id, detail, give ? "Give item" : "Save changes")) return;
+    changing = true;
+    updateControls();
+    feedback("Saving…");
+    try {
+        const saved = await api("change", "POST", change);
+        Object.assign(player, saved);
+        $("newLevel").value = saved.level;
+        $("newSp").value = saved.sp;
+        for (const button of $("playerResults").children) {
+            if (button.dataset.character === String(saved.id)) button.querySelector("span").textContent = describe(player);
+        }
+        if (give) $("grant").hidden = true;
+        feedback(give ? "Delivered to " + player.name + " in bag slot(s) " + saved.slots.join(", ") + "." : "Saved changes for " + player.name + ".");
+    } catch (e) {
+        feedback(e.message, true);
+        player.busy = true;
+        text("presence", "Search again to refresh");
+    } finally { changing = false; updateControls(); }
+}
+$("stats").onsubmit = e => {
+    e.preventDefault();
+    const level = Number($("newLevel").value);
+    const sp = Number($("newSp").value);
+    if (level === player.level && sp === player.sp) return feedback("No changes to save.");
+    changePlayer({ kind: "Set", level, sp }, "Level  " + player.level + " → " + level + "\nSkill points  " +
+        metric(player.sp) + " → " + metric(sp) + (level !== player.level ?
+        "\n\nChanging level resets current level XP and adjusts Strength, Intelligence and free stat points." : ""));
+};
+$("grant").onsubmit = e => {
+    e.preventDefault();
+    const quantity = Number($("quantity").value);
+    changePlayer({ kind: "Give", item: item.id, quantity }, "Give " + quantity + " × " + item.name + " (#" + item.id +
+        ")?\n" + item.code + "\n\nRequires " + Math.ceil(quantity / item.stack) + " empty inventory slot(s).");
+};
+refresh();
