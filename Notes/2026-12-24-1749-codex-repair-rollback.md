@@ -1,6 +1,6 @@
 # Paid Repair All rollback
 
-Codex · Handoff · Roadmap priority 1, stage 2. Check both damaged items and gold after a rejected debit.
+Codex · In progress · Roadmap priority 1, stage 2. Check both damaged items and gold after a rejected debit.
 
 **Branch and pull request** `test/repair-all-debit-rollback`
 
@@ -11,6 +11,8 @@ Codex · Handoff · Roadmap priority 1, stage 2. Check both damaged items and go
 ## Changes
 
 Force a database failure on a 62 gold Repair All with a worn equipped sword and bag dagger. Check saved values, then retry from the original inventory.
+
+Also check an intervening durability change at an unchanged balance, before accepting a fresh quote.
 
 ## Verification
 
