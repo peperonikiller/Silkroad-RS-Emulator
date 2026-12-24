@@ -106,7 +106,6 @@ data-location = "./Silkroad"
 # constantinople = "GuildName"
 # bandit = "GuildName"
 
-
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,
 # remove the "#" before [game.systems] and before its line, then restart the

@@ -6,6 +6,21 @@ The agent needs the migrations of all systems, whatever the switches say. If one
 
 Two cargo features are separate and off in a plain build. Without `riding-horses` there are no horses. Pets and transports work. Without `player-exchange` players cannot trade items with each other.
 
+## Pages
+
+| Area | Pages |
+| --- | --- |
+| Pets and trade | [Companions](companions.md), [jobs](jobs.md) |
+| Items | [Item extras](item-extras.md), [item exchange](item-exchange.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md) |
+| Shops between players | [Stalls and the stall network](stalls.md), [consignment](consignment.md) |
+| Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
+| Parties and people | [Party extras](party_extras.md), [party guide](party-guide.md), [academy](academy.md), [block list](block_list.md), [name changes](renaming.md), [titles](titles.md), [target support](target-support.md) |
+| Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md) |
+| Dungeons | [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md) |
+| Events | [Overview](events.md) |
+| Not built, layouts only | [Mercenaries](mercenaries.md), [Egypt temple](egypt-temple.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
+| Single requests | [Request identification](request-identification.md) |
+
 ## How sure a layout is
 
 - **Read from the client:** the official client's own code writes or reads these fields in this order and size.
@@ -23,9 +38,10 @@ The server never removes the row of a character. Deleting only sets the time at 
 | Academy | The place is free. An assistant takes over from a guardian, or the academy closes |
 | Guild storage | The lease ends when the player leaves the world, or after five minutes. A guild without members disappears, its stored items stay in the database |
 | Consignment | Goods can still be bought until their time runs out. Unsold goods and gold stay in the database, but nobody can collect them |
+| Titles, arena records, daily event and dungeon counts | They stay in the database and nobody uses them |
 | Pets | The pet and its bag stay with the character. A used scroll cannot be given away or stored, so no other character can hold one |
 
-If somebody removes the row by hand, the listings, pets, academy places and block list entries go with it. A guild member cannot be removed that way.
+If somebody removes the row by hand, the listings, pets, academy places, block list entries, titles, records and daily counts go with it. A guild member cannot be removed that way.
 
 ## Reading the client
 
