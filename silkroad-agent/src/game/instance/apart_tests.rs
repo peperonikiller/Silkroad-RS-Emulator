@@ -1,0 +1,116 @@
+//! Two groups in the same map never meet. Attacks are in `free_pvp_tests`.
+use crate::agent::state::{PickingUp, PickupParameter};
+use crate::comp::drop::Drop;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::pos::{Copied, Position};
+use crate::comp::visibility::Visibility;
+use crate::comp::{gold::GoldPouch, GameEntity, Health};
+use crate::game::party::Parties;
+use crate::game::player_activity::{update_player_activity, PlayerActivity};
+use crate::game::quest::QuestPickup;
+use crate::game::stall::tests::{definition, stack};
+use crate::persistence::{ProgressionWrites, VitalSnapshot, VitalWrites};
+use bevy::prelude::*;
+use silkroad_game_base::{GlobalPosition, Heading, LocalPosition};
+use skrillax_server::Connection;
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+fn town() -> Position {
+    let place = LocalPosition(silkroad_definitions::Region::new(25000), cgmath::Vector3::new(500., 0., 500.));
+    Position::new(place.to_global(), Heading(0.))
+}
+
+fn field() -> Position {
+    Position::new(GlobalPosition(cgmath::Vector3::new(10_000., 5., 10_000.)), Heading(0.))
+}
+
+fn copy(number: u32) -> Position {
+    field().inside(Copied::new(NonZeroU32::new(number).unwrap(), town().position()))
+}
+
+#[test]
+fn a_position_knows_its_copy_and_the_way_out() {
+    let [one, two] = [1, 2].map(copy);
+    // Every range check of skills, heals, trades, NPCs, chests and guilds uses one of these.
+    for (a, b, near) in [(one, one, true), (one, two, false), (one, field(), false), (field(), field(), true)] {
+        assert_eq!((a.distance_to(&b) == 0., a.gap_to(&b) == 0.), (near, near));
+        assert_eq!((a.distance_to(&b).is_infinite(), a.gap_to(&b).is_infinite()), (!near, !near));
+    }
+    // Moving keeps the copy, and so does everything that appears next to somebody.
+    let mut walker = one;
+    walker.move_to(GlobalPosition(cgmath::Vector3::new(10_050., 5., 10_000.)));
+    walker.step(walker.position(), Heading(90.));
+    assert_eq!(walker.copy_number(), 1);
+    assert_eq!(walker.beside(field().position(), Heading(0.)).copy_number(), 1);
+    // Logout, crash and shutdown all store this snapshot.
+    let saved = |position: &Position| {
+        let snapshot = VitalSnapshot::new(position, &Health::new(100), &crate::comp::Mana::with_max(100), &GoldPouch::new(0));
+        snapshot.place_for_test().region().id()
+    };
+    assert_eq!((saved(&walker), saved(&field())), (25000, field().position().region().id()));
+}
+
+#[test]
+fn each_group_sees_only_its_own_copy() {
+    let mut app = App::new();
+    app.init_resource::<PlayerActivity>()
+        .add_systems(Update, (update_player_activity, crate::game::visibility::visibility_update).chain());
+    let place = |world: &mut World, uid, position| {
+        let id = GameEntity { unique_id: uid, ref_id: 1 };
+        world.spawn((id, position, Visibility::with_radius(500.))).id()
+    };
+    let world = app.world_mut();
+    let players = [(1, copy(1)), (2, copy(1)), (3, copy(2)), (4, field())].map(|(uid, position)| {
+        let player = place(world, uid, position);
+        world.entity_mut(player).insert(Player::for_test("player"));
+        player
+    });
+    // A monster in the first copy and a drop in the second.
+    place(world, 5, copy(1));
+    place(world, 6, copy(2));
+    app.update();
+    let seen = players.map(|player| {
+        let view = app.world().get::<Visibility>(player).unwrap();
+        let mut uids: Vec<_> = view.entities_in_radius.iter().map(|other| other.1.unique_id).collect();
+        uids.sort();
+        uids
+    });
+    assert_eq!(seen, [vec![2, 5], vec![1, 5], vec![6], vec![]]);
+}
+
+#[test]
+fn a_drop_stays_in_its_copy() {
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<Parties>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<VitalWrites>()
+        .insert_resource(crate::tasks::TaskCreator::from(runtime.clone()))
+        .insert_resource::<crate::ext::DbPool>(pool.into())
+        .add_message::<QuestPickup>()
+        .add_systems(Update, crate::agent::system::pickup);
+    for (number, taken) in [(2, false), (1, true)] {
+        let world = app.world_mut();
+        let drop = Drop {
+            owner: None, owner_character: None, shared_party: None, quest_id: None, claimed: false,
+            item: stack(definition("ITEM", true), 3),
+        };
+        let drop = world.spawn((drop, copy(1), GameEntity { unique_id: 9, ref_id: 1 })).id();
+        let player = world.spawn((
+            (Client(Connection::detached().0), Player::for_test("player"), copy(number), Health::new(100)),
+            (PlayerInventory::for_test(20), GoldPouch::new(0), GameEntity { unique_id: 1, ref_id: 1907 }),
+            PickingUp::new(PickupParameter { target: drop }),
+        )).id();
+        app.update();
+        assert_eq!(app.world().get_entity(drop).is_err(), taken);
+        let items = app.world().get::<PlayerInventory>(player).unwrap().items().count();
+        assert_eq!(items, usize::from(taken));
+    }
+}

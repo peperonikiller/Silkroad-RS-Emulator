@@ -55,4 +55,16 @@ impl NpcBundle {
             position,
         }
     }
+
+    /// An NPC in a copy of a map. It offers no travel into the open world.
+    pub(crate) fn in_copy(
+        unique_id: u32, ref_id: u32, raw_heading: u16, option_mask: u64, agent: Agent, position: Position,
+    ) -> Self {
+        Self {
+            game_entity: GameEntity { unique_id, ref_id },
+            npc: NPC { raw_heading, menu: NpcMenu::Standard, option_mask, travel: None },
+            agent,
+            position,
+        }
+    }
 }

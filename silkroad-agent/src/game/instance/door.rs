@@ -1,0 +1,398 @@
+//! Who may enter a copy, and the way in and out.
+use super::data::{entrance, Arena, MAX_COPIES};
+use super::{entries, Instances, MapCopy, Stage, TOWN_MANAGER};
+use crate::agent::component::Agent;
+use crate::agent::goal::GoalTracker;
+use crate::agent::state::AgentStateQueue;
+use crate::comp::exp::Leveled;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
+use crate::comp::npc::{NpcBundle, NPC};
+use crate::comp::player::{PendingReturnScroll, Player};
+use crate::comp::pos::{Copied, Position};
+use crate::comp::visibility::Visibility;
+use crate::comp::{GameEntity, Health};
+use crate::config::GameConfig;
+use crate::ext::{DbPool, EntityIdPool};
+use crate::game::companions::PetKeeper;
+use crate::game::exchange::Exchanges;
+use crate::game::free_pvp::FreePvp;
+use crate::game::jobs::side_of;
+use crate::game::party::Parties;
+use crate::game::recovery::{start_scroll_teleport, Recovery, ReturnPointSave};
+use crate::game::stall::Stalls;
+use crate::game::target::MAX_TARGET_DISTANCE;
+use crate::input::PlayerInputEvent;
+use crate::persistence::ProgressionWrites;
+use crate::tasks::TaskCreator;
+use crate::world::EntityLookup;
+use bevy::ecs::query::QueryData;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use silkroad_game_base::SpawningState;
+use silkroad_protocol::dungeon::{codes, menu, CallAnswerReply};
+use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget};
+use std::collections::BTreeSet;
+use std::num::NonZeroU32;
+use std::time::Duration;
+use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Refusal {
+    Dead,
+    Busy,
+    Level,
+    JobOutfit,
+    Riding,
+    NotInTown,
+    /// Already in a copy, or the party has one of another battlefield.
+    Elsewhere,
+    PartyNotAllowed,
+    PartyMustShare,
+    NotLeader,
+    Full,
+    NoEntryLeft,
+    Over,
+    Closed,
+}
+
+impl Refusal {
+    /// B05A and B51C.
+    pub(super) fn enter_code(self) -> u16 {
+        use codes::enter::*;
+        match self {
+            Self::Dead => DEAD,
+            Self::Level => LEVEL,
+            Self::Riding => RIDING,
+            Self::Elsewhere => ELSEWHERE,
+            Self::PartyNotAllowed => PARTY_NOT_ALLOWED,
+            Self::PartyMustShare => PARTY_MUST_SHARE,
+            Self::NotLeader => NOT_LEADER,
+            Self::Full => FULL,
+            Self::NoEntryLeft => NO_ENTRY_LEFT,
+            Self::Over => OVER,
+            Self::Closed => UNAVAILABLE,
+            Self::Busy | Self::JobOutfit | Self::NotInTown => BUSY,
+        }
+    }
+
+    /// B51A.
+    pub(super) fn call_code(self) -> u16 {
+        use codes::call::*;
+        match self {
+            Self::Dead => DEAD,
+            Self::Level => LEVEL,
+            Self::JobOutfit => JOB_OUTFIT,
+            Self::Riding => RIDING,
+            Self::NotInTown => NOT_IN_TOWN,
+            Self::Full => FULL,
+            _ => BUSY,
+        }
+    }
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(super) struct Visitor {
+    pub(super) entity: Entity,
+    pub(super) client: &'static Client,
+    pub(super) object: &'static GameEntity,
+    pub(super) player: &'static mut Player,
+    pub(super) position: &'static Position,
+    pub(super) health: &'static Health,
+    level: &'static Leveled,
+    bag: &'static PlayerInventory,
+    visibility: &'static mut Visibility,
+    goals: &'static mut GoalTracker,
+    queue: &'static mut AgentStateQueue,
+    pvp: Option<&'static FreePvp>,
+    pets: Option<&'static PetKeeper>,
+    pub(super) recovering: Has<Recovery>,
+    returning: Has<PendingReturnScroll>,
+    saving: Has<ReturnPointSave>,
+}
+
+pub(super) enum Origin {
+    Gate,
+    Call { copy: u32 },
+}
+
+/// An entry that the database is counting. The player enters after that.
+pub(super) struct Admission {
+    player: Entity,
+    account: i32,
+    character: u32,
+    arena: &'static Arena,
+    origin: Origin,
+    taken: Receiver<Result<bool, sqlx::Error>>,
+}
+
+#[derive(SystemParam)]
+pub(super) struct Door<'w, 's> {
+    pub(super) players: Query<'w, 's, Visitor>,
+    pub(super) npcs: Query<'w, 's, (&'static GameEntity, &'static NPC, &'static Position, &'static Agent)>,
+    pub(super) instances: ResMut<'w, Instances>,
+    pub(super) parties: Res<'w, Parties>,
+    pub(super) settings: Res<'w, GameConfig>,
+    stalls: Res<'w, Stalls>,
+    exchanges: Res<'w, Exchanges>,
+    #[cfg(feature = "riding-horses")]
+    rides: Res<'w, crate::game::mounts::Rides>,
+    lookup: Res<'w, EntityLookup>,
+    time: Res<'w, Time<Real>>,
+    writes: ResMut<'w, ProgressionWrites>,
+    tasks: Res<'w, TaskCreator>,
+    pool: Res<'w, DbPool>,
+    ids: ResMut<'w, EntityIdPool>,
+    commands: Commands<'w, 's>,
+}
+
+impl Door<'_, '_> {
+    pub(super) fn now(&self) -> Duration {
+        self.time.elapsed()
+    }
+
+    /// The NPC with this unique ID, if the player stands next to it.
+    pub(super) fn npc_near(&self, player: Entity, uid: u32) -> Option<&NPC> {
+        let (_, npc, place, _) = self.npcs.get(self.lookup.get_entity_for_id(uid)?).ok()?;
+        (self.players.get(player).ok()?.position.gap_to(place) < MAX_TARGET_DISTANCE).then_some(npc)
+    }
+
+    /// The state of the player alone, without party and entries.
+    fn unfit(&self, player: Entity, arena: &Arena) -> Option<Refusal> {
+        let Ok(row) = self.players.get(player) else { return Some(Refusal::Busy) };
+        #[cfg(feature = "riding-horses")]
+        let riding = self.rides.mounted(player);
+        #[cfg(not(feature = "riding-horses"))]
+        let riding = false;
+        if row.health.is_dead() {
+            Some(Refusal::Dead)
+        } else if row.position.copy_number() != 0 {
+            Some(Refusal::Elsewhere)
+        } else if row.recovering
+            || row.returning
+            || row.saving
+            || row.player.character.state != SpawningState::Finished
+            || row.bag.busy()
+            || self.exchanges.busy(player)
+            || self.stalls.others_inside(player).is_some()
+            || row.pvp.is_some_and(|pvp| pvp.team() != 0)
+        {
+            Some(Refusal::Busy)
+        } else if riding || row.pets.is_some_and(|pets| pets.has_cargo() || pets.leads_transport()) {
+            Some(Refusal::Riding)
+        } else if side_of(row.bag).is_some() {
+            Some(Refusal::JobOutfit)
+        } else if !crate::world::monster_data::is_town(row.position.location().region()) {
+            Some(Refusal::NotInTown)
+        } else if !arena.admits(row.level.max_level_reached()) {
+            Some(Refusal::Level)
+        } else {
+            None
+        }
+    }
+
+    /// The open copy that this player would join, or None for a new one.
+    pub(super) fn admit(&self, player: Entity, arena: &Arena) -> Result<Option<u32>, Refusal> {
+        if let Some(refusal) = self.unfit(player, arena) {
+            return Err(refusal);
+        }
+        let instances = &self.instances;
+        if instances.admissions.iter().any(|admission| admission.player == player) {
+            return Err(Refusal::Busy);
+        }
+        let party = self.parties.formed(player);
+        if arena.party {
+            let (id, members, settings) = party.ok_or(Refusal::PartyMustShare)?;
+            if settings & 3 != 3 {
+                return Err(Refusal::PartyMustShare);
+            }
+            if let Some((&number, copy)) = instances.copies.iter().find(|(_, copy)| copy.party == Some(id)) {
+                let character = self.players.get(player).map_err(|_| Refusal::Busy)?.player.character.id;
+                return if copy.arena != arena {
+                    Err(Refusal::Elsewhere)
+                } else if copy.entered.contains(&character) {
+                    Err(Refusal::NoEntryLeft)
+                } else if copy.stage == Stage::Over || copy.closes_at <= self.now() {
+                    Err(Refusal::Over)
+                } else if copy.entered.len() >= arena.capacity() {
+                    Err(Refusal::Full)
+                } else {
+                    Ok(Some(number))
+                };
+            }
+            if members.first() != Some(&player) {
+                return Err(Refusal::NotLeader);
+            }
+        } else if party.is_some() {
+            return Err(Refusal::PartyNotAllowed);
+        }
+        let open = instances.fights.as_ref().is_some_and(|fights| fights.contains_key(&arena.gate));
+        let copies = instances.copies.values().filter(|copy| copy.arena == arena).count();
+        let manager = self.npcs.iter().any(|(object, _, place, _)| {
+            object.ref_id == arena.manager && place.copy_number() == 0
+        });
+        if open && copies < MAX_COPIES && manager { Ok(None) } else { Err(Refusal::Closed) }
+    }
+
+    /// Count the entry. `settle` lets the player in or tells them why not.
+    pub(super) fn count_entry(&mut self, player: Entity, arena: &'static Arena, origin: Origin) {
+        let Ok(row) = self.players.get(player) else { return };
+        let (account, character) = (row.player.user.id, row.player.character.id);
+        let (pool, gate) = ((**self.pool).clone(), arena.gate);
+        let taken = self.writes.enqueue(&self.tasks, account, async move { entries::take(&pool, character, gate).await });
+        self.instances.admissions.push(Admission { player, account, character, arena, origin, taken });
+    }
+
+    /// Entries left today for these characters.
+    pub(super) fn read_entries(
+        &mut self, characters: Vec<i32>, gate: u16,
+    ) -> Receiver<Result<std::collections::HashMap<u32, u8>, sqlx::Error>> {
+        let pool = (**self.pool).clone();
+        self.tasks.create_task(async move { entries::left(&pool, characters, gate).await })
+    }
+
+    fn give_back(&mut self, admission: &Admission) {
+        let (pool, character, gate) = ((**self.pool).clone(), admission.character, admission.arena.gate);
+        let _ = self.writes.enqueue(&self.tasks, admission.account, async move {
+            if let Err(error) = entries::give_back(&pool, character, gate).await {
+                tracing::warn!(character, gate, %error, "Could not give a dungeon entry back");
+            }
+        });
+    }
+
+    fn open(&mut self, player: Entity, arena: &'static Arena) -> Option<u32> {
+        let fight = self.instances.fights.as_ref()?.get(&arena.gate)?.clone();
+        let (object, npc, place, agent) = self.npcs.iter().find(|(object, _, place, _)| {
+            object.ref_id == arena.manager && place.copy_number() == 0
+        })?;
+        let number = NonZeroU32::new(self.instances.last_number.checked_add(1)?)?;
+        let here = Copied::new(number, entrance().position());
+        let mut mask = 1u64 << menu::BEGIN_BATTLE;
+        if self.settings.systems.dungeon_calls {
+            mask |= 1 << menu::LEAVE;
+            if arena.party {
+                mask |= 1 << menu::CALL_PARTY;
+            }
+        }
+        let uid = self.ids.request_id()?;
+        self.commands.spawn(NpcBundle::in_copy(uid, object.ref_id, npc.raw_heading, mask, *agent, place.inside(here)));
+        let now = self.time.elapsed();
+        self.instances.last_number = number.get();
+        self.instances.copies.insert(number.get(), MapCopy {
+            arena,
+            party: arena.party.then(|| self.parties.formed(player).map(|(id, ..)| id)).flatten(),
+            entered: BTreeSet::new(),
+            anchor: entrance().inside(here),
+            stage: Stage::Waiting,
+            closes_at: now + fight.lifetime,
+            warned: fight.lifetime.as_secs() / 60,
+            empty_since: None,
+            fight,
+        });
+        Some(number.get())
+    }
+
+    /// Through the same steps as a scroll, so any later teleport leaves the copy.
+    fn teleport(&mut self, player: Entity, to: impl FnOnce(&Position) -> Position, before: impl FnOnce(&Client)) {
+        let (timeout, now) = (self.settings.client_timeout, self.time.elapsed());
+        let Ok(mut row) = self.players.get_mut(player) else { return };
+        let destination = to(row.position);
+        row.player.reverse.recall(*row.position);
+        before(row.client);
+        start_scroll_teleport(
+            player, row.client, &mut row.player, &mut row.visibility, &mut row.goals, &mut row.queue,
+            destination, timeout.into(), now, &mut self.commands,
+        );
+    }
+
+    /// Back to where the player entered.
+    pub(super) fn send_home(&mut self, player: Entity, before: impl FnOnce(&Client)) {
+        self.teleport(player, |place| Position::new(place.saved(), place.rotation()), before);
+    }
+
+    /// Back into the middle of the same copy.
+    pub(super) fn send_to_entrance(&mut self, player: Entity) {
+        self.teleport(player, |place| place.beside(entrance().position(), place.rotation()), |_| {});
+    }
+
+    fn let_in(&mut self, admission: &Admission) -> Result<(), Refusal> {
+        let target = self.admit(admission.player, admission.arena)?;
+        let number = match (target, &admission.origin) {
+            (Some(number), Origin::Gate) => number,
+            (Some(number), Origin::Call { copy }) if number == *copy => number,
+            (None, Origin::Gate) => self.open(admission.player, admission.arena).ok_or(Refusal::Closed)?,
+            _ => return Err(Refusal::Over),
+        };
+        let copy = self.instances.copies.get_mut(&number).ok_or(Refusal::Over)?;
+        copy.entered.insert(admission.character);
+        copy.empty_since = None;
+        let number = NonZeroU32::new(number).ok_or(Refusal::Closed)?;
+        self.teleport(
+            admission.player,
+            |place| entrance().inside(Copied::new(number, place.position())),
+            |client| match admission.origin {
+                Origin::Gate => client.send(GateTravelResult::Success),
+                Origin::Call { .. } => client.send(CallAnswerReply::Success),
+            },
+        );
+        Ok(())
+    }
+}
+
+/// 705A from the window of the arena manager.
+pub(super) fn enter(mut requests: MessageReader<PlayerInputEvent<GateTravel>>, mut door: Door) {
+    for request in requests.read() {
+        let GateTravelTarget::City(gate) = request.input.target else { continue };
+        let Some(arena) = Arena::of_gate(gate) else { continue };
+        let Ok(row) = door.players.get(request.player) else { continue };
+        if row.recovering {
+            continue;
+        }
+        let uid = request.input.unique_id;
+        let manager = door.npc_near(request.player, uid).is_some()
+            && door.npcs.iter().any(|(object, ..)| (object.unique_id, object.ref_id) == (uid, TOWN_MANAGER));
+        let checked = if manager { door.admit(request.player, arena).map(|_| ()) } else { Err(Refusal::Closed) };
+        match checked {
+            Ok(()) => door.count_entry(request.player, arena, Origin::Gate),
+            Err(refusal) => row.client.send(GateTravelResult::Failure { code: refusal.enter_code() }),
+        }
+    }
+}
+
+pub(super) fn settle(mut door: Door) {
+    for mut admission in std::mem::take(&mut door.instances.admissions) {
+        let refusal = match admission.taken.try_recv() {
+            Err(TryRecvError::Empty) => {
+                door.instances.admissions.push(admission);
+                continue;
+            },
+            // The player can have changed everything since the request.
+            Ok(Ok(true)) => match door.let_in(&admission) {
+                Ok(()) => continue,
+                Err(refusal) => {
+                    door.give_back(&admission);
+                    refusal
+                },
+            },
+            Ok(Ok(false)) => Refusal::NoEntryLeft,
+            failed => {
+                tracing::warn!(character = admission.character, ?failed, "Could not count a dungeon entry");
+                Refusal::Closed
+            },
+        };
+        let Ok(row) = door.players.get(admission.player) else { continue };
+        let code = refusal.enter_code();
+        match admission.origin {
+            Origin::Gate => row.client.send(GateTravelResult::Failure { code }),
+            Origin::Call { .. } => row.client.send(CallAnswerReply::Failure { code }),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Admission {
+    pub(super) fn answer_for_test(&mut self, taken: Receiver<Result<bool, sqlx::Error>>) {
+        self.taken = taken;
+    }
+}

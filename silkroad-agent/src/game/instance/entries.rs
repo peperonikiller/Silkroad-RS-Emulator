@@ -1,0 +1,52 @@
+//! How often a character entered a battlefield today. The day is the UTC day
+//! of the database.
+use super::data::ENTRIES_PER_DAY;
+use sqlx::PgPool;
+use std::collections::HashMap;
+
+/// Takes one entry. False when none is left.
+pub(super) async fn take(pool: &PgPool, character: u32, gate: u16) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "INSERT INTO character_dungeon_entries AS e (character_id, gate, day, entries)
+         VALUES ($1, $2, (now() AT TIME ZONE 'utc')::date, 1)
+         ON CONFLICT (character_id, gate) DO UPDATE SET
+           entries = CASE WHEN e.day = EXCLUDED.day THEN e.entries + 1 ELSE 1 END, day = EXCLUDED.day
+         WHERE e.day <> EXCLUDED.day OR e.entries < $3",
+    )
+    .bind(character as i32)
+    .bind(gate as i16)
+    .bind(i16::from(ENTRIES_PER_DAY))
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Gives an entry back that was not used.
+pub(super) async fn give_back(pool: &PgPool, character: u32, gate: u16) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE character_dungeon_entries SET entries = entries - 1
+         WHERE character_id = $1 AND gate = $2 AND day = (now() AT TIME ZONE 'utc')::date AND entries > 0",
+    )
+    .bind(character as i32)
+    .bind(gate as i16)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+/// Entries that are left today, for each of these characters.
+pub(super) async fn left(pool: &PgPool, characters: Vec<i32>, gate: u16) -> Result<HashMap<u32, u8>, sqlx::Error> {
+    let used: Vec<(i32, i16)> = sqlx::query_as(
+        "SELECT character_id, entries FROM character_dungeon_entries
+         WHERE character_id = ANY($1) AND gate = $2 AND day = (now() AT TIME ZONE 'utc')::date",
+    )
+    .bind(&characters)
+    .bind(gate as i16)
+    .fetch_all(pool)
+    .await?;
+    let mut left: HashMap<_, _> = characters.into_iter().map(|id| (id as u32, ENTRIES_PER_DAY)).collect();
+    for (character, entries) in used {
+        left.insert(character as u32, ENTRIES_PER_DAY.saturating_sub(entries.clamp(0, 255) as u8));
+    }
+    Ok(left)
+}

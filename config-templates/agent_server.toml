@@ -30,6 +30,15 @@ data-location = "./Silkroad"
 # [game.starter-gear]
 # directory = "configs/starter-gear"
 
+# The fights in the Battlefield of Infinity. The game data has no waves, so
+# every battlefield is closed until one is written here, see
+# docs/systems/battlefield-of-infinity.md. Names: solo-75, solo-85, solo-95,
+# solo-105, party-75, party-85, party-95, party-105.
+# [game.dungeons.battlefields.solo-75]
+# minutes = 60
+# waves = [
+#     { seconds = 120, monsters = [{ code = "MOB_...", count = 5, x = 800.0, z = 1000.0 }] },
+# ]
 
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,

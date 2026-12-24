@@ -63,6 +63,7 @@ pub(crate) mod item_chest;
 mod join;
 pub(crate) mod contest;
 pub(crate) mod crafting;
+pub(crate) mod instance;
 pub(crate) mod free_pvp;
 pub(crate) mod withdrawal;
 pub(crate) mod logout;
@@ -118,6 +119,7 @@ impl Plugin for GamePlugin {
         free_pvp::install(app);
         withdrawal::install(app);
         crafting::install(app);
+        instance::install(app);
         stall::install(app);
         consignment::install(app);
         party_guide::install(app);
