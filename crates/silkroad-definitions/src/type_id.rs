@@ -1,4 +1,4 @@
-use num_enum::{IntoPrimitive, TryFromPrimitive};
+use num_enum::{FromPrimitive, IntoPrimitive, TryFromPrimitive};
 use std::fmt::{Display, Formatter};
 
 #[derive(Eq, PartialEq, Copy, Clone, Hash, Ord, PartialOrd)]
@@ -476,7 +476,7 @@ impl ObjectConsumable {
             )),
             7 => Some(ObjectConsumable::Campfire),
             8 => Some(ObjectConsumable::Trade(ObjectConsumableTrade::try_from(t3).ok()?)),
-            9 => Some(ObjectConsumable::Quest(ObjectConsumableQuest::try_from(t3).ok()?)),
+            9 => Some(ObjectConsumable::Quest(t3.into())),
             10 => Some(ObjectConsumable::AlchemyUpgrade),
             11 => Some(ObjectConsumable::AlchemyImprovement),
             12 => Some(ObjectConsumable::Event(ObjectConsumableEvent::try_from(t3).ok()?)),
@@ -573,11 +573,14 @@ pub enum ObjectConsumableTrade {
     SpecialBox,
 }
 
-#[derive(IntoPrimitive, TryFromPrimitive, Copy, Clone, Eq, PartialOrd, PartialEq)]
+/// The client treats every 3.3.9 as a quest item, whatever its last number is.
+#[derive(IntoPrimitive, FromPrimitive, Copy, Clone, Eq, PartialOrd, PartialEq)]
 #[repr(u8)]
 pub enum ObjectConsumableQuest {
     General = 0,
-    Job,
+    Job = 1,
+    #[num_enum(catch_all)]
+    Other(u8),
 }
 
 #[derive(IntoPrimitive, TryFromPrimitive, Copy, Clone, Eq, PartialOrd, PartialEq)]

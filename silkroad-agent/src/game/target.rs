@@ -141,7 +141,7 @@ pub(crate) fn player_update_target(
                     continue;
                 }
                 if let Some(health) = health.filter(|_| cart) {
-                    // 00DC6520 reads the same as for a monster, without its last field.
+                    // 00DC6520 reads the health and the menu options, without the monster's extra u32.
                     let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
                     client.send(TargetEntityResponse::new(result));
                     cmd.entity(entity).try_insert(Target(target_entity));

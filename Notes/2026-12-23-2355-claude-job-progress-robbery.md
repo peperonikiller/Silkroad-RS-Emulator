@@ -14,6 +14,7 @@ Claude · Handoff · Priority 1, server first. Trading gives job experience, and
 - Hunters and thieves in outfits are opponents outside towns (`job_robbery`). A destroyed transport drops its goods. Another transport can load them. Thieves have a buyer of their own.
 - The server places the trade merchants, because the client's position file has none of them.
 - Quest items on the ground were sent without the owner text that the client reads. This is corrected.
+- After a review: the selection reply B045 for a transport was 8 bytes short. The menu options are now sent, all zero. Every item of type 3.3.9 counts as a quest item, whatever its last number is. The data has only number 1.
 
 Rules, addresses, local choices and open decisions are in `docs/systems/jobs.md`.
 
