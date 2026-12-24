@@ -10,7 +10,7 @@ A system that passes with the official client can be turned on by default in a l
 - **Inferred:** the size is certain and the meaning comes from nearby code, text or game data.
 - **Unknown:** listed as unknown. The server does not send or accept a guess.
 
-A short reply is dangerous. The official client stops with an assertion when it reads past the end of a message, so a reply must contain every field its handler reads.
+A short reply is dangerous. When the official client reads past the end of a message it logs an assertion, keeps the old value of the field and continues (`006D85C0`, `005A4F60`). It then works with wrong data and can crash, for example on a missing object. A reply must contain every field its handler reads. A request that the server cannot decode closes the player's connection.
 
 ## When a character is deleted
 
@@ -36,6 +36,6 @@ Executable `sro_client.exe`, SHA-256 `52118aaf075877851483d400b6b2905943e47b97b9
 | `006E4900` | Switches the message to writing (1) or reading (0) |
 | `006E62F0` | Writes a number of raw bytes |
 | `0087A4E0` | Writes text: a u16 byte length, then the bytes |
-| `006D85C0` | Reads a number of raw bytes. Aborts if too few remain |
+| `006D85C0` | Reads a number of raw bytes. Leaves the field unchanged if too few remain |
 | `007CC620` | Sends the message |
 | `006E1A00` | Destroys the message |

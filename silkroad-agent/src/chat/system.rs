@@ -226,7 +226,12 @@ pub(crate) fn handle_chat(
                 };
                 client.send(ChatMessageResponse::new(result, message.target, message.index));
             },
-            _ => {},
+            // No other channel exists yet. The writer must still get an answer.
+            _ => client.send(ChatMessageResponse::new(
+                ChatMessageResult::error(ChatErrorCode::InvalidTarget),
+                message.target,
+                message.index,
+            )),
         }
     }
 }
@@ -412,6 +417,17 @@ mod tests {
             .into_iter()
             .map(|reply| matches!(reply.result, ChatMessageResult::Success))
             .collect()
+    }
+
+    #[test]
+    fn channels_that_do_not_exist_answer_with_a_failure() {
+        for target in [ChatTarget::Union, ChatTarget::Academy, ChatTarget::Unidentified] {
+            let mut app = app();
+            let (sender, peer) = speaker(&mut app, 1, "Sender");
+            say(&mut app, sender, target, "hello");
+            app.update();
+            assert_eq!(accepted(&peer), [false]);
+        }
     }
 
     #[test]

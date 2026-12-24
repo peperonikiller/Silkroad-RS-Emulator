@@ -38,7 +38,11 @@ pub(crate) fn strike(
         ),
         (With<Player>, Without<Dead>, Without<super::recovery::Recovery>),
     >,
-    enemies: Query<(&GameEntity, &Position, &Health), (With<Monster>, Without<Dead>)>,
+    enemies: Query<
+        (&GameEntity, &Position, &Health, Has<Monster>),
+        (Or<(With<Monster>, With<Player>)>, Without<Dead>, Without<super::recovery::Recovery>),
+    >,
+    fighters: super::free_pvp::Fighters,
     mut clocks: Local<HashMap<Entity, (u32, Duration)>>,
     time: Res<Time>,
     nav: Res<Navmesh>,
@@ -73,11 +77,12 @@ pub(crate) fn strike(
             continue;
         }
         let Some(t) = goal.attack_target() else { continue };
-        let Ok((obj, to, enemy_hp)) = enemies.get(t) else {
+        let Ok((obj, to, enemy_hp, mob)) = enemies.get(t) else {
             continue;
         };
         let target = EntityReference(t, *obj);
         if enemy_hp.is_dead()
+            || (!mob && !fighters.allowed(e, t))
             || !visible.entities_in_radius.contains(&target)
             || is_town(from.location().region())
             || is_town(to.location().region())

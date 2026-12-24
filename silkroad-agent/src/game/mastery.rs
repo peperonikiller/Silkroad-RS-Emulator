@@ -5,6 +5,7 @@ use crate::comp::player::CharacterRace;
 use crate::comp::skill::SkillBook;
 use crate::config::GameConfig;
 use crate::input::PlayerInputEvent;
+use crate::persistence::ProgressHold;
 use crate::world::WorldData;
 use bevy::prelude::*;
 use silkroad_game_base::Race;
@@ -17,20 +18,20 @@ fn valid_step(current: u8, amount: u8, level: u8) -> bool {
 }
 
 pub(crate) fn handle_mastery_levelup(
-    mut query: Query<(&Client, &CharacterRace, &Leveled, &mut MasteryKnowledge, &mut SP)>,
+    mut query: Query<(&Client, &CharacterRace, &Leveled, &mut MasteryKnowledge, &mut SP, Has<ProgressHold>)>,
     config: Res<GameConfig>,
     mut reader: MessageReader<PlayerInputEvent<LevelUpMastery>>,
 ) {
     let masteries = WorldData::masteries();
     let levels = WorldData::levels();
     for event in reader.read() {
-        let Ok((client, race, level, mut knowledge, mut sp)) = query.get_mut(event.player) else {
+        let Ok((client, race, level, mut knowledge, mut sp, held)) = query.get_mut(event.player) else {
             continue;
         };
 
         let mastery_levelup = &event.input;
 
-        if masteries.find_id(mastery_levelup.mastery).is_none() {
+        if held || masteries.find_id(mastery_levelup.mastery).is_none() {
             client.send(LevelUpMasteryResponse::Failure(LevelUpMasteryError::InsufficientSP)); // TODO
             continue;
         }
@@ -75,16 +76,16 @@ pub(crate) fn handle_mastery_levelup(
 }
 
 pub(crate) fn learn_skill(
-    mut query: Query<(&Client, &MasteryKnowledge, &mut SkillBook, &CharacterRace, &mut SP)>,
+    mut query: Query<(&Client, &MasteryKnowledge, &mut SkillBook, &CharacterRace, &mut SP, Has<ProgressHold>)>,
     mut reader: MessageReader<PlayerInputEvent<LearnSkill>>,
 ) {
     for event in reader.read() {
-        let Ok((client, mastery_knowledge, mut skill_book, race, mut sp)) = query.get_mut(event.player) else {
+        let Ok((client, mastery_knowledge, mut skill_book, race, mut sp, held)) = query.get_mut(event.player) else {
             continue;
         };
 
         let learn = &event.input;
-        let Some(skill) = WorldData::skills().find_id(learn.0) else {
+        let Some(skill) = WorldData::skills().find_id(learn.0).filter(|_| !held) else {
             client.send(LearnSkillResponse::Failure(LevelUpMasteryError::InsufficientSP)); // TODO
             continue;
         };

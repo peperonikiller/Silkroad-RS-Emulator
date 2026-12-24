@@ -240,10 +240,11 @@ async fn write(
     let changed = match kind {
         Kind::Character => {
             // Letters keep the name of their sender. An answer to the old one
-            // could reach whoever takes that name next.
+            // could reach whoever takes that name next. Old letters have no ID.
             sqlx::query(
                 "UPDATE personal_mail m SET sender=$2 FROM characters me,characters r
-                  WHERE me.id=$1 AND r.id=m.recipient AND r.server_id=me.server_id AND m.sender=me.charname",
+                  WHERE me.id=$1 AND r.id=m.recipient AND r.server_id=me.server_id
+                    AND (m.sender_id=me.id OR m.sender_id IS NULL AND m.sender=me.charname)",
             )
             .bind(actor as i32)
             .bind(name)

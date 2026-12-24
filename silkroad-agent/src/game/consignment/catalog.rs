@@ -12,15 +12,25 @@ static CATEGORIES: OnceLock<HashMap<TypeId, u32>> = OnceLock::new();
 /// Highest degree that the search window offers.
 pub(super) const DEGREES: u8 = 17;
 
-pub(crate) fn load(media: &Pk2<impl Read + std::io::Seek>) -> Result<(), FileError> {
+/// Without the table no item has a category and none can be put up for sale.
+/// Everything else on the server works.
+pub(crate) fn load(media: &Pk2<impl Read + std::io::Seek>) {
+    match read(media) {
+        Ok(categories) => {
+            let _ = CATEGORIES.set(categories);
+        },
+        Err(error) => tracing::warn!(%error, "No consignment categories. No item can be put up for consignment"),
+    }
+}
+
+pub(super) fn read(media: &Pk2<impl Read + std::io::Seek>) -> Result<HashMap<TypeId, u32>, FileError> {
     let mut data = Vec::new();
     media
         .open_file("/server_dep/silkroad/textdata/fmntidgroupmapdata.txt")
         .map_err(FileError::from)?
         .read_to_end(&mut data)?;
     let units: Vec<_> = data.chunks_exact(2).map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]])).collect();
-    let _ = CATEGORIES.set(parse(&String::from_utf16_lossy(&units)));
-    Ok(())
+    Ok(parse(&String::from_utf16_lossy(&units)))
 }
 
 /// Rows of service, category and the four type numbers.

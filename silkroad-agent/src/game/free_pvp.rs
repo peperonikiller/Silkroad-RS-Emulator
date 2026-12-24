@@ -1,0 +1,207 @@
+//! Free PvP: a player joins a team after a countdown and may then fight
+//! players of other teams outside towns. `hostile_action_allowed` holds the
+//! rule. See docs/systems/free-pvp.md.
+use super::attack::{Fighter, hostile_action_allowed};
+use super::party::Parties;
+use super::recovery::Recovery;
+use crate::comp::monster::Monster;
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::{GameEntity, Health};
+use crate::config::GameConfig;
+use crate::input::PlayerInputEvent;
+use crate::sync::{SynchronizationCollector, Update as Sync};
+use crate::world::monster_data::is_town;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use silkroad_game_base::SpawningState;
+use silkroad_protocol::free_pvp::{CountdownCancel, CountdownStart, FreePvpReply, FreePvpRequest};
+use silkroad_protocol::world::PvpCape;
+use std::time::Duration;
+
+/// Local choice. The client shows whatever number of seconds it receives.
+const COUNTDOWN_SECS: u8 = 10;
+/// Local choice. Keeps a cancelled countdown from flooding nearby players.
+const RETRY_DELAY: Duration = Duration::from_secs(1);
+const LAST_TEAM: u8 = 5;
+
+#[derive(Clone, Copy)]
+struct Change {
+    team: u8,
+    due: Duration,
+}
+
+/// Not saved. Everyone enters the game with free PvP off.
+#[derive(Component, Default)]
+pub(crate) struct FreePvp {
+    team: u8,
+    change: Option<Change>,
+    ready_at: Duration,
+}
+
+impl FreePvp {
+    pub(crate) fn team(&self) -> u8 {
+        self.team
+    }
+
+    pub(crate) fn cape(&self) -> PvpCape {
+        match self.team {
+            1 => PvpCape::Red,
+            2 => PvpCape::Gray,
+            3 => PvpCape::Blue,
+            4 => PvpCape::White,
+            5 => PvpCape::Yellow,
+            _ => PvpCape::None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn in_team(team: u8) -> Self {
+        Self { team, ..default() }
+    }
+}
+
+fn fighter(pvp: Option<&FreePvp>, position: Option<&Position>) -> Fighter {
+    Fighter {
+        team: pvp.map_or(0, FreePvp::team),
+        // Without a position nobody can tell, so nobody may fight.
+        in_town: position.is_none_or(|position| is_town(position.location().region())),
+    }
+}
+
+/// Answers the free PvP rule for any two entities.
+#[derive(SystemParam)]
+pub(crate) struct Fighters<'w, 's> {
+    players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>), With<Player>>,
+    monsters: Query<'w, 's, (), With<Monster>>,
+    parties: Option<Res<'w, Parties>>,
+}
+
+impl Fighters<'_, '_> {
+    fn get(&self, entity: Entity) -> Option<Fighter> {
+        self.players.get(entity).ok().map(|(pvp, position)| fighter(pvp, position))
+    }
+
+    pub(crate) fn is_player(&self, entity: Entity) -> bool {
+        self.players.contains(entity)
+    }
+
+    pub(crate) fn allowed(&self, source: Entity, target: Entity) -> bool {
+        let (attacker, victim) = (self.get(source), self.get(target));
+        // Pets, NPCs and everything else that is no monster cannot be hurt by players.
+        (attacker.is_none() || victim.is_some() || self.monsters.contains(target))
+            && hostile_action_allowed(attacker, victim)
+    }
+
+    /// Both are players and may fight.
+    pub(crate) fn duel_allowed(&self, source: Entity, target: Entity) -> bool {
+        source != target && self.is_player(source) && self.is_player(target) && self.allowed(source, target)
+    }
+
+    /// Area effects choose their own victims, so they spare the party.
+    pub(crate) fn splash_allowed(&self, source: Entity, target: Entity) -> bool {
+        self.duel_allowed(source, target)
+            && !self
+                .parties
+                .as_ref()
+                .and_then(|parties| parties.members(source))
+                .is_some_and(|members| members.contains(&target))
+    }
+}
+
+/// For the action handler, which already borrows every position mutably.
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>)>;
+
+pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
+    let get = |entity| {
+        let (player, monster, pvp) = kinds.get(entity).ok()?;
+        Some((player.then(|| fighter(pvp, positions.get(entity).ok())), monster))
+    };
+    match (get(source), get(target)) {
+        // Pets and NPCs are neither.
+        (Some((Some(_), _)), Some((None, false))) => false,
+        (Some((source, _)), Some((target, _))) => hostile_action_allowed(source, target),
+        _ => false,
+    }
+}
+
+fn enabled(config: Res<GameConfig>) -> bool {
+    config.systems.free_pvp
+}
+
+pub(super) fn install(app: &mut App) {
+    app.add_message::<PlayerInputEvent<FreePvpRequest>>()
+        .add_systems(Update, (request, advance).chain().before(super::action::handle_action).run_if(enabled));
+}
+
+fn request(
+    mut requests: MessageReader<PlayerInputEvent<FreePvpRequest>>,
+    mut players: Query<(&Client, &GameEntity, &Player, &Health, &mut FreePvp), Without<Recovery>>,
+    time: Res<Time>,
+    collector: Res<SynchronizationCollector>,
+) {
+    let now = time.elapsed();
+    for event in requests.read() {
+        let Ok((client, identity, player, health, mut pvp)) = players.get_mut(event.player) else {
+            continue;
+        };
+        let team = event.input.team;
+        let error = if team == 0 {
+            FreePvpReply::CANNOT_EXIT
+        } else if pvp.team == 0 {
+            FreePvpReply::CANNOT_ENTER
+        } else {
+            FreePvpReply::CANNOT_CHANGE_TEAM
+        };
+        if team > LAST_TEAM || health.is_dead() || player.character.state != SpawningState::Finished {
+            client.send(FreePvpReply::Failure { error });
+            continue;
+        }
+        // The client locks its buttons during a countdown. Any further request takes it back.
+        if pvp.change.take().is_some() {
+            pvp.ready_at = now + RETRY_DELAY;
+            collector.send_update(Sync::update_all(event.player, CountdownCancel::free_pvp(identity.unique_id)));
+            continue;
+        }
+        if team == pvp.team || now < pvp.ready_at {
+            client.send(FreePvpReply::Failure { error });
+            continue;
+        }
+        pvp.change = Some(Change { team, due: now + Duration::from_secs(COUNTDOWN_SECS.into()) });
+        collector
+            .send_update(Sync::update_all(event.player, CountdownStart::free_pvp(identity.unique_id, COUNTDOWN_SECS)));
+    }
+}
+
+/// Finishes countdowns. The old state counts until then, so nobody can leave a
+/// fight at once. Death and teleports take a countdown back.
+fn advance(
+    mut players: Query<(Entity, &GameEntity, &Player, &Health, &mut FreePvp, Has<Recovery>)>,
+    time: Res<Time>,
+    collector: Res<SynchronizationCollector>,
+) {
+    for (entity, identity, player, health, mut pvp, travelling) in &mut players {
+        let Some(change) = pvp.change else { continue };
+        if travelling || player.character.state != SpawningState::Finished {
+            // The client is loading. The new world starts without a countdown.
+            pvp.change = None;
+        } else if health.is_dead() {
+            pvp.change = None;
+            collector.send_update(Sync::update_all(entity, CountdownCancel::free_pvp(identity.unique_id)));
+        } else if time.elapsed() >= change.due {
+            pvp.change = None;
+            pvp.team = change.team;
+            // B516 does not clear the client's countdown byte, which blocks its buttons.
+            collector.send_update(Sync::update_all(entity, CountdownStart::free_pvp(identity.unique_id, 0)));
+            collector.send_update(Sync::update_all(
+                entity,
+                FreePvpReply::Success { entity: identity.unique_id, team: change.team },
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "free_pvp_tests.rs"]
+mod tests;

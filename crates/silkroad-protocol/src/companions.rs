@@ -92,7 +92,7 @@ pub enum CompanionChange {
     Hunger(u32),
     #[silkroad(value = 5)]
     Renamed(String),
-    /// A grown pet has another model (00DD4278).
+    /// A grown pet has another model (00DD45E0, value 7 is entry 6 of the table at 00DD4810).
     #[silkroad(value = 7)]
     Model(u32),
 }

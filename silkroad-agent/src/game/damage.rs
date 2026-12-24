@@ -8,7 +8,6 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{Despawn, GameEntity, Health, Mana};
 use crate::event::{DamageReceiveEvent, EntityDeath};
-use crate::game::attack::hostile_action_allowed;
 use crate::game::recovery::Recovery;
 use crate::game::status::roll_and_apply_debuffs;
 use crate::sync::{SynchronizationCollector, Update};
@@ -71,6 +70,7 @@ pub(crate) fn handle_damage(
         ),
         Without<Recovery>,
     >,
+    fighters: super::free_pvp::Fighters,
     collector: Res<SynchronizationCollector>,
     mut entity_died: MessageWriter<EntityDeath>,
     mut cmd: Commands,
@@ -129,9 +129,11 @@ pub(crate) fn handle_damage(
             continue;
         }
         // Last line of defence for area effects, pulses and summons.
-        if !hostile_action_allowed(attacker_is_player, target_player.is_some()) {
+        if !fighters.allowed(damage_event.source.0, damage_event.target.0) {
             continue;
         }
+
+        let duel = attacker_is_player && target_player.is_some();
 
         if health.is_dead() {
             if secondary || indirect { continue; }
@@ -229,7 +231,8 @@ pub(crate) fn handle_damage(
             pulses.damage(time.elapsed(),damage_event);
         }
         // 3. Record total damage + threat (for 1.15x aggro switching and EXP share)
-        if !indirect && landed != 0 && damage_event.source.0 != damage_event.target.0 {
+        // A fight between players costs neither side any item condition.
+        if !indirect && !duel && landed != 0 && damage_event.source.0 != damage_event.target.0 {
             for (entity, attacking) in [(damage_event.source.0, true), (damage_event.target.0, false)] {
                 if attacking && (secondary || damage_event.pet.is_some()) { continue; }
                 if let Ok((mut inventory, client)) = equipment.get_mut(entity) {
@@ -249,6 +252,9 @@ pub(crate) fn handle_damage(
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets
         if !indirect && any_non_blocked && !health.is_dead() {
+            if duel {
+                target_status.note_player_source(attacker_entity.unique_id);
+            }
             roll_and_apply_debuffs(
                 damage_event.attack.skill,
                 attacker_imbue.as_ref(),

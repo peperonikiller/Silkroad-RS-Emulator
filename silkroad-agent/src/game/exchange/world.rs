@@ -377,6 +377,52 @@ mod tests {
         assert!(world.get::<PlayerInventory>(b).unwrap().busy());
     }
 
+    #[test]
+    fn the_death_of_a_trader_ends_the_trade_and_frees_both_bags() {
+        use crate::comp::EntityReference;
+        use bevy::ecs::system::RunSystemOnce;
+        use skrillax_server::Connection;
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Parties>();
+        world.init_resource::<Directory>();
+        world.init_resource::<Offers>();
+        let spot = Position::new(
+            silkroad_game_base::GlobalPosition(cgmath::Vector3::new(9_000., 0., 9_000.)),
+            silkroad_game_base::Heading(0.),
+        );
+        let pair: [EntityReference; 2] = std::array::from_fn(|i| {
+            let id = GameEntity { unique_id: i as u32 + 1, ref_id: 1907 };
+            let mut player = Player::for_test("trader");
+            player.user.id = i as i32 + 1;
+            player.preferences.set_trades(silkroad_protocol::inventory::TradesAllowedResponse::Allowed);
+            player.character.state = SpawningState::Finished;
+            let client = Client(Connection::detached().0);
+            let bag = PlayerInventory::for_test(18);
+            let body = (id, Health::new(100), spot, Visibility::with_radius(500.), GoldPouch::new(0));
+            EntityReference(world.spawn((client, player, bag, body)).id(), id)
+        });
+        let [a, b] = [pair[0].0, pair[1].0];
+        for (viewer, other) in [(a, pair[1]), (b, pair[0])] {
+            world.get_mut::<Visibility>(viewer).unwrap().entities_in_radius.insert(other);
+        }
+        let mut trades = Exchanges::default();
+        trades.invite(a, b, Duration::from_secs(30)).unwrap();
+        trades.answer(b, true, Duration::ZERO).unwrap();
+        world.insert_resource(trades);
+        let tick = |mut live: Live, mut trades: ResMut<Exchanges>| {
+            let pair: Vec<_> = trades.owner.keys().copied().collect();
+            trades.prune(Duration::ZERO, &live, &mut |_, _| {});
+            sync_holds(&trades, &mut live.bags, pair);
+        };
+        let held = |world: &World| [a, b].map(|e| world.get::<PlayerInventory>(e).unwrap().exchange_held);
+        world.run_system_once(tick).unwrap();
+        assert_eq!(held(&world), [true, true]);
+        world.get_mut::<Health>(b).unwrap().current_health = 0;
+        world.run_system_once(tick).unwrap();
+        assert_eq!(held(&world), [false, false]);
+    }
+
     fn check(case: Case) {
         let runtime = Arc::new(Runtime::new().unwrap());
         let tasks = TaskCreator::from(runtime.clone());

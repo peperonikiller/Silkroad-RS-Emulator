@@ -88,6 +88,10 @@ fn points(app: &App, player: Entity) -> u32 {
     app.world().get::<SP>(player).unwrap().current()
 }
 
+fn held(app: &App, player: Entity) -> bool {
+    app.world().entity(player).contains::<ProgressHold>()
+}
+
 fn gold(app: &App, player: Entity) -> u64 {
     app.world().get::<GoldPouch>(player).unwrap().amount()
 }
@@ -134,7 +138,7 @@ fn while_the_switch_is_off_requests_are_ignored() {
 }
 
 #[test]
-fn a_contribution_takes_the_points_at_once_and_returns_them_when_refused() {
+fn a_contribution_holds_the_points_and_a_refused_one_costs_nothing() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);
     let (player, peer) = master(&mut app, 1, 9, 0.0);
@@ -144,30 +148,69 @@ fn a_contribution_takes_the_points_at_once_and_returns_them_when_refused() {
     }
     assert!(idle(&app));
     ask(&mut app, player, ContributeRequest { amount: 60 });
-    assert_eq!(points(&app, player), 40);
+    // The balance stays complete, but no save writes it and nothing else can spend it.
+    assert_eq!((points(&app, player), held(&app, player)), (100, true));
     // A second one while the first is open cannot start.
     ask(&mut app, player, ContributeRequest { amount: 40 });
     assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: BUSY }]);
-    // The database cannot be reached, so nothing was stored.
-    run_until(&mut app, idle);
-    assert_eq!(points(&app, player), 100);
+    answer(&mut app, Some(Settled::Refused(NOT_DONE)));
+    assert_eq!((points(&app, player), held(&app, player)), (100, false));
     assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: NOT_DONE }]);
     assert_eq!(disconnects(&app), 0);
 }
 
 #[test]
-fn a_stored_contribution_is_acknowledged_and_an_unknown_one_is_never_returned() {
+fn contributing_and_withdrawing_skills_exclude_each_other() {
+    use crate::comp::mastery::MasteryKnowledge;
+    use crate::comp::skill::SkillBook;
+    use crate::persistence::PersistenceCollection;
+    use silkroad_protocol::withdrawal::{WithdrawSkillReply, WithdrawSkillRequest};
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    app.world_mut().resource_mut::<GameConfig>().systems.item_extras = true;
+    app.init_resource::<crate::game::inventory::checkout::Pending>();
+    crate::game::withdrawal::install(&mut app);
+    let (player, peer) = master(&mut app, 1, 9, 0.0);
+    app.world_mut().entity_mut(player).insert((
+        SkillBook::new(&[]),
+        MasteryKnowledge::new(&[]),
+        PersistenceCollection::<SkillBook>::default(),
+    ));
+    let withdraw = WithdrawSkillRequest { skill: 3, keep: 0, potion: 3828 };
+    ask(&mut app, player, ContributeRequest { amount: 60 });
+    // Without the guard this would look up the skill, which the test has no data for.
+    ask(&mut app, player, withdraw);
+    assert_eq!(received::<WithdrawSkillReply>(&peer).len(), 1);
+    assert_eq!((points(&app, player), held(&app, player)), (100, true));
+    answer(&mut app, Some(Settled::Refused(NOT_DONE)));
+    assert_eq!((points(&app, player), held(&app, player)), (100, false));
+    // The other way round the bag is locked until the withdrawal is stored.
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(5));
+    app.world_mut().get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
+    received::<ContributeReply>(&peer);
+    ask(&mut app, player, ContributeRequest { amount: 60 });
+    assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: BUSY }]);
+    assert!(idle(&app) && points(&app, player) == 100);
+}
+
+#[test]
+fn a_stored_contribution_is_paid_once_and_an_unknown_one_keeps_the_hold() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);
     let (player, peer) = master(&mut app, 1, 9, 0.0);
     ask(&mut app, player, ContributeRequest { amount: 60 });
+    // Points gained meanwhile stay.
+    app.world_mut().get_mut::<SP>(player).unwrap().gain(7);
     answer(&mut app, Some(Settled::Saved(vec![9])));
     assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Success { amount: 60 }]);
-    assert_eq!((points(&app, player), disconnects(&app)), (40, 0));
+    assert_eq!((points(&app, player), disconnects(&app), held(&app, player)), (47, 0, false));
     app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(5));
     ask(&mut app, player, ContributeRequest { amount: 10 });
     answer(&mut app, None);
-    assert_eq!((points(&app, player), disconnects(&app)), (30, 1));
+    // The last save must not write a balance. The next login reads the stored one.
+    assert_eq!((points(&app, player), disconnects(&app), held(&app, player)), (47, 1, true));
+    ask(&mut app, player, ContributeRequest { amount: 10 });
+    assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: BUSY }]);
     assert!(received::<ContributeReply>(&peer).is_empty());
 }
 
@@ -309,6 +352,7 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         include_str!("../../../../migrations/20261227000010_guild_storage.sql"),
         include_str!("../../../../migrations/20261227000011_guild_unions.sql"),
         include_str!("../../../../migrations/20261227000016_guild_history.sql"),
+        include_str!("../../../../migrations/20261227000018_guild_election_winner.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -405,9 +449,22 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(election::open(&mut tx, 1, 2).await?, Err(NO_ELECTION));
     sqlx::query("UPDATE local_guild_election SET started_at = now() - interval '8 days'").execute(&mut *tx).await?;
     assert!(election::open(&mut tx, 1, 2).await?.is_ok());
-    assert!(!election::crown(&mut tx, 1, 10).await?, "no member");
-    assert!(election::crown(&mut tx, 1, 1).await?, "stays master");
-    assert!(election::crown(&mut tx, 1, 2).await?);
+    use election::{crown, decided, Crowned};
+    assert_eq!(crown(&mut tx, 1, 10).await?, Crowned::Refused, "no member");
+    assert_eq!(crown(&mut tx, 1, 1).await?, Crowned::Done, "stays master");
+    // The old master holds the storage open. The result is kept for a restart.
+    sqlx::query("UPDATE local_guild_storage SET holder=1,held_until=now()+interval '1 minute'").execute(&mut *tx).await?;
+    assert_eq!(crown(&mut tx, 1, 2).await?, Crowned::Waiting);
+    let votes = decided(&mut tx).await?;
+    assert_eq!((votes.len(), votes[0].0, votes[0].1, votes[0].2.len()), (1, 1, 2, 3));
+    assert_eq!(refusal(&mut tx, 1, &ask(silkroad_protocol::local_guild::TRANSFER, "3"), true).await?, Some(super::guard::ELECTION));
+    // Asking for the deletion of the character does not help either.
+    sqlx::query("UPDATE characters SET deletion_end=now()+interval '7 days' WHERE id=1").execute(&mut *tx).await?;
+    sqlx::query("UPDATE local_guild_storage SET held_until=now()").execute(&mut *tx).await?;
+    assert_eq!(crown(&mut tx, 1, 2).await?, Crowned::Done);
+    assert_eq!(crown(&mut tx, 1, 2).await?, Crowned::Done, "safe to repeat");
+    assert!(decided(&mut tx).await?.is_empty());
+    sqlx::query("UPDATE characters SET deletion_end=NULL WHERE id=1").execute(&mut *tx).await?;
     let master: i32 =
         sqlx::query_scalar("SELECT character_id FROM local_guild_member WHERE guild_id = 1 AND grade = 3")
             .fetch_one(&mut *tx)

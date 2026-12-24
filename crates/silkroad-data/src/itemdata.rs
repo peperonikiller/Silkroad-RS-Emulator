@@ -426,8 +426,10 @@ impl FromStr for RefItemData {
             ],
             linked_skill: elements
                 .get(119)
-                // Pet and transport scrolls name their companion model here instead.
-                .filter(|value| ["SKILL_", "COS_P_", "CART_COS_"].iter().any(|start| value.starts_with(start)))
+                // Pet and transport scrolls name their companion model and recipe scrolls their recipe here instead.
+                .filter(|value| {
+                    ["SKILL_", "COS_P_", "CART_COS_", "MK_RC_"].iter().any(|prefix| value.starts_with(prefix))
+                })
                 .map(|value| (*value).to_owned()),
             extra_params: [126, 128, 130, 132].map(|i| {
                 elements.get(i).and_then(|v| v.parse().ok()).unwrap_or(0)

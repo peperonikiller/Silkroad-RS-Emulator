@@ -27,6 +27,10 @@ pub enum ChatTarget {
     Academy,
     #[silkroad(value = 7)]
     Notice,
+    /// The client can write this kind like party chat (00880870). When it does
+    /// so is unknown. It must be readable, or the player is disconnected.
+    #[silkroad(value = 18)]
+    Unidentified,
 }
 
 #[derive(Clone, ByteSize, Serialize, Deserialize, Debug)]
@@ -155,7 +159,8 @@ impl TextCharacterInitialization {
 #[packet(opcode = 0x3026)]
 pub struct ChatUpdate {
     pub source: ChatSource,
-    #[silkroad(size = 2)]
+    /// A u16 number of bytes, then UTF-8. 00A0BB40 reads exactly that many
+    /// bytes and 005986D0 converts them with code page 65001.
     pub message: String,
 }
 
@@ -185,7 +190,7 @@ struct ChatMessageWire {
     unknown: u8,
     #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
     recipient: Option<String>,
-    #[silkroad(size = 2)]
+    /// A u16 number of bytes, then UTF-8 (005982D0, 0087A4E0).
     message: String,
 }
 
@@ -267,7 +272,7 @@ mod tests {
     #[test]
     fn a_line_with_several_links_is_read() {
         for links in 0..=3 {
-            let wire = [1, 7, links, 0, 2, 0, b'h', 0, b'i', 0];
+            let wire = [1, 7, links, 0, 2, 0, b'h', b'i'];
             let chat = ChatMessage::read_from(&mut &wire[..], &SerdeContext::default()).unwrap();
             assert_eq!((chat.index, chat.contains_link, chat.message.as_str()), (7, links != 0, "hi"));
         }
@@ -281,7 +286,22 @@ mod tests {
                 recipient: Some("Bo".into()),
                 message: "hi".into(),
             },
-            &[2, 7, 1, 0, 2, 0, b'B', b'o', 2, 0, b'h', 0, b'i', 0],
+            &[2, 7, 1, 0, 2, 0, b'B', b'o', 2, 0, b'h', b'i'],
         );
+    }
+
+    /// The length counts bytes, also for text outside ASCII.
+    #[test]
+    fn chat_text_is_utf8_in_both_directions() {
+        let line = "h\u{e9} \u{ac00}";
+        let mut expected = vec![7, 7, 0];
+        expected.extend_from_slice(line.as_bytes());
+        crate::codec_test::exact(0x3026, ChatUpdate::new(ChatSource::Notice, line.into()), &expected);
+
+        let mut wire = vec![18, 1, 0, 0, 7, 0];
+        wire.extend_from_slice(line.as_bytes());
+        let mut rest = &wire[..];
+        let chat = ChatMessage::read_from(&mut rest, &SerdeContext::default()).unwrap();
+        assert_eq!((chat.target, chat.message.as_str(), rest.len()), (ChatTarget::Unidentified, line, 0));
     }
 }

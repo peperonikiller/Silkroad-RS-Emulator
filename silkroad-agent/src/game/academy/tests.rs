@@ -385,13 +385,32 @@ fn a_disbanded_academy_stays_closed() {
     let locked = AcademyDisbandResponse::Failure { reason: DISBANDING_LOCKED, remaining: Some(90) };
     assert_eq!(game.got::<AcademyDisbandResponse>(0), [locked]);
     game.send(0, AcademyDisband);
-    game.stored(Report { closed: vec![7], ..default() });
-    for i in 0..3 {
+    // Another request started before that and its answer comes later.
+    let (late, result) = oneshot::channel();
+    let (player, third) = (game.e(1), game.e(2));
+    game.app.world_mut().get_mut::<Player>(third).unwrap().character.state = SpawningState::Loading;
+    let (send, closed) = oneshot::channel();
+    assert!(send.send(Ok(Report { closed: vec![7], ..default() })).is_ok());
+    let mut academies = game.academies();
+    academies.jobs[0].result = closed;
+    academies.jobs.push(Job { player, character: 101, ask: Ask::Look, result });
+    game.app.update();
+    for i in 0..2 {
         assert_eq!(game.got::<AcademyUpdate>(i), [AcademyUpdate::Disbanded], "member {i}");
     }
-    game.academies().learn(Report { groups: vec![trio(9)], ..default() });
+    game.app.update();
+    assert!(game.academies().closed.contains(&7));
+    assert!(late.send(Ok(Report { groups: vec![trio(9)], ..default() })).is_ok());
+    game.app.update();
     game.app.update();
     assert!(game.academies().groups.is_empty());
+    // A client that is loading still has to hear the reason.
+    assert!(game.academies().closed.contains(&7));
+    game.app.world_mut().get_mut::<Player>(third).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    assert_eq!(game.got::<AcademyUpdate>(2), [AcademyUpdate::Disbanded]);
+    game.app.update();
+    assert!(game.academies().closed.is_empty() && game.academies().exits.is_empty(), "nothing is kept for good");
 }
 
 #[test]

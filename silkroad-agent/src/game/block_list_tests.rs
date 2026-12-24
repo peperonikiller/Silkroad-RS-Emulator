@@ -160,3 +160,21 @@ async fn block_lists_round_trip() -> Result<(), sqlx::Error> {
     assert_eq!(add(pool.clone(), 1, 2, format!("P{}", 10 + LIST_LIMIT)).await?, Err(BlockError::ListFull));
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a migrated disposable loopback SILKROAD_TEST_DATABASE_URL"]
+fn two_players_can_block_each_other_at_once() {
+    crate::game::stall::tests::database::on_test_schema("mutual_block", |pool| async move {
+        let migration = include_str!("../../../migrations/20261227000005_block_list.sql");
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+        let (mut one, mut two) = (pool.begin().await.unwrap(), pool.begin().await.unwrap());
+        for tx in [&mut one, &mut two] {
+            sqlx::query("SET LOCAL lock_timeout = '2s'").execute(&mut **tx).await.unwrap();
+        }
+        // Both transactions are open, so any lock conflict fails here.
+        assert!(insert(&mut one, 11, 0, "MarketTwo").await.unwrap().is_ok());
+        assert!(insert(&mut two, 22, 0, "MarketOne").await.unwrap().is_ok());
+        one.commit().await.unwrap();
+        two.commit().await.unwrap();
+    });
+}

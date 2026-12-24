@@ -14,7 +14,7 @@ pub(super) fn advance(depth: u8, group: u32, next_group: u32) -> Option<u8> {
     Some(depth + 1)
 }
 
-fn follow_ups<'a>(skills: impl Iterator<Item = &'a RefSkillData>) -> HashSet<u32> {
+pub(crate) fn follow_ups<'a>(skills: impl Iterator<Item = &'a RefSkillData>) -> HashSet<u32> {
     skills
         .filter_map(|skill| skill.next_in_chain.map(|next| (skill.ref_id, next.get())))
         .filter(|(id, next)| id != next)

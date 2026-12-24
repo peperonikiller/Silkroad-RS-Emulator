@@ -60,11 +60,14 @@ pub(crate) mod inventory;
 pub(crate) mod reverse;
 pub(crate) mod item_chest;
 mod join;
+pub(crate) mod crafting;
+pub(crate) mod free_pvp;
+pub(crate) mod withdrawal;
 pub(crate) mod logout;
 pub(crate) mod loot;
 pub(crate) mod magic_pop;
 pub(crate) mod macro_settings;
-mod mastery;
+pub(crate) mod mastery;
 mod movement;
 #[cfg(feature = "riding-horses")]
 pub(crate) mod mounts;
@@ -110,6 +113,9 @@ impl Plugin for GamePlugin {
         academy::install(app);
         renaming::install(app);
         guild_storage::install(app);
+        free_pvp::install(app);
+        withdrawal::install(app);
+        crafting::install(app);
         stall::install(app);
         consignment::install(app);
         party_guide::install(app);

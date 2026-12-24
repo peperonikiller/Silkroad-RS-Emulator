@@ -1,0 +1,290 @@
+//! Taking back skill ranks and mastery levels with a skill restoration potion.
+//! The client opens its window without a packet when the potion is used, and
+//! asks with 7202 or 7203. See docs/systems/item-extras.md.
+use crate::agent::state::PerformingSkill;
+use crate::chat::guild_extras::Work as GuildWork;
+use crate::comp::exp::SP;
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::net::Client;
+use crate::comp::player::{PendingReturnScroll, Player};
+use crate::comp::skill::SkillBook;
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::Health;
+use crate::config::GameConfig;
+use crate::game::chest::build_item_content_data;
+use crate::game::companions::is_used_scroll;
+use crate::game::inventory::checkout::{self, Draft, Progress, Receipt};
+use crate::input::PlayerInputEvent;
+use crate::persistence::{flush_points, flush_skills, PersistenceCollection, ProgressHold};
+use crate::world::WorldData;
+use bevy::prelude::*;
+use silkroad_data::skilldata::RefSkillData;
+use silkroad_definitions::TypeId;
+use silkroad_game_base::{Item, MainInventorySlot, SpawningState};
+use silkroad_protocol::inventory::InventoryOperationResult;
+use silkroad_protocol::withdrawal::*;
+
+#[cfg(test)]
+#[path = "withdrawal_tests.rs"]
+mod tests;
+
+/// The items for which the client opens the window (00C91760).
+const POTIONS: [u32; 3] = [3828, 24440, 41619];
+
+pub(crate) fn install(app: &mut App) {
+    app.add_message::<PlayerInputEvent<WithdrawSkillRequest>>()
+        .add_message::<PlayerInputEvent<WithdrawMasteryRequest>>()
+        .add_systems(
+            Update,
+            handle
+                .after(super::mastery::learn_skill)
+                .after(super::mastery::handle_mastery_levelup)
+                .after(checkout::finish)
+                .run_if(|settings: Res<GameConfig>| settings.systems.item_extras),
+        );
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum Reply {
+    Skill { skill: u32 },
+    Mastery { mastery: u32, level: u8 },
+}
+
+impl Reply {
+    pub(in crate::game) fn send(self, client: &Client) {
+        match self {
+            Self::Skill { skill } => client.send(WithdrawSkillReply::Success { skill }),
+            Self::Mastery { mastery, level } => client.send(WithdrawMasteryReply::Success { mastery, level }),
+        }
+    }
+
+    pub(in crate::game) fn reject(&self, client: &Client) {
+        match self {
+            Self::Skill { .. } => client.send(WithdrawSkillReply::Failure { error: codes::UNKNOWN }),
+            Self::Mastery { .. } => client.send(WithdrawMasteryReply::Failure { error: codes::UNKNOWN }),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Ask {
+    Skill { id: u32, keep: u8 },
+    Mastery { id: u32, keep: u8 },
+}
+
+impl Ask {
+    fn refuse(self, client: &Client, error: u16) {
+        match self {
+            Self::Skill { .. } => client.send(WithdrawSkillReply::Failure { error }),
+            Self::Mastery { .. } => client.send(WithdrawMasteryReply::Failure { error }),
+        }
+    }
+}
+
+fn handle(
+    mut skill_requests: MessageReader<PlayerInputEvent<WithdrawSkillRequest>>,
+    mut mastery_requests: MessageReader<PlayerInputEvent<WithdrawMasteryRequest>>,
+    mut players: Query<(
+        &Client,
+        &Player,
+        &mut PlayerInventory,
+        &GoldPouch,
+        &Health,
+        &SP,
+        &MasteryKnowledge,
+        &mut SkillBook,
+        &mut PersistenceCollection<SkillBook>,
+        Option<&ActiveStatusEffects>,
+        (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>),
+    )>,
+    guild: Option<Res<GuildWork>>,
+    mut store: checkout::Store,
+    mut cmd: Commands,
+) {
+    let requests = skill_requests
+        .read()
+        .map(|e| (e.player, e.input.potion, Ask::Skill { id: e.input.skill, keep: e.input.keep }))
+        .chain(
+            mastery_requests
+                .read()
+                .map(|e| (e.player, e.input.potion, Ask::Mastery { id: e.input.mastery, keep: e.input.keep })),
+        );
+    for (entity, potion, ask) in requests {
+        let Ok((client, player, mut bag, gold, health, sp, masteries, mut skills, mut unsaved, effects, (returning, casting, held))) =
+            players.get_mut(entity)
+        else {
+            continue;
+        };
+        // A contribution of this frame has no hold yet.
+        let contributing = guild.as_ref().is_some_and(|work| work.busy(entity));
+        if contributing || returning || casting || held || bag.busy() || health.is_dead() || player.character.state != SpawningState::Finished {
+            ask.refuse(client, codes::UNKNOWN);
+            continue;
+        }
+        let catalog = || WorldData::skills().iter();
+        let planned = match ask {
+            Ask::Skill { id, keep } => {
+                let running: Vec<u32> =
+                    effects.map_or_else(Vec::new, |e| e.buffs.iter().map(|buff| buff.skill_id).collect());
+                plan_skill(&skills, sp.current(), id, keep, &running, crate::agent::chain::is_follow_up, catalog)
+            },
+            Ask::Mastery { id, keep } => plan_mastery(
+                &skills,
+                masteries,
+                sp.current(),
+                id,
+                keep,
+                |level| WorldData::levels().get_mastery_sp_for_level(level),
+                catalog,
+            ),
+        };
+        let mut draft = Draft::new(&bag, *gold);
+        let ready = planned.and_then(|(progress, reply, count)| {
+            take_potions(&mut draft, potion, count)?;
+            draft.progress = Some(progress);
+            Ok(reply)
+        });
+        match ready {
+            Ok(reply) => {
+                flush_points(&mut store.progression, &store.tasks, &store.pool, player, sp, Some(masteries));
+                flush_skills(&mut store.progression, &store.tasks, &store.pool, player, &mut skills, &mut unsaved);
+                store.submit(entity, player, &mut bag, draft, Receipt::Withdrawal(reply), client);
+                if bag.busy() {
+                    cmd.entity(entity).try_insert(ProgressHold);
+                }
+            },
+            Err(error) => ask.refuse(client, error),
+        }
+    }
+}
+
+type Plan = Result<(Progress, Reply, u16), u16>;
+
+fn learnable(skill: &RefSkillData) -> bool {
+    skill.mastery.is_some() && !super::revival::is_followup(&skill.id)
+}
+
+/// The new balance must still fit the stored column.
+fn balance(sp: u32, refund: u32) -> Result<u32, u16> {
+    sp.checked_add(refund).filter(|&sum| i32::try_from(sum).is_ok()).ok_or(codes::UNKNOWN)
+}
+
+fn plan_skill<'a, I: Iterator<Item = &'a RefSkillData>>(
+    book: &SkillBook,
+    sp: u32,
+    id: u32,
+    keep: u8,
+    running: &[u32],
+    is_follow_up: impl Fn(u32) -> bool,
+    catalog: impl Fn() -> I,
+) -> Plan {
+    // Later stages of a chain share group and rank with the learned skill.
+    let learnable = |skill: &RefSkillData| learnable(skill) && !is_follow_up(skill.ref_id);
+    let current = catalog().find(|s| s.ref_id == id && learnable(s)).ok_or(codes::NOT_LEARNED)?;
+    let (group, known) = (current.group, current.level);
+    if !book.knows_rank(group, known) || book.knows_rank(group, known.saturating_add(1)) {
+        return Err(codes::NOT_LEARNED);
+    }
+    if keep >= known {
+        return Err(codes::INVALID_LEVEL);
+    }
+    let mut refund = 0u32;
+    let mut ranks = 0u16;
+    let mut remaining = (keep == 0).then_some(id);
+    for skill in catalog().filter(|s| book.knows_rank(s.group, s.level)) {
+        if skill.group != group {
+            if skill.required_skills.iter().any(|needed| needed.group == group && needed.level > keep) {
+                return Err(codes::REQUIRED_BY_ANOTHER_SKILL);
+            }
+            continue;
+        }
+        // A running effect would outlive the skill that made it.
+        if running.contains(&skill.ref_id) {
+            return Err(codes::UNKNOWN);
+        }
+        if !learnable(skill) {
+            continue;
+        }
+        if skill.level > keep {
+            refund = refund.checked_add(skill.sp).ok_or(codes::UNKNOWN)?;
+            ranks += 1;
+        } else if skill.level == keep {
+            remaining = Some(skill.ref_id);
+        }
+    }
+    // One potion per rank. Data with a gap or a double rank has no safe price.
+    if ranks != u16::from(known - keep) {
+        return Err(codes::UNKNOWN);
+    }
+    let skill = remaining.ok_or(codes::UNKNOWN)?;
+    let progress = Progress::Skill { group, from: known, to: keep, refund, sp: balance(sp, refund)? };
+    Ok((progress, Reply::Skill { skill }, ranks))
+}
+
+fn plan_mastery<'a, I: Iterator<Item = &'a RefSkillData>>(
+    book: &SkillBook,
+    masteries: &MasteryKnowledge,
+    sp: u32,
+    mastery: u32,
+    keep: u8,
+    price: impl Fn(u8) -> Option<u32>,
+    catalog: impl Fn() -> I,
+) -> Plan {
+    let known = masteries.level_of(mastery).filter(|&level| level > 0).ok_or(codes::NOT_LEARNED)?;
+    if keep >= known {
+        return Err(codes::INVALID_LEVEL);
+    }
+    let needed = catalog().any(|skill| {
+        skill.mastery.is_some_and(|id| u32::from(id.get()) == mastery)
+            && skill.mastery_level.is_some_and(|level| level.get() > keep)
+            && book.knows_rank(skill.group, skill.level)
+    });
+    if needed {
+        return Err(codes::REQUIRED_BY_ANOTHER_SKILL);
+    }
+    // The step from level n to n + 1 costs the price of level n.
+    let refund = (keep..known)
+        .try_fold(0u32, |sum, level| sum.checked_add(price(level).unwrap_or(0)))
+        .ok_or(codes::UNKNOWN)?;
+    let progress = Progress::Mastery { mastery, to: keep, refund, sp: balance(sp, refund)? };
+    Ok((progress, Reply::Mastery { mastery, level: keep }, u16::from(known - keep)))
+}
+
+fn is_potion(item: &Item, wanted: u32) -> bool {
+    item.reference.common.ref_id == wanted
+        && POTIONS.contains(&wanted)
+        && item.reference.common.type_id == TypeId(3, 3, 13, 0)
+        && item.reference.common.service
+        && !is_used_scroll(item)
+}
+
+/// The request names no slot, so the potions come from the first stacks.
+fn take_potions(draft: &mut Draft, wanted: u32, count: u16) -> Result<(), u16> {
+    let mut stacks: Vec<_> = draft
+        .inventory
+        .items()
+        .filter(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && is_potion(item, wanted))
+        .map(|(slot, item)| (slot, item.stack_size()))
+        .collect();
+    stacks.sort_by_key(|(slot, _)| slot.as_raw());
+    let mut left = count;
+    for (slot, amount) in stacks {
+        let taken = amount.min(left);
+        if taken == 0 {
+            break;
+        }
+        draft.inventory.take_from_slot(slot, taken).map_err(|_| codes::UNKNOWN)?;
+        left -= taken;
+        let raw = slot.as_raw();
+        draft.debits.push(match draft.inventory.get_item_at(slot) {
+            Some(item) => InventoryOperationResult::success_gain_item(raw, build_item_content_data(item)),
+            None => InventoryOperationResult::success_remove_item(raw),
+        });
+    }
+    if left > 0 {
+        return Err(codes::NOT_ENOUGH_POTIONS);
+    }
+    Ok(())
+}

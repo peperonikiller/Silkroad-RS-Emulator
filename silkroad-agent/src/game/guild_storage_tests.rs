@@ -270,6 +270,8 @@ async fn one_lease_at_a_time() -> Result<(), sqlx::Error> {
         include_str!("../../../migrations/20261219000002_guild_rights.sql"),
         include_str!("../../../migrations/20261227000009_guild_extras.sql"),
         include_str!("../../../migrations/20261227000010_guild_storage.sql"),
+        include_str!("../../../migrations/20261227000016_guild_history.sql"),
+        include_str!("../../../migrations/20261227000018_guild_election_winner.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -289,6 +291,21 @@ async fn one_lease_at_a_time() -> Result<(), sqlx::Error> {
     // After a crash the lease runs out.
     sqlx::query("UPDATE local_guild_storage SET held_until=now()").execute(&mut *tx).await?;
     assert!(!permitted(&mut tx, 1, 1).await?);
+    assert!(matches!(try_open(&mut tx, 1, 2).await?, Opened::Room(_)));
+    // While a decided vote waits, neither the master nor the winner gets a new
+    // lease. The present one runs out.
+    sqlx::query("UPDATE local_guild_member SET rights=8 WHERE character_id=3").execute(&mut *tx).await?;
+    assert!(prolong(&mut tx, 1, 2).await?);
+    sqlx::query("INSERT INTO local_guild_election(guild_id,winner) VALUES (1,2)").execute(&mut *tx).await?;
+    assert!(!prolong(&mut tx, 1, 2).await?, "the winner");
+    sqlx::query("UPDATE local_guild_storage SET held_until=now()").execute(&mut *tx).await?;
+    for id in [1, 2] {
+        assert!(matches!(try_open(&mut tx, 1, id).await?, Opened::Refused(BUSY)), "{id}");
+    }
+    assert!(matches!(try_open(&mut tx, 1, 3).await?, Opened::Room(_)));
+    assert!(prolong(&mut tx, 1, 3).await?, "others are not affected");
+    sqlx::query("UPDATE local_guild_election SET winner=NULL").execute(&mut *tx).await?;
+    sqlx::query("UPDATE local_guild_storage SET held_until=now()").execute(&mut *tx).await?;
     assert!(matches!(try_open(&mut tx, 1, 2).await?, Opened::Room(_)));
     sqlx::query("UPDATE local_guild_member SET rights=1 WHERE character_id=2").execute(&mut *tx).await?;
     assert!(!permitted(&mut tx, 1, 2).await?, "the right was taken away");

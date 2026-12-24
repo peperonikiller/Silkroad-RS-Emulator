@@ -10,10 +10,27 @@ use silkroad_protocol::combat::PerformActionError as Error;
 
 pub struct Attack;
 
-/// Gate for every attack, hostile skill, debuff and area effect. Players
-/// cannot harm players until PvP rules exist. Add those rules here.
-pub(crate) fn hostile_action_allowed(source_is_player: bool, target_is_player: bool) -> bool {
-    !(source_is_player && target_is_player)
+/// A player, as the rule below sees one.
+#[derive(Clone, Copy)]
+pub(crate) struct Fighter {
+    /// 0 without free PvP, otherwise the team of `FreePvpRequest`.
+    pub team: u8,
+    pub in_town: bool,
+}
+
+/// This team fights everyone, also its own members (client 00A0D860).
+const EVERYONE: u8 = 5;
+
+/// Gate for every attack, hostile skill, debuff and area effect. `None` is
+/// anything but a player. Players harm each other only while both have free
+/// PvP on and both are outside towns. Members of one team are allies.
+pub(crate) fn hostile_action_allowed(source: Option<Fighter>, target: Option<Fighter>) -> bool {
+    let (Some(source), Some(target)) = (source, target) else { return true };
+    source.team != 0
+        && target.team != 0
+        && (source.team != target.team || source.team == EVERYONE)
+        && !source.in_town
+        && !target.in_town
 }
 
 #[cfg(test)]
@@ -186,9 +203,20 @@ impl Attack {
 }
 
 #[test]
-fn only_player_against_player_is_blocked() {
-    assert!(!hostile_action_allowed(true, true));
-    assert!(hostile_action_allowed(true, false));
-    assert!(hostile_action_allowed(false, true));
-    assert!(hostile_action_allowed(false, false));
+fn players_fight_only_as_free_pvp_opponents_outside_towns() {
+    let at = |team, in_town| Some(Fighter { team, in_town });
+    for player in [at(0, false), at(1, false), at(5, true)] {
+        assert!(hostile_action_allowed(player, None));
+        assert!(hostile_action_allowed(None, player));
+    }
+    assert!(hostile_action_allowed(None, None));
+    for a in 0..=5 {
+        for b in 0..=5 {
+            let expected = a != 0 && b != 0 && (a != b || a == 5);
+            assert_eq!(hostile_action_allowed(at(a, false), at(b, false)), expected, "{a} {b}");
+            for (here, there) in [(true, false), (false, true), (true, true)] {
+                assert!(!hostile_action_allowed(at(a, here), at(b, there)), "{a} {b}");
+            }
+        }
+    }
 }

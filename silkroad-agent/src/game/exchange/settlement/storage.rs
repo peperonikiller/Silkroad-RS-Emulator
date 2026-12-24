@@ -123,13 +123,14 @@ pub(in crate::game) async fn lock(
 ) -> Result<Vec<Vec<Stored>>, CommitError> {
     let mut order: Vec<_> = (0..parties.len()).collect();
     order.sort_by_key(|&i| parties[i].character);
-    // Lock in character ID order even when two requests reverse roles.
+    // Lock in character ID order even when two requests reverse roles. Foreign
+    // keys of others may still point here, see `block_list::insert`.
     let mut shard = None;
     for &i in &order {
         let before = parties[i];
         let (account, server, gold) = sqlx::query_as::<_, (i32, i32, i64)>(
             "SELECT user_id, server_id, gold FROM characters
-             WHERE id=$1 AND deletion_end IS NULL FOR UPDATE",
+             WHERE id=$1 AND deletion_end IS NULL FOR NO KEY UPDATE",
         )
         .bind(before.character)
         .fetch_optional(&mut **tx)

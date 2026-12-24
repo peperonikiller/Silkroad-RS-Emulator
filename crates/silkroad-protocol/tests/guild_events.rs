@@ -68,13 +68,13 @@ fn election_messages_match_the_client_readers() {
     assert_eq!(wire(&BallotReply::Failure { error: NO_VOTE }), [2, 8, 0x50]);
     // 00DCB1D0
     let started = ElectionChange::Started { key: 3, kind: MASTER_VOTE, remaining_ms: 600_000 };
-    assert_eq!(wire(&started), [0, 3, 0, 0, 0, 0, 0xc0, 0x27, 9, 0]);
+    assert_eq!(wire(&started), [1, 3, 0, 0, 0, 0, 0xc0, 0x27, 9, 0]);
     let ended = |verdict| wire(&ElectionChange::Ended { key: 3, verdict });
-    assert_eq!(ended(Verdict::Elected { member: 17 }), [2, 3, 0, 0, 0, 1, 17, 0, 0, 0]);
-    assert_eq!(ended(Verdict::Cancelled), [2, 3, 0, 0, 0, 2]);
+    assert_eq!(ended(Verdict::Elected { member: 17 }), [3, 3, 0, 0, 0, 1, 17, 0, 0, 0]);
+    assert_eq!(ended(Verdict::Cancelled), [3, 3, 0, 0, 0, 2]);
     let voted = ElectionChange::Voted { key: 3, from: NO_CANDIDATE, to: 1, votes: 3 };
-    assert_eq!(wire(&voted), [3, 3, 0, 0, 0, 0xff, 1, 3]);
-    assert_eq!(wire(&ElectionChange::Remaining { key: 3, remaining_ms: 1 }), [4, 3, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(wire(&voted), [4, 3, 0, 0, 0, 0xff, 1, 3]);
+    assert_eq!(wire(&ElectionChange::Remaining { key: 3, remaining_ms: 1 }), [5, 3, 0, 0, 0, 1, 0, 0, 0]);
 }
 
 #[test]

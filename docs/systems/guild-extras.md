@@ -54,10 +54,10 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `B106` | Reply | `1`, u32 key, u32 milliseconds, u8 count, then u32 member, u8 votes. Or `2` and u16 error | Read. Any error except `5008` is a fatal error in the client | `00DCB110` |
 | `7107` | Request | u32 NPC, u32 key, u8 place in the list of `B106` | Read | `00D49F20` |
 | `B107` | Reply | `1`, or `2` and u16 error `5008` | Read | `00DCB0B0` |
-| `3908` kind `0` | Push | u32 key, u8 `0` for a master vote, u32 milliseconds. A vote started | Read | `00DCB1D0` |
-| `3908` kind `2` | Push | u32 key, then `1` and u32 new master, or `2` for cancelled | Read | `00DCB1D0` |
-| `3908` kind `3` | Push | u32 key, u8 old place or `FF`, u8 new place, u8 votes of the new place | Read. The client checks the number of votes | `00DCB1D0` |
-| `3908` kind `4` | Push | u32 key, u32 milliseconds that remain | Read | `00DCB1D0` |
+| `3908` kind `1` | Push | u32 key, u8 `0` for a master vote, u32 milliseconds. A vote started. Kinds `0` and `2` are a fatal error in the client | Read | `00DCB1D0` |
+| `3908` kind `3` | Push | u32 key, then `1` and u32 new master, or `2` for cancelled | Read | `00DCB1D0` |
+| `3908` kind `4` | Push | u32 key, u8 old place or `FF`, u8 new place, u8 votes of the new place | Read. The client checks the number of votes | `00DCB1D0` |
+| `3908` kind `5` | Push | u32 key, u32 milliseconds that remain | Read | `00DCB1D0` |
 | `7030` | Push | u32 number of the recall, u32 sender, u32 seconds of the progress bar | Read. Neither number may be 0 | `00DE4D20` |
 | `7031` | Request | the two numbers of `7030`, u8 `1` for yes | Read | `00D404A0` |
 | `B031` | Reply | `1`, or `2` and u16 error | Read | `00DE4C00` |
@@ -67,7 +67,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - Each request is one database transaction behind the lock that all guild commands use. It reads rank, rights, level and points again.
 - Rights are the check boxes of the client: `1` invite, `2` expel, `4` titles, `8` storage, `16` notice. The client tests `1`, `2`, `4` and `16` in `00EB7920`. That `8` means storage follows from the order of the boxes.
 - After a stored change the server reads the guild again and sends each online member only what differs from the last state that client received.
-- **Points.** The client asks "Will you exchange SP into GP", so the source is skill points, one to one. The skill points leave the player at once. A refusal returns them, also after a logout. If the database does not confirm the commit, the player is disconnected and nothing is returned, because that could double them.
+- **Points.** The client asks "Will you exchange SP into GP", so the source is skill points, one to one. The points leave the player and reach the guild in one transaction. The live balance changes only after the commit, so a refusal needs no refund. Until the result is known, no save writes the skill points or masteries of the player, and learning, skill withdrawal and a second contribution are refused. If the commit is not confirmed, the player is disconnected without writing a balance. The next login shows what the database stored. Skill points gained in that short time are lost in this case, and also when the player logs out before the result arrives.
 - **Level.** The master raises the level at the guild manager. The client tables at `0146A8B8` and `0146A8C8` give the cost.
 
 | From level | Points | Gold | Members before the step |
@@ -99,8 +99,9 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - A guild can start one vote in 7 days. The client has a text for "not in this period" but no number.
 - The winner needs more than half of all members, not only of those who voted. Otherwise the vote is cancelled. The client gives no number.
 - Any member can start a vote, and there must be at least two members. The client text says that members who were offline for three days cannot vote. The server does not apply that.
-- If the guild storage is in use by the old or the new master when the vote ends, the result cannot be stored and the vote is cancelled.
-- A vote is kept in memory. A restart ends it without a result, and the 7 days still count.
+- If the old or the new master has the guild storage open when the vote ends, the result waits and the server tries again every five seconds. Until then neither of them can open the storage again or renew the lease, so it takes one lease of five minutes at most. Nobody hears a result before it is stored, and the other guild commands stay closed.
+- A decided vote is not cancelled by a database error or by a request to delete the character of the old master. Only a winner who left the guild or is being deleted loses it.
+- A running vote is kept in memory. A restart ends it without a result, and the 7 days still count. A decided vote that waits for the storage is stored in `local_guild_election.winner` (migration `20261227000018_guild_election_winner.sql`). After a restart the server finishes it. A result older than one day no longer counts, for example after the switch was off.
 - Only the master can buy and use the recall scroll. The item data does not say who can.
 - The list of spent points shows the newest 50 rows first.
 - The reuse delay of the recall scroll is kept in memory like that of other items. It ends when the player logs out.
@@ -148,5 +149,5 @@ Use a copy of the database. Turn the switch on and restart the agent.
 10. Stand next to a member of another guild and a player without a guild. All must see the guild name and the title. Invite the player, change a title, expel the player. The names must change without a new login.
 11. Raise the level of an allied guild and look at the alliance page of the other guild.
 12. Look at the history at the guild manager after raising the level and after buying a recall scroll.
-13. Start a vote with three members. Let one log in only after the start. Vote, change a vote and wait 10 minutes. Try to leave during the vote. Try a second vote afterwards.
+13. Start a vote with three members. Let one log in only after the start. Vote, change a vote and wait 10 minutes. Try to leave during the vote. Try a second vote afterwards. Repeat it with the master in the guild storage when the vote ends. The storage must close within about a minute, and then the winner must become master. Check what the vote window shows in between.
 14. At guild level 5, use the recall scroll outside a town, then in a town. Let one member agree, one decline and one agree and walk away.

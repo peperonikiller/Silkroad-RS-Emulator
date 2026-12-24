@@ -23,6 +23,7 @@ use super::limits::Throttle;
 use crate::comp::exp::SP;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
+use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::net::Client;
 use crate::comp::npc::NPC;
 use crate::comp::player::Player;
@@ -34,7 +35,7 @@ use crate::ext::DbPool;
 use crate::game::prompts::{Owner, Reply};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
-use crate::persistence::{BalanceWrite, ProgressionWrites, VitalWrites};
+use crate::persistence::{flush_points, BalanceWrite, ProgressHold, ProgressionWrites, VitalWrites};
 use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
 use bevy::ecs::system::SystemParam;
@@ -81,6 +82,9 @@ pub(super) fn install(app: &mut App) {
             Update,
             (settle, requests, alliances, history::announce_spent, history::show, election::run)
                 .chain()
+                // Learning may spend points in the same frame, before the hold is there.
+                .after(crate::game::mastery::learn_skill)
+                .after(crate::game::mastery::handle_mastery_levelup)
                 .before(super::guild::handle)
                 .run_if(enabled),
         )
@@ -146,7 +150,6 @@ impl Request {
 
 struct Job {
     player: Entity,
-    account: i32,
     character: u32,
     guild: u32,
     request: Request,
@@ -164,7 +167,7 @@ struct Raise {
 }
 
 #[derive(Resource)]
-pub(super) struct Work {
+pub(crate) struct Work {
     jobs: Vec<Job>,
     raises: Vec<Raise>,
     attempts: Throttle,
@@ -181,7 +184,7 @@ impl Default for Work {
 }
 
 impl Work {
-    fn busy(&self, player: Entity) -> bool {
+    pub(crate) fn busy(&self, player: Entity) -> bool {
         self.jobs.iter().any(|job| job.player == player) || self.raises.iter().any(|job| job.player == player)
     }
 }
@@ -201,6 +204,7 @@ fn settle(
     mut players: Query<(&Client, &Player, Option<&mut SP>, Option<&mut GoldPouch>, Option<&mut PlayerInventory>)>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    mut cmd: Commands,
 ) {
     for i in (0..work.jobs.len()).rev() {
         let settled = match work.jobs[i].result.try_recv() {
@@ -209,31 +213,30 @@ fn settle(
             Ok(settled) => settled,
         };
         let job = work.jobs.swap_remove(i);
+        if matches!(job.request, Request::Contribute { .. }) && settled != Settled::Unknown {
+            cmd.entity(job.player).try_remove::<ProgressHold>();
+        }
         let present = players.get_mut(job.player).ok().filter(|(_, player, ..)| player.character.id == job.character);
         match settled {
             Settled::Saved(guilds) => {
                 queue.sync(guilds);
-                if let Some((client, ..)) = present {
+                if let Some((client, _, points, ..)) = present {
+                    if let (Request::Contribute { amount }, Some(mut points)) = (job.request, points) {
+                        points.spend(amount);
+                    }
                     job.request.accept(client, job.guild, &job.title);
                 }
             },
             Settled::Refused(error) => {
-                if let Request::Contribute { amount } = job.request {
-                    match present {
-                        Some((client, _, Some(mut sp), ..)) => {
-                            sp.gain(amount);
-                            job.request.refuse(client, error);
-                        },
-                        _ => refund(&mut saves, job.account, job.character, amount),
-                    }
-                } else if let Some((client, ..)) = present {
+                if let Some((client, ..)) = present {
                     job.request.refuse(client, error);
                 }
             },
             Settled::Unknown => {
                 queue.sync(vec![job.guild as i32]);
                 if matches!(job.request, Request::Contribute { .. }) {
-                    // Giving the points back could double them. Only a reload can tell.
+                    // Only a reload can tell. The hold stays, so the last save
+                    // leaves out the skill points and cannot undo the result.
                     tracing::warn!(character = job.character, "Guild contribution was not acknowledged. Reload required.");
                     disconnect.write(ClientDisconnectedEvent(job.player));
                 } else if let Some((client, ..)) = present {
@@ -281,22 +284,6 @@ fn settle(
         }
         job.write.release(&mut saves.vitals);
     }
-}
-
-/// The player left before the refusal arrived, and the final save already
-/// stored the lower amount. The queue runs this after that save.
-fn refund(saves: &mut Saves, account: i32, character: u32, amount: u32) {
-    let pool = (**saves.pool).clone();
-    drop(saves.progression.enqueue(&saves.tasks, account, async move {
-        let result = sqlx::query("UPDATE characters SET sp = sp + $1 WHERE id = $2")
-            .bind(amount as i32)
-            .bind(character as i32)
-            .execute(&pool)
-            .await;
-        if let Err(error) = result {
-            tracing::error!(%error, character, amount, "Skill points of a refused contribution were not returned");
-        }
-    }));
 }
 
 #[derive(SystemParam)]
@@ -355,9 +342,10 @@ type Applicant = (
     &'static Health,
     &'static Position,
     Option<&'static Target>,
-    &'static mut SP,
+    &'static SP,
     &'static GoldPouch,
     &'static mut PlayerInventory,
+    (Has<ProgressHold>, Option<&'static MasteryKnowledge>),
 );
 
 fn requests(
@@ -368,6 +356,7 @@ fn requests(
     mut players: Query<Applicant>,
     npcs: Query<Npc, Without<Player>>,
     time: Res<Time>,
+    mut cmd: Commands,
 ) {
     let mut asked: Vec<(Entity, Request, Result<Change, u16>, Option<u32>)> = Vec::new();
     for event in input.notices.read() {
@@ -404,10 +393,12 @@ fn requests(
         asked.push((event.player, Request::LevelUp, Err(NOT_DONE), Some(event.input.npc)));
     }
     for (entity, request, change, npc) in asked {
-        let Ok((client, player, health, position, target, mut sp, gold, mut inventory)) = players.get_mut(entity) else {
+        let Ok((client, player, health, position, target, sp, gold, mut inventory, (held, masteries))) = players.get_mut(entity) else {
             continue;
         };
-        let refusal = if player.character.state != SpawningState::Finished || work.busy(entity) || inventory.busy() {
+        // A change of skill points waits until the previous one is known.
+        let held = held && matches!(request, Request::Contribute { .. });
+        let refusal = if held || player.character.state != SpawningState::Finished || work.busy(entity) || inventory.busy() {
             Some(BUSY)
         } else if health.is_dead() {
             Some(DEAD)
@@ -453,15 +444,17 @@ fn requests(
                     continue;
                 };
                 *left = rest;
-                // Taken at once. A save that is queued later already has the lower amount.
-                sp.spend(*amount as u32);
+                // The points leave the live balance only after the commit. Until
+                // then no save writes them and nothing else may spend them.
+                flush_points(&mut saves.progression, &saves.tasks, &saves.pool, player, sp, masteries);
+                cmd.entity(entity).try_insert(ProgressHold);
             },
             Change::Title { title: wanted, .. } => title.clone_from(wanted),
             _ => {},
         }
         let run = store::run((**saves.pool).clone(), character as i32, guild as i32, change);
         let result = saves.progression.enqueue(&saves.tasks, account, run);
-        work.jobs.push(Job { player: entity, account, character, guild, request, title, result });
+        work.jobs.push(Job { player: entity, character, guild, request, title, result });
     }
 }
 
@@ -541,7 +534,6 @@ fn alliances(
         let result = saves.progression.enqueue(&saves.tasks, account, run);
         work.jobs.push(Job {
             player: offer.inviter,
-            account,
             character,
             guild: offer.inviter_guild,
             request: Request::Ally,
