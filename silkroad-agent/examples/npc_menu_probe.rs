@@ -479,7 +479,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let expected_mask = (1u64 << NPC_MENU_BIT_TALK_END)
             | (1u64 << NPC_MENU_BIT_TALK_START)
             | if is_shop {
-                (1u64 << NPC_MENU_BIT_SHOP) | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC)
+                (1u64 << NPC_MENU_BIT_SHOP)
+                    | (1u64 << silkroad_protocol::world::NPC_MENU_BIT_REPAIR)
+                    | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC)
             } else {
                 0
             };
