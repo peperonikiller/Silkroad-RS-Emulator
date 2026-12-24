@@ -300,6 +300,8 @@ pub(crate) fn open_npc_shop(
             } else {
                 client.send(NpcTalkResponse::Failure { error: 0 });
             }
+        } else if option == silkroad_protocol::world::NPC_OPTION_WITHDRAW_SKILL {
+            cmd.entity(event.player).try_insert(super::withdrawal::WindowWanted);
         } else {
             if option == NPC_SHOP_OPTION {
                 cmd.entity(event.player).try_insert((Target(entity), OpenShop(entity)));

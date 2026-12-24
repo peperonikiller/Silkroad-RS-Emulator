@@ -18,6 +18,8 @@ fn withdrawal_messages_match_the_client() {
     let request = WithdrawMasteryRequest::read_from(&mut &bytes[..], &SerdeContext::default()).unwrap();
     assert_eq!(request, WithdrawMasteryRequest { potion: 3828, mastery: 1337, keep: 2 });
     assert!(WithdrawSkillRequest::read_from(&mut &bytes[..8], &SerdeContext::default()).is_err());
+    // 00DCBC30
+    assert_eq!(wire(&OpenWithdrawal), [0u8; 0]);
     // 00DCBAC0
     assert_eq!(wire(&WithdrawSkillReply::Success { skill: 1337 }), [1, 0x39, 5, 0, 0]);
     assert_eq!(wire(&WithdrawSkillReply::Failure { error: codes::NOT_LEARNED }), [2, 0x01, 0x78]);
