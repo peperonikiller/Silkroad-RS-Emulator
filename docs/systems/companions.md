@@ -1,8 +1,8 @@
-# Companions: pickup pets and transports
+# Companions: pickup pets, transports and attack pets
 
-Switch: `companions` under `[game.systems]`. Migration: `20261227000003_companions.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
+Switch: `companions` under `[game.systems]`. Migrations: `20261227000003_companions.sql` and `20261227000006_pet_growth.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
 
-A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets and fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
+A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience and need food. Fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
 
 Nothing here has been tried with the official client yet.
 
@@ -18,7 +18,8 @@ Nothing here has been tried with the official client yet.
 | 30C8 | update | Pet u32, model u32, HP u32, max HP u32, settings u32, name, bag size u8, bag, u32, scroll slot u8 | Read. The late u32 is stored by the client with no use found. We send 0 | 00DD4840, 00AD2FE0 |
 | 30C9 | update | Pet u32, kind u8. 1 closes the window. 5 is followed by the new name | Read | 00DD3CD0 |
 | 3015 | update | Existing spawn. A pet has name, owner name, owner job u8, owner u32 and an event u8. Event 1 plays the summon effect | Read | spawn codec tests |
-| 7116 / B116 | request, reply | Pet u32. Reply 1, or 2 and reason u16 | Read | 00D3CD70, 00DD3C10 |
+| 7116 / B116 | request, reply | Dismiss a pickup or attack pet: pet u32. Reply 1, or 2 and reason u16 | Read | 00D3CD70, 00DD3C10 |
+| 70C6 / B0C6 | request, reply | Dismiss a horse or a transport: pet u32. Reply 1, or 2 and reason u16. The pet window sends it for the pet kinds 1 and 2 and asks first when there is cargo | Read | 00AC7D54, 00D3E1F0, 0087BED2, 00DD78F0 |
 | 7117 / B117 | request, reply | Pet u32, name. Reply 1, or 2 and reason u16 | Read | 00E587D0, 00DD3C70 |
 | 7420 / B420 | request, reply | Pet u32, kind u8, settings u32. Reply 1 and the same fields, or 2 and reason u16 | Read. The bits belong to the client's pickup window. The server stores them and does not interpret them | 00D3D790, 00DD48B0 |
 | 7034 / B034 | request, reply | `10` move inside the pet, `12` drop, `1A` pet to bag, `1B` bag to pet. The reply repeats the request | Read | 00DAC660 |
@@ -43,6 +44,21 @@ Transports add these:
 | B034 `14` | reply | The request and one u8, the place in the buyback list | Read. The client uses the last byte only for ordinary sales. We send 0 | 00DAC660, 00D9C7A0 |
 
 Goods in an item record carry the name of the player who bought them. We send the name of the owner.
+
+Attack pets add these:
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| 3015 | update | An attack pet has name, owner name, owner job u8, a state u8, owner u32 and the event u8. We send state 0 | Read | 00754C80, spawn codec tests |
+| 30C8 | update | After max HP: experience u64, level u8, hunger u32. Then settings, name, bag size u8 and u32 | Read | 00754ED0, 00754F9C |
+| 30C9 kind 3 | update | Pet u32, 3, gain i64, source u32. The client adds it and raises the level itself. A gain of zero stops the client, so it is never sent | Read | 00755440, 00754660 |
+| 30C9 kind 4 | update | Pet u32, 4, hunger u32. 10000 is full and 0 is starving | Read. The meaning follows from the food check | 00755860, 00885220 |
+| 70C5 operation 2 | request | Pet u32, 2, target u32 | Read | 00AC7440, 00880030, 00DCF190 |
+| 70C5 operation 9 | request | Pet u32, 9. Come back | Read. The meaning is inferred: the client clears the target of the pet | 00AC7440 |
+| B0C5 operation 2 | reply | 2, 2, reason u16, pet u32. The reason is a skill error. Success needs no answer | Read | 00D998C0 |
+| B070 | update | The existing attack message with the pet as attacker | Read. The client treats its own pet as an attacker there | 00DCF190 |
+| 7420 kind 1 | request, reply | Command settings of the pet. The client itself uses bit 0 to attack along with its owner | Read | 00AC7440, 00DD48B0 |
+| 704C | request | Food: slot u8, type u32, pet u32 | Read | 00885220 |
 
 ## Rules
 
@@ -69,6 +85,17 @@ Goods in an item record carry the name of the player who bought them. We send th
 - Goods are never lost. On death the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
 - A transport cannot be hurt. Robbing it needs player fights, which are allowed only through free PvP.
 
+## Rules for attack pets
+
+- The scroll names a model of level 1. Every level is the next model of the same family, up to 140, with its own HP and skill. A new level therefore shows the pet again with a new world ID.
+- The pet attacks only monsters: near the owner, in sight of the owner, outside towns. The owner must be alive. Every hit also passes `hostile_action_allowed`, with the owner as the attacker.
+- A hit uses the damage code of a common monster of the pet's level, with the pet's own skill and pause. The imbue, the weapon and the current action of the owner are not touched.
+- Damage and threat belong to the owner, so kills, drops, quests and experience count as if the owner had struck.
+- The pet earns its own experience for its part of the damage. The owner loses nothing by it.
+- Experience and hunger wait while another change of the pet is being stored.
+- A starving pet does not fight. The client blocks this too.
+- **The pet cannot be hurt.** Monsters attack the owner. So it never dies, HP potions for pets are refused, and the revival item has no use yet. The dead state of a scroll (4) is in the codec but never sent.
+
 ## Local choices
 
 | Rule | Value |
@@ -82,6 +109,11 @@ Goods in an item record carry the name of the player who bought them. We send th
 | Party share of an item to its owner | Into the pet's bag |
 | Lifetime of a transport | None. The scroll data says 4320 minutes, and no message tells the client about it |
 | Distance in a goods trade | The transport within 200 units of its owner |
+| Reach of an attack pet | It accepts a target within 500 units of its owner and gives up at 700 |
+| Pause between hits | The longest of swing, cooldown and delay in the skill data, at least 1 second |
+| Experience of a pet | The player formula at the level of the pet, for its part of the damage, without the bonus for strong monsters |
+| Highest level of a pet | The `max-level` of the server |
+| Hunger | 20 of 10000 every minute while the pet is out. Food gives its value as percent of a full stomach |
 | Price of goods | 10000 to buy and 5000 to sell, everywhere. Both come from the item data. A trade therefore only costs gold until price rules exist |
 | Count in one purchase | One stack, into one slot |
 
@@ -89,15 +121,16 @@ Goods in an item record carry the name of the player who bought them. We send th
 
 | ID | What is missing |
 | --- | --- |
-| 7421, 7425, 7427, 7547 | These belong to fellow pets. The 30C8 form for that kind (type 9) has not been read, so the pet cannot be shown |
-| 725A | Empty request. B25A is 1, or a status and a u16. What it asks for is unknown |
-| 70C6 | Crest u32. B0C6 is 1, or a status and a u16. The upload it belongs to is not built |
+| 7421, 7425, 7427, 7547 | These belong to fellow pets. See below |
+| 725A | Empty request. The pet window sends it to dismiss a companion of kind 5 (00AC7FB8). No system here creates such a companion, so it is never sent |
 | 70C7 | NPC u32, 3 u8. B0C7 is 1 and a u8, or 2 and a u16. The service is unknown |
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. The service is unknown |
 | 715F | Two u32, then a kind u8 with more data. Neither the kinds nor the reply are understood |
-| Attack pets | The 30C8 form is read. The 30C9 forms for experience (3) and hunger (4), feeding, revival and pet attacks are not |
+| Hurting, killing and reviving attack pets | Monsters can only fight players. The revival item (scroll slot u8 after a second pet scroll check, 00885220) and potions wait for that |
 | 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |
 | Robbery | Goods on the ground and attacks on a transport are not built |
+
+**Fellow pets (kind 9).** The first message is read now (00742620): the common start, HP u32, second value u32, experience u64, level u8, satiety u32, a u16, a u32, learned skills as 30 bits (u32), settings u32, name, bag size, bag count and items, owner u32, a u8 and the scroll slot u8. Three things are missing. The meaning of the u16, the u32 and the last u8 is not known. The client also expects fourteen combat values for the pet in 30CA (007430B0), and the rules that make them from level, item set and skills exist only on the original server. The same is true for the cost and effect of each skill. A fellow without them would show wrong values, so its scrolls are refused and its requests stay unhandled.
 
 An expired scroll with an empty bag cannot be thrown away. It takes a slot until its time is extended.
 
@@ -122,3 +155,11 @@ For transports, turn on `jobs` too:
 4. Try a return scroll, a gate and taking off the outfit. All must fail.
 5. Dismiss the transport and try the return scroll again. It must still fail.
 6. Walk to another trade merchant, summon and sell. Log in again and compare goods and gold.
+
+For attack pets:
+
+1. Use the flute at level 5 or higher. The window shows level 1, no experience and a full stomach.
+2. Select a monster and order an attack. Check the animation, the damage numbers and that the monster fights the owner.
+3. Kill it with the pet. The experience of owner and pet both grow. Go on until the pet reaches level 2. It disappears and comes back with the new level.
+4. Order the pet back during a fight. Order an attack on another player and in a town. Both must fail.
+5. Wait some minutes, feed it, then log in again and compare level, experience and hunger.

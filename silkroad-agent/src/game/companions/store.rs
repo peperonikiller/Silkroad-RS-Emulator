@@ -1,4 +1,4 @@
-use super::pet::{Kind, Pet, PetKeeper};
+use super::pet::{Kind, Pet, PetKeeper, FULL_HUNGER};
 use crate::comp::inventory::{apply_inventory_tx, item_from_stored};
 use crate::comp::player::Player;
 use crate::persistence::{retry_rolled_back, ProgressionWrites, WriteOutcome};
@@ -18,15 +18,18 @@ pub(crate) struct StoredPet {
     name: String,
     settings: i64,
     expires_at: i64,
+    experience: i64,
+    hunger: i32,
     items: Vec<CharacterWorldItem>,
 }
 
-type PetRow = (i64, i32, i32, String, i64, i64);
+type PetRow = (i64, i32, i32, String, i64, i64, i64, i32);
 type ItemRow = (i64, i16, i32, i16, Option<i64>, i16, Option<i32>, Vec<i64>, i16, Vec<i64>);
 
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>, sqlx::Error> {
     let pets: Vec<PetRow> = sqlx::query_as(
-        "SELECT id, scroll_ref, model_ref, name, settings, expires_at FROM character_pets WHERE character_id = $1",
+        "SELECT id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger
+         FROM character_pets WHERE character_id = $1",
     )
     .bind(character as i32)
     .fetch_all(pool)
@@ -57,13 +60,15 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
     }
     Ok(pets
         .into_iter()
-        .map(|(id, scroll_ref, model_ref, name, settings, expires_at)| StoredPet {
+        .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger)| StoredPet {
             id,
             scroll_ref,
             model_ref,
             name,
             settings,
             expires_at,
+            experience,
+            hunger,
             items: items.remove(&id).unwrap_or_default(),
         })
         .collect())
@@ -90,6 +95,8 @@ fn restore(row: StoredPet) -> Option<Pet> {
     let mut pet = Pet::new(row.id as u64, row.scroll_ref as u32, kind, model, row.expires_at);
     pet.name = row.name;
     pet.settings = row.settings as u32;
+    pet.experience = row.experience.max(0) as u64;
+    pet.hunger = row.hunger.clamp(0, FULL_HUNGER as i32) as u32;
     for item in &row.items {
         if !pet.bag.restore(item.slot, item_from_stored(item)?) {
             return None;
@@ -108,6 +115,8 @@ pub(super) struct PetWrite {
     name: String,
     settings: i64,
     expires_at: i64,
+    experience: i64,
+    hunger: i32,
     slots: Vec<(u8, Option<Item>)>,
 }
 
@@ -121,6 +130,8 @@ impl PetWrite {
             name: pet.name.clone(),
             settings: i64::from(pet.settings),
             expires_at: pet.expires_at,
+            experience: pet.experience.min(i64::MAX as u64) as i64,
+            hunger: pet.hunger as i32,
             slots: pet.bag.take_changes(),
         }
     }
@@ -128,10 +139,12 @@ impl PetWrite {
     async fn apply(&self, tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), sqlx::Error> {
         // RETURNING makes a number that belongs to somebody else an error.
         sqlx::query(
-            "INSERT INTO character_pets AS p (id, character_id, scroll_ref, model_ref, name, settings, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+            "INSERT INTO character_pets AS p (id, character_id, scroll_ref, model_ref, name, settings, expires_at,
+                 experience, hunger)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (id) DO UPDATE SET
-                 name = EXCLUDED.name, settings = EXCLUDED.settings, expires_at = EXCLUDED.expires_at
+                 name = EXCLUDED.name, settings = EXCLUDED.settings, expires_at = EXCLUDED.expires_at,
+                 model_ref = EXCLUDED.model_ref, experience = EXCLUDED.experience, hunger = EXCLUDED.hunger
              WHERE p.character_id = EXCLUDED.character_id AND p.scroll_ref = EXCLUDED.scroll_ref
              RETURNING id",
         )
@@ -142,6 +155,8 @@ impl PetWrite {
         .bind(&self.name)
         .bind(self.settings)
         .bind(self.expires_at)
+        .bind(self.experience)
+        .bind(self.hunger)
         .fetch_one(&mut **tx)
         .await?;
         for (slot, item) in &self.slots {
@@ -233,6 +248,10 @@ pub(super) fn save(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &P
 
 #[cfg(test)]
 impl StoredPet {
+    pub(super) fn growth(&self) -> (i64, i32) {
+        (self.experience, self.hunger)
+    }
+
     /// Slot, item and count of the stored bag.
     pub(super) fn stacks(&self) -> Vec<(u8, u32, u16)> {
         self.items.iter().map(|item| (item.slot, item.reference_id, item.amount)).collect()

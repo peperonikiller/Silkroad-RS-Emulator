@@ -51,6 +51,8 @@ pub(super) enum Effect {
     /// An item that leaves the character. It appears once it is stored.
     Drop { operation: Operation, spawn: Option<SpawnDrop> },
     Extend { slot: u8, remaining: u16, type_id: [u8; 4], scroll: MainInventorySlot },
+    /// An attack pet ate something.
+    Feed { slot: u8, remaining: u16, type_id: [u8; 4] },
     /// Goods bought or sold. The answer already names slot and count.
     Trade { payment: Payment, reply: Reply },
 }
@@ -280,6 +282,17 @@ fn settle_one(
             };
             owner.client.send(PetScrollUpdate::new((*scroll).into(), &state));
         },
+        Effect::Feed { slot, remaining, type_id } => {
+            owner.client.send(ItemUseResponse::Success {
+                slot: *slot,
+                remaining_amount: *remaining,
+                type_id: *type_id,
+            });
+            if let Some(companion) = shown {
+                let change = CompanionChange::Hunger(change.pet.hunger);
+                owner.client.send(CompanionUpdate { companion, change });
+            }
+        },
         Effect::Trade { payment, reply } => {
             *owner.gold = GoldPouch::new(payment.after);
             owner.client.send(InventoryOperationResult::Success(reply.clone()));
@@ -290,7 +303,7 @@ fn settle_one(
 
 fn refuse(client: &Client, effect: &Effect) {
     match effect {
-        Effect::Summon { .. } | Effect::Extend { .. } => client.send(ItemUseResponse::Failure { error_code: BUSY }),
+        Effect::Summon { .. } | Effect::Extend { .. } | Effect::Feed { .. } => client.send(ItemUseResponse::Failure { error_code: BUSY }),
         Effect::Move(_) | Effect::Drop { .. } | Effect::Trade { .. } => client.send(InventoryOperationResult::Failure(Error::Busy)),
     }
 }
@@ -327,7 +340,8 @@ pub(super) fn use_items(
             owner.client.send(ItemUseResponse::Failure { error_code: BUSY });
             continue;
         }
-        let result = plan_use(&owner, &event.input, |kind| companions.active(event.player, kind).is_some());
+        let shown = |uid| companions.shown_to_owner(event.player, uid);
+        let result = plan_use(&owner, &event.input, |kind| companions.active(event.player, kind).is_some(), shown);
         match result {
             Err(error_code) => owner.client.send(ItemUseResponse::Failure { error_code }),
             Ok(Use::Store { bag, pet, effect }) => store.submit(event.player, &mut owner, bag, pet, effect),
@@ -355,7 +369,12 @@ enum Use {
     Store { bag: Vec<InventoryChange>, pet: Pet, effect: Effect },
 }
 
-fn plan_use(owner: &OwnerItem, request: &ItemUseRequest, summoned: impl Fn(Kind) -> bool) -> Result<Use, u16> {
+fn plan_use(
+    owner: &OwnerItem,
+    request: &ItemUseRequest,
+    summoned: impl Fn(Kind) -> bool,
+    shown: impl Fn(u32) -> Option<u64>,
+) -> Result<Use, u16> {
     let keeper = owner.keeper.as_deref().ok_or(BUSY)?;
     let (slot, item) = item_in_bag(&owner.inventory, request.slot).ok_or(INVALID_ITEM)?;
     let reference = item.reference;
@@ -375,6 +394,21 @@ fn plan_use(owner: &OwnerItem, request: &ItemUseRequest, summoned: impl Fn(Kind)
             remaining: bag.get_item_at(slot).map_or(0, Item::stack_size),
             type_id: request.type_id,
             scroll,
+        };
+        return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
+    }
+    if is_pet_food(reference) {
+        // The world ID of the pet (00885220).
+        let uid = request.extra.as_slice().try_into().map(u32::from_le_bytes).map_err(|_| INVALID_ITEM)?;
+        let pet = shown(uid).and_then(|id| keeper.get(id)).filter(|pet| pet.kind == Kind::Attack);
+        let mut pet = pet.ok_or(INVALID_ITEM)?.clone();
+        let percent = u32::try_from(reference.params[0]).ok().filter(|&percent| percent > 0).ok_or(INVALID_ITEM)?;
+        pet.feed(percent).ok_or(NOT_HUNGRY)?;
+        bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
+        let effect = Effect::Feed {
+            slot: request.slot,
+            remaining: bag.get_item_at(slot).map_or(0, Item::stack_size),
+            type_id: request.type_id,
         };
         return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
     }
@@ -404,7 +438,7 @@ fn plan_use(owner: &OwnerItem, request: &ItemUseRequest, summoned: impl Fn(Kind)
     let expires_at = match kind {
         Kind::Pickup => extended(0, unix_now(), reference.params[0] as i64).ok_or(INVALID_ITEM)?,
         // The client shows no time for a transport, so it has no end.
-        Kind::Transport => i64::MAX,
+        Kind::Transport | Kind::Attack => i64::MAX,
     };
     let id = loop {
         let id = rand::rng().random_range(1..=i64::MAX as u64);
@@ -413,7 +447,7 @@ fn plan_use(owner: &OwnerItem, request: &ItemUseRequest, summoned: impl Fn(Kind)
         }
     };
     let pet = Pet::new(id, reference.common.ref_id, kind, model, expires_at);
-    if pet.bag.size() == 0 {
+    if pet.bag.size() == 0 && kind != Kind::Attack {
         return Err(INVALID_ITEM);
     }
     bag.put_item_at(slot, Item { variance: Some(id), ..item }).map_err(|_| INVALID_ITEM)?;
@@ -567,6 +601,8 @@ pub(super) fn valid_name(name: &str) -> bool {
 
 pub(super) fn pet_requests(
     mut dismissals: MessageReader<PlayerInputEvent<PetDismissRequest>>,
+    mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
+    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     mut names: MessageReader<PlayerInputEvent<PetRenameRequest>>,
     mut settings: MessageReader<PlayerInputEvent<PetSettingsRequest>>,
     mut owners: Query<Owner>,
@@ -575,9 +611,20 @@ pub(super) fn pet_requests(
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) {
-    for event in dismissals.read() {
-        let Ok(owner) = owners.get_mut(event.player) else { continue };
-        let pet = companions.shown_to_owner(event.player, event.input.pet);
+    // The client sends one request for transports and one for all other pets.
+    let dismissals = dismissals.read().map(|event| (event.player, event.input.pet, false));
+    let releases = releases.read().map(|event| (event.player, event.input.pet, true));
+    for (player, uid, transport) in dismissals.chain(releases) {
+        // The riding system answers for its horses.
+        #[cfg(feature = "riding-horses")]
+        if transport && rides.has_vehicle(player, uid) {
+            continue;
+        }
+        let Ok(owner) = owners.get_mut(player) else { continue };
+        let pet = companions
+            .shown_to_owner(player, uid)
+            .and_then(|id| owner.keeper.as_ref()?.get(id))
+            .filter(|pet| (pet.kind == Kind::Transport) == transport);
         let error = if pet.is_none() {
             Some(INVALID_ITEM)
         } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked) {
@@ -586,11 +633,19 @@ pub(super) fn pet_requests(
             None
         };
         if let Some(reason) = error {
-            owner.client.send(PetDismissResponse::Failure { reason });
+            if transport {
+                owner.client.send(PetReleaseResponse::Failure { reason });
+            } else {
+                owner.client.send(PetDismissResponse::Failure { reason });
+            }
             continue;
         }
-        owner.client.send(PetDismissResponse::Success);
-        companions.dismiss(event.player, event.input.pet);
+        if transport {
+            owner.client.send(PetReleaseResponse::Success);
+        } else {
+            owner.client.send(PetDismissResponse::Success);
+        }
+        companions.dismiss(player, uid);
     }
     for event in names.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
@@ -614,10 +669,10 @@ pub(super) fn pet_requests(
     for event in settings.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
         let PetSettingsRequest { pet: uid, kind, settings } = event.input;
-        let shown = companions.shown_to_owner(event.player, uid).filter(|_| kind == PICKUP_SETTINGS);
+        let shown = companions.shown_to_owner(event.player, uid);
         let pet = owner.keeper.as_deref_mut().filter(|keeper| !keeper.locked);
         let pet = pet.zip(shown).and_then(|(keeper, id)| keeper.get_mut(id));
-        let Some(pet) = pet.filter(|pet| pet.kind == Kind::Pickup) else {
+        let Some(pet) = pet.filter(|pet| matches!((pet.kind, kind), (Kind::Pickup, PICKUP_SETTINGS) | (Kind::Attack, COMMAND_SETTINGS))) else {
             owner.client.send(PetSettingsResponse::Failure { reason: INVALID_ITEM });
             continue;
         };

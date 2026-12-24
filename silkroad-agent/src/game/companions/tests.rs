@@ -295,10 +295,13 @@ async fn a_pet_and_its_bag_are_stored_together() {
     let migration = include_str!("../../../../migrations/20261227000003_companions.sql");
     let tables = format!(
         "CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING ALL);
-         CREATE TEMP TABLE characters (id integer PRIMARY KEY);
-         INSERT INTO characters VALUES (1), (2);
+         CREATE TEMP TABLE characters (id integer PRIMARY KEY, gold bigint NOT NULL DEFAULT 100);
+         INSERT INTO characters (id) VALUES (1), (2);
+         {}
          {}",
-        migration.replace("CREATE TABLE", "CREATE TEMP TABLE")
+        migration.replace("CREATE TABLE", "CREATE TEMP TABLE"),
+        // Temporary tables come before stored ones of the same name.
+        include_str!("../../../../migrations/20261227000006_pet_growth.sql"),
     );
     sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
     let mut pet = pet();
@@ -321,6 +324,17 @@ async fn a_pet_and_its_bag_are_stored_together() {
     let write = store::PetWrite::of(1, &mut pet);
     assert!(store::commit(&pool, &write, &[], None).await == WriteOutcome::Stored);
     assert!(load(&pool, 1).await.unwrap()[0].stacks().is_empty());
+
+    // Growth and a payment. A wallet that differs stops everything.
+    let gold = "SELECT gold FROM characters WHERE id = 1";
+    (pet.experience, pet.hunger) = (77, 5000);
+    let write = store::PetWrite::of(1, &mut pet);
+    let pay = |before, after| Some(store::Payment { before, after });
+    assert!(store::commit(&pool, &write, &[], pay(99, 1)).await == WriteOutcome::Uncertain);
+    assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (0, 10_000));
+    assert!(store::commit(&pool, &write, &[], pay(100, 40)).await == WriteOutcome::Stored);
+    assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (77, 5000));
+    assert_eq!(sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap(), 40);
 }
 
 pub(super) struct Game {
@@ -337,6 +351,8 @@ impl Game {
             .acquire_timeout(Duration::from_millis(100))
             .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
         let mut app = App::new();
+        #[cfg(feature = "riding-horses")]
+        app.init_resource::<crate::game::mounts::Rides>();
         app.insert_resource(TaskCreator::from(runtime.clone()))
             .insert_resource::<DbPool>(pool.into())
             .init_resource::<Time>()
@@ -354,6 +370,7 @@ impl Game {
             .add_message::<PlayerInputEvent<InventoryOperation>>()
             .add_message::<PlayerInputEvent<CompanionRequest>>()
             .add_message::<PlayerInputEvent<PetDismissRequest>>()
+            .add_message::<PlayerInputEvent<PetReleaseRequest>>()
             .add_message::<PlayerInputEvent<PetRenameRequest>>()
             .add_message::<PlayerInputEvent<PetSettingsRequest>>()
             .add_systems(
@@ -367,7 +384,7 @@ impl Game {
                 )
                     .chain(),
             )
-            .add_systems(PostUpdate, world::replicate);
+            .add_systems(PostUpdate, show::replicate);
         Self { app, runtime }
     }
 

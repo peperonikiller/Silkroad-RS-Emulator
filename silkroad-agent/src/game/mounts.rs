@@ -18,7 +18,7 @@ use silkroad_definitions::type_id::{
 };
 use silkroad_game_base::{Inventory, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::{
-    companions::{CompanionChange, CompanionInfo, CompanionUpdate},
+    companions::{CompanionChange, CompanionInfo, CompanionUpdate, PetReleaseRequest, PetReleaseResponse},
     mounts::*,
     movement::{MovementTarget, PlayerMovementRequest},
     spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData},
@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Rides>()
         .add_message::<PlayerInputEvent<RideRequest>>()
+        .add_message::<PlayerInputEvent<PetReleaseRequest>>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
         .add_systems(PreUpdate, commands.before(AgentSet::Input))
         .add_systems(
@@ -102,6 +103,12 @@ impl Rides {
     pub(crate) fn actor(&self, owner: Entity, rider: GameEntity) -> GameEntity {
         self.0.get(&owner).map_or(rider, |ride| ride.horse.object)
     }
+
+    /// Also true while the horse is leaving.
+    pub(crate) fn has_vehicle(&self, owner: Entity, vehicle: u32) -> bool {
+        self.0.get(&owner).is_some_and(|ride| ride.horse.object.unique_id == vehicle)
+    }
+
     pub(crate) fn speed(&self, owner: Entity) -> Option<f32> {
         self.0.get(&owner).map(|ride| ride.horse.speeds.running_speed)
     }
@@ -161,10 +168,15 @@ impl Rides {
     }
 }
 
+fn halt(player: Entity, pos: &Position) -> PlayerInputEvent<PlayerMovementRequest> {
+    PlayerInputEvent::new(player, PlayerMovementRequest { kind: MovementTarget::direction(0, pos.rotation().into()) })
+}
+
 fn commands(
     mut rides: ResMut<Rides>,
     players: Query<(&Client, &Position, &Health, &ActiveStatusEffects), Without<Recovery>>,
     mut requests: MessageReader<PlayerInputEvent<RideRequest>>,
+    mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
     mut moves: MessageReader<PlayerInputEvent<CompanionRequest>>,
     mut motion: MessageWriter<PlayerInputEvent<PlayerMovementRequest>>,
 ) {
@@ -181,12 +193,19 @@ fn commands(
         } else {
             tracing::info!(vehicle = request.input.vehicle, "70CB dismount");
             ride.ending = true;
-            motion.write(PlayerInputEvent::new(
-                request.player,
-                PlayerMovementRequest {
-                    kind: MovementTarget::direction(0, pos.rotation().into()),
-                },
-            ));
+            motion.write(halt(request.player, pos));
+        }
+    }
+    // The dismiss button of the horse's window. The companion system answers
+    // for transports and unknown pets.
+    for request in releases.read() {
+        let Ok((client, pos, ..)) = players.get(request.player) else {
+            continue;
+        };
+        if let Some(ride) = rides.controlled(request.player, request.input.pet) {
+            ride.ending = true;
+            client.send(PetReleaseResponse::Success);
+            motion.write(halt(request.player, pos));
         }
     }
     for request in moves.read() {
@@ -367,5 +386,6 @@ fn riding_scroll_consumption_and_control() {
         assert_eq!(bag.get_item_at(slot).unwrap().stack_size(), 1);
         rides.controlled(owner, horse.unique_id).unwrap().ending = true;
         assert!(rides.controlled(owner, horse.unique_id).is_none());
+        assert!(rides.has_vehicle(owner, horse.unique_id) && !rides.has_vehicle(Entity::from_bits(6), horse.unique_id));
     }
 }

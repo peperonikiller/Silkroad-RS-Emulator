@@ -13,16 +13,23 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 const MAX_PET_BAG: u32 = PET_BAG_PAGE as u32 * 5;
 const MAX_CARGO: u32 = 250;
 
+/// The client divides by this to show the hunger of an attack pet (00885220).
+pub(super) const FULL_HUNGER: u32 = 10_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     Pickup,
     Transport,
+    Attack,
 }
 
 impl Kind {
+    pub const ALL: [Self; 3] = [Self::Pickup, Self::Transport, Self::Attack];
+
     pub fn of_model(model: &RefCharacterData) -> Option<Self> {
         match model.common.type_id {
             TypeId(1, 2, 3, 2) => Some(Self::Transport),
+            TypeId(1, 2, 3, 3) => Some(Self::Attack),
             TypeId(1, 2, 3, 4) => Some(Self::Pickup),
             _ => None,
         }
@@ -30,6 +37,7 @@ impl Kind {
 
     pub fn of_scroll(reference: &RefItemData) -> Option<Self> {
         match reference.common.type_id {
+            TypeId(3, 2, 1, 1) => Some(Self::Attack),
             TypeId(3, 2, 1, 2) => Some(Self::Pickup),
             TypeId(3, 2, 1, 4) => Some(Self::Transport),
             _ => None,
@@ -189,6 +197,10 @@ pub(crate) struct Pet {
     /// Opaque to the server: the options of the client's pickup window.
     pub settings: u32,
     pub expires_at: i64,
+    /// Since the last level. The level belongs to the model.
+    pub experience: u64,
+    /// Zero is starving.
+    pub hunger: u32,
     pub(super) bag: PetBag,
 }
 
@@ -203,6 +215,8 @@ impl Pet {
             name: String::new(),
             settings: 0,
             expires_at,
+            experience: 0,
+            hunger: FULL_HUNGER,
             bag: PetBag::new(bag_size(model, largest)),
         }
     }

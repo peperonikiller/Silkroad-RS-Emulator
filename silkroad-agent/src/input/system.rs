@@ -203,6 +203,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             MagicPopPlayRequest,
             silkroad_protocol::mounts::CompanionRequest,
             silkroad_protocol::companions::PetDismissRequest,
+            silkroad_protocol::companions::PetReleaseRequest,
             silkroad_protocol::companions::PetRenameRequest,
             silkroad_protocol::companions::PetSettingsRequest,
             silkroad_protocol::jobs::JobRequest,

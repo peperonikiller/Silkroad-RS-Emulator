@@ -2,11 +2,15 @@
 //! their lifetime. Transports: their cargo and the trade in goods.
 //! See docs/systems/companions.md.
 mod cargo;
+mod combat;
 mod commands;
 mod pet;
+mod show;
 mod store;
 #[cfg(test)]
 mod cargo_tests;
+#[cfg(test)]
+mod combat_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
 mod world;
@@ -24,13 +28,14 @@ use silkroad_definitions::type_id::TypeId;
 use silkroad_game_base::{Inventory, Item, MainInventorySlot};
 use silkroad_protocol::companions::*;
 use silkroad_protocol::inventory::ItemUseRequest;
-use silkroad_protocol::mounts::CompanionRequest;
+use silkroad_protocol::mounts::{CompanionRequest, COMPANION_ATTACK};
 
 const INVALID_ITEM: u16 = 0x1803;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 const BUSY: u16 = 0x181e;
 const TRANSPORT_OUT: u16 = 0x185c;
 const TRANSPORT_NOT_USABLE: u16 = 0x1871;
+const NOT_HUNGRY: u16 = 0x18b3;
 const JOB_LEVEL_TOO_LOW: u16 = 0x188f;
 /// Shown when somebody with a transport tries to teleport.
 pub(crate) const NO_TELEPORT_WITH_TRANSPORT: u16 = 0x185e;
@@ -41,6 +46,7 @@ pub(crate) fn install(app: &mut App) {
         .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
         .add_message::<PlayerInputEvent<PetDismissRequest>>()
+        .add_message::<PlayerInputEvent<PetReleaseRequest>>()
         .add_message::<PlayerInputEvent<PetRenameRequest>>()
         .add_message::<PlayerInputEvent<PetSettingsRequest>>()
         .add_systems(
@@ -51,6 +57,8 @@ pub(crate) fn install(app: &mut App) {
                 commands::bag_operations,
                 commands::pet_requests,
                 world::advance,
+                combat::fight,
+                combat::grow,
             )
                 .chain()
                 .before(super::inventory::handle_inventory_input)
@@ -58,7 +66,7 @@ pub(crate) fn install(app: &mut App) {
         )
         .add_systems(
             PostUpdate,
-            world::replicate
+            show::replicate
                 .after(super::visibility::player_visibility_update)
                 .after(super::join::load_finished)
                 .before(SynchronizationStage::Distribution)
@@ -86,6 +94,11 @@ fn is_pickup_pet_scroll(reference: &RefItemData) -> bool {
     reference.common.type_id == TypeId(3, 2, 1, 2)
 }
 
+/// Food for attack pets. Param5 marks the food of fellow pets (00885220).
+fn is_pet_food(reference: &RefItemData) -> bool {
+    reference.common.type_id == TypeId(3, 3, 1, 9) && reference.extra_params[0] != 1
+}
+
 fn is_time_extension(reference: &RefItemData) -> bool {
     reference.common.type_id == TypeId(3, 3, 13, 12)
 }
@@ -106,7 +119,10 @@ pub(crate) fn is_used_scroll(item: &Item) -> bool {
 /// Whether this system answers the item use instead of the general handler.
 pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool {
     item_in_bag(bag, request.slot)
-        .is_some_and(|(_, item)| Kind::of_scroll(item.reference).is_some() || is_time_extension(item.reference))
+        .is_some_and(|(_, item)| {
+            let reference = item.reference;
+            Kind::of_scroll(reference).is_some() || is_time_extension(reference) || is_pet_food(reference)
+        })
 }
 
 fn item_in_bag(bag: &Inventory, raw: u8) -> Option<(MainInventorySlot, Item)> {

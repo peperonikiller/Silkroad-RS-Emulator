@@ -88,6 +88,7 @@ pub(crate) fn strike(
         }
         next.1 = now + delay;
         damage.write(DamageReceiveEvent {
+            pet: None,
             source: EntityReference(e, *id),
             target,
             primary: target,

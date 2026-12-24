@@ -97,7 +97,25 @@ pub enum CompanionChange {
     Model(u32),
 }
 
-/// Put a pet away (sender 00D3CD70).
+/// Send a horse or a transport away (sender 00D3E1F0, called by the pet window
+/// at 00AC7F89 and 00AC7ED7 and by its question at 0087BED2).
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x70C6)]
+pub struct PetReleaseRequest {
+    pub pet: u32,
+}
+
+/// 00DD78F0.
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0xB0C6)]
+pub enum PetReleaseResponse {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { reason: u16 },
+}
+
+/// Put any other pet away (sender 00D3CD70).
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x7116)]
 pub struct PetDismissRequest {
@@ -133,6 +151,9 @@ pub enum PetRenameResponse {
 /// `kind` of 7420 for the pickup window. The client stops if a reply names
 /// this kind for any other companion type.
 pub const PICKUP_SETTINGS: u8 = 2;
+/// `kind` of 7420 for the command window (00AC7440). The client stops if a reply
+/// names it for a companion without that window (00754B50).
+pub const COMMAND_SETTINGS: u8 = 1;
 
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x7420)]
@@ -202,12 +223,14 @@ pub fn register_agent_packets(
     builder
         .register_incoming::<CompanionRequest>()
         .register_incoming::<PetDismissRequest>()
+        .register_incoming::<PetReleaseRequest>()
         .register_incoming::<PetRenameRequest>()
         .register_incoming::<PetSettingsRequest>()
         .register_outgoing::<CompanionResponse>()
         .register_outgoing::<CompanionInfo>()
         .register_outgoing::<CompanionUpdate>()
         .register_outgoing::<PetDismissResponse>()
+        .register_outgoing::<PetReleaseResponse>()
         .register_outgoing::<PetRenameResponse>()
         .register_outgoing::<PetSettingsResponse>()
         .register_outgoing::<PetScrollUpdate>()
@@ -251,6 +274,10 @@ mod tests {
         );
         exact(PetDismissRequest { pet: PET }, &[4, 3, 2, 1]);
         exact(PetDismissResponse::Success, &[1]);
+        assert_eq!((PetReleaseRequest::ID, PetReleaseResponse::ID), (0x70C6, 0xB0C6));
+        exact(PetReleaseRequest { pet: PET }, &[4, 3, 2, 1]);
+        exact(PetReleaseResponse::Success, &[1]);
+        exact(PetReleaseResponse::Failure { reason: 0x1803 }, &[2, 3, 0x18]);
         exact(PetDismissResponse::Failure { reason: 0x1803 }, &[2, 3, 0x18]);
         exact(PetRenameRequest { pet: PET, name: "Bo".into() }, &[4, 3, 2, 1, 2, 0, b'B', b'o']);
         exact(PetRenameResponse::Success, &[1]);
@@ -261,6 +288,22 @@ mod tests {
             &[1, 4, 3, 2, 1, 2, 0x80, 0, 0, 0],
         );
         exact(PetSettingsResponse::Failure { reason: 3 }, &[2, 3, 0]);
+    }
+
+    /// 00AC7440 writes both commands, 00D998C0 reads the refusal.
+    #[test]
+    fn commands_for_an_attack_pet() {
+        use crate::mounts::{COMPANION_ATTACK, COMPANION_FOLLOW};
+        let command = |operation, payload: &[u8]| CompanionRequest { vehicle: 7, operation, payload: payload.to_vec() };
+        assert_eq!(command(COMPANION_ATTACK, &[1, 2, 0, 0]).attack(), Some(513));
+        assert_eq!(command(COMPANION_ATTACK, &[1, 2, 0]).attack(), None);
+        assert_eq!(command(COMPANION_ATTACK, &[1, 2, 0, 0]).pickup(), None);
+        assert!(command(COMPANION_FOLLOW, &[]).follow() && !command(COMPANION_FOLLOW, &[1]).follow());
+        let refusal =
+            CompanionResponse::Failure { operation: COMPANION_ATTACK, reason: 0x3006, vehicle: 7, item: None };
+        let mut bytes = bytes::BytesMut::new();
+        refusal.write_to(&mut bytes, &Default::default()).unwrap();
+        assert_eq!(&bytes[..], [2, 2, 6, 0x30, 7, 0, 0, 0]);
     }
 
     #[test]

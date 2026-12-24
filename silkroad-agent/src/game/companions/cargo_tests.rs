@@ -283,3 +283,22 @@ fn transports_and_goods_of_the_client_data_can_be_traded() {
     println!("{scrolls} transport scrolls, {merchants} goods");
     assert_eq!((scrolls, merchants), (45, 28));
 }
+
+#[test]
+fn a_transport_leaves_through_its_own_request_only() {
+    let mut game = Game::new();
+    let (owner, peer) = game.carter(3);
+    game.lead(owner);
+    let uid = game.cart(owner).unwrap();
+    let answers = |peer: &skrillax_server::DetachedPeer| -> Vec<bool> {
+        std::iter::from_fn(|| peer.sent())
+            .filter_map(|packet| packet.into_packet::<PetReleaseResponse>().ok())
+            .map(|answer| matches!(answer, PetReleaseResponse::Success))
+            .collect()
+    };
+    game.send(owner, PetDismissRequest { pet: uid });
+    game.send(owner, PetReleaseRequest { pet: uid + 1 });
+    assert_eq!((answers(&peer), game.cart(owner)), (vec![false], Some(uid)));
+    game.send(owner, PetReleaseRequest { pet: uid });
+    assert_eq!((answers(&peer), game.cart(owner)), (vec![true], None));
+}

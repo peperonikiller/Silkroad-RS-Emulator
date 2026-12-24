@@ -30,7 +30,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 70BA | 1 | 00D48580 | 00DA2AA0 | Stall management · `UIIT_STT_STALL_CONDITION_END` | Open |
 | 70C0 | 1 | 00893BD0 | 00DB8990 | Interacted object ID (u32) from `0085E520`, service unresolved | Open |
 | 70C5 | 16 | 00741120, 0075D5D0, 0087A5D0, 00880030, 00AA8410, 00AC7440, 00C0ADD0, 00C893D0, 00D89590, 00D89740, 00D89930, 00DCF190 | 00D998C0 | Companion commands | [Mount movement only](riding-horses.md), opt-in |
-| 70C6 | 1 | 00D3E1F0 | 00DD78F0 | Crest registration | Open |
+| 70C6 | 1 | 00D3E1F0 | 00DD78F0 | Dismiss a horse or transport, see [companions](systems/companions.md) | Built |
 | 70C7 | 1 | 00D3BF90 | 00DD4B60 | Interacted object ID (u32) and byte 3. Success reads one more byte, failure reads a u16. Service unresolved | Open |
 | 70CB | 1 | 00D47EC0 | 00DD4C60 | [Mount state](riding-horses.md) | Opt-in, live check pending |
 | 70D8 | 1 | 00D46F00 | 00DC1CF0 | Current quest confirmation · `snd_quest` | Implemented with checks |
@@ -50,7 +50,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7112 | 1 | 00D3DB30 | 00DB8F60 | Unresolved | Open |
 | 7113 | 1 | 00D40580 | 00DBC990 | Unresolved | Open |
 | 7114 | 1 | 00D40630 | 00DBC9F0 | Guild war · `UIIT_CTL_GUILDWAR_NOTCOMPENSATION` | Open |
-| 7116 | 1 | 00D3CD70 | 00DD3C10 | Unresolved | Open |
+| 7116 | 1 | 00D3CD70 | 00DD3C10 | Dismiss a pickup or attack pet, see [companions](systems/companions.md) | Built |
 | 7117 | 2 | 00ACA900, 00E587D0 | 00DD3C70 | Unresolved | Open |
 | 7121 | 1 | 00D48D70 | 00E0A5B0 | F10 deferred | Deferred |
 | 7150 | 3 | 00D47850, 00D47940, 00D47A90 | 00DA3320 | Reinforcement and elixirs | [Agent tested, official UI pending](alchemy.md) |
@@ -69,7 +69,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7256 | 1 | 00D40210 | 00DE4590 | Guild name grant · `UIIT_MSG_GUILD_NAME_GRANT_RESULT` | Open |
 | 7258 | 1 | 00D403F0 | 00DE4E40 | Guild contribution · `UIIT_MSG_GUILD_GP_SUBSCRIPION_RESULT` | Open |
 | 7259 | 1 | 00D2B060 | 00DE30A0 | Unresolved | Open |
-| 725A | 1 | 00D43260 | 00DE6CF0 | Unresolved | Open |
+| 725A | 1 | 00D43260 | 00DE6CF0 | Dismiss a companion of kind 5. Nothing creates one | Open |
 | 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Open |
 | 7420 | 1 | 00D3D790 | 00DD48B0 | Companion commands | Open |
 | 7421 | 1 | 00E56D40 | 00DD69B0 | Companion commands | Open |
