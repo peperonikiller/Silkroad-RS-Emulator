@@ -7,7 +7,6 @@ use crate::{
     tasks::TaskCreator,
 };
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_protocol::local_guild::*;
 use crate::comp::inventory::PlayerInventory;
 use crate::event::ClientDisconnectedEvent;
@@ -776,7 +775,7 @@ pub(super) fn handle(
                     && target.and_then(|t| npcs.get(t.entity()).ok()).is_some_and(|(n, loc, manager)| {
                         n.unique_id == uid
                             && manager.option_mask & CREATE_MASK != 0
-                            && loc.position().distance2(pos.position().0) < MAX_TARGET_DISTANCE
+                            && loc.gap_to(pos) < MAX_TARGET_DISTANCE
                     })
             })
         });
@@ -807,7 +806,7 @@ pub(super) fn handle(
             .is_some_and(|(npc, loc, manager)| {
                 manager.option_mask & CREATE_MASK != 0
                     && npc.unique_id == req.npc
-                    && loc.position().distance2(pos.position().0) < MAX_TARGET_DISTANCE
+                    && loc.gap_to(pos) < MAX_TARGET_DISTANCE
             });
         let refusal = if !at_manager || player.character.state != silkroad_game_base::SpawningState::Finished {
             Some((0x4c06, "Speak to a nearby Guild Manager."))

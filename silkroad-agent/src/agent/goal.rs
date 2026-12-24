@@ -280,6 +280,14 @@ pub(crate) fn apply_goal(
                 let range = AttackSkill::get_range_for_attack(skill, weapon.map(|item| item.reference)) + 15.0;
                 let range_squared = range.pow(2);
                 let range_to_target = position.distance_to(target_pos);
+                if range_to_target.is_infinite() {
+                    // It is in another copy of the map.
+                    if let Some(client) = client {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                    }
+                    goal.reset();
+                    continue;
+                }
                 let can_reach = stroll.is_none()
                     || navmesh.clear_segment(position.location(), target_pos.location(), |_| true);
 
@@ -388,6 +396,10 @@ pub(crate) fn apply_goal(
                 };
 
                 let range: f32 = range.get().into();
+                if target_pos.distance_to(position).is_infinite() {
+                    goal.reset();
+                    continue;
+                }
 
                 if target_pos.distance_to(position) <= range.powf(2.0) {
                     if idle.is_some() || moving.is_some() {
@@ -456,6 +468,13 @@ pub(crate) fn apply_goal(
                 }
                 let weapon = inventory.and_then(|bag| bag.weapon()).map(|item| item.reference);
                 let range = AttackSkill::get_range_for_attack(args.skill, weapon) + 15.0;
+                if position.distance_to(target_pos).is_infinite() {
+                    if let Some(client) = client {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                    }
+                    goal.reset();
+                    continue;
+                }
                 if position.distance_to(target_pos) <= range * range {
                     // Nothing is paid yet. The ordinary request path checks everything again.
                     requests.write(PlayerInputEvent::new(entity, PerformAction::Do(DoActionType::UseSkill {

@@ -3,7 +3,7 @@
 use super::cargo::{self, Deal, TRADE_RANGE};
 use super::pet::{may_be_carried, transfer, Kind, Pet, PetKeeper};
 use super::store::{self, Payment, PetWrite};
-use super::world::{flat, Companions};
+use super::world::{apart, Companions};
 use super::*;
 use crate::comp::exp::Leveled;
 use crate::comp::gold::GoldPouch;
@@ -422,6 +422,9 @@ fn plan_use(
         return Err(BUSY);
     }
     if kind == Kind::Transport {
+        if owner.position.copy_number() != 0 {
+            return Err(NO_VEHICLE_IN_DUNGEON);
+        }
         may_lead(owner, reference)?;
         if summoned(kind) {
             return Err(TRANSPORT_OUT);
@@ -507,7 +510,7 @@ pub(super) fn bag_operations(
                 let context = (owner.health, owner.shop.0, owner.shop.1);
                 let shop = merchant::shop_id(&lookup, &npcs, owner.position, npc_unique_id, context)
                     .ok_or(Error::InvalidTarget)?;
-                if flat(place, owner.position.position()) > TRADE_RANGE {
+                if apart(&place, owner.position) > TRADE_RANGE {
                     return Err(Error::TransportTooFar);
                 }
                 let before = owner.gold.amount();
@@ -581,7 +584,7 @@ pub(super) fn plan_operation(
             let item = *pet.bag.get(slot).ok_or(Error::InvalidTarget)?;
             crate::game::inventory::check_public_drop(&item)?;
             pet.bag.set(slot, None);
-            let mut spawn = SpawnDrop::new(item, position.location(), None);
+            let mut spawn = SpawnDrop::new(item, &position, None);
             spawn.fallback_y = position.as_protocol().pos_y;
             Effect::Drop { operation, spawn: Some(spawn) }
         },

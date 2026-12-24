@@ -12,7 +12,6 @@ use crate::game::recovery::{available_return_point, has_city_route, ReturnGate};
 use crate::input::PlayerInputEvent;
 use crate::world::EntityLookup;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use derive_more::Deref;
 use silkroad_protocol::world::{
     NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityError, TargetEntityResponse, TargetEntityResult,
@@ -104,7 +103,7 @@ pub(crate) fn player_update_target(
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id) {
             if let Ok((target_pos, health, monster, npc, player, gate)) = target_lookup.get(target_entity) {
-                let distance = target_pos.position().distance2(pos.position().0);
+                let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
                 if distance >= MAX_TARGET_DISTANCE {
                     // Is this an adequate response?
@@ -280,14 +279,14 @@ pub(crate) fn open_npc_shop(
         };
         if player.character.state != silkroad_game_base::SpawningState::Finished
             || health.is_dead()
-            || npc_pos.position().distance2(position.position().0) >= MAX_TARGET_DISTANCE
+            || npc_pos.gap_to(position) >= MAX_TARGET_DISTANCE
             || !has_option(npc.option_mask, option)
             || (option == silkroad_protocol::world::NPC_OPTION_TALK_START && quests.is_none_or(QuestSession::busy))
             || (option == NPC_SHOP_OPTION && npc.menu != NpcMenu::Shop)
         {
             tracing::warn!(uid = event.input.unique_id, option, menu = ?npc.menu, mask = npc.option_mask,
                 joined = player.character.state == silkroad_game_base::SpawningState::Finished,
-                dead = health.is_dead(), meters = npc_pos.position().distance2(position.position().0).sqrt()/10.,
+                dead = health.is_dead(), meters = npc_pos.gap_to(position).sqrt()/10.,
                 "B046 rejected menu option");
             client.send(NpcTalkResponse::Failure { error: 0 });
             continue;

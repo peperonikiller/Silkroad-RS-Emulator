@@ -97,7 +97,7 @@ impl Pending {
         position: Position,
         result: Receiver<WriteOutcome>,
     ) {
-        let mut spawn = SpawnDrop::new(item, position.location(), None);
+        let mut spawn = SpawnDrop::new(item, &position, None);
         spawn.fallback_y = position.as_protocol().pos_y;
         self.0.push(Transfer {
             player,

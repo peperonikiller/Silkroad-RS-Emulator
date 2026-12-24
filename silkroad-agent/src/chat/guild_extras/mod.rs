@@ -40,7 +40,6 @@ use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use rules::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::guild_events::*;
@@ -303,7 +302,7 @@ fn at_manager(target: Option<&Target>, position: &Position, npcs: &Query<Npc, Wi
     target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(npc, place, manager)| {
         npc.unique_id == uid
             && manager.option_mask & CREATE_MASK != 0
-            && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+            && place.gap_to(position) < MAX_TARGET_DISTANCE
     })
 }
 
@@ -508,7 +507,7 @@ fn alliances(
     let near = |a: Entity, b: Entity| {
         matches!((players.get(a), players.get(b)), (Ok(a), Ok(b))
             if [&a, &b].iter().all(|p| p.1.character.state == SpawningState::Finished && !p.4.is_dead())
-                && a.3.position().distance2(b.3.position().0) < MAX_TARGET_DISTANCE)
+                && a.3.gap_to(&b.3) < MAX_TARGET_DISTANCE)
     };
     for reply in answers.read().filter(|reply| reply.owner == Owner::Guild) {
         let Some(offer) = directory.2.remove(&reply.player) else { continue };

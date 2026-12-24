@@ -549,6 +549,52 @@ fn area_hits_add_opponents_and_spare_the_party_and_everyone_else() {
         .unwrap();
 }
 
+/// Two groups at the same spot of a map, each in its own copy.
+#[test]
+fn nobody_reaches_into_another_copy_of_the_map() {
+    use crate::comp::pos::Copied;
+    let copy = |number| {
+        let number = std::num::NonZeroU32::new(number).unwrap();
+        field(0.).inside(Copied::new(number, jangan().position()))
+    };
+    let skill = strike(vec![]);
+    for (theirs, reached) in [(copy(1), true), (copy(2), false), (field(0.), false)] {
+        let mut app = arena();
+        app.add_systems(Update, (apply_goal, run_transitions).chain());
+        let (a, _pa) = player(&mut app, 1, 0, copy(1));
+        let monster = mob(&mut app, 2, theirs);
+        for goal in [AgentGoal::attacking_with(monster.0, skill), AgentGoal::casting(monster.0, skill)] {
+            let debuff = matches!(goal, AgentGoal::Casting(_));
+            app.world_mut().get_mut::<GoalTracker>(a.0).unwrap().switch_goal(goal);
+            put(&mut app, a, Idle);
+            step(&mut app, 10);
+            let sent = app.world_mut().resource_mut::<Messages<PlayerInputEvent<PerformAction>>>().drain().count();
+            assert_eq!(sent, usize::from(reached && debuff));
+            if !debuff {
+                assert_eq!(app.world().entity(a.0).contains::<PerformingSkill>(), reached);
+                app.world_mut().entity_mut(a.0).remove::<PerformingSkill>();
+            }
+            if !reached {
+                assert!(!app.world().get::<GoalTracker>(a.0).unwrap().has_goal(), "nobody walks towards it");
+            }
+        }
+        // Players never fight in a copy, whatever their capes and contests are.
+        let (b, _pb) = player(&mut app, 3, 1, copy(1));
+        let (foe, _pf) = player(&mut app, 4, 2, theirs);
+        app.world_mut()
+            .run_system_once(move |fighters: Fighters| {
+                assert!(!fighters.allowed(b.0, foe.0) && !fighters.splash_allowed(b.0, foe.0));
+            })
+            .unwrap();
+        app.world_mut()
+            .run_system_once(move |kinds: Kinds, positions: Query<&mut Position>| {
+                assert!(!may_attack(b.0, foe.0, &kinds, &positions));
+                assert_eq!(may_attack(b.0, monster.0, &kinds, &positions), reached);
+            })
+            .unwrap();
+    }
+}
+
 #[test]
 fn party_members_can_still_choose_to_fight_each_other() {
     let mut app = arena();

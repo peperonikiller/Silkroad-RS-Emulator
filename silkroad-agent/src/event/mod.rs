@@ -63,6 +63,8 @@ pub(crate) struct EntityDeath {
 pub(crate) struct SpawnMonster {
     pub ref_id: u32,
     pub location: GlobalLocation,
+    /// Whose copy of the map it appears in. None is the open world.
+    pub beside: Option<crate::comp::pos::Position>,
     pub spawner: Option<SpawnedBy>,
     pub rarity: Option<silkroad_definitions::rarity::EntityRarity>,
 }

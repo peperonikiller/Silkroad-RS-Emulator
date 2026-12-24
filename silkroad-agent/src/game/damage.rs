@@ -395,6 +395,7 @@ pub(crate) fn attack_player(
             &mut GoalTracker,
             &mut AgentStateQueue,
             &RandomStroll,
+            &Position,
         ),
         (With<Monster>, Without<Dead>),
     >,
@@ -403,7 +404,7 @@ pub(crate) fn attack_player(
     mut events: MessageReader<DamageReceiveEvent>,
 ) {
     for event in events.read() {
-        let Ok((health, receiver, mut goal, mut state, stroll)) = query.get_mut(event.target.0) else {
+        let Ok((health, receiver, mut goal, mut state, stroll, place)) = query.get_mut(event.target.0) else {
             continue;
         };
         if health.is_dead() || stroll.returning {
@@ -422,13 +423,13 @@ pub(crate) fn attack_player(
             .filter(|&ent| {
                 players
                     .get(ent)
-                    .is_ok_and(|(_, pos)| stroll.in_pursuit_area(pos.location()))
+                    .is_ok_and(|(_, pos)| pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()))
             })
             .or_else(|| {
                 players
                     .get(event.source.0)
                     .ok()
-                    .filter(|(_, pos)| stroll.in_pursuit_area(pos.location()))
+                    .filter(|(_, pos)| pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()))
                     .map(|_| event.source.0)
             });
 

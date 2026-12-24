@@ -68,7 +68,8 @@ fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>) -> Fi
         id,
         team: pvp.map_or(0, FreePvp::team),
         // Without a position nobody can tell, so nobody may fight.
-        in_town: position.is_none_or(|position| is_town(position.location().region())),
+        // Players do not fight each other in a copy of a map either.
+        in_town: position.is_none_or(|position| is_town(position.location().region()) || position.copy_number() != 0),
         opponent: false,
     }
 }
@@ -130,6 +131,10 @@ pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, position
         let (player, monster, pvp, contests) = kinds.get(entity).ok()?;
         Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok())), monster, contests))
     };
+    let copy = |entity| positions.get(entity).ok().map(Position::copy_number);
+    if copy(source) != copy(target) {
+        return false;
+    }
     match (get(source), get(target)) {
         // Pets and NPCs are neither.
         (Some((Some(_), ..)), Some((None, false, _))) => false,

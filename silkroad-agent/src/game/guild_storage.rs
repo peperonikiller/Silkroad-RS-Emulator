@@ -22,7 +22,6 @@ use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::guild_extras::*;
 use silkroad_protocol::inventory::{InventoryOperationRequest, StorageDataChunk};
@@ -110,7 +109,7 @@ impl GuildStorage {
             && lookup
                 .get_entity_for_id(self.npc)
                 .and_then(place)
-                .is_some_and(|npc| npc.position().distance2(position.position().0) < MAX_TARGET_DISTANCE)
+                .is_some_and(|npc| npc.gap_to(position) < MAX_TARGET_DISTANCE)
     }
 
     fn send(&self, client: &Client) {
@@ -360,7 +359,7 @@ fn handle(
         let near = target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(npc, place, manager)| {
             npc.unique_id == event.input.npc
                 && manager.option_mask & CREATE_MASK != 0
-                && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+                && place.gap_to(position) < MAX_TARGET_DISTANCE
         });
         let guild = directory.0.get(&event.player).map(|guild| guild.0);
         let refusal = if player.character.state != SpawningState::Finished
@@ -408,7 +407,7 @@ fn handle(
         let near = lookup
             .get_entity_for_id(storage.npc)
             .and_then(|npc| npcs.get(npc).ok())
-            .is_some_and(|npc| npc.1.position().distance2(position.position().0) < MAX_TARGET_DISTANCE);
+            .is_some_and(|npc| npc.1.gap_to(position) < MAX_TARGET_DISTANCE);
         let lost = match storage.renewal.as_mut().map(Receiver::try_recv) {
             None | Some(Err(TryRecvError::Empty)) => false,
             Some(result) => {

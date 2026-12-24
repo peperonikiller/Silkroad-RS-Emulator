@@ -53,7 +53,7 @@ pub(crate) fn movement_monster(
             let valid = players
                 .get(target)
                 .is_ok_and(|(_, position, health, p)| {
-                    p.character.state == silkroad_game_base::SpawningState::Finished
+                    position.copy_number() == pos.copy_number() && p.character.state == silkroad_game_base::SpawningState::Finished
                         && !health.is_dead() && stroll.in_pursuit_area(position.location())
                 });
             if valid && stroll.in_pursuit_area(pos.location()) {

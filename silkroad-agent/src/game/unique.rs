@@ -232,6 +232,7 @@ pub(crate) fn unique_minion_waves(
             spawner.write(SpawnMonster {
                 ref_id: minion_ref_id,
                 location: spawn_loc,
+                beside: Some(*pos),
                 spawner: Some(SpawnedBy::Monster(boss_ent)),
                 rarity: Some(rarity.into()),
             });
@@ -327,6 +328,7 @@ pub(crate) fn update_timers(
         writer.write(SpawnMonster {
             ref_id: entry.reference,
             location,
+            beside: None,
             spawner: None,
             rarity: None,
         });

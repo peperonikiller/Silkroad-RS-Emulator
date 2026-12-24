@@ -60,7 +60,7 @@ pub(crate) fn generate_loot(
             let shared_party = shared_party.filter(|_| !matches!(item.type_data, ItemTypeData::Gold { .. }));
             drops.write(SpawnDrop {
                 item,
-                relative_position: position.location(),
+                origin: *position,
                 fallback_y: position.position().y,
                 owner: event.killer.filter(|_| shared_party.is_none()),
                 shared_party,
@@ -220,7 +220,7 @@ mod test {
                     ItemTypeData::Gold { amount } => Some(amount),
                     _ => None,
                 },
-                location: (drop.relative_position.0.x, drop.relative_position.0.y),
+                location: (drop.origin.location().0.x, drop.origin.location().0.y),
                 has_owner: drop.owner.is_some(),
             });
         }
