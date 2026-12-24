@@ -14,6 +14,8 @@ pub(crate) struct PlayerInventory {
     /// Owned by an accepted exchange until both players cancel or reconcile.
     /// Separate from quest and mail saves so one writer cannot unlock another.
     pub(crate) exchange_held: bool,
+    /// Set for the owner of a stall and while a stall or consignment purchase is saved.
+    pub(crate) market_held: bool,
     /// Ordered like the official client's five most recent sales, per login.
     pub(crate) sold: std::collections::VecDeque<(Item, u64)>,
     pub(crate) wear: Wear,
@@ -175,20 +177,12 @@ async fn apply_change(
 
 /// Pet bags store the same columns as the main bag.
 pub(crate) fn item_from_stored(item: &CharacterWorldItem) -> Option<Item> {
-    let reference = WorldData::items().find_id(item.reference_id)?;
-    Some(Item {
-        magic: item.magic,
-        advanced: item.advanced,
-        sockets: item.sockets,
-        reference,
-        variance: item.variance,
-        type_data: PlayerInventory::item_type_data_for(reference, item)?,
-    })
+    PlayerInventory::stored_item(WorldData::items().find_id(item.reference_id)?, item)
 }
 
 impl PlayerInventory {
     pub(crate) fn busy(&self) -> bool {
-        self.quest_pending || self.exchange_held
+        self.quest_pending || self.exchange_held || self.market_held
     }
 
     /// Drain the tracked changes as the present content of each touched slot.
@@ -224,6 +218,7 @@ impl PlayerInventory {
             wear: Wear::default(),
             quest_pending: false,
             exchange_held: false,
+            market_held: false,
         }
     }
 
@@ -247,6 +242,17 @@ impl PlayerInventory {
         Some(inventory)
     }
 
+    pub(crate) fn stored_item(reference: &'static RefItemData, item: &CharacterWorldItem) -> Option<Item> {
+        Some(Item {
+            magic: item.magic,
+            advanced: item.advanced,
+            sockets: item.sockets,
+            reference,
+            variance: item.variance,
+            type_data: Self::item_type_data_for(reference, item)?,
+        })
+    }
+
     fn item_type_data_for(ref_data: &RefItemData, item: &CharacterWorldItem) -> Option<ItemTypeData> {
         let obj_type = ObjectType::from_type_id(&ref_data.common.type_id)?;
         if let ObjectType::Item(item_type) = obj_type {
@@ -264,7 +270,7 @@ impl PlayerInventory {
 
     pub(crate) fn from_loaded(items: &[CharacterWorldItem], size: usize) -> Option<Self> {
         let inventory = Self::from_loaded_inventory(items, size)?;
-        Some(PlayerInventory { inventory, quest_pending: false, exchange_held: false, sold: Default::default(), wear: Wear::default() })
+        Some(PlayerInventory { inventory, quest_pending: false, exchange_held: false, market_held: false, sold: Default::default(), wear: Wear::default() })
     }
 
     #[cfg(test)]
@@ -275,6 +281,7 @@ impl PlayerInventory {
             wear: Wear::default(),
             quest_pending: false,
             exchange_held: false,
+            market_held: false,
         }
     }
 }

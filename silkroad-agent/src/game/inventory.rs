@@ -18,6 +18,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::AccountChest;
+use crate::game::guild_storage::{is_guild_operation, GuildStorage};
 use crate::game::alchemy::stones::{honor_weapon, spend_honor_repair};
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
@@ -95,6 +96,7 @@ pub(crate) fn handle_inventory_input(
         Option<&mut AccountChest>,
         ShopContext<'_>,
         Option<&MasteryKnowledge>,
+        Option<&GuildStorage>,
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut drops: Local<public_drop::Pending>,
@@ -108,6 +110,7 @@ pub(crate) fn handle_inventory_input(
     mut commands: Commands,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut wardrobe: super::jobs::Wardrobe,
+    treasury: crate::chat::guild_extras::Treasury,
 ) {
     // The bag and wallet stay locked until the player is gone, so the final save
     // cannot overwrite what the database really has.
@@ -157,7 +160,7 @@ pub(crate) fn handle_inventory_input(
     });
     for event in reader.read() {
         let Ok((
-            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries,
+            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room,
         )) = query.get_mut(event.player)
         else {
             continue;
@@ -167,8 +170,27 @@ pub(crate) fn handle_inventory_input(
         if event.input.data.companion().is_some() {
             continue;
         }
+        let guild_operation = is_guild_operation(&event.input.data);
+        // Also the case while the guild-extras switch is off.
+        if guild_operation && guild_room.is_none() {
+            continue;
+        }
         if inventory.busy() {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+            continue;
+        }
+        if let Some(storage) = guild_room.filter(|_| guild_operation) {
+            let result = if shop_context.0.is_dead() || !storage.usable(player) {
+                Err(InventoryOperationError::Busy)
+            } else if !storage.at_manager(&event.input.data, position, &lookup, |id| npcs.get(id).ok().map(|npc| npc.0)) {
+                Err(InventoryOperationError::InvalidTarget)
+            } else {
+                checkout::Draft::guild_storage(&inventory, *gold, storage, event.input.data)
+            };
+            match result {
+                Ok((draft, receipt)) => store.submit(event.player, player, &mut inventory, draft, receipt, client),
+                Err(error) => client.send(InventoryOperationResult::Failure(error)),
+            }
             continue;
         }
         // Item operations name the NPC. Gold operations rely on the open room.
@@ -184,6 +206,12 @@ pub(crate) fn handle_inventory_input(
             })
         };
         match event.input.data {
+            // Handled above.
+            InventoryOperationRequest::MoveGuild { .. }
+            | InventoryOperationRequest::DepositGuildItem { .. }
+            | InventoryOperationRequest::WithdrawGuildItem { .. }
+            | InventoryOperationRequest::DepositGuildGold { .. }
+            | InventoryOperationRequest::WithdrawGuildGold { .. } => {},
             // Never reserve an item or gold without a validated two-party session.
             InventoryOperationRequest::OfferItem { .. }
             | InventoryOperationRequest::RemoveOffer { .. }
@@ -298,11 +326,12 @@ pub(crate) fn handle_inventory_input(
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
                     .and_then(|shop| {
-                        super::companions::may_buy(wardrobe.companions(), shop, &event.input.data).map(|()| shop)
-                    })
-                    .and_then(|shop| merchant::trade(
-                        &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
-                    ));
+                        super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
+                        draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
+                        merchant::trade(
+                            &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
+                        )
+                    });
                 match result {
                     Ok(response) => {
                         store.submit(
@@ -723,6 +752,9 @@ pub(crate) fn handle_item_use_input(
         };
 
         if settings.systems.companions && super::companions::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {
             continue;
         }
         if inventory.busy() {
@@ -1182,6 +1214,7 @@ pub(crate) fn tick_pending_return_scrolls(
             Has<Moving>,
             Has<PerformingSkill>,
             Has<Dead>,
+            Option<&super::companions::PetKeeper>,
         ),
         Without<Recovery>,
     >,
@@ -1201,9 +1234,12 @@ pub(crate) fn tick_pending_return_scrolls(
         is_moving,
         is_casting,
         is_dead,
+        keeper,
     ) in &mut query
     {
-        let interrupted = is_moving || is_casting || is_dead || health.current_health < scroll.start_hp;
+        // A transport can come after the scroll was used.
+        let cargo = keeper.is_some_and(super::companions::PetKeeper::has_cargo);
+        let interrupted = cargo || is_moving || is_casting || is_dead || health.current_health < scroll.start_hp;
         if interrupted {
             collector.send_update(Update::update_all(
                 entity,

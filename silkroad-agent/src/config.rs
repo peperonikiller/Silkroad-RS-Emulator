@@ -91,6 +91,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) renaming: bool,
     pub(crate) block_list: bool,
     pub(crate) events: bool,
+    pub(crate) item_links: bool,
+    pub(crate) target_support: bool,
 }
 
 fn default_shutdown_grace() -> u64 {
@@ -269,6 +271,9 @@ mod tests {
         };
         let none = load("").unwrap();
         assert!(!none.stalls && !none.free_pvp && !none.events);
+        assert!(!none.item_links && !none.target_support);
+        let links = load("item-links = true\ntarget-support = true").unwrap();
+        assert!(links.item_links && links.target_support && !links.party_extras);
         let one = load("block-list = true").unwrap();
         assert!(one.block_list && !one.stalls);
         assert!(load("stals = true").is_err(), "a misspelled name must not be ignored");

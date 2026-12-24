@@ -8,7 +8,7 @@ use super::limits::{breaks_line, Throttle};
 use bevy::prelude::{Entity, Local, MessageReader, Query, Res, Time};
 use silkroad_protocol::mail::*;
 use sqlx::{PgConnection, PgPool};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
@@ -49,6 +49,8 @@ async fn execute(
     actor: i32,
     cmd: Command,
     delivery: &mut Delivery,
+    // Lower case names of characters that block letters from the actor.
+    refusing: &HashSet<String>,
 ) -> Result<Outcome, sqlx::Error> {
     let op = operation(&cmd);
     let data = match cmd {
@@ -129,6 +131,11 @@ async fn execute(
             let mut seen = std::collections::HashSet::new();
             for name in recipients {
                 if !seen.insert(name.to_lowercase()) {
+                    continue;
+                }
+                // The same answer as for an unknown name.
+                if refusing.contains(&name.to_lowercase()) {
+                    failed_names.push(Rejected { name, error: 0xdc12 });
                     continue;
                 }
                 let target = sqlx::query_as::<_, (i32, String)>(
@@ -234,10 +241,16 @@ async fn execute(
     };
     Ok(Outcome::Ok { data })
 }
-async fn apply(pool: PgPool, actor: i32, cmd: Command) -> Response {
+async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool) -> Response {
     let mut tx = pool.begin().await?;
     let mut delivery = Vec::new();
-    let out = execute(&mut tx, actor, cmd, &mut delivery).await?;
+    let refusing = match &cmd {
+        Command::Send { recipients, .. } if block_lists && recipients.len() <= 50 => {
+            crate::game::block_list::refusing_letters(&mut tx, actor, recipients).await?
+        },
+        _ => HashSet::new(),
+    };
+    let out = execute(&mut tx, actor, cmd, &mut delivery, &refusing).await?;
     tx.commit().await?;
     Ok((out, delivery))
 }
@@ -303,6 +316,7 @@ pub(super) fn handle(
     players: Query<(&Client, &Player)>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
+    config: Res<crate::config::GameConfig>,
     time: Res<Time>,
 ) {
     for e in requests.read() {
@@ -343,7 +357,7 @@ pub(super) fn handle(
             player,
             character,
             op: operation(&cmd),
-            result: tasks.create_task(apply((**pool).clone(), character, cmd)),
+            result: tasks.create_task(apply((**pool).clone(), character, cmd, config.systems.block_list)),
         });
     }
 }
@@ -430,7 +444,7 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7)").execute(&mut *tx).await?;
     async fn execute(db: &mut PgConnection, actor: i32, cmd: Command) -> Result<Outcome, sqlx::Error> {
         let mut delivery = Vec::new();
-        let result = self::execute(db, actor, cmd, &mut delivery).await?;
+        let result = self::execute(db, actor, cmd, &mut delivery, &HashSet::new()).await?;
         if matches!(
             &result,
             Outcome::Ok {
@@ -506,7 +520,7 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO characters VALUES(4,1,'Outsider',NULL,4),(5,1,'Second',NULL,1)")
         .execute(&mut *tx)
         .await?;
-    let result = self::execute(&mut tx, 1, request, &mut delivered).await?;
+    let result = self::execute(&mut tx, 1, request, &mut delivered, &HashSet::new()).await?;
     assert!(matches!(result,Outcome::Ok{data:Data::Sent{sent:1,kind:2,failed}} if failed.len()==2));
     assert_eq!(delivered.len(), 1);
     let mail = delivered[0].1.header.id;
@@ -525,12 +539,18 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let mut accepted = 0;
     for _ in 0..SENDER_LIMIT {
         for sender in [1, 5] {
-            let result = self::execute(&mut tx, sender, send("Reader"), &mut vec![]).await?;
+            let result = self::execute(&mut tx, sender, send("Reader"), &mut vec![], &HashSet::new()).await?;
             accepted += i64::from(matches!(result, Outcome::Ok { .. }));
         }
     }
     assert_eq!(accepted, SENDER_LIMIT);
-    let result = self::execute(&mut tx, 4, send("Reader"), &mut vec![]).await?;
+    let result = self::execute(&mut tx, 4, send("Reader"), &mut vec![], &HashSet::new()).await?;
     assert!(matches!(result, Outcome::Ok { .. }));
+    // Someone who blocks the sender looks like someone who does not exist.
+    sqlx::query("DELETE FROM personal_mail").execute(&mut *tx).await?;
+    let mut delivered = vec![];
+    let refusing = HashSet::from(["reader".to_string()]);
+    let result = self::execute(&mut tx, 1, send("Reader"), &mut delivered, &refusing).await?;
+    assert!(matches!(result, Outcome::Fail { error: 0xdc12, .. }) && delivered.is_empty());
     tx.rollback().await
 }

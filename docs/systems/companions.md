@@ -82,6 +82,9 @@ Attack pets add these:
 - Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged.
 - The outfit cannot be changed while a transport is out. If it is gone for another reason, the transport leaves.
 - Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. A return after death is allowed, and the transport follows.
+- A return scroll or recall that is still counting down ends when a transport appears.
+- A guild recall is refused with a transport or stored goods.
+- Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
 - Goods are never lost. On death the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
 - A transport cannot be hurt. Robbing it needs player fights, which are allowed only through free PvP.
 
@@ -123,8 +126,8 @@ Attack pets add these:
 | --- | --- |
 | 7421, 7425, 7427, 7547 | These belong to fellow pets. See below |
 | 725A | Empty request. The pet window sends it to dismiss a companion of kind 5 (00AC7FB8). No system here creates such a companion, so it is never sent |
-| 70C7 | NPC u32, 3 u8. B0C7 is 1 and a u8, or 2 and a u16. The service is unknown |
-| 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. The service is unknown |
+| 70C7 | NPC u32, then u8 3. One button of the companion status window sends it (00AD7DA0). B0C7 is 1 and a u8, or 2 and a u16 (00DD4B60). What the button does is not established |
+| 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. Nothing in this client calls the sender 00893BD0, so it is never sent |
 | 715F | Two u32, then a kind u8 with more data. Neither the kinds nor the reply are understood |
 | Hurting, killing and reviving attack pets | Monsters can only fight players. The revival item (scroll slot u8 after a second pet scroll check, 00885220) and potions wait for that |
 | 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |

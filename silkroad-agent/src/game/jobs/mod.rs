@@ -242,8 +242,19 @@ pub(crate) struct Wardrobe<'w, 's> {
     #[cfg(feature = "riding-horses")]
     rides: Res<'w, super::mounts::Rides>,
     keepers: Query<'w, 's, &'static super::companions::PetKeeper>,
+    rooms: Query<'w, 's, (), With<super::guild_storage::GuildStorage>>,
     settings: Res<'w, crate::config::GameConfig>,
     time: Res<'w, Time<Real>>,
+}
+
+impl Career {
+    pub(crate) fn alias(&self) -> Option<&str> {
+        self.alias.as_deref()
+    }
+
+    pub(crate) fn rename(&mut self, alias: String) {
+        self.alias = Some(alias);
+    }
 }
 
 impl Wardrobe<'_, '_> {
@@ -257,6 +268,10 @@ impl Wardrobe<'_, '_> {
         source: MainInventorySlot, target: MainInventorySlot,
     ) -> Result<(), Error> {
         let Ok(mut career) = self.careers.get_mut(entity) else { return Ok(()) };
+        // An outfit may not use the guild storage, so it cannot be put on there.
+        if self.rooms.contains(entity) && [source, target].contains(&OUTFIT) {
+            return Err(Error::Busy);
+        }
         #[cfg(feature = "riding-horses")]
         let riding = self.rides.mounted(entity);
         #[cfg(not(feature = "riding-horses"))]
@@ -294,6 +309,21 @@ impl DressItem<'_, '_> {
     }
 }
 
+/// Players of different sides cannot join each other.
+#[derive(SystemParam)]
+pub(crate) struct Sides<'w, 's>(Query<'w, 's, Dress>);
+
+impl Sides<'_, '_> {
+    pub(crate) fn same(&self, one: Entity, other: Entity) -> bool {
+        let side = |player| self.0.get(player).ok().and_then(|dress| dress.side());
+        side(one) == side(other)
+    }
+
+    pub(crate) fn dressed(&self, player: Entity) -> bool {
+        self.0.get(player).is_ok_and(|dress| dress.side().is_some())
+    }
+}
+
 /// Other clients read name and guild only when a character appears. Let it
 /// disappear for them now. The next frame shows it again in its new dress.
 fn show_changed_dress(
@@ -320,4 +350,14 @@ fn show_changed_dress(
             }
         }
     }
+}
+
+/// Puts a job outfit of this kind on a player with the alias Al.
+#[cfg(test)]
+pub(crate) fn dress_for_test(world: &mut World, player: Entity, kind: u8) {
+    use super::companions::tests::item;
+    let outfit = item(60 + u32::from(kind), silkroad_definitions::type_id::TypeId(3, 1, 7, kind), 1);
+    let mut bag = world.get_mut::<PlayerInventory>(player).unwrap();
+    bag.set_item(OUTFIT, outfit).unwrap();
+    world.entity_mut(player).insert(Career { alias: Some("Al".into()), ..Career::default() });
 }

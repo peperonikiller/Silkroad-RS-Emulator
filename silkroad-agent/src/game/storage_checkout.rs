@@ -2,6 +2,11 @@
 //! under the same transaction as the character's backpack and deposit fee.
 use super::*;
 use crate::game::chest::{apply_chest_slots, ChestGold, ChestSlotDbOp};
+use crate::game::guild_storage::GuildStorage;
+
+/// Personal storage is free at this level. Whether guild storage has a fee is
+/// unknown, so nobody pays one.
+const NO_FEE_LEVEL: u8 = 1;
 
 #[derive(Clone)]
 pub(super) enum StorageEdit {
@@ -17,6 +22,49 @@ pub(super) enum StorageEdit {
 }
 
 impl Draft {
+    /// Guild storage uses the same rules, but the deposit is free and the
+    /// operations have numbers of their own.
+    pub(in crate::game::inventory) fn guild_storage(
+        inventory: &PlayerInventory,
+        gold: GoldPouch,
+        storage: &GuildStorage,
+        request: InventoryOperationRequest,
+    ) -> Result<(Self, Receipt), InventoryOperationError> {
+        use InventoryOperationRequest as Ask;
+        use InventoryOperationResponseData as Done;
+        let request = match request {
+            Ask::MoveGuild { source, target, amount, npc_unique_id } => {
+                Ask::MoveChest { source, target, amount, npc_unique_id }
+            },
+            Ask::DepositGuildItem { inventory_slot, chest_slot, npc_unique_id } => {
+                Ask::DepositItem { inventory_slot, chest_slot, npc_unique_id }
+            },
+            Ask::WithdrawGuildItem { chest_slot, inventory_slot, npc_unique_id } => {
+                Ask::WithdrawItem { chest_slot, inventory_slot, npc_unique_id }
+            },
+            Ask::DepositGuildGold { amount } => Ask::DepositGold { amount },
+            Ask::WithdrawGuildGold { amount } => Ask::WithdrawGold { amount },
+            _ => return Err(InventoryOperationError::InvalidTarget),
+        };
+        let (mut draft, receipt) = match request {
+            Ask::DepositGold { .. } | Ask::WithdrawGold { .. } => {
+                Self::storage_gold(inventory, gold, &storage.room, request)?
+            },
+            _ => Self::storage_items(inventory, gold, &storage.room, request, NO_FEE_LEVEL)?,
+        };
+        draft.guild = Some(storage.guild);
+        let Receipt::Trade(reply) = receipt else { return Err(InventoryOperationError::InvalidTarget) };
+        let reply = match reply {
+            Done::MoveChest { source_slot, target_slot, amount } => Done::MoveGuild { source_slot, target_slot, amount },
+            Done::DepositItem { inventory_slot, chest_slot } => Done::DepositGuildItem { inventory_slot, chest_slot },
+            Done::WithdrawItem { chest_slot, inventory_slot } => Done::WithdrawGuildItem { chest_slot, inventory_slot },
+            Done::DepositGold { amount } => Done::DepositGuildGold { amount },
+            Done::WithdrawGold { amount } => Done::WithdrawGuildGold { amount },
+            _ => return Err(InventoryOperationError::InvalidTarget),
+        };
+        Ok((draft, Receipt::Trade(reply)))
+    }
+
     pub(in crate::game::inventory) fn storage_items(
         inventory: &PlayerInventory,
         gold: GoldPouch,
@@ -129,10 +177,10 @@ impl StorageEdit {
     pub(super) async fn write(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        account: i32,
+        vault: Vault,
     ) -> Result<bool, sqlx::Error> {
         match self {
-            Self::Gold(gold) => gold.write(tx, account).await,
+            Self::Gold(gold) => gold.write(tx, vault).await,
             Self::Items {
                 capacity,
                 slots,
@@ -140,26 +188,30 @@ impl StorageEdit {
                 ops,
                 ..
             } => {
-                let size =
-                    sqlx::query_scalar::<_, i16>("SELECT capacity FROM account_chest WHERE user_id=$1 FOR UPDATE")
-                        .bind(account)
-                        .fetch_optional(&mut **tx)
-                        .await?;
-                if size != Some(i16::from(*capacity)) {
-                    return Ok(false);
+                // The lease check already locked the row of a guild storage.
+                if let Vault::Account(account) = vault {
+                    let size =
+                        sqlx::query_scalar::<_, i16>("SELECT capacity FROM account_chest WHERE user_id=$1 FOR UPDATE")
+                            .bind(account)
+                            .fetch_optional(&mut **tx)
+                            .await?;
+                    if size != Some(i16::from(*capacity)) {
+                        return Ok(false);
+                    }
                 }
-                let actual = sqlx::query_as::<_, Stored>(
+                let (_, items, key) = vault.tables();
+                let actual = sqlx::query_as::<_, Stored>(&format!(
                     "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets
-                     FROM account_chest_items WHERE user_id=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
-                )
-                .bind(account)
+                     FROM {items} WHERE {key}=$1 AND slot = ANY($2) ORDER BY slot FOR UPDATE",
+                ))
+                .bind(vault.id())
                 .bind(slots)
                 .fetch_all(&mut **tx)
                 .await?;
                 if actual != *expected {
                     return Ok(false);
                 }
-                apply_chest_slots(tx, account, ops).await?;
+                apply_chest_slots(tx, vault, ops).await?;
                 Ok(true)
             },
         }

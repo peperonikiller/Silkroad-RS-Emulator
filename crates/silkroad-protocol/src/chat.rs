@@ -165,17 +165,70 @@ impl ChatUpdate {
     }
 }
 
-#[derive(Clone, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[derive(Clone, Packet, Debug)]
 #[packet(opcode = 0x7025)]
 pub struct ChatMessage {
     pub target: ChatTarget,
     pub index: u8,
+    /// On the wire this is the number of links, up to three (00A75A9D).
     pub contains_link: bool,
     pub unknown: u8,
-    #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
     pub recipient: Option<String>,
-    #[silkroad(size = 2)]
     pub message: String,
+}
+
+#[derive(Deserialize, ByteSize, Serialize)]
+struct ChatMessageWire {
+    target: ChatTarget,
+    index: u8,
+    links: u8,
+    unknown: u8,
+    #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
+    recipient: Option<String>,
+    #[silkroad(size = 2)]
+    message: String,
+}
+
+impl From<&ChatMessage> for ChatMessageWire {
+    fn from(chat: &ChatMessage) -> Self {
+        ChatMessageWire {
+            target: chat.target,
+            index: chat.index,
+            links: chat.contains_link.into(),
+            unknown: chat.unknown,
+            recipient: chat.recipient.clone(),
+            message: chat.message.clone(),
+        }
+    }
+}
+
+impl ByteSize for ChatMessage {
+    fn byte_size(&self) -> usize {
+        ChatMessageWire::from(self).byte_size()
+    }
+}
+
+impl Serialize for ChatMessage {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        ChatMessageWire::from(self).write_to(writer, ctx)
+    }
+}
+
+impl Deserialize for ChatMessage {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let wire = ChatMessageWire::read_from(reader, ctx)?;
+        Ok(ChatMessage {
+            target: wire.target,
+            index: wire.index,
+            contains_link: wire.links != 0,
+            unknown: wire.unknown,
+            recipient: wire.recipient,
+            message: wire.message,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Packet, Debug)]
@@ -202,5 +255,33 @@ impl ChatPacketRegistryExt for PacketRegistryBuilder {
             .register::<ChatMessageResponse>()
             .register::<ChatUpdate>()
             .register::<TextCharacterInitialization>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 00A75A21 writes the kind, the index, the number of links and one more
+    /// byte. A line with two or three links must not be dropped.
+    #[test]
+    fn a_line_with_several_links_is_read() {
+        for links in 0..=3 {
+            let wire = [1, 7, links, 0, 2, 0, b'h', 0, b'i', 0];
+            let chat = ChatMessage::read_from(&mut &wire[..], &SerdeContext::default()).unwrap();
+            assert_eq!((chat.index, chat.contains_link, chat.message.as_str()), (7, links != 0, "hi"));
+        }
+        crate::codec_test::exact(
+            0x7025,
+            ChatMessage {
+                target: ChatTarget::PrivateMessage,
+                index: 7,
+                contains_link: true,
+                unknown: 0,
+                recipient: Some("Bo".into()),
+                message: "hi".into(),
+            },
+            &[2, 7, 1, 0, 2, 0, b'B', b'o', 2, 0, b'h', 0, b'i', 0],
+        );
     }
 }

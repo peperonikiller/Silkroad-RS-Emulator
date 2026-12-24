@@ -7,9 +7,11 @@ use silkroad_agent_persistence::{
 };
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+/// The character with everything that is loaded beside it.
 pub(crate) struct Loaded {
     pub(crate) character: WorldJoinCharacter,
     pub(crate) chest: LoadedAccountChest,
+    pub(crate) blocks: crate::game::block_list::BlockList,
     pub(crate) pets: Option<PetKeeper>,
     pub(crate) career: Option<Career>,
 }

@@ -263,6 +263,11 @@ impl PetKeeper {
         self.pets.insert(pet.id, pet);
     }
 
+    #[cfg(test)]
+    pub(crate) fn leading_for_test() -> Self {
+        Self { leading: true, ..Self::new([]) }
+    }
+
     pub(crate) fn leads_transport(&self) -> bool {
         self.leading
     }

@@ -397,3 +397,26 @@ async fn alias_promotion_and_leaving_are_stored_as_one_step() {
     assert_eq!(state, (9_000_000, 0));
     assert_eq!(load(&pool, 1).await.unwrap(), Career::default());
 }
+
+#[test]
+fn no_outfit_is_put_on_at_the_open_guild_storage() {
+    use crate::game::chest::AccountChest;
+    use crate::game::guild_storage::GuildStorage;
+    use bevy::ecs::system::RunSystemOnce;
+    let mut game = Game::new();
+    let (player, _peer) = game.join(1, &[(17, outfit(3))]);
+    game.app.init_resource::<crate::config::GameConfig>().init_resource::<crate::game::party::Parties>().init_resource::<Time<Real>>();
+    #[cfg(feature = "riding-horses")]
+    game.app.init_resource::<crate::game::mounts::Rides>();
+    game.app.world_mut().get_mut::<Player>(player).unwrap().user.job = 1;
+    let wear = |game: &mut Game| {
+        let check = move |mut wardrobe: Wardrobe, players: Query<(&Player, &PlayerInventory)>| {
+            let (owner, bag) = players.get(player).unwrap();
+            wardrobe.check(player, owner, bag, true, slot(17), slot(8)).is_ok()
+        };
+        game.app.world_mut().run_system_once(check).unwrap()
+    };
+    assert!(wear(&mut game));
+    game.app.world_mut().entity_mut(player).insert(GuildStorage::for_test(9, AccountChest::default()));
+    assert!(!wear(&mut game));
+}

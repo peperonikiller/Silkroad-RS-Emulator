@@ -2,6 +2,7 @@ use crate::community::GuildInformation;
 use crate::inventory::{BagContent, CharacterSpawnEquipmentItem, CharacterSpawnItemData};
 use crate::movement::{EntityMovementState, Position};
 use crate::skill::{HotbarItem, MasteryData, SkillData};
+use crate::stall::StallSign;
 use crate::wire_entity::{WireEntityCatalog, WireEntityKind};
 use crate::world::{EntityState, InteractOptions, JobType, PlayerKillState, PvpCape};
 use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
@@ -197,13 +198,14 @@ pub struct CharacterSpawn {
     pub gm: bool,
     pub unknown_19: u32,
     pub hotkeys: Vec<HotbarItem>,
-    pub unknown_20: u8,
-    pub auto_hp: u16,
-    pub auto_mp: u16,
-    pub auto_pill: u16,
-    pub potion_delay: u8,
-    pub blocked_players: Vec<String>,
+    /// Names the character blocks (0x00DD82D0, 0x00DDCF90 and 0x00DD9840).
+    pub blocked_mail: Vec<String>,
+    pub blocked_whispers: Vec<String>,
+    pub blocked_party_matching: Vec<String>,
+    pub unknown_20: u32,
     pub unknown_21: u32,
+    pub unknown_22: u8,
+    pub unknown_23: u8,
     /// Active Attendance Event milestones (`sro_client.exe v1.696 @ 0x00DD8BEF -> 0x006D7A70`).
     /// When `time` (server clock) falls within `[start_date..=end_date]` of an active entry,
     /// the client automatically enables the Attendance HUD icon (`0xA9`) and populates `0xAA`.
@@ -272,11 +274,6 @@ impl CharacterSpawn {
         jid: u32,
         gm: bool,
         hotkeys: Vec<HotbarItem>,
-        auto_hp: u16,
-        auto_mp: u16,
-        auto_pill: u16,
-        potion_delay: u8,
-        blocked_players: Vec<String>,
     ) -> Self {
         CharacterSpawn {
             time,
@@ -340,13 +337,13 @@ impl CharacterSpawn {
             gm,
             unknown_19: HotbarItem::wire_size(&hotkeys),
             hotkeys,
-            unknown_20: 0,
-            auto_hp,
-            auto_mp,
-            auto_pill,
-            potion_delay,
-            blocked_players,
-            unknown_21: 0x9f000000,
+            blocked_mail: Vec::new(),
+            blocked_whispers: Vec::new(),
+            blocked_party_matching: Vec::new(),
+            unknown_20: 0x0001_0001,
+            unknown_21: 2,
+            unknown_22: 0,
+            unknown_23: 0x9f,
             attendance_events: Vec::new(),
         }
     }
@@ -752,6 +749,9 @@ fn is_portal_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+/// 30B8 sets the same value at +0x539.
+const STALL_FLAG: u8 = 3;
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 4)]
 pub enum EntityTypeSpawnData {
@@ -808,8 +808,13 @@ pub enum EntityTypeSpawnData {
         unknown_8a6: u8,
         unknown_8aa: u8,
         stall_flag: u8,
+        /// The guild name, read at 00A11A9E. The title of the member is in `guild`.
         guild_title: String,
         guild: GuildInformation,
+        // 00A11D04 compares the flag with 3 and then reads the title at
+        // 00A11D51 and the decoration at 00A11D6E.
+        #[silkroad(when = "stall_flag == STALL_FLAG")]
+        stall: Option<StallSign>,
         unknown_8a4: u8,
         unknown_336: u8,
         unknown_344: u32,
@@ -981,10 +986,14 @@ impl EntityTypeSpawnData {
         entity_state: EntityState,
         name: String,
         pk_state: PlayerKillState,
-        guild_title: String,
+        mut guild_title: String,
         mut guild: GuildInformation,
     ) -> Self {
         guild.hidden = equipment.iter().any(|item| is_job_outfit_ref(item.item_id));
+        // The client still reads this field, but the outfit hides the guild.
+        if guild.hidden {
+            guild_title.clear();
+        }
         EntityTypeSpawnData::Character {
             ref_id,
             scale,
@@ -1009,6 +1018,7 @@ impl EntityTypeSpawnData {
             stall_flag: 0,
             guild_title,
             guild,
+            stall: None,
             unknown_8a4: 0,
             unknown_336: 0,
             unknown_344: 0,
@@ -1016,6 +1026,15 @@ impl EntityTypeSpawnData {
             unknown_8fa: 0,
             unknown_8f9: 0,
         }
+    }
+
+    /// Shows the stall of a player to somebody who arrives later.
+    pub fn with_stall(mut self, sign: Option<StallSign>) -> Self {
+        if let EntityTypeSpawnData::Character { stall_flag, stall, .. } = &mut self {
+            *stall_flag = if sign.is_some() { STALL_FLAG } else { 0 };
+            *stall = sign;
+        }
+        self
     }
 
     pub fn monster(
@@ -1406,6 +1425,85 @@ pub(crate) mod tests {
         let decoded = GroupEntitySpawnData::read_from(&mut cursor, &decode_ctx).unwrap();
         assert_eq!(cursor.position() as usize, bytes.len());
         assert_eq!(decoded.content.len(), 3);
+    }
+
+    /// 0x00DD8680 reads the hot keys, three name lists, two u32 and two u8,
+    /// then the attendance events.
+    #[test]
+    fn block_lists_sit_between_hotkeys_and_attendance() {
+        let bag = || BagContent::new(5, Vec::new());
+        let mut spawn = CharacterSpawn::new(
+            0, 1907, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, false, 0, 0, 0, 0, 0, 0,
+            Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap(),
+            0, 110, bag(), bag(), vec![], vec![], vec![], vec![], 7,
+            Position::new(25000, 1.0, 2.0, 3.0, 0),
+            EntityMovementState::standing(crate::movement::MovementType::Running, 0, 0),
+            EntityState::new(
+                crate::world::AliveState::Alive,
+                crate::world::ActionState::None,
+                crate::world::BodyState::None,
+                16.0, 50.0, 100.0, vec![],
+            ),
+            "Tester".into(), JobInformation::empty(), 0, None, 0xff, 1, false, vec![],
+        );
+        let ctx = SerdeContext::default();
+        let _catalog = WireEntityCatalog::install(&ctx);
+        let encode = |spawn: &CharacterSpawn| {
+            let mut bytes = bytes::BytesMut::new();
+            spawn.write_to(&mut bytes, &ctx).unwrap();
+            bytes.to_vec()
+        };
+        let rest = [1, 0, 1, 0, 2, 0, 0, 0, 0, 0x9f, 0];
+        let empty = encode(&spawn);
+        assert!(empty.ends_with(&[&[0; 4][..], &rest].concat()));
+        spawn.blocked_mail = vec!["A".into()];
+        spawn.blocked_party_matching = vec!["Bc".into()];
+        let filled = encode(&spawn);
+        let start = empty.len() - rest.len() - 3;
+        assert_eq!(filled[..start], empty[..start]);
+        assert_eq!(filled[start..], [&[1, 1, 0, b'A', 0, 1, 2, 0, b'B', b'c'][..], &rest].concat());
+    }
+
+    /// 00A114E0 reads the title and the decoration between the guild and the
+    /// byte at 00A11F0E, and only behind the value 3.
+    #[test]
+    fn a_stall_adds_its_sign_right_after_the_guild() {
+        ensure_test_ref_ids();
+        let ctx = SerdeContext::default();
+        let spawn = || {
+            EntityTypeSpawnData::character(
+                14717, 68, 0, PvpCape::None, true, 49, vec![], 5, vec![], None, 1514,
+                Position::new(25000, 887.0, -35.0, 1055.0, 0),
+                EntityMovementState::standing(crate::movement::MovementType::Running, 0, 0),
+                EntityState::new(
+                    crate::world::AliveState::Alive,
+                    crate::world::ActionState::None,
+                    crate::world::BodyState::None,
+                    16.0, 50.0, 100.0, vec![],
+                ),
+                "Tester".into(), PlayerKillState::None, String::new(), GuildInformation::default(),
+            )
+        };
+        let bytes = |data: &EntityTypeSpawnData| {
+            let mut out = bytes::BytesMut::new();
+            data.write_to(&mut out, &ctx).unwrap();
+            assert_eq!(out.len(), data.byte_size());
+            out.to_vec()
+        };
+        let plain = bytes(&spawn());
+        let sign = StallSign { title: "ab".into(), decoration: 9 };
+        let seller = bytes(&spawn().with_stall(Some(sign.clone())));
+        // Behind the guild: two bytes, two u32 and two more bytes.
+        let tail = plain.len() - 12;
+        assert_eq!(seller[tail..tail + 8], [2, 0, b'a', b'b', 9, 0, 0, 0]);
+        assert_eq!(seller[tail + 8..], plain[tail..]);
+        let flag: Vec<_> = (0..tail).filter(|&i| plain[i] != seller[i]).collect();
+        assert_eq!(flag.len(), 1);
+        assert_eq!((plain[flag[0]], seller[flag[0]]), (0, STALL_FLAG));
+        let mut input = &seller[..];
+        let decoded = EntityTypeSpawnData::read_from(&mut input, &ctx).unwrap();
+        assert!(input.is_empty());
+        assert!(matches!(decoded, EntityTypeSpawnData::Character { stall: Some(read), .. } if read == sign));
     }
 
     #[test]

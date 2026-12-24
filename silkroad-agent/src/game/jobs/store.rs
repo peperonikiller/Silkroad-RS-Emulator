@@ -91,6 +91,8 @@ async fn apply(tx: &mut Transaction<'_, Postgres>, actor: Actor, write: &Write) 
     let Some(server) = server else { return Ok(Outcome::Reload) };
     match write {
         Write::Alias(alias) => {
+            // Name changes hold the same lock while they check names.
+            sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(crate::game::renaming::LOCK).execute(&mut **tx).await?;
             // Nobody may hide behind the name of another character.
             let used: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM characters WHERE server_id = $1 AND lower(charname) = lower($2) AND id <> $3)",

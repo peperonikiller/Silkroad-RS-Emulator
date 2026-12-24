@@ -515,7 +515,7 @@ pub(super) mod tests {
         def.max_stack_size = 1;
         def.durability_range = [61; 2];
         let item = Box::leak(Box::new(def));
-        let offer = ShopOffer { item_id: 38417, gold: 495, units: 1, tokens: vec![], upgrade: 0 };
+        let offer = ShopOffer { item_id: 38417, gold: 495, units: 1, tokens: vec![], upgrade: 0, guild_points: 0 };
         let mut inv = Inventory::new(18);
         let mut gold = GoldPouch::new(1000);
         assert!(Purchase::plan(&inv, 494, &offer, item, 1).is_err());
@@ -538,6 +538,7 @@ pub(super) mod tests {
             tokens: vec![(2, 3), (3, 1)],
             units: 100,
             upgrade: 0,
+            guild_points: 0,
         }
     }
 

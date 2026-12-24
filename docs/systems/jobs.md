@@ -48,6 +48,8 @@ The client leaves out the guild block for every player whose outfit slot holds a
 - **Leaving.** It costs 10,000,000 gold, as the client's question says. It removes the job and the job data of all characters of the account on that server. It is refused if one of them wears an outfit (9014).
 - **Outfit.** It can only be put on or taken off in a town (`18A2`), outside a party (`18A0`) and not while riding. It needs an alias (`189F`) and the right job (`18A3`). Another outfit cannot replace a worn one (`1846`). After taking it off a player waits ten minutes (`1870`).
 - **While it is worn.** Others see the alias. A party or a trade works only between players of the same side. Two players without an outfit are the same side.
+- **Closed in the outfit.** Own stalls, consignment, the guild storage and all name changes. The client has a text for each. Guild name and title stay hidden. Party, union and trade need the same side.
+- **Letters.** The client does not send a letter to an alias (00D4301A). The server knows real names only.
 - When the outfit changes, the player disappears for everybody nearby and comes back one tick later. The client reads the name and guild only when a player appears.
 - The database answers before the player sees a result. If the answer is lost, wallet and bag stay locked and the player is disconnected.
 
@@ -71,6 +73,7 @@ Nothing changed. Hunters and thieves cannot attack each other because of their j
 - **Investment and target trade.** Rewards, times and goods are server rules that the client does not contain.
 - **Twenty seconds after a fight.** The client has a message for it (`1848`). The server does not record when a fight ended.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0.
+- A new alias costs a permit, see [renaming](renaming.md).
 - The party window and private messages still use the real name.
 
 ## Test with the official client

@@ -12,6 +12,19 @@ A system that passes with the official client can be turned on by default in a l
 
 A short reply is dangerous. The official client stops with an assertion when it reads past the end of a message, so a reply must contain every field its handler reads.
 
+## When a character is deleted
+
+The server never removes the row of a character. Deleting only sets the time at which it becomes final. Until then the character can be restored with everything below.
+
+| System | After the time has passed |
+| --- | --- |
+| Academy | The place is free. An assistant takes over from a guardian, or the academy closes |
+| Guild storage | The lease ends when the player leaves the world, or after five minutes. A guild without members disappears, its stored items stay in the database |
+| Consignment | Goods can still be bought until their time runs out. Unsold goods and gold stay in the database, but nobody can collect them |
+| Pets | The pet and its bag stay with the character. A used scroll cannot be given away or stored, so no other character can hold one |
+
+If somebody removes the row by hand, the listings, pets, academy places and block list entries go with it. A guild member cannot be removed that way.
+
 ## Reading the client
 
 Executable `sro_client.exe`, SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. Addresses are image virtual addresses.

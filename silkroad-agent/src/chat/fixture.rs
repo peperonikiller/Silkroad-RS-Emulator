@@ -7,7 +7,7 @@ use silkroad_game_base::{Character, Race, SpawningState, Stats};
 use skrillax_server::{Connection, DetachedPeer};
 
 /// Account and character share the given ID.
-pub(super) fn player(id: u32, name: &str) -> Player {
+pub(crate) fn player(id: u32, name: &str) -> Player {
     Player {
         preferences: Preferences::new(0),
         timers: default(),
@@ -46,13 +46,13 @@ pub(super) fn player(id: u32, name: &str) -> Player {
     }
 }
 
-pub(super) fn join(app: &mut App, id: u32, name: &str) -> (Entity, DetachedPeer) {
+pub(crate) fn join(app: &mut App, id: u32, name: &str) -> (Entity, DetachedPeer) {
     let (connection, peer) = Connection::detached();
     let entity = app.world_mut().spawn((Client(connection), player(id, name))).id();
     (entity, peer)
 }
 
-pub(super) fn received<T: 'static>(peer: &DetachedPeer) -> Vec<T> {
+pub(crate) fn received<T: 'static>(peer: &DetachedPeer) -> Vec<T> {
     std::iter::from_fn(|| peer.sent())
         .filter_map(|packet| packet.into_packet::<T>().ok())
         .collect()

@@ -51,6 +51,7 @@ impl WorldData {
         if let Err(error) = crate::game::jobs::load_tables(media_pk2) {
             tracing::warn!(%error, "Job tables are missing. Nobody can be promoted.");
         }
+        crate::game::consignment::catalog::load(media_pk2)?;
         let mut shop_group = Vec::new();
         media_pk2
             .open_file("/server_dep/silkroad/textdata/refshopgroup.txt")
@@ -126,6 +127,10 @@ impl WorldData {
         let is_gacha = code_name.contains("_GACHA") || code_name.contains("_LOTTERY");
 
         let mut mask = 1u64 << NPC_MENU_BIT_TALK_END;
+        // Premium Service Manager. Hidden while renaming is switched off.
+        if code_name == "NPC_CH_EVENT_KISAENG2" {
+            mask |= silkroad_protocol::renaming::NPC_MENU_MASK;
+        }
         if !is_gacha_machine {
             mask |= 1u64 << NPC_MENU_BIT_TALK_START;
         }
@@ -233,6 +238,7 @@ mod tests {
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_POTION"), 0x0407);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_WAREHOUSE_M"), 0x0D);
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_ARMOR"), 0x07);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_EVENT_KISAENG2"), 0x1C_0000_0005);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_SOLDIER_EAST1"), 0x05);
         assert_eq!(
             WorldData::compute_npc_option_mask(false, "NPC_KT_GACHA_MACHINE"),
