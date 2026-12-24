@@ -1,6 +1,6 @@
 //! Server-side stone rolls. A missing result rejects the request without any
 //! charge. A failed roll is a valid attempt and consumes its ingredients.
-pub(super) mod catalog;
+pub(in crate::game) mod catalog;
 mod special;
 mod stats;
 #[cfg(test)]

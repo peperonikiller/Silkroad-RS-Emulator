@@ -6,6 +6,10 @@ use crate::game::chest::Vault;
 use crate::game::guild_storage::{self, GuildStorage};
 #[path = "storage_checkout.rs"]
 mod storage;
+#[path = "progress_checkout.rs"]
+mod progress;
+pub(in crate::game) use progress::Progress;
+use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
@@ -30,6 +34,8 @@ pub(in crate::game) enum Receipt {
         family: u32,
         cooldown: Duration,
     },
+    Withdrawal(crate::game::withdrawal::Reply),
+    Crafting(crate::game::crafting::Reply),
 }
 
 impl Receipt {
@@ -46,6 +52,8 @@ impl Receipt {
     fn send(self, client: &Client) {
         match self {
             Self::Alchemy { reply, .. } => reply.send(client),
+            Self::Withdrawal(reply) => reply.send(client),
+            Self::Crafting(reply) => reply.send(client),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
                 client.send(InventoryOperationResult::Success(reply));
@@ -69,6 +77,8 @@ impl Receipt {
     fn reject(&self, client: &Client) {
         match self {
             Self::Alchemy { reply, .. } => reply.reject(client),
+            Self::Withdrawal(reply) => reply.reject(client),
+            Self::Crafting(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -85,6 +95,8 @@ pub(in crate::game) struct Draft {
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
     guild: Option<u32>,
+    /// Skill, mastery or recipe that changes together with the bag and gold.
+    pub(in crate::game) progress: Option<Progress>,
 }
 
 impl Draft {
@@ -149,6 +161,7 @@ impl Draft {
             before: gold.amount(),
             storage: None,
             guild: None,
+            progress: None,
         }
     }
 }
@@ -192,6 +205,7 @@ struct Commit {
     slots: Vec<i16>,
     expected: Vec<Stored>,
     changes: Vec<InventoryChange>,
+    progress: Option<Progress>,
 }
 
 #[derive(Debug)]
@@ -239,7 +253,7 @@ impl Commit {
             if !transfer.valid(&bag, draft.before, draft.gold.amount()) {
                 return None;
             }
-        } else if changes.is_empty() {
+        } else if changes.is_empty() && draft.progress.is_none() {
             return None;
         }
         Some(Self {
@@ -255,6 +269,7 @@ impl Commit {
             slots: bag,
             expected: slots.into_values().flatten().collect(),
             changes,
+            progress: draft.progress.clone(),
         })
     }
 
@@ -314,6 +329,12 @@ impl Commit {
                 return Ok(Outcome::Reload);
             }
         }
+        if let Some(progress) = &self.progress {
+            if !progress.write(&mut tx, self.character as i32).await? {
+                tx.rollback().await?;
+                return Ok(Outcome::Reload);
+            }
+        }
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
         // A connection loss at COMMIT cannot safely be treated as a rollback.
@@ -338,10 +359,10 @@ pub(crate) struct Pending(Vec<Order>);
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Store<'w> {
-    pub(super) progression: ResMut<'w, ProgressionWrites>,
-    pub(super) vitals: ResMut<'w, VitalWrites>,
-    pub(super) tasks: Res<'w, TaskCreator>,
-    pub(super) pool: Res<'w, DbPool>,
+    pub(in crate::game) progression: ResMut<'w, ProgressionWrites>,
+    pub(in crate::game) vitals: ResMut<'w, VitalWrites>,
+    pub(in crate::game) tasks: Res<'w, TaskCreator>,
+    pub(in crate::game) pool: Res<'w, DbPool>,
     orders: ResMut<'w, Pending>,
 }
 
@@ -413,11 +434,13 @@ pub(crate) fn finish(
         &mut GoldPouch,
         Option<&Client>,
         Option<&mut Player>,
+        ProgressParts,
         Option<&mut AccountChest>,
         Option<&mut GuildStorage>,
     )>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    mut cmd: Commands,
 ) {
     for i in (0..pending.0.len()).rev() {
         let job = &mut pending.0[i];
@@ -459,8 +482,14 @@ pub(crate) fn finish(
         let Order {
             draft, receipt, write, ..
         } = pending.0.swap_remove(i);
-        if let Ok((mut bag, mut wallet, client, player, chest, guild_room)) = players.get_mut(entity) {
+        if let Ok((mut bag, mut wallet, client, player, mut parts, chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
+            if draft.progress.is_some() {
+                cmd.entity(entity).try_remove::<crate::persistence::ProgressHold>();
+            }
+            if matches!(receipt, Receipt::Crafting(_)) && !matches!(result, Outcome::Saved) {
+                cmd.entity(entity).try_remove::<crate::game::crafting::Crafting>();
+            }
             if matches!(result, Outcome::Saved) {
                 if let Some(transfer) = draft.storage {
                     if matches!(transfer, StorageEdit::Items { bag_slot: Some(_), .. }) {
@@ -475,6 +504,9 @@ pub(crate) fn finish(
                     }
                 } else {
                     bag.accept_merchant(draft.inventory);
+                }
+                if let Some(progress) = draft.progress {
+                    progress.apply(&mut parts);
                 }
                 if draft.before != draft.gold.amount() {
                     *wallet = draft.gold;

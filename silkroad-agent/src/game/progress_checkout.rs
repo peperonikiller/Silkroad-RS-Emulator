@@ -1,0 +1,114 @@
+//! Skill, mastery and recipe changes that share a transaction with the bag.
+use super::*;
+use crate::comp::skill::SkillBook;
+use crate::game::crafting::KnownRecipes;
+
+/// The new values are complete, not differences, so that the stored state
+/// equals the live state from which the change was planned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::game) enum Progress {
+    Skill { group: u32, from: u8, to: u8, refund: u32, sp: u32 },
+    Mastery { mastery: u32, to: u8, refund: u32, sp: u32 },
+    Recipe { recipe: u32 },
+}
+
+pub(super) type ProgressParts = (
+    Option<&'static mut SkillBook>,
+    Option<&'static mut MasteryKnowledge>,
+    Option<&'static mut SP>,
+    Option<&'static mut KnownRecipes>,
+);
+
+impl Progress {
+    /// False when the stored state is not the one that the change was planned for.
+    pub(super) async fn write(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        character: i32,
+    ) -> Result<bool, sqlx::Error> {
+        let changed = match *self {
+            Self::Skill { group, from, to: 0, .. } => {
+                sqlx::query("DELETE FROM character_skills WHERE character_id = $1 AND skill_group_id = $2 AND level = $3")
+                    .bind(character)
+                    .bind(group as i32)
+                    .bind(i16::from(from))
+                    .execute(&mut **tx)
+                    .await?
+            },
+            Self::Skill { group, from, to, .. } => {
+                sqlx::query(
+                    "UPDATE character_skills SET level = $4
+                     WHERE character_id = $1 AND skill_group_id = $2 AND level = $3",
+                )
+                .bind(character)
+                .bind(group as i32)
+                .bind(i16::from(from))
+                .bind(i16::from(to))
+                .execute(&mut **tx)
+                .await?
+            },
+            // Mastery levels are saved now and then, so the row can be older.
+            Self::Mastery { mastery, to, .. } => {
+                sqlx::query(
+                    "INSERT INTO character_masteries(character_id, mastery_id, level) VALUES ($1, $2, $3)
+                     ON CONFLICT(character_id, mastery_id) DO UPDATE SET level = EXCLUDED.level",
+                )
+                .bind(character)
+                .bind(mastery as i32)
+                .bind(i16::from(to))
+                .execute(&mut **tx)
+                .await?
+            },
+            Self::Recipe { recipe } => {
+                sqlx::query("INSERT INTO character_recipes(character_id, recipe_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+                    .bind(character)
+                    .bind(recipe as i32)
+                    .execute(&mut **tx)
+                    .await?
+            },
+        };
+        if changed.rows_affected() != 1 {
+            return Ok(false);
+        }
+        if let Self::Skill { sp, .. } | Self::Mastery { sp, .. } = *self {
+            let paid = sqlx::query("UPDATE characters SET sp = $2 WHERE id = $1")
+                .bind(character)
+                .bind(sp as i32)
+                .execute(&mut **tx)
+                .await?;
+            return Ok(paid.rows_affected() == 1);
+        }
+        Ok(true)
+    }
+
+    /// Skill points that the player gained meanwhile stay, so add the refund.
+    pub(super) fn apply(self, (skills, masteries, points, recipes): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>) {
+        let refund = match self {
+            Self::Skill { group, to, refund, .. } => {
+                if let Some(skills) = skills {
+                    skills.set_stored_rank(group, to);
+                }
+                refund
+            },
+            Self::Mastery { mastery, to, refund, .. } => {
+                if let Some(masteries) = masteries {
+                    masteries.set_stored_level(mastery, to);
+                }
+                refund
+            },
+            Self::Recipe { recipe } => {
+                if let Some(recipes) = recipes {
+                    recipes.learn(recipe);
+                }
+                return;
+            },
+        };
+        if let Some(points) = points.as_mut().filter(|_| refund > 0) {
+            points.gain(refund);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "progress_checkout_tests.rs"]
+mod tests;

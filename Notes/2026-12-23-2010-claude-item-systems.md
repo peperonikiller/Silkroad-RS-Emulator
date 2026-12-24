@@ -1,0 +1,28 @@
+# Free PvP, item extras and crafting
+
+Claude · Handoff · Official-client gaps, code complete stage. Adds three systems behind switches that are off by default.
+
+**Branch and pull request:** `wip/sys-items`, merged by the coordinating session
+
+**Matching work in the other repository:** none
+
+**Files and packets:** `game/free_pvp.rs` (`7516`), `game/withdrawal.rs` (`7202`, `7203`), `game/crafting/` (`7534`, `7538`, `3535`), shared edits in `game/checkout.rs`, `persistence/mod.rs`, `game/attack.rs` and the damage paths
+
+## Changes
+
+- [Free PvP](../docs/systems/free-pvp.md), switch `free-pvp`
+- [Item and skill extras](../docs/systems/item-extras.md), switch `item-extras`. Item lock, avatar options and five other requests are described there but not handled
+- [Crafting](../docs/systems/crafting.md), switch `crafting`
+- The checkout transaction can now carry a skill, mastery or recipe change. Periodic and final saves leave skill points and masteries out while such a transaction runs
+
+## Verification
+
+- Agent tests: 290 passed, 64 ignored. Protocol tests with `v657`: all passed. `cargo check` with all targets passed.
+- With `SILKROAD_MEDIA_PK2`, run one at a time: `full_schedule`, `packed_media_teaches_the_26_npc_recipes` and `packed_player_skills_can_be_taken_back_completely` passed.
+
+No official-client or Rust-client test ran. No database test ran.
+
+## Next
+
+- Apply the migration `20261227000014_crafting.sql` and restart the agent before turning `crafting` on.
+- Run the ignored tests with `SILKROAD_TEST_DATABASE_URL`, then the client steps at the end of each page.

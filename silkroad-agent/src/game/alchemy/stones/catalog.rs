@@ -56,7 +56,7 @@ impl Definition {
     }
 }
 
-pub(in crate::game::alchemy) fn table(media: &Pk2<impl Read + Seek>, file: &str) -> Result<String, FileError> {
+pub(in crate::game) fn table(media: &Pk2<impl Read + Seek>, file: &str) -> Result<String, FileError> {
     let mut bytes = Vec::new();
     media
         .open_file(&format!("/server_dep/silkroad/textdata/{file}"))?

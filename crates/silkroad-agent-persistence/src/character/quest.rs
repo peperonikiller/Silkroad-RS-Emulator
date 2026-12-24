@@ -55,7 +55,8 @@ pub struct SavedProgression {
     pub max_level: u8,
     pub exp: u64,
     pub sp_exp: u64,
-    pub sp: u32,
+    /// None while a transaction owns the stored skill points.
+    pub sp: Option<u32>,
     /// Level-ups award stat points. They are stored with the level and the
     /// settled rewards so that a crash cannot keep one without the other.
     pub stats: Option<SavedStats>,
@@ -330,13 +331,18 @@ pub(super) async fn save_progression(
 ) -> Result<(), CharacterReadError> {
     let character_id = character as i32;
     let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE characters SET level = $2, max_level = $3, exp = $4, sp_exp = $5, sp = $6 WHERE id = $1")
+    sqlx::query("UPDATE characters SET level = $2, max_level = $3, exp = $4, sp_exp = $5, sp = COALESCE($6, sp) WHERE id = $1")
         .bind(character_id)
         .bind(i16::from(progress.level))
         .bind(i16::from(progress.max_level))
         .bind(i64::try_from(progress.exp).map_err(|_| invalid_value(character_id, "exp", progress.exp))?)
         .bind(i32::try_from(progress.sp_exp).map_err(|_| invalid_value(character_id, "sp_exp", progress.sp_exp))?)
-        .bind(i32::try_from(progress.sp).map_err(|_| invalid_value(character_id, "sp", progress.sp))?)
+        .bind(
+            progress
+                .sp
+                .map(|sp| i32::try_from(sp).map_err(|_| invalid_value(character_id, "sp", sp)))
+                .transpose()?,
+        )
         .execute(&mut *tx)
         .await?;
     if let Some(stats) = progress.stats {

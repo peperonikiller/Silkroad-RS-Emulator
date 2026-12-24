@@ -57,7 +57,9 @@ pub(crate) mod inventory;
 pub(crate) mod reverse;
 pub(crate) mod item_chest;
 mod join;
+pub(crate) mod crafting;
 pub(crate) mod free_pvp;
+pub(crate) mod withdrawal;
 pub(crate) mod logout;
 pub(crate) mod loot;
 pub(crate) mod magic_pop;
@@ -97,6 +99,8 @@ impl Plugin for GamePlugin {
         prompts::install(app);
         guild_storage::install(app);
         free_pvp::install(app);
+        withdrawal::install(app);
+        crafting::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

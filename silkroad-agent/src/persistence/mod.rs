@@ -3,6 +3,7 @@ use crate::comp::inventory::{save_inventory, PlayerInventory};
 use crate::comp::exp::{Experienced, Leveled, SP};
 use crate::comp::player::{Player, StatPoints};
 use crate::comp::pos::Position;
+use crate::comp::skill::SkillBook;
 use crate::comp::{Health, Mana};
 use crate::config::GameConfig;
 use crate::event::ClientDisconnectedEvent;
@@ -28,8 +29,14 @@ mod apply;
 #[derive(Component)]
 pub struct Persistable;
 
+/// A transaction is changing the skill points, skills or masteries of this
+/// player. The live values are older than the stored ones until it is applied,
+/// so snapshots leave them out. It stays on a player that has to reload.
 #[derive(Component)]
-struct PersistenceCollection<T: ChangeTracked + Component<Mutability = bevy::ecs::component::Mutable>> {
+pub(crate) struct ProgressHold;
+
+#[derive(Component)]
+pub(crate) struct PersistenceCollection<T: ChangeTracked + Component<Mutability = bevy::ecs::component::Mutable>> {
     changes: Vec<T::ChangeItem>,
 }
 
@@ -255,6 +262,20 @@ fn save_tracked<T: ChangeTracked + Component<Mutability = bevy::ecs::component::
     save_all(writes, tasks, pool, player.user.id, player.character.id, "skills or hotbar", changes);
 }
 
+/// Queue every learned skill that is not saved yet. A transaction that lowers
+/// a rank must come after them, or the old rank would be stored again.
+pub(crate) fn flush_skills(
+    writes: &mut ProgressionWrites,
+    tasks: &TaskCreator,
+    pool: &PgPool,
+    player: &Player,
+    book: &mut SkillBook,
+    collected: &mut PersistenceCollection<SkillBook>,
+) {
+    collected.changes.append(&mut book.changes());
+    save_tracked(writes, tasks, pool, player, collected);
+}
+
 pub(crate) fn flush_inventory(
     writes: &mut ProgressionWrites,
     tasks: &TaskCreator,
@@ -369,7 +390,7 @@ fn save_progression(
         max_level: level.max_level_reached(),
         exp: exp.experience(),
         sp_exp: exp.sp_experience(),
-        sp: sp.current(),
+        sp: (!entity.contains::<ProgressHold>()).then_some(sp.current()),
         stats: entity.get::<StatPoints>().map(|points| SavedStats {
             strength: points.stats().strength(),
             intelligence: points.stats().intelligence(),
@@ -393,6 +414,9 @@ fn execute_db_update(
     entity: EntityRef,
     player: &Player,
 ) {
+    if entity.contains::<ProgressHold>() {
+        return;
+    }
     let changes = components
         .0
         .iter()
