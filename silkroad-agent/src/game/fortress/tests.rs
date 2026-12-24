@@ -383,3 +383,30 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(store::apply(&mut tx, 1, 1, 10, &levy(1, 5)).await?, Settled::Unknown, "the wallet changed");
     tx.rollback().await
 }
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2, and run this test alone"]
+fn the_shipped_gates_lead_into_their_fortress() {
+    use crate::world::WorldData;
+    let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    catalog::load(&media).unwrap();
+    let mut gates = 0;
+    for (gate, building, has_tax) in WorldData::return_gates().filter(|(gate, ..)| catalog::is_gate(gate.ref_id)) {
+        let fortress = catalog::entered_by(gate.ref_id.into()).map(|fortress| fortress.id);
+        for region in [gate.spawn_region, building.region] {
+            assert_eq!(catalog::at(region).map(|fortress| fortress.id), fortress, "{}", gate.code);
+        }
+        assert!(!has_tax, "B045 has no tax for these gates");
+        let mut ways = WorldData::gate_links().iter().filter(|link| link.source_id == gate.ref_id).peekable();
+        assert!(ways.peek().is_some());
+        assert!(ways.all(|link| link.cost == 0 && catalog::entered_by(link.target_id.into()).is_some() != fortress.is_some()));
+        gates += 1;
+    }
+    assert_eq!(gates, 24);
+    for (manager, region) in [(19521, 17990), (22443, 17487), (22457, 15173), (22462, 15709)] {
+        assert_ne!(npc_options(&WorldData::characters().find_id(manager).unwrap().common.id), 0);
+        assert!(catalog::at(Region::new(region)).is_some());
+    }
+}

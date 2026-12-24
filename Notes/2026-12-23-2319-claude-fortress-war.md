@@ -14,7 +14,9 @@ See [the page](../docs/systems/fortress-war.md). It has every subcommand and lay
 
 ## Verification
 
-CHECKS
+- `silkroad-protocol` with `v657`: all tests pass (exit 0).
+- `silkroad-agent`: 452 pass and one fails (exit 101). `schema::tests::every_migration_of_these_systems_is_looked_for` only accepts migrations up to number 19. Its range has to grow when the branches are merged.
+- `full_schedule` and the test of the shipped gates pass with the local Media archive (exit 0).
 
 The database test is ignored and did not run, because there is no database here. The official client and the Rust client were not tested.
 
