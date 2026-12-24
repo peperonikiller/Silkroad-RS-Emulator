@@ -40,7 +40,7 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 | `34A9` | Grants a magic option to an avatar item: u8 slot, text with the option name | The client has no reply handler for it. How the item changes on the screen is unknown |
 | `7160` | u32 and u32 for one entry of a list. `B160` returns two numbers without a visible effect | The purpose |
 | `7619` | `14`, `00` and a u32, sent by a click on one kind of icon | The purpose. It probably ends a timed effect. There is no reply handler |
-| `758A`, `758B`, `7591` | A u32 and an item slot, in windows `109` and `10A`. The replies are `1` with small values, or an error | The purpose. Texts near them suggest skills of fellow pets |
+| `758A`, `758B`, `7591` | A u32 and an item slot, in windows `109` and `10A`. The replies are `1` with small values, or an error | What the exchange costs and gives. They do not belong to pets. `758A` and `758B` are sent by `NIFEquipTranslationWnd` (`00E7CB1E`, `00E7C9BE`), a window that converts equipment for gold. `7591` is sent by `NIFItemTranslationWnd` (`00EC5BDE`), an item exchange window with a time limit. Both names come from source paths in the client |
 
 ## Test with the official client
 
