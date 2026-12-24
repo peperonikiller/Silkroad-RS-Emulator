@@ -78,7 +78,9 @@ fn member(app: &mut App, id: u32, level: u8) -> (Entity, DetachedPeer) {
 }
 
 fn request() -> ItemUseRequest {
-    ItemUseRequest { slot: SLOT, type_id: SCROLL.to_packed_le_bytes(), extra: vec![] }
+    let [first, a, b, c] = SCROLL.to_packed_le_bytes();
+    // The low four bits are flags of the item.
+    ItemUseRequest { slot: SLOT, type_id: [first | 1, a, b, c], extra: vec![] }
 }
 
 fn left(app: &App, player: Entity) -> u16 {
@@ -104,7 +106,7 @@ fn a_member_who_agrees_starts_the_way_to_the_master() {
     ask(&mut app, one, request());
     assert!(matches!(
         received::<ItemUseResponse>(&one_peer)[..],
-        [ItemUseResponse::Success { slot: SLOT, remaining_amount: 1, .. }]
+        [ItemUseResponse::Success { slot: SLOT, remaining_amount: 1, type_id }] if type_id == request().type_id
     ));
     let offer = RecallOffer { job: 1, sender: 1, seconds: 30 };
     assert_eq!((received(&two_peer), received(&three_peer)), (vec![offer], vec![offer]));

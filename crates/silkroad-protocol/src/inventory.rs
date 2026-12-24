@@ -1008,6 +1008,16 @@ pub enum ReverseSaveResult {
     Failure { error_code: u16 },
 }
 
+impl ItemUseRequest {
+    /// The four type fields of the item. The client sends its whole packed item word (00885220),
+    /// and the low four bits are flags, for example of cash items. Compare this, and answer with
+    /// the word as it came.
+    pub fn kind(&self) -> [u8; 4] {
+        let [first, a, b, c] = self.type_id;
+        [first & 0xf0, a, b, c]
+    }
+}
+
 impl ByteSize for ItemUseRequest {
     fn byte_size(&self) -> usize {
         1 + 4 + self.extra.len()
@@ -1701,6 +1711,16 @@ mod tests {
             InventoryOperationResult::Success(response).write_to(&mut wire, &ctx).unwrap();
             assert_eq!(&wire[..], &[1, op, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
         }
+    }
+
+    /// 00885220 writes the packed item word with its flags. This is the repair hammer in slot 17.
+    #[test]
+    fn an_item_use_keeps_the_flags_but_its_kind_leaves_them_out() {
+        let ctx = SerdeContext::default();
+        let bytes = [0x91, 0x31, 0x0c, 0x0d, 0x07];
+        let request = ItemUseRequest::read_from(&mut bytes.as_slice(), &ctx).unwrap();
+        assert_eq!((request.slot, request.type_id), (0x91, [0x31, 0x0c, 0x0d, 0x07]));
+        assert_eq!(request.kind(), [0x30, 0x0c, 0x0d, 0x07]);
     }
 
     #[test]

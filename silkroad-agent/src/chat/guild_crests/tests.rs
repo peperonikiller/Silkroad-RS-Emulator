@@ -33,7 +33,9 @@ fn owner(app: &mut App, params: [isize; 4]) -> (Entity, DetachedPeer) {
 }
 
 fn using(extra: Vec<u8>) -> ItemUseRequest {
-    ItemUseRequest { slot: SLOT, type_id: CREST_ITEM.to_packed_le_bytes(), extra }
+    let [first, a, b, c] = CREST_ITEM.to_packed_le_bytes();
+    // The low four bits are flags of the item.
+    ItemUseRequest { slot: SLOT, type_id: [first | 1, a, b, c], extra }
 }
 
 fn has_item(app: &App, player: Entity) -> bool {
@@ -97,7 +99,7 @@ fn the_item_is_used_up_only_after_the_commit() {
     assert_eq!(error(&peer), BUSY);
     assert_eq!(app.world().resource::<Crests>().jobs.len(), 1);
     answer(&mut app, Outcome::Done);
-    let type_id = CREST_ITEM.to_packed_le_bytes();
+    let type_id = using(vec![]).type_id;
     let used = ItemUseResponse::Success { slot: SLOT, remaining_amount: 0, type_id };
     assert_eq!(received::<ItemUseResponse>(&peer), [used]);
     assert!(!has_item(&app, player) && !app.world().get::<PlayerInventory>(player).unwrap().busy());

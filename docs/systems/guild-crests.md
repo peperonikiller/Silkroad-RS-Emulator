@@ -8,7 +8,7 @@ A guild master registers a picture with an item. Clients ask for pictures that t
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
-| `704C` with a register item | Request | u8 slot, 4 bytes item type, then exactly 256 bytes of picture | Read | `0088841B` |
+| `704C` with a register item | Request | u8 slot, 4 bytes item type, then exactly 256 bytes of picture. The type is the packed word of the item. Its low four bits are flags, for example of cash items. The server compares only the type and answers with the whole word | Read | `0088841B` |
 | `704C` with a delete item | Request | u8 slot, 4 bytes item type | Read | same |
 | `B04C` | Reply | as for every other item. The client shows its own text for the success | Read | |
 | `3257` kind `1` | Push | u8 kind, u32 guild, text guild name, u32 crest number | Read | `00DE3310` |

@@ -575,7 +575,7 @@ fn take_repair_hammer(
     level: u8,
 ) -> Result<(Vec<ItemDurabilityUpdate>, u16), u16> {
     let (slot, item) = usable_slot(inventory, request, level)?;
-    if request.type_id != REPAIR_HAMMER_TYPE || !request.extra.is_empty() || !item.reference.is_repair_hammer() {
+    if request.kind() != REPAIR_HAMMER_TYPE || !request.extra.is_empty() || !item.reference.is_repair_hammer() {
         return Err(INVALID_ITEM);
     }
     let (_, updates) = repair_quote(inventory, None)?;
@@ -588,6 +588,22 @@ fn take_repair_hammer(
     Ok((updates, remaining))
 }
 
+/// The request names this slot and this item type. The flags of its word do not count.
+fn names_item(request: &ItemUseRequest, raw_slot: u8, used: [u8; 4]) -> bool {
+    request.slot == raw_slot && request.kind() == used
+}
+
+/// The request names a hammer, or its slot holds one.
+fn concerns_hammer(request: &ItemUseRequest, used: [u8; 4]) -> bool {
+    request.kind() == REPAIR_HAMMER_TYPE || used == REPAIR_HAMMER_TYPE
+}
+
+/// The word of the request with its flags. Ordinary uses do not compare the type, so the answer
+/// to a wrong word names the item that was used.
+fn answered_word(request: &ItemUseRequest, used: [u8; 4]) -> [u8; 4] {
+    if request.kind() == used { request.type_id } else { used }
+}
+
 fn take_usable_item(
     inventory: &mut Inventory,
     request: &ItemUseRequest,
@@ -596,7 +612,7 @@ fn take_usable_item(
     reverse_destination: Option<Position>,
 ) -> Result<(Item, ItemUseEffect, u16), u16> {
     let (slot, item) = usable_slot(inventory, request, level)?;
-    if request.type_id == REPAIR_HAMMER_TYPE {
+    if request.kind() == REPAIR_HAMMER_TYPE {
         return Err(INVALID_ITEM);
     }
 
@@ -813,7 +829,7 @@ pub(crate) fn handle_item_use_input(
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Reverse))))) {
             if pending_return_point || channeling || status.is_action_blocked() || raw_slot < 17
                 || health.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished
-                || event.input.slot != raw_slot || event.input.type_id != reference.common.type_id.to_packed_le_bytes()
+                || !names_item(&event.input, raw_slot, reference.common.type_id.to_packed_le_bytes())
                 || position.position().region().is_dungeon()
             {
                 client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
@@ -864,7 +880,7 @@ pub(crate) fn handle_item_use_input(
         }
         // Check both sides before dispatching any other use (including mounts).
         // A stale hammer confirmation must not consume a replacement item.
-        if event.input.type_id == REPAIR_HAMMER_TYPE || reference.common.type_id.to_packed_le_bytes() == REPAIR_HAMMER_TYPE {
+        if concerns_hammer(&event.input, reference.common.type_id.to_packed_le_bytes()) {
             if player.character.state != silkroad_game_base::SpawningState::Finished || channeling {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
                 continue;
@@ -878,9 +894,8 @@ pub(crate) fn handle_item_use_input(
         #[cfg(feature = "riding-horses")]
         if matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Transport))))) {
-            let type_id = reference.common.type_id.to_packed_le_bytes();
             let result = if channeling || pending_return_point || goals.has_goal() || status.is_action_blocked()
-                || type_id != event.input.type_id || raw_slot != event.input.slot {
+                || !names_item(&event.input, raw_slot, reference.common.type_id.to_packed_le_bytes()) {
                 Err(INVALID_ITEM)
             } else {
                 inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM).and_then(|slot|
@@ -890,7 +905,7 @@ pub(crate) fn handle_item_use_input(
             match result {
                 Ok(remaining_amount) => {
                     player.timers.items.insert(family, time.elapsed() + Duration::from_millis(ms.into()));
-                    client.send(ItemUseResponse::Success { slot: raw_slot, remaining_amount, type_id });
+                    client.send(ItemUseResponse::Success { slot: raw_slot, remaining_amount, type_id: event.input.type_id });
                 }
                 Err(error_code) => {
                     tracing::warn!(item = reference.common.ref_id, error_code, "B04C transport refused");
@@ -913,11 +928,10 @@ pub(crate) fn handle_item_use_input(
             },
         };
         player.timers.items.insert(family,time.elapsed()+Duration::from_millis(ms.into()));
-        let type_id = item.reference.common.type_id;
         client.send(ItemUseResponse::Success {
             slot: raw_slot,
             remaining_amount,
-            type_id: type_id.to_packed_le_bytes(),
+            type_id: answered_word(&event.input, item.reference.common.type_id.to_packed_le_bytes()),
         });
 
         let params = item.reference.params;
@@ -1419,6 +1433,28 @@ mod item_use_tests {
         (inventory, slot)
     }
 
+    #[test]
+    fn the_flags_of_an_item_word_do_not_count_and_go_back() {
+        let transport = silkroad_definitions::TypeId(3, 3, 3, 2).to_packed_le_bytes();
+        let flagged = [transport[0] | 0xf, transport[1], transport[2], transport[3]];
+        let request = ItemUseRequest { slot: 20, type_id: flagged, extra: Vec::new() };
+        assert!(names_item(&request, 20, transport));
+        assert!(!names_item(&request, 21, transport));
+        assert!(!names_item(&request, 20, REPAIR_HAMMER_TYPE));
+        assert!(!concerns_hammer(&request, transport));
+        assert!(concerns_hammer(&request, REPAIR_HAMMER_TYPE));
+        let (_, hammer) = hammer_case("ITEM_MALL_REPAIR_HAMMER");
+        assert_ne!(hammer.type_id, REPAIR_HAMMER_TYPE);
+        assert!(concerns_hammer(&hammer, transport));
+        // The word of a hammer never uses up the potion that took its slot.
+        let (mut inv, slot) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
+        let stale = use_request(slot, hammer.type_id);
+        assert!(matches!(take_usable_item(&mut inv, &stale, 110, None, None), Err(INVALID_ITEM)));
+        assert!(inv.changes().is_empty());
+        assert_eq!(answered_word(&request, transport), flagged);
+        assert_eq!(answered_word(&request, REPAIR_HAMMER_TYPE), REPAIR_HAMMER_TYPE);
+    }
+
     fn hammer_case(code: &str) -> (Inventory, ItemUseRequest) {
         let (mut inv, slot) = inventory_with(ObjectConsumable::ItemMall(ObjectConsumableItemMall::Repair));
         let mut hammer = *inv.get_item_at(slot).unwrap();
@@ -1427,7 +1463,9 @@ mod item_use_tests {
         reference.common.ref_id = 3784;
         hammer.reference = Box::leak(Box::new(reference));
         inv.set_item(slot, hammer).unwrap();
-        (inv, use_request(slot, REPAIR_HAMMER_TYPE))
+        // The low four bits are flags. The hammer is a cash item.
+        let [first, a, b, c] = REPAIR_HAMMER_TYPE;
+        (inv, use_request(slot, [first | 1, a, b, c]))
     }
 
     fn add_worn_gear(inv: &mut Inventory, raw: u8, durability: u32, variance: u64) {

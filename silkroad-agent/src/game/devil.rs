@@ -177,9 +177,7 @@ pub(super) fn use_item(inv: &mut Inventory, request: &ItemUseRequest, level: u8,
     let slot = bag_slot(inv, raw)?;
     let used = *inv.get_item_at(slot)?;
     let def = used.reference;
-    let mut ty = request.type_id;
-    ty[0] &= 0xf0; // low nibble carries client flags
-    if ty != def.common.type_id.to_packed_le_bytes()
+    if request.kind() != def.common.type_id.to_packed_le_bytes()
         || !def.common.service
         || def.required_level.is_some_and(|l| l.get() > level)
     {
@@ -340,16 +338,21 @@ pub(in crate::game) mod tests {
     #[test]
     #[ignore = "requires local 1.696 Media.pk2"]
     fn devil_awakening_and_extension() {
+        // The low four bits are flags of the item.
+        let flagged = |kind: TypeId| {
+            let [first, a, b, c] = kind.to_packed_le_bytes();
+            [first | 1, a, b, c]
+        };
         let mut inv = setup();
         let wearer = Wearer::from_model(110, Race::Chinese, "CHAR_CH_MAN_TEST", None);
         let awake = ItemUseRequest {
             slot: 17,
-            type_id: SPIRIT.to_packed_le_bytes(),
+            type_id: flagged(SPIRIT),
             extra: vec![],
         };
         let mut extend = ItemUseRequest {
             slot: 18,
-            type_id: EXTENSION.to_packed_le_bytes(),
+            type_id: flagged(EXTENSION),
             extra: vec![17],
         };
         let time = now();
