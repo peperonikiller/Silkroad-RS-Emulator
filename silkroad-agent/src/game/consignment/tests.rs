@@ -51,6 +51,13 @@ fn offers_must_match_the_bag_and_use_the_servers_category() {
 }
 
 #[test]
+fn a_missing_category_table_does_not_stop_the_server() {
+    let media = pk2_sync::sync::Pk2::create_new_in_memory("test").unwrap();
+    assert!(catalog::read(&media).is_err());
+    catalog::load(&media);
+}
+
+#[test]
 fn a_used_pet_scroll_is_never_listed_or_sold() {
     catalog::load_for_test();
     let mut bag = Inventory::new(20);

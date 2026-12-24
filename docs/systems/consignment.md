@@ -67,6 +67,7 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 ## Inferred
 
 - The page number starts at 0. The client sets it to 0 for a new search.
+- The categories come from `fmntidgroupmapdata.txt` in the client data. If the file is missing, the server logs a warning and starts, but no item can be registered.
 - The market needs an NPC. The client does not send which one was used.
 - The state in the answer to `7508` is 0.
 
