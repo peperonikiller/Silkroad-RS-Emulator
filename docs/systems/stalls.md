@@ -86,7 +86,7 @@ The stall network is not built: `7461` search, `7462` close window and `7463` bu
 | `B461` | u8 1, u8 rows, u8 pages, rows of item, u32, text, u8, u16, u8, u64, u64 | `00DEB330`, `00CB2EC0` |
 | `7463` | u32, u8, u64, u16, u8, u64, copied from the row | `00D48990` |
 
-The meaning of the first u32, the second u8 and the last u64 in a row is not established. A wrong guess there could sell the wrong item. The owner's choice to join the network is answered with mode 0, which means not listed.
+The meaning of the first u32, the second u8 and the last u64 in a row is not established. A wrong guess there could sell the wrong item. See [request identification](request-identification.md) for what is known since. The owner's choice to join the network is answered with mode 0, which means not listed.
 
 ## Test with the official client
 
