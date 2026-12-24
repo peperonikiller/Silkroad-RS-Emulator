@@ -64,6 +64,7 @@ fn searched() -> (Fixture, [(Entity, DetachedPeer); 2], StallNetworkRow) {
     assert_eq!((page.pages, page.rows.len()), (1, 1));
     let row = page.rows.remove(0);
     opcodes(&seller.1);
+    test.wait();
     (test, [seller, buyer], row)
 }
 
@@ -88,11 +89,14 @@ fn searches_are_limited_and_need_a_town() {
     let (mut test, [_, (buyer, peer)], _) = searched();
     test.send(buyer, look(2, 0, POTIONS, 0));
     assert_eq!(refused(&peer), Some(error::BUSY));
-    // The first page came a moment ago, so turning waits a little.
-    test.send(buyer, look(3, 1, POTIONS, 0));
-    assert_eq!(refused(&peer), Some(error::BUSY));
-    test.wait();
+    test.send(buyer, look(3, 0, POTIONS, 0));
+    assert_eq!(found(&peer).rows.len(), 1);
+    // After a refusal the client turns no page until the next search, so a
+    // quick second request waits instead.
     test.send(buyer, look(3, 9, POTIONS, 0));
+    assert!(opcodes(&peer).is_empty());
+    test.wait();
+    test.app.update();
     let page = found(&peer);
     assert_eq!((page.pages, page.rows.len()), (1, 0), "a page behind the last one is empty");
 
@@ -190,4 +194,43 @@ fn the_switch_silences_the_network_only() {
         test.send(buyer, command);
     }
     assert!(opcodes(&peer).is_empty() && !test.busy(buyer));
+}
+
+/// B461 clears the selected row, and B463 needs it to find the item.
+#[test]
+fn a_page_waits_until_the_purchase_is_answered() {
+    let (mut test, [_, (buyer, peer)], row) = searched();
+    for command in [Command::BuyRemote(request(&row)), look(3, 0, POTIONS, 0)] {
+        test.app.world_mut().write_message(PlayerInputEvent::new(buyer, command));
+    }
+    test.app.update();
+    assert!(test.busy(buyer));
+    assert!(opcodes(&peer).is_empty(), "no page before the purchase is over");
+    test.settle();
+    assert_eq!(opcodes(&peer), [StallNetworkBuyResponse::ID, StallNetworkSearchResponse::ID]);
+}
+
+/// The client may have sent the purchase before the new page reached it.
+#[test]
+fn a_purchase_that_crosses_a_new_page_is_refused() {
+    let (mut test, [_, (buyer, peer)], row) = searched();
+    test.send(buyer, look(3, 0, POTIONS, 0));
+    opcodes(&peer);
+    test.send(buyer, Command::BuyRemote(request(&row)));
+    assert_eq!(not_sold(&peer), Some(error::BUSY));
+    assert!(!test.busy(buyer));
+    test.wait();
+    test.send(buyer, Command::BuyRemote(request(&row)));
+    assert!(test.busy(buyer));
+}
+
+#[test]
+fn a_closed_window_gets_no_late_page() {
+    let (mut test, [_, (buyer, peer)], row) = searched();
+    for command in [Command::BuyRemote(request(&row)), look(3, 0, POTIONS, 0), Command::EndSearch] {
+        test.app.world_mut().write_message(PlayerInputEvent::new(buyer, command));
+    }
+    test.app.update();
+    test.settle();
+    assert_eq!(opcodes(&peer), [StallNetworkCloseResponse::ID, StallNetworkBuyResponse::ID]);
 }

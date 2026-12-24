@@ -14,7 +14,8 @@ use crate::game::recovery::Recovery;
 use crate::input::PlayerInputEvent;
 use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::prelude::*;
 use catalog::{Achievement, Catalog};
 use silkroad_game_base::SpawningState;
@@ -74,14 +75,18 @@ struct Waiting {
 #[derive(Resource, Default)]
 struct Pending(Vec<Waiting>);
 
+/// In their order, which the tests share.
+fn systems() -> ScheduleConfigs<ScheduleSystem> {
+    (load, show, settle, request, count_kills).chain()
+}
+
 pub(super) fn install(app: &mut App) {
     app.insert_resource(Rules(Arc::new(catalog::get().clone())))
         .init_resource::<Pending>()
         .add_message::<PlayerInputEvent<TitleRequest>>()
         .add_systems(
             Update,
-            (load, settle, show, request, count_kills)
-                .chain()
+            systems()
                 .after(super::damage::handle_damage)
                 .in_set(AnnounceLinks)
                 .run_if(|config: Res<GameConfig>| config.systems.titles),
@@ -135,12 +140,13 @@ fn load(
     }
 }
 
-/// Applies what the database has stored. After an error the stored state is
+/// Applies what the database has stored. Runs after `show`, so that the client
+/// knows the lists of this world and the achievements of a new level. After an error the stored state is
 /// read again, because the change may have reached it all the same.
 fn settle(
     mut commands: Commands,
     mut pending: ResMut<Pending>,
-    mut players: Query<(&Client, &GameEntity, &mut Titles)>,
+    mut players: Query<(&Client, &Player, &GameEntity, &mut Titles)>,
     watchers: Query<(&Client, &Visibility), Without<Recovery>>,
     rules: Res<Rules>,
 ) {
@@ -159,12 +165,16 @@ fn settle(
                 Err(TryRecvError::Closed) => Err(None),
             },
         };
-        let Ok((client, identity, mut titles)) = players.get_mut(waiting.player) else { return false };
+        let Ok((client, player, identity, mut titles)) = players.get_mut(waiting.player) else { return false };
+        // Otherwise `show` sends the stored state once the world is there.
+        let live = titles.shown && player.character.state == SpawningState::Finished;
         match outcome {
             Ok(Applied::Worn(title)) => {
                 titles.stored.worn = title;
                 let worn = TitleResponse::Worn { unique_id: identity.unique_id, title };
-                client.send(worn.clone());
+                if live {
+                    client.send(worn.clone());
+                }
                 for (client, _) in watchers.iter().filter(|(_, seen)| sees(seen, waiting.player)) {
                     client.send(worn.clone());
                 }
@@ -172,10 +182,19 @@ fn settle(
             Ok(Applied::Kill(achievement, condition, credit)) => {
                 let Some(achievement) = rules.0.achievements.get(achievement) else { return false };
                 titles.stored.progress.insert(condition, credit.amount);
-                let progress = AchievementProgress { condition, amount: credit.amount };
-                client.send(AchievementUpdate::Progress { progress });
-                if credit.gained && titles.stored.owned.insert(achievement.title) {
-                    client.send(AchievementUpdate::Completed { achievement: achievement.id });
+                let gained = credit.gained && titles.stored.owned.insert(achievement.title);
+                if !live {
+                    return false;
+                }
+                // 00DD2CA0 asserts for a condition that is in no list yet.
+                if achievement.level <= titles.level {
+                    let progress = AchievementProgress { condition, amount: credit.amount };
+                    client.send(AchievementUpdate::Progress { progress });
+                    if gained {
+                        client.send(AchievementUpdate::Completed { achievement: achievement.id });
+                    }
+                }
+                if gained {
                     client.send(TitleUpdate::Gained { title: lasting(achievement.title) });
                 }
             },
@@ -220,7 +239,9 @@ fn show(
             let owned = titles.stored.owned.iter().copied().map(lasting).collect();
             client.send(TitleUpdate::List { titles: OwnedTitles { titles: owned } });
             let title = titles.stored.worn;
-            if title == 0 {
+            // In another world zero still matters: the title may have been taken
+            // off on the way.
+            if title == 0 && first {
                 continue;
             }
             let worn = TitleResponse::Worn { unique_id: identity.unique_id, title };

@@ -6,39 +6,61 @@ use silkroad_protocol::stall_network::*;
 /// The client blocks its search button for ten seconds (00CB5573). Half a
 /// second is left for the way of the request.
 const SEARCH_DELAY: Duration = Duration::from_millis(9_500);
-/// Local choice for turning pages, which the client does not limit.
+/// Local choice for turning pages. A quicker request waits.
 const PAGE_DELAY: Duration = Duration::from_millis(200);
+/// Local choice: no purchase so soon after a new page. The client may have
+/// sent it before the page arrived.
+const CROSSING: Duration = Duration::from_millis(500);
 const ANOTHER_PAGE: u8 = 3;
 
+/// The searches of one player.
+#[derive(Default)]
+pub(in crate::game::stall) struct Searches {
+    /// The last search that was not only another page.
+    searched: Option<Duration>,
+    /// The last page that was sent.
+    answered: Option<Duration>,
+    /// The request that waits for `answer_waiting`. The client asks for one
+    /// page at a time.
+    waiting: Option<StallNetworkSearch>,
+}
+
 impl Stalls {
+    /// B461 clears the selected row (00CB12F0), and B463 needs that row to put
+    /// the item into the bag (00CB0FC0). So no page is sent during a purchase.
+    /// A refusal would not do: only a page ends the wait that keeps the client
+    /// from turning pages (00CB33DC, 00CB5FA0).
     pub(super) fn search(&mut self, player: Entity, request: &StallNetworkSearch, now: Duration, live: &Live) {
-        let response = match self.allow_search(player, request.kind, now, live) {
+        let buying = self.owners.values().any(|stall| stall.selling_to == Some(player));
+        let searches = self.searches.entry(player).or_default();
+        let early = request.kind == ANOTHER_PAGE && within(searches.answered, PAGE_DELAY, now);
+        if buying || early {
+            searches.waiting = Some(*request);
+            return;
+        }
+        let response = match searches.allow(player, request.kind, now, live) {
             Ok(()) => StallNetworkSearchResponse::Success { page: self.page(request, live) },
             Err(code) => StallNetworkSearchResponse::Failure { code },
         };
         live.send(player, response);
     }
 
-    fn allow_search(&mut self, player: Entity, kind: u8, now: Duration, live: &Live) -> Result<(), u16> {
-        in_town(player, live)?;
-        let last = self.searches.get(&player).copied();
-        let delay = if kind == ANOTHER_PAGE { PAGE_DELAY } else { SEARCH_DELAY };
-        // Turning a page does not start the ten seconds again, but it needs a
-        // search first.
-        match last {
-            Some((searched, turned)) if kind == ANOTHER_PAGE => {
-                if now < turned.max(searched) + delay {
-                    return Err(error::BUSY);
-                }
-                self.searches.insert(player, (searched, now));
-            },
-            None if kind == ANOTHER_PAGE => return Err(error::BUSY),
-            Some((searched, _)) if now < searched + delay => return Err(error::BUSY),
-            _ => {
-                self.searches.insert(player, (now, Duration::ZERO));
-            },
+    /// Requests that still have to wait are put back.
+    pub(super) fn answer_waiting(&mut self, now: Duration, live: &Live) {
+        let waiting: Vec<_> = self
+            .searches
+            .iter_mut()
+            .filter_map(|(&player, searches)| Some((player, searches.waiting.take()?)))
+            .collect();
+        for (player, request) in waiting {
+            self.search(player, &request, now, live);
         }
-        Ok(())
+    }
+
+    pub(super) fn end_search(&mut self, player: Entity) {
+        if let Some(searches) = self.searches.get_mut(&player) {
+            searches.waiting = None;
+        }
     }
 
     /// The cheapest offers first. Pages follow the present state, so a row
@@ -84,6 +106,9 @@ impl Stalls {
         store: &mut Store,
     ) -> Result<(), u16> {
         in_town(buyer, live)?;
+        if within(self.searches.get(&buyer).and_then(|searches| searches.answered), CROSSING, now) {
+            return Err(error::BUSY);
+        }
         let (owner, stall) = self
             .owners
             .iter()
@@ -97,6 +122,27 @@ impl Stalls {
         }
         self.settle([owner, buyer], request.slot, &good, true, live, store)
     }
+}
+
+impl Searches {
+    /// Turning a page does not start the ten seconds again, but it needs a
+    /// search first.
+    fn allow(&mut self, player: Entity, kind: u8, now: Duration, live: &Live) -> Result<(), u16> {
+        in_town(player, live)?;
+        if kind == ANOTHER_PAGE {
+            self.searched.ok_or(error::BUSY)?;
+        } else if within(self.searched, SEARCH_DELAY, now) {
+            return Err(error::BUSY);
+        } else {
+            self.searched = Some(now);
+        }
+        self.answered = Some(now);
+        Ok(())
+    }
+}
+
+fn within(last: Option<Duration>, delay: Duration, now: Duration) -> bool {
+    last.is_some_and(|last| now < last + delay)
 }
 
 fn in_town(player: Entity, live: &Live) -> Result<(), u16> {

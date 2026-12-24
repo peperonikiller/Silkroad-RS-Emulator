@@ -48,8 +48,7 @@ pub(crate) struct Stalls {
     owners: HashMap<Entity, Stall>,
     /// Visitor to owner.
     visits: HashMap<Entity, Entity>,
-    /// When a player last searched the stall network and last turned a page.
-    searches: HashMap<Entity, (Duration, Duration)>,
+    searches: HashMap<Entity, world::network::Searches>,
 }
 
 impl Stalls {
