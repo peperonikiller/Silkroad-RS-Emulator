@@ -1,6 +1,6 @@
 # Name changes
 
-Switch: `renaming` under `[game.systems]`. No migration.
+Switch: `renaming` under `[game.systems]`. Migration `20261227000017_mail_sender.sql` adds the character ID of the sender to letters.
 
 A player can change the name of their character, and a guild master the name of the guild. Both cost one permit. The Premium Service Manager in the towns (`NPC_CH_EVENT_KISAENG2`) shows both menu entries while the switch is on.
 
@@ -40,7 +40,8 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 
 ## Where names are used
 
-- Letters store the name of the sender. They are changed in the same transaction, so that an answer reaches the right player.
+- Letters store the name and the character ID of the sender. The name is changed in the same transaction, so that an answer reaches the right player.
+- The limit of 10 letters from one account in a mailbox counts by character ID. A new name does not reset it, and whoever takes the old name does not inherit it. Letters from before the migration have no ID, because it is not certain who wrote them. They do not count for this limit.
 - The list of spent guild points stores the name of the spender. It is changed in the same transaction.
 - Friends, guild members, block lists, academies, votes and consignment listings are stored by character ID and need no change. Alliances are stored by guild ID.
 - Guild members who are online get the guild list again with the new name of the guild or of the member. With `guild-extras` on, the allied guilds get it too, and players nearby see the new guild name at once (`30FF`). During a vote for a new master the list waits until the vote ends.
