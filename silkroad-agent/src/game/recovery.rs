@@ -311,6 +311,11 @@ pub(crate) struct Recovery {
 }
 
 impl Recovery {
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self { phase: Phase::AwaitingFinish, deadline: Duration::MAX }
+    }
+
     pub(crate) fn accepts(&self, opcode: u16, now: Duration) -> bool {
         if now >= self.deadline {
             return false;
@@ -391,6 +396,7 @@ pub(crate) struct RecoveringPlayer {
     inventory: &'static PlayerInventory,
     hotbar: &'static Hotbar,
     journal: &'static QuestJournal,
+    blocks: &'static super::block_list::BlockList,
     quest_session: &'static mut QuestSession,
     macro_session: &'static mut MacroSession,
     pets: Option<&'static super::companions::PetKeeper>,
@@ -494,6 +500,7 @@ pub(crate) fn finish_reset(
             player.hotbar,
             player.journal,
             &starter_quests,
+            player.blocks,
             player.pets,
         );
         player.quest_session.reset_projection(markers);

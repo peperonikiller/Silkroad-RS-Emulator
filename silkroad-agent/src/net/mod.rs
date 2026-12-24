@@ -88,6 +88,8 @@ impl Plugin for NetworkPlugin {
                     .register_guild_extras_packets()
                     .register_guild_event_packets()
                     .register_combat_packets()
+                    .register_incoming::<silkroad_protocol::block_list::BlockRequest>()
+                    .register_outgoing::<silkroad_protocol::block_list::BlockReply>()
                     .register_community_packets()
                     .register_gm_packets()
                     .register_inventory_packets()

@@ -1,6 +1,8 @@
+pub mod academy;
 pub mod alchemy;
 pub mod attendance;
 pub mod auth;
+pub mod block_list;
 pub mod character;
 pub mod chat;
 pub mod guild_events;
@@ -28,6 +30,8 @@ pub mod quest;
 pub mod runtime;
 pub mod skill;
 pub mod spawn;
+pub mod renaming;
+pub mod union_party;
 pub mod stall;
 pub mod target_support;
 pub mod wire_entity;

@@ -458,6 +458,10 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     app.world_mut().resource_mut::<Queue>().remember_sheet(one, sheet);
     app.update();
     assert_eq!(received::<GuildPlate>(&two_peer), [plate("Ace")]);
+    // A renamed guild shows its new name without a new spawn message.
+    app.world_mut().resource_mut::<Directory>().0.insert(one, (9, "Dusk".into()));
+    app.update();
+    assert_eq!(received::<GuildPlate>(&two_peer), [GuildPlate::new(1, 9, "Dusk".into(), "Ace".into(), 0)]);
     app.world_mut().resource_mut::<Directory>().0.remove(&one);
     app.update();
     assert_eq!(received::<GuildPlateGone>(&two_peer), [GuildPlateGone { uid: 1 }]);

@@ -45,6 +45,13 @@ pub(crate) struct Stalls {
 }
 
 impl Stalls {
+    #[cfg(test)]
+    pub(crate) fn for_test(owner: Entity, visitor: Entity, spot: crate::comp::pos::Position) -> Self {
+        let mut stall = Stall::new(1, String::new(), String::new(), spot);
+        stall.visitors.push(state::Visitor { entity: visitor, uid: 2 });
+        Stalls { owners: [(owner, stall)].into(), visits: [(visitor, owner)].into() }
+    }
+
     /// Everybody else in the stall that this player owns or visits.
     pub(crate) fn others_inside(&self, player: Entity) -> Option<Vec<Entity>> {
         let owner = self.visits.get(&player).copied().unwrap_or(player);

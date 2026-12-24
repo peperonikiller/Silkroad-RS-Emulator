@@ -7,6 +7,7 @@ use crate::comp::pos::Position;
 use crate::comp::visibility::{Invisible, Visibility};
 use crate::comp::GameEntity;
 use crate::event::SpawnMonster;
+use crate::game::block_list::BlockList;
 use crate::game::drop::SpawnDrop;
 use crate::game::party::Parties;
 use crate::input::PlayerInputEvent;
@@ -16,6 +17,7 @@ use silkroad_definitions::type_id::{
     ObjectConsumable, ObjectConsumableCurrency, ObjectEntity, ObjectItem, ObjectNonPlayer, ObjectType,
 };
 use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_protocol::block_list::BlockKind;
 use silkroad_protocol::chat::{
     ChatErrorCode, ChatMessage, ChatMessageResponse, ChatMessageResult, ChatSource, ChatTarget, ChatUpdate,
 };
@@ -54,6 +56,7 @@ pub(crate) fn handle_chat(
     mut query: Query<(Entity, &Client, &GameEntity, &Visibility, &Player)>,
     lookup: Res<EntityLookup>,
     others: Query<(&Client, &Player)>,
+    blocks: Query<&BlockList>,
     mut cmds: Commands,
     mut reader: MessageReader<PlayerInputEvent<ChatMessage>>,
     guilds: Res<super::guild::Directory>,
@@ -167,12 +170,18 @@ pub(crate) fn handle_chat(
                 ));
             },
             ChatTarget::PrivateMessage => {
-                match message
-                    .recipient
-                    .as_ref()
-                    .and_then(|target| lookup.get_entity_for_name(target))
-                    .and_then(|entity| others.get(entity).ok())
-                {
+                let recipient = message.recipient.as_ref().and_then(|target| lookup.get_entity_for_name(target));
+                match recipient.and_then(|entity| others.get(entity).ok()) {
+                    Some(_) if recipient
+                        .and_then(|entity| blocks.get(entity).ok())
+                        .is_some_and(|lists| lists.blocks(BlockKind::Whisper, player.character.id)) =>
+                    {
+                        client.send(ChatMessageResponse::new(
+                            ChatMessageResult::error(ChatErrorCode::WhisperMuted),
+                            message.target,
+                            message.index,
+                        ));
+                    },
                     Some((other, _)) => {
                         say(other, ChatUpdate::new(
                             ChatSource::privatemessage(player.character.name.clone()),
@@ -441,6 +450,29 @@ mod tests {
         app.update();
         assert_eq!(heard(&listener_peer), ["again"]);
         assert_eq!(heard(&sender_peer), ["not affected"]);
+    }
+
+    #[test]
+    fn a_blocked_whisper_is_refused_and_other_channels_are_not() {
+        let mut app = app();
+        let (sender, sender_peer) = speaker(&mut app, 1, "Sender");
+        let (other, _) = speaker(&mut app, 3, "Other");
+        let (listener, listener_peer) = speaker(&mut app, 2, "Listener");
+        app.world_mut().entity_mut(listener).insert(BlockList::for_test(BlockKind::Whisper, 1, "Sender"));
+        say(&mut app, sender, ChatTarget::PrivateMessage, "hello");
+        say(&mut app, other, ChatTarget::PrivateMessage, "allowed");
+        app.update();
+        assert_eq!(heard(&listener_peer), ["allowed"]);
+        let replies = received::<ChatMessageResponse>(&sender_peer);
+        assert!(matches!(
+            replies[..],
+            [ChatMessageResponse { result: ChatMessageResult::Failure { code: ChatErrorCode::WhisperMuted }, .. }]
+        ));
+        // A block for letters says nothing about whispers.
+        app.world_mut().entity_mut(listener).insert(BlockList::for_test(BlockKind::Mail, 1, "Sender"));
+        say(&mut app, sender, ChatTarget::PrivateMessage, "again");
+        app.update();
+        assert_eq!(heard(&listener_peer), ["again"]);
     }
 
     #[test]
