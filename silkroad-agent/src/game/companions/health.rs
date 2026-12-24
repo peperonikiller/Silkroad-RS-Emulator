@@ -249,7 +249,7 @@ impl Active {
         let effects = states.bitmask_u32();
         if effects != self.body.shown_states {
             let source = EntityBarUpdateSource::Damage;
-            let updates = || EntityBarUpdates::Status { effects, levels: states.active_levels() };
+            let updates = || EntityBarUpdates::status(effects, &states.active_levels());
             self.tell(clients, || EntityBarsUpdate { unique_id, source, updates: updates() });
             self.body.shown_states = effects;
         }

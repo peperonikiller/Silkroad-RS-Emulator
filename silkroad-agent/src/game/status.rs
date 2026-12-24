@@ -431,10 +431,7 @@ pub(crate) fn tick_status_and_buffs(
                 EntityBarsUpdate {
                     unique_id: game_entity.unique_id,
                     source: EntityBarUpdateSource::Damage,
-                    updates: EntityBarUpdates::Status {
-                        effects: current_mask,
-                        levels,
-                    },
+                    updates: EntityBarUpdates::status(current_mask, &levels),
                 },
             ));
         }

@@ -333,11 +333,18 @@ mod tests {
             assert_eq!(request, ItemUseRequest { slot, type_id: wire[1..5].try_into().unwrap(), extra });
         }
         exact(EntityBarsUpdate::hp(PET, EntityBarUpdateSource::Potion, 80), &[4, 3, 2, 1, 0x20, 0, 1, 80, 0, 0, 0]);
-        let updates = EntityBarUpdates::Status { effects: 0x18, levels: vec![5, 6] };
-        exact(
-            EntityBarsUpdate { unique_id: PET, source: EntityBarUpdateSource::Damage, updates },
-            &[4, 3, 2, 1, 1, 0, 4, 0x18, 0, 0, 0, 5, 6],
-        );
+        // 009E0C60 reads no level for burn, poison (3, 4), petrify (12) and hidden (23).
+        for (effects, levels, wire) in [
+            (0x18_u32, &[5, 6][..], &[][..]),
+            (0x0080_1858, &[1, 2, 3, 4, 5, 6][..], &[3, 4][..]),
+            (0x01FF_FFFF, &std::array::from_fn::<u8, 25, _>(|bit| bit as u8)[..], &[
+                6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24,
+            ][..]),
+        ] {
+            let updates = EntityBarUpdates::status(effects, levels);
+            let bytes = [&[4, 3, 2, 1, 1, 0, 4][..], &effects.to_le_bytes(), wire].concat();
+            exact(EntityBarsUpdate { unique_id: PET, source: EntityBarUpdateSource::Damage, updates }, &bytes);
+        }
         exact(EntityUpdateState::life(PET, AliveState::Dead), &[4, 3, 2, 1, 0, 2]);
         ensure_test_ref_ids();
         let dead = PetScrollState::Dead(PetScrollRecord::new(TEST_ATTACK_PET, "Bo".into(), 7, 9));

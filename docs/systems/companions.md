@@ -82,7 +82,7 @@ Kits, cures, death and revival add these:
 | 704C | request | HP kit (item type 3.3.1.4) or cure (3.3.2.7): slot u8, type u32, pet u32. The client names the selected companion for a kit and the attack pet for a cure, or else the transport | Read | 00885220 |
 | 704C | request | Revival (3.3.1.6): slot u8, type u32, slot of the scroll u8. The client sends it only for a scroll in state 4 | Read | 00885220 |
 | B04C | reply | The existing reply. `187A` cannot be used now, `185B` too soon, `18A4` the pet of the scroll is dead | Read. Which of them the original server uses in each case is inferred from the texts | 00CDE110 |
-| 3057 | update | Entity u32, source u16, mask u8. Bit 1: HP u32. Bit 4: states u32 and one level u8 for each. The reader also updates the window of a companion | Read | 00DD4E00 |
+| 3057 | update | Entity u32, source u16, mask u8. Bit 1: HP u32. Bit 4: states u32, then one level u8 for each set bit of `017FEFC0` (`009E0C60`). Bits 0 to 5, 12 and 23 have no level. The reader also updates the window of a companion | Read | 00DD4E00 |
 | B070 | update | The existing attack message, from the monster to the pet | Layout known. That the client plays it well with a pet as the target is inferred | existing |
 | 30BF | update | Entity u32, 0, 2. The pet is dead | Read. It works for every known entity | 00DDA3E0 |
 | 3040 | update | State 4, dead | Read | 00DC34C0 |
