@@ -844,7 +844,8 @@ pub enum EntityTypeSpawnData {
         unknown_8a4: u8,
         unknown_336: u8,
         unknown_344: u32,
-        unknown_3b8: u32,
+        /// 00A12129. Zero for none.
+        title: u32,
         unknown_8fa: u8,
         unknown_8f9: u8,
     },
@@ -1033,7 +1034,7 @@ impl EntityTypeSpawnData {
             unknown_8a4: 0,
             unknown_336: 0,
             unknown_344: 0,
-            unknown_3b8: 0,
+            title: 0,
             unknown_8fa: 0,
             unknown_8f9: 0,
         }
@@ -1043,6 +1044,14 @@ impl EntityTypeSpawnData {
     pub fn with_level(mut self, level: u8) -> Self {
         if let EntityTypeSpawnData::Character { job: Some(job), .. } = &mut self {
             job.level = level;
+        }
+        self
+    }
+
+    /// The title in front of the name.
+    pub fn with_title(mut self, worn: u32) -> Self {
+        if let EntityTypeSpawnData::Character { title, .. } = &mut self {
+            *title = worn;
         }
         self
     }

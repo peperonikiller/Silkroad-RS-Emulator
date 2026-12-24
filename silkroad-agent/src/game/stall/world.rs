@@ -1,13 +1,16 @@
 //! World adapter. Answers requests, watches owners and visitors, and applies a
 //! purchase only after its transaction is stored.
+mod network;
+
 use super::{
     settlement::Sale,
-    state::{Stall, Visitor, VISITOR_LIMIT},
+    state::{Good, Stall, Visitor, VISITOR_LIMIT},
     Command, StallBanner, Stalls,
 };
 use crate::{
     agent::{goal::GoalTracker, state::Moving},
     chat::limits::chat_line,
+    config::GameConfig,
     comp::{
         gold::GoldPouch,
         inventory::PlayerInventory,
@@ -36,7 +39,7 @@ use bevy::{
     prelude::*,
 };
 use silkroad_game_base::{MainInventorySlot, SpawningState};
-use silkroad_protocol::{inventory::InventoryOperationResult, stall::*};
+use silkroad_protocol::{inventory::InventoryOperationResult, stall::*, stall_network::{StallNetworkBuyResponse, StallNetworkCloseResponse}};
 use skrillax_stream::stream::DynamicPacket;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -73,6 +76,8 @@ struct Job {
     buyer: Entity,
     buyer_name: String,
     slot: u8,
+    /// Bought through the stall network.
+    remote: bool,
     target: MainInventorySlot,
     write: Operation,
     discarding: bool,
@@ -329,7 +334,7 @@ impl Stalls {
                 stall.change(bag, slot, amount, price)?;
                 StallUpdated::Changed { slot, amount, price }
             },
-            // The category belongs to the stall network, which is not built.
+            // The stall network finds the category itself.
             StallUpdate::Add { slot, bag_slot, amount, price, .. } => {
                 stall.add(bag, slot, bag_slot, amount, price)?;
                 StallUpdated::Added { goods: stall.goods() }
@@ -339,7 +344,7 @@ impl Stalls {
                 StallUpdated::Removed { goods: stall.goods() }
             },
             StallUpdate::Network { .. } => {
-                // Accepted without effect. The stall is never listed there.
+                // The client never asks. Every open stall is listed.
                 live.send(owner, StallUpdateResponse::Success { change: StallUpdated::Network { mode: 0 } });
                 return Ok(());
             },
@@ -366,11 +371,26 @@ impl Stalls {
 
     fn buy(&mut self, buyer: Entity, slot: u8, now: Duration, live: &mut Live, store: &mut Store) -> Result<(), u16> {
         let owner = *self.visits.get(&buyer).ok_or(error::MARKET_CLOSED)?;
-        let stall = self.owners.get_mut(&owner).ok_or(error::MARKET_CLOSED)?;
+        let stall = self.owners.get(&owner).ok_or(error::MARKET_CLOSED)?;
         let good = stall.for_sale(slot, now)?;
+        self.settle([owner, buyer], slot, &good, false, live, store)
+    }
+
+    /// The only way to sell a good, at the stall and through the network. The
+    /// caller got it from `Stall::for_sale` in the same call.
+    fn settle(
+        &mut self,
+        pair: [Entity; 2],
+        slot: u8,
+        good: &Good,
+        remote: bool,
+        live: &mut Live,
+        store: &mut Store,
+    ) -> Result<(), u16> {
+        let [owner, buyer] = pair;
+        let stall = self.owners.get_mut(&owner).ok_or(error::MARKET_CLOSED)?;
         live.free(buyer)?;
         live.present(owner).ok_or(error::HOST_LEFT)?;
-        let pair = [owner, buyer];
         let rows = live.peers.get_many(pair).map_err(|_| error::HOST_LEFT)?;
         let mut bags = live.bags.get_many_mut(pair).map_err(|_| error::HOST_LEFT)?;
         let sale = Sale::prepare(
@@ -381,7 +401,7 @@ impl Stalls {
                 gold: rows[i].gold.amount(),
                 inventory: &bags[i],
             }),
-            &good,
+            good,
         )?;
         for (row, bag) in rows.iter().zip(&mut bags) {
             flush_inventory(&mut store.writes, &store.tasks, &store.pool, row.player, bag);
@@ -401,7 +421,7 @@ impl Stalls {
         let buyer_name = live.shown_name(buyer).unwrap_or_default();
         stall.selling_to = Some(buyer);
         live.hold(buyer, true);
-        store.pending.0.push(Job { owner, buyer, buyer_name, slot, target, write, discarding: false });
+        store.pending.0.push(Job { owner, buyer, buyer_name, slot, remote, target, write, discarding: false });
         Ok(())
     }
 }
@@ -442,9 +462,11 @@ pub(super) fn serve(
     mut disconnected: MessageReader<ClientDisconnectedEvent>,
     mut requests: MessageReader<PlayerInputEvent<Command>>,
     time: Res<Time<Real>>,
+    config: Res<GameConfig>,
 ) {
     live.leaving.clear();
     live.leaving.extend(disconnected.read().map(|event| event.0));
+    stalls.searches.retain(|player, _| live.peers.contains(*player));
     let now = time.elapsed();
     stalls.upkeep(&mut live);
     for request in requests.read() {
@@ -493,6 +515,15 @@ pub(super) fn serve(
             Command::Buy(input) => {
                 if let Err(code) = stalls.buy(player, input.slot, now, &mut live, &mut store) {
                     live.send(player, StallBuyResponse::Failure { code });
+                }
+            },
+            // While the network is off, its requests stay without a reply.
+            Command::Search(_) | Command::EndSearch | Command::BuyRemote(_) if !config.systems.stall_network => {},
+            Command::Search(input) => stalls.search(player, input, now, &live),
+            Command::EndSearch => live.send(player, StallNetworkCloseResponse { result: 1 }),
+            Command::BuyRemote(input) => {
+                if let Err(code) = stalls.buy_remote(player, input, now, &mut live, &mut store) {
+                    live.send(player, StallNetworkBuyResponse::Failure { code });
                 }
             },
         }
@@ -553,7 +584,11 @@ pub(super) fn reconcile(
                         bag.market_held = false;
                     }
                     if let Ok(client) = clients.get(job.buyer) {
-                        client.send(StallBuyResponse::Failure { code: error::BUSY });
+                        if job.remote {
+                            client.send(StallNetworkBuyResponse::Failure { code: error::BUSY });
+                        } else {
+                            client.send(StallBuyResponse::Failure { code: error::BUSY });
+                        }
                     }
                 },
                 Err(CommitError::Stale | CommitError::Uncertain(_)) => {
@@ -579,7 +614,10 @@ fn announce_sale(
     clients: &Query<&Client>,
 ) {
     if let Ok(buyer) = clients.get(job.buyer) {
-        if clients.contains(job.owner) {
+        if job.remote {
+            // The client copies the item from its own search result.
+            buyer.send(StallNetworkBuyResponse::Success);
+        } else if clients.contains(job.owner) {
             buyer.send(StallBuyResponse::Success { slot: job.slot });
         } else if let Some(item) = players.get(job.buyer).ok().and_then(|(bag, _)| bag.get_item_at(job.target)) {
             // Without the owner the client may have closed the window from
@@ -605,7 +643,7 @@ impl Pending {
 
 /// Stands in for `Stalls::buy` with a database that always answers.
 #[cfg(test)]
-pub(super) fn stage_sale(world: &mut World, owner: Entity, buyer: Entity, unknown: bool) {
+pub(super) fn stage_sale(world: &mut World, owner: Entity, buyer: Entity, remote: bool, unknown: bool) {
     let ids = [owner, buyer].map(|e| world.get::<Player>(e).unwrap().character.id);
     let mut stalls = world.remove_resource::<Stalls>().unwrap();
     let mut writes = world.remove_resource::<ProgressionWrites>().unwrap();
@@ -634,7 +672,7 @@ pub(super) fn stage_sale(world: &mut World, owner: Entity, buyer: Entity, unknow
     stall.selling_to = Some(buyer);
     world.get_mut::<PlayerInventory>(buyer).unwrap().market_held = true;
     let buyer_name = world.get::<Player>(buyer).unwrap().character.name.clone();
-    let job = Job { owner, buyer, buyer_name, slot: 0, target, write, discarding: false };
+    let job = Job { owner, buyer, buyer_name, slot: 0, remote, target, write, discarding: false };
     world.resource_mut::<Pending>().0.push(job);
     world.insert_resource(stalls);
     world.insert_resource(writes);

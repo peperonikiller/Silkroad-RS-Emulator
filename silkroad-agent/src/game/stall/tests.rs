@@ -1,4 +1,5 @@
 pub(in crate::game) mod database;
+mod network;
 
 use super::state::{Stall, PRICE_LIMIT, REOPEN_DELAY, VISITOR_LIMIT};
 use super::{blocked_for_owner, settlement::Sale, world, Command, StallBanner, Stalls};
@@ -253,7 +254,10 @@ impl Fixture {
             .acquire_timeout(Duration::from_millis(100))
             .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
         let mut app = App::new();
+        let mut config = crate::config::GameConfig::default();
+        config.systems.stall_network = true;
         app.insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource(config)
             .insert_resource::<DbPool>(pool.into())
             .init_resource::<Time<Real>>()
             .init_resource::<Stalls>()
@@ -499,7 +503,7 @@ fn a_failed_transaction_changes_nothing_and_unlocks_the_buyer() {
 
 /// Replaces only the database. The outcome comes from the real plan.
 fn sell(test: &mut Fixture, owner: Entity, buyer: Entity, unknown: bool) {
-    world::stage_sale(test.app.world_mut(), owner, buyer, unknown);
+    world::stage_sale(test.app.world_mut(), owner, buyer, false, unknown);
 }
 
 #[test]

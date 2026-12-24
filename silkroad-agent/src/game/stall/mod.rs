@@ -10,6 +10,7 @@ use crate::config::GameConfig;
 use crate::input::PlayerInputEvent;
 use bevy::prelude::*;
 use silkroad_protocol::stall::*;
+use silkroad_protocol::stall_network::{StallNetworkBuy, StallNetworkClose, StallNetworkSearch};
 use silkroad_protocol::{
     combat::PerformAction,
     inventory::StorageOpenRequest,
@@ -22,6 +23,7 @@ use skrillax_packet::Packet;
 use skrillax_stream::stream::DynamicPacket;
 use state::Stall;
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// One message type keeps the order in which a client sent its requests.
 #[derive(Clone, Debug)]
@@ -32,6 +34,9 @@ pub(crate) enum Command {
     Buy(StallBuy),
     Leave,
     Update(StallUpdate),
+    Search(StallNetworkSearch),
+    EndSearch,
+    BuyRemote(StallNetworkBuy),
 }
 
 /// What everybody nearby sees above the owner.
@@ -43,6 +48,8 @@ pub(crate) struct Stalls {
     owners: HashMap<Entity, Stall>,
     /// Visitor to owner.
     visits: HashMap<Entity, Entity>,
+    /// When a player last searched the stall network and last turned a page.
+    searches: HashMap<Entity, (Duration, Duration)>,
 }
 
 impl Stalls {
@@ -50,7 +57,7 @@ impl Stalls {
     pub(crate) fn for_test(owner: Entity, visitor: Entity, spot: crate::comp::pos::Position) -> Self {
         let mut stall = Stall::new(1, String::new(), String::new(), spot);
         stall.visitors.push(state::Visitor { entity: visitor, uid: 2 });
-        Stalls { owners: [(owner, stall)].into(), visits: [(visitor, owner)].into() }
+        Stalls { owners: [(owner, stall)].into(), visits: [(visitor, owner)].into(), ..default() }
     }
 
     /// Everybody else in the stall that this player owns or visits.
@@ -83,6 +90,9 @@ pub(crate) fn classify(packet: DynamicPacket) -> Result<Command, DynamicPacket> 
         StallBuy::ID => Command::Buy(packet.into_packet()?),
         StallLeave::ID => packet.into_packet::<StallLeave>().map(|_| Command::Leave)?,
         StallUpdate::ID => Command::Update(packet.into_packet()?),
+        StallNetworkSearch::ID => Command::Search(packet.into_packet()?),
+        StallNetworkClose::ID => packet.into_packet::<StallNetworkClose>().map(|_| Command::EndSearch)?,
+        StallNetworkBuy::ID => Command::BuyRemote(packet.into_packet()?),
         _ => return Err(packet),
     })
 }

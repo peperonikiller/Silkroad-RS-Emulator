@@ -140,6 +140,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::mail::MailRequest,
             silkroad_protocol::mail::ClaimMail,
             silkroad_protocol::block_list::BlockRequest,
+            silkroad_protocol::titles::TitleRequest,
             silkroad_protocol::union_party::UnionCreateRequest,
             silkroad_protocol::union_party::UnionInviteRequest,
             silkroad_protocol::union_party::UnionLeaveRequest,
