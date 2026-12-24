@@ -10,7 +10,7 @@ Pet scrolls are refused and no pet request gets an answer. A used scroll still c
 
 Horses do not depend on this switch. `game/mounts.rs` answers for them and for their movement. It never answers an order for a pet.
 
-Nothing here has been tried with the official client yet.
+Live 1.696 sessions on the local server created the Grey Wolf and Monkey and saved changes to wolf hunger and XP. Isolated tests cover owner kills with and without a direct pet hit.
 
 ## Messages
 
@@ -18,7 +18,7 @@ Nothing here has been tried with the official client yet.
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
-| 704C | request | Pet scroll: slot u8, type u32. Time extension adds the slot of the scroll, u8 | Read | 00885220 |
+| 704C | request | Pet scroll: slot u8, packed item word u32. The low nibble holds flags. Compare the four type fields and echo the entire word. Time extension adds the slot of the scroll, u8 | Read | 00885220 |
 | B04C | reply | Existing reply. A count of 1 keeps the scroll | Read | existing |
 | 3040 | update | Kind 0, slot u8, flags u16 `8200`, seconds u32, state u8 (1 unused, 2 summoned, 3 dismissed). Flag `0200` announces the seconds and `8000` the state. A pet without a time sends `8000` only | Read | 00DC34C0 |
 | 30C8 | update | Pet u32, model u32, HP u32, max HP u32, settings u32, name, bag size u8, bag, u32, scroll slot u8 | Read. The late u32 is stored by the client with no use found. We send the owner | 00DD4840, 00AD2FE0 |
@@ -106,7 +106,7 @@ Attack pets add these:
 - A hit applies no states and no knockdown.
 - A hit uses the damage code of a common monster of the pet's level, with the pet's own skill and pause. The imbue, the weapon and the current action of the owner are not touched.
 - Damage and threat belong to the owner, so kills, drops, quests and experience count as if the owner had struck.
-- The pet earns its own experience for its part of the damage. The owner loses nothing by it.
+- A fed, summoned attack pet earns XP from nearby monster kills even when its owner lands every hit. The server counts actual HP removed by the owner and pet together once, using the existing damage record. Damage by other players reduces that share. The owner keeps their usual reward.
 - Experience and hunger wait while another change of the pet is being stored.
 - A starving pet does not fight. The client blocks this too.
 - **The pet cannot be hurt.** Monsters attack the owner. So it never dies, HP potions for pets are refused, and the revival item has no use yet. The dead state of a scroll (4) is in the codec but never sent.
@@ -126,7 +126,7 @@ Attack pets add these:
 | Distance in a goods trade | The transport within 200 units of its owner |
 | Reach of an attack pet | It accepts a target within 500 units of its owner and gives up at 700 |
 | Pause between hits | The longest of swing, cooldown and delay in the skill data, at least 1 second |
-| Experience of a pet | The player formula at the level of the pet, for its part of the damage, without the bonus for strong monsters |
+| Experience of a pet | The player formula at pet level using the combined damage share, without the rarity bonus. The living owner must be within 700 world units. |
 | Highest level of a pet | The `max-level` of the server |
 | Hunger | 20 of 10000 every minute while the pet is out. Food gives its value as percent of a full stomach |
 | Price of goods | 10000 to buy and 5000 to sell, everywhere. Both come from the item data. A trade therefore only costs gold until price rules exist |
@@ -154,7 +154,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 ## Test with the official client
 
 1. Apply the migration and restart the agent. Give a character a pickup pet scroll, a time extension and some potions.
-2. Use the scroll. The pet appears, follows, and its window opens. A second player sees it too.
+2. With the Grey Wolf out, use the Monkey scroll (7489). Its 1.696 data has the cash flag, unlike the wolf flute (7488). Both should remain visible. Check the pickup window and have a second player confirm both spawns.
 3. Name the pet. Change the pickup options and close the window. Dismiss, summon again and check both.
 4. Move a stack into the pet, split it there, take it back and drop one item from the pet.
 5. Kill monsters alone and in a party with item sharing. Check items, gold and a drop that belongs to someone else.
@@ -175,6 +175,6 @@ For attack pets:
 
 1. Use the flute at level 5 or higher. The window shows level 1, no experience and a full stomach.
 2. Select a monster and order an attack. Check the animation, the damage numbers and that the monster fights the owner.
-3. Kill it with the pet. The experience of owner and pet both grow. Go on until the pet reaches level 2. It disappears and comes back with the new level.
+3. Kill a nearby monster before the wolf can attack. Check the pet XP bar, then repeat with a wolf attack. On level-up check the new model and remaining XP. After relogging, summon again to verify persistence.
 4. Order the pet back during a fight. Order an attack on another player and in a town. Both must fail.
 5. Wait some minutes, feed it, then log in again and compare level, experience and hunger.

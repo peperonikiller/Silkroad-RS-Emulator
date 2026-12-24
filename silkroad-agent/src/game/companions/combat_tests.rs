@@ -4,7 +4,7 @@ use super::tests::*;
 use super::world::Companions;
 use super::*;
 use crate::agent::goal::GoalTracker;
-use crate::agent::state::{run_transitions, AgentStateQueue, Dead, StateTransitionEvent};
+use crate::agent::state::{run_transitions, AgentStateQueue, StateTransitionEvent};
 use crate::comp::damage::DamageReceiver;
 use crate::comp::monster::Monster;
 use crate::comp::status::ActiveStatusEffects;
@@ -207,26 +207,6 @@ fn an_attack_pet_shows_its_growth_and_refuses_wrong_targets() {
     assert_eq!(refused(&peer), [0x3006], "a starving pet does not fight");
 }
 
-/// `run_transitions` marks the monster before the next look at the damage list.
-#[test]
-fn the_part_of_a_kill_is_kept_until_the_monster_is_gone() {
-    let mut game = Game::arena();
-    let (owner, _peer, _) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, wolf(1), i64::MAX), place(1000.0));
-    let prey = game.prey(owner, 9001, 1, place(1050.0), 0);
-    let dealt = |game: &mut Game| {
-        let mut companions = game.app.world_mut().resource_mut::<Companions>();
-        companions.get_mut(owner, Kind::Attack).unwrap().fight.dealt.clone()
-    };
-    let mut companions = game.app.world_mut().resource_mut::<Companions>();
-    companions.get_mut(owner, Kind::Attack).unwrap().fight.dealt.insert(prey.0, 60);
-    game.app.world_mut().entity_mut(prey.0).insert(Dead);
-    game.wait(10);
-    assert_eq!(dealt(&mut game).get(&prey.0), Some(&60));
-    game.app.world_mut().despawn(prey.0);
-    game.wait(10);
-    assert!(dealt(&mut game).is_empty(), "a monster that vanished counts for nothing");
-}
-
 #[test]
 fn hunger_grows_and_food_is_one_change_with_the_bag() {
     let mut game = Game::arena();
@@ -337,7 +317,7 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
         .map(|change| if let CompanionChange::Experience { amount, source: 9001 } = change { *amount } else { 0 })
         .sum();
     // One kill gives one gain.
-    assert!(gained > 0 && game.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Attack).unwrap().fight.dealt.is_empty());
+    assert!(gained > 0);
     let pet = game.keeper(owner).get(WOLF).unwrap();
     let level_1 = WorldData::levels().get_exp_for_level(1).unwrap();
     let total = pet.experience + if pet.model.level > 1 { level_1 } else { 0 };
@@ -345,4 +325,35 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
     assert_eq!(total, gained as u64);
     assert!(game.wolf(owner).is_some());
     assert_eq!(game.wolf(owner) != Some(uid), pet.model.level > 1, "a new level is a new model");
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn owner_damage_credits_only_the_nearby_summoned_attack_pet_once() {
+    let media =
+        pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let model = WorldData::characters().find_code("COS_P_WOLF_001").unwrap();
+    let monster = WorldData::characters().find_code("MOB_CH_MANGNYANG").unwrap();
+    let mut game = Game::arena();
+    let (owner, peer, _) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, model, i64::MAX), place(1000.0));
+    sent(&peer);
+    // The owner kills before the wolf can swing. Another player contributed half.
+    for (uid, x, contribution) in [(9001, 1050.0, 30), (9002, 1050.0, 0), (9003, 1800.0, 60)] {
+        let died = game.prey(owner, uid, monster.ref_id(), place(x), 0);
+        let mut damage = game.app.world_mut().get_mut::<DamageReceiver>(died.0).unwrap();
+        damage.record_damage(5001, contribution);
+        damage.record_damage(5002, 60 - contribution);
+        game.app.world_mut().write_message(EntityDeath { died, killer: None });
+    }
+    game.wait(10);
+    game.wait(10);
+    let expected = crate::game::exp::calculate_exp_and_sp(monster, 1, 1, 1.0, 0.5, 1.0, 1.0, 1.0).0;
+    let gains: Vec<_> = changes(&peer).into_iter().filter_map(|change| match change {
+        CompanionChange::Experience { amount, source } => Some((amount, source)),
+        _ => None,
+    }).collect();
+    assert_eq!(gains, [(expected as i64, 9001)]);
+    let pet = game.keeper(owner).get(WOLF).unwrap();
+    assert!(pet.experience > 0 || pet.model.level > 1);
 }

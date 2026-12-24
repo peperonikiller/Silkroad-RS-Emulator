@@ -345,7 +345,11 @@ pub(super) fn use_items(
         let shown = |uid| companions.shown_to_owner(event.player, uid);
         let result = plan_use(&owner, &event.input, |kind| companions.active(event.player, kind).is_some(), shown);
         match result {
-            Err(error_code) => owner.client.send(ItemUseResponse::Failure { error_code }),
+            Err(error_code) => {
+                tracing::info!(slot = event.input.slot, kind = ?event.input.type_id, extra = event.input.extra.len(),
+                    error_code, "704C companion item refused");
+                owner.client.send(ItemUseResponse::Failure { error_code });
+            },
             Ok(Use::Store { bag, pet, effect }) => store.submit(event.player, &mut owner, bag, pet, effect),
             Ok(Use::Return(id)) => {
                 let summoned = owner.keeper.as_ref().and_then(|keeper| keeper.get(id)).is_some_and(|pet| {
@@ -380,7 +384,11 @@ fn plan_use(
     let keeper = owner.keeper.as_deref().ok_or(BUSY)?;
     let (slot, item) = item_in_bag(&owner.inventory, request.slot).ok_or(INVALID_ITEM)?;
     let reference = item.reference;
-    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != request.type_id {
+    // 00885220 copies the complete item word. Its low four bits are flags,
+    // outside the four type fields. Keep the original word for B04C.
+    let mut kind = request.type_id;
+    kind[0] &= 0xf0;
+    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != kind {
         return Err(INVALID_ITEM);
     }
     let mut bag = owner.inventory.merchant_preview();
