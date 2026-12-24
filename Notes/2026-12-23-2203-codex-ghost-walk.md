@@ -2,7 +2,7 @@
 
 Codex · Handoff · Owner request, priority 5 combat. Official 1.696 inspection and packet tests complete. Owner confirmed the Phantom dash visually.
 
-**Branch and pull request:** `fix/ghost-walk-dash` based on local pet commit `1b343e4`. No PR.
+**Branch and pull request:** `fix/ghost-walk-dash` includes pet commit `1b343e4` in [PR #28](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/28).
 
 **Matching work in the other repository:** Rust `8eb1a37` already animates B070 without a B023. No change to the wire layout or client build.
 
