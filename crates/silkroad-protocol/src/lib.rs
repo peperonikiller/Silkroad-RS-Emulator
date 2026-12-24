@@ -38,6 +38,7 @@ pub mod renaming;
 pub mod union_party;
 pub mod stall;
 pub mod stall_network;
+pub mod titles;
 pub mod target_support;
 pub mod wire_entity;
 pub mod world;
