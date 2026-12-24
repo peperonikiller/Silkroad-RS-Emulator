@@ -298,10 +298,12 @@ async fn a_pet_and_its_bag_are_stored_together() {
          CREATE TEMP TABLE characters (id integer PRIMARY KEY, gold bigint NOT NULL DEFAULT 100);
          INSERT INTO characters (id) VALUES (1), (2);
          {}
+         {}
          {}",
         migration.replace("CREATE TABLE", "CREATE TEMP TABLE"),
         // Temporary tables come before stored ones of the same name.
         include_str!("../../../../migrations/20261227000006_pet_growth.sql"),
+        include_str!("../../../../migrations/20261229000004_pet_health.sql"),
     );
     sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
     let mut pet = pet();
@@ -327,13 +329,18 @@ async fn a_pet_and_its_bag_are_stored_together() {
 
     // Growth and a payment. A wallet that differs stops everything.
     let gold = "SELECT gold FROM characters WHERE id = 1";
-    (pet.experience, pet.hunger) = (77, 5000);
+    assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), Some(100));
+    (pet.experience, pet.hunger, pet.hp) = (77, 5000, 0);
     let write = store::PetWrite::of(1, &mut pet);
     let pay = |before, after| Some(store::Payment { before, after });
     assert!(store::commit(&pool, &write, &[], pay(99, 1)).await == WriteOutcome::Uncertain);
     assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (0, 10_000));
     assert!(store::commit(&pool, &write, &[], pay(100, 40)).await == WriteOutcome::Stored);
     assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (77, 5000));
+    assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), Some(0));
+    // A pet from before the column has none, and that is full health.
+    sqlx::query("UPDATE character_pets SET hp = NULL").execute(&pool).await.unwrap();
+    assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), None);
     assert_eq!(sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap(), 40);
 }
 
@@ -375,6 +382,7 @@ impl Game {
         app.insert_resource(TaskCreator::from(runtime.clone()))
             .insert_resource::<DbPool>(pool.into())
             .init_resource::<Time>()
+            .init_resource::<GameConfig>()
             .init_resource::<Companions>()
             .init_resource::<Pending>()
             .init_resource::<ProgressionWrites>()

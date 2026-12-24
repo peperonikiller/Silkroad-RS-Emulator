@@ -1,6 +1,7 @@
 //! Requests of the owner. A change of the main bag and the pet bag is one
 //! transaction: both stay locked and unchanged until it is stored.
 use super::cargo::{self, Deal, TRADE_RANGE};
+use super::health::{self, Care};
 use super::pet::{may_be_carried, transfer, Kind, Pet, PetKeeper};
 use super::store::{self, Payment, PetWrite};
 use super::world::{flat, Companions};
@@ -54,6 +55,8 @@ pub(super) enum Effect {
     Extend { slot: u8, remaining: u16, type_id: [u8; 4], scroll: MainInventorySlot },
     /// An attack pet ate something.
     Feed { slot: u8, remaining: u16, type_id: [u8; 4] },
+    /// A kit, a cure or a revival item.
+    Care { slot: u8, remaining: u16, type_id: [u8; 4], care: Care },
     /// Goods bought or sold. The answer already names slot and count.
     Trade { payment: Payment, reply: Reply },
 }
@@ -295,6 +298,19 @@ fn settle_one(
                 owner.client.send(CompanionUpdate { companion, change });
             }
         },
+        Effect::Care { slot, remaining, type_id, care } => {
+            owner.client.send(ItemUseResponse::Success {
+                slot: *slot,
+                remaining_amount: *remaining,
+                type_id: *type_id,
+            });
+            let active = companions.get_mut(change.player, change.pet.kind).filter(|active| active.pet == change.pet.id);
+            if let Care::Revive(scroll) = *care {
+                owner.client.send(PetScrollUpdate::new(scroll.into(), &change.pet.resting()));
+            } else if let Some(active) = active {
+                active.treat(*care, change.pet.full_hp());
+            }
+        },
         Effect::Trade { payment, reply } => {
             *owner.gold = GoldPouch::new(payment.after);
             owner.client.send(InventoryOperationResult::Success(reply.clone()));
@@ -305,7 +321,9 @@ fn settle_one(
 
 fn refuse(client: &Client, effect: &Effect) {
     match effect {
-        Effect::Summon { .. } | Effect::Extend { .. } | Effect::Feed { .. } => client.send(ItemUseResponse::Failure { error_code: BUSY }),
+        Effect::Summon { .. } | Effect::Extend { .. } | Effect::Feed { .. } | Effect::Care { .. } => {
+            client.send(ItemUseResponse::Failure { error_code: BUSY })
+        },
         Effect::Move(_) | Effect::Drop { .. } | Effect::Trade { .. } => client.send(InventoryOperationResult::Failure(Error::Busy)),
     }
 }
@@ -332,14 +350,25 @@ pub(super) fn use_items(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
     mut store: Store,
+    (settings, time): (Res<GameConfig>, Res<Time>),
 ) {
     for event in requests.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
-        if !claims_item_use(&owner.inventory, &event.input) {
+        let extras = settings.systems.pet_extras;
+        if !claims_item_use(&owner.inventory, &event.input, extras) {
             continue;
         }
         if !owner.may_change(exchanges.busy(event.player)) {
             owner.client.send(ItemUseResponse::Failure { error_code: BUSY });
+            continue;
+        }
+        if extras && item_in_bag(&owner.inventory, event.input.slot).is_some_and(|(_, item)| health::is_care(item.reference)) {
+            let Some(keeper) = owner.keeper.as_deref_mut() else { continue };
+            let context = (event.player, owner.level.current_level(), time.elapsed());
+            match health::plan(&owner.inventory, keeper, &companions, context, &event.input) {
+                Ok((bag, pet, effect)) => store.submit(event.player, &mut owner, bag, pet, effect),
+                Err(error_code) => owner.client.send(ItemUseResponse::Failure { error_code }),
+            }
             continue;
         }
         let shown = |uid| companions.shown_to_owner(event.player, uid);
@@ -432,6 +461,9 @@ fn plan_use(
         return Err(LEVEL_TOO_LOW);
     }
     if let Some(pet) = keeper.of_scroll(&item).map_err(|()| INVALID_ITEM)? {
+        if pet.is_dead() {
+            return Err(PET_IS_DEAD);
+        }
         // An expired pet only comes back to hand over what it still carries.
         return if pet.expired() && pet.bag.items().next().is_none() { Err(INVALID_ITEM) } else { Ok(Use::Return(pet.id)) };
     }
