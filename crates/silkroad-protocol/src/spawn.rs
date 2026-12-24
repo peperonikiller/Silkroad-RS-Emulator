@@ -592,12 +592,17 @@ fn wire_entity_kind(ref_id: u32) -> WireEntityKind {
     if let Some(&has_tax) = TELEPORT_GATES.get().and_then(|gates| gates.get(&ref_id)) {
         return WireEntityKind::TeleportGate { has_tax };
     }
-    match REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&ref_id)) {
+    wire_object_kind(REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&ref_id)))
+}
+
+pub(crate) fn wire_object_kind(object: Option<&ObjectType>) -> WireEntityKind {
+    match object {
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(_)))) => WireEntityKind::Monster,
+        // 00D35640 makes a CICNPC of all of them, also of gate pulleys and
+        // dungeon stones. `B045` is therefore the same.
         #[cfg(feature = "v657")]
-        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(ObjectNpc::Standard)))) => {
-            WireEntityKind::StandardNpc
-        },
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))) => WireEntityKind::StandardNpc,
+        #[cfg(not(feature = "v657"))]
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))) => WireEntityKind::Npc,
         _ => WireEntityKind::Other,
     }
