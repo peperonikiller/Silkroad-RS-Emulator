@@ -51,8 +51,8 @@ pub(super) enum Effect {
     Move(Operation),
     /// An item that leaves the character. It appears once it is stored.
     Drop { operation: Operation, spawn: Option<SpawnDrop> },
-    Extend { slot: u8, remaining: u16, type_id: [u8; 4], scroll: MainInventorySlot },
-    /// An attack pet ate something.
+    ScrollChange { slot: u8, remaining: u16, type_id: [u8; 4], scroll: MainInventorySlot },
+    /// Food or a recovery potion for a living attack pet.
     Feed { slot: u8, remaining: u16, type_id: [u8; 4] },
     /// Goods bought or sold. The answer already names slot and count.
     Trade { payment: Payment, reply: Reply },
@@ -271,7 +271,7 @@ fn settle_one(
                 owner.client.send(InventoryOperationResult::Success(reply));
             }
         },
-        Effect::Extend { slot, remaining, type_id, scroll } => {
+        Effect::ScrollChange { slot, remaining, type_id, scroll } => {
             owner.client.send(ItemUseResponse::Success {
                 slot: *slot,
                 remaining_amount: *remaining,
@@ -291,8 +291,13 @@ fn settle_one(
                 type_id: *type_id,
             });
             if let Some(companion) = shown {
-                let change = CompanionChange::Hunger(change.pet.hunger);
-                owner.client.send(CompanionUpdate { companion, change });
+                if type_id[3] == 4 {
+                    use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarsUpdate};
+                    owner.client.send(EntityBarsUpdate::hp(companion, EntityBarUpdateSource::Potion, change.pet.hp));
+                } else {
+                    let change = CompanionChange::Hunger(change.pet.hunger);
+                    owner.client.send(CompanionUpdate { companion, change });
+                }
             }
         },
         Effect::Trade { payment, reply } => {
@@ -305,7 +310,7 @@ fn settle_one(
 
 fn refuse(client: &Client, effect: &Effect) {
     match effect {
-        Effect::Summon { .. } | Effect::Extend { .. } | Effect::Feed { .. } => client.send(ItemUseResponse::Failure { error_code: BUSY }),
+        Effect::Summon { .. } | Effect::ScrollChange { .. } | Effect::Feed { .. } => client.send(ItemUseResponse::Failure { error_code: BUSY }),
         Effect::Move(_) | Effect::Drop { .. } | Effect::Trade { .. } => client.send(InventoryOperationResult::Failure(Error::Busy)),
     }
 }
@@ -392,14 +397,25 @@ fn plan_use(
         return Err(INVALID_ITEM);
     }
     let mut bag = owner.inventory.merchant_preview();
-    if is_time_extension(reference) {
+    let revival = reference.common.type_id == TypeId(3, 3, 1, 6);
+    if is_time_extension(reference) || revival {
         let &[target] = request.extra.as_slice() else { return Err(INVALID_ITEM) };
         let (scroll, target) = item_in_bag(&owner.inventory, target).ok_or(INVALID_ITEM)?;
-        let pet = keeper.of_scroll(&target).ok().flatten().filter(|pet| pet.kind == Kind::Pickup);
-        let mut pet = pet.ok_or(INVALID_ITEM)?.clone();
-        pet.expires_at = extended(pet.expires_at, unix_now(), reference.params[0] as i64).ok_or(INVALID_ITEM)?;
+        let mut pet = keeper.of_scroll(&target).ok().flatten().ok_or(INVALID_ITEM)?.clone();
+        if revival {
+            // 00885220 accepts only a state-4 scroll of the correct family.
+            if pet.kind != Kind::Attack || pet.hp != 0 || summoned(Kind::Attack) {
+                return Err(INVALID_ITEM);
+            }
+            pet.hp = pet.model.hp.max(1);
+        } else {
+            if pet.kind != Kind::Pickup {
+                return Err(INVALID_ITEM);
+            }
+            pet.expires_at = extended(pet.expires_at, unix_now(), reference.params[0] as i64).ok_or(INVALID_ITEM)?;
+        }
         bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
-        let effect = Effect::Extend {
+        let effect = Effect::ScrollChange {
             slot: request.slot,
             remaining: bag.get_item_at(slot).map_or(0, Item::stack_size),
             type_id: request.type_id,
@@ -407,13 +423,29 @@ fn plan_use(
         };
         return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
     }
-    if is_pet_food(reference) {
+    if is_pet_supply(reference) {
         // The world ID of the pet (00885220).
         let uid = request.extra.as_slice().try_into().map(u32::from_le_bytes).map_err(|_| INVALID_ITEM)?;
         let pet = shown(uid).and_then(|id| keeper.get(id)).filter(|pet| pet.kind == Kind::Attack);
         let mut pet = pet.ok_or(INVALID_ITEM)?.clone();
-        let percent = u32::try_from(reference.params[0]).ok().filter(|&percent| percent > 0).ok_or(INVALID_ITEM)?;
-        pet.feed(percent).ok_or(NOT_HUNGRY)?;
+        if pet.hp == 0 {
+            return Err(INVALID_ITEM);
+        }
+        let amount = u32::try_from(reference.params[0]).map_err(|_| INVALID_ITEM)?;
+        if is_pet_food(reference) {
+            if amount == 0 {
+                return Err(INVALID_ITEM);
+            }
+            pet.feed(amount).ok_or(NOT_HUNGRY)?;
+        } else {
+            let max = pet.model.hp.max(1);
+            let percent = reference.params[1].clamp(0, 100) as u32;
+            let hp = pet.hp.saturating_add(amount).saturating_add(max.saturating_mul(percent) / 100).min(max);
+            if hp <= pet.hp {
+                return Err(INVALID_ITEM);
+            }
+            pet.hp = hp;
+        }
         bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
         let effect = Effect::Feed {
             slot: request.slot,
@@ -441,7 +473,7 @@ fn plan_use(
     }
     if let Some(pet) = keeper.of_scroll(&item).map_err(|()| INVALID_ITEM)? {
         // An expired pet only comes back to hand over what it still carries.
-        return if pet.expired() && pet.bag.items().next().is_none() { Err(INVALID_ITEM) } else { Ok(Use::Return(pet.id)) };
+        return if pet.hp == 0 || (pet.expired() && pet.bag.items().next().is_none()) { Err(INVALID_ITEM) } else { Ok(Use::Return(pet.id)) };
     }
     let model = reference.linked_skill.as_deref().and_then(|code| WorldData::characters().find_code(code));
     let model = model

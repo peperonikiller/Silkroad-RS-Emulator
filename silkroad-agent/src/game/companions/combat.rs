@@ -1,5 +1,5 @@
 //! What an attack pet does beside following: it fights the monster that its
-//! owner names, earns experience and gets hungry. It cannot be hurt.
+//! owner names, earns experience and gets hungry. Monsters can strike back.
 use super::pet::{Kind, Pet, FULL_HUNGER};
 use super::store;
 use super::world::{beside, flat, Collector, Companions, LOST};
@@ -45,6 +45,7 @@ const TOO_FAR: u16 = 0x3007;
 #[derive(Default)]
 pub(super) struct Fight {
     pub prey: Option<EntityReference>,
+    pub(super) engaged: Option<EntityReference>,
     next_hit: Duration,
     /// Experience and its source that wait until the pet may change.
     earned: Vec<(u64, u32)>,
@@ -80,6 +81,7 @@ pub(super) fn fight(
             continue;
         };
         let Some(prey) = attack else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -108,6 +110,7 @@ pub(super) fn fight(
     for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
         let Some(prey) = active.fight.prey else { continue };
         let Ok((owner, view)) = owners.get(entity) else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -124,6 +127,7 @@ pub(super) fn fight(
         let Some((object, position, _, monster, status)) = target.filter(|_| {
             !active.ending && !hungry && !owner.health.is_dead() && !is_town(place.location().region())
         }) else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -131,6 +135,7 @@ pub(super) fn fight(
             continue;
         }
         let Some(skill) = Attack::find_attack_for_monster(active.object) else {
+            active.fight.engaged = None;
             active.fight.prey = None;
             continue;
         };
@@ -139,6 +144,7 @@ pub(super) fn fight(
         if !near || !nav.clear_segment(active.position.location(), position.location(), |_| true) {
             if near {
                 // It stands behind something.
+                active.fight.engaged = None;
                 active.fight.prey = None;
             } else if active.destination.is_none_or(|old| flat(old, position.position()) > reach) {
                 let goal = beside(position.position(), active.position.position(), reach / 2.0);
@@ -154,6 +160,9 @@ pub(super) fn fight(
         }
         active.fight.next_hit = time.elapsed() + pause(skill);
         let (hits, threat_pct) = companion_hits(&active.object, skill, object, monster, status);
+        if hits.iter().any(|hit| !hit.is_blocked && hit.amount > 0) {
+            active.fight.engaged = Some(prey);
+        }
         damage.write(DamageReceiveEvent {
             primary: prey,
             source: EntityReference(entity, active.owner),
@@ -251,7 +260,7 @@ pub(super) fn grow(
         if pet.model.level != level {
             // Every level is another model, so everybody has to see it again.
             active.object.ref_id = pet.model.ref_id();
-            active.hp = pet.model.hp.max(1);
+            pet.hp = pet.model.hp.max(1);
             active.lost = true;
         }
         store::save(&mut writes, &tasks, &pool, owner.player, pet);

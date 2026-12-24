@@ -68,7 +68,6 @@ pub(super) struct Active {
     pub position: Position,
     pub destination: Option<GlobalPosition>,
     pub speed: Agent,
-    pub hp: u32,
     pub job: Option<Job>,
     pub viewers: HashSet<Entity>,
     /// The owner's client still has a window for this ID from before a reload.
@@ -127,7 +126,7 @@ impl Companions {
         pet: &Pet,
         ids: &mut EntityIdPool,
     ) -> bool {
-        if self.0.contains_key(&(owner, pet.kind)) {
+        if pet.hp == 0 || self.0.contains_key(&(owner, pet.kind)) {
             return false;
         }
         let Some(unique_id) = ids.request_id() else { return false };
@@ -140,7 +139,6 @@ impl Companions {
             position,
             destination: None,
             speed: Agent::from_character_data(pet.model),
-            hp: pet.model.hp.max(1),
             job: None,
             viewers: HashSet::new(),
             stale: None,

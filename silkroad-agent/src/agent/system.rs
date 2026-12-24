@@ -704,6 +704,27 @@ struct ComputedHit {
     threat_pct: u64,
 }
 
+/// Roll against the pet model, not the owner's armour or level.
+pub(crate) fn hit_pet(
+    source: &GameEntity,
+    monster: &Monster,
+    skill: &silkroad_data::skilldata::RefSkillData,
+    target: &GameEntity,
+) -> DamageHitInstance {
+    let pet = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+    let hit = compute_combat_damage(
+        source, skill, None, Some(monster), None, None, None, None,
+        target, Some(&pet), None, None, None, None, None,
+    );
+    DamageHitInstance {
+        amount: hit.amount,
+        is_crit: hit.is_crit,
+        is_blocked: hit.is_blocked,
+        is_knockdown: false,
+        is_knockback: false,
+    }
+}
+
 /// The hits of an attack pet. It strikes like a common monster of its level.
 pub(crate) fn companion_hits(
     pet: &GameEntity,

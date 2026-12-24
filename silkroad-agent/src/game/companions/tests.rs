@@ -298,10 +298,12 @@ async fn a_pet_and_its_bag_are_stored_together() {
          CREATE TEMP TABLE characters (id integer PRIMARY KEY, gold bigint NOT NULL DEFAULT 100);
          INSERT INTO characters (id) VALUES (1), (2);
          {}
+         {}
          {}",
         migration.replace("CREATE TABLE", "CREATE TEMP TABLE"),
         // Temporary tables come before stored ones of the same name.
         include_str!("../../../../migrations/20261227000006_pet_growth.sql"),
+        include_str!("../../../../migrations/20261227000019_pet_health.sql"),
     );
     sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
     let mut pet = pet();
@@ -327,6 +329,7 @@ async fn a_pet_and_its_bag_are_stored_together() {
 
     // Growth and a payment. A wallet that differs stops everything.
     let gold = "SELECT gold FROM characters WHERE id = 1";
+    pet.hp = 0;
     (pet.experience, pet.hunger) = (77, 5000);
     let write = store::PetWrite::of(1, &mut pet);
     let pay = |before, after| Some(store::Payment { before, after });
@@ -334,6 +337,7 @@ async fn a_pet_and_its_bag_are_stored_together() {
     assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (0, 10_000));
     assert!(store::commit(&pool, &write, &[], pay(100, 40)).await == WriteOutcome::Stored);
     assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (77, 5000));
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT hp FROM character_pets").fetch_one(&pool).await.unwrap(), 0);
     assert_eq!(sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap(), 40);
 }
 
@@ -705,6 +709,17 @@ fn a_pet_brings_drops_that_its_owner_may_take() {
     let pet = game.shown(owner).unwrap();
     sent(&peer);
     let request = |uid| collect(pet, uid);
+    let viewer = game.app.world().get::<GameEntity>(owner).unwrap();
+    let account = game.app.world().get::<Player>(owner).unwrap();
+    let parties = game.app.world().resource::<Parties>();
+    let mut pile = Drop { owner: None, owner_character: None, shared_party: None, item: potions(3), quest_id: None, claimed: false };
+    let wire = |pile: &Drop| crate::game::visibility::drop_owner(pile, owner, viewer, account, parties);
+    assert_eq!(wire(&pile), None);
+    pile.owner = Some(EntityReference(stranger, object));
+    assert_eq!(wire(&pile), Some(u32::MAX));
+    pile.owner = Some(EntityReference(owner, *viewer));
+    assert_eq!(wire(&pile), Some(account.user.id as u32));
+    assert_ne!(wire(&pile), Some(viewer.unique_id));
 
     let free = game.drop_item(9001, 1200.0, potions(3), None);
     game.send(owner, request(9001));
