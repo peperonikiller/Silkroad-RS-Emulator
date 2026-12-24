@@ -376,6 +376,18 @@ impl TargetEntityResult {
         TargetEntityResult::Failure { error }
     }
 
+    /// A pet or transport: only the health (00DC6520).
+    pub fn success_transport(unique_id: u32, health: u32) -> Self {
+        TargetEntityResult::Success(TargetSuccessData {
+            unique_id,
+            health: Some(health),
+            monster_data: None,
+            npc_data: None,
+            standard_npc_menu: None,
+            gate_menu: None,
+        })
+    }
+
     pub fn success_monster(unique_id: u32, health: u32) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
@@ -1114,6 +1126,14 @@ mod tests {
     use super::*;
     use crate::wire_entity::WireEntityCatalog;
     use std::io::Cursor;
+
+    #[test]
+    fn a_selected_transport_is_answered_with_its_health_alone() {
+        let context = context_with(42, WireEntityKind::Other);
+        let mut bytes = BytesMut::new();
+        TargetEntityResponse::new(TargetEntityResult::success_transport(42, 700)).write_to(&mut bytes, &context).unwrap();
+        assert_eq!(&bytes[..], &[1, 42, 0, 0, 0, 1, 188, 2, 0, 0]);
+    }
 
     fn context_with(unique_id: u32, kind: WireEntityKind) -> SerdeContext {
         let context = SerdeContext::default();

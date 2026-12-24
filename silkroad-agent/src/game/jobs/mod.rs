@@ -2,10 +2,15 @@
 //! character behind its alias. The job itself is chosen on the character list
 //! (login/jobs.rs). See docs/systems/jobs.md.
 mod commands;
+pub(crate) mod merchants;
+mod progress;
+pub(crate) mod robbery;
 mod store;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use progress::{for_goods, Gain};
+pub(crate) use robbery::BUYER_OF_STOLEN_GOODS;
 pub(crate) use store::load;
 
 use crate::comp::inventory::PlayerInventory;
@@ -50,9 +55,17 @@ pub(crate) fn install(app: &mut App) {
                 .run_if(enabled),
         )
         .add_systems(
+            Update,
+            robbery::take_sides.before(super::action::handle_action).run_if(enabled).run_if(robbery_enabled),
+        )
+        .add_systems(
             PostUpdate,
             show_changed_dress.before(super::visibility::player_visibility_update).run_if(enabled),
         );
+}
+
+pub(crate) fn robbery_enabled(settings: Res<GameConfig>) -> bool {
+    settings.systems.jobs && settings.systems.job_robbery
 }
 
 /// The traders and smugglers that sell job gear, and the two union presidents
@@ -93,6 +106,8 @@ struct Promotion {
 struct Tables {
     /// Rank that each job level asks for, starting at level 1.
     ranks: Vec<u8>,
+    /// Experience that leads from each job level to the next one.
+    needs: Vec<u64>,
     promotions: HashMap<u8, Promotion>,
 }
 
@@ -114,8 +129,12 @@ impl Tables {
         for line in levels.lines() {
             let row: Vec<_> = line.split('\t').map(str::trim).collect();
             // Stop at a gap, so that no level can get the rank of another.
-            match (row.first().and_then(|level| level.parse::<usize>().ok()), row.get(2).map(|rank| rank.parse())) {
-                (Some(level), Some(Ok(rank))) if level == tables.ranks.len() + 1 => tables.ranks.push(rank),
+            let &[level, need, rank, ..] = row.as_slice() else { break };
+            match (level.parse::<usize>(), need.parse(), rank.parse()) {
+                (Ok(level), Ok(need), Ok(rank)) if level == tables.ranks.len() + 1 => {
+                    tables.ranks.push(rank);
+                    tables.needs.push(need);
+                },
                 _ => break,
             }
         }

@@ -3,6 +3,7 @@
 use super::combat::Fight;
 use super::health::Body;
 use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
+use super::raid::Raid;
 use super::*;
 use crate::agent::component::Agent;
 use crate::agent::system::{may_pick_up, receive_pickup, PARTY_PICKUP_RANGE_SQUARED};
@@ -70,6 +71,8 @@ pub(super) struct Active {
     pub destination: Option<GlobalPosition>,
     pub speed: Agent,
     pub hp: u32,
+    pub full_hp: u32,
+    pub level: u8,
     pub job: Option<Job>,
     pub viewers: HashSet<Entity>,
     /// The owner's client still has a window for this ID from before a reload.
@@ -84,6 +87,7 @@ pub(super) struct Active {
     pub farewell: bool,
     pub fight: Fight,
     pub body: Body,
+    pub raid: Raid,
 }
 
 #[derive(Resource, Default)]
@@ -101,7 +105,27 @@ impl Companions {
 
     /// The pet behind a world ID that the owner's client can talk about.
     pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
-        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.pet)
+        let mut known = self.known(owner).filter(|active| active.hp > 0);
+        known.find(|active| active.object.unique_id == uid).map(|active| active.pet)
+    }
+
+    /// The transport that a player leads, if it can still carry something.
+    pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, GlobalPosition)> {
+        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && active.hp > 0);
+        known.next().map(|active| (active.pet, active.position.position()))
+    }
+
+    /// Hit a short time ago, so it cannot be sent away.
+    pub(super) fn pinned(&self, owner: Entity, uid: u32) -> bool {
+        self.known(owner).any(|active| active.object.unique_id == uid && active.raid.pinned.is_some())
+    }
+
+    pub(super) fn end(&mut self, owner: Entity, pet: u64) {
+        for kind in Kind::ALL {
+            if let Some(active) = self.0.get_mut(&(owner, kind)).filter(|active| active.pet == pet) {
+                active.ending = true;
+            }
+        }
     }
 
     pub(super) fn shown_active(&self, owner: Entity, uid: u32) -> Option<&Active> {
@@ -146,7 +170,10 @@ impl Companions {
             position,
             destination: None,
             speed: Agent::from_character_data(pet.model),
-            hp: pet.hp,
+            // Local choice: a transport starts healthy each time it is called.
+            hp: if pet.kind == Kind::Attack { pet.hp } else { pet.full_hp() },
+            full_hp: pet.full_hp(),
+            level: pet.model.level,
             job: None,
             viewers: HashSet::new(),
             stale: None,
@@ -157,6 +184,7 @@ impl Companions {
             farewell: pet.expired(),
             fight: Fight::default(),
             body: Body::new(pet.hp),
+            raid: Raid::default(),
         };
         self.0.insert((owner, pet.kind), active);
         true
@@ -293,7 +321,7 @@ pub(super) fn advance(
     }
 
     for (&(entity, _), active) in &mut companions.0 {
-        if active.ending || active.hidden {
+        if active.ending || active.hidden || active.hp == 0 {
             continue;
         }
         let Ok(owner) = players.get(entity) else { continue };

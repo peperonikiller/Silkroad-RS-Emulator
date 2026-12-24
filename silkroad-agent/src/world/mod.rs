@@ -189,6 +189,11 @@ impl Plugin for WorldPlugin {
         register_teleport_gate_refs(WorldData::return_gates().map(|(_, building, tax)| (building.common.ref_id, tax)).collect());
 
         let starter_quests = StarterQuests::from_world(&npcs, &navmesh);
+        let navmesh = Navmesh::from(navmesh);
+        let systems = &app.world().resource::<GameConfig>().systems;
+        if systems.jobs && systems.companions {
+            crate::game::jobs::merchants::place(&mut npcs, &navmesh, systems.job_robbery);
+        }
         npcs.retain(|spawn| !effective_disabled_regions.contains(&spawn.region));
         app.insert_resource(LootResource::new(loot_tables))
             .insert_resource(starter_quests)
@@ -202,6 +207,6 @@ impl Plugin for WorldPlugin {
             .add_systems(Last, collect_entities)
             .add_systems(Update, spawning::spawn_monsters)
             .add_systems(Last, spawning::collect_monster_deaths)
-            .insert_resource::<Navmesh>(navmesh.into());
+            .insert_resource(navmesh);
     }
 }

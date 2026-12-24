@@ -1357,6 +1357,7 @@ pub(crate) fn credit_kills(
                                 fallback_y: position.position().y,
                                 owner: Some(killer),
                                 quest_id: Some(id),
+                                trader: None,
                             });
                         }
                     }

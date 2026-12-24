@@ -45,6 +45,8 @@ pub(super) fn replicate(
         let transport = kind == Kind::Transport;
         // Nobody leads a transport without the outfit.
         active.ending |= transport && dress.side().is_none();
+        // A destroyed transport never comes back into view.
+        active.ending |= active.hp == 0 && active.hidden;
         if let Some(keeper) = keeper.as_deref_mut().filter(|_| transport) {
             keeper.leading = !active.ending && scroll.is_some();
         }

@@ -5,7 +5,9 @@ mod cargo;
 mod combat;
 mod commands;
 mod health;
+mod manage;
 mod pet;
+pub(crate) mod raid;
 mod show;
 mod store;
 #[cfg(test)]
@@ -14,6 +16,8 @@ mod cargo_tests;
 mod combat_tests;
 #[cfg(test)]
 mod health_tests;
+#[cfg(test)]
+mod raid_tests;
 #[cfg(test)]
 mod switch_tests;
 #[cfg(test)]
@@ -25,6 +29,7 @@ pub(crate) use pet::PetKeeper;
 pub(crate) use store::load;
 
 use crate::config::GameConfig;
+use crate::game::jobs::robbery_enabled;
 use crate::input::PlayerInputEvent;
 use pet::Kind;
 use crate::sync::SynchronizationStage;
@@ -64,9 +69,11 @@ pub(crate) fn install(app: &mut App) {
             Update,
             (
                 commands::settle,
+                raid::haul.run_if(robbery_enabled),
+                raid::fall.run_if(robbery_enabled),
                 commands::use_items,
                 commands::bag_operations,
-                commands::pet_requests,
+                manage::pet_requests,
                 world::advance,
                 combat::fight.before(super::damage::handle_damage),
                 health::suffer.before(super::damage::handle_damage).run_if(extras),
@@ -77,6 +84,11 @@ pub(crate) fn install(app: &mut App) {
         )
         // A kill counts in the frame of the last hit.
         .add_systems(Update, combat::grow.after(super::damage::handle_damage).run_if(enabled))
+        // Before the next frame can tick an effect on a transport.
+        .add_systems(
+            Update,
+            raid::carts.after(super::damage::handle_damage).run_if(enabled).run_if(robbery_enabled),
+        )
         .add_systems(
             PostUpdate,
             show::replicate
