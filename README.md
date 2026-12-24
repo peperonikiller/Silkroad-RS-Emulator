@@ -46,6 +46,12 @@ The agent handles reinforcement, stones, tablet fusion, material processing, dis
 
 The [alchemy notes](docs/alchemy.md) distinguish the rates in 1.696 Media from local balance choices. The loopback test uses disposable gear. Confirm the official Y window on a separate test account before enabling destructive rolls on a shared server.
 
+## Monthly attendance
+
+Accounts can check in once per UTC day. The local reward schedule uses 1, 3, 5, 7, 14, 21 and 28 distinct check-ins within the month. Players may claim unlocked milestones in any order before the next UTC month. Each successful claim delivers one reward stack to the account's Item Chest. Regular days count toward progress without creating extra gifts.
+
+The iSRO 1.696 calendar uses the event ID from character spawn to ask for the available choices. The shared packet still calls this field `page` for compatibility. See [attendance behavior and verification](docs/attendance.md) for the packet sequence and test procedure.
+
 ## Auto-Skills and Auto-Hunt
 
 The agent already saves both settings sections and stops active hunting in town. The shared protocol now exposes ordered skill lists, gear assignments and hunting options to the Rust client. See the [automation contract and test plan](docs/automation.md) for packet details, remaining gaps and cross-client checks.
