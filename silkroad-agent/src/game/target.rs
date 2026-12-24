@@ -139,6 +139,7 @@ pub(crate) fn player_update_target(
                         menu,
                         gate.has_tax.then_some(0),
                     )));
+                    ClientWindows::dialogue_shown(&mut cmd, entity);
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }
@@ -146,6 +147,7 @@ pub(crate) fn player_update_target(
                     // 00DC6520 reads the health and the menu options, without the monster's extra u32.
                     let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
                     client.send(TargetEntityResponse::new(result));
+                    ClientWindows::dialogue_shown(&mut cmd, entity);
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }

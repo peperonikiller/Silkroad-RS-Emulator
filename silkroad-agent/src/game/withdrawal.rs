@@ -96,7 +96,7 @@ impl ClientWindows {
         });
     }
 
-    /// B045 showed the menu of an NPC.
+    /// B045 showed the menu of an NPC, a gate or a transport.
     pub(in crate::game) fn dialogue_shown(cmd: &mut Commands, player: Entity) {
         Self::note(cmd, player, |windows| windows.dialogue = true);
     }
