@@ -899,9 +899,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if let Some((_, spawn_pos)) = instances.iter().find(|(id, _)| *id == packet.player_id) {
                     if let (Some(source), MovementDestination::Location { .. }) = (packet.source_position, packet.destination) {
                         assert_eq!(source.region, spawn_pos.region);
-                        assert!((f32::from(source.x) / 10.0 - spawn_pos.pos_x).abs() < 8.0);
+                        assert!((source.x as f32 / 10.0 - spawn_pos.pos_x).abs() < 8.0);
                         assert!((source.y - spawn_pos.pos_y).abs() < 20.0);
-                        assert!((f32::from(source.z) / 10.0 - spawn_pos.pos_z).abs() < 8.0);
+                        assert!((source.z as f32 / 10.0 - spawn_pos.pos_z).abs() < 8.0);
                         println!("PASS B021 patrol source matches the monster spawn at entity {}", packet.player_id);
                         break;
                     }
