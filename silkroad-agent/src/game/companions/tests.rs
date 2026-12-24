@@ -1,0 +1,785 @@
+use super::commands::{extended, plan_operation, valid_name, Change, Effect, Pending, Ticket};
+use super::pet::{may_be_carried, transfer, Pet, PetBag};
+use super::world::Companions;
+use super::*;
+use crate::comp::drop::Drop;
+use crate::comp::exp::Leveled;
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::visibility::Visibility;
+use crate::comp::{EntityReference, GameEntity, Health};
+use crate::event::ClientDisconnectedEvent;
+use crate::ext::{DbPool, EntityIdPool};
+use crate::game::drop::SpawnDrop;
+use crate::game::exchange::Exchanges;
+use crate::game::party::Parties;
+use crate::persistence::{ProgressionWrites, VitalWrites, WriteOutcome};
+use crate::tasks::TaskCreator;
+use crate::world::EntityLookup;
+use silkroad_data::characterdata::RefCharacterData;
+use silkroad_data::common::{RefCommon, RefOrigin};
+use silkroad_definitions::rarity::EntityRarityType;
+use silkroad_data::itemdata::{RefBiologicalType, RefItemRarity};
+use silkroad_game_base::{GlobalPosition, Heading, ItemTypeData, SpawningState};
+use silkroad_protocol::inventory::{
+    InventoryOperation, InventoryOperationError as Error, InventoryOperationRequest as Operation,
+    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemUseResponse,
+};
+use silkroad_protocol::mounts::{CompanionResponse, COMPANION_PICKUP};
+use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
+use skrillax_server::{Connection, DetachedPeer};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot::Sender;
+
+pub(super) const PET: u64 = 77;
+
+pub(super) fn common(ref_id: u32, type_id: TypeId) -> RefCommon {
+    RefCommon {
+        service: true,
+        ref_id,
+        id: format!("TEST_{ref_id}"),
+        type_id,
+        country: RefOrigin::General,
+        despawn_time: Duration::ZERO,
+    }
+}
+
+pub(in crate::game) fn item(ref_id: u32, type_id: TypeId, amount: u16) -> Item {
+    let reference = RefItemData {
+        common: common(ref_id, type_id),
+        price: 100,
+        npc_sell_price: Some(5),
+        repair_cost: 0,
+        broken_repair_cost: 0,
+        rarity: RefItemRarity::General,
+        can_drop: true,
+        public_drop: true,
+        can_store: true,
+        storage_unit_price: 0,
+        standard_exchange_flags: true,
+        max_stack_size: 50,
+        durability_range: [0; 2],
+        range: None,
+        required_level: None,
+        equip_requirements: Default::default(),
+        biological_type: RefBiologicalType::Both,
+        params: [1440, 0, 0, 0],
+        linked_skill: None,
+        extra_params: [0; 4],
+        stone_option: None,
+        socket_skills: None,
+        processing: None,
+        combat: Default::default(),
+    };
+    Item {
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+        reference: Box::leak(Box::new(reference)),
+        type_data: ItemTypeData::Consumable { amount },
+        variance: None,
+    }
+}
+
+fn potions(amount: u16) -> Item {
+    item(12, TypeId(3, 3, 1, 1), amount)
+}
+
+fn herbs(amount: u16) -> Item {
+    item(13, TypeId(3, 3, 1, 2), amount)
+}
+
+fn scroll() -> Item {
+    Item { variance: Some(PET), ..item(14, TypeId(3, 2, 1, 2), 1) }
+}
+
+pub(super) fn model() -> &'static RefCharacterData {
+    Box::leak(Box::new(RefCharacterData {
+        common: common(900, TypeId(1, 2, 3, 4)),
+        rarity: EntityRarityType::Normal.into(),
+        level: 1,
+        hp: 100,
+        phy_def: 0.0,
+        mag_def: 0.0,
+        hit_rate: 0.0,
+        parry_rate: 0.0,
+        exp: 0,
+        walk_speed: 20,
+        run_speed: 100,
+        berserk_speed: 100,
+        base_range: 0,
+        pickup_range: std::num::NonZeroU16::new(5),
+        aggressive: false,
+        skills: vec![],
+    }))
+}
+
+fn pet() -> Pet {
+    Pet::new(PET, 14, Kind::Pickup, model(), unix_now() + 3600)
+}
+
+pub(in crate::game) fn place(x: f32) -> Position {
+    Position::new(GlobalPosition(cgmath::Vector3::new(x, 0.0, 1000.0)), Heading::from(0u16))
+}
+
+pub(super) fn bag_slot(bag: &Inventory, raw: u8) -> MainInventorySlot {
+    bag.slot_from_raw(raw).unwrap()
+}
+
+pub(in crate::game) fn main_bag(items: &[(u8, Item)]) -> PlayerInventory {
+    let mut bag = PlayerInventory::for_test(60);
+    for &(raw, item) in items {
+        let slot = bag_slot(&bag, raw);
+        bag.put_item_at(slot, item).unwrap();
+    }
+    bag.take_final_slots();
+    bag
+}
+
+fn plan(bag: &PlayerInventory, pet: Pet, operation: Operation) -> Result<(PlayerInventory, Pet), Error> {
+    let (changes, pet, _) = plan_operation(bag, place(1000.0), pet, operation)?;
+    let mut after = bag.merchant_preview();
+    for change in changes {
+        match change {
+            silkroad_game_base::InventoryChange::AddItem { slot, item } => {
+                after.put_item_at(slot, item).unwrap();
+            },
+            silkroad_game_base::InventoryChange::RemoveItem { slot } => {
+                after.remove_from_slot(slot);
+            },
+            _ => panic!("only final slots are stored"),
+        }
+    }
+    Ok((after, pet))
+}
+
+#[test]
+fn a_drag_fills_exchanges_or_splits_like_the_client() {
+    let count = |(left, placed): (Option<Item>, Item)| (left.map(|item| item.stack_size()), placed.stack_size());
+    assert_eq!(count(transfer(potions(30), None, 30).unwrap()), (None, 30));
+    assert_eq!(count(transfer(potions(30), None, 10).unwrap()), (Some(20), 10));
+    assert_eq!(count(transfer(potions(30), Some(potions(10)), 30).unwrap()), (None, 40));
+    assert_eq!(count(transfer(potions(30), Some(potions(40)), 30).unwrap()), (Some(20), 50));
+    assert_eq!(count(transfer(potions(30), Some(potions(50)), 30).unwrap()), (Some(50), 30));
+    let (left, placed) = transfer(potions(30), Some(herbs(4)), 30).unwrap();
+    assert_eq!((left.unwrap().reference.common.ref_id, placed.reference.common.ref_id), (13, 12));
+    for (amount, target) in [(0, None), (31, None), (10, Some(herbs(4))), (5, Some(potions(10)))] {
+        assert!(transfer(potions(30), target, amount).is_err());
+    }
+}
+
+#[test]
+fn items_move_between_the_bags_without_changing_their_number() {
+    let bag = main_bag(&[(17, potions(30)), (18, herbs(4))]);
+    let deposit = |inventory_slot, pet_slot| Operation::DepositPetItem { pet: 1, inventory_slot, pet_slot };
+    let withdraw = |pet_slot, inventory_slot| Operation::WithdrawPetItem { pet: 1, pet_slot, inventory_slot };
+    let (bag, pet) = plan(&bag, pet(), deposit(17, 0)).unwrap();
+    assert!(bag.get_item_at(bag_slot(&bag, 17)).is_none());
+    assert_eq!(pet.bag.get(0).unwrap().stack_size(), 30);
+    // Exchange with another kind, then bring it back.
+    let (bag, pet) = plan(&bag, pet, deposit(18, 0)).unwrap();
+    assert_eq!(bag.get_item_at(bag_slot(&bag, 18)).unwrap().stack_size(), 30);
+    let (bag, pet) = plan(&bag, pet, withdraw(0, 20)).unwrap();
+    assert_eq!(bag.get_item_at(bag_slot(&bag, 20)).unwrap().reference.common.ref_id, 13);
+    assert_eq!(pet.bag.items().count(), 0);
+
+    for operation in [deposit(17, 0), deposit(18, 5), deposit(0, 0), deposit(200, 0), withdraw(0, 17), withdraw(9, 17)] {
+        assert!(plan(&bag, pet.clone(), operation).is_err(), "{operation:?}");
+    }
+}
+
+#[test]
+fn a_pet_carries_no_scrolls_and_an_expired_pet_takes_nothing() {
+    assert!(may_be_carried(&potions(1)).is_ok());
+    assert!(may_be_carried(&scroll()).is_err());
+    let bag = main_bag(&[(17, scroll()), (18, potions(1))]);
+    let mut pet = pet();
+    pet.bag.set(0, Some(herbs(1)));
+    let deposit = |inventory_slot| Operation::DepositPetItem { pet: 1, inventory_slot, pet_slot: 1 };
+    let withdraw = |inventory_slot| Operation::WithdrawPetItem { pet: 1, pet_slot: 0, inventory_slot };
+    assert!(plan(&bag, pet.clone(), deposit(17)).is_err());
+    assert!(plan(&bag, pet.clone(), withdraw(17)).is_err(), "an exchange would put the scroll in");
+    pet.expires_at = unix_now() - 1;
+    assert!(plan(&bag, pet.clone(), deposit(18)).is_err());
+    assert!(plan(&bag, pet.clone(), withdraw(18)).is_err());
+    assert!(plan(&bag, pet, withdraw(19)).is_ok());
+}
+
+#[test]
+fn picked_up_stacks_fit_completely_or_not_at_all() {
+    let mut bag = PetBag::new(2);
+    bag.set(1, Some(potions(40)));
+    let slots = |stacks: Vec<(u8, Item)>| stacks.iter().map(|(slot, item)| (*slot, item.stack_size())).collect::<Vec<_>>();
+    assert_eq!(slots(bag.add(potions(30)).unwrap()), [(1, 50), (0, 20)]);
+    assert!(bag.add(potions(31)).is_none());
+    assert_eq!(bag.get(0).unwrap().stack_size(), 20, "a refused stack changes nothing");
+    assert_eq!(slots(bag.add(potions(30)).unwrap()), [(0, 50)]);
+    assert!(bag.add(herbs(1)).is_none());
+    assert_eq!(bag.take_changes().len(), 2);
+    assert!(bag.take_changes().is_empty());
+}
+
+#[test]
+fn time_is_added_to_what_is_left() {
+    assert_eq!(extended(0, 1000, 10), Some(1600));
+    assert_eq!(extended(5000, 1000, 10), Some(5600));
+    for minutes in [0, -5, i64::MAX, 60 * 24 * 366] {
+        assert_eq!(extended(0, 1000, minutes), None);
+    }
+}
+
+#[test]
+fn names_are_short_and_plain() {
+    assert!(valid_name("Rex7"));
+    for name in ["", "with space", "a_b", "ThirteenChars", "é"] {
+        assert!(!valid_name(name), "{name}");
+    }
+}
+
+#[test]
+fn a_used_scroll_cannot_leave_the_bag() {
+    let unused = Item { variance: None, ..scroll() };
+    assert!(crate::game::inventory::check_public_drop(&unused).is_ok());
+    assert!(crate::game::inventory::check_public_drop(&scroll()).is_err());
+    assert!(is_used_scroll(&scroll()) && !is_used_scroll(&unused));
+    // Variance means something else on every other item.
+    assert!(!is_used_scroll(&Item { variance: Some(9), ..potions(1) }));
+}
+
+/// The scrolls of the real game data name their pet, its bag and its time.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn pickup_scrolls_of_the_client_data_make_a_pet() {
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        "169841",
+    )
+    .unwrap();
+    crate::world::WorldData::load_data_from(&media).unwrap();
+    let mut made = 0;
+    for reference in crate::world::WorldData::items().iter().filter(|item| is_pickup_pet_scroll(item)) {
+        let mut game = Game::new();
+        let item = Item { reference, variance: None, ..scroll() };
+        let (owner, peer) = game.join(1, &[(17, item)]);
+        *game.app.world_mut().get_mut::<Leveled>(owner).unwrap() = Leveled::new(140, 140);
+        game.use_scroll(owner);
+        let pending = &game.app.world().resource::<Pending>().0;
+        let Some(change) = pending.first() else {
+            println!("refused: {} {}", reference.common.ref_id, reference.common.id);
+            assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
+            continue;
+        };
+        made += 1;
+        assert!((1..=140).contains(&change.pet.bag.size()));
+        assert!(change.pet.expires_at > unix_now() && change.pet.id > 0);
+        assert!(matches!(change.effect, Effect::Summon { .. }) && change.bag.len() == 1);
+    }
+    println!("{made} scrolls make a pet");
+    assert!(made > 0);
+}
+
+/// Runs in temporary tables on one connection, so no stored data changes.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL with a migrated development database"]
+async fn a_pet_and_its_bag_are_stored_together() {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let migration = include_str!("../../../../migrations/20261227000003_companions.sql");
+    let tables = format!(
+        "CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING ALL);
+         CREATE TEMP TABLE characters (id integer PRIMARY KEY, gold bigint NOT NULL DEFAULT 100);
+         INSERT INTO characters (id) VALUES (1), (2);
+         {}
+         {}",
+        migration.replace("CREATE TABLE", "CREATE TEMP TABLE"),
+        // Temporary tables come before stored ones of the same name.
+        include_str!("../../../../migrations/20261227000006_pet_growth.sql"),
+    );
+    sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
+    let mut pet = pet();
+    pet.name = "Rex".into();
+    pet.bag.set(3, Some(potions(7)));
+    let slot = bag_slot(&PlayerInventory::for_test(60), 17);
+    let bag = [silkroad_game_base::InventoryChange::AddItem { slot, item: scroll() }];
+    let count = "SELECT count(*) FROM character_items WHERE character_id = $1 AND slot = 17";
+    let write = store::PetWrite::of(1, &mut pet);
+    assert!(store::commit(&pool, &write, &bag, None).await == WriteOutcome::Stored);
+    let rows = load(&pool, 1).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].stacks(), [(3, 12, 7)]);
+    // Another character cannot take the pet over, and gets no item either.
+    let write = store::PetWrite::of(2, &mut pet);
+    assert!(store::commit(&pool, &write, &bag, None).await == WriteOutcome::Rejected);
+    assert_eq!(sqlx::query_scalar::<_, i64>(count).bind(2).fetch_one(&pool).await.unwrap(), 0);
+    assert_eq!(sqlx::query_scalar::<_, i64>(count).bind(1).fetch_one(&pool).await.unwrap(), 1);
+    pet.bag.set(3, None);
+    let write = store::PetWrite::of(1, &mut pet);
+    assert!(store::commit(&pool, &write, &[], None).await == WriteOutcome::Stored);
+    assert!(load(&pool, 1).await.unwrap()[0].stacks().is_empty());
+
+    // Growth and a payment. A wallet that differs stops everything.
+    let gold = "SELECT gold FROM characters WHERE id = 1";
+    (pet.experience, pet.hunger) = (77, 5000);
+    let write = store::PetWrite::of(1, &mut pet);
+    let pay = |before, after| Some(store::Payment { before, after });
+    assert!(store::commit(&pool, &write, &[], pay(99, 1)).await == WriteOutcome::Uncertain);
+    assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (0, 10_000));
+    assert!(store::commit(&pool, &write, &[], pay(100, 40)).await == WriteOutcome::Stored);
+    assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (77, 5000));
+    assert_eq!(sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap(), 40);
+}
+
+pub(super) struct Game {
+    pub(super) app: App,
+    pub(super) runtime: Arc<Runtime>,
+}
+
+impl Game {
+    /// The systems in their order, without the switch.
+    pub(super) fn new() -> Self {
+        let mut game = Self::bare();
+        game.app
+            .add_systems(
+                Update,
+                (
+                    commands::settle,
+                    commands::use_items,
+                    commands::bag_operations,
+                    commands::pet_requests,
+                    world::advance,
+                )
+                    .chain(),
+            )
+            .add_systems(PostUpdate, show::replicate);
+        game
+    }
+
+    /// No systems. Real commits fail: the pool points at a closed port.
+    pub(super) fn bare() -> Self {
+        let runtime = Arc::new(Runtime::new().unwrap());
+        let _guard = runtime.enter();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut app = App::new();
+        #[cfg(feature = "riding-horses")]
+        app.init_resource::<crate::game::mounts::Rides>();
+        app.insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<DbPool>(pool.into())
+            .init_resource::<Time>()
+            .init_resource::<Companions>()
+            .init_resource::<Pending>()
+            .init_resource::<ProgressionWrites>()
+            .init_resource::<VitalWrites>()
+            .init_resource::<EntityIdPool>()
+            .init_resource::<EntityLookup>()
+            .init_resource::<Parties>()
+            .init_resource::<Exchanges>()
+            .add_message::<ClientDisconnectedEvent>()
+            .add_message::<SpawnDrop>()
+            .add_message::<PlayerInputEvent<ItemUseRequest>>()
+            .add_message::<PlayerInputEvent<InventoryOperation>>()
+            .add_message::<PlayerInputEvent<CompanionRequest>>()
+            .add_message::<PlayerInputEvent<DismissPet>>()
+            .add_message::<PlayerInputEvent<PetReleaseRequest>>()
+            .add_message::<PlayerInputEvent<PetRenameRequest>>()
+            .add_message::<PlayerInputEvent<PetSettingsRequest>>();
+        Self { app, runtime }
+    }
+
+    pub(super) fn join(&mut self, id: u32, items: &[(u8, Item)]) -> (Entity, DetachedPeer) {
+        let (connection, peer) = Connection::detached();
+        let mut player = Player::for_test(&format!("Player{id}"));
+        player.user.id = id as i32;
+        player.character.id = id;
+        player.character.state = SpawningState::Finished;
+        let object = GameEntity { ref_id: 1907, unique_id: 5000 + id };
+        let entity = self
+            .app
+            .world_mut()
+            .spawn((
+                Client(connection),
+                player,
+                object,
+                Leveled::new(20, 20),
+                Health::new(100),
+                place(1000.0),
+                main_bag(items),
+                GoldPouch::new(0),
+                Visibility::with_radius(500.0),
+                PetKeeper::new([pet()]),
+            ))
+            .id();
+        self.app.world_mut().resource_mut::<EntityLookup>().add_entity(5000 + id, entity);
+        (entity, peer)
+    }
+
+    pub(super) fn send<T: Send + Sync + 'static>(&mut self, player: Entity, input: T) {
+        self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
+        self.app.update();
+    }
+
+    fn use_scroll(&mut self, player: Entity) {
+        let type_id = TypeId(3, 2, 1, 2).to_packed_le_bytes();
+        self.send(player, ItemUseRequest { slot: 17, type_id, extra: vec![] });
+    }
+
+    fn shown(&self, player: Entity) -> Option<u32> {
+        self.app.world().resource::<Companions>().shown_pet(player, PET)
+    }
+
+    pub(super) fn keeper(&self, player: Entity) -> &PetKeeper {
+        self.app.world().get(player).unwrap()
+    }
+
+    pub(super) fn drop_item(&mut self, uid: u32, x: f32, item: Item, owner: Option<EntityReference>) -> Entity {
+        let drop = Drop { owner, owner_character: None, shared_party: None, item, quest_id: None, claimed: false };
+        let entity = self.app.world_mut().spawn((drop, place(x))).id();
+        self.app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+        entity
+    }
+
+    /// Enough time for a pet to reach what it walks to.
+    fn walk(&mut self) {
+        for _ in 0..20 {
+            self.app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(200));
+            self.app.update();
+        }
+    }
+
+    /// Put a deposit of slot 18 on its way with an answer that the test gives.
+    fn deposit(&mut self, player: Entity, pet_uid: u32) -> Sender<WriteOutcome> {
+        let operation = Operation::DepositPetItem { pet: pet_uid, inventory_slot: 18, pet_slot: 3 };
+        let world = self.app.world_mut();
+        let bag = world.get::<PlayerInventory>(player).unwrap();
+        let (bag, pet, _) = plan_operation(bag, place(1000.0), pet(), operation).unwrap();
+        let (answer, result) = tokio::sync::oneshot::channel();
+        let character = world.get::<Player>(player).unwrap().character.id;
+        let effect = Effect::Move(operation);
+        let change = Change { player, character, result: Ticket::Bag(result), outcome: None, bag: bag.into(), pet, effect };
+        world.resource_mut::<Pending>().0.push(change);
+        world.get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
+        world.get_mut::<PetKeeper>(player).unwrap().locked = true;
+        answer
+    }
+}
+
+pub(super) enum Sent {
+    Window(RidingInfo),
+    Closed(u32),
+    Spawn(u32),
+    Despawn(u32),
+    Used(bool),
+    Bag(Result<Reply, Error>),
+    Picked(Option<u16>),
+    Other,
+}
+
+pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
+    std::iter::from_fn(|| peer.sent())
+        .map(|packet| {
+            let packet = match packet.into_packet::<RidingInfo>() {
+                Ok(info) => return Sent::Window(info),
+                Err(packet) => packet,
+            };
+            let packet = match packet.into_packet::<CompanionUpdate>() {
+                Ok(CompanionUpdate { companion, change: CompanionChange::Removed }) => return Sent::Closed(companion),
+                Ok(_) => return Sent::Other,
+                Err(packet) => packet,
+            };
+            let packet = match packet.into_packet::<EntitySpawn>() {
+                Ok(EntitySpawn { data: EntityTypeSpawnData::Companion { unique_id, .. } }) => return Sent::Spawn(unique_id),
+                Ok(_) => return Sent::Other,
+                Err(packet) => packet,
+            };
+            let packet = match packet.into_packet::<EntityDespawn>() {
+                Ok(despawn) => return Sent::Despawn(despawn.entity_id),
+                Err(packet) => packet,
+            };
+            let packet = match packet.into_packet::<ItemUseResponse>() {
+                Ok(reply) => return Sent::Used(matches!(reply, ItemUseResponse::Success { .. })),
+                Err(packet) => packet,
+            };
+            let packet = match packet.into_packet::<InventoryOperationResult>() {
+                Ok(InventoryOperationResult::Success(reply)) => return Sent::Bag(Ok(reply)),
+                Ok(InventoryOperationResult::Failure(error)) => return Sent::Bag(Err(error)),
+                Err(packet) => packet,
+            };
+            match packet.into_packet::<CompanionResponse>() {
+                Ok(CompanionResponse::Success { .. }) => Sent::Picked(None),
+                Ok(CompanionResponse::Failure { reason, .. }) => Sent::Picked(Some(reason)),
+                Err(_) => Sent::Other,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_pet_is_shown_once_and_leaves_with_its_window() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    let messages = sent(&peer);
+    assert!(matches!(messages[0], Sent::Used(true)));
+    assert!(messages.iter().any(|m| matches!(m, Sent::Window(info) if info.vehicle == uid)));
+    assert!(matches!(messages.last(), Some(Sent::Spawn(id)) if *id == uid));
+    game.use_scroll(owner);
+    assert!(sent(&peer).iter().all(|m| matches!(m, Sent::Used(false))), "one pet at a time");
+
+    // Someone else's number is refused.
+    game.send(owner, DismissPet { unique_id: uid + 1 });
+    assert_eq!(game.shown(owner), Some(uid));
+    sent(&peer);
+    game.send(owner, DismissPet { unique_id: uid });
+    let messages = sent(&peer);
+    assert_eq!(game.shown(owner), None);
+    assert_eq!(messages.iter().filter(|m| matches!(m, Sent::Closed(id) if *id == uid)).count(), 1);
+    assert_eq!(messages.iter().filter(|m| matches!(m, Sent::Despawn(id) if *id == uid)).count(), 1);
+    game.use_scroll(owner);
+    assert!(game.shown(owner).is_some(), "the scroll can be used again");
+}
+
+#[test]
+fn others_see_the_pet_and_a_loading_owner_gets_it_back_with_a_new_number() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let (viewer, viewer_peer) = game.join(2, &[]);
+    let object = *game.app.world().get::<GameEntity>(owner).unwrap();
+    let mut view = game.app.world_mut().get_mut::<Visibility>(viewer).unwrap();
+    view.entities_in_radius.insert(EntityReference(owner, object));
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    let messages = sent(&viewer_peer);
+    assert!(messages.iter().any(|m| matches!(m, Sent::Spawn(id) if *id == uid)));
+    assert!(!messages.iter().any(|m| matches!(m, Sent::Window(_))), "only the owner gets a window");
+    sent(&peer);
+
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Loading;
+    game.app.update();
+    assert!(sent(&peer).is_empty(), "the client is rebuilding its world");
+    assert!(matches!(sent(&viewer_peer)[..], [Sent::Despawn(id)] if id == uid));
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    let fresh = game.shown(owner).unwrap();
+    assert_ne!(fresh, uid);
+    let messages = sent(&peer);
+    assert!(matches!(messages[0], Sent::Closed(id) if id == uid));
+
+    game.app.world_mut().entity_mut(owner).despawn();
+    sent(&viewer_peer);
+    game.app.update();
+    assert!(matches!(sent(&viewer_peer)[..], []) || game.shown(owner).is_none());
+    assert_eq!(game.app.world().resource::<Companions>().active(owner, Kind::Pickup), None);
+}
+
+#[test]
+fn a_stored_move_changes_both_bags_and_a_rejected_one_changes_nothing() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll()), (18, potions(3))]);
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    sent(&peer);
+    let held = |game: &Game| {
+        let bag = game.app.world().get::<PlayerInventory>(owner).unwrap();
+        let pet = game.keeper(owner).get(PET).unwrap();
+        (bag.get_item_at(bag_slot(bag, 18)).is_some(), pet.bag.get(3).is_some(), bag.busy())
+    };
+    let answer = game.deposit(owner, uid);
+    game.app.update();
+    assert_eq!(held(&game), (true, false, true), "nothing changes before the commit");
+    game.send(owner, DismissPet { unique_id: uid });
+    assert_eq!(game.shown(owner), Some(uid), "the pet stays while its bag is locked");
+    sent(&peer);
+    answer.send(WriteOutcome::Rejected).ok();
+    game.app.update();
+    assert_eq!(held(&game), (true, false, false));
+    assert!(matches!(sent(&peer)[..], [Sent::Bag(Err(_))]));
+
+    let answer = game.deposit(owner, uid);
+    // The owner teleports before the commit. The answer waits for the new pet.
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Loading;
+    answer.send(WriteOutcome::Stored).ok();
+    game.app.update();
+    assert_eq!(held(&game), (true, false, true));
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    game.app.update();
+    assert_eq!(held(&game), (false, true, false));
+    let fresh = game.shown(owner).unwrap();
+    let messages = sent(&peer);
+    assert!(matches!(messages.last(), Some(Sent::Bag(Ok(Reply::DepositPetItem { pet, .. }))) if *pet == fresh));
+}
+
+#[test]
+fn an_unknown_commit_keeps_everything_locked_and_disconnects() {
+    let mut game = Game::new();
+    let (owner, _peer) = game.join(1, &[(17, scroll()), (18, potions(3))]);
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    drop(game.deposit(owner, uid));
+    game.app.update();
+    assert!(game.keeper(owner).locked);
+    assert!(game.app.world().get::<PlayerInventory>(owner).unwrap().busy());
+    assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 1);
+}
+
+#[test]
+fn a_dropped_item_appears_only_after_the_commit_even_without_its_owner() {
+    for (outcome, drops) in [(WriteOutcome::Stored, 1), (WriteOutcome::Rejected, 0)] {
+        let mut game = Game::new();
+        let (owner, _peer) = game.join(1, &[]);
+        let mut pet = pet();
+        pet.bag.set(0, Some(potions(3)));
+        let bag = PlayerInventory::for_test(60);
+        let operation = Operation::DropPetItem { pet: 1, slot: 0 };
+        let (bag, pet, effect) = plan_operation(&bag, place(1000.0), pet, operation).unwrap();
+        assert!(pet.bag.get(0).is_none());
+        let (answer, result) = tokio::sync::oneshot::channel();
+        let result = Ticket::Bag(result);
+        let change = Change { player: owner, character: 1, result, outcome: None, bag: bag.into(), pet, effect };
+        game.app.world_mut().resource_mut::<Pending>().0.push(change);
+        game.app.world_mut().entity_mut(owner).despawn();
+        game.app.update();
+        assert_eq!(game.app.world().resource::<Messages<SpawnDrop>>().len(), 0);
+        answer.send(outcome).ok();
+        game.app.update();
+        assert_eq!(game.app.world().resource::<Messages<SpawnDrop>>().len(), drops);
+        assert!(game.app.world().resource::<Pending>().0.is_empty());
+    }
+}
+
+#[test]
+fn requests_for_a_missing_pet_or_a_busy_bag_are_refused() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll()), (18, potions(3))]);
+    let deposit = |pet| InventoryOperation { data: Operation::DepositPetItem { pet, inventory_slot: 18, pet_slot: 0 } };
+    game.send(owner, deposit(1));
+    assert!(matches!(sent(&peer)[..], [Sent::Bag(Err(Error::InvalidTarget))]));
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    sent(&peer);
+    game.send(owner, deposit(uid + 1));
+    assert!(matches!(sent(&peer)[..], [Sent::Bag(Err(Error::InvalidTarget))]));
+    game.app.world_mut().get_mut::<Health>(owner).unwrap().current_health = 0;
+    game.send(owner, deposit(uid));
+    assert!(matches!(sent(&peer)[..], [Sent::Bag(Err(Error::Busy))]));
+    game.app.world_mut().get_mut::<Health>(owner).unwrap().current_health = 1;
+    // Two requests in one tick: the second meets the lock of the first.
+    game.app.world_mut().write_message(PlayerInputEvent::new(owner, deposit(uid)));
+    game.send(owner, deposit(uid));
+    assert!(matches!(sent(&peer)[..], [Sent::Bag(Err(Error::Busy))]));
+    assert_eq!(game.app.world().resource::<Pending>().0.len(), 1);
+    // The database is unreachable, so the change is rolled back.
+    for _ in 0..2000 {
+        if !game.keeper(owner).locked {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        game.app.update();
+    }
+    assert!(!game.keeper(owner).locked);
+    assert!(game.keeper(owner).get(PET).unwrap().bag.get(0).is_none());
+    let _ = &game.runtime;
+}
+
+fn collect(pet: u32, drop: u32) -> CompanionRequest {
+    CompanionRequest { vehicle: pet, operation: COMPANION_PICKUP, payload: drop.to_le_bytes().to_vec() }
+}
+
+#[test]
+fn a_pet_brings_drops_that_its_owner_may_take() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let (stranger, _other) = game.join(2, &[]);
+    let object = *game.app.world().get::<GameEntity>(stranger).unwrap();
+    game.use_scroll(owner);
+    let pet = game.shown(owner).unwrap();
+    sent(&peer);
+    let request = |uid| collect(pet, uid);
+
+    let free = game.drop_item(9001, 1200.0, potions(3), None);
+    game.send(owner, request(9001));
+    assert!(sent(&peer).iter().all(|m| matches!(m, Sent::Other)), "the pet has to walk first");
+    game.send(owner, request(9001));
+    assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(Some(0x1813)))), "one drop at a time");
+    game.walk();
+    let messages = sent(&peer);
+    assert!(messages.iter().any(|m| matches!(m, Sent::Bag(Ok(Reply::PetPickup { slot: 0, .. })))));
+    assert!(messages.iter().any(|m| matches!(m, Sent::Picked(None))));
+    assert!(game.app.world().get_entity(free).is_err());
+    assert_eq!(game.keeper(owner).get(PET).unwrap().bag.get(0).unwrap().stack_size(), 3);
+
+    let theirs = game.drop_item(9002, 1000.0, potions(1), Some(EntityReference(stranger, object)));
+    let far = game.drop_item(9003, 1600.0, potions(1), None);
+    let pets_scroll = game.drop_item(9004, 1000.0, scroll(), None);
+    let large = game.drop_item(9005, 1000.0, potions(60000), None);
+    for (uid, reason) in [(9002, 0x1812), (9003, 3), (9004, 0x1839), (9005, 0x18b4), (4, 3), (5002, 3)] {
+        game.send(owner, request(uid));
+        game.walk();
+        assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(Some(r)) if *r == reason)), "{uid}");
+    }
+    for drop in [theirs, far, pets_scroll, large] {
+        assert!(!game.app.world().get::<Drop>(drop).unwrap().claimed);
+    }
+    game.send(owner, collect(pet + 1, 9003));
+    assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(Some(1)))));
+}
+
+#[test]
+fn a_pet_leaves_when_its_time_is_over_and_returns_only_to_hand_over_items() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    game.use_scroll(owner);
+    let expire = |game: &mut Game| {
+        let mut keeper = game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap();
+        keeper.get_mut(PET).unwrap().expires_at = unix_now() - 1;
+    };
+    expire(&mut game);
+    game.app.update();
+    assert_eq!(game.shown(owner), None);
+    sent(&peer);
+    game.use_scroll(owner);
+    assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
+    let mut keeper = game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap();
+    keeper.get_mut(PET).unwrap().bag.set(0, Some(potions(1)));
+    game.use_scroll(owner);
+    game.app.update();
+    assert!(game.shown(owner).is_some());
+}
+
+#[test]
+fn a_stray_number_is_no_pet_but_a_stored_or_unknown_one_stays_locked() {
+    let keeper = PetKeeper::new([pet()]);
+    assert_eq!(keeper.of_scroll(&scroll()).map(|pet| pet.map(|pet| pet.id)), Ok(Some(PET)));
+    for stray in [
+        Item { variance: None, ..scroll() },
+        Item { variance: Some(PET + 1), ..scroll() },
+        // The number of a pet that belongs to another scroll.
+        Item { variance: Some(PET), ..item(15, TypeId(3, 2, 1, 2), 1) },
+    ] {
+        assert!(matches!(keeper.of_scroll(&stray), Ok(None)));
+        assert!(keeper.resting_scroll(&stray).is_none());
+    }
+
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let mut keeper = PetKeeper::new([]);
+    keeper.unreadable.insert(PET);
+    assert!(keeper.of_scroll(&scroll()).is_err());
+    game.app.world_mut().entity_mut(owner).insert(keeper);
+    game.use_scroll(owner);
+    assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
+    game.app.world_mut().entity_mut(owner).remove::<PetKeeper>();
+    game.use_scroll(owner);
+    assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
+    assert!(game.app.world().resource::<Pending>().0.is_empty());
+}

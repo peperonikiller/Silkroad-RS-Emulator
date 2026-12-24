@@ -14,6 +14,10 @@ use std::{
 
 pub(super) fn stack(item: &RefItemData) -> Option<i16> {
     let obj = ObjectType::from_type_id(&item.common.type_id)?;
+    // Trade goods live in a transport. A character could never get rid of them.
+    if crate::game::companions::is_trade_goods(item) {
+        return None;
+    }
     if !item.common.service || !item.common.id.starts_with("ITEM_") || item.common.id.contains("_DUMMY") {
         return None;
     }

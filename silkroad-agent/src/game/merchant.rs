@@ -6,7 +6,7 @@ use silkroad_data::itemdata::RefItemData;
 use silkroad_protocol::inventory::{ExpendableItemContentData, InventoryOperationError as Error, ItemContentData};
 use silkroad_protocol::world::NPC_MENU_BIT_SHOP;
 
-pub(super) fn shop_id(
+pub(in crate::game) fn shop_id(
     lookup: &EntityLookup,
     npcs: &Query<(&Position, &NPC, &GameEntity)>,
     player: &Position,
@@ -68,6 +68,10 @@ impl Purchase {
             Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Trade(_))) if quantity == 1 => ItemTypeData::Equipment {
                 durability: None,
                 upgrade_level: offer.upgrade,
+            },
+            // An unused transport scroll. `companions::may_buy` lets it through.
+            Some(ObjectType::Item(ObjectItem::Summon(_))) if quantity == 1 && offer.upgrade == 0 => {
+                ItemTypeData::Consumable { amount: 1 }
             },
             Some(ObjectType::Item(ObjectItem::Consumable(_))) if quantity <= reference.max_stack_size => {
                 ItemTypeData::Consumable { amount: quantity }
@@ -197,6 +201,7 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     }
     if !item.reference.common.service
         || crate::game::quest::is_quest_item(item)
+        || crate::game::companions::is_used_scroll(item)
         || !matches!(
             item.type_data,
             ItemTypeData::Consumable { .. } | ItemTypeData::Equipment { .. }
@@ -510,7 +515,7 @@ pub(super) mod tests {
         def.max_stack_size = 1;
         def.durability_range = [61; 2];
         let item = Box::leak(Box::new(def));
-        let offer = ShopOffer { item_id: 38417, gold: 495, units: 1, tokens: vec![], upgrade: 0 };
+        let offer = ShopOffer { item_id: 38417, gold: 495, units: 1, tokens: vec![], upgrade: 0, guild_points: 0 };
         let mut inv = Inventory::new(18);
         let mut gold = GoldPouch::new(1000);
         assert!(Purchase::plan(&inv, 494, &offer, item, 1).is_err());
@@ -533,6 +538,7 @@ pub(super) mod tests {
             tokens: vec![(2, 3), (3, 1)],
             units: 100,
             upgrade: 0,
+            guild_points: 0,
         }
     }
 

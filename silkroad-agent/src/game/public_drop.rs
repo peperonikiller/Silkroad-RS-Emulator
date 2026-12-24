@@ -8,12 +8,21 @@ pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, I
         return Err(InventoryOperationError::InvalidTarget);
     };
     let item = *inv.get_item_at(slot).ok_or(InventoryOperationError::InvalidTarget)?;
+    check(&item)?;
+    Ok((slot, item))
+}
+
+/// Whether an item may lie on the ground for everybody.
+pub(crate) fn check(item: &Item) -> Result<(), InventoryOperationError> {
     let reference = item.reference;
     if !reference.public_drop
         || !reference.common.service
         // The ground spawn layout for Fellow gear has not been verified.
         || matches!(ObjectType::from_type_id(&reference.common.type_id), Some(ObjectType::Item(ObjectItem::Pet(_))))
-        || crate::game::quest::is_quest_item(&item)
+        || crate::game::quest::is_quest_item(item)
+        || crate::game::companions::is_used_scroll(item)
+        // They belong into a transport, and the ground spawn has one more field.
+        || crate::game::companions::is_trade_goods(reference)
         || !matches!(
             item.type_data,
             ItemTypeData::Equipment { .. } | ItemTypeData::Consumable { amount: 1.. }
@@ -22,7 +31,7 @@ pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, I
     {
         return Err(InventoryOperationError::Indisposable);
     }
-    Ok((slot, item))
+    Ok(())
 }
 
 pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: Item) -> WriteOutcome {

@@ -35,6 +35,15 @@ impl SkillBook {
         self.new_skills.push((skill.group, skill.level));
     }
 
+    /// Apply a rank that is stored already. Nothing is saved again.
+    pub(crate) fn set_stored_rank(&mut self, group: u32, rank: u8) {
+        if rank == 0 {
+            self.skills.remove(&group);
+        } else {
+            self.skills.insert(group, rank);
+        }
+    }
+
     pub(crate) fn entries(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
         self.skills.iter().map(|(&group, &level)| (group, level))
     }

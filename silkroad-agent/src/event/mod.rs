@@ -23,7 +23,7 @@ pub(crate) struct UniqueKilledEvent {
 pub(crate) enum DamageOrigin {
     Direct,
     Effect,
-    #[cfg(feature = "riding-horses")]
+    /// World ID of the pet that strikes for its owner. It is shown as the attacker.
     Companion(u32),
 }
 

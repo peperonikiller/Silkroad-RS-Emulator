@@ -1,5 +1,6 @@
 //! Native 1.696 riding vehicles and companion scrolls. The owner packet
-//! varies by COS subtype. Cargo and nonempty COS inventories are unsupported.
+//! varies by COS subtype. `companions` holds the messages that only pets use.
+use crate::inventory::InventoryItemData;
 use crate::movement::MovementTarget;
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
@@ -20,6 +21,8 @@ pub enum RideResponse {
     Failure { reason: u16 },
 }
 
+/// Sent to the owner before the 3015 spawn (00DD4840, 00AD2FE0, 00754ED0).
+/// The client stops if it still has a window for the same world ID.
 #[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x30C8)]
 pub struct RidingInfo {
@@ -27,20 +30,51 @@ pub struct RidingInfo {
     pub reference: u32,
     pub hp: u32,
     pub max_hp: u32,
-    #[silkroad(when = "crate::spawn::is_attack_pet(reference)")]
+    #[silkroad(when = "crate::spawn::is_attack_pet_ref(reference)")]
     pub growth: Option<PetGrowth>,
-    #[silkroad(when = "crate::spawn::is_companion(reference)")]
+    #[silkroad(when = "crate::spawn::is_pet_ref(reference)")]
     pub pet: Option<PetInfo>,
-    // This server transfers loot directly to the player. No COS bag follows.
     pub inventory_slots: u8,
-    #[silkroad(when = "crate::spawn::is_companion(reference)")]
+    #[silkroad(when = "inventory_slots != 0")]
+    pub items: Option<PetBagItems>,
+    /// The scroll slot follows for every kind with a name (00754CF0).
+    #[silkroad(when = "crate::spawn::is_pet_ref(reference)")]
     pub source: Option<PetSource>,
+    /// A transport has the u32 at 00755209 without a slot. Ridden vehicles have neither.
+    #[silkroad(when = "crate::spawn::is_transport_ref(reference)")]
+    pub cargo_owner: Option<u32>,
 }
 
+impl RidingInfo {
+    pub fn vehicle(vehicle: u32, reference: u32, hp: u32, max_hp: u32) -> Self {
+        Self {
+            vehicle,
+            reference,
+            hp,
+            max_hp,
+            growth: None,
+            pet: None,
+            inventory_slots: 0,
+            items: None,
+            source: None,
+            cargo_owner: None,
+        }
+    }
+}
+
+/// A count byte and that many items.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct PetBagItems {
+    pub items: Vec<InventoryItemData>,
+}
+
+/// Only attack pets have these (00754F9C).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
 pub struct PetGrowth {
+    /// Since the last level.
     pub experience: u64,
     pub level: u8,
+    /// 10000 is full. Other companions always count as full.
     pub satiety: u32,
 }
 
@@ -52,10 +86,13 @@ pub struct PetInfo {
 
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
 pub struct PetSource {
+    /// Read and dropped by the client.
     pub owner: u32,
+    /// Absolute bag position of the scroll. The client stops below 17.
     pub slot: u8,
 }
 
+/// Put any pet but a horse or transport away (sender 00D3CD70).
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x7116)]
 pub struct DismissPet {
@@ -78,6 +115,12 @@ pub struct RidingRemoved {
     pub operation: u8,
 }
 
+/// 70C5 operations for attack pets (00AC7440).
+pub const COMPANION_ATTACK: u8 = 2;
+pub const COMPANION_FOLLOW: u8 = 9;
+/// 70C5 and B0C5 operation for collecting a drop.
+pub const COMPANION_PICKUP: u8 = 8;
+
 // Multiple unrelated companion actions share this envelope. Only decode
 // movement inside an exact-length, surface-world command.
 #[derive(Clone, Debug, Packet)]
@@ -89,6 +132,26 @@ pub struct CompanionRequest {
 }
 
 impl CompanionRequest {
+    /// The world ID of the drop to collect (sender 0075D5D0).
+    pub fn pickup(&self) -> Option<u32> {
+        self.target(COMPANION_PICKUP)
+    }
+
+    /// The world ID of the monster to attack (senders 00AC7440, 00DCF190 and 00880030).
+    pub fn attack(&self) -> Option<u32> {
+        self.target(COMPANION_ATTACK)
+    }
+
+    /// Stop and come back (sender 00AC7440).
+    pub fn follow(&self) -> bool {
+        self.operation == COMPANION_FOLLOW && self.payload.is_empty()
+    }
+
+    fn target(&self, operation: u8) -> Option<u32> {
+        let target: [u8; 4] = self.payload.as_slice().try_into().ok()?;
+        (self.operation == operation).then_some(u32::from_le_bytes(target))
+    }
+
     pub fn movement(&self) -> Option<MovementTarget> {
         if self.operation != 1 || !matches!(self.payload.len(), 4 | 9) {
             return None;
@@ -145,28 +208,31 @@ impl Deserialize for CompanionRequest {
 #[packet(opcode = 0xB0C5)]
 pub enum CompanionResponse {
     #[silkroad(value = 1)]
-    Success { operation: u8, vehicle: u32 },
+    Success {
+        operation: u8,
+        vehicle: u32,
+        #[silkroad(when = "operation == COMPANION_PICKUP")]
+        item: Option<u32>,
+    },
+    // 00D998C0 reads the companion before it looks at a zero reason. A zero
+    // reason only skips what comes after it.
     #[silkroad(value = 2)]
     Failure {
         operation: u8,
         reason: u16,
-        #[silkroad(when = "reason != 0")]
-        vehicle: Option<u32>,
+        vehicle: u32,
+        #[silkroad(when = "operation == COMPANION_PICKUP && reason != 0")]
+        item: Option<u32>,
     },
 }
 
+/// 70C5, B0C5, 30C8 and 30C9 are shared with pets, so `companions` registers them.
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
     builder
         .register_incoming::<RideRequest>()
-        .register_incoming::<CompanionRequest>()
-        .register_incoming::<DismissPet>()
-        .register_outgoing::<DismissPetResult>()
         .register_outgoing::<RideResponse>()
-        .register_outgoing::<CompanionResponse>()
-        .register_outgoing::<RidingInfo>()
-        .register_outgoing::<RidingRemoved>()
 }
 
 #[cfg(test)]
@@ -220,13 +286,15 @@ mod tests {
                 pet: None,
                 source: None,
                 inventory_slots: 0,
+                items: None,
+                cargo_owner: None,
             },
             &[4, 3, 2, 1, 143, 8, 0, 0, 214, 3, 0, 0, 215, 3, 0, 0, 0],
         );
         exact(0x30c9, RidingRemoved { vehicle, operation: 1 }, &[4, 3, 2, 1, 1]);
         exact(
             0xb0c5,
-            CompanionResponse::Success { operation: 1, vehicle },
+            CompanionResponse::Success { operation: 1, vehicle, item: None },
             &[1, 1, 4, 3, 2, 1],
         );
         exact(
@@ -234,16 +302,18 @@ mod tests {
             CompanionResponse::Failure {
                 operation: 1,
                 reason: 0,
-                vehicle: None,
+                vehicle,
+                item: None,
             },
-            &[2, 1, 0, 0],
+            &[2, 1, 0, 0, 4, 3, 2, 1],
         );
         exact(
             0xb0c5,
             CompanionResponse::Failure {
                 operation: 1,
                 reason: 0x1803,
-                vehicle: Some(vehicle),
+                vehicle,
+                item: None,
             },
             &[2, 1, 3, 24, 4, 3, 2, 1],
         );

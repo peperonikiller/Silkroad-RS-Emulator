@@ -8,15 +8,18 @@ use crate::comp::pos::Position;
 use crate::comp::skill::Hotbar;
 use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Playing};
+use crate::game::companions::PetKeeper;
+use crate::game::jobs::Career;
 use crate::config::{ConfiguredMastery, GameConfig, MasteryConfig};
 use crate::ext::{CharacterPersistenceResource, DbPool, EntityIdPool, Navmesh};
+use crate::game::block_list::BlockList;
 use crate::game::chest::{load_account_chest, AccountChest};
 use crate::game::macro_settings::MacroSession;
 use crate::game::starter_gear::StarterGearResource;
 use crate::input::PlayerInputEvent;
 use crate::login::job_distribution::JobDistribution;
 use crate::event::ClientDisconnectedEvent;
-use crate::login::{jobs, names, CharacterJoining, CharacterSelect};
+use crate::login::{jobs, names, CharacterJoining, CharacterSelect, Loaded};
 use crate::population::{LoginQueue, ReservationError};
 use crate::server_plugin::ServerId;
 use crate::sync::LastSynchronizedEquipment;
@@ -27,7 +30,7 @@ use crate::world::WorldData;
 use bevy::prelude::*;
 use cgmath::{Vector2, Vector3};
 use chrono::{TimeZone, Utc};
-use silkroad_agent_persistence::{CharacterOwner, CharacterRace, NewCharacter, NewCharacterItem, WorldJoinError};
+use silkroad_agent_persistence::{CharacterOwner, CharacterRace, CharacterReadError, NewCharacter, NewCharacterItem, WorldJoinError};
 use silkroad_cluster_proto::login_control::AttemptLimiter;
 use silkroad_data::common::RefOrigin;
 use silkroad_data::masterydata::RefMasteryData;
@@ -44,7 +47,7 @@ use silkroad_protocol::inventory::{
     BagContent, InventoryItemData,
 };
 use silkroad_protocol::skill::{HotbarItem, MasteryData, SkillData};
-use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart, JobInformation};
+use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart};
 use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState};
 use silkroad_protocol::PackedSilkroadTime;
 use silkroad_starter_gear::{StarterGear, StarterGearSelectionError, StarterSelection};
@@ -240,6 +243,7 @@ pub(crate) fn handle_join(
     task_creator: Res<TaskCreator>,
     mut progression: ResMut<ProgressionWrites>,
     server_id: Res<ServerId>,
+    settings: Res<GameConfig>,
     mut cmd: Commands,
     mut reader: MessageReader<PlayerInputEvent<CharacterJoinRequest>>,
 ) {
@@ -275,6 +279,9 @@ pub(crate) fn handle_join(
         let pending_name = name.clone();
         let character_persistence = (*character_persistence).clone();
         let pool = (*pool).clone();
+        let use_blocks = settings.systems.block_list;
+        let companions = settings.systems.companions;
+        let jobs = settings.systems.jobs;
         let receiver = progression.enqueue_join(&task_creator, owner.user_id, async move {
             let character = character_persistence.world_join(owner, &name).await?;
             let chest = match load_account_chest(&pool, owner.user_id).await {
@@ -284,7 +291,27 @@ pub(crate) fn handle_join(
                     Default::default()
                 },
             };
-            Ok((character, chest))
+            let blocks = if use_blocks { BlockList::load(&pool, character.id).await.map_err(CharacterReadError::from)? } else { BlockList::default() };
+            // Without its pets a player can join, but every used scroll stays locked.
+            let pets = if companions {
+                crate::game::companions::load(&pool, character.id)
+                    .await
+                    .inspect_err(|error| warn!(character_id = character.id, %error, "Failed to load pets"))
+                    .ok()
+                    .map(PetKeeper::from_stored)
+            } else {
+                None
+            };
+            // Without its career the character plays on, but as if it had no job.
+            let career = if jobs {
+                crate::game::jobs::load(&pool, character.id)
+                    .await
+                    .inspect_err(|error| warn!(character_id = character.id, %error, "Failed to load the job"))
+                    .ok()
+            } else {
+                None
+            };
+            Ok(Loaded { character, chest, blocks, pets, career })
         });
         cmd.entity(entity).insert(CharacterJoining { name: pending_name, result: receiver });
     }
@@ -299,7 +326,7 @@ pub(crate) fn handle_character_join_received(
     navmesh: Res<Navmesh>,
 ) {
     for (entity, client, playing, mut joining) in query.iter_mut() {
-        let (mut loaded, loaded_chest) = match joining.result.try_recv() {
+        let Loaded { character: mut loaded, chest: loaded_chest, blocks, pets, career } = match joining.result.try_recv() {
             Ok(Ok(data)) => data,
             Ok(Err(WorldJoinError::NotFound)) => {
                 client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
@@ -414,6 +441,7 @@ pub(crate) fn handle_character_join_received(
             &player.character,
             &player.user,
             player.preferences.guide_flags,
+            0,
             &inventory,
             &position,
             &agent,
@@ -422,6 +450,9 @@ pub(crate) fn handle_character_join_received(
             &hotbar,
             &quest_journal,
             &starter_quests,
+            &blocks,
+            pets.as_ref(),
+            career.as_ref(),
         );
         send_spawn_extras(client, game_entity.unique_id, &macro_session);
         let mut quest_session = QuestSession::default();
@@ -444,11 +475,19 @@ pub(crate) fn handle_character_join_received(
                 quest_session,
                 macro_session,
                 AccountChest::from_loaded(&loaded_chest),
+                blocks,
             ))
             .remove::<CharacterSelect>()
             .remove::<CharacterJoining>();
         if dead {
             cmd.entity(entity).insert(Dead);
+        }
+        if let Some(mut pets) = pets {
+            pets.working = career.is_some() && playing.0.job != 0;
+            cmd.entity(entity).insert(pets);
+        }
+        if let Some(career) = career {
+            cmd.entity(entity).insert(career);
         }
     }
 }
@@ -625,6 +664,7 @@ pub(crate) fn send_spawn(
     character_data: &Character,
     user: &silkroad_agent_persistence::ServerUser,
     guide_flags: u64,
+    pvp_team: u8,
     inventory: &PlayerInventory,
     position: &Position,
     agent: &Agent,
@@ -633,6 +673,9 @@ pub(crate) fn send_spawn(
     hotbar: &Hotbar,
     journal: &QuestJournal,
     starter_quests: &StarterQuests,
+    blocks: &BlockList,
+    pets: Option<&PetKeeper>,
+    career: Option<&Career>,
 ) -> Vec<silkroad_protocol::quest::QuestMapMarker> {
     client.send(CharacterSpawnStart);
 
@@ -656,10 +699,14 @@ pub(crate) fn send_spawn(
     let mut avatar_items = Vec::new();
     for (slot, item) in inventory.items() {
         let avatar = crate::game::devil::avatar_slot(slot, item);
+        let mut content_data = crate::game::chest::build_item_content_data(item);
+        if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
+            content_data.pet_state = Some(state);
+        }
         let entry = InventoryItemData {
             slot: avatar.unwrap_or_else(|| slot.into()),
             rent_data: crate::game::devil::rent(item),
-            content_data: crate::game::chest::build_item_content_data(item),
+            content_data,
         };
         if avatar.is_some() { avatar_items.push(entry); } else { inventory_items.push(entry); }
     }
@@ -686,7 +733,7 @@ pub(crate) fn send_spawn(
         0,
         0,
         0,
-        0,
+        pvp_team,
         0,
         Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap(),
         0,
@@ -732,11 +779,9 @@ pub(crate) fn send_spawn(
         position.as_standing(),
         entity_state,
         character_data.name.clone(),
-        JobInformation::empty(),
+        Career::information(career, user.job),
         0,
-        0,
-        false,
-        0,
+        None,
         0xFF,
         user.id as u32,
         user.permissions.can_open_console(),
@@ -748,13 +793,9 @@ pub(crate) fn send_spawn(
                 action_data: data,
             })
             .collect(),
-        0,
-        1,
-        1,
-        2,
-        Vec::new(),
     );
     spawn.unknown_18 = guide_flags;
+    [spawn.blocked_mail, spawn.blocked_whispers, spawn.blocked_party_matching] = blocks.names();
     spawn.quest_markers = starter_quests.markers(
         character_data.race, character_data.level, journal, position.as_protocol().region,
     );

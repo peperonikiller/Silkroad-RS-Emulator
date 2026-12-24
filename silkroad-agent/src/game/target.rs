@@ -145,6 +145,12 @@ pub(crate) fn player_update_target(
                     },
                     (_, _, Some(npc), _) => {
                         let mut mask = npc.option_mask;
+                        if !settings.systems.renaming {
+                            mask &= !silkroad_protocol::renaming::NPC_MENU_MASK;
+                        }
+                        if !settings.systems.jobs {
+                            mask &= !(1 << silkroad_protocol::renaming::NPC_MENU_BIT_JOB_ALIAS);
+                        }
                         if npc.travel.is_some_and(|source| has_city_route(
                             source, level.current_level(), settings.max_level, &navmesh, &settings.disabled_regions,
                         )) {

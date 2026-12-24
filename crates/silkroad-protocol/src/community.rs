@@ -9,19 +9,23 @@ pub struct MentorPageRequest {
 }
 
 // 1.696 DE5150 reads success, page count, zero-based current page and
-// entry count. There is no academy registration store on this shard yet.
+// entry count. The rows come from the academies that look for members.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0xB47D)]
 pub struct MentorPageResponse {
     result: u8,
-    pages: u8,
-    page: u8,
-    count: u8,
+    pub pages: u8,
+    pub page: u8,
+    pub rows: Vec<crate::academy::AcademyListing>,
 }
 
 impl MentorPageResponse {
     pub fn empty() -> Self {
-        Self { result: 1, pages: 0, page: 0, count: 0 }
+        Self::page(0, 0, Vec::new())
+    }
+
+    pub fn page(pages: u8, page: u8, rows: Vec<crate::academy::AcademyListing>) -> Self {
+        Self { result: 1, pages, page, rows }
     }
 }
 
@@ -35,15 +39,84 @@ fn empty_mentor_page_has_no_phantom_row() {
     assert_eq!(&bytes[..], &[1, 0, 0, 0]);
 }
 
-#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+/// The guild part of a character spawn. The client leaves the whole block out
+/// of its reads when the character wears a hunter or thief outfit
+/// (00A11B28, 00A0D2B0), so such a character has `hidden` set and no bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuildInformation {
     pub id: u32,
+    /// The title of the member. Reader 00A114E0 took the guild name before the ID.
     pub name: String,
     pub last_icon_rev: u32,
     pub union_id: u32,
     pub last_union_icon_rev: u32,
     pub is_friendly: u8,
     pub siege_unknown: u8,
+    pub hidden: bool,
+}
+
+/// Set while reading a spawn whose equipment contains such an outfit.
+#[derive(Clone, Copy)]
+pub(crate) struct OutfitSeen;
+
+#[derive(Serialize, Deserialize, ByteSize)]
+struct GuildBlock {
+    id: u32,
+    name: String,
+    last_icon_rev: u32,
+    union_id: u32,
+    last_union_icon_rev: u32,
+    is_friendly: u8,
+    siege_unknown: u8,
+}
+
+impl GuildInformation {
+    fn block(&self) -> Option<GuildBlock> {
+        (!self.hidden).then(|| GuildBlock {
+            id: self.id,
+            name: self.name.clone(),
+            last_icon_rev: self.last_icon_rev,
+            union_id: self.union_id,
+            last_union_icon_rev: self.last_union_icon_rev,
+            is_friendly: self.is_friendly,
+            siege_unknown: self.siege_unknown,
+        })
+    }
+}
+
+impl ByteSize for GuildInformation {
+    fn byte_size(&self) -> usize {
+        self.block().map_or(0, |block| block.byte_size())
+    }
+}
+
+impl Serialize for GuildInformation {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.block().map_or(Ok(()), |block| block.write_to(writer, ctx))
+    }
+}
+
+impl Deserialize for GuildInformation {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        if ctx.get::<OutfitSeen>().is_some() {
+            ctx.unset::<OutfitSeen>();
+            return Ok(Self { hidden: true, ..Self::empty() });
+        }
+        let block = GuildBlock::read_from(reader, ctx)?;
+        Ok(Self {
+            id: block.id,
+            name: block.name,
+            last_icon_rev: block.last_icon_rev,
+            union_id: block.union_id,
+            last_union_icon_rev: block.last_union_icon_rev,
+            is_friendly: block.is_friendly,
+            siege_unknown: block.siege_unknown,
+            hidden: false,
+        })
+    }
 }
 
 impl GuildInformation {
@@ -63,6 +136,7 @@ impl GuildInformation {
             last_union_icon_rev,
             is_friendly,
             siege_unknown: 0,
+            hidden: false,
         }
     }
 
@@ -263,7 +337,8 @@ pub trait CommunityPacketRegistryExt {
 
 impl CommunityPacketRegistryExt for PacketRegistryBuilder {
     fn register_community_packets(self) -> Self {
-        self.register::<FriendListInfo>()
+        crate::academy::register(self)
+            .register::<FriendListInfo>()
             .register_incoming::<MentorPageRequest>()
             .register_outgoing::<MentorPageResponse>()
             .register_incoming::<AddFriend>()

@@ -202,3 +202,20 @@ async fn stopping_the_server_ends_a_pending_handshake() {
     assert!(!within(task).await.unwrap());
     within(async { while matches!(client.read(&mut [0; 256]).await, Ok(1..)) {} }).await;
 }
+
+#[tokio::test]
+async fn an_unreadable_packet_is_skipped_and_the_next_one_arrives() {
+    let (connection, (_reader, mut writer)) = connect().await;
+    // Text in a Windows code page, then a packet that ends too early.
+    for data in [&[1u8, 0, 0, 0, 1, 0, 0xe9][..], &[1, 0]] {
+        let packet = skrillax_packet::OutgoingPacket::Simple {
+            opcode: Ping::ID,
+            data: data.to_vec().into(),
+        };
+        writer.write(packet).await.unwrap();
+    }
+    writer.write_packet(Ping::new(7)).await.unwrap();
+    let packet = within(connection.next_async()).await.unwrap();
+    assert_eq!(packet.as_packet::<Ping>().unwrap().number, 7);
+    assert!(!connection.is_disconnected());
+}

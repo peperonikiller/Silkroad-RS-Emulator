@@ -11,7 +11,7 @@ pub(crate) mod charselect;
 mod components;
 pub mod job_distribution;
 mod jobs;
-mod names;
+pub(crate) mod names;
 pub mod web;
 
 pub(crate) use components::*;

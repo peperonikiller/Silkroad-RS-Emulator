@@ -1,0 +1,444 @@
+use super::commands::{take_items, Change, Pending, LEAVE_FEE};
+use super::store::{Actor, Outcome, Write};
+use super::*;
+use crate::comp::gold::GoldPouch;
+use crate::comp::net::Client;
+use crate::comp::npc::{NpcMenu, NPC};
+use crate::comp::{EntityReference, GameEntity, Health};
+use crate::event::ClientDisconnectedEvent;
+use crate::ext::DbPool;
+use crate::game::companions::{tests::{item, main_bag, place}, PetKeeper};
+use crate::game::exchange::Exchanges;
+use crate::login::job_distribution::JobDistribution;
+use crate::persistence::{HeldForReload, ProgressionWrites, VitalWrites};
+use crate::tasks::TaskCreator;
+use crate::world::EntityLookup;
+use silkroad_definitions::type_id::TypeId;
+use silkroad_game_base::{Item, SpawningState};
+use silkroad_protocol::jobs::{JobError, JobResponse};
+use skrillax_server::{Connection, DetachedPeer};
+use std::sync::Arc;
+use tokio::runtime::Runtime;
+
+const LEVELS: &str = "1\t59\t0\n2\t235\t0\n3\t529\t1\n4\t940\t2\n6\t1\t4\n";
+const PROMOTIONS: &str = "1\t1\t1000\txxx\n2\t1\t5000\txxx\n2\t2\tTEST_41\t10\n3\t7\tx\txxx\n";
+const NPC_UID: u32 = 700;
+
+fn outfit(kind: u8) -> Item {
+    item(60 + u32::from(kind), TypeId(3, 1, 7, kind), 1)
+}
+
+fn slot(raw: u8) -> MainInventorySlot {
+    PlayerInventory::for_test(60).slot_from_raw(raw).unwrap()
+}
+
+const SCENE: Scene = Scene { town: true, party: false, riding: false, transport: false, now: Duration::from_secs(5000) };
+
+fn career(alias: Option<&str>) -> Career {
+    Career { alias: alias.map(Into::into), ..Career::default() }
+}
+
+#[test]
+fn an_outfit_needs_its_job_an_alias_and_a_quiet_town() {
+    let bag = main_bag(&[(17, outfit(3)), (18, outfit(2)), (19, outfit(7)), (20, outfit(1)), (21, outfit(5))]);
+    let known = career(Some("Al"));
+    let wear = |career: &Career, job, raw, scene| career.may_dress(job, &bag, slot(raw), slot(8), scene).err();
+    for (job, raw, allowed) in [(1, 17, true), (1, 19, true), (2, 18, true), (1, 18, false), (2, 17, false), (0, 17, false), (1, 20, false)] {
+        assert_eq!(wear(&known, job, raw, SCENE).is_none(), allowed, "job {job}, slot {raw}");
+    }
+    assert!(wear(&known, 0, 21, SCENE).is_none(), "a free PvP cape is no job outfit");
+    assert!(known.may_dress(0, &bag, slot(17), slot(22), SCENE).is_ok(), "bag moves are free");
+    assert!(matches!(wear(&career(None), 1, 17, SCENE), Some(Error::OutfitNeedsAlias)));
+    assert!(matches!(wear(&known, 1, 17, Scene { town: false, ..SCENE }), Some(Error::OutfitOnlyInTown)));
+    assert!(matches!(wear(&known, 1, 17, Scene { party: true, ..SCENE }), Some(Error::OutfitInParty)));
+    assert!(matches!(wear(&known, 1, 17, Scene { riding: true, ..SCENE }), Some(Error::Busy)));
+    let recent = Career { undressed: Some(Duration::from_secs(4401)), ..known.clone() };
+    assert!(matches!(wear(&recent, 1, 17, SCENE), Some(Error::OutfitPause)));
+    let rested = Career { undressed: Some(Duration::from_secs(4400)), ..known.clone() };
+    assert!(wear(&rested, 1, 17, SCENE).is_none());
+
+    let dressed = main_bag(&[(8, outfit(3)), (17, outfit(7))]);
+    assert!(matches!(known.may_dress(1, &dressed, slot(17), slot(8), SCENE), Err(Error::OutfitWorn)));
+    assert!(matches!(known.may_dress(1, &dressed, slot(8), slot(17), SCENE), Err(Error::OutfitWorn)));
+    assert!(recent.may_dress(1, &dressed, slot(8), slot(30), SCENE).is_ok(), "taking it off needs no pause");
+    let field = Scene { town: false, ..SCENE };
+    assert!(matches!(known.may_dress(1, &dressed, slot(8), slot(30), field), Err(Error::OutfitOnlyInTown)));
+}
+
+#[test]
+fn a_rank_follows_the_tables_one_step_at_a_time() {
+    let tables = Tables::parse(LEVELS, PROMOTIONS);
+    assert_eq!(tables.ranks, [0, 0, 1, 2], "nothing after a gap is used");
+    assert!(tables.next(2, 0).is_none() && tables.next(0, 0).is_none() && tables.next(200, 0).is_none());
+    assert_eq!(tables.next(3, 0).unwrap(), (1, &Promotion { gold: 1000, items: vec![] }));
+    assert!(tables.next(3, 1).is_none());
+    assert_eq!(tables.next(4, 0).unwrap().0, 1);
+    assert_eq!(tables.next(4, 1).unwrap(), (2, &Promotion { gold: 5000, items: vec![("TEST_41".into(), 10)] }));
+    assert_eq!(tables.promotions[&3].gold, u64::MAX, "an unknown cost is never free");
+
+    let material = |amount| item(41, TypeId(3, 3, 11, 12), amount);
+    let cost = [("TEST_41".to_owned(), 10u16)];
+    assert_eq!(take_items(&main_bag(&[(17, material(4)), (18, material(9))]), &cost).unwrap().len(), 2);
+    assert!(take_items(&main_bag(&[(17, material(9))]), &cost).is_none());
+}
+
+#[test]
+fn only_job_traders_get_a_job_menu() {
+    for (code, mask) in [
+        ("NPC_CH_COMMERCE1", 1 << 20),
+        ("NPC_AR_COMMERCE2", 1 << 19),
+        ("NPC_SD_M_AREA_HUNTER", 1 << 20),
+        ("NPC_SD_T_AREA_THIEF", 1 << 19),
+        ("NPC_CH_SMITH", 0),
+    ] {
+        assert_eq!(npc_options(code), mask, "{code}");
+    }
+}
+
+/// The names, numbers and items of the real game data.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn job_tables_of_the_client_data_are_complete() {
+    let media =
+        pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    crate::world::WorldData::load_data_from(&media).unwrap();
+    let tables = TABLES.get().unwrap();
+    assert_eq!(tables.ranks.len(), 140);
+    assert_eq!([39, 40, 70, 100, 120].map(|level| tables.ranks[level - 1]), [0, 1, 2, 3, 4]);
+    for rank in 1..=4 {
+        let promotion = &tables.promotions[&rank];
+        assert!((1_000_000..=100_000_000).contains(&promotion.gold));
+        for (code, _) in &promotion.items {
+            assert!(crate::world::WorldData::items().find_code(code).is_some(), "{code}");
+        }
+    }
+    for option in [HUNTER_OPTION, THIEF_OPTION] {
+        let npcs = crate::world::WorldData::characters().iter().filter(|npc| npc_options(&npc.common.id) == option);
+        assert!(npcs.filter(|npc| npc.common.service).count() > 5);
+    }
+}
+
+struct Game {
+    app: App,
+    runtime: Arc<Runtime>,
+    npc: Entity,
+}
+
+impl Game {
+    /// Real commits fail: the pool points at a closed port.
+    fn new() -> Self {
+        let runtime = Arc::new(Runtime::new().unwrap());
+        let _guard = runtime.enter();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut app = App::new();
+        app.insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<DbPool>(pool.into())
+            .init_resource::<Pending>()
+            .init_resource::<ProgressionWrites>()
+            .init_resource::<VitalWrites>()
+            .init_resource::<EntityLookup>()
+            .init_resource::<Exchanges>()
+            .init_resource::<JobDistribution>()
+            .add_message::<ClientDisconnectedEvent>()
+            .add_message::<PlayerInputEvent<JobRequest>>()
+            .add_systems(Update, (commands::settle, commands::requests).chain())
+            .add_systems(PostUpdate, show_changed_dress);
+        let npc = NPC { raw_heading: 0, menu: NpcMenu::Shop, option_mask: HUNTER_OPTION, travel: None };
+        let npc = app.world_mut().spawn((npc, place(1000.0))).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(NPC_UID, npc);
+        Self { app, runtime, npc }
+    }
+
+    fn join(&mut self, id: u32, items: &[(u8, Item)]) -> (Entity, DetachedPeer) {
+        let (connection, peer) = Connection::detached();
+        let mut player = Player::for_test(&format!("Player{id}"));
+        player.user.id = id as i32;
+        player.user.job = 1;
+        player.character.id = id;
+        player.character.state = SpawningState::Finished;
+        let entity = self.app.world_mut().spawn((
+            Client(connection),
+            player,
+            GameEntity { ref_id: 1907, unique_id: 5000 + id },
+            Health::new(100),
+            place(1000.0),
+            main_bag(items),
+            GoldPouch::new(LEAVE_FEE + 5),
+            Visibility::with_radius(500.0),
+            career(Some("Al")),
+        ));
+        (entity.id(), peer)
+    }
+
+    fn ask(&mut self, player: Entity, input: JobRequest) {
+        self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
+        self.app.update();
+    }
+
+    /// Put a change on its way as if the database had answered.
+    fn answered(&mut self, player: Entity, request: JobRequest, write: Write, outcome: Outcome) {
+        let world = self.app.world_mut();
+        let character = world.get::<Player>(player).unwrap().character.id;
+        world.get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
+        let result = world.resource_scope(|world, mut writes: Mut<ProgressionWrites>| {
+            world.resource_scope(|world, mut vitals: Mut<VitalWrites>| {
+                let tasks = world.resource::<TaskCreator>();
+                writes.enqueue_wallet(&mut vitals, tasks, character as i32, character, async move { outcome }).unwrap()
+            })
+        });
+        world.resource_mut::<Pending>().0.push(Change { player, character, request, write, result, outcome: None });
+        for _ in 0..200 {
+            self.app.update();
+            if self.app.world().resource::<Pending>().0.iter().all(|change| change.outcome.is_some()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the answer never arrived");
+    }
+
+    fn get<T: Component>(&self, entity: Entity) -> &T {
+        self.app.world().get(entity).unwrap()
+    }
+}
+
+fn replies(peer: &DetachedPeer) -> Vec<JobResponse> {
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok()).collect()
+}
+
+fn alias(name: &str) -> JobRequest {
+    JobRequest::SetAlias { npc: NPC_UID, alias: name.into() }
+}
+
+fn leave() -> JobRequest {
+    JobRequest::Leave { npc: NPC_UID }
+}
+
+#[test]
+fn refused_requests_change_nothing_and_name_the_reason() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, &[]);
+    let expect = |game: &mut Game, request: JobRequest, error| {
+        game.ask(player, request.clone());
+        assert_eq!(replies(&peer), [JobResponse::failure(&request, error)]);
+        assert!(game.app.world().resource::<Pending>().0.is_empty());
+        assert!(!game.get::<PlayerInventory>(player).busy());
+    };
+    expect(&mut game, alias("New"), JobError::InvalidOperation);
+    game.app.world_mut().entity_mut(player).insert(career(None));
+    for name in ["", "a b", "Al@", "TwelveLetters", "Имя"] {
+        expect(&mut game, alias(name), JobError::AliasNotAllowed);
+    }
+    expect(&mut game, JobRequest::Leave { npc: 9 }, JobError::InvalidTarget);
+    for request in [
+        JobRequest::OpenInvestment { npc: NPC_UID },
+        JobRequest::Invest { npc: NPC_UID, slot: 17 },
+        JobRequest::SettleInvestment { npc: NPC_UID },
+        JobRequest::StartTargetTrade { npc: NPC_UID },
+        JobRequest::FinishTargetTrade { npc: NPC_UID },
+    ] {
+        expect(&mut game, request, JobError::InvalidOperation);
+    }
+    for (goods, error) in [(false, JobError::TransportOut), (true, JobError::TradeUnfinished)] {
+        let keeper = if goods { PetKeeper::loaded_for_test() } else { PetKeeper::leading_for_test() };
+        game.app.world_mut().entity_mut(player).insert(keeper);
+        expect(&mut game, leave(), error);
+    }
+    game.app.world_mut().entity_mut(player).remove::<PetKeeper>();
+    *game.app.world_mut().get_mut::<GoldPouch>(player).unwrap() = GoldPouch::new(LEAVE_FEE - 1);
+    expect(&mut game, leave(), JobError::NotEnoughGold);
+    game.app.world_mut().entity_mut(player).insert(main_bag(&[(8, outfit(3))]));
+    expect(&mut game, leave(), JobError::LeaveWithOutfit);
+    expect(&mut game, alias("New"), JobError::OutfitWorn);
+    game.app.world_mut().get_mut::<Player>(player).unwrap().user.job = 2;
+    expect(&mut game, leave(), JobError::InvalidTarget);
+    game.app.world_mut().get_mut::<Player>(player).unwrap().user.job = 0;
+    expect(&mut game, leave(), JobError::NoJob);
+    let npc = game.npc;
+    game.app.world_mut().entity_mut(npc).insert(place(1600.0));
+    expect(&mut game, leave(), JobError::TooFar);
+}
+
+#[test]
+fn a_repeated_request_waits_for_the_first_and_a_failed_store_changes_nothing() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, &[]);
+    game.app.world_mut().entity_mut(player).insert(career(None));
+    game.ask(player, alias("New"));
+    assert!(replies(&peer).is_empty(), "no answer before the store");
+    assert!(game.get::<PlayerInventory>(player).busy());
+    game.ask(player, leave());
+    assert_eq!(replies(&peer), [JobResponse::failure(&leave(), JobError::InvalidOperation)]);
+    game.app.world_mut().resource_mut::<Pending>().0.clear();
+    // The first player's account queue is still trying to reach the database.
+    let (player, peer) = game.join(2, &[]);
+    game.answered(player, alias("New"), Write::Alias("New".into()), Outcome::Refused(JobError::AliasTaken));
+    assert_eq!(replies(&peer), [JobResponse::failure(&alias("New"), JobError::AliasTaken)]);
+    assert_eq!(game.get::<Career>(player).alias.as_deref(), Some("Al"));
+    assert!(!game.get::<PlayerInventory>(player).busy());
+}
+
+#[test]
+fn stored_changes_reach_the_player_after_loading() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, &[]);
+    game.answered(player, alias("New"), Write::Alias("New".into()), Outcome::Stored);
+    assert_eq!(replies(&peer), [JobResponse::alias("New".into())]);
+    let write = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([]), goods: Arc::new([]) };
+    game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
+    game.answered(player, leave(), write, Outcome::Stored);
+    assert!(replies(&peer).is_empty() && game.get::<PlayerInventory>(player).busy());
+    assert_eq!(game.get::<GoldPouch>(player).amount(), LEAVE_FEE + 5);
+    game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    game.app.update();
+    assert_eq!(replies(&peer), [JobResponse::left()], "one answer");
+    assert_eq!(game.get::<GoldPouch>(player).amount(), 5);
+    assert_eq!(game.get::<Player>(player).user.job, 0);
+    assert_eq!(game.get::<Career>(player).alias, None);
+    assert!(!game.app.world().resource::<VitalWrites>().held(1));
+}
+
+#[test]
+fn a_lost_answer_keeps_the_wallet_held_and_ends_the_session() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, &[]);
+    let write = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([]), goods: Arc::new([]) };
+    game.answered(player, leave(), write, Outcome::Reload);
+    assert!(replies(&peer).is_empty());
+    assert!(game.app.world().get::<HeldForReload>(player).is_some());
+    assert!(game.get::<PlayerInventory>(player).busy());
+    assert!(game.app.world().resource::<VitalWrites>().held(1));
+    assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 1);
+}
+
+#[test]
+fn a_new_dress_replaces_the_character_for_everybody_who_sees_it() {
+    let mut game = Game::new();
+    let (actor, _peer) = game.join(1, &[]);
+    let (near, _near) = game.join(2, &[]);
+    let (new, _new) = game.join(3, &[]);
+    let known = EntityReference(actor, *game.get::<GameEntity>(actor));
+    for viewer in [near, new] {
+        game.app.world_mut().get_mut::<Visibility>(viewer).unwrap().entities_in_radius.insert(known);
+    }
+    // This one learns about the actor in the same frame.
+    game.app.world_mut().get_mut::<Visibility>(new).unwrap().added_entities.push(known);
+    game.app.update();
+    assert!(game.get::<Visibility>(near).removed_entities.is_empty());
+    game.app.world_mut().entity_mut(actor).insert(main_bag(&[(8, outfit(2))]));
+    game.app.update();
+    let viewer = game.get::<Visibility>(near);
+    assert!(viewer.entities_in_radius.is_empty());
+    assert_eq!(viewer.removed_entities.len(), 1);
+    let viewer = game.get::<Visibility>(new);
+    assert!(viewer.entities_in_radius.is_empty() && viewer.added_entities.is_empty() && viewer.removed_entities.is_empty());
+    game.app.update();
+    assert_eq!(game.get::<Visibility>(near).removed_entities.len(), 1, "only once");
+    let mut dresses = game.app.world_mut().query::<Dress>();
+    let world = game.app.world();
+    let dress = dresses.get(world, actor).unwrap();
+    assert_eq!((dress.side(), dress.alias()), (Some(JobType::Thief), Some("Al")));
+    assert_eq!(dresses.get(world, near).unwrap().alias(), None);
+}
+
+#[test]
+fn own_spawn_data_is_empty_without_a_job() {
+    let career = Career { level: 41, exp: 9, rank: 1, ..career(Some("Al")) };
+    let shown = Career::information(Some(&career), 2);
+    assert_eq!((shown.job_name.as_str(), shown.job_type, shown.job_level, shown.job_exp, shown.job_rank), ("Al", JobType::Thief, 41, 9, 1));
+    for hidden in [Career::information(Some(&career), 0), Career::information(None, 1)] {
+        assert_eq!((hidden.job_name.as_str(), hidden.job_type, hidden.job_level), ("", JobType::None, 0));
+    }
+}
+
+/// Runs in temporary tables on one connection, so no stored data changes.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL with a migrated development database"]
+async fn alias_promotion_and_leaving_are_stored_as_one_step() {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let migration = include_str!("../../../../migrations/20261227000004_jobs.sql");
+    let tables = format!(
+        "CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING ALL);
+         CREATE TEMP TABLE characters (LIKE public.characters INCLUDING ALL);
+         CREATE TEMP TABLE user_servers (LIKE public.user_servers INCLUDING ALL);
+         INSERT INTO characters (id, user_id, server_id, charname, character_type, scale, gold)
+         VALUES (1, 1, 1, 'One', 1907, 34, 20000000), (2, 1, 1, 'Two', 1907, 34, 0), (3, 2, 1, 'Three', 1907, 34, 0);
+         INSERT INTO user_servers (user_id, server_id, job) VALUES (1, 1, 1), (2, 1, 2);
+         CREATE TEMP TABLE character_pets (LIKE public.character_pets INCLUDING ALL);
+         CREATE TEMP TABLE character_pet_items (LIKE public.character_pet_items INCLUDING ALL);
+         {}",
+        migration.replace("CREATE TABLE", "CREATE TEMP TABLE")
+    );
+    sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
+    let one = Actor { account: 1, character: 1, job: 1, gold: 20_000_000 };
+    let three = Actor { account: 2, character: 3, job: 2, gold: 0 };
+    let named = |name: &str| Write::Alias(name.into());
+    assert_eq!(store::commit(&pool, one, &named("Shadow")).await, Outcome::Stored);
+    assert_eq!(store::commit(&pool, one, &named("Second")).await, Outcome::Reload, "there is one already");
+    assert_eq!(store::commit(&pool, three, &named("SHADOW")).await, Outcome::Refused(JobError::AliasTaken));
+    assert_eq!(store::commit(&pool, three, &named("two")).await, Outcome::Refused(JobError::AliasTaken));
+    assert_eq!(store::commit(&pool, Actor { job: 1, ..three }, &named("Ok")).await, Outcome::Reload);
+    assert_eq!(load(&pool, 1).await.unwrap(), career(Some("Shadow")));
+    sqlx::query("UPDATE character_jobs SET level = 40 WHERE character_id = 1").execute(&pool).await.unwrap();
+    let promote = Write::Promote { level: 40, from: 0, to: 1, fee: 1_000_000, bag: Arc::new([]) };
+    assert_eq!(store::commit(&pool, one, &promote).await, Outcome::Stored);
+    assert_eq!(store::commit(&pool, one, &promote).await, Outcome::Reload, "the wallet has moved on");
+    let one = Actor { gold: 19_000_000, ..one };
+    assert_eq!(store::commit(&pool, one, &promote).await, Outcome::Reload, "the rank has moved on");
+    // The second character of the account wears an outfit in its storage slot.
+    sqlx::raw_sql("INSERT INTO character_items (id, character_id, item_obj_id, upgrade_level, slot) VALUES (1, 2, 63, 0, 12)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let leave = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([63]), goods: Arc::new([43102]) };
+    assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Refused(JobError::LeaveWithOutfit));
+    sqlx::query("DELETE FROM character_items").execute(&pool).await.unwrap();
+    // It also left goods in a transport.
+    sqlx::raw_sql(
+        "INSERT INTO character_pets (id, character_id, scroll_ref, model_ref, expires_at) VALUES (5, 2, 43087, 1, 0);
+         INSERT INTO character_pet_items (pet_id, slot, item_obj_id) VALUES (5, 0, 43102)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Refused(JobError::TradeUnfinished));
+    sqlx::query("DELETE FROM character_pet_items").execute(&pool).await.unwrap();
+    assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Stored);
+    let state: (i64, i16) =
+        sqlx::query_as("SELECT c.gold, s.job FROM characters c JOIN user_servers s ON s.user_id = c.user_id WHERE c.id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(state, (9_000_000, 0));
+    assert_eq!(load(&pool, 1).await.unwrap(), Career::default());
+}
+
+#[test]
+fn no_outfit_is_put_on_at_the_open_guild_storage() {
+    use crate::game::chest::AccountChest;
+    use crate::game::guild_storage::GuildStorage;
+    use bevy::ecs::system::RunSystemOnce;
+    let mut game = Game::new();
+    let (player, _peer) = game.join(1, &[(17, outfit(3))]);
+    game.app.init_resource::<crate::config::GameConfig>().init_resource::<crate::game::party::Parties>().init_resource::<Time<Real>>();
+    #[cfg(feature = "riding-horses")]
+    game.app.init_resource::<crate::game::mounts::Rides>();
+    game.app.world_mut().get_mut::<Player>(player).unwrap().user.job = 1;
+    let wear = |game: &mut Game| {
+        let check = move |mut wardrobe: Wardrobe, players: Query<(&Player, &PlayerInventory)>| {
+            let (owner, bag) = players.get(player).unwrap();
+            wardrobe.check(player, owner, bag, true, slot(17), slot(8)).is_ok()
+        };
+        game.app.world_mut().run_system_once(check).unwrap()
+    };
+    assert!(wear(&mut game));
+    game.app.world_mut().entity_mut(player).insert(GuildStorage::for_test(9, AccountChest::default()));
+    assert!(!wear(&mut game));
+}

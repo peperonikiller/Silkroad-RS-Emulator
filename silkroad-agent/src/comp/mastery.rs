@@ -40,6 +40,11 @@ impl MasteryKnowledge {
         self.leveled_masteries.push(ref_id);
     }
 
+    /// Apply a level that is stored already. It is not announced as a level-up.
+    pub(crate) fn set_stored_level(&mut self, ref_id: u32, level: u8) {
+        self.masteries.insert(ref_id, level);
+    }
+
     pub(crate) fn level_of(&self, ref_id: u32) -> Option<u8> {
         self.masteries.get(&ref_id).copied()
     }
