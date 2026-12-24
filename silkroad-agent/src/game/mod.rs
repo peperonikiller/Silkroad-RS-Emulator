@@ -46,6 +46,7 @@ pub(crate) mod combat_stats;
 mod damage;
 mod daylight;
 mod friends;
+pub(crate) mod guild_storage;
 pub(crate) mod social;
 pub(crate) mod drop;
 pub(crate) mod exp;
@@ -93,6 +94,7 @@ impl Plugin for GamePlugin {
         mounts::install(app);
         companions::install(app);
         prompts::install(app);
+        guild_storage::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

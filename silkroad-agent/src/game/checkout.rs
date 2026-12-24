@@ -2,6 +2,8 @@
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
 use crate::event::ClientDisconnectedEvent;
+use crate::game::chest::Vault;
+use crate::game::guild_storage::{self, GuildStorage};
 #[path = "storage_checkout.rs"]
 mod storage;
 use crate::persistence::BalanceWrite;
@@ -81,6 +83,8 @@ pub(in crate::game) struct Draft {
     pub debits: Vec<InventoryOperationResult>,
     before: u64,
     storage: Option<StorageEdit>,
+    /// Set when `storage` is the room of this guild.
+    guild: Option<u32>,
 }
 
 impl Draft {
@@ -144,6 +148,7 @@ impl Draft {
             debits: Vec::new(),
             before: gold.amount(),
             storage: None,
+            guild: None,
         }
     }
 }
@@ -183,6 +188,7 @@ struct Commit {
     before: i64,
     after: u64,
     storage: Option<StorageEdit>,
+    vault: Vault,
     slots: Vec<i16>,
     expected: Vec<Stored>,
     changes: Vec<InventoryChange>,
@@ -242,6 +248,10 @@ impl Commit {
             before: i64::try_from(draft.before).ok()?,
             after: draft.gold.amount(),
             storage: draft.storage.clone(),
+            vault: match draft.guild {
+                Some(guild) => Vault::Guild { guild: guild as i32, holder: character as i32 },
+                None => Vault::Account(account),
+            },
             slots: bag,
             expected: slots.into_values().flatten().collect(),
             changes,
@@ -293,7 +303,13 @@ impl Commit {
             }
         }
         if let Some(transfer) = &self.storage {
-            if !transfer.write(&mut tx, self.account).await? {
+            if let Vault::Guild { guild, holder } = self.vault {
+                if !guild_storage::permitted(&mut tx, guild, holder).await? {
+                    tx.rollback().await?;
+                    return Ok(Outcome::RolledBack);
+                }
+            }
+            if !transfer.write(&mut tx, self.vault).await? {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }
@@ -398,6 +414,7 @@ pub(crate) fn finish(
         Option<&Client>,
         Option<&mut Player>,
         Option<&mut AccountChest>,
+        Option<&mut GuildStorage>,
     )>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
@@ -426,7 +443,11 @@ pub(crate) fn finish(
         };
         let stale_chest = matches!(result, Outcome::Saved)
             && job.draft.storage.as_ref().is_some_and(
-                |transfer| !matches!(players.get(entity), Ok((.., Some(chest))) if transfer.matches(chest)),
+                |transfer| match (players.get(entity), job.draft.guild) {
+                    (Ok((.., Some(room))), Some(guild)) => room.guild != guild || !transfer.matches(&room.room),
+                    (Ok((.., Some(chest), _)), None) => !transfer.matches(chest),
+                    _ => true,
+                },
             );
         if (matches!(result, Outcome::Reload) || stale_chest) && entities.contains(entity) {
             // Keep the wallet fenced through the disconnect save, as in player exchange.
@@ -438,14 +459,18 @@ pub(crate) fn finish(
         let Order {
             draft, receipt, write, ..
         } = pending.0.swap_remove(i);
-        if let Ok((mut bag, mut wallet, client, player, chest)) = players.get_mut(entity) {
+        if let Ok((mut bag, mut wallet, client, player, chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
             if matches!(result, Outcome::Saved) {
                 if let Some(transfer) = draft.storage {
                     if matches!(transfer, StorageEdit::Items { bag_slot: Some(_), .. }) {
                         bag.accept_merchant(draft.inventory);
                     }
-                    if let Some(mut chest) = chest {
+                    if draft.guild.is_some() {
+                        if let Some(mut storage) = guild_room {
+                            transfer.apply(&mut storage.room);
+                        }
+                    } else if let Some(mut chest) = chest {
                         transfer.apply(&mut chest);
                     }
                 } else {

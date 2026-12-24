@@ -18,6 +18,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::AccountChest;
+use crate::game::guild_storage::{is_guild_operation, GuildStorage};
 use crate::game::alchemy::stones::{honor_weapon, spend_honor_repair};
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
@@ -95,6 +96,7 @@ pub(crate) fn handle_inventory_input(
         Option<&mut AccountChest>,
         ShopContext<'_>,
         Option<&MasteryKnowledge>,
+        Option<&GuildStorage>,
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut drops: Local<public_drop::Pending>,
@@ -156,7 +158,7 @@ pub(crate) fn handle_inventory_input(
     });
     for event in reader.read() {
         let Ok((
-            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries,
+            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room,
         )) = query.get_mut(event.player)
         else {
             continue;
@@ -166,8 +168,27 @@ pub(crate) fn handle_inventory_input(
         if event.input.data.companion().is_some() {
             continue;
         }
+        let guild_operation = is_guild_operation(&event.input.data);
+        // Also the case while the guild-extras switch is off.
+        if guild_operation && guild_room.is_none() {
+            continue;
+        }
         if inventory.busy() {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+            continue;
+        }
+        if let Some(storage) = guild_room.filter(|_| guild_operation) {
+            let result = if shop_context.0.is_dead() || !storage.usable(player) {
+                Err(InventoryOperationError::Busy)
+            } else if !storage.at_manager(&event.input.data, position, &lookup, |id| npcs.get(id).ok().map(|npc| npc.0)) {
+                Err(InventoryOperationError::InvalidTarget)
+            } else {
+                checkout::Draft::guild_storage(&inventory, *gold, storage, event.input.data)
+            };
+            match result {
+                Ok((draft, receipt)) => store.submit(event.player, player, &mut inventory, draft, receipt, client),
+                Err(error) => client.send(InventoryOperationResult::Failure(error)),
+            }
             continue;
         }
         // Item operations name the NPC. Gold operations rely on the open room.
@@ -183,6 +204,12 @@ pub(crate) fn handle_inventory_input(
             })
         };
         match event.input.data {
+            // Handled above.
+            InventoryOperationRequest::MoveGuild { .. }
+            | InventoryOperationRequest::DepositGuildItem { .. }
+            | InventoryOperationRequest::WithdrawGuildItem { .. }
+            | InventoryOperationRequest::DepositGuildGold { .. }
+            | InventoryOperationRequest::WithdrawGuildGold { .. } => {},
             // Never reserve an item or gold without a validated two-party session.
             InventoryOperationRequest::OfferItem { .. }
             | InventoryOperationRequest::RemoveOffer { .. }

@@ -71,6 +71,30 @@ pub enum InventoryOperationRequest {
     WithdrawPetItem { pet: u32, pet_slot: u8, inventory_slot: u8 },
     #[silkroad(value = 0x1B)]
     DepositPetItem { pet: u32, inventory_slot: u8, pet_slot: u8 },
+    // Guild storage. 00876440 selects the layout by operation, 00D986B0 the two windows.
+    #[silkroad(value = 0x1D)]
+    MoveGuild {
+        source: u8,
+        target: u8,
+        amount: u16,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x1E)]
+    DepositGuildItem {
+        inventory_slot: u8,
+        chest_slot: u8,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x1F)]
+    WithdrawGuildItem {
+        chest_slot: u8,
+        inventory_slot: u8,
+        npc_unique_id: u32,
+    },
+    #[silkroad(value = 0x20)]
+    DepositGuildGold { amount: u64 },
+    #[silkroad(value = 0x21)]
+    WithdrawGuildGold { amount: u64 },
 }
 
 impl InventoryOperationRequest {
@@ -213,6 +237,21 @@ pub enum InventoryOperationResponseData {
         chest_slot: u8,
         inventory_slot: u8,
     },
+    // Guild storage uses the same layouts as personal storage: 008776C0, 008775F0 and 00877530.
+    #[silkroad(value = 0x1D)]
+    MoveGuild {
+        source_slot: u8,
+        target_slot: u8,
+        amount: u16,
+    },
+    #[silkroad(value = 0x1E)]
+    DepositGuildItem { inventory_slot: u8, chest_slot: u8 },
+    #[silkroad(value = 0x1F)]
+    WithdrawGuildItem { chest_slot: u8, inventory_slot: u8 },
+    #[silkroad(value = 0x20)]
+    DepositGuildGold { amount: u64 },
+    #[silkroad(value = 0x21)]
+    WithdrawGuildGold { amount: u64 },
     #[silkroad(value = 0x04)]
     OfferItem { inventory_slot: u8, trade_slot: u8 },
     #[silkroad(value = 0x05)]
