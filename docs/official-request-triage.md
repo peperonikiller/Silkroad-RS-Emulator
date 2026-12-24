@@ -12,7 +12,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 |---|---:|---|---|---|---|
 | 30C4 | 1 | 00864140 | — | Unresolved | Open |
 | 347F | 1 | 00D41780 | — | Crest registration | Open |
-| 34A9 | 1 | 00D3E340 | — | Avatar magic option grant · `CIFGrantMagicAttributeWnd` caller `00B33770` | Open |
+| 34A9 | 1 | 00D3E340 | 34AA 00DF83A0 | Avatar magic option grant · `CIFGrantMagicAttributeWnd` caller `00B33770` | Built, on by default. See [avatar options](systems/avatar-options.md) |
 | 7031 | 1 | 00D404A0 | 00DE4C00 | Guild recall answer · `CIFGuildSummonReq` sends two u32 fields, then 0 or 1 from `00B3C6F0` or `00B3C740` respectively | Open |
 | 703F | 1 | 00884D20 | 00DC6230 | Mode 3 asserts false before writing NPC u32 and slot u8. The two direct calls at `00C89ABB` and `00BAAEF5` pass modes 1 and 2. No mode 3 action confirmed. | No reachable caller identified |
 | 705B | 2 | 00D3CE20 | 00D99A60 | Return channel cancellation · `UIIT_MSG_TRANSITION_CANCEL_RESULT` | Implemented with checks |
@@ -58,7 +58,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7155 | 4 | 00D42550, 00D426B0, 00D42AB0, 00D42C30 | 00DA2870 | Material and tablet processing | [Agent tested, official UI pending](alchemy.md) |
 | 7157 | 2 | 00D42860, 00D42940 | 00DA29E0 | Dismantling | [Agent tested, official UI pending](alchemy.md) |
 | 715F | 1 | 00D3D590 | — | Companion commands | Open |
-| 7160 | 1 | 00D3D4C0 | 00DF94A0 | Unresolved | Open |
+| 7160 | 1 | 00D3D4C0 | 00DF94A0 | Ends effects before a stall opens | Open. See [item extras](systems/item-extras.md) |
 | 7168 | 1 | 00884C40 | 00E050C0 | [NPC buyback](npc-merchants.md) by sale index | Agent and Rust implemented, official playtest pending |
 | 716A | 4 | 00D482B0, 00D483C0, 00D48C40, 00D48E20 | 00DA5FF0 | Socket creation, insertion and removal | [Agent tested, official UI pending](alchemy.md) |
 | 7202 | 1 | 00D481D0 | 00DCBAC0 | Unresolved | Open |
