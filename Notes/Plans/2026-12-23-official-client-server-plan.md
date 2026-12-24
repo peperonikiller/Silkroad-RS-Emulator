@@ -63,8 +63,8 @@ IDs starting with S come from the [server review](../CodeReview/2026-12-23-serve
 This is the cheapest progress, because the code exists. Follow the roadmap order.
 
 - [ ] **Equipment:** wear, repair, Repair All, buyback, paired rings, off-hands and broken equipment bonuses.
-- [ ] **Trading:** two official windows, including the reported bow transfer. Then decide whether `player-exchange` becomes the default.
-- [ ] **Mounts:** observer, region crossing, reconnect and other horses. Then decide whether `riding-horses` becomes the default.
+- [ ] **Trading:** two official windows, including the reported bow transfer. `player-exchange` is on by default since 2026-12-24, decided by the owner.
+- [ ] **Mounts:** observer, region crossing, reconnect and other horses. `riding-horses` is on by default since 2026-12-24, decided by the owner.
 - [ ] **Alchemy:** result timing against the yellow bar, saved attributes, then processing, sockets and upgrades.
 - [ ] **Combat:** potion timers, skill timing and status effects. Fix S21, S22, S23 and S26.
 - [ ] **Unique monsters:** kill announcements are never sent (S27).
