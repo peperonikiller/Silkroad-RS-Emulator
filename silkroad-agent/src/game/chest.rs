@@ -888,11 +888,10 @@ pub(crate) fn on_npc_storage_talk(client: &Client, chest: &mut AccountChest, npc
     chest.set_open_npc(Some(npc_entity));
     if chest.is_client_dirty() {
         chest.send_snapshot(client);
-    } else {
-        client.send(NpcTalkResponse::Success {
-            option: NPC_OPTION_STORAGE,
-        });
     }
+    client.send(NpcTalkResponse::Success {
+        option: NPC_OPTION_STORAGE,
+    });
 }
 
 #[cfg(test)]

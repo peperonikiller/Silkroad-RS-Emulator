@@ -30,10 +30,14 @@ pub(crate) struct Target(Entity);
 #[derive(Component)]
 pub(crate) struct OpenShop(pub Entity);
 
-/// 1.696 closes the dialogue with 704B(uid) just before 7046(uid, 1).
+/// 1.696 closes the dialogue with 704B(uid) just before 7046(uid, shop or storage).
 /// Across ticks allow one handoff for the exact merchant whose menu closed.
 #[derive(Component)]
 pub(crate) struct ShopTransition(Entity, std::time::Duration);
+
+fn transfers_menu(option: u8) -> bool {
+    matches!(option, NPC_SHOP_OPTION | NPC_OPTION_STORAGE)
+}
 
 impl ShopTransition {
     fn permits(&self, merchant: Entity, now: std::time::Duration) -> bool {
@@ -82,7 +86,7 @@ pub(crate) fn player_update_target(
 ) {
     // The 1.696 store can close the dialogue and request the shop in the
     // same input batch. Keep only the selection, never the old OpenShop.
-    let opening: Vec<_> = talks.read().filter(|e| e.input.option == NPC_SHOP_OPTION)
+    let opening: Vec<_> = talks.read().filter(|e| transfers_menu(e.input.option))
         .map(|e| (e.player, e.input.unique_id)).collect();
     for event in reader_target.read() {
         let Ok((entity, client, pos, _, level, chest, _)) = query.get_mut(event.player) else {
@@ -200,7 +204,8 @@ pub(crate) fn player_update_target(
             let uid = event.input.unique_id;
             let merchant = current_target.map(|t| t.0).filter(|&id| !shopping
                 && (uid == 0 || lookup.get_entity_for_id(uid) == Some(id))
-                && matches!(target_lookup.get(id), Ok((_, _, _, Some(npc), _, _)) if npc.menu == NpcMenu::Shop));
+                && matches!(target_lookup.get(id), Ok((_, _, _, Some(npc), _, _)) if npc.menu == NpcMenu::Shop
+                    || has_option(npc.option_mask, NPC_OPTION_STORAGE)));
             let paired = merchant.is_some_and(|id| opening.iter().any(|&(who, shop)|
                 who == entity && lookup.get_entity_for_id(shop) == Some(id)));
             tracing::info!(uid = event.input.unique_id, paired, "704B NPC close");
@@ -255,7 +260,7 @@ pub(crate) fn open_npc_shop(
         let Some(entity) = lookup
             .get_entity_for_id(event.input.unique_id)
             .filter(|&id| target.map_or_else(
-                || option == NPC_SHOP_OPTION && transition.is_some_and(|t| t.permits(id, time.elapsed())),
+                || transfers_menu(option) && transition.is_some_and(|t| t.permits(id, time.elapsed())),
                 |t| t.entity() == id,
             ))
         else {
@@ -284,6 +289,7 @@ pub(crate) fn open_npc_shop(
         tracing::info!(player = ?event.player, unique_id = event.input.unique_id, option, "Handling NpcTalkRequest");
         if option == NPC_OPTION_STORAGE {
             if let Some(mut chest) = chest {
+                cmd.entity(event.player).try_insert(Target(entity));
                 on_npc_storage_talk(client, &mut chest, entity);
             } else {
                 client.send(NpcTalkResponse::Failure { error: 0 });
@@ -298,7 +304,11 @@ pub(crate) fn open_npc_shop(
 }
 
 #[test]
-fn shop_transition_is_short_and_npc_specific() {
+fn shop_and_storage_transition_is_short_and_npc_specific() {
+    assert!(transfers_menu(NPC_SHOP_OPTION));
+    assert!(transfers_menu(3));
+    assert!(has_option(13, NPC_OPTION_STORAGE));
+    assert!(!transfers_menu(NPC_OPTION_TALK_END));
     use std::time::Duration;
     let a = Entity::from_raw_u32(20).unwrap();
     let b = Entity::from_raw_u32(21).unwrap();
