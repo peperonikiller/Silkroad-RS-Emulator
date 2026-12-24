@@ -8,6 +8,15 @@ members = [
     "crates/*",
     "silkroad-packet-display",
 ]
+# The standalone packet viewer links to a native pcap SDK. Server builds do not.
+default-members = [
+    "silkroad-gateway",
+    "silkroad-agent",
+    "silkroad-shard",
+    "silkroad-gameserver",
+    "silkroad-smc",
+    "crates/*",
+]
 resolver = "2"
 
 [workspace.dependencies]

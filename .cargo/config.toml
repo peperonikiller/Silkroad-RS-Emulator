@@ -3,3 +3,8 @@ min-publish-age = true
 
 [registry]
 global-min-publish-age = "5 days"
+
+[env]
+# Use the workspace .sqlx cache even with a stale DATABASE_URL in the shell.
+# Explicit SQLX_OFFLINE=false still enables schema checks and cache refreshes.
+SQLX_OFFLINE = "true"

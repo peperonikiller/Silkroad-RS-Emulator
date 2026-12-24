@@ -32,7 +32,7 @@ The current development priority is official-client compatibility. Leave the F10
 
 ## Verification and handoff
 
-Run the relevant checks from the repository root. The server needs a migrated development database for SQLx. The client needs the sibling server checkout. Tests that require assets, accounts or a running host are separate from the default checks.
+Run the relevant checks from the repository root. Server builds use checked-in SQLx metadata. For query or schema changes, [refresh and check the metadata](README.md#testing-and-contributions) against a migrated development database. Test against the server and database before opening a PR. The client needs the sibling server checkout. Tests that require assets, accounts or a running host are separate from the default checks.
 
 ```powershell
 # Server
