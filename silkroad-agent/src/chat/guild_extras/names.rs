@@ -25,6 +25,12 @@ pub(crate) struct Plate {
 }
 
 impl Plate {
+    fn packet(&self, uid: u32) -> GuildPlate {
+        GuildPlate::new(uid, self.guild, self.name.clone(), self.title.clone(), self.alliance)
+            .with_crests(self.crests.0, self.crests.1)
+            .with_role(self.role)
+    }
+
     /// The tail of the spawn message. Its text is the title. The guild name has
     /// a field of its own in front of it.
     pub(crate) fn information(&self) -> GuildInformation {
@@ -37,6 +43,7 @@ impl Plate {
 #[derive(Resource, Default)]
 pub(crate) struct Plates {
     pub(super) shown: HashMap<Entity, Plate>,
+    sent_to_owner: HashMap<Entity, Plate>,
     enabled: bool,
 }
 
@@ -68,6 +75,9 @@ fn spawn_messages_only_change_when_the_switch_is_on() {
     let untitled = GuildInformation::new(7, String::new(), 0, 0, 0, 0);
     assert_eq!(plates.spawn_fields(entity, Some(&guild)), ("Guild".to_owned(), untitled));
     let plate = Plate { guild: 7, name: "Guild".into(), title: "Scout".into(), alliance: 3, crests: (6, 0), role: 2 };
+    let packet = plate.packet(123);
+    assert_eq!((packet.uid, packet.guild, packet.role()), (123, 7, 2));
+    assert_eq!((packet.name.as_str(), packet.title.as_str()), ("Guild", "Scout"));
     plates.shown.insert(entity, plate.clone());
     assert_eq!(plates.spawn_fields(entity, Some(&guild)), ("Guild".to_owned(), plate.information()));
     assert_eq!(plates.spawn_fields(entity, None).0, "Guild");
@@ -118,6 +128,27 @@ pub(super) fn refresh(
             changed.push((entity, Some(plate)));
         }
     }
+    // Native clients get their own nickname and role in the guild roster.
+    // Local guild subscribers use a reduced roster and never see their own
+    // spawn. Sync their plate independently, including late subscriptions.
+    plates.sent_to_owner.retain(|&entity, _| queue.is_local(entity) && viewers.contains(entity));
+    for (entity, client, _) in &viewers {
+        if !queue.is_local(entity) {
+            continue;
+        }
+        let Ok(model) = models.get(entity) else { continue };
+        let next = plates.shown.get(&entity).filter(|_| !sides.dressed(entity));
+        if next == plates.sent_to_owner.get(&entity) {
+            continue;
+        }
+        if let Some(plate) = next.cloned() {
+            client.send(plate.packet(model.unique_id));
+            plates.sent_to_owner.insert(entity, plate);
+        } else {
+            client.send(GuildPlateGone { uid: model.unique_id });
+            plates.sent_to_owner.remove(&entity);
+        }
+    }
     for (entity, plate) in changed {
         // A job outfit hides the guild. Without it the character appears anew.
         if sides.dressed(entity) {
@@ -133,11 +164,7 @@ pub(super) fn refresh(
                 continue;
             }
             match &plate {
-                Some(plate) => {
-                    let (uid, name, title) = (model.unique_id, plate.name.clone(), plate.title.clone());
-                    let sent = GuildPlate::new(uid, plate.guild, name, title, plate.alliance);
-                    client.send(sent.with_crests(plate.crests.0, plate.crests.1).with_role(plate.role));
-                },
+                Some(plate) => client.send(plate.packet(model.unique_id)),
                 None => client.send(GuildPlateGone { uid: model.unique_id }),
             }
         }

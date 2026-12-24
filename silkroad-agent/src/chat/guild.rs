@@ -222,6 +222,11 @@ impl Queue {
     }
 
     #[cfg(test)]
+    pub(super) fn subscribe_local(&mut self, player: Entity) {
+        self.local.insert(player);
+    }
+
+    #[cfg(test)]
     pub(super) fn remember_sheet(&mut self, player: Entity, sheet: Sheet) {
         self.sheets.insert(player, sheet);
     }
