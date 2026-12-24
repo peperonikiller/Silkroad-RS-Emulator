@@ -144,30 +144,82 @@ fn quest_potion(kind: u8) -> &'static RefItemData {
     Box::leak(Box::new(row.join("\t").parse().unwrap()))
 }
 
-#[test]
-fn the_window_opens_only_with_the_quest_potion_and_not_twice_in_a_row() {
-    use crate::chat::fixture::{join, received};
+/// Whether one click on the menu entry gets 3204. The refusal is B046.
+fn click(app: &mut App, player: Entity, peer: &skrillax_server::DetachedPeer) -> bool {
+    app.world_mut().entity_mut(player).insert(WindowWanted);
+    app.update();
+    let packet = peer.sent().expect("every click gets an answer");
+    let opened = packet.as_packet::<OpenWithdrawal>().is_some();
+    assert!(opened || packet.as_packet::<NpcTalkResponse>().is_some());
+    opened
+}
+
+fn window_app() -> App {
     let mut app = App::new();
-    app.init_resource::<Time>().add_systems(Update, open_window);
-    let click = |app: &mut App, bag: PlayerInventory| {
-        let (player, peer) = join(app, 1, "Buyer");
-        app.world_mut().entity_mut(player).insert((bag, WindowWanted));
-        app.update();
-        (player, peer)
-    };
-    let (_, peer) = click(&mut app, PlayerInventory::for_test(40));
-    // `received` drains the peer, so this is the only look at it.
-    assert_eq!(received::<NpcTalkResponse>(&peer).len(), 1);
+    app.add_systems(Update, (note_potions, open_window).chain());
+    app
+}
+
+fn change(app: &mut App, player: Entity, change: fn(&mut Commands, Entity)) {
+    change(&mut app.world_mut().commands(), player);
+    app.world_mut().flush();
+}
+
+#[test]
+fn the_window_opens_again_only_after_the_client_surely_closed_it() {
+    use crate::chat::fixture::join;
+    let mut app = window_app();
+    let (player, peer) = join(&mut app, 1, "Buyer");
+    app.world_mut().entity_mut(player).insert(PlayerInventory::for_test(40));
+    assert!(!click(&mut app, player, &peer), "no quest potion");
     let mut bag = PlayerInventory::for_test(40);
     put(&mut bag, 20, quest_potion(9), 1);
-    let (player, peer) = click(&mut app, bag);
-    app.world_mut().entity_mut(player).insert(WindowWanted);
-    app.update();
-    assert_eq!(received::<OpenWithdrawal>(&peer).len(), 1);
-    app.world_mut().resource_mut::<Time>().advance_by(REOPEN_AFTER);
-    app.world_mut().entity_mut(player).insert(WindowWanted);
-    app.update();
-    assert_eq!(received::<OpenWithdrawal>(&peer).len(), 1);
+    app.world_mut().entity_mut(player).insert(bag);
+    change(&mut app, player, ClientWindows::dialogue_shown);
+    assert!(click(&mut app, player, &peer));
+    assert!(!click(&mut app, player, &peer), "the window is open");
+    // Its own closing sends 704B. The answer finds no dialogue and destroys the window.
+    change(&mut app, player, ClientWindows::closed);
+    assert!(click(&mut app, player, &peer));
+    // With a new dialogue over the window, the first B04B closes only the dialogue.
+    change(&mut app, player, ClientWindows::dialogue_shown);
+    assert!(!click(&mut app, player, &peer));
+    change(&mut app, player, ClientWindows::closed);
+    assert!(!click(&mut app, player, &peer));
+    // A shop or the storage closes before both.
+    change(&mut app, player, ClientWindows::trade_shown);
+    change(&mut app, player, ClientWindows::closed);
+    assert!(!click(&mut app, player, &peer));
+    change(&mut app, player, ClientWindows::closed);
+    assert!(click(&mut app, player, &peer));
+}
+
+#[test]
+fn a_player_who_had_a_restoration_potion_gets_no_window_from_the_merchant() {
+    use crate::chat::fixture::join;
+    let mut app = window_app();
+    let (player, peer) = join(&mut app, 1, "Buyer");
+    let bag = || {
+        let mut bag = PlayerInventory::for_test(40);
+        put(&mut bag, 20, quest_potion(9), 1);
+        bag
+    };
+    let mut both = bag();
+    put(&mut both, 21, potion(3828, 0), 1);
+    app.world_mut().entity_mut(player).insert(both);
+    assert!(!click(&mut app, player, &peer), "the potion may have opened the window");
+    app.world_mut().entity_mut(player).insert(bag());
+    change(&mut app, player, ClientWindows::closed);
+    assert!(!click(&mut app, player, &peer), "the window may still be open");
+}
+
+#[test]
+fn the_second_required_level_counts_when_the_first_is_zero() {
+    let mut data = vec![skill(101, 10, 1, 1, 0), skill(102, 10, 2, 20, 5), skill(103, 10, 3, 300, 0)];
+    data[0].second_mastery_level = NonZeroU8::new(4);
+    data[1].second_mastery_level = NonZeroU8::new(9);
+    let progress = Progress::Skill { group: 10, from: 3, to: 0, refund: 0, sp: 0 };
+    assert_eq!(removed_levels(&progress, 3, data.iter()), [4, 5], "without any level a rank is free");
 }
 
 #[test]

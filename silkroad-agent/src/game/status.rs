@@ -470,6 +470,7 @@ pub(crate) mod tests {
             target: TargetOption::SELF,
             mastery: None,
             mastery_level: None,
+            second_mastery_level: None,
             required_skills: Vec::new(),
             sp: 0,
             race: 0,
