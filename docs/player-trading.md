@@ -1,6 +1,6 @@
 # Player exchange · priority 2
 
-These layouts come from read-only inspection of the local iSRO 1.696 executable. Addresses are virtual addresses for that build only. The Rust packet tests use synthetic values. No retail traffic or two-player UI test has established the complete sequence. Player exchange is opt-in for isolated testing. The default agent rejects offers. The two-client probe below exercises the server with real packets and a disposable database.
+These layouts come from read-only inspection of the local iSRO 1.696 executable. Addresses are virtual addresses for that build only. The Rust packet tests use synthetic values. No retail traffic or two-player UI test has established the complete sequence. Player exchange is on by default. An agent built with `--no-default-features` rejects offers. The two-client probe below exercises the server with real packets and a disposable database.
 
 ## Window and confirmation sequence
 
@@ -34,7 +34,7 @@ A conservative server plan should require free space for every incoming row **be
 
 ## Session rules under test
 
-The agent reserves exchange state for the shared prompt router. Only builds with the Cargo feature `player-exchange` accept trade requests. The local policy reserves the two entities during invitation, releases on decline, expiry or cancellation, and rejects a competing session. The handler must check distance, preferences, other prompt types and item eligibility before entering the corresponding state. Each accepted offer change invalidates **both** confirmations and both approvals. Duplicate requests, an empty confirmation and unaffordable gold fail without changing terms. A second final approval produces one owned settlement ticket and leaves both players busy until the result is known. Cancellation cannot retract a ticket already handed to storage.
+The agent reserves exchange state for the shared prompt router. Builds with the Cargo feature `player-exchange`, which is on by default, accept trade requests. The local policy reserves the two entities during invitation, releases on decline, expiry or cancellation, and rejects a competing session. The handler must check distance, preferences, other prompt types and item eligibility before entering the corresponding state. Each accepted offer change invalidates **both** confirmations and both approvals. Duplicate requests, an empty confirmation and unaffordable gold fail without changing terms. A second final approval produces one owned settlement ticket and leaves both players busy until the result is known. Cancellation cannot retract a ticket already handed to storage.
 
 The agent routes 3080 answers before opening any new prompts in the frame. Only the recipient of exactly one party, guild, resurrection or trade prompt can answer. A second reply in the same frame, unsolicited input and ambiguous prompts are ignored. Test with `cargo test --locked -p silkroad-agent --bins -- game::prompts::`.
 
@@ -72,9 +72,9 @@ The paired queue installs the same completion signal for both account progressio
 
 Ground drops and pickups enqueue their wallet changes on the same progression queue. An earlier vital save must complete first. A ground change can only apply to the expected prior balance or an already updated wallet. Storage deposits and withdrawals also wait for earlier vital saves. The database test moves 25 gold through these ground writes immediately before a gold-only trade. It places old saves ahead of the trade and simulates a disconnect and a periodic save with out-of-date wallets. Health still updates. Both account reads and a new database connection must report the post-trade balances. Run `cargo test --locked -p silkroad-agent --bins -- persistence::paired::` for the queue ordering test without external fixtures.
 
-## Opt-in agent path
+## Agent path
 
-The feature enables the registry, ordered dispatcher, prompt routing and settlement together. The default build retains the shared invitation router without accepting player trades.
+The feature enables the registry, ordered dispatcher, prompt routing and settlement together. A build without it retains the shared invitation router without accepting player trades.
 
 1. The exchange registry extends the shared party and inventory registry. The classifier keeps invitations, edits, confirmations, approvals and cancellations in a single ordered stream. Ordinary bag moves and shared answers remain with their existing handlers.
 2. The world adapter checks both live players, their account IDs, current reciprocal visibility, target preference, range, health, prompt conflicts and incompatible activities. The provisional invitation lifetime is 30 seconds and the horizontal range is 10 metres. After the initial CharacterFinished, send 3536 once. Only an explicit 3537 allow response opens the recipient to invitations. An unanswered query or explicit refusal returns 1828 to the inviter. Gate resets retain the login preference. Before consuming new commands, discard expired or invalid sessions and process only answers routed to a previous exchange prompt.
@@ -85,7 +85,7 @@ The feature enables the registry, ordered dispatcher, prompt routing and settlem
 
 ## Two-player probe
 
-Build with `cargo build --locked -p silkroad-agent --features player-exchange --bin silkroad-agent --example exchange_probe`. Only run against an isolated local agent with its own migrated database. The example connects to loopback port 25780 and requires two disposable accounts on the same shard. Use two visible, living characters at the same spawn point, with 32 bag cells, no pending trades, no other inventory and no currency in flight.
+Build with `cargo build --locked -p silkroad-agent --bin silkroad-agent --example exchange_probe`. Only run against an isolated local agent with its own migrated database. The example connects to loopback port 25780 and requires two disposable accounts on the same shard. Use two visible, living characters at the same spawn point, with 32 bag cells, no pending trades, no other inventory and no currency in flight.
 
 | Character | Gold | Slot 17 | Slot 19 |
 | --- | ---: | --- | --- |
@@ -114,7 +114,7 @@ For the following pair of modes, also set `SILKROAD_TEST_DATABASE_URL` to the is
 
 Run `cargo test --locked -p silkroad-protocol --features v657 --lib -- exchange::tests`. These tests verify opcodes, body bytes, size, complete reads and truncated input. The error text is mapped above. The example choice of error for a particular request remains provisional. A zero-row 308C is encodable, but the official refresh behavior on removal is unverified.
 
-The 1.696 registration near 00D95A16 references the 3536 entry at 014A3DCC and handler 00DC6170. That handler reads a local preference and sends a one-byte 3537. The opt-in agent asks at world entry. That timing is local policy. The two-socket probe checks both queries, a missing reply, refusal and a later opt-in on each fresh connection. The official query timing remains unknown.
+The 1.696 registration near 00D95A16 references the 3536 entry at 014A3DCC and handler 00DC6170. That handler reads a local preference and sends a one-byte 3537. The agent asks at world entry. That timing is local policy. The two-socket probe checks both queries, a missing reply, refusal and a later opt-in on each fresh connection. The official query timing remains unknown.
 
 Before enabling trades by default, verify both official windows, confirmations, cancelled or removed rows, preference changes and reconnect in-game. Repeat in Rust against the same server revision. Do not assume the simulated client proves UI compatibility.
 

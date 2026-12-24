@@ -82,7 +82,7 @@ After a finished match one entry is drawn from a list. It uses the reward lists 
 | Win | 10,000 gold (30%), 20 HP potions (25%), 20 MP potions (25%), 2 return scrolls (20%) |
 | Draw or loss | 3,000 gold (40%), 10 HP potions (30%), 10 MP potions (30%) |
 
-The potions and scrolls are `ITEM_ETC_HP_POTION_03`, `ITEM_ETC_MP_POTION_03` and `ITEM_ETC_SCROLL_RETURN_02`. Items go to the item chest and gold to the purse. A list can only name gold and stackable items, so no equipment. A character gets five rewards a day, both arenas together, counted in `character_event_claims` under the name `arena`. Leaving early brings nothing.
+The potions and scrolls are `ITEM_ETC_HP_POTION_03`, `ITEM_ETC_MP_POTION_03` and `ITEM_ETC_SCROLL_RETURN_02`. Items go to the item chest and gold to the purse. A list can only name gold and stackable items, so no equipment. An account gets five rewards a day, all its characters and both arenas together, counted in `account_event_claims` under the name `arena`. The database counts in the transaction of the reward, so two characters that finish at the same moment cannot get one too many. The limits of the other events stay per character. Leaving early brings nothing.
 
 Record, reward and count are stored in one transaction. If the database is away for a moment, the server tries again up to five times. It does not repeat a commit whose answer was lost, because that could pay twice. If gold was part of it, the player has to sign in again and then sees the stored purse. While another purchase or trade uses the purse, the reward waits for it.
 
@@ -92,7 +92,7 @@ Record, reward and count are stored in one transaction. If the database is away 
 
 `configs/cluster/region_bind_assoc.toml` decides which regions are loaded. `SURVIVAL_DESERT` and `SURVIVAL_PALACE` were off and are on now. A map that is not loaded stays closed, and the log names it at the start.
 
-The server needs the migration `20261229000017_event_claims`.
+The server needs the migrations `20261229000017_event_claims` and `20261229000028_owner_rules`.
 
 ## Facts of the client data
 
@@ -109,7 +109,7 @@ The start places are the `GATE_ARENA_SCORE_*` rows of the teleport data. 6 point
 ## Open decisions for the owner
 
 - **Arena coins.** They buy equipment from the coin merchant, so they are not small rewards. Recommended: none for now.
-- **Arranged matches.** Two groups that know each other can end matches quickly and collect the rewards of the day. The limit is per character and the item chest per account, so every further character of an account multiplies it. Nothing prevents this now. Possible answers are a limit per account or a minimum number of players or points. Recommended: keep the rewards small and watch it first.
+- **Arranged matches.** Two groups that know each other can end matches quickly and collect the rewards of the day. The owner chose a daily limit per account. Several accounts can still do this. A minimum number of players or points would be a further answer. Recommended: keep the rewards small and watch it first.
 
 ## Not built
 

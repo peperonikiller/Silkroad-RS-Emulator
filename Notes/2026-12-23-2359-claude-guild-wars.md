@@ -26,4 +26,4 @@ Claude · Handoff · Part of [the remaining systems](2026-12-23-2215-claude-rema
 
 1. Run the ignored database tests, then the migrations. The agent does not start without them.
 2. Follow the test script at the end of each page with the official client.
-3. Owner decisions: whether a war can have gold at stake, how many points a kill is worth, and whether an unlimited war ends by itself. Recommended: after at most 30 days.
+3. Owner decisions: whether a war can have gold at stake, how many points a kill is worth, and whether an unlimited war ends by itself. Decided since: every war ends after 30 days at the latest.

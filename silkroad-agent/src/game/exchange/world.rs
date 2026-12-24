@@ -1,4 +1,4 @@
-//! World adapter for the opt-in player exchange. Reserve inventory changes
+//! World adapter for the player exchange. Reserve inventory changes
 //! before Update and reconcile both wallets before releasing those holds.
 use super::{
     actions::PeerChange,

@@ -51,7 +51,7 @@ pub(super) struct Entry {
     /// Kind and matching type of a survival match.
     pub game: Option<(u8, u8)>,
     pub outcome: Outcome,
-    /// Given unless the claim is used up for today.
+    /// Given unless the account has used up the claim for today.
     pub prize: Option<(Prize, Claim)>,
 }
 
@@ -150,7 +150,7 @@ async fn store_once(pool: &PgPool, entry: &Entry) -> Result<Stored, sqlx::Error>
         stored.tally = tally(wins, draws, losses);
     }
     if let Some((prize, claim)) = &entry.prize {
-        stored.rewarded = claim.write(&mut tx, character).await?;
+        stored.rewarded = claim.write_for_account(&mut tx, entry.account).await?;
         match prize {
             _ if !stored.rewarded => {},
             Prize::Gold(gold) => {
@@ -370,6 +370,8 @@ mod tests {
             .await?;
         sqlx::raw_sql(
             "CREATE TEMP TABLE characters (id integer PRIMARY KEY, charname varchar, server_id integer, deletion_end timestamptz, gold bigint DEFAULT 7);
+             CREATE TEMP TABLE users (id integer PRIMARY KEY);
+             INSERT INTO users VALUES (6), (7);
              CREATE TEMP TABLE account_item_chest (id bigserial, user_id int, item_ref_id int, item_code varchar, amount int, source_type int);
              SET search_path TO pg_temp;
              INSERT INTO pg_temp.characters VALUES (1, 'one', 1, NULL), (2, 'two', 1, NULL), (3, 'far', 2, NULL);",
@@ -377,14 +379,15 @@ mod tests {
         .execute(&pool)
         .await?;
         for schema in [
-            include_str!("../../../../migrations/20261229000017_event_claims.sql"),
+            include_str!("../../../../migrations/20261229000028_owner_rules.sql").split("INSERT").next().unwrap(),
             include_str!("../../../../migrations/20261229000021_survival_records.sql"),
         ] {
             sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
         }
         let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
         let entry = |character, outcome, matching, day: chrono::NaiveDate| Entry {
-            account: 7,
+            // The first two characters share an account.
+            account: if character == 3 { 6 } else { 7 },
             character,
             game: Some((1, matching)),
             outcome,
@@ -400,12 +403,13 @@ mod tests {
             (1, Outcome::Win, 1, day),
             (1, Outcome::Draw, 1, day.succ_opt().unwrap()),
             (2, Outcome::Win, 0, day),
+            (2, Outcome::Win, 0, day.succ_opt().unwrap()),
             (3, Outcome::Win, 0, day),
         ] {
             let stored = store(pool.clone(), entry(character, outcome, matching, day)).await;
             rewarded.push((stored.rewarded, games(stored.tally)));
         }
-        assert_eq!(rewarded, [(true, 1), (true, 2), (false, 3), (true, 4), (true, 1), (true, 1)]);
+        assert_eq!(rewarded, [(true, 1), (true, 2), (false, 3), (true, 4), (false, 1), (true, 2), (true, 1)]);
         let chest: i64 = sqlx::query_scalar("SELECT count(*) FROM account_item_chest").fetch_one(&pool).await?;
         assert_eq!(chest, 4);
         let gold: Vec<i64> = sqlx::query_scalar("SELECT gold FROM characters ORDER BY id").fetch_all(&pool).await?;
@@ -416,7 +420,7 @@ mod tests {
         // The character of the other realm is not in the list.
         assert_eq!(rows.iter().map(|row| (row.rank, row.name.as_str(), row.rate)).collect::<Vec<_>>(), [(1, "one", 50), (2, "two", 100)]);
         assert_eq!(rows[0].parts.len(), 2);
-        assert!(matches!(own, RankingReply::Own { result: OwnRanking::Success { row: OwnRow { rank: 2, .. }, games: 1, .. }, .. }));
+        assert!(matches!(own, RankingReply::Own { result: OwnRanking::Success { row: OwnRow { rank: 2, .. }, games: 2, .. }, .. }));
         assert_eq!(ranking(pool, 2, 0).await?, no_ranking(0));
         Ok(())
     }

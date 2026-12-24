@@ -81,12 +81,20 @@ pub(super) async fn claim(db: &mut PgConnection, server: u16, owners: &FortressO
 }
 
 impl Tax {
-    /// Runs in the transaction of the purchase or sale.
+    /// Runs in the transaction of the purchase or sale. The lock on the owner
+    /// is shared between customers. A guild that disbands waits for it, so its
+    /// taxes are cleared with this one, or this one is not kept.
     pub(crate) async fn write(&self, db: &mut PgConnection) -> Result<(), sqlx::Error> {
-        sqlx::query("INSERT INTO local_fortress_income (server_id, fortress_id, amount) VALUES ($1, $2, $3)")
+        sqlx::query(
+            "WITH owned AS (SELECT server_id, fortress_id FROM local_fortress
+                            WHERE server_id = $1 AND fortress_id = $2 AND guild_id = $4 FOR KEY SHARE)
+             INSERT INTO local_fortress_income (server_id, fortress_id, amount)
+             SELECT server_id, fortress_id, $3 FROM owned",
+        )
             .bind(i32::from(self.server))
             .bind(self.fortress as i16)
             .bind(self.amount as i64)
+            .bind(self.guild as i32)
             .execute(db)
             .await
             .map(drop)
@@ -149,7 +157,7 @@ pub(super) async fn apply(
         "SELECT f.tax_rate, f.introduction, f.tax_income FROM local_fortress f
          JOIN local_guild_member m ON m.guild_id = f.guild_id AND m.character_id = $3 AND m.grade = 3
          JOIN characters c ON c.id = m.character_id AND c.deletion_end IS NULL
-         WHERE f.server_id = $1 AND f.fortress_id = $2 FOR UPDATE OF f",
+         WHERE f.server_id = $1 AND f.fortress_id = $2 FOR NO KEY UPDATE OF f",
     )
     .bind(server)
     .bind(fortress)

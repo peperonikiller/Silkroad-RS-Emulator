@@ -5,9 +5,11 @@ edition = "2021"
 resolver = "2"
 
 [features]
-# Opt-in during the two-client verification period. No default activation.
+# Both are on by default. `--no-default-features` builds an agent without them.
+default = ["player-exchange", "riding-horses"]
+# Players trade items and gold with each other, see docs/player-trading.md.
 player-exchange = []
-# Opt in only on the mount verification agent.
+# Horses can be summoned and ridden, see docs/riding-horses.md.
 riding-horses = []
 
 [dependencies]

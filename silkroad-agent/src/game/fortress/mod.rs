@@ -146,6 +146,8 @@ impl Fortresses {
 pub(crate) struct Tax {
     server: u16,
     fortress: u32,
+    /// The owner when the trade began. Taxes for a guild that is gone are not kept.
+    guild: u32,
     amount: u64,
 }
 
@@ -193,7 +195,7 @@ impl Taxes<'_> {
             return Err(InventoryOperationError::NotEnoughGold);
         }
         gold.spend(amount);
-        Ok(Some(Tax { server: server.0, fortress: fortress.id, amount }))
+        Ok(Some(Tax { server: server.0, fortress: fortress.id, guild: holding.guild, amount }))
     }
 }
 

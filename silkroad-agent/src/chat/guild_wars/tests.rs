@@ -125,7 +125,7 @@ fn both_masters_agree_and_only_then_the_guilds_fight() {
         let started = changes(peer);
         let [GuildChange::WarStarted { entry }] = &started[..] else { panic!("{started:?}") };
         assert_eq!((entry.enemy.as_str(), entry.war.id, entry.war.guilds), (enemy, 5, [9, 10]));
-        assert_eq!((entry.war.remaining_secs, entry.war.gold, entry.war.points), (UNLIMITED, 0, [0; 2]));
+        assert_eq!((entry.war.remaining_secs, entry.war.gold, entry.war.points), (LONGEST, 0, [0; 2]));
     }
     // Neither side can ask again.
     declare_on(&mut app, *other, "Dawn", FREE);
@@ -379,7 +379,7 @@ fn an_unknown_commit_is_looked_up_and_scores_are_kept_for_the_next_attempt() {
         names: ["Dawn".into(), "Dusk".into()],
         victory: 0,
         points: [30, 0],
-        left: Some(500),
+        left: 500,
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
     wars.loading = Some(rx);
@@ -417,7 +417,7 @@ fn a_guild_has_three_wars_at_most() {
     let mut wars = Wars { loaded: true, ..default() };
     let war = |id: u32, guilds| {
         let names = ["a".to_owned(), "b".to_owned()];
-        War::new(Stored { id, guilds, names, victory: 0, points: [0; 2], left: None }, Duration::ZERO)
+        War::new(Stored { id, guilds, names, victory: 0, points: [0; 2], left: 600 }, Duration::ZERO)
     };
     wars.open = vec![war(1, [9, 20]), war(2, [21, 9]), war(3, [9, 22])];
     assert_eq!(wars.hindrance([9, 10]), Some(OWN_LIMIT));
@@ -446,7 +446,7 @@ async fn wars_are_stored_once_and_closed_once() -> Result<(), sqlx::Error> {
     .await?;
     let sql = include_str!("../../../../migrations/20261229000013_guild_war.sql");
     sqlx::raw_sql(&sql.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&mut *tx).await?;
-    let agreement = Agreement { guilds: [9, 10], masters: [1, 2], victory: 1, seconds: Some(600) };
+    let agreement = Agreement { guilds: [9, 10], masters: [1, 2], victory: 1, seconds: 600 };
     let not_master = Agreement { masters: [1, 3], ..agreement };
     assert_eq!(store::try_begin(&mut tx, not_master).await?, Err(DENIED));
     let allied = Agreement { guilds: [9, 11], masters: [1, 3], ..agreement };
@@ -455,7 +455,7 @@ async fn wars_are_stored_once_and_closed_once() -> Result<(), sqlx::Error> {
     let reversed = Agreement { guilds: [10, 9], masters: [2, 1], ..agreement };
     assert_eq!(store::try_begin(&mut tx, reversed).await?, Err(HOSTILE));
     let open = store::read_open(&mut tx).await?;
-    assert_eq!((open.len(), open[0].id, open[0].left), (1, id, Some(600)));
+    assert_eq!((open.len(), open[0].id, open[0].left), (1, id, 600));
     store::write_scores(&mut tx, &[Score { id, points: [40, 0], over: None }]).await?;
     assert_eq!(store::read_open(&mut tx).await?[0].points, [40, 0]);
     store::write_scores(&mut tx, &[Score { id, points: [50, 0], over: Some(0) }]).await?;
@@ -464,8 +464,85 @@ async fn wars_are_stored_once_and_closed_once() -> Result<(), sqlx::Error> {
     let kept: (i32, Option<i32>) =
         sqlx::query_as("SELECT points_a, winner FROM local_guild_war").fetch_one(&mut *tx).await?;
     assert_eq!(kept, (50, None));
-    let endless = Agreement { seconds: None, ..agreement };
-    assert!(store::try_begin(&mut tx, endless).await?.is_ok());
-    assert_eq!(store::read_open(&mut tx).await?[0].left, None);
+    // A war of an earlier state of this branch without an end. It began 31 days ago.
+    sqlx::raw_sql("INSERT INTO local_guild_war (guild_a, guild_b, victory, started_at) VALUES (9, 10, 0, now() - interval '31 days')")
+        .execute(&mut *tx)
+        .await?;
+    let sql = include_str!("../../../../migrations/20261229000028_owner_rules.sql");
+    let wars = sql.split("-- Every guild war").nth(1).unwrap().split("-- Taxes that").next().unwrap();
+    sqlx::raw_sql(&format!("-- {wars}")).execute(&mut *tx).await?;
+    assert_eq!(store::read_open(&mut tx).await?[0].left, 0);
     tx.rollback().await
+}
+
+#[test]
+fn no_war_lasts_longer_than_thirty_days() {
+    let packed = |days: u32, hours: u32, minutes: u32| days << 10 | hours << 15 | minutes << 20;
+    assert_eq!(lasting(UNLIMITED), (LONGEST, true));
+    assert_eq!(lasting(packed(30, 23, 50)), (LONGEST, true));
+    assert_eq!(lasting(packed(30, 0, 0)), (LONGEST, false));
+    assert_eq!(lasting(packed(0, 0, 10)), (600, false));
+
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let players = two(&mut app);
+    // Both masters read about the limit when the question asks for more.
+    for (terms, notices) in [(FREE, 1), (WarTerms { period: packed(30, 0, 0), ..FREE }, 0)] {
+        declare_on(&mut app, players[0].0, "Dusk", terms);
+        for (_, peer) in &players {
+            let heard = std::iter::from_fn(|| peer.sent()).filter(|packet| packet.opcode() == 0x3026).count();
+            assert_eq!(heard, notices);
+        }
+        answer(&mut app, players[1].0, false);
+    }
+    at_war(&mut app, &players, FREE);
+    assert_eq!(app.world().resource::<Wars>().open[0].ends_at, app.world().resource::<Time>().elapsed() + Duration::from_secs(LONGEST.into()));
+    changes(&players[0].1);
+    advance(&mut app, u64::from(LONGEST) - 61);
+    assert!(opposed(&app, &players) && changes(&players[0].1).is_empty());
+    advance(&mut app, 1);
+    assert!(matches!(changes(&players[0].1)[..], [GuildChange::WarClosing { war: 5 }]));
+    advance(&mut app, 60);
+    assert!(matches!(changes(&players[0].1)[..], [GuildChange::WarOver { war: 5, winner: 0 }]));
+    assert!(!opposed(&app, &players));
+}
+
+/// The machine slept for eight hours, or frames were longer than the game time counts.
+#[test]
+fn a_war_ends_on_time_although_the_game_time_fell_behind() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let players = two(&mut app);
+    at_war(&mut app, &players, FREE);
+    changes(&players[0].1);
+    let slept = |app: &mut App, seconds: u64| {
+        app.world_mut().resource_mut::<Wars>().open[0].deadline -= Duration::from_secs(seconds);
+        app.update();
+    };
+    slept(&mut app, 8 * 60 * 60);
+    let left = app.world().resource::<Wars>().open[0].ends_at - app.world().resource::<Time>().elapsed();
+    assert_eq!(left.as_secs().div_ceil(10) * 10, u64::from(LONGEST) - 8 * 60 * 60);
+    assert!(opposed(&app, &players));
+    slept(&mut app, LONGEST.into());
+    assert!(matches!(changes(&players[0].1)[..], [GuildChange::WarOver { war: 5, winner: 0 }]));
+    assert!(!opposed(&app, &players));
+}
+
+/// `left` comes from the database, so the time without a server counts.
+#[test]
+fn a_war_that_ran_out_while_the_server_was_off_never_opens() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let players = two(&mut app);
+    let names = ["Dawn".to_owned(), "Dusk".to_owned()];
+    let old = Stored { id: 7, guilds: [9, 10], names, victory: 0, points: [30, 0], left: 0 };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut wars = app.world_mut().resource_mut::<Wars>();
+    (wars.loaded, wars.loading) = (false, Some(rx));
+    tx.send(Ok(vec![old])).unwrap();
+    app.update();
+    assert!(!opposed(&app, &players) && changes(&players[0].1).is_empty());
+    app.update();
+    let scores = &app.world().resource::<Wars>().saving.as_ref().unwrap().0;
+    assert_eq!(scores[..], [Score { id: 7, points: [30, 0], over: Some(9) }]);
 }
