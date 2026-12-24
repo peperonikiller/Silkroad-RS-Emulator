@@ -9,7 +9,7 @@ The local REA image identification matches [the request review](official-request
 | Operation | Code sites | Observed format |
 | --- | --- | --- |
 | Mount state | 00AC7440 calls 00D47EC0, reply 00DD4C60 | 70CB has a flag and vehicle ID. B0CB success has a rider ID, flag and vehicle ID. Failure has a 16-bit reason. |
-| Companion movement | 00D89590, 00D87AB0 and 00D998C0 | 70C5 has the vehicle ID, operation and action-specific data. Operation 1 uses direction or surface coordinates. B0C5 reads status and operation, then a reason on failure and vehicle ID. Reason zero exits early. |
+| Companion movement | 00D89590, 00D87AB0 and 00D998C0 | 70C5 has the vehicle ID, operation and action-specific data. Operation 1 uses direction or surface coordinates. B0C5 reads status and operation, then a reason on failure and the vehicle ID. It reads the vehicle ID even when the reason is zero. |
 | Owner information | 00DD4840 to 00AD2FE0, 00D8D260 and 00754ED0 | 30C8 has two IDs, two 32-bit quantities and an inventory size. Only size zero is supported. |
 | Removal | 00DD3CD0 | 30C9 takes a vehicle ID and operation 1. |
 | World spawn | 00DD91C0, 00DDD140, vehicle table 0144F6A0, 009D1E90, 009D27D0, 009D26C0 | Subtype 1 uses position, movement, entity state, interaction options and a spawn event. The rider link is separate. |

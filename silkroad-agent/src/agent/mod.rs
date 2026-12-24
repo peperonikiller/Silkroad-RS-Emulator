@@ -7,7 +7,7 @@ use bevy::prelude::*;
 pub mod component;
 pub mod goal;
 pub mod state;
-mod system;
+pub(crate) mod system;
 pub(crate) mod chain;
 mod area;
 #[cfg(test)]

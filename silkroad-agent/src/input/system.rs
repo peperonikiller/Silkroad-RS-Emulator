@@ -78,8 +78,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
     };
     use silkroad_protocol::community::*;
     #[cfg(feature = "riding-horses")]
-    if matches!(packet.opcode(), silkroad_protocol::mounts::RideRequest::ID | silkroad_protocol::mounts::CompanionRequest::ID) {
-        handle_packets!(packet, cmd, entity, [silkroad_protocol::mounts::RideRequest, silkroad_protocol::mounts::CompanionRequest]);
+    if packet.opcode() == silkroad_protocol::mounts::RideRequest::ID {
+        handle_packets!(packet, cmd, entity, [silkroad_protocol::mounts::RideRequest]);
         return Ok(());
     }
     macro_rules! friend {
@@ -211,6 +211,10 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             IdentityInformation,
             MagicPopOpenRequest,
             MagicPopPlayRequest,
+            silkroad_protocol::mounts::CompanionRequest,
+            silkroad_protocol::companions::PetDismissRequest,
+            silkroad_protocol::companions::PetRenameRequest,
+            silkroad_protocol::companions::PetSettingsRequest,
             Rotation
         ]
     );

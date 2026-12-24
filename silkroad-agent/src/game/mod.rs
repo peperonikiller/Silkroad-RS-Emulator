@@ -37,6 +37,7 @@ use bevy::prelude::*;
 use exp::LevelUpEvent;
 
 mod action;
+pub(crate) mod companions;
 pub(crate) mod alchemy;
 pub(crate) mod attendance;
 pub(crate) mod attack;
@@ -91,6 +92,7 @@ impl Plugin for GamePlugin {
         exchange::install(app);
         #[cfg(feature = "riding-horses")]
         mounts::install(app);
+        companions::install(app);
         prompts::install(app);
         guild_storage::install(app);
         app.add_plugins(ChatPlugin)

@@ -60,6 +60,7 @@ pub(crate) mod checkout;
 
 #[path = "public_drop.rs"]
 mod public_drop;
+pub(crate) use public_drop::check as check_public_drop;
 
 #[path = "gold_drop.rs"]
 mod gold_drop;
@@ -163,6 +164,10 @@ pub(crate) fn handle_inventory_input(
             continue;
         };
 
+        // The companion system answers operations on a pet bag.
+        if event.input.data.companion().is_some() {
+            continue;
+        }
         let guild_operation = is_guild_operation(&event.input.data);
         // Also the case while the guild-extras switch is off.
         if guild_operation && guild_room.is_none() {
@@ -347,6 +352,10 @@ pub(crate) fn handle_inventory_input(
                     Err(error) => { client.send(InventoryOperationResult::Failure(error)); }
                 }
             },
+            InventoryOperationRequest::MovePetItem { .. }
+            | InventoryOperationRequest::DropPetItem { .. }
+            | InventoryOperationRequest::WithdrawPetItem { .. }
+            | InventoryOperationRequest::DepositPetItem { .. } => {},
         }
     }
 }
@@ -729,6 +738,9 @@ pub(crate) fn handle_item_use_input(
             continue;
         };
 
+        if settings.systems.companions && super::companions::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if inventory.busy() {
             client.send(ItemUseResponse::Failure { error_code: 0x181e });
             continue;

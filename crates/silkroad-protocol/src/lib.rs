@@ -8,6 +8,7 @@ pub mod local_guild;
 pub mod mail;
 pub mod combat;
 pub mod community;
+pub mod companions;
 pub mod gm;
 pub mod exchange;
 pub mod inventory;

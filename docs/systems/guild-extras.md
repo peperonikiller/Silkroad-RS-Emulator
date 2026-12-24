@@ -62,6 +62,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
   Level 5 is the last one and holds 50 members (table `0146BE28`). A guild that already has more members keeps them, but nobody new can join.
 - **Titles.** They need the right `4` and guild level 4, as in the client. Only the master can name the master. An empty title removes it.
 - **Storage.** It opens from guild level 2 with the right `8`. One member uses it at a time and holds a lease in the database. A second member is told who uses it. Each transfer checks the lease, the membership and the right in the transaction that also changes the bag, the wallet and the storage. The lease ends on closing, distance, death, leaving the guild and logout. After a crash it runs out within five minutes.
+- A used pet scroll never enters the storage, neither by a deposit nor by a swap. Every other item keeps its variance, level, magic options, sockets and durability.
 - While a member uses the storage, that member cannot leave, be expelled or change rights, and the guild cannot be disbanded.
 - A guild with items or gold in its storage cannot be disbanded. If a guild disappears because all its characters were deleted, the rows stay in `local_guild_storage` and `local_guild_storage_items`.
 - These two protections also apply while the switch is off.
