@@ -3,7 +3,7 @@ mod channels;
 mod mail;
 mod attachment;
 pub(crate) mod limits;
-mod links;
+pub(crate) mod links;
 #[cfg(test)]
 pub(crate) mod fixture;
 pub(crate) mod guild;

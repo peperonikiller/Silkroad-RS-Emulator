@@ -197,3 +197,25 @@ fn a_blocked_whisper_brings_no_items_either() {
     app.update();
     assert!(reader_peer.sent().is_none());
 }
+
+#[test]
+fn a_linked_title_reaches_both_sides_before_the_line() {
+    let mut app = app(true);
+    let (from, own) = writer(&mut app, 1, "Writer");
+    let (_, other) = writer(&mut app, 2, "Reader");
+    assert!(create(&mut app, from, &own, 17).unwrap() > 1_000_000, "item links never look like a title");
+    let mut links = app.world_mut().resource_mut::<ItemLinks>();
+    links.announce_titles(from, ChatTarget::PrivateMessage, Some("Reader".into()), &[5]);
+    whisper(&mut app, from, "Reader", "see \u{2}5\u{3}");
+    app.update();
+    for peer in [&own, &other] {
+        let titles = LinkedTitles::Success { titles: vec![5] };
+        let packet = peer.sent().unwrap().into_packet::<TitleResponse>().unwrap();
+        assert_eq!(packet, TitleResponse::Linked { titles });
+    }
+    assert_eq!(heard(&other), ["see \u{2}5\u{3}"]);
+    // The next line needs its own announcement.
+    whisper(&mut app, from, "Reader", "\u{2}5\u{3}");
+    app.update();
+    assert_eq!(heard(&other), ["5"]);
+}

@@ -1,0 +1,317 @@
+use super::store::{credit, wear};
+use super::*;
+use crate::chat::fixture::{join, received};
+use crate::comp::EntityReference;
+use crate::game::stall::tests::database::on_test_schema;
+use silkroad_protocol::chat::ChatTarget;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+use skrillax_packet::Packet;
+use skrillax_server::DetachedPeer;
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot;
+
+const SNAKE: u32 = 14839;
+
+/// One achievement with one monster, one with two, and four that must not
+/// grant anything.
+fn rules() -> Catalog {
+    Catalog::parse(
+        "\u{feff}5\tSNAKE\t2\tX\t0\t0\r\n8\tTEMPLE\t2\tX\t0\t0\r\n9\tTIMED\t2\tX\t1\t60\r\n1\tGOLD\t0\tX\t0\t0\r\n",
+        "13\tA\t70\t2\t0\ta\tb\t0\t1\r\n18\tB\t95\t2\t0\ta\tb\t0\t1\r\n19\tC\t1\t2\t0\ta\tb\t0\t1\r\n\
+         3\tD\t1\t0\t0\ta\tb\t0\t1\r\n20\tE\t1\t0\t0\ta\tb\t0\t0\r\n21\tF\t1\t0\t0\ta\tb\t0\t1\r\n",
+        "13\t5\r\n18\t8\r\n19\t9\r\n3\t1\r\n20\t5\r\n",
+        "26\t13\t1\t10\t1\r\n44\t18\t1\t10\t1\r\n45\t18\t2\t10\t1\r\n46\t18\t1\t1\t0\r\n\
+         50\t19\t1\t10\t1\r\n1\t3\t100000000\t1\t1\r\n51\t20\t1\t10\t1\r\n",
+        "26\t14839\t255\r\n44\t32767\t255\r\n45\t32768\t255\r\n50\t1\t255\r\n51\t1\t255\r\n",
+    )
+}
+
+#[test]
+fn only_achievements_with_understood_conditions_count() {
+    let rules = rules().achievements;
+    let kept: Vec<_> = rules.iter().map(|a| (a.id, a.title, a.level, a.conditions.len())).collect();
+    // Out: a title that ends, one for spent gold, one that is switched off and
+    // one without a title.
+    assert_eq!(kept, [(13, 5, 70, 1), (18, 8, 95, 2)]);
+    assert_eq!(rules[1].conditions[1], catalog::Condition { id: 45, monster: 32768, amount: 2 });
+}
+
+struct Game {
+    app: App,
+    _runtime: Arc<Runtime>,
+}
+
+impl Game {
+    /// The pool points at a closed port. Outcomes come from the test.
+    fn new() -> Self {
+        let runtime = Arc::new(Runtime::new().unwrap());
+        let _guard = runtime.enter();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut app = App::new();
+        app.insert_resource(Rules(Arc::new(rules())))
+            .insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<DbPool>(pool.into())
+            .init_resource::<ProgressionWrites>()
+            .init_resource::<Pending>()
+            .init_resource::<ItemLinks>()
+            .init_resource::<Time>()
+            .add_message::<PlayerInputEvent<TitleRequest>>()
+            .add_message::<EntityDeath>()
+            .add_systems(Update, (load, settle, show, request, count_kills).chain());
+        drop(_guard);
+        Self { app, _runtime: runtime }
+    }
+
+    fn join(&mut self, id: u32, level: u8, titles: Option<Titles>) -> (Entity, DetachedPeer) {
+        let (entity, peer) = join(&mut self.app, id, &format!("P{id}"));
+        let mut player = self.app.world_mut().entity_mut(entity);
+        player.insert((
+            GameEntity { unique_id: id, ref_id: 1907 },
+            Leveled::new(level, level),
+            Visibility::with_radius(100.0),
+        ));
+        if let Some(titles) = titles {
+            player.insert(titles);
+        }
+        (entity, peer)
+    }
+
+    fn see(&mut self, watcher: Entity, seen: Entity) {
+        let reference = self.reference(seen);
+        self.app.world_mut().get_mut::<Visibility>(watcher).unwrap().entities_in_radius.insert(reference);
+    }
+
+    fn reference(&self, entity: Entity) -> EntityReference {
+        EntityReference(entity, *self.app.world().get::<GameEntity>(entity).unwrap())
+    }
+
+    fn kill(&mut self, killer: Entity, ref_id: u32) {
+        let rarity = EntityRarity::new(false, EntityRarityType::Unique);
+        let monster = self
+            .app
+            .world_mut()
+            .spawn((Monster { target: None, rarity }, GameEntity { unique_id: 900, ref_id }))
+            .id();
+        let (died, killer) = (self.reference(monster), Some(self.reference(killer)));
+        self.app.world_mut().write_message(EntityDeath { died, killer });
+        self.app.update();
+    }
+
+    fn send(&mut self, player: Entity, request: TitleRequest) {
+        self.app.world_mut().write_message(PlayerInputEvent::new(player, request));
+        self.app.update();
+    }
+
+    /// Puts the answer of a working database in place of the real one.
+    fn answer_wear(&mut self, title: u32) {
+        let mut pending = self.app.world_mut().resource_mut::<Pending>();
+        let [Waiting { change: Change::Wear { title: asked, result }, .. }] = &mut pending.0[..] else { panic!() };
+        assert_eq!(*asked, title);
+        let (send, receive) = oneshot::channel();
+        send.send(Ok(())).unwrap();
+        *result = receive;
+        self.app.update();
+    }
+
+    fn answer_kill(&mut self, credit: Credit) {
+        let mut pending = self.app.world_mut().resource_mut::<Pending>();
+        let [Waiting { change: Change::Kill { result, .. }, .. }] = &mut pending.0[..] else { panic!() };
+        let (send, receive) = oneshot::channel();
+        send.send(Ok(credit)).unwrap();
+        *result = receive;
+        self.app.update();
+    }
+
+    fn waiting(&self) -> usize {
+        self.app.world().resource::<Pending>().0.len()
+    }
+
+    fn worn(&self, player: Entity) -> u32 {
+        self.app.world().get::<Titles>(player).unwrap().worn()
+    }
+}
+
+fn owning(owned: &[u32], worn: u32) -> Option<Titles> {
+    let stored = Stored { owned: owned.iter().copied().collect(), worn, ..default() };
+    Some(Titles { stored, ..default() })
+}
+
+fn opcodes(peer: &DetachedPeer) -> Vec<u16> {
+    std::iter::from_fn(|| peer.sent()).map(|packet| packet.opcode()).collect()
+}
+
+#[test]
+fn the_lists_come_once_per_world() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, 70, owning(&[5], 5));
+    let (watcher, other) = game.join(2, 1, owning(&[], 0));
+    game.see(watcher, player);
+    game.app.update();
+    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, TitleUpdate::ID, TitleResponse::ID]);
+    assert_eq!(received::<TitleResponse>(&other), [TitleResponse::Worn { unique_id: 1, title: 5 }]);
+    game.app.update();
+    assert!(opcodes(&peer).is_empty());
+
+    // Another world. The others get the title with the spawn.
+    for state in [SpawningState::Loading, SpawningState::Finished] {
+        game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = state;
+        game.app.update();
+    }
+    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, TitleUpdate::ID, TitleResponse::ID]);
+    assert!(opcodes(&other).is_empty());
+
+    // Level 95 opens the second achievement.
+    game.app.world_mut().entity_mut(player).insert(Leveled::new(95, 95));
+    game.app.update();
+    let conditions =
+        [44, 45].map(|condition| AchievementCondition { achievement: 18, condition }).to_vec();
+    assert_eq!(received::<AchievementUpdate>(&peer), [AchievementUpdate::Opened { conditions }]);
+}
+
+#[test]
+fn the_list_shows_progress_and_finished_achievements() {
+    let stored = Stored { owned: [8].into(), worn: 0, progress: [(45, 2)].into() };
+    let state = |level| {
+        rows(&rules(), &stored, level)
+            .iter()
+            .map(|row| (row.achievement, row.state, row.progress.iter().map(|p| p.amount).collect::<Vec<_>>()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(state(1), [(18, AchievementState::Complete, vec![0, 2])]);
+    assert_eq!(state(70)[0], (13, AchievementState::Open, vec![0]));
+}
+
+#[test]
+fn only_an_owned_title_is_worn_and_everybody_sees_it() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, 70, owning(&[5], 0));
+    let (watcher, near) = game.join(2, 1, owning(&[], 0));
+    let (_, far) = game.join(3, 1, owning(&[], 0));
+    game.see(watcher, player);
+    game.app.update();
+    for peer in [&peer, &near, &far] {
+        opcodes(peer);
+    }
+    for foreign in [8, 1, u32::MAX] {
+        game.send(player, TitleRequest::Wear { title: foreign });
+        assert!(game.waiting() == 0 && opcodes(&peer).is_empty(), "{foreign}");
+    }
+    game.send(player, TitleRequest::Wear { title: 5 });
+    assert_eq!(game.worn(player), 0, "nothing shows before it is stored");
+    game.answer_wear(5);
+    let worn = [TitleResponse::Worn { unique_id: 1, title: 5 }];
+    assert_eq!(received::<TitleResponse>(&peer), worn);
+    assert_eq!(received::<TitleResponse>(&near), worn);
+    assert!(opcodes(&far).is_empty());
+    game.send(player, TitleRequest::Wear { title: 0 });
+    game.answer_wear(0);
+    assert_eq!(game.worn(player), 0);
+    assert_eq!(received::<TitleResponse>(&near), [TitleResponse::Worn { unique_id: 1, title: 0 }]);
+}
+
+#[test]
+fn a_kill_counts_only_for_an_open_achievement() {
+    let mut game = Game::new();
+    let (low, _low) = game.join(1, 69, owning(&[], 0));
+    let (done, _done) = game.join(2, 70, owning(&[5], 0));
+    let (player, peer) = game.join(3, 70, owning(&[], 0));
+    game.app.update();
+    opcodes(&peer);
+    game.kill(low, SNAKE);
+    game.kill(done, SNAKE);
+    game.kill(player, 1);
+    assert_eq!(game.waiting(), 0);
+    game.kill(player, SNAKE);
+    game.kill(player, SNAKE);
+    assert_eq!(game.waiting(), 1, "one kill is enough, so the second is not stored");
+    assert!(opcodes(&peer).is_empty());
+    game.answer_kill(Credit { amount: 1, gained: true });
+    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, AchievementUpdate::ID, TitleUpdate::ID]);
+    game.kill(player, SNAKE);
+    assert_eq!(game.waiting(), 0);
+}
+
+#[test]
+fn a_failed_change_reads_the_titles_again() {
+    let mut game = Game::new();
+    let (player, _peer) = game.join(1, 70, owning(&[5], 0));
+    game.app.update();
+    game.send(player, TitleRequest::Wear { title: 5 });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while game.app.world().get::<Titles>(player).is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+        game.app.update();
+    }
+    game.app.update();
+    assert!(game.app.world().get::<Loading>(player).is_some());
+    assert_eq!(game.waiting(), 0);
+}
+
+#[test]
+fn foreign_titles_are_not_announced_for_a_chat_line() {
+    use silkroad_protocol::chat::ChatMessage;
+    let mut game = Game::new();
+    let (player, _peer) = game.join(1, 70, owning(&[5], 0));
+    game.app.update();
+    let line = ChatMessage {
+        target: ChatTarget::All,
+        index: 0,
+        contains_link: true,
+        unknown: 0,
+        recipient: None,
+        message: "\u{2}5\u{3}".into(),
+    };
+    for (titles, linked) in [(vec![5, 8], false), (vec![5; 4], false), (vec![], false), (vec![5], true)] {
+        game.send(player, TitleRequest::Link { target: ChatTarget::All, recipient: None, titles });
+        let claimed = game.app.world_mut().resource_mut::<ItemLinks>().claim(player, &line);
+        assert_eq!(claimed.is_some(), linked);
+    }
+}
+
+/// Needs a disposable database with all migrations. Nothing here ran it.
+#[test]
+#[ignore = "set SILKROAD_TEST_DATABASE_URL to a disposable migrated database"]
+fn stored_kills_give_one_title() {
+    on_test_schema("titles", |pool| async move {
+        for table in ["character_titles", "character_title_progress"] {
+            sqlx::raw_sql(&format!("CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)"))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        sqlx::raw_sql(
+            "CREATE TABLE character_worn_title (character_id integer PRIMARY KEY, title_id integer NOT NULL,
+             FOREIGN KEY (character_id, title_id) REFERENCES character_titles(character_id, title_id))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let rules = rules();
+        let temple = &rules.achievements[1];
+        assert!(wear(&pool, 11, 8).await.is_err(), "not owned");
+        assert_eq!(credit(&pool, 11, temple, 45).await.unwrap(), Credit { amount: 1, gained: false });
+        assert_eq!(credit(&pool, 11, temple, 44).await.unwrap(), Credit { amount: 1, gained: false });
+        assert_eq!(credit(&pool, 11, temple, 45).await.unwrap(), Credit { amount: 2, gained: true });
+        assert_eq!(credit(&pool, 11, temple, 45).await.unwrap(), Credit { amount: 2, gained: true });
+        wear(&pool, 11, 8).await.unwrap();
+        let stored = store::load(&pool, 11).await.unwrap();
+        assert_eq!((stored.owned, stored.worn), ([8].into(), 8));
+        assert_eq!(stored.progress, [(44, 1), (45, 2)].into());
+        wear(&pool, 11, 0).await.unwrap();
+        assert_eq!(store::load(&pool, 11).await.unwrap().worn, 0);
+        assert_eq!(store::load(&pool, 22).await.unwrap(), Stored::default());
+    });
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn the_client_tables_tie_eight_titles_to_kills() {
+    let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
+    let mut titles: Vec<_> = catalog::read(&media).unwrap().achievements.iter().map(|a| a.title).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, [5, 6, 7, 8, 9, 10, 136, 137]);
+}

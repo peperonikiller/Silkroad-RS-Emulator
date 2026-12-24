@@ -93,6 +93,7 @@ pub(crate) mod stall;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
+pub(crate) mod titles;
 pub(crate) mod academy;
 mod renaming;
 pub(crate) mod union;
@@ -124,6 +125,7 @@ impl Plugin for GamePlugin {
         consignment::install(app);
         party_guide::install(app);
         target_support::install(app);
+        titles::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 static CATEGORIES: OnceLock<HashMap<TypeId, u32>> = OnceLock::new();
 /// Highest degree that the search window offers.
-pub(super) const DEGREES: u8 = 17;
+pub(in crate::game) const DEGREES: u8 = 17;
 
 /// Without the table no item has a category and none can be put up for sale.
 /// Everything else on the server works.
@@ -50,15 +50,15 @@ pub(super) fn parse(text: &str) -> HashMap<TypeId, u32> {
 }
 
 #[cfg(test)]
-pub(super) fn load_for_test() {
+pub(in crate::game) fn load_for_test() {
     CATEGORIES.get_or_init(|| parse("1\t42\t3\t3\t1\t1"));
 }
 
-pub(super) fn category(item: &RefItemData) -> Option<u32> {
+pub(in crate::game) fn category(item: &RefItemData) -> Option<u32> {
     CATEGORIES.get()?.get(&item.common.type_id).copied()
 }
 
 /// Zero for items without a degree. A search by degree still shows those.
-pub(super) fn degree(item: &RefItemData) -> u8 {
+pub(in crate::game) fn degree(item: &RefItemData) -> u8 {
     if item.combat.item_class == 0 { 0 } else { item.combat.degree() }
 }

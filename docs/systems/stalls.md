@@ -78,17 +78,61 @@ Stall chat uses chat type 9. The server passes it to the owner and to the visito
 - The price is for the whole amount in a place, not for one piece. The client text does not settle this. Check it first.
 - The size of the visitor limit and the price limit come from client texts.
 
+## Stall network
+
+Switch: `stall_network`. It also needs `stalls`. While it is off, the server ignores `7461`, `7462` and `7463`.
+
+A player in any town searches the goods of all open stalls and buys them from a distance.
+
+| ID | Direction | Layout | Evidence | Client |
+| --- | --- | --- | --- | --- |
+| `7461` search | request | u8 kind (1 first search, 2 later search, 3 another page), u8 page from zero, u32 category, u8 degree (0 is any) | Read from the client | `00D48AC0`, `00CB5D90` |
+| `B461` result | reply | u8 1, u8 rows, u8 pages, then the rows if pages is not zero; or u8 2, u16 code | Read from the client | `00DEB330` |
+| Row in `B461` | | item, u32 owner, text seller, u8 place, u16 quantity, u8 level, u64 price, u64 offer | Read from the client | `00CB2EC0` |
+| `7462` window closed | request | empty | Read from the client | `00D48BA0` |
+| `B462` | reply | u8, not used by the client | Read from the client | `00DEB5F0` |
+| `7463` buy | request | u32 owner, u8 place, u64 price, u16 quantity, u8 level, u64 offer | Read from the client | `00D48990`, `00CB4A50` |
+| `B463` bought | reply | u8 1; or u8 2, u16 code | Read from the client | `00DEB240` |
+
+A page has 15 rows. Error codes are those of the stall. Codes 1 to 5 in `B463` would select error category `1A`, so the server does not use them. Code `3C58` says that the network works only in town.
+
+### Which fields the server may use as keys
+
+The class of the window (`00CAF000` to `00CBE000`) was searched completely for the fields of a row.
+
+- The window shows the item, the quantity, the level and the price (`00CBC590`), and sorts by them (`00CB7300`). The seller name is for the whisper button (`00CB57C0`).
+- The first u32, the u8 after the name and the last u64 are only copied (`00CAF300`, `00CB0720`), compared to find the bought row again (`00CBB380`), read and sent. Nothing shows or changes them.
+
+So these three belong to the server. They hold the ID of the owner, the place in the stall and a number for the offer.
+
+### Rules
+
+- Every open stall is listed. The client has texts that ask the owner, but no code uses them. Its writer for `70BA` knows kind 4, but no caller sends it. The owner therefore cannot choose.
+- The server finds category and degree itself, with the table of the consignment. Items without a category are not listed.
+- Every offered or changed good gets a new offer number. `7463` must name the present number, price, quantity and level. After a change, even back to the same price, an old row buys nothing.
+- A purchase through the network and one at the stall use the same function and the same transaction. One purchase per stall runs at a time. The other buyer gets an error.
+- The buyer must be in town, alive and without another open window that uses the bag. The same account cannot buy from itself.
+- The client puts the item of the row into its first free bag slot (`00CB0FC0`). The server does the same. The owner gets the ordinary `30B7`.
+- In a job outfit both sides are shown with the alias.
+
+### Local choices for the network
+
+- The cheapest offers come first.
+- Ten seconds between two searches, as the client text says. The server accepts a search after 9.5 seconds. Turning a page needs 0.2 seconds and an earlier search.
+- An early search is answered with the code for busy (`3C16`), whose text speaks of opening a shop.
+
+### Inferred for the network
+
+- The level of a row is the required level of the item. The client only prints the number.
+
+### Owner decision
+
+The client has the text "1% of the sold item will be paid as commission", but no code uses it, and the owner would not see the deduction. The server takes no commission. Recommended: keep it so.
+
 ## Unknown
 
-The stall network is not built: `7461` search, `7462` close window and `7463` buy stay unhandled.
-
-| ID | Layout that was read | Client |
-| --- | --- | --- |
-| `7461` | u8 type, u8 page, u32 category, u8 degree | `00D48AC0` |
-| `B461` | u8 1, u8 rows, u8 pages, rows of item, u32, text, u8, u16, u8, u64, u64 | `00DEB330`, `00CB2EC0` |
-| `7463` | u32, u8, u64, u16, u8, u64, copied from the row | `00D48990` |
-
-The meaning of the first u32, the second u8 and the last u64 in a row is not established. A wrong guess there could sell the wrong item. See [request identification](request-identification.md) for what is known since. The owner's choice to join the network is answered with mode 0, which means not listed.
+- The meaning of the mode in `70BA` kind 4, `B0BA` kind 4 and `B0B3`. The server always sends 0.
+- The texts of error category `1A`.
 
 ## Test with the official client
 
@@ -101,3 +145,12 @@ The meaning of the first u32, the second u8 and the last u64 in a row is not est
 7. A tries to walk, drop an item and use a potion while the stall is open. Nothing happens.
 8. A closes the stall while B is inside. The window of B closes and the title disappears.
 9. Log in C near an open stall. C sees the title right away.
+
+For the stall network:
+
+1. A opens a stall with 5 potions for 1,000 gold. B stands in another town and opens the stall network.
+2. B searches the category of the potion. The row shows name, quantity 5, level and price.
+3. B buys it. Expect the potions in the first free slot of B, 1,000 gold moved, and an empty place in the stall of A. Log both in again and compare.
+4. B searches again and keeps the row. A closes the stall for changes, sets another price and opens it. B buys the old row. Expect an error and no change.
+5. B leaves the town and searches. Expect "Stall network can only be used in town."
+6. Offer more than 15 goods of one category in several stalls and turn the page.
