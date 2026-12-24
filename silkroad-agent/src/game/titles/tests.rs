@@ -59,7 +59,7 @@ impl Game {
             .init_resource::<Time>()
             .add_message::<PlayerInputEvent<TitleRequest>>()
             .add_message::<EntityDeath>()
-            .add_systems(Update, (load, settle, show, request, count_kills).chain());
+            .add_systems(Update, systems());
         drop(_guard);
         Self { app, _runtime: runtime }
     }
@@ -269,6 +269,64 @@ fn foreign_titles_are_not_announced_for_a_chat_line() {
         let claimed = game.app.world_mut().resource_mut::<ItemLinks>().claim(player, &line);
         assert_eq!(claimed.is_some(), linked);
     }
+}
+
+/// The client asserts and drops 3612 kind 1 and 3 for an achievement that it
+/// has not got in a list.
+#[test]
+fn a_kill_stored_during_a_teleport_shows_in_the_next_list() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, 70, owning(&[], 0));
+    game.app.update();
+    game.kill(player, SNAKE);
+    opcodes(&peer);
+    game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
+    game.answer_kill(Credit { amount: 1, gained: true });
+    assert!(opcodes(&peer).is_empty());
+    game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    let progress = vec![AchievementProgress { condition: 26, amount: 1 }];
+    let rows = vec![AchievementRow { achievement: 13, state: AchievementState::Complete, progress }];
+    assert_eq!(received::<AchievementUpdate>(&peer), [AchievementUpdate::List { rows }]);
+    assert!(game.app.world().get::<Titles>(player).unwrap().owns(5));
+}
+
+#[test]
+fn a_kill_that_raises_the_level_opens_the_achievement_first() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, 69, owning(&[], 0));
+    game.app.update();
+    opcodes(&peer);
+    // The new level and the stored kill arrive in the same tick.
+    game.app.world_mut().entity_mut(player).insert(Leveled::new(70, 70));
+    let (send, result) = oneshot::channel();
+    send.send(Ok(Credit { amount: 1, gained: true })).unwrap();
+    let change = Change::Kill { achievement: 0, condition: 26, result };
+    game.app.world_mut().resource_mut::<Pending>().0.push(Waiting { player, change });
+    game.app.update();
+    assert_eq!(
+        received::<AchievementUpdate>(&peer),
+        [
+            AchievementUpdate::Opened { conditions: vec![AchievementCondition { achievement: 13, condition: 26 }] },
+            AchievementUpdate::Progress { progress: AchievementProgress { condition: 26, amount: 1 } },
+            AchievementUpdate::Completed { achievement: 13 },
+        ]
+    );
+}
+
+#[test]
+fn a_title_taken_off_during_a_teleport_is_off_afterwards() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, 70, owning(&[5], 5));
+    game.app.update();
+    game.send(player, TitleRequest::Wear { title: 0 });
+    opcodes(&peer);
+    game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
+    game.answer_wear(0);
+    assert!(opcodes(&peer).is_empty());
+    game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    assert_eq!(received::<TitleResponse>(&peer), [TitleResponse::Worn { unique_id: 1, title: 0 }]);
 }
 
 /// Needs a disposable database with all migrations. Nothing here ran it.

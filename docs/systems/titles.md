@@ -53,6 +53,7 @@ Not granted:
 - Progress and title are stored in one transaction. The client hears of them after the commit.
 - Only an owned title is worn or linked. The database refuses a foreign one too. A wrong request gets no reply.
 - Everybody who sees the player gets the change. Later arrivals get it with the spawn.
+- The client drops progress for an achievement that is in none of its lists, and logs an assertion (`00DD2CA0`). Lists and newly opened achievements therefore go first. What is stored during a teleport comes with the lists of the next world.
 - After a failed or unknown write the server reads the stored titles again and sends the lists again.
 - At most three titles in a chat line. They follow the same rules as [item links](item-links.md).
 - Titles go with the character when it is deleted.

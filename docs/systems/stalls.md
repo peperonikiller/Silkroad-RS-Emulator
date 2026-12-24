@@ -113,12 +113,14 @@ So these three belong to the server. They hold the ID of the owner, the place in
 - A purchase through the network and one at the stall use the same function and the same transaction. One purchase per stall runs at a time. The other buyer gets an error.
 - The buyer must be in town, alive and without another open window that uses the bag. The same account cannot buy from itself.
 - The client puts the item of the row into its first free bag slot (`00CB0FC0`). The server does the same. The owner gets the ordinary `30B7`.
+- A new page clears the selected row (`00CB8E40`, `00CB12F0`), and `B463` needs that row to find the item (`00CB0FC0`). While a purchase is being saved, a search or another page therefore waits and is answered after `B463`. It is not refused: only a page ends the wait that keeps the client from turning pages (`00CB33DC`, `00CB5FA0`).
 - In a job outfit both sides are shown with the alias.
 
 ### Local choices for the network
 
 - The cheapest offers come first.
-- Ten seconds between two searches, as the client text says. The server accepts a search after 9.5 seconds. Turning a page needs 0.2 seconds and an earlier search.
+- Ten seconds between two searches, as the client text says. The server accepts a search after 9.5 seconds. Another page comes at the earliest 0.2 seconds after the last one. A quicker request waits.
+- No purchase within 0.5 seconds after a new page. The client may have sent it before the page arrived.
 - An early search is answered with the code for busy (`3C16`), whose text speaks of opening a shop.
 
 ### Inferred for the network
@@ -128,6 +130,10 @@ So these three belong to the server. They hold the ID of the owner, the place in
 ### Owner decision
 
 The client has the text "1% of the sold item will be paid as commission", but no code uses it, and the owner would not see the deduction. The server takes no commission. Recommended: keep it so.
+
+## Known limit
+
+The client keeps pages it has already received. Turning to one of them sends nothing to the server and also clears the selected row (`00CB33D0`). If that happens while a purchase is being saved, the client does not show the bought item until the next login. The item is in the bag on the server.
 
 ## Unknown
 
