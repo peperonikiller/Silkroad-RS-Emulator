@@ -32,20 +32,23 @@ data-location = "./Silkroad"
 
 
 # Systems that are built from the official client's code but have not passed a
-# test with it yet. All are off by default. See docs/systems/README.md.
+# test with it yet. All are on, also without this section. To turn one off,
+# remove the "#" before [game.systems] and before its line, then restart the
+# agent. A misspelled name stops the start. "events" has no effect yet.
+# See docs/systems/README.md.
 # [game.systems]
-# companions = true
-# jobs = true
-# item-extras = true
-# free-pvp = true
-# stalls = true
-# consignment = true
-# party-extras = true
-# guild-extras = true
-# academy = true
-# crafting = true
-# renaming = true
-# block-list = true
-# events = true
-# item-links = true
-# target-support = true
+# companions = false
+# jobs = false
+# item-extras = false
+# free-pvp = false
+# stalls = false
+# consignment = false
+# party-extras = false
+# guild-extras = false
+# academy = false
+# crafting = false
+# renaming = false
+# block-list = false
+# events = false
+# item-links = false
+# target-support = false

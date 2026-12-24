@@ -1,6 +1,6 @@
 # Name changes
 
-Switch: `renaming` under `[game.systems]`. Migration `20261227000017_mail_sender.sql` adds the character ID of the sender to letters.
+Switch: `renaming` under `[game.systems]`, on by default. Migration `20261227000017_mail_sender.sql` adds the character ID of the sender to letters.
 
 A player can change the name of their character or their job alias, and a guild master the name of the guild. Each costs one permit. The alias also needs the switch `jobs`. The Premium Service Manager in the towns (`NPC_CH_EVENT_KISAENG2`) shows the menu entries while the switch is on.
 
@@ -72,7 +72,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 
 ## Test with the official client
 
-1. Turn the switch on. Give a character `ITEM_MALL_CHANGE_NAME` and select the Premium Service Manager.
+1. Give a character `ITEM_MALL_CHANGE_NAME` and select the Premium Service Manager.
 2. Choose the character name change. Enter a name that exists. The client must say that it is unavailable, and the permit must stay.
 3. Enter a free name and refuse the question. The permit must stay.
 4. Do it again and agree. The session ends. The character list and the world must show the new name, and one permit must be gone.

@@ -73,9 +73,9 @@ pub(crate) struct GameConfig {
     pub(crate) systems: SystemsConfig,
 }
 
-/// Each system is off until its owner turns it on. While off, its requests are
-/// ignored without a reply, exactly as before the system existed.
-#[derive(Deserialize, Default, Clone, Debug)]
+/// Every system is on unless its owner turns it off with `<name> = false`.
+/// While off, its requests are ignored without a reply, as if it did not exist.
+#[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct SystemsConfig {
     pub(crate) companions: bool,
@@ -90,9 +90,42 @@ pub(crate) struct SystemsConfig {
     pub(crate) crafting: bool,
     pub(crate) renaming: bool,
     pub(crate) block_list: bool,
+    /// Has no effect. None of the events is built, see docs/systems/events.md.
     pub(crate) events: bool,
     pub(crate) item_links: bool,
     pub(crate) target_support: bool,
+}
+
+impl SystemsConfig {
+    const fn all(on: bool) -> Self {
+        Self {
+            companions: on,
+            jobs: on,
+            item_extras: on,
+            free_pvp: on,
+            stalls: on,
+            consignment: on,
+            party_extras: on,
+            guild_extras: on,
+            academy: on,
+            crafting: on,
+            renaming: on,
+            block_list: on,
+            events: on,
+            item_links: on,
+            target_support: on,
+        }
+    }
+
+    /// Also the base for a test of a single system.
+    #[cfg(test)]
+    pub(crate) const NONE: Self = Self::all(false);
+}
+
+impl Default for SystemsConfig {
+    fn default() -> Self {
+        Self::all(true)
+    }
 }
 
 fn default_shutdown_grace() -> u64 {
@@ -261,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn untested_systems_stay_off_until_they_are_named() {
+    fn every_system_is_on_until_it_is_turned_off_by_name() {
         let load = |text: &str| {
             config::Config::builder()
                 .add_source(config::File::from_str(text, FileFormat::Toml))
@@ -269,14 +302,36 @@ mod tests {
                 .unwrap()
                 .try_deserialize::<SystemsConfig>()
         };
-        let none = load("").unwrap();
-        assert!(!none.stalls && !none.free_pvp && !none.events);
-        assert!(!none.item_links && !none.target_support);
-        let links = load("item-links = true\ntarget-support = true").unwrap();
-        assert!(links.item_links && links.target_support && !links.party_extras);
-        let one = load("block-list = true").unwrap();
-        assert!(one.block_list && !one.stalls);
-        assert!(load("stals = true").is_err(), "a misspelled name must not be ignored");
+        let all = |systems: &SystemsConfig, on: bool| {
+            let list = format!("{systems:?}");
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (15, 0) } else { (0, 15) });
+        };
+        all(&load("").unwrap(), true);
+        all(&GameConfig::default().systems, true);
+        // The section is not in the shipped defaults, and the template names every switch.
+        #[derive(Deserialize)]
+        struct Whole {
+            game: Section,
+        }
+        #[derive(Deserialize)]
+        struct Section {
+            #[serde(default)]
+            systems: SystemsConfig,
+        }
+        let whole = |text: &str| {
+            let source = config::File::from_str(text, FileFormat::Toml);
+            config::Config::builder().add_source(source).build().unwrap().try_deserialize::<Whole>().unwrap()
+        };
+        all(&whole(DEFAULT_CONFIG).game.systems, true);
+        let template = include_str!("../../config-templates/agent_server.toml");
+        let (_, section) = template.split_once("# [game.systems]").unwrap();
+        let named: String = section.lines().filter_map(|line| line.strip_prefix("# ")).map(|line| format!("{line}\n")).collect();
+        all(&load(&named).unwrap(), false);
+        all(&SystemsConfig::NONE, false);
+
+        let one = load("block-list = false").unwrap();
+        assert!(!one.block_list && one.stalls && one.companions);
+        assert!(load("stals = false").is_err(), "a misspelled name must not be ignored");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Consignment
 
-Switch: `consignment` under `[game.systems]`. While it is off, the server ignores every request on this page except `750E`, which it answers with an empty list as before.
+Switch: `consignment` under `[game.systems]`, on by default. While it is off, the server ignores every request on this page except `750E`, which it answers with an empty list as before.
 
 A player hands goods to the market. Others find and buy them, also while the seller is offline. The seller collects the gold, or takes unsold goods back, whenever they like.
 
@@ -84,7 +84,7 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 
 ## Test with the official client
 
-1. Apply the migration, turn on `consignment` and restart the agent. Log in A and B on different accounts and go to the consignment NPC.
+1. Apply the migration and restart the agent. Log in A and B on different accounts and go to the consignment NPC.
 2. A registers a stack for 1,000 gold. The slot becomes empty and A pays 10 gold.
 3. A logs out. B searches by category and by name and finds the stack. The price, amount and end date are right.
 4. B looks at the item, then buys it. It appears in the first free slot. B pays 1,000 gold.

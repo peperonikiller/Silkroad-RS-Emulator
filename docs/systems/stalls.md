@@ -1,6 +1,6 @@
 # Stalls
 
-Switch: `stalls` under `[game.systems]`. While it is off, the server ignores every request on this page.
+Switch: `stalls` under `[game.systems]`, on by default. While it is off, the server ignores every request on this page.
 
 A player sells goods from the own bag at a spot in town. Up to eight visitors look at the goods and buy.
 
@@ -92,7 +92,7 @@ The meaning of the first u32, the second u8 and the last u64 in a row is not est
 
 ## Test with the official client
 
-1. Turn on `stalls` and restart the agent. Log in two characters A and B in the same town.
+1. Log in two characters A and B in the same town.
 2. A opens a stall with a title. B sees the title above A.
 3. A adds a stack of 10 potions with 5 offered for 1,000 gold, then opens the stall.
 4. B enters. Both see each other. Both write in the stall chat.

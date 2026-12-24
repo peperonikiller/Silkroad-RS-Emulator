@@ -9,6 +9,17 @@ use std::path::Path;
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2 with Data.pk2 beside it, and run this test alone"]
 fn full_schedule_initialises_and_runs() {
+    run(true);
+}
+
+/// The same with every system turned off. Run it on its own too.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2 with Data.pk2 beside it, and run this test alone"]
+fn full_schedule_runs_without_the_new_systems() {
+    run(false);
+}
+
+fn run(systems: bool) {
     let media = std::path::absolute(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap()).unwrap();
     std::env::set_current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
     // Only the tracked defaults. A developer's own settings stay out of the test.
@@ -23,6 +34,10 @@ fn full_schedule_initialises_and_runs() {
         .game;
     // Zero leaves out the schedule runner. The test drives each tick.
     game.desired_ticks = 0;
+    if !systems {
+        game.systems = crate::config::SystemsConfig::NONE;
+    }
+    assert_eq!((game.systems.companions, game.systems.target_support), (systems, systems));
     let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
     let _guard = runtime.enter();
     // Nothing listens there, so every query fails without a database.

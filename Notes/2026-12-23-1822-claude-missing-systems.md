@@ -10,7 +10,7 @@ Claude · In progress · Owner request. Build the systems from Stage 3 of the [s
 
 ## Changes
 
-In progress. Every system is off by default. PvP is allowed only when both players turned on free PvP and are outside towns, and costs no items or EXP. Fortress, arena, dungeons and events come last.
+In progress. Every system is on by default and can be turned off by name. PvP is allowed only when both players turned on free PvP and are outside towns, and costs no items or EXP. Fortress, arena, dungeons and events come last.
 
 ## Verification
 

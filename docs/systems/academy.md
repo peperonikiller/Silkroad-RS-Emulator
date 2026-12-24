@@ -1,6 +1,6 @@
 # Academy
 
-Switch: `academy` under `[game.systems]`. Migration: `20261227000007_academy.sql`.
+Switch: `academy` under `[game.systems]`, on by default. Migration: `20261227000007_academy.sql`.
 
 One guardian leads up to two assistants and five apprentices. The academy has a member list, a notice and one listing in the matching window. It survives restarts.
 
@@ -72,7 +72,7 @@ When a deleted character is finally gone, its place is free. If it was the guard
 
 ## Test with the official client
 
-1. Turn the switch on and run the migration. Log in with a level 60 character that has 100,000 gold, and with one below level 40.
+1. Run the migration. Log in with a level 60 character that has 100,000 gold, and with one below level 40.
 2. Found an academy at a storage keeper. The gold must drop by 100,000 and the window must list the guardian.
 3. Invite the second character. Decline once, then accept. Both windows must list both members.
 4. Change the notice. Log the second character out and in. Its line must turn grey and back, and the notice must still be there.

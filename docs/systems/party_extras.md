@@ -1,6 +1,6 @@
 # Union party
 
-Switch: `party-extras` under `[game.systems]`. No migration.
+Switch: `party-extras` under `[game.systems]`, on by default. No migration.
 
 Two to four parties can form a union. All members see each other in the union window, with level and position. The leader of the party that starts it is the host.
 
@@ -61,11 +61,11 @@ From the client text:
 - 751A asks to bring a party member into an instance dungeon. The member gets a question with three numbers and a text, and answers it with 751C. The layouts are known (00D48FA0, 00D3C2F0). The server has no instance dungeons, so both requests stay unanswered.
 - The effect of the option bits 1, 2 and 8.
 - Chat kind 18, a line that starts with `^`. The client checks that the writer is in a party (007101A0, the same check as for `#`), shows the line as "Party" in another colour, and reads sender and UTF-8 text. It may be the chat of the union party, but nothing in the client says so: it does not ask for a union, and no text names the channel. The writer gets a failure. Watching two parties of a union on an official server would settle it.
-- The Rust client does not know the union types of 3864. Leave the switch off for it.
+- The Rust client does not know the union types of 3864. Its players do not see that a request is about a union.
 
 ## Test with the official client
 
-1. Turn the switch on. Form two parties, both with experience and item share. Give one leader a ticket.
+1. Form two parties, both with experience and item share. Give one leader a ticket.
 2. The leader asks the other leader for a union. Accept. One ticket is gone, and all four players see both parties in the union window.
 3. Move one player. The others see the new position.
 4. Let a member of the second party leave and join again. Every window follows.

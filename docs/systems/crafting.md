@@ -1,6 +1,6 @@
 # Crafting
 
-Switch: `crafting` under `[game.systems]`. While it is off, the requests on this page are ignored without a reply and the NPC menus look as before.
+Switch: `crafting` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply and the NPC menus look as before.
 
 It lets a player learn recipes at the accessory NPCs or from recipe scrolls and craft with them in the Craft window. It needs the migration `20261227000014_crafting.sql`. It has not been tested with the official client or against a database yet.
 
@@ -56,7 +56,7 @@ The first list of a finished craft may only name slots that show an item already
 
 ## Test with the official client
 
-1. Turn the switch on and apply the migration. Talk to the accessory NPC in Jangan. "Learn Recipe" should be in the menu.
+1. Apply the migration. Talk to the accessory NPC in Jangan. "Learn Recipe" should be in the menu.
 2. Learn a recipe. Check the gold, then try the same recipe again.
 3. Open Craft in the Action window. Place one element of each degree that the window lists and the craft material. Start a series of three.
 4. Check the materials and the stones after each craft. Cancel in the middle of the third.

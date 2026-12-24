@@ -1,6 +1,6 @@
 # Block lists
 
-Switch: `block-list` under `[game.systems]`. Migration: `20261227000005_block_list.sql`.
+Switch: `block-list` under `[game.systems]`, on by default. Migration: `20261227000005_block_list.sql`.
 
 A character can refuse letters, whispers and party matching applications from named players. The lists stay with the character.
 
@@ -44,7 +44,7 @@ The client saves its blocks for friend, guild and trade invitations and for all 
 
 ## Test with the official client
 
-1. Turn the switch on and log in with A and B.
+1. Log in with A and B.
 2. As B, open the block list, add A to the whisper list and see the name appear.
 3. As A, whisper B. A sees that B's whisper function is off. B sees nothing.
 4. Add A to the letter list. A sends B a letter and gets a failure. B's mailbox stays as it was.
