@@ -1,5 +1,5 @@
 //! What an attack pet does beside following: it fights the monster that its
-//! owner names, earns experience and gets hungry. It cannot be hurt.
+//! owner names, earns experience and gets hungry. `health` is about what it suffers.
 use super::pet::{Kind, Pet, FULL_HUNGER};
 use super::store;
 use super::world::{beside, flat, Collector, Companions, LOST};
@@ -32,7 +32,7 @@ use std::time::Duration;
 /// Local choice: a monster this far from the owner is out of reach.
 const FIGHT_RANGE: f32 = 500.0;
 /// Local choice: added to the range of the pet's skill.
-const SPARE_RANGE: f32 = 15.0;
+pub(super) const SPARE_RANGE: f32 = 15.0;
 /// Local choice: the shortest pause between two hits.
 const SHORTEST_PAUSE: u64 = 1000;
 /// Local choice: a full pet is hungry after 500 minutes in the world.
@@ -99,7 +99,7 @@ pub(super) fn fight(
         });
         let refused = match prey {
             None => Some(WRONG_TARGET),
-            _ if hungry || owner.health.is_dead() || is_town(owner.position.location().region()) => Some(WRONG_TARGET),
+            _ if active.hp == 0 || hungry || owner.health.is_dead() || is_town(owner.position.location().region()) => Some(WRONG_TARGET),
             Some((_, place)) if flat(place.position(), owner.position.position()) > FIGHT_RANGE => Some(TOO_FAR),
             _ => None,
         };
@@ -132,7 +132,7 @@ pub(super) fn fight(
             active.fight.prey = None;
             continue;
         };
-        if active.hidden || active.lost {
+        if active.hidden || active.lost || active.body.stunned() {
             continue;
         }
         let Some(skill) = Attack::find_attack_for_monster(active.object) else {
@@ -145,7 +145,7 @@ pub(super) fn fight(
             if near {
                 // It stands behind something.
                 active.fight.prey = None;
-            } else if active.destination.is_none_or(|old| flat(old, position.position()) > reach) {
+            } else if !active.body.rooted() && active.destination.is_none_or(|old| flat(old, position.position()) > reach) {
                 let goal = beside(position.position(), active.position.position(), reach / 2.0);
                 let message = active.head_to(goal);
                 for client in active.viewers.iter().filter_map(|&viewer| clients.get(viewer).ok()) {
@@ -176,7 +176,7 @@ fn refusal(vehicle: u32, reason: u16) -> CompanionResponse {
     CompanionResponse::Failure { operation: COMPANION_ATTACK, reason, vehicle, item: None }
 }
 
-fn pause(skill: &RefSkillData) -> Duration {
+pub(super) fn pause(skill: &RefSkillData) -> Duration {
     let timings = &skill.timings;
     let swing = u64::from(timings.cast_time) + timings.duration.max(0) as u64;
     let wait = u64::from(timings.cooldown.max(timings.next_delay));
@@ -207,7 +207,7 @@ pub(super) fn grow(
     }
     for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
         let Ok(mut owner) = owners.get_mut(entity) else { continue };
-        if active.hidden || active.ending || owner.player.character.state != SpawningState::Finished {
+        if active.hidden || active.ending || active.hp == 0 || owner.player.character.state != SpawningState::Finished {
             continue;
         }
         // The client must know the pet, and no other change may be on its way.
@@ -240,7 +240,8 @@ pub(super) fn grow(
         if pet.model.level != level {
             // Every level is another model, so everybody has to see it again.
             active.object.ref_id = pet.model.ref_id();
-            active.hp = pet.model.hp.max(1);
+            active.hp = pet.full_hp();
+            pet.hp = active.hp;
             active.lost = true;
         }
         store::save(&mut writes, &tasks, &pool, owner.player, pet);

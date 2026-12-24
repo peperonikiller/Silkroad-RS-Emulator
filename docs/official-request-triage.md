@@ -31,7 +31,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 70C0 | 1 | 00893BD0 | 00DB8990 | Interacted object ID (u32) from `0085E520`. Nothing calls this sender | Never sent |
 | 70C5 | 16 | 00741120, 0075D5D0, 0087A5D0, 00880030, 00AA8410, 00AC7440, 00C0ADD0, 00C893D0, 00D89590, 00D89740, 00D89930, 00DCF190 | 00D998C0 | Companion commands | [Mount movement only](riding-horses.md), opt-in |
 | 70C6 | 1 | 00D3E1F0 | 00DD78F0 | Dismiss a horse or transport, see [companions](systems/companions.md) | Built |
-| 70C7 | 1 | 00D3BF90 | 00DD4B60 | Interacted object ID (u32) and byte 3. Success reads one more byte, failure reads a u16. Sent by the companion status window (00AD7DA0). Service unresolved | Open |
+| 70C7 | 1 | 00D3BF90 | 00DD4B60 | Interacted object ID (u32) and byte 3. Success reads one more byte, failure reads a u16. Sent by button 1 of the companion status window (00AD8670, 00AD7DA0). Service unresolved, see [companions](systems/companions.md) | Open |
 | 70CB | 1 | 00D47EC0 | 00DD4C60 | [Mount state](riding-horses.md) | Opt-in, live check pending |
 | 70D8 | 1 | 00D46F00 | 00DC1CF0 | Current quest confirmation · `snd_quest` | Implemented with checks |
 | 70DB | 1 | 00D3CE20 | — | Other timer cancel branch with a four-byte identifier | Open |
@@ -57,7 +57,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7151 | 3 | 00D3E450, 00D3E570, 00D47940 | 00D9B5A0 | Magic and attribute stones | [Agent tested, official UI pending](alchemy.md) |
 | 7155 | 4 | 00D42550, 00D426B0, 00D42AB0, 00D42C30 | 00DA2870 | Material and tablet processing | [Agent tested, official UI pending](alchemy.md) |
 | 7157 | 2 | 00D42860, 00D42940 | 00DA29E0 | Dismantling | [Agent tested, official UI pending](alchemy.md) |
-| 715F | 1 | 00D3D590 | — | Companion commands | Open |
+| 715F | 1 | 00D3D590 | 00DF9E80 | Uses an item of a separate item list by its ID. Not a pet request. The server never sends that list | Open |
 | 7160 | 1 | 00D3D4C0 | 00DF94A0 | Unresolved | Open |
 | 7168 | 1 | 00884C40 | 00E050C0 | [NPC buyback](npc-merchants.md) by sale index | Agent and Rust implemented, official playtest pending |
 | 716A | 4 | 00D482B0, 00D483C0, 00D48C40, 00D48E20 | 00DA5FF0 | Socket creation, insertion and removal | [Agent tested, official UI pending](alchemy.md) |
@@ -72,9 +72,9 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 725A | 1 | 00D43260 | 00DE6CF0 | Dismiss a companion of kind 5. Nothing creates one | Open |
 | 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Built, on by default. See [block lists](systems/block_list.md) |
 | 7420 | 1 | 00D3D790 | 00DD48B0 | Pet settings, see [companions](systems/companions.md) | Built |
-| 7421 | 1 | 00E56D40 | 00DD69B0 | Companion commands | Open |
-| 7425 | 1 | 00E5D5B0 | 00DD6930 | Companion commands | Open |
-| 7427 | 2 | 00E5BC10, 00E5EFA0 | 00DD62C0 | Companion commands | Open |
+| 7421 | 1 | 00E56D40 | 00DD69B0 | Fellow pet: automatic use of a skill. See [companions](systems/companions.md) | Open |
+| 7425 | 1 | 00E5D5B0 | 00DD6930 | Fellow pet: remove a skill | Open |
+| 7427 | 2 | 00E5BC10, 00E5EFA0 | 00DD62C0 | Fellow pet: evolution and level transfer | Open |
 | 7450 | 3 | 00FE6800, 00FE8BE0 | — | Unresolved | Open |
 | 7451 | 1 | 00D2B060 | — | Unresolved | Open |
 | 7461 | 1 | 00D48AC0 | 00DEB330 | Unresolved | Open |

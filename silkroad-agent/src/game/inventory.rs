@@ -767,7 +767,7 @@ pub(crate) fn handle_item_use_input(
             continue;
         };
 
-        if settings.systems.companions && super::companions::claims_item_use(&inventory, &event.input) {
+        if settings.systems.companions && super::companions::claims_item_use(&inventory, &event.input, settings.systems.pet_extras) {
             continue;
         }
         if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {

@@ -1,6 +1,7 @@
 //! The pet in the world. It has no entity of its own: the owner's session
 //! drives it, and every player who sees the owner sees the pet.
 use super::combat::Fight;
+use super::health::Body;
 use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
 use super::*;
 use crate::agent::component::Agent;
@@ -82,6 +83,7 @@ pub(super) struct Active {
     /// Summoned after its time ran out, only to hand over its bag.
     pub farewell: bool,
     pub fight: Fight,
+    pub body: Body,
 }
 
 #[derive(Resource, Default)]
@@ -100,6 +102,10 @@ impl Companions {
     /// The pet behind a world ID that the owner's client can talk about.
     pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
         self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.pet)
+    }
+
+    pub(super) fn shown_active(&self, owner: Entity, uid: u32) -> Option<&Active> {
+        self.known(owner).find(|active| active.object.unique_id == uid)
     }
 
     /// The world ID of a pet, if the owner's client knows it.
@@ -140,7 +146,7 @@ impl Companions {
             position,
             destination: None,
             speed: Agent::from_character_data(pet.model),
-            hp: pet.model.hp.max(1),
+            hp: pet.hp,
             job: None,
             viewers: HashSet::new(),
             stale: None,
@@ -150,6 +156,7 @@ impl Companions {
             lost: false,
             farewell: pet.expired(),
             fight: Fight::default(),
+            body: Body::new(pet.hp),
         };
         self.0.insert((owner, pet.kind), active);
         true
@@ -298,6 +305,9 @@ pub(super) fn advance(
             active.ending = true;
             continue;
         }
+        if active.hp == 0 {
+            continue;
+        }
         let owner_position = *owner.position;
         if flat(active.position.position(), owner_position.position()) > LOST {
             active.lost = true;
@@ -341,7 +351,7 @@ pub(super) fn advance(
                 }),
                 (Some(_), Err(_)) => {},
             }
-        } else if active.fight.prey.is_none() {
+        } else if active.fight.prey.is_none() && !active.body.rooted() {
             target = active.follow(&owner_position);
         }
         if let Some(target) = target {

@@ -734,6 +734,35 @@ pub(crate) fn companion_hits(
     (hits, threat)
 }
 
+/// The hits of a monster on an attack pet, which defends itself like a common
+/// monster of its level.
+pub(crate) fn hits_on_companion(
+    attacker: &GameEntity,
+    skill: &silkroad_data::skilldata::RefSkillData,
+    monster: &Monster,
+    status: Option<&ActiveStatusEffects>,
+    pet: &GameEntity,
+    pet_status: &ActiveStatusEffects,
+) -> Vec<DamageHitInstance> {
+    let body = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+    (0..hit_count(skill))
+        .map(|_| {
+            let hit = compute_combat_damage(
+                attacker, skill, None, Some(monster), None, None, None, status,
+                pet, Some(&body), None, None, None, None, Some(pet_status),
+            );
+            DamageHitInstance {
+                amount: hit.amount,
+                is_crit: hit.is_crit,
+                is_blocked: hit.is_blocked,
+                // The client has no such state for a pet that we know of.
+                is_knockdown: false,
+                is_knockback: false,
+            }
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compute_combat_damage(
     attacker_entity: &GameEntity,

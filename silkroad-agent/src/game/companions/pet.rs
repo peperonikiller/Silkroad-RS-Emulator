@@ -8,6 +8,7 @@ use silkroad_game_base::{Item, ItemTypeData};
 use silkroad_protocol::companions::PET_BAG_PAGE;
 use silkroad_protocol::inventory::{InventoryOperationError as Error, PetScrollRecord, PetScrollState};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::Duration;
 
 /// The pet window has five pages. Transports have up to 177 slots in the data.
 const MAX_PET_BAG: u32 = PET_BAG_PAGE as u32 * 5;
@@ -201,6 +202,9 @@ pub(crate) struct Pet {
     pub experience: u64,
     /// Zero is starving.
     pub hunger: u32,
+    /// Only attack pets are ever hurt. Zero is dead. While the pet is in the
+    /// world, `Active::hp` leads and this follows.
+    pub hp: u32,
     pub(super) bag: PetBag,
 }
 
@@ -217,12 +221,26 @@ impl Pet {
             expires_at,
             experience: 0,
             hunger: FULL_HUNGER,
+            hp: model.hp.max(1),
             bag: PetBag::new(bag_size(model, largest)),
         }
     }
 
     pub fn expired(&self) -> bool {
         self.kind == Kind::Pickup && self.expires_at <= unix_now()
+    }
+
+    pub fn full_hp(&self) -> u32 {
+        self.model.hp.max(1)
+    }
+
+    pub fn is_dead(&self) -> bool {
+        self.kind == Kind::Attack && self.hp == 0
+    }
+
+    /// How the scroll looks while the pet is not in the world.
+    pub fn resting(&self) -> PetScrollState {
+        if self.is_dead() { PetScrollState::Dead(self.record()) } else { PetScrollState::Dismissed(self.record()) }
     }
 
     pub fn record(&self) -> PetScrollRecord {
@@ -248,11 +266,13 @@ pub(crate) struct PetKeeper {
     pub(super) unreadable: HashSet<u64>,
     /// The player has a job and could sell the goods of a transport.
     pub(crate) working: bool,
+    /// When an item of this type can care for a pet again.
+    pub(super) next_care: HashMap<[u8; 4], Duration>,
 }
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true }
+        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, next_care: HashMap::new() }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {
@@ -306,7 +326,6 @@ impl PetKeeper {
     /// How a scroll looks in a bag snapshot. Pets are never in the world at
     /// that point: entering the world shows them again afterwards.
     pub(crate) fn resting_scroll(&self, item: &Item) -> Option<PetScrollState> {
-        let pet = self.of_scroll(item).ok()??;
-        Some(PetScrollState::Dismissed(pet.record()))
+        self.of_scroll(item).ok()?.map(Pet::resting)
     }
 }

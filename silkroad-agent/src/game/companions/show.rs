@@ -57,7 +57,7 @@ pub(super) fn replicate(
         };
         if active.ending {
             if let Some(client) = active.hide_from_owner(entity, &clients) {
-                client.send(PetScrollUpdate::new(scroll, &PetScrollState::Dismissed(pet.record())));
+                client.send(PetScrollUpdate::new(scroll, &pet.resting()));
             }
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
@@ -150,6 +150,7 @@ impl Active {
             }
             InventoryItemData::new(slot, crate::game::devil::rent(item), content)
         });
+        self.body.shown_again(self.hp);
         let named = pet.kind != Kind::Transport;
         let (owner, size) = (self.owner.unique_id, pet.bag.size());
         client.send(RidingInfo {
@@ -163,7 +164,7 @@ impl Active {
             items: (size != 0).then(|| PetBagItems { items: items.collect() }),
             source: named.then_some(PetSource { owner, slot: scroll_slot }),
             cargo_owner: (!named).then_some(owner),
-            ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.hp, self.hp)
+            ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.hp, pet.full_hp())
         });
     }
 
@@ -182,7 +183,7 @@ impl Active {
             None => self.position.as_standing(),
         };
         let entity_state = EntityState {
-            alive: AliveState::Alive,
+            alive: if self.hp == 0 { AliveState::Dead } else { AliveState::Alive },
             unknown1: 0,
             action_state: ActionState::None,
             body_state: BodyState::None,
