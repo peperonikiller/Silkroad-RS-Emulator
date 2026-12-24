@@ -354,7 +354,7 @@ fn riding_scroll_consumption_and_control() {
             silkroad_game_base::Item {
                 magic: [0; 11],
                 advanced: 0,
-                sockets: [-1; 3],
+                sockets: [-1; 3], locked: false,
                 reference: items.find_id(id).unwrap(),
                 variance: None,
                 type_data: ItemTypeData::Consumable { amount: 2 },

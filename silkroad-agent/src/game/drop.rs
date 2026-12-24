@@ -94,7 +94,7 @@ fn a_drop_remembers_the_character_who_owns_it() {
     let item = Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference: Box::leak(Box::new(crate::game::loot::fake_gold_item(1))),
         variance: None,
         type_data: silkroad_game_base::ItemTypeData::Gold { amount: 1 },

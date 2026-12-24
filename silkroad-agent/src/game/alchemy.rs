@@ -257,6 +257,7 @@ fn inputs(bag: &Inventory, slots: &[u8]) -> Result<Vec<Input>, u16> {
         let item = *bag.get_item_at(slot).ok_or(INVALID)?;
         if slots[..index].contains(&raw)
             || !item.reference.common.service
+            || item.locked
             || !(1..=item.reference.max_stack_size.max(1)).contains(&item.stack_size())
         {
             return Err(INVALID);
@@ -264,6 +265,18 @@ fn inputs(bag: &Inventory, slots: &[u8]) -> Result<Vec<Input>, u16> {
         items.push((slot, item));
     }
     Ok(items)
+}
+
+#[test]
+fn every_alchemy_window_refuses_a_locked_item() {
+    use crate::game::stall::tests::{definition, slot, stack};
+    let item = stack(definition("ITEM_ETC_TEST", true), 2);
+    let mut bag = Inventory::new(20);
+    bag.set_item(slot(17), item).unwrap();
+    bag.set_item(slot(18), item).unwrap();
+    assert_eq!(inputs(&bag, &[17, 18]).unwrap().len(), 2);
+    bag.set_item(slot(18), Item { locked: true, ..item }).unwrap();
+    assert_eq!(inputs(&bag, &[17, 18]).err(), Some(INVALID));
 }
 
 fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8], bonus: u8) -> Result<Reply, u16> {

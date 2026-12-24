@@ -270,6 +270,11 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::christmas::GiveSocks,
             silkroad_protocol::prize_draw::PrizeTableRequest,
             silkroad_protocol::prize_draw::EnterPrizeDraw,
+            silkroad_protocol::avatar_options::AvatarOptionRequest,
+            silkroad_protocol::item_lock::LockToolRequest,
+            silkroad_protocol::item_lock::LockCodeRequest,
+            silkroad_protocol::item_lock::LockRequest,
+            silkroad_protocol::item_lock::LockCancel,
             Rotation
         ]
     );

@@ -80,7 +80,7 @@ pub(in crate::game) fn item(ref_id: u32, type_id: TypeId, amount: u16) -> Item {
     Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference: Box::leak(Box::new(reference)),
         type_data: ItemTypeData::Consumable { amount },
         variance: None,
@@ -198,6 +198,7 @@ fn items_move_between_the_bags_without_changing_their_number() {
 fn a_pet_carries_no_scrolls_and_an_expired_pet_takes_nothing() {
     assert!(may_be_carried(&potions(1)).is_ok());
     assert!(may_be_carried(&scroll()).is_err());
+    assert!(may_be_carried(&Item { locked: true, ..potions(1) }).is_err());
     let bag = main_bag(&[(17, scroll()), (18, potions(1))]);
     let mut pet = pet();
     pet.bag.set(0, Some(herbs(1)));

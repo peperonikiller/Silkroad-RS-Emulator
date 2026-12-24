@@ -203,9 +203,9 @@ fn announce(
     }
 }
 
-type Occupied = (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<Recovery>);
+pub(in crate::game) type Occupied = (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<Recovery>);
 
-fn free(player: &Player, health: &Health, (returning, casting, travelling): (bool, bool, bool)) -> bool {
+pub(in crate::game) fn free(player: &Player, health: &Health, (returning, casting, travelling): (bool, bool, bool)) -> bool {
     player.character.state == SpawningState::Finished && !health.is_dead() && !returning && !casting && !travelling
 }
 
@@ -392,7 +392,7 @@ fn materials(bag: &Inventory, recipe: &Recipe, slots: &[u8]) -> Result<Vec<(Main
         if !matches!(slot, MainInventorySlot::Bag(_)) {
             return Err(WRONG);
         }
-        let item = bag.get_item_at(slot).filter(|item| !is_used_scroll(item)).ok_or(WRONG)?;
+        let item = bag.get_item_at(slot).filter(|item| !item.locked && !is_used_scroll(item)).ok_or(WRONG)?;
         let id = item.reference.common.ref_id;
         let (index, amount) = recipe
             .slots

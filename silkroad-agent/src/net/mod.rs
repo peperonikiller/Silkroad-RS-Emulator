@@ -49,6 +49,8 @@ impl Plugin for NetworkPlugin {
             let packets = silkroad_protocol::balloon::register_agent_packets(packets);
             let packets = silkroad_protocol::christmas::register_agent_packets(packets);
             let packets = silkroad_protocol::prize_draw::register_agent_packets(packets);
+            let packets = silkroad_protocol::avatar_options::register_agent_packets(packets);
+            let packets = silkroad_protocol::item_lock::register_agent_packets(packets);
             #[cfg(feature = "riding-horses")]
             let packets = silkroad_protocol::mounts::register_agent_packets(packets);
             let packets = silkroad_protocol::stall::register_agent_packets(packets);

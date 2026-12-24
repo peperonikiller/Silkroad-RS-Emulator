@@ -54,7 +54,7 @@ impl GoldItemReferences {
             reference: self.reference_for_amount(amount),
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3],
+            sockets: [-1; 3], locked: false,
             variance: None,
             type_data: ItemTypeData::Gold { amount },
         }
