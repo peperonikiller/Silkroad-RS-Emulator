@@ -1063,3 +1063,26 @@ fn devil_extension_commits_both_items_or_neither() {
         assert!(matches!(commit.write(&pool).await.unwrap(), Outcome::Reload));
     });
 }
+
+#[test]
+fn repair_rejection_keeps_the_native_reply_and_only_reports_insufficient_gold() {
+    use silkroad_protocol::chat::{ChatSource, ChatUpdate};
+    use skrillax_server::Connection;
+
+    let (connection, peer) = Connection::detached();
+    let client = Client(connection);
+    for code in [0x03, 0x181e, 0x180f, 0x180f] {
+        reject_repair(&client, code);
+        assert!(matches!(
+            peer.sent().unwrap().as_packet::<ItemRepairResponse>(),
+            Some(ItemRepairResponse::Failure { error_code }) if *error_code == code
+        ));
+        if code == 0x180f {
+            let packet = peer.sent().expect("missing gold notice");
+            let notice = packet.as_packet::<ChatUpdate>().unwrap();
+            assert!(matches!(notice.source, ChatSource::Notice));
+            assert_eq!(notice.message, "Not enough gold to repair your equipment.");
+        }
+        assert!(peer.sent().is_none());
+    }
+}
