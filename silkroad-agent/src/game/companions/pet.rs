@@ -201,6 +201,7 @@ pub(crate) struct Pet {
     pub experience: u64,
     /// Zero is starving.
     pub hunger: u32,
+    pub hp: u32,
     pub(super) bag: PetBag,
 }
 
@@ -213,11 +214,21 @@ impl Pet {
             kind,
             model,
             name: String::new(),
-            settings: 0,
+            // 00754F9C enables automatic collection on the pickup pet's first window.
+            settings: if kind == Kind::Pickup { 0x80 } else { 0 },
             expires_at,
             experience: 0,
             hunger: FULL_HUNGER,
+            hp: model.hp.max(1),
             bag: PetBag::new(bag_size(model, largest)),
+        }
+    }
+
+    pub fn resting_state(&self) -> PetScrollState {
+        if self.kind == Kind::Attack && self.hp == 0 {
+            PetScrollState::Dead(self.record())
+        } else {
+            PetScrollState::Dismissed(self.record())
         }
     }
 
@@ -307,6 +318,6 @@ impl PetKeeper {
     /// that point: entering the world shows them again afterwards.
     pub(crate) fn resting_scroll(&self, item: &Item) -> Option<PetScrollState> {
         let pet = self.of_scroll(item).ok()??;
-        Some(PetScrollState::Dismissed(pet.record()))
+        Some(pet.resting_state())
     }
 }

@@ -20,15 +20,16 @@ pub(crate) struct StoredPet {
     expires_at: i64,
     experience: i64,
     hunger: i32,
+    hp: Option<i64>,
     items: Vec<CharacterWorldItem>,
 }
 
-type PetRow = (i64, i32, i32, String, i64, i64, i64, i32);
+type PetRow = (i64, i32, i32, String, i64, i64, i64, i32, Option<i64>);
 type ItemRow = (i64, i16, i32, i16, Option<i64>, i16, Option<i32>, Vec<i64>, i16, Vec<i64>);
 
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>, sqlx::Error> {
     let pets: Vec<PetRow> = sqlx::query_as(
-        "SELECT id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger
+        "SELECT id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp
          FROM character_pets WHERE character_id = $1",
     )
     .bind(character as i32)
@@ -60,7 +61,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
     }
     Ok(pets
         .into_iter()
-        .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger)| StoredPet {
+        .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp)| StoredPet {
             id,
             scroll_ref,
             model_ref,
@@ -69,6 +70,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
             expires_at,
             experience,
             hunger,
+            hp,
             items: items.remove(&id).unwrap_or_default(),
         })
         .collect())
@@ -98,6 +100,11 @@ fn restore(row: StoredPet) -> Option<Pet> {
     let model = WorldData::characters().find_id(row.model_ref as u32)?;
     let kind = Kind::of_model(model)?;
     let mut pet = Pet::new(row.id as u64, row.scroll_ref as u32, kind, model, row.expires_at);
+    if kind == Kind::Attack {
+        if let Some(hp) = row.hp {
+            pet.hp = u32::try_from(hp).ok()?.min(model.hp.max(1));
+        }
+    }
     pet.name = row.name;
     pet.settings = row.settings as u32;
     pet.experience = row.experience.max(0) as u64;
@@ -122,6 +129,7 @@ pub(super) struct PetWrite {
     expires_at: i64,
     experience: i64,
     hunger: i32,
+    hp: i64,
     slots: Vec<(u8, Option<Item>)>,
 }
 
@@ -137,6 +145,7 @@ impl PetWrite {
             expires_at: pet.expires_at,
             experience: pet.experience.min(i64::MAX as u64) as i64,
             hunger: pet.hunger as i32,
+            hp: i64::from(pet.hp),
             slots: pet.bag.take_changes(),
         }
     }
@@ -145,11 +154,11 @@ impl PetWrite {
         // RETURNING makes a number that belongs to somebody else an error.
         sqlx::query(
             "INSERT INTO character_pets AS p (id, character_id, scroll_ref, model_ref, name, settings, expires_at,
-                 experience, hunger)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 experience, hunger, hp)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (id) DO UPDATE SET
                  name = EXCLUDED.name, settings = EXCLUDED.settings, expires_at = EXCLUDED.expires_at,
-                 model_ref = EXCLUDED.model_ref, experience = EXCLUDED.experience, hunger = EXCLUDED.hunger
+                 model_ref = EXCLUDED.model_ref, experience = EXCLUDED.experience, hunger = EXCLUDED.hunger, hp = EXCLUDED.hp
              WHERE p.character_id = EXCLUDED.character_id AND p.scroll_ref = EXCLUDED.scroll_ref
              RETURNING id",
         )
@@ -162,6 +171,7 @@ impl PetWrite {
         .bind(self.expires_at)
         .bind(self.experience)
         .bind(self.hunger)
+        .bind(self.hp)
         .fetch_one(&mut **tx)
         .await?;
         for (slot, item) in &self.slots {
