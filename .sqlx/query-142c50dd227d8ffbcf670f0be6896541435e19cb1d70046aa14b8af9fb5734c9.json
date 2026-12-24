@@ -1,0 +1,178 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, charname, race AS \"race!: DbRace\", character_type, scale,\n               level, max_level, exp, sp, sp_exp, strength, intelligence,\n               stat_points, current_hp, current_mp, x, y, z, rotation, region,\n               berserk_points, gold, beginner_mark, gm, deletion_end\n        FROM characters\n        WHERE user_id = $1\n          AND server_id = $2\n          AND charname = $3\n          AND (deletion_end > NOW() OR deletion_end IS NULL)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "charname",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "race!: DbRace",
+        "type_info": {
+          "Custom": {
+            "name": "race",
+            "kind": {
+              "Enum": [
+                "chinese",
+                "european"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "character_type",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "scale",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 5,
+        "name": "level",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 6,
+        "name": "max_level",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 7,
+        "name": "exp",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 8,
+        "name": "sp",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "sp_exp",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "strength",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 11,
+        "name": "intelligence",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 12,
+        "name": "stat_points",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 13,
+        "name": "current_hp",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 14,
+        "name": "current_mp",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 15,
+        "name": "x",
+        "type_info": "Float4"
+      },
+      {
+        "ordinal": 16,
+        "name": "y",
+        "type_info": "Float4"
+      },
+      {
+        "ordinal": 17,
+        "name": "z",
+        "type_info": "Float4"
+      },
+      {
+        "ordinal": 18,
+        "name": "rotation",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 19,
+        "name": "region",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 20,
+        "name": "berserk_points",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 21,
+        "name": "gold",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 22,
+        "name": "beginner_mark",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 23,
+        "name": "gm",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 24,
+        "name": "deletion_end",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "142c50dd227d8ffbcf670f0be6896541435e19cb1d70046aa14b8af9fb5734c9"
+}

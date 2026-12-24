@@ -75,19 +75,22 @@ For a two-player check, cast Grass Walk, have an observer move out of sight and 
 
 ## First run on Windows
 
-Install current stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and Windows SDK, Python 3.11 or newer, Git, and Docker Desktop with Compose. Supply your own compatible 1.696 game data. Use a local development machine. The services and database are meant to stay on loopback.
+To build, install Git, current stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and the Windows SDK. To run the local server, also install Python 3.11 or newer and Docker Desktop with Compose, and supply your own compatible 1.696 game data. Keep the services and database on loopback.
 
-### 1. Clone the projects
+### 1. Clone and build
 
 ```powershell
 git clone https://github.com/peperonikiller/Silkroad-RS-Emulator.git
 git clone https://github.com/peperonikiller/Silkroad-Rust-Client.git
 cd Silkroad-RS-Emulator
+cargo build --locked
 ```
 
-The second clone is optional for server-only work. Keep the directory names above when building the Rust client.
+The second clone is optional for server-only work. Keep the directory names above when building the Rust client. Run Cargo from the server checkout so it picks up [the offline SQLx setting](.cargo/config.toml). Compilation uses the [checked-in query metadata](.sqlx) and needs no running PostgreSQL, database username, password or `.env`. If you only want binaries, stop here.
 
-### 2. Create an empty development database
+The optional packet viewer needs a native pcap SDK (`wpcap.lib` on Windows). Only use `cargo build --locked -p silkroad-packet-display` or `cargo build --locked --workspace` if you have that SDK.
+
+### 2. Set up PostgreSQL before running the services
 
 Run these commands from the server root. Start with a clean shell without a pre-existing `DATABASE_URL` override.
 
@@ -99,15 +102,11 @@ cargo run --locked -p silkroad-migrate
 
 The setup script generates ignored local configuration from [templates](config-templates), with a random database password, cluster secret and administration token. It refuses to overwrite any existing file. If port 55432 is busy, choose another with `python tools/setup_local.py --db-port 55433` on the first run.
 
-PostgreSQL 16 uses a named Docker volume. SQLx checks queries against the schema at compile time, so apply the migrations **before** building the services. On later starts, reuse the configuration, start the database and rerun the migration command. It reads this checkout's generated `.env`. Keep the file with its volume. `docker compose stop db` stops the database and preserves progress.
+PostgreSQL 16 uses a named Docker volume. On later starts, reuse the configuration, start the database and rerun the migration command. It reads this checkout's generated `.env`. Keep the file with its volume. `docker compose stop db` stops the database and preserves progress.
 
-### 3. Provide local data and build
+### 3. Provide local data
 
 Place compatible `Media.pk2`, `Data.pk2`, `Map.pk2` and `Particles.pk2` in the ignored `Silkroad/` directory, or configure `[game].data-location` in the generated `configs/agent_server.toml`. Keep the official game installation separate. No live database, game client or archives are distributed here.
-
-```powershell
-cargo build --locked -p silkroad-shard -p silkroad-gameserver -p silkroad-gateway -p silkroad-agent --bins
-```
 
 For the Rust client, prepare the five client archives and database as described in [Launcher service](docs/launcher-service.md). The local registration helper remains available to server operators.
 
@@ -127,9 +126,18 @@ Check the agent with `Invoke-RestMethod http://127.0.0.1:15337/status`. Use an o
 
 ## Testing and contributions
 
+To test a clean build, run step 1 in a fresh checkout before generating any configuration. The build should also succeed with a stale `DATABASE_URL` in the shell. Unset any explicit `SQLX_OFFLINE=false` override for this check.
+
 ```powershell
 cargo check --locked --workspace
 cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-agent-persistence --lib --bins
+```
+
+When changing a SQLx query macro or its schema, migrate the development database in step 2 first. With SQLx CLI 0.8.6 installed, run the following from the repository root in a shell without an inherited `DATABASE_URL`. Review and commit the updated `.sqlx/query-*.json` files alongside the change. Keep `.env` local.
+
+```powershell
+cargo sqlx prepare --workspace -- --locked
+cargo sqlx prepare --workspace --check -- --locked
 ```
 
 Some additional tests depend on local archives or a disposable database. Review each ignored test before opting in. Include the request or action, expected result, actual result and reconnect behavior in a bug report. Keep player identifiers and credentials out of logs shared with others.

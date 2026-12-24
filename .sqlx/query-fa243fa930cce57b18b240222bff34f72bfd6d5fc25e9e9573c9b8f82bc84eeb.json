@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE character_items SET upgrade_level = $1, amount = $2, durability = $5 WHERE character_id = $3 AND slot = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int2",
+        "Int2",
+        "Int4",
+        "Int2",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa243fa930cce57b18b240222bff34f72bfd6d5fc25e9e9573c9b8f82bc84eeb"
+}

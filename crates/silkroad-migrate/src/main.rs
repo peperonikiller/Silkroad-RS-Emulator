@@ -1,4 +1,4 @@
-//! Bootstrap an empty local database before building the SQLx-checked services.
+//! Apply local database migrations before starting the services.
 use sqlx::{migrate::Migrator, postgres::PgPoolOptions};
 
 #[tokio::main]
