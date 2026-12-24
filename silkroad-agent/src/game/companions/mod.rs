@@ -4,6 +4,8 @@
 mod cargo;
 mod combat;
 mod commands;
+mod defence;
+pub(crate) use defence::PetDefence;
 mod pet;
 mod show;
 mod store;
@@ -99,7 +101,11 @@ fn is_pickup_pet_scroll(reference: &RefItemData) -> bool {
     reference.common.type_id == TypeId(3, 2, 1, 2)
 }
 
-/// Food for attack pets. Param5 marks the food of fellow pets (00885220).
+/// The classic pet supplies exclude fellow-only items (Param5, 00885220).
+fn is_pet_supply(reference: &RefItemData) -> bool {
+    matches!(reference.common.type_id, TypeId(3, 3, 1, 4 | 6 | 9)) && reference.extra_params[0] != 1
+}
+
 fn is_pet_food(reference: &RefItemData) -> bool {
     reference.common.type_id == TypeId(3, 3, 1, 9) && reference.extra_params[0] != 1
 }
@@ -126,7 +132,7 @@ pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool
     item_in_bag(bag, request.slot)
         .is_some_and(|(_, item)| {
             let reference = item.reference;
-            Kind::of_scroll(reference).is_some() || is_time_extension(reference) || is_pet_food(reference)
+            Kind::of_scroll(reference).is_some() || is_time_extension(reference) || is_pet_supply(reference)
         })
 }
 
