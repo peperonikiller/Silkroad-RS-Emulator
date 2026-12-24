@@ -173,6 +173,28 @@ pub enum GuildChange {
     Guild { info: crate::guild_extras::GuildInfo },
     #[silkroad(value = 6)]
     Member { info: crate::guild_extras::MemberInfo },
+    /// Reader 00DBB1AC. 00EAD380 asserts that nobody has points yet.
+    #[silkroad(value = 0x19)]
+    WarStarted { entry: crate::guild_war::WarEntry },
+    /// Reader 00DBBACA, the same as for kind 1Bh. The war ends in 60 seconds.
+    #[silkroad(value = 0x1a)]
+    WarClosing { war: u32 },
+    /// Reader 00DBB83F. The client says "lost" unless the winner is its guild.
+    #[silkroad(value = 0x1c)]
+    WarOver { war: u32, winner: u32 },
+    /// Readers 00DBBCB6 and 00EACBF0. `points` is what this kill was worth.
+    /// `member` is of the receiver's guild and in the roster, the other person
+    /// is `name`. A second text follows only when that name is empty.
+    #[silkroad(value = 0x1d)]
+    WarKill { scorer: crate::guild_war::WarScorer, war: u32, points: u32, member: u32, name: String },
+    /// Reader 00DBBF21. Must be above 0.
+    #[silkroad(value = 0x1f)]
+    WarRemaining { war: u32, secs: u32 },
+    /// Reader 00DBBFAB. A guild at war with the receiver has a new name.
+    #[silkroad(value = 0x23)]
+    WarRenamed { guild: u32, name: String },
+    #[silkroad(value = 0x32)]
+    WarRefused { answer: crate::guild_war::WarRefusal },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x70f1)]
