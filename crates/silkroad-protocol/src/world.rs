@@ -235,6 +235,8 @@ impl Serialize for StandardNpcTargetMenu {
 // that identifies specialty traders on the server.
 static TRADER_REFS: std::sync::OnceLock<std::collections::HashSet<u32>> = std::sync::OnceLock::new();
 pub const SURVIVAL_MANAGER_REF: u32 = 41224;
+/// The buildings in front of the Egypt temple. The reader compares their names (`00DC6BA4`, `00DC6BD9`).
+pub const TEMPLE_GATES: [u32; 2] = [26993, 26994];
 
 pub fn register_trader_refs<'a>(models: impl Iterator<Item = (u32, &'a str)>) {
     TRADER_REFS.get_or_init(|| models.filter(|(_, name)| is_specialty_trader(name)).map(|(id, _)| id).collect());
@@ -296,6 +298,8 @@ pub struct TargetSuccessData {
     npc_data: Option<TargetNPCData>,
     standard_npc_menu: Option<StandardNpcTargetMenu>,
     gate_menu: Option<(u64, Option<u16>)>,
+    /// Traders with hunters, and thieves, behind one of the `TEMPLE_GATES`.
+    gate_crowd: Option<(u16, u16)>,
     /// Menu options of a transport. They follow the health.
     transport_menu: Option<u64>,
 }
@@ -377,6 +381,7 @@ impl ByteSize for TargetSuccessData {
             + self.monster_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.npc_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.standard_npc_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
+            + self.gate_crowd.map_or(0, |_| 4)
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
             + self.transport_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
     }
@@ -422,6 +427,19 @@ impl Serialize for TargetSuccessData {
                         condition: has_tax,
                         present: tax.is_some(),
                     });
+                }
+                let ref_id = WireEntityCatalog::for_context(ctx).lookup(self.unique_id).map(|record| record.ref_id);
+                let crowd_expected = ref_id.is_some_and(|id| TEMPLE_GATES.contains(&id));
+                if self.gate_crowd.is_some() != crowd_expected {
+                    return Err(SerializationError::ConditionalPresenceMismatch {
+                        field: "gate_crowd",
+                        condition: crowd_expected,
+                        present: self.gate_crowd.is_some(),
+                    });
+                }
+                if let Some((traders, thieves)) = self.gate_crowd {
+                    traders.write_to(writer, ctx)?;
+                    thieves.write_to(writer, ctx)?;
                 }
                 menu.write_to(writer, ctx)?;
                 if let Some(tax) = tax {
@@ -473,6 +491,7 @@ impl Deserialize for TargetSuccessData {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: None,
         };
         match kind {
@@ -482,6 +501,9 @@ impl Deserialize for TargetSuccessData {
                 result.standard_npc_menu = Some(StandardNpcTargetMenu::read_for(reader, ctx, record.ref_id)?);
             },
             WireEntityKind::TeleportGate { has_tax } => {
+                if TEMPLE_GATES.contains(&record.ref_id) {
+                    result.gate_crowd = Some((u16::read_from(reader, ctx)?, u16::read_from(reader, ctx)?));
+                }
                 let menu = u64::read_from(reader, ctx)?;
                 let tax = if has_tax { Some(u16::read_from(reader, ctx)?) } else { None };
                 result.gate_menu = Some((menu, tax));
@@ -516,6 +538,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: Some(0),
         })
     }
@@ -534,6 +557,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: None,
         })
     }
@@ -549,6 +573,7 @@ impl TargetEntityResult {
             }),
             standard_npc_menu: None,
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: None,
         })
     }
@@ -573,6 +598,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: Some(menu),
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: None,
         })
     }
@@ -580,6 +606,14 @@ impl TargetEntityResult {
     pub fn with_fortress_tax(mut self, percent: i16) -> Self {
         if let Self::Success(TargetSuccessData { standard_npc_menu: Some(menu), .. }) = &mut self {
             menu.fortress_tax = percent;
+        }
+        self
+    }
+
+    /// The two buildings of the Egypt temple show how many players of each job union are inside.
+    pub fn with_gate_crowd(mut self, traders: u16, thieves: u16) -> Self {
+        if let Self::Success(data) = &mut self {
+            data.gate_crowd = Some((traders, thieves));
         }
         self
     }
@@ -592,6 +626,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: Some((menu, tax)),
+            gate_crowd: None,
             transport_menu: None,
         })
     }
@@ -1408,6 +1443,7 @@ mod tests {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: None,
         };
         let mut bytes = BytesMut::new();
@@ -1464,6 +1500,7 @@ mod tests {
             }),
             standard_npc_menu: None,
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: None,
         };
         let mut bytes = BytesMut::new();
@@ -1627,6 +1664,27 @@ mod tests {
     }
 
     #[test]
+    fn temple_gates_have_two_numbers_in_front_of_their_menu() {
+        for ref_id in TEMPLE_GATES {
+            let context = SerdeContext::default();
+            WireEntityCatalog::install(&context).record_spawn(42, ref_id, WireEntityKind::TeleportGate { has_tax: false });
+            let plain = TargetEntityResult::success_teleport_gate(42, 0x0102, None);
+            assert!(plain.write_to(&mut BytesMut::new(), &context).is_err());
+            let result = plain.with_gate_crowd(3, 0x0104);
+            let mut bytes = BytesMut::new();
+            result.write_to(&mut bytes, &context).unwrap();
+            assert_eq!(bytes.as_ref(), [1, 42, 0, 0, 0, 3, 0, 4, 1, 2, 1, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(result.byte_size(), bytes.len());
+            let mut rest = &bytes[..];
+            let TargetEntityResult::Success(gate) = TargetEntityResult::read_from(&mut rest, &context).unwrap() else {
+                panic!("a gate answers with a success");
+            };
+            assert!(rest.is_empty());
+            assert_eq!((gate.gate_crowd, gate.gate_menu()), (Some((3, 0x0104)), Some((0x0102, None))));
+        }
+    }
+
+    #[test]
     fn unknown_ids_fail_before_serialization_guesses_a_layout() {
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context);
@@ -1643,6 +1701,7 @@ mod tests {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            gate_crowd: None,
             transport_menu: None,
         };
         let mut bytes = BytesMut::new();

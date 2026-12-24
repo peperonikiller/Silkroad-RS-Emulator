@@ -35,7 +35,7 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 
 Two kinds of gate exist.
 
-- **A building.** Outside, two buildings lead into the temple: 26993 in region 22347 (gate 171 to 173) and 26994 in region 21067 (gate 172 to 174). They use the normal travel menu and `705A`. The server now places both.
+- **A building.** Outside, two buildings lead into the temple: 26993 in region 22347 (gate 171 to 173) and 26994 in region 21067 (gate 172 to 174). They use the normal travel menu and `705A`. The server now places both. Their `B045` has two more u16 in front of the menu: traders with hunters, and thieves (`00DC6520`).
 - **A zone.** The meshes of the caves mark a surface with a name such as `GATE_DUNGEON_DH_OUT`. `EventZoneData.txt` ties the name to a gate in `TeleportData.txt`, and `TeleportLink.txt` says where it leads. The client has no request for this. The server moves a player who walks into the zone. This rule is **inferred**, not read.
 
 | Gates | From | To | Level |
@@ -81,12 +81,14 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 | Distance at which a part of a dungeon wakes up and falls asleep | 2500 and 3500 units | `game/player_activity.rs` |
 | Height within which a floor counts | 50 units | `OBJECT_VERTICAL_TOLERANCE` |
 | Gap between two doorways that still belong together | 40 units | `DOORWAY_GAP` in `silkroad-navmesh/src/dungeon.rs` |
+| The two temple buildings report 0 players of each job union. The client shows the numbers only from 30 together on (`00D16A90`) | 0 | `game/target.rs` |
 | Marker of a hunt in a cave points at the entrance in the field | | `game/quest.rs` |
 
 ## Not known or not built
 
 - What opens the gate from level 4 to level 5 of the tomb. The client has the texts "Gate of Sarin Tribe has opened" and "closed", but the condition is not in its files. Levels 5 and 6 stay closed until then.
 - How players get into the shrines, Flame Mountain and the Cave of Discipline.
+- How many players of each job union are in the temple. The server does not count them.
 - The 59 quests of the tomb.
 - The treasure boxes on level 2 of the tomb stand there but do nothing.
 - Pets walk straight to their owner and can cross a corner of a wall.

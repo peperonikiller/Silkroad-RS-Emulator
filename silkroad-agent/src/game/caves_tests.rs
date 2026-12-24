@@ -255,6 +255,14 @@ fn every_gate_of_the_real_caves_works_and_nobody_is_locked_in() {
         assert!(pairs.contains(&(a, b)) && pairs.contains(&(b, a)), "gates {a} and {b}");
     }
     assert!(pairs.contains(&(173, 171)) && pairs.contains(&(174, 172)));
+    // The buildings in front of the temple offer the way in from level 105 on.
+    let navmesh = app.world().resource::<Navmesh>();
+    for gate in [171, 172] {
+        assert!(is_open(&WorldData::teleports()[&gate], navmesh));
+        for (level, open) in [(104, false), (105, true)] {
+            assert_eq!(recovery::has_city_route(gate, level, 110, navmesh, &HashSet::new()), open);
+        }
+    }
     let resets = sent::<WorldReset>(&peer);
     assert!(resets >= pairs.len(), "{resets} of {}", pairs.len());
 
