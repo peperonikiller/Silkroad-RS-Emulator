@@ -139,6 +139,14 @@ impl Companions {
         self.known(owner).find(|active| active.pet == pet).map(|active| active.object.unique_id)
     }
 
+    /// Whether the owner sees this pet, or will again after loading.
+    pub(super) fn returns(&self, owner: Entity, pet: u64) -> bool {
+        self.shown_pet(owner, pet).is_some()
+            || Kind::ALL.iter().filter_map(|&kind| self.0.get(&(owner, kind))).any(|active| {
+                active.pet == pet && !active.ending && !active.wrecked()
+            })
+    }
+
     pub(super) fn get_mut(&mut self, owner: Entity, kind: Kind) -> Option<&mut Active> {
         self.0.get_mut(&(owner, kind))
     }

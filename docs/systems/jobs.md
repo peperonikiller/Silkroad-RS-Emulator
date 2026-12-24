@@ -131,6 +131,7 @@ The client has the models, names and shop lists of the merchants 42904 to 42914,
 | Experience for kills | None, until a daily limit is decided |
 | Places of the trade merchants | 25 to 60 units beside the neighbour in the table above |
 | Health of a transport | From the character data, full at every summon. It does not heal. Its defence is that of a creature of its level |
+| Kits for a transport | One of a kind per second |
 | Dismissal after a hit | Refused for 20 seconds |
 | Goods on the ground | Free for everybody at once. They scatter up to 40 units |
 | Distance for taking goods | The transport within 200 units of the drop |

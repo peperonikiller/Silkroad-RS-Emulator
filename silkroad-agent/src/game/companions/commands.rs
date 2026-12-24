@@ -39,8 +39,11 @@ use silkroad_protocol::inventory::{
 };
 use silkroad_protocol::world::JobType;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+/// Local choice: the pause between two cures or transport kits of one kind, as for other items.
+const CARE_PAUSE: Duration = Duration::from_secs(1);
 /// Local choice: extensions stop adding up at one year ahead.
 const LONGEST_LIFETIME: i64 = 365 * 24 * 60 * 60;
 
@@ -248,15 +251,18 @@ fn settle_one(
     }
     let shown = companions.shown_pet(change.player, change.pet.id);
     let trade = matches!(change.effect, Effect::Trade { .. });
-    if trade && (!owner.present() || shown.is_none()) {
+    let bag_operation = matches!(change.effect, Effect::Move(_) | Effect::Drop { .. });
+    // The client cannot learn of a change in the bag of a pet that never returns.
+    let moved = bag_operation && outcome == WriteOutcome::Stored;
+    let gone = moved && !companions.returns(change.player, change.pet.id);
+    if trade && (!owner.present() || shown.is_none()) || gone {
         // The shop that the answer refers to is closed by now.
         change.outcome = Some(WriteOutcome::Uncertain);
         return false;
     }
-    let bag_operation = matches!(change.effect, Effect::Move(_) | Effect::Drop { .. });
     // Nothing is sent about a destroyed transport, so it does not wait.
     let raid = matches!(change.effect, Effect::Raid { .. });
-    if !raid && !owner.present() || (bag_operation && shown.is_none()) {
+    if !raid && !owner.present() || (moved && shown.is_none()) {
         return true;
     }
     let Some(keeper) = owner.keeper.as_deref_mut() else { return false };
@@ -393,7 +399,9 @@ pub(super) fn use_items(
     mut ids: ResMut<EntityIdPool>,
     mut store: Store,
     settings: Res<GameConfig>,
+    time: Res<Time>,
 ) {
+    let now = time.elapsed();
     for event in requests.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
         let extras = settings.systems.pet_extras;
@@ -405,14 +413,19 @@ pub(super) fn use_items(
             continue;
         }
         let shown = |uid| companions.shown_active(event.player, uid);
-        let result = plan_use(&owner, &event.input, extras, |kind| companions.active(event.player, kind).is_some(), shown);
+        let result = plan_use(&owner, &event.input, (extras, now), |kind| companions.active(event.player, kind).is_some(), shown);
         match result {
             Err(error_code) => {
                 tracing::info!(slot = event.input.slot, kind = ?event.input.type_id, extra = event.input.extra.len(),
                     error_code, "704C companion item refused");
                 owner.client.send(ItemUseResponse::Failure { error_code });
             },
-            Ok(Use::Store { bag, pet, effect }) => store.submit(event.player, &mut owner, bag, pet, effect),
+            Ok(Use::Store { bag, pet, effect }) => {
+                if let (Effect::Care { .. }, Some(keeper)) = (&effect, owner.keeper.as_deref_mut()) {
+                    keeper.next_care.insert(event.input.kind(), now + CARE_PAUSE);
+                }
+                store.submit(event.player, &mut owner, bag, pet, effect);
+            },
             Ok(Use::Return(id)) => {
                 let summoned = owner.keeper.as_ref().and_then(|keeper| keeper.get(id)).is_some_and(|pet| {
                     companions.summon(event.player, *owner.entity, *owner.position, pet, &mut ids)
@@ -440,7 +453,7 @@ enum Use {
 fn plan_use<'a>(
     owner: &OwnerItem,
     request: &ItemUseRequest,
-    extras: bool,
+    (extras, now): (bool, Duration),
     summoned: impl Fn(Kind) -> bool,
     shown: impl Fn(u32) -> Option<&'a Active>,
 ) -> Result<Use, u16> {
@@ -494,6 +507,9 @@ fn plan_use<'a>(
         };
         if active.health(&pet) == 0 {
             return Err(INVALID_ITEM);
+        }
+        if care.is_some() && keeper.next_care.get(&request.kind()).is_some_and(|&next| now < next) {
+            return Err(REUSE_DELAY);
         }
         let amount = u32::try_from(reference.params[0]).unwrap_or(0);
         if care.is_some() {

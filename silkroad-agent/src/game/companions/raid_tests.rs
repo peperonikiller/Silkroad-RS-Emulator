@@ -12,6 +12,7 @@ use crate::comp::drop::Drop;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::npc::{NpcMenu, NPC};
+use crate::comp::player::Player;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{EntityReference, GameEntity, Health};
 use crate::agent::state::AgentStateQueue;
@@ -29,6 +30,7 @@ use silkroad_protocol::inventory::{
     InventoryOperation, InventoryOperationError as Error, InventoryOperationRequest as Operation,
     InventoryOperationResponseData as Reply,
 };
+use silkroad_game_base::SpawningState;
 use silkroad_protocol::jobs::JobProgress;
 use silkroad_protocol::world::{EntityBarUpdates, EntityBarsUpdate};
 use skrillax_server::DetachedPeer;
@@ -522,4 +524,72 @@ fn a_kit_and_a_hit_on_a_transport_both_count() {
     let pending = &game.app.world().resource::<Pending>().0;
     let gain = 30 + full / 10;
     assert!(matches!(pending[0].effect, Effect::Care { care: Care::Mend(paid), .. } if paid == gain));
+    game.answer(WriteOutcome::Stored);
+    // The next one works after a second, not as soon as the first is stored.
+    game.strike(thief, trader, 50);
+    let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(trader).unwrap();
+    let _ = bag.put_item_at(slot, kit);
+    bag.take_final_slots();
+    for (seconds, writes) in [(0, 0), (1, 1)] {
+        game.pause(seconds);
+        game.send(trader, ItemUseRequest { slot: 40, type_id, extra: uid.to_le_bytes().to_vec() });
+        assert_eq!(game.pending(), writes);
+    }
+}
+
+/// The owner loads while something else keeps the bag busy.
+fn sink_while_loading(game: &mut Game, hunter: Entity, thief: Entity) {
+    game.app.world_mut().get_mut::<PlayerInventory>(hunter).unwrap().quest_pending = true;
+    game.strike(thief, hunter, 1_000);
+    for state in [SpawningState::Loading, SpawningState::Finished] {
+        game.app.world_mut().get_mut::<Player>(hunter).unwrap().character.state = state;
+        game.app.update();
+        game.app.update();
+    }
+    assert!(game.cart(hunter).is_none() && game.pending() == 0, "nobody sees it again");
+}
+
+#[test]
+fn loading_does_not_save_the_goods_of_a_destroyed_transport() {
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    sink_while_loading(&mut game, hunter, thief);
+    game.app.world_mut().get_mut::<PlayerInventory>(hunter).unwrap().quest_pending = false;
+    game.app.update();
+    assert_eq!(game.pending(), 1);
+    game.answer(WriteOutcome::Stored);
+    game.app.update();
+    assert_eq!(game.ground(), [(30, 40, false), (31, 7, false)]);
+    let mut companions = game.app.world_mut().resource_mut::<Companions>();
+    assert!(companions.get_mut(hunter, Kind::Transport).is_none());
+    assert!(!game.keeper(hunter).leads_transport());
+}
+
+#[test]
+fn a_move_in_a_transport_that_never_returns_ends_the_wait() {
+    for (outcome, reloads) in [(WriteOutcome::Stored, 1), (WriteOutcome::Rejected, 0)] {
+        let mut game = road(true);
+        let (hunter, _h) = game.leader(1, HUNTER, &load());
+        let (thief, _t) = game.leader(2, THIEF, &[]);
+        let operation = Operation::DepositPetItem { pet: game.cart(hunter).unwrap(), inventory_slot: 18, pet_slot: 2 };
+        let pet = game.keeper(hunter).get(CART).unwrap().clone();
+        game.app.world_mut().get_mut::<PetKeeper>(hunter).unwrap().locked = true;
+        sink_while_loading(&mut game, hunter, thief);
+        let (_open, result) = tokio::sync::oneshot::channel();
+        game.app.world_mut().resource_mut::<Pending>().0.push(super::commands::Change {
+            player: hunter,
+            character: 1,
+            result: Ticket::Bag(result),
+            outcome: None,
+            bag: Vec::new().into(),
+            pet,
+            effect: Effect::Move(operation),
+        });
+        game.answer(outcome);
+        // A refused move changed nothing, so then the loss is stored next.
+        assert!(!game.app.world().resource::<Pending>().0.iter().any(|change| matches!(change.effect, Effect::Move(_))));
+        assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), reloads);
+        assert_eq!(game.keeper(hunter).locked, reloads == 1 || game.pending() == 1);
+    }
 }

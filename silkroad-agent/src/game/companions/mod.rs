@@ -45,6 +45,7 @@ use silkroad_protocol::mounts::{CompanionRequest, DismissPet, DismissPetResult, 
 
 const INVALID_ITEM: u16 = 0x1803;
 const LEVEL_TOO_LOW: u16 = 0x1810;
+const REUSE_DELAY: u16 = 0x185b;
 const BUSY: u16 = 0x181e;
 /// The pet of the scroll is dead or its time is over.
 const PET_IS_DEAD: u16 = 0x18a4;

@@ -268,11 +268,13 @@ pub(crate) struct PetKeeper {
     pub(super) unreadable: HashSet<u64>,
     /// The player has a job and could sell the goods of a transport.
     pub(crate) working: bool,
+    /// When cures and transport kits of a kind may be used again.
+    pub(super) next_care: HashMap<[u8; 4], std::time::Duration>,
 }
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true }
+        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, next_care: HashMap::new() }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {

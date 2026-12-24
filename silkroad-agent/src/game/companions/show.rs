@@ -45,8 +45,11 @@ pub(super) fn replicate(
         let transport = kind == Kind::Transport;
         // Nobody leads a transport without the outfit.
         active.ending |= transport && dress.side().is_none();
-        // A destroyed transport never comes back into view.
-        active.ending |= active.wrecked() && active.hidden;
+        // A destroyed transport never comes back into view. It stays until the
+        // loss of its goods is stored, see `raid::fall`.
+        let laden = keeper.as_deref().and_then(|keeper| keeper.get(active.pet)).is_some_and(|pet| pet.bag.items().next().is_some());
+        let sunk = active.wrecked() && active.hidden;
+        active.ending |= sunk && !laden;
         if let Some(keeper) = keeper.as_deref_mut().filter(|_| transport) {
             keeper.leading = !active.ending && scroll.is_some();
         }
@@ -64,6 +67,9 @@ pub(super) fn replicate(
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
             return false;
+        }
+        if sunk {
+            return true;
         }
         if recovering || player.character.state != SpawningState::Finished {
             if active.viewers.remove(&entity) {
