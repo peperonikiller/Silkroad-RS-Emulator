@@ -2,6 +2,7 @@
 //! players of other teams outside towns. `hostile_action_allowed` holds the
 //! rule. See docs/systems/free-pvp.md.
 use super::attack::{Fighter, hostile_action_allowed};
+use super::contest::{CONTESTS_OPEN, Contests};
 use super::party::Parties;
 use super::recovery::Recovery;
 use crate::comp::monster::Monster;
@@ -68,6 +69,14 @@ fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>) -> Fi
         team: pvp.map_or(0, FreePvp::team),
         // Without a position nobody can tell, so nobody may fight.
         in_town: position.is_none_or(|position| is_town(position.location().region())),
+        opponent: false,
+    }
+}
+
+fn set_opponents(source: &mut Option<Fighter>, target: &mut Option<Fighter>, contests: [Option<&Contests>; 2]) {
+    let opponents = CONTESTS_OPEN && matches!(contests, [Some(a), Some(b)] if a.opposes(b));
+    for fighter in [source, target].into_iter().flatten() {
+        fighter.opponent = opponents;
     }
 }
 
@@ -75,6 +84,7 @@ fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>) -> Fi
 #[derive(SystemParam)]
 pub(crate) struct Fighters<'w, 's> {
     players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>), With<Player>>,
+    contests: Query<'w, 's, &'static Contests, With<Player>>,
     monsters: Query<'w, 's, (), With<Monster>>,
     parties: Option<Res<'w, Parties>>,
 }
@@ -89,7 +99,8 @@ impl Fighters<'_, '_> {
     }
 
     pub(crate) fn allowed(&self, source: Entity, target: Entity) -> bool {
-        let (attacker, victim) = (self.get(source), self.get(target));
+        let (mut attacker, mut victim) = (self.get(source), self.get(target));
+        set_opponents(&mut attacker, &mut victim, [source, target].map(|player| self.contests.get(player).ok()));
         // Pets, NPCs and everything else that is no monster cannot be hurt by players.
         (attacker.is_none() || victim.is_some() || self.monsters.contains(target))
             && hostile_action_allowed(attacker, victim)
@@ -112,17 +123,20 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>)>;
 
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
-        let (player, monster, pvp) = kinds.get(entity).ok()?;
-        Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok())), monster))
+        let (player, monster, pvp, contests) = kinds.get(entity).ok()?;
+        Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok())), monster, contests))
     };
     match (get(source), get(target)) {
         // Pets and NPCs are neither.
-        (Some((Some(_), _)), Some((None, false))) => false,
-        (Some((source, _)), Some((target, _))) => hostile_action_allowed(source, target),
+        (Some((Some(_), ..)), Some((None, false, _))) => false,
+        (Some((mut source, _, a)), Some((mut target, _, b))) => {
+            set_opponents(&mut source, &mut target, [a, b]);
+            hostile_action_allowed(source, target)
+        }
         _ => false,
     }
 }

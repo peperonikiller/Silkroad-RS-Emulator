@@ -94,6 +94,28 @@ pub(crate) struct SystemsConfig {
     pub(crate) events: bool,
     pub(crate) item_links: bool,
     pub(crate) target_support: bool,
+    pub(crate) job_progress: bool,
+    pub(crate) job_robbery: bool,
+    pub(crate) pet_extras: bool,
+    pub(crate) avatar_options: bool,
+    pub(crate) item_lock: bool,
+    pub(crate) stall_network: bool,
+    pub(crate) titles: bool,
+    pub(crate) guild_wars: bool,
+    pub(crate) guild_roles: bool,
+    pub(crate) guild_crests: bool,
+    pub(crate) mercenaries: bool,
+    pub(crate) balloon_event: bool,
+    pub(crate) christmas_socks: bool,
+    pub(crate) prize_draw: bool,
+    pub(crate) egypt_temple: bool,
+    pub(crate) capture_the_flag: bool,
+    pub(crate) survival_arena: bool,
+    pub(crate) battle_arena: bool,
+    pub(crate) battlefield_of_infinity: bool,
+    pub(crate) vicious_shadows: bool,
+    pub(crate) dungeon_calls: bool,
+    pub(crate) fortress_war: bool,
 }
 
 impl SystemsConfig {
@@ -114,6 +136,28 @@ impl SystemsConfig {
             events: on,
             item_links: on,
             target_support: on,
+            job_progress: on,
+            job_robbery: on,
+            pet_extras: on,
+            avatar_options: on,
+            item_lock: on,
+            stall_network: on,
+            titles: on,
+            guild_wars: on,
+            guild_roles: on,
+            guild_crests: on,
+            mercenaries: on,
+            balloon_event: on,
+            christmas_socks: on,
+            prize_draw: on,
+            egypt_temple: on,
+            capture_the_flag: on,
+            survival_arena: on,
+            battle_arena: on,
+            battlefield_of_infinity: on,
+            vicious_shadows: on,
+            dungeon_calls: on,
+            fortress_war: on,
         }
     }
 
@@ -304,7 +348,7 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (15, 0) } else { (0, 15) });
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (37, 0) } else { (0, 37) });
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);

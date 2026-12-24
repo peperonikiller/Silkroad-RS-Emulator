@@ -18,6 +18,8 @@ pub(crate) struct Fighter {
     /// 0 without free PvP, otherwise the team of `FreePvpRequest`.
     pub team: u8,
     pub in_town: bool,
+    /// Both are on different sides of one open contest. Set by `opposing`.
+    pub opponent: bool,
 }
 
 /// This team fights everyone, also its own members (client 00A0D860).
@@ -25,14 +27,15 @@ const EVERYONE: u8 = 5;
 
 /// Gate for every attack, hostile skill, debuff and area effect. `None` is
 /// anything but a player. Players harm each other only while both have free
-/// PvP on and both are outside towns. Members of one team are allies. Nobody
+/// PvP on, or are opponents in an open contest, and both are outside towns. Members of one team are allies. Nobody
 /// harms themself, not even in the team that fights its own members.
 pub(crate) fn hostile_action_allowed(source: Option<Fighter>, target: Option<Fighter>) -> bool {
     let (Some(source), Some(target)) = (source, target) else { return true };
     source.id != target.id
-        && source.team != 0
-        && target.team != 0
-        && (source.team != target.team || source.team == EVERYONE)
+        && ((source.team != 0
+            && target.team != 0
+            && (source.team != target.team || source.team == EVERYONE))
+            || (source.opponent && target.opponent))
         && !source.in_town
         && !target.in_town
 }
@@ -210,7 +213,7 @@ impl Attack {
 fn players_fight_only_as_free_pvp_opponents_outside_towns() {
     let mut world = bevy::prelude::World::new();
     let ids = [world.spawn_empty().id(), world.spawn_empty().id()];
-    let at = |who: usize, team, in_town| Some(Fighter { id: ids[who], team, in_town });
+    let at = |who: usize, team, in_town| Some(Fighter { id: ids[who], team, in_town, opponent: false });
     for player in [at(0, 0, false), at(0, 1, false), at(0, 5, true)] {
         assert!(hostile_action_allowed(player, None));
         assert!(hostile_action_allowed(None, player));
@@ -226,4 +229,16 @@ fn players_fight_only_as_free_pvp_opponents_outside_towns() {
         }
         assert!(!hostile_action_allowed(at(0, a, false), at(0, a, false)), "{a} against themself");
     }
+}
+
+#[test]
+fn contest_opponents_fight_outside_towns_only() {
+    let mut world = bevy::prelude::World::new();
+    let ids = [world.spawn_empty().id(), world.spawn_empty().id()];
+    let at = |who: usize, in_town, opponent| Some(Fighter { id: ids[who], team: 0, in_town, opponent });
+    assert!(hostile_action_allowed(at(0, false, true), at(1, false, true)));
+    assert!(!hostile_action_allowed(at(0, false, true), at(1, false, false)));
+    assert!(!hostile_action_allowed(at(0, true, true), at(1, false, true)));
+    assert!(!hostile_action_allowed(at(0, false, true), at(1, true, true)));
+    assert!(!hostile_action_allowed(at(0, false, true), at(0, false, true)));
 }

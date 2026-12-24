@@ -61,6 +61,7 @@ pub(crate) mod inventory;
 pub(crate) mod reverse;
 pub(crate) mod item_chest;
 mod join;
+pub(crate) mod contest;
 pub(crate) mod crafting;
 pub(crate) mod free_pvp;
 pub(crate) mod withdrawal;
