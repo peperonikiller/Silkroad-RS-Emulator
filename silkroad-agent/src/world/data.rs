@@ -52,6 +52,7 @@ impl WorldData {
             tracing::warn!(%error, "Job tables are missing. Nobody can be promoted.");
         }
         crate::game::crafting::catalog::load(media_pk2, &items);
+        crate::game::avatar_options::load(media_pk2);
         crate::game::consignment::catalog::load(media_pk2);
         crate::game::devil::load(media_pk2, &items)?;
         let mut shop_group = Vec::new();

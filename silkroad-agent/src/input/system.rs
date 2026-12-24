@@ -265,6 +265,11 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::withdrawal::WithdrawMasteryRequest,
             silkroad_protocol::crafting::LearnRecipeRequest,
             silkroad_protocol::crafting::CraftRequest,
+            silkroad_protocol::avatar_options::AvatarOptionRequest,
+            silkroad_protocol::item_lock::LockToolRequest,
+            silkroad_protocol::item_lock::LockCodeRequest,
+            silkroad_protocol::item_lock::LockRequest,
+            silkroad_protocol::item_lock::LockCancel,
             Rotation
         ]
     );

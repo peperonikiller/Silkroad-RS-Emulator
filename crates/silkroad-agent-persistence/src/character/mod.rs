@@ -249,6 +249,8 @@ pub struct CharacterWorldItem {
     pub magic: [u64; 11],
     pub advanced: u8,
     pub sockets: [i64; 3],
+    /// Always false outside `character_items`.
+    pub locked: bool,
     pub durability: Option<u32>,
     pub reference_id: u32,
     pub upgrade_level: u8,

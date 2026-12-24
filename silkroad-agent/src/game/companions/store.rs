@@ -50,6 +50,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
             magic: std::array::from_fn(|i| magic.get(i).copied().unwrap_or_default() as u64),
             advanced: advanced.try_into().map_err(|_| invalid())?,
             sockets: sockets.try_into().map_err(|_| invalid())?,
+            locked: false,
             durability: durability.map(|value| value.max(0) as u32),
             reference_id: reference as u32,
             upgrade_level: upgrade.try_into().map_err(|_| invalid())?,

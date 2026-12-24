@@ -108,7 +108,7 @@ pub(crate) fn ticket(ref_id: u32, code: &str, amount: u32) -> silkroad_game_base
     silkroad_game_base::Item {
         magic: [0; 11],
         advanced: 0,
-        sockets: [-1; 3],
+        sockets: [-1; 3], locked: false,
         reference: Box::leak(Box::new(reference)),
         type_data: silkroad_game_base::ItemTypeData::Consumable { amount: amount as _ },
         variance: None,

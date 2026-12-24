@@ -1173,7 +1173,7 @@ fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
         item: Item {
             magic: [0; 11],
             advanced: 0,
-            sockets: [-1; 3],
+            sockets: [-1; 3], locked: false,
             reference,
             variance: None,
             type_data: ItemTypeData::Gold { amount: 1 },
