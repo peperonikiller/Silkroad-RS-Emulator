@@ -1,5 +1,6 @@
 """Generate local-only service settings once. Existing files are never overwritten."""
 import argparse
+import json
 import secrets
 from pathlib import Path
 
@@ -12,9 +13,13 @@ def main():
     args = parser.parse_args()
     if not 1024 <= args.db_port <= 65535:
         parser.error("Choose a database port between 1024 and 65535")
+    create(args.db_port)
+
+
+def create(db_port, data_dir=None, project=None):
     values = {
         "__DB_PASSWORD__": secrets.token_hex(24),
-        "__DB_PORT__": str(args.db_port),
+        "__DB_PORT__": str(db_port),
         "__CLUSTER_SECRET__": secrets.token_hex(32),
         "__ADMIN_TOKEN__": secrets.token_hex(32),
     }
@@ -28,6 +33,14 @@ def main():
     }
     for path in templates.rglob("*.toml"):
         outputs[ROOT / "configs" / path.relative_to(templates)] = path.read_text(encoding="utf-8")
+    if project:
+        outputs[ROOT / ".env"] += f"COMPOSE_PROJECT_NAME={project}\n"
+    if data_dir:
+        agent = ROOT / "configs/agent_server.toml"
+        outputs[agent] = outputs[agent].replace(
+            'data-location = "./Silkroad"',
+            "data-location = " + json.dumps(data_dir.as_posix(), ensure_ascii=False),
+        )
     if len(outputs) != 6:
         raise SystemExit("Expected five configuration templates")
     for path in outputs:
@@ -40,7 +53,7 @@ def main():
         with path.open("x", encoding="utf-8", newline="\n") as output:
             output.write(data)
         path.chmod(0o600)
-    print(f"Created local configuration for PostgreSQL on loopback port {args.db_port}")
+    print(f"Created local configuration for PostgreSQL on loopback port {db_port}")
 
 
 if __name__ == "__main__":

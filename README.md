@@ -8,6 +8,21 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 
 **Development priority** — get each interaction working with the official client, verify the result on the server, then bring the Rust client up to the same behavior. Read [AGENTS.md](AGENTS.md) before contributing. The F10 Item Mall is reserved for the final phase.
 
+## Start a local Windows server
+
+1. Install stable Rust for Windows x64 MSVC, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, Python 3.11 or newer, and Docker Desktop with Compose. Finish Docker Desktop's initial setup in Linux container mode. Make sure `cargo`, `docker` and either `py` or `python` work from a new terminal.
+2. Extract the entire [server release](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/latest) into a short writable path such as `C:\Games\RustyRoad-Server`. You can also use a fresh clone. Keep the hidden `.cargo` and `.sqlx` folders.
+3. Double-click **Start-RustyRoad.cmd**. On first use, choose your compatible iSRO 1.696 folder with Media, Data, Map and Particles PK2 files. Include Music.pk2 for Rust client downloads. If the archives are already in `Silkroad\`, the launcher uses them directly. No game files are included in the release.
+4. Wait for **RustyRoad is ready**. Choose **Rusty (Local)** in the Rust launcher on the same PC and register or sign in. The game gateway listens at `127.0.0.1:15779`. Check the [agent status](http://127.0.0.1:15337/status).
+
+The script builds from source, generates random local credentials once, starts PostgreSQL 16, applies pending migrations and starts the shard, game server, gateway, agent and launcher service. The first run needs Internet access for dependencies and the Docker image. All services use loopback. The launcher indexes the selected archives for local downloads unless you supply a separate `launcher-packs\` folder.
+
+**Stop and restart.** Press Enter in the server window and wait for saves to finish. PostgreSQL stays available. To stop it too, run `docker compose stop db` from the same folder. Double-click the same script for future starts. It reuses the original settings, database and accounts.
+
+**Keep your data.** A new installation gets a separate Docker volume. Back up the database, `.env` and generated `configs\` files before upgrading. Update the source in the same directory and keep the existing configuration and volume together. Never share generated settings or run `docker compose down -v` on a server whose data you want to keep.
+
+**Troubleshooting.** See `target\local-server\` for build and service logs. If port 55432 is occupied before first setup, run `Start-RustyRoad.cmd --db-port 55433` from Command Prompt. To change the game folder after setup, stop the server and edit `[game].data-location` in `configs/agent_server.toml`. If setup detects partial settings, restore the missing files from your backup. The shortcut is for local development. Use the manual procedure below for custom deployments.
+
 ## Academy and Honor
 
 [Local Academy testing](docs/academy.md) covers enrollment, graduation, Honor and the checks still needed with iSRO 1.696. Apply migration `20261228000003_academy_rewards.sql` before agent startup. Use paired builds on a disposable database for the optional rewards and panel.
@@ -73,7 +88,7 @@ The server decides when a cast succeeds, who receives a buff and when it ends. E
 
 For a two-player check, cast Grass Walk, have an observer move out of sight and back, then wait for expiry. The observer should see the active loop on return without a second cast. Check [visibility](silkroad-agent/src/game/visibility.rs) and [world entry](silkroad-agent/src/game/join.rs) if the effect disappears on re-entry. Some item updates only reach the owner, and spawn snapshots omit pre-existing hostile status masks. The [Rust playback guide](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/docs/skill-effects.md) lists the archive checks and outstanding live comparisons.
 
-## First run on Windows
+## Manual setup on Windows
 
 To build, install Git, current stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and the Windows SDK. To run the local server, also install Python 3.11 or newer and Docker Desktop with Compose, and supply your own compatible 1.696 game data. Keep the services and database on loopback.
 
@@ -125,6 +140,8 @@ Use one terminal per row, with the server checkout as the working directory. Wai
 Check the agent with `Invoke-RestMethod http://127.0.0.1:15337/status`. Use an official test client already configured for `127.0.0.1:15779`. The Rust launcher registers accounts with the selected server's launcher service. Never reuse a production password. Stop services in reverse order after players log out.
 
 ## Testing and contributions
+
+Run `python -m unittest discover -s tools -p test_start_local.py` for the local setup checks. These use temporary test settings and do not start services.
 
 To test a clean build, run step 1 in a fresh checkout before generating any configuration. The build should also succeed with a stale `DATABASE_URL` in the shell. Unset any explicit `SQLX_OFFLINE=false` override for this check.
 
