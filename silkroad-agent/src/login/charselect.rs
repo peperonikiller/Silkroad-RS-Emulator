@@ -426,6 +426,7 @@ pub(crate) fn handle_character_join_received(
             .to_global(),
             Heading::from(location.heading),
         );
+        let position = crate::game::arena::rescue(position, &player, &navmesh);
         let agent = Agent::from_character_data(character_data);
         let game_entity = GameEntity {
             ref_id: loaded.reference_id,

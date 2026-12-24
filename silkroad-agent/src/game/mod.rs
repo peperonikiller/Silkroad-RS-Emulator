@@ -40,6 +40,7 @@ mod action;
 pub(crate) mod companions;
 pub(crate) mod jobs;
 pub(crate) mod alchemy;
+pub(crate) mod arena;
 pub(crate) mod attendance;
 pub(crate) mod attack;
 pub(crate) mod chest;
@@ -125,6 +126,7 @@ impl Plugin for GamePlugin {
         events::install(app);
         avatar_options::install(app);
         item_lock::install(app);
+        arena::install(app);
         stall::install(app);
         consignment::install(app);
         party_guide::install(app);

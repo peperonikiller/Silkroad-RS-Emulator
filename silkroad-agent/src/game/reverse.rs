@@ -79,7 +79,7 @@ fn encode(index: u8, pos: Position) -> ReversePoint {
 
 pub(crate) fn allowed(pos: &Position, navmesh: &Navmesh) -> bool {
     let region = pos.position().region();
-    !region.is_dungeon() && navmesh.mesh_ref_for(region).is_some()
+    !region.is_dungeon() && !super::arena::contains(region) && navmesh.mesh_ref_for(region).is_some()
 }
 
 async fn save(db: sqlx::PgPool, character: u32, p: ReversePoint) -> bool {

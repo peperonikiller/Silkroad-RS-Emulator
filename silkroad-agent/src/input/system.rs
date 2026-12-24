@@ -281,6 +281,9 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::item_lock::LockCodeRequest,
             silkroad_protocol::item_lock::LockRequest,
             silkroad_protocol::item_lock::LockCancel,
+            silkroad_protocol::battle_arena::BattleArenaRequest,
+            silkroad_protocol::survival_arena::SurvivalRequest,
+            silkroad_protocol::survival_arena::RankingRequest,
             Rotation
         ]
     );

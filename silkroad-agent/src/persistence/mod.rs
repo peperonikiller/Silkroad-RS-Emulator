@@ -73,6 +73,10 @@ mod queue;
 pub(crate) use paired::{BalanceHold, BalanceWrite, HeldForReload, PairedWrite};
 pub(crate) use queue::{retry_rolled_back, ProgressionWrites, WriteOutcome};
 
+/// Stores a player who leaves the game.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct LastSave;
+
 #[derive(Resource, Default)]
 pub(crate) struct VitalWrites {
     held_balances: paired::HeldBalances,
@@ -140,7 +144,7 @@ impl Plugin for PersistencePlugin {
             .init_resource::<VitalWrites>()
             .init_resource::<ProgressionWrites>()
             .add_systems(Update, queue::end_failed_sessions)
-            .add_systems(PostUpdate, (apply_changes_combined, record_character_logout))
+            .add_systems(PostUpdate, (apply_changes_combined.in_set(LastSave), record_character_logout))
             .add_systems(PostUpdate, save_inventory_changes.before(apply_changes_combined))
             .add_systems(
                 PostUpdate,

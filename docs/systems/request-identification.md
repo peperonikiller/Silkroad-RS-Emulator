@@ -15,6 +15,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `7461`, `7462`, `7463` | Stall network: search, close, buy | see [stalls](stalls.md) | stall network window, `00D48AC0`, `00D48BA0`, `00D48990` | `B461`, `B462`, `B463` | read. See [stalls](stalls.md) |
 | `7602` | Wears a title, or links titles in chat | u8 1, u32 title; or u8 2, chat kind, text recipient (kind 2), u8 count, u32 each | title window `00F63CB0`, `00F63DB0`, chat `00A74140` | `B602` | read. See [titles](titles.md) |
 | `7539` | Party location pin | u16 region, three f32 | world map, `00F98A96` | `B539`, others get `3540` | read. See [party guide](party-guide.md) |
+| `74D3` | Battle arena, register or cancel | u8 2 to cancel; or u8 1, u8 type, u8 rule and member IDs | NPC menu entry 3A, `00D2E32F`, `00E40350` | `34D2` | read. See [battle arena](battle-arena.md) |
 
 ## Belongs to a missing system
 
@@ -25,8 +26,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `70DB` | Cancels collecting a quest item | u32 | cancel of the progress bar, `00D3CE20` | `B0DB`: 1, u32; or u16 code | Quest collection. The start is not built |
 | `7450` | Rename after a server merge | u8 1 or 2, text old, text new; or u8 3, text to check | character selection, `00FE6800`, `00FE8BE0` | `B450` | Server merge. Not useful on one server |
 | `7451` | Opens the storage of the former server | u32 NPC, text server name | NPC menu, `00D2BBE5` | `B451`: 2, u16 code | Server merge. Not useful on one server |
-| `74B2` | Capture the flag, register or cancel | empty | NPC menu entry 38, `00D2E18E` | no handler found | Flag event |
-| `74D3` | Battle arena | u8 to cancel; or three u8 and member IDs from the rules window | NPC menu entry 3A `00D2E32F`, `00E40350` | no handler for `B4D3` found | Battle arena |
+| `74B2` | Capture the flag, register or cancel | empty | NPC menu entry 38, `00D2E18E` | `34B1`. See [capture the flag](capture-the-flag.md) | Flag event |
 | `74DF` | List of temple points | u8 0, u32 NPC; or u8 1 | temple NPC, `00D47CD0` | `B4DF`: u8, two groups of nine u8, u32, u32; or 1, u8 | See [Egypt temple](egypt-temple.md) |
 | `74E0` | Refreshes temple points | empty | temple window, `00D47C30` | `B4E0`: four u32 | See [Egypt temple](egypt-temple.md) |
 | `7519` | Summons party members | u32 NPC | NPC menu entry 3D, `00D48EF0` | `B519`: 1, u8 count, rows of u32, u8, u8, u16; or u16 code | Party summon, with `751A` and `751C` |

@@ -141,11 +141,41 @@ pub struct TargetNPCData {
     talk_options: Option<InteractOptions>,
 }
 
-#[derive(Clone, Deserialize, Serialize, ByteSize, Debug, PartialEq, Eq)]
+/// Reader 00DC6520. The mask and the kind of NPC decide about the middle parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StandardNpcTargetMenu {
     pub option_mask: u64,
     pub flag_war: u8,
+    /// Read exactly when the mask has the battle arena bit. The meaning of the
+    /// second word that follows is unknown, so it is always 0.
+    pub battle_arena: u16,
+    /// Read exactly for `NPC_SURVIVAL_ARENA_MANAGER`.
+    pub survival_arena: Option<SurvivalMenu>,
     pub fortress_tax: i16,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenu {
+    pub entries: Vec<SurvivalMenuEntry>,
+}
+
+/// One kind of survival arena in the menu of its manager.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenuEntry {
+    /// 0 party, 1 solo.
+    pub kind: u8,
+    pub open: Option<SurvivalMenuOpen>,
+    /// Past seasons that the ranking window offers. 0 and 0 offers none, and
+    /// the window calls the current one season 1 (00E310F0).
+    pub first_season: u16,
+    pub last_season: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenuOpen {
+    pub state: u8,
+    /// Seconds after midnight.
+    pub closes: Option<u32>,
 }
 
 impl StandardNpcTargetMenu {
@@ -153,8 +183,51 @@ impl StandardNpcTargetMenu {
         Self {
             option_mask,
             flag_war: 0,
+            battle_arena: 0,
+            survival_arena: None,
             fortress_tax: 0,
         }
+    }
+
+    fn has_battle_arena(&self) -> bool {
+        self.option_mask & (1 << crate::battle_arena::NPC_MENU_BIT_BATTLE_ARENA) != 0
+    }
+}
+
+impl ByteSize for StandardNpcTargetMenu {
+    fn byte_size(&self) -> usize {
+        let arena = if self.has_battle_arena() { 4 } else { 0 };
+        11 + arena + self.survival_arena.as_ref().map_or(0, ByteSize::byte_size)
+    }
+}
+
+impl Serialize for StandardNpcTargetMenu {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.option_mask.write_to(writer, ctx)?;
+        self.flag_war.write_to(writer, ctx)?;
+        if self.has_battle_arena() {
+            self.battle_arena.write_to(writer, ctx)?;
+            0u16.write_to(writer, ctx)?;
+        }
+        if let Some(entries) = &self.survival_arena {
+            entries.write_to(writer, ctx)?;
+        }
+        self.fortress_tax.write_to(writer, ctx)
+    }
+}
+
+/// Reads every NPC but the survival arena manager, whose kind the packet does
+/// not tell.
+impl Deserialize for StandardNpcTargetMenu {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        let mut menu = Self::new(u64::read_from(reader, ctx)?);
+        menu.flag_war = u8::read_from(reader, ctx)?;
+        if menu.has_battle_arena() {
+            menu.battle_arena = u16::read_from(reader, ctx)?;
+            u16::read_from(reader, ctx)?;
+        }
+        menu.fortress_tax = i16::read_from(reader, ctx)?;
+        Ok(menu)
     }
 }
 
@@ -427,12 +500,16 @@ impl TargetEntityResult {
     }
 
     pub fn success_standard_npc_with_mask(unique_id: u32, option_mask: u64) -> Self {
+        Self::success_standard_npc_with_menu(unique_id, StandardNpcTargetMenu::new(option_mask))
+    }
+
+    pub fn success_standard_npc_with_menu(unique_id: u32, menu: StandardNpcTargetMenu) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
             health: None,
             monster_data: None,
             npc_data: None,
-            standard_npc_menu: Some(StandardNpcTargetMenu::new(option_mask)),
+            standard_npc_menu: Some(menu),
             gate_menu: None,
         })
     }

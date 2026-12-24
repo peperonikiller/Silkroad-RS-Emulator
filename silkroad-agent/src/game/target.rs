@@ -84,6 +84,7 @@ pub(crate) fn player_update_target(
     mut reader_target: MessageReader<PlayerInputEvent<TargetEntity>>,
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
+    arenas: super::arena::Menus,
 ) {
     // The 1.696 store can close the dialogue and request the shop in the
     // same input batch. Keep only the selection, never the old OpenShop.
@@ -168,7 +169,8 @@ pub(crate) fn player_update_target(
                         let result = match npc.menu {
                             NpcMenu::Special => TargetEntityResult::success_npc(target.unique_id),
                             NpcMenu::Standard | NpcMenu::Shop => {
-                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, mask)
+                                let menu = arenas.menu(entity, target_entity, mask);
+                                TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu)
                             },
                         };
                         client.send(TargetEntityResponse::new(result));

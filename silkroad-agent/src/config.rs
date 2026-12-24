@@ -73,6 +73,8 @@ pub(crate) struct GameConfig {
     pub(crate) systems: SystemsConfig,
     #[serde(default)]
     pub(crate) events: crate::game::events::config::EventsConfig,
+    #[serde(default)]
+    pub(crate) arena: crate::game::arena::ArenaConfig,
 }
 
 /// Every system is on unless its owner turns it off with `<name> = false`.
