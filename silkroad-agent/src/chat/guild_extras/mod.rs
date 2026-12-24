@@ -164,7 +164,7 @@ struct Raise {
 }
 
 #[derive(Resource)]
-pub(super) struct Work {
+pub(crate) struct Work {
     jobs: Vec<Job>,
     raises: Vec<Raise>,
     attempts: Throttle,
@@ -181,7 +181,7 @@ impl Default for Work {
 }
 
 impl Work {
-    fn busy(&self, player: Entity) -> bool {
+    pub(crate) fn busy(&self, player: Entity) -> bool {
         self.jobs.iter().any(|job| job.player == player) || self.raises.iter().any(|job| job.player == player)
     }
 }

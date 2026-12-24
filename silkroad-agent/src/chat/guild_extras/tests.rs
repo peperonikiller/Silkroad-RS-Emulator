@@ -156,6 +156,40 @@ fn a_contribution_takes_the_points_at_once_and_returns_them_when_refused() {
 }
 
 #[test]
+fn contributing_and_withdrawing_skills_exclude_each_other() {
+    use crate::comp::mastery::MasteryKnowledge;
+    use crate::comp::skill::SkillBook;
+    use crate::persistence::PersistenceCollection;
+    use silkroad_protocol::withdrawal::{WithdrawSkillReply, WithdrawSkillRequest};
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    app.world_mut().resource_mut::<GameConfig>().systems.item_extras = true;
+    app.init_resource::<crate::game::inventory::checkout::Pending>();
+    crate::game::withdrawal::install(&mut app);
+    let (player, peer) = master(&mut app, 1, 9, 0.0);
+    app.world_mut().entity_mut(player).insert((
+        SkillBook::new(&[]),
+        MasteryKnowledge::new(&[]),
+        PersistenceCollection::<SkillBook>::default(),
+    ));
+    let withdraw = WithdrawSkillRequest { skill: 3, keep: 0, potion: 3828 };
+    ask(&mut app, player, ContributeRequest { amount: 60 });
+    // Without the guard this would look up the skill, which the test has no data for.
+    ask(&mut app, player, withdraw);
+    assert_eq!(received::<WithdrawSkillReply>(&peer).len(), 1);
+    assert_eq!(points(&app, player), 40);
+    answer(&mut app, Some(Settled::Refused(NOT_DONE)));
+    assert_eq!(points(&app, player), 100, "the refused points came back once");
+    // The other way round the bag is locked until the withdrawal is stored.
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(5));
+    app.world_mut().get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
+    received::<ContributeReply>(&peer);
+    ask(&mut app, player, ContributeRequest { amount: 60 });
+    assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: BUSY }]);
+    assert!(idle(&app) && points(&app, player) == 100);
+}
+
+#[test]
 fn a_stored_contribution_is_acknowledged_and_an_unknown_one_is_never_returned() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);

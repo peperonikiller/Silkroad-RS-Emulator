@@ -478,6 +478,41 @@ fn party_members_can_still_choose_to_fight_each_other() {
 }
 
 #[test]
+fn players_cannot_hurt_a_pet_but_monsters_still_hurt_players() {
+    let mut app = arena();
+    app.add_systems(Update, crate::game::damage::handle_damage);
+    let (a, _pa) = player(&mut app, 1, 1, field(0.));
+    let monster = mob(&mut app, 2, field(0.));
+    let pet = body(&mut app, 3, field(0.));
+    let skill = strike(vec![]);
+    hit(&mut app, a, pet, 30, skill);
+    hit(&mut app, a, monster, 30, skill);
+    step(&mut app, 10);
+    assert_eq!((hp(&app, pet), hp(&app, monster), hp(&app, a)), (100, 70, 100));
+    hit(&mut app, monster, a, 30, skill);
+    step(&mut app, 10);
+    assert_eq!(hp(&app, a), 70);
+}
+
+/// A trade or a stall gives no protection by itself. A stall is safe because it stands in a town.
+#[test]
+fn a_held_bag_does_not_stop_a_fight() {
+    let mut app = arena();
+    app.add_systems(Update, crate::game::damage::handle_damage);
+    let (a, _pa) = player(&mut app, 1, 1, field(0.));
+    let (trader, _pb) = player(&mut app, 2, 2, field(0.));
+    let (seller, _pc) = player(&mut app, 3, 2, jangan());
+    for (target, market) in [(trader, false), (seller, true)] {
+        let mut bag = crate::comp::inventory::PlayerInventory::for_test(20);
+        (bag.exchange_held, bag.market_held) = (!market, market);
+        put(&mut app, target, bag);
+        hit(&mut app, a, target, 200, strike(vec![]));
+    }
+    step(&mut app, 10);
+    assert_eq!((hp(&app, trader), hp(&app, seller)), (0, 100));
+}
+
+#[test]
 fn capes_match_the_teams_of_the_request() {
     let capes = [PvpCape::None, PvpCape::Red, PvpCape::Gray, PvpCape::Blue, PvpCape::White, PvpCape::Yellow];
     for (team, cape) in (0..).zip(capes) {
@@ -493,11 +528,12 @@ fn an_attack_request_follows_the_same_rule() {
     let (neutral, _pc) = player(&mut app, 3, 0, field(0.));
     let (sheltered, _pd) = player(&mut app, 4, 2, jangan());
     let monster = mob(&mut app, 5, field(0.));
+    let pet = body(&mut app, 6, field(0.));
     app.world_mut()
         .run_system_once(move |kinds: Kinds, positions: Query<&mut Position>| {
             let may = |target: EntityReference| may_attack(a.0, target.0, &kinds, &positions);
             assert!(may(foe) && may(monster));
-            assert!(!may(neutral) && !may(sheltered));
+            assert!(!may(neutral) && !may(sheltered) && !may(pet));
             assert!(!may_attack(neutral.0, foe.0, &kinds, &positions));
             assert!(!may_attack(a.0, Entity::PLACEHOLDER, &kinds, &positions));
         })

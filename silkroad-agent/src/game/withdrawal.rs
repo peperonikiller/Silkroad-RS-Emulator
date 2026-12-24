@@ -2,6 +2,7 @@
 //! The client opens its window without a packet when the potion is used, and
 //! asks with 7202 or 7203. See docs/systems/item-extras.md.
 use crate::agent::state::PerformingSkill;
+use crate::chat::guild_extras::Work as GuildWork;
 use crate::comp::exp::SP;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
@@ -32,7 +33,7 @@ mod tests;
 /// The items for which the client opens the window (00C91760).
 const POTIONS: [u32; 3] = [3828, 24440, 41619];
 
-pub(super) fn install(app: &mut App) {
+pub(crate) fn install(app: &mut App) {
     app.add_message::<PlayerInputEvent<WithdrawSkillRequest>>()
         .add_message::<PlayerInputEvent<WithdrawMasteryRequest>>()
         .add_systems(
@@ -98,6 +99,7 @@ fn handle(
         Option<&ActiveStatusEffects>,
         (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>),
     )>,
+    guild: Option<Res<GuildWork>>,
     mut store: checkout::Store,
     mut cmd: Commands,
 ) {
@@ -115,7 +117,10 @@ fn handle(
         else {
             continue;
         };
-        if returning || casting || held || bag.busy() || health.is_dead() || player.character.state != SpawningState::Finished {
+        // A contribution already took its points from the balance. If the guild
+        // refuses it they come back, and a balance planned now would lack them.
+        let contributing = guild.as_ref().is_some_and(|work| work.busy(entity));
+        if contributing || returning || casting || held || bag.busy() || health.is_dead() || player.character.state != SpawningState::Finished {
             ask.refuse(client, codes::UNKNOWN);
             continue;
         }

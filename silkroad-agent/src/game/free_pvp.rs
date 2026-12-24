@@ -74,6 +74,7 @@ fn fighter(pvp: Option<&FreePvp>, position: Option<&Position>) -> Fighter {
 #[derive(SystemParam)]
 pub(crate) struct Fighters<'w, 's> {
     players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>), With<Player>>,
+    monsters: Query<'w, 's, (), With<Monster>>,
     parties: Option<Res<'w, Parties>>,
 }
 
@@ -87,7 +88,10 @@ impl Fighters<'_, '_> {
     }
 
     pub(crate) fn allowed(&self, source: Entity, target: Entity) -> bool {
-        hostile_action_allowed(self.get(source), self.get(target))
+        let (attacker, victim) = (self.get(source), self.get(target));
+        // Pets, NPCs and everything else that is no monster cannot be hurt by players.
+        (attacker.is_none() || victim.is_some() || self.monsters.contains(target))
+            && hostile_action_allowed(attacker, victim)
     }
 
     /// Both are players and may fight.
@@ -111,11 +115,13 @@ pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option
 
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
-        let (player, _, pvp) = kinds.get(entity).ok()?;
-        Some(player.then(|| fighter(pvp, positions.get(entity).ok())))
+        let (player, monster, pvp) = kinds.get(entity).ok()?;
+        Some((player.then(|| fighter(pvp, positions.get(entity).ok())), monster))
     };
     match (get(source), get(target)) {
-        (Some(source), Some(target)) => hostile_action_allowed(source, target),
+        // Pets and NPCs are neither.
+        (Some((Some(_), _)), Some((None, false))) => false,
+        (Some((source, _)), Some((target, _))) => hostile_action_allowed(source, target),
         _ => false,
     }
 }
