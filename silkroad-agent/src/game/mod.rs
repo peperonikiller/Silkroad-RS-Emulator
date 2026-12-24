@@ -44,6 +44,7 @@ pub(crate) mod attack;
 pub(crate) mod chest;
 pub(crate) mod combat_stats;
 mod damage;
+pub(crate) mod consignment;
 mod daylight;
 mod friends;
 pub(crate) mod guild_storage;
@@ -78,6 +79,7 @@ pub(crate) mod recovery;
 mod scroll;
 mod spawn;
 pub(crate) mod starter_gear;
+pub(crate) mod stall;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
@@ -95,6 +97,8 @@ impl Plugin for GamePlugin {
         companions::install(app);
         prompts::install(app);
         guild_storage::install(app);
+        stall::install(app);
+        consignment::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

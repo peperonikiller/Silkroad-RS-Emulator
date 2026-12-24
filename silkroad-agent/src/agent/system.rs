@@ -449,7 +449,7 @@ pub(crate) fn action(
                 // Check both before announcing a draw and at release. A save
                 // or exchange can start during preparation. Reject before
                 // spending MP, HP or ammo, and stop auto-attack retries.
-                if inventory.is_some_and(|bag| bag.exchange_held || (cost.uses_ammo() && bag.busy())) {
+                if inventory.is_some_and(|bag| bag.exchange_held || bag.market_held || (cost.uses_ammo() && bag.busy())) {
                     if let Some(client) = client {
                         client.send(PerformActionResponse::Stop(PerformActionError::Completed));
                     }

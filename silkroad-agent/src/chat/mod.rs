@@ -1,7 +1,7 @@
 mod system;
 mod mail;
 mod attachment;
-mod limits;
+pub(crate) mod limits;
 #[cfg(test)]
 mod fixture;
 pub(crate) mod guild;

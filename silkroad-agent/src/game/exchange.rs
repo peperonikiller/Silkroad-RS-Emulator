@@ -5,6 +5,9 @@ mod input;
 mod settlement;
 mod world;
 
+// Stalls and the consignment market move items and gold the same way.
+pub(super) use settlement::{storage, CommitError, Outcome, Participant, Snapshot};
+
 #[cfg(feature = "player-exchange")]
 pub(crate) use input::classify;
 

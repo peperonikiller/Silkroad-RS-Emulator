@@ -4,11 +4,14 @@ pub mod auth;
 pub mod character;
 pub mod chat;
 pub mod guild_extras;
+#[cfg(test)]
+mod codec_test;
 pub mod local_guild;
 pub mod mail;
 pub mod combat;
 pub mod community;
 pub mod companions;
+pub mod consignment;
 pub mod gm;
 pub mod exchange;
 pub mod inventory;
@@ -22,6 +25,7 @@ pub mod quest;
 pub mod runtime;
 pub mod skill;
 pub mod spawn;
+pub mod stall;
 pub mod wire_entity;
 pub mod world;
 
