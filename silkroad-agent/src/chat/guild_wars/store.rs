@@ -23,7 +23,7 @@ pub(super) async fn read_open(db: &mut PgConnection) -> Result<Vec<Stored>, sqlx
     type Row = (i32, i32, i32, String, String, i16, i32, i32, Option<i64>);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT w.id, w.guild_a, w.guild_b, a.name::text, b.name::text, w.victory, w.points_a, w.points_b,
-           greatest(ceil(extract(epoch FROM w.ends_at - now())), 0)::bigint
+           CASE WHEN w.ends_at IS NOT NULL THEN greatest(ceil(extract(epoch FROM w.ends_at - now())), 0)::bigint END
          FROM local_guild_war w JOIN local_guild a ON a.id = w.guild_a JOIN local_guild b ON b.id = w.guild_b
          WHERE w.ended_at IS NULL ORDER BY w.id",
     )

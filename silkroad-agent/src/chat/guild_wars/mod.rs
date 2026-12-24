@@ -81,10 +81,6 @@ impl War {
         self.guilds.iter().position(|own| *own == guild)
     }
 
-    fn between(&self, one: u32, other: u32) -> bool {
-        one != other && self.side(one).is_some() && self.side(other).is_some()
-    }
-
     fn leader(&self) -> u32 {
         match self.points[0].cmp(&self.points[1]) {
             std::cmp::Ordering::Greater => self.guilds[0],
