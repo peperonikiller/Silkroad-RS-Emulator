@@ -7,7 +7,7 @@ const MAX_LENGTH: usize = 12;
 /// Letters, digits and the underscore are accepted. Anything else could imitate
 /// system text or be unreadable for other players. Characters that already have
 /// another name keep it, this only applies to new ones.
-pub(super) fn check_new_name(name: &str) -> Result<(), CharacterListError> {
+pub(crate) fn check_new_name(name: &str) -> Result<(), CharacterListError> {
     if name.chars().count() > MAX_LENGTH {
         return Err(CharacterListError::NameTooLong);
     }

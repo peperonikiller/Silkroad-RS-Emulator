@@ -36,6 +36,8 @@ pub(crate) struct Directory(
     pub HashMap<Entity, (u32, String)>,
     HashMap<Entity, Prompt>,
     pub(super) HashMap<Entity, super::guild_extras::Offer>,
+    /// Guilds that must be read again.
+    std::collections::HashSet<u32>,
 );
 use silkroad_protocol::party::InvitationAnswer;
 #[derive(bevy::ecs::system::SystemParam)]
@@ -90,6 +92,14 @@ impl Directory {
     pub(crate) fn has_prompt(&self, e: Entity) -> bool {
         self.1.contains_key(&e) || self.2.contains_key(&e)
     }
+    /// Show this guild again to every member who is here, and to its allies.
+    pub(crate) fn reload(&mut self, guild: u32) {
+        self.3.insert(guild);
+    }
+    #[cfg(test)]
+    pub(crate) fn reloads(&self, guild: u32) -> bool {
+        self.3.contains(&guild)
+    }
     fn update(&mut self, entity: Entity, state: &GuildState) {
         if state.grade > 0 {
             self.0.insert(entity, (state.guild, state.name.clone()));
@@ -99,7 +109,7 @@ impl Directory {
     }
 }
 #[derive(Resource)]
-pub(super) struct Queue {
+pub(crate) struct Queue {
     // Clients that sent the private guild request in this session. Only they
     // may receive GuildState, the official client has no handler for it.
     local: std::collections::HashSet<Entity>,
@@ -144,6 +154,16 @@ impl Default for Queue {
 impl Queue {
     fn founding(&self, player: Entity) -> bool {
         self.foundings.iter().any(|job| job.player == player)
+    }
+
+    /// Whether this guild is voting for a new master.
+    pub(crate) fn votes(&self, guild: u32) -> bool {
+        self.elections.contains_key(&guild)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_vote(&mut self, guild: u32) {
+        self.elections.insert(guild, Election::new(1, Vec::new(), Duration::ZERO));
     }
 
     /// Reads these guilds again and tells their online members what changed.
@@ -474,7 +494,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
     Ok(states)
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     (3..=16).contains(&name.len())
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -650,6 +670,18 @@ pub(super) fn handle(
                     argument: String::new(),
                 },
             ));
+        }
+    }
+    for guild in std::mem::take(&mut directory.3) {
+        if extras {
+            q.stale.insert(guild as i32);
+            continue;
+        }
+        for (&e, _) in directory.0.iter().filter(|(_, own)| own.0 == guild) {
+            if players.contains(e) && !q.jobs.iter().any(|(actor, _)| *actor == e) {
+                let request = GuildRequest { op: REFRESH, guild: 0, argument: String::new() };
+                q.jobs.push_back((e, request));
+            }
         }
     }
     // The shared 3080 answer has no invitation ID. Only route it to the

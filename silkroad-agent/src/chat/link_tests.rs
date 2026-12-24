@@ -181,3 +181,19 @@ fn a_linked_line_keeps_only_whole_marks() {
     assert_eq!(marks("\u{2}7\u{3}\u{2}\u{3}\u{2}+8\u{3}\u{2}9\u{3}"), [7, 9]);
     assert_eq!(linked_line(&format!("\u{2}7\u{3}{}", "x".repeat(300))), None);
 }
+
+#[test]
+fn a_blocked_whisper_brings_no_items_either() {
+    use crate::game::block_list::BlockList;
+    use silkroad_protocol::block_list::BlockKind;
+
+    let mut app = app(true);
+    let (writer_, writer_peer) = writer(&mut app, 1, "Writer");
+    let (reader, reader_peer) = writer(&mut app, 2, "Reader");
+    app.world_mut().entity_mut(reader).insert(BlockList::for_test(BlockKind::Whisper, 1, "Writer"));
+    let link = create(&mut app, writer_, &writer_peer, 17).unwrap();
+    announce(&mut app, writer_, "Reader", &[link]);
+    whisper(&mut app, writer_, "Reader", &format!("\u{2}{link}\u{3}"));
+    app.update();
+    assert!(reader_peer.sent().is_none());
+}

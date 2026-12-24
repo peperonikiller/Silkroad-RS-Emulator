@@ -188,13 +188,14 @@ pub struct CharacterSpawn {
     pub gm: bool,
     pub unknown_19: u32,
     pub hotkeys: Vec<HotbarItem>,
-    pub unknown_20: u8,
-    pub auto_hp: u16,
-    pub auto_mp: u16,
-    pub auto_pill: u16,
-    pub potion_delay: u8,
-    pub blocked_players: Vec<String>,
+    /// Names the character blocks (0x00DD82D0, 0x00DDCF90 and 0x00DD9840).
+    pub blocked_mail: Vec<String>,
+    pub blocked_whispers: Vec<String>,
+    pub blocked_party_matching: Vec<String>,
+    pub unknown_20: u32,
     pub unknown_21: u32,
+    pub unknown_22: u8,
+    pub unknown_23: u8,
     /// Active Attendance Event milestones (`sro_client.exe v1.696 @ 0x00DD8BEF -> 0x006D7A70`).
     /// When `time` (server clock) falls within `[start_date..=end_date]` of an active entry,
     /// the client automatically enables the Attendance HUD icon (`0xA9`) and populates `0xAA`.
@@ -265,11 +266,6 @@ impl CharacterSpawn {
         jid: u32,
         gm: bool,
         hotkeys: Vec<HotbarItem>,
-        auto_hp: u16,
-        auto_mp: u16,
-        auto_pill: u16,
-        potion_delay: u8,
-        blocked_players: Vec<String>,
     ) -> Self {
         CharacterSpawn {
             time,
@@ -333,13 +329,13 @@ impl CharacterSpawn {
             gm,
             unknown_19: HotbarItem::wire_size(&hotkeys),
             hotkeys,
-            unknown_20: 0,
-            auto_hp,
-            auto_mp,
-            auto_pill,
-            potion_delay,
-            blocked_players,
-            unknown_21: 0x9f000000,
+            blocked_mail: Vec::new(),
+            blocked_whispers: Vec::new(),
+            blocked_party_matching: Vec::new(),
+            unknown_20: 0x0001_0001,
+            unknown_21: 2,
+            unknown_22: 0,
+            unknown_23: 0x9f,
             attendance_events: Vec::new(),
         }
     }
@@ -1240,6 +1236,43 @@ pub(crate) mod tests {
         let decoded = GroupEntitySpawnData::read_from(&mut cursor, &decode_ctx).unwrap();
         assert_eq!(cursor.position() as usize, bytes.len());
         assert_eq!(decoded.content.len(), 3);
+    }
+
+    /// 0x00DD8680 reads the hot keys, three name lists, two u32 and two u8,
+    /// then the attendance events.
+    #[test]
+    fn block_lists_sit_between_hotkeys_and_attendance() {
+        let bag = || BagContent::new(5, Vec::new());
+        let mut spawn = CharacterSpawn::new(
+            0, 1907, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, false, 0, 0, 0, 0, 0, 0,
+            Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap(),
+            0, 110, bag(), bag(), vec![], vec![], vec![], vec![], 7,
+            Position::new(25000, 1.0, 2.0, 3.0, 0),
+            EntityMovementState::standing(crate::movement::MovementType::Running, 0, 0),
+            EntityState::new(
+                crate::world::AliveState::Alive,
+                crate::world::ActionState::None,
+                crate::world::BodyState::None,
+                16.0, 50.0, 100.0, vec![],
+            ),
+            "Tester".into(), JobInformation::empty(), 0, 0, false, 0, 0xff, 1, false, vec![],
+        );
+        let ctx = SerdeContext::default();
+        let _catalog = WireEntityCatalog::install(&ctx);
+        let encode = |spawn: &CharacterSpawn| {
+            let mut bytes = bytes::BytesMut::new();
+            spawn.write_to(&mut bytes, &ctx).unwrap();
+            bytes.to_vec()
+        };
+        let rest = [1, 0, 1, 0, 2, 0, 0, 0, 0, 0x9f, 0];
+        let empty = encode(&spawn);
+        assert!(empty.ends_with(&[&[0; 4][..], &rest].concat()));
+        spawn.blocked_mail = vec!["A".into()];
+        spawn.blocked_party_matching = vec!["Bc".into()];
+        let filled = encode(&spawn);
+        let start = empty.len() - rest.len() - 3;
+        assert_eq!(filled[..start], empty[..start]);
+        assert_eq!(filled[start..], [&[1, 1, 0, b'A', 0, 1, 2, 0, b'B', b'c'][..], &rest].concat());
     }
 
     /// 00A114E0 reads the title and the decoration between the guild and the

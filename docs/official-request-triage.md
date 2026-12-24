@@ -70,7 +70,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7258 | 1 | 00D403F0 | 00DE4E40 | Guild contribution · `UIIT_MSG_GUILD_GP_SUBSCRIPION_RESULT` | Open |
 | 7259 | 1 | 00D2B060 | 00DE30A0 | Unresolved | Open |
 | 725A | 1 | 00D43260 | 00DE6CF0 | Unresolved | Open |
-| 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Open |
+| 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Built, off by default. See [block lists](systems/block_list.md) |
 | 7420 | 1 | 00D3D790 | 00DD48B0 | Companion commands | Open |
 | 7421 | 1 | 00E56D40 | 00DD69B0 | Companion commands | Open |
 | 7425 | 1 | 00E5D5B0 | 00DD6930 | Companion commands | Open |
@@ -80,20 +80,20 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7461 | 1 | 00D48AC0 | 00DEB330 | Unresolved | Open |
 | 7462 | 1 | 00D48BA0 | 00DEB5F0 | Unresolved | Open |
 | 7463 | 1 | 00D48990 | 00DEB240 | Unresolved | Open |
-| 7470 | 1 | 00D421C0 | 00E002B0 | Academy · `UIIT_MSG_TC_OPEN_SUCCESS` | Open |
-| 7471 | 1 | 00D3DFC0 | 00E003C0 | Academy | Open |
-| 7472 | 1 | 00D407B0 | 00DFD820 | Academy | Open |
-| 7473 | 1 | 00D3C850 | 00DF5770 | Academy | Open |
-| 7474 | 1 | 00D41C70 | 00DFE510 | Academy | Open |
-| 7475 | 1 | 00D3FB90 | 00E004A0 | Academy | Open |
-| 7476 | 1 | 00D3F0A0 | 00E00440 | Academy | Open |
-| 7477 | 1 | 00D3C3D0 | 00E02740 | Academy · `UIIT_MSG_TC_COMMON_KNOW_REMIND_UPDATE` | Open |
-| 7478 | 1 | 00D3C550 | 00E00500 | Academy | Open |
-| 747A | 1 | 00D47590 | 00DE68B0 | Academy · `UIIT_STT_TC_MACHING_ENTRY` | Open |
-| 747B | 1 | 00D49D00 | 00DEBA40 | Academy · `UIIT_STT_TC_MACHING_CORRECT` | Open |
-| 747C | 1 | 00D3DE60 | 00DE23C0 | Academy · `UIIT_STT_TC_MACHING_PULL_DELETE` | Open |
-| 747E | 1 | 00D41860 | 00DE6A30 | Academy · `UIIT_STT_TC_MACHING_COMPLETE` | Open |
-| 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Open |
+| 7470 | 1 | 00D421C0 | 00E002B0 | Academy · `UIIT_MSG_TC_OPEN_SUCCESS` | Built, off by default. See [academy](systems/academy.md) |
+| 7471 | 1 | 00D3DFC0 | 00E003C0 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7472 | 1 | 00D407B0 | 00DFD820 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7473 | 1 | 00D3C850 | 00DF5770 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7474 | 1 | 00D41C70 | 00DFE510 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7475 | 1 | 00D3FB90 | 00E004A0 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7476 | 1 | 00D3F0A0 | 00E00440 | Academy | Built, off by default. See [academy](systems/academy.md) |
+| 7477 | 1 | 00D3C3D0 | 00E02740 | Academy · `UIIT_MSG_TC_COMMON_KNOW_REMIND_UPDATE` | Built, off by default. See [academy](systems/academy.md) |
+| 7478 | 1 | 00D3C550 | 00E00500 | Academy | Not handled, see [academy](systems/academy.md) |
+| 747A | 1 | 00D47590 | 00DE68B0 | Academy · `UIIT_STT_TC_MACHING_ENTRY` | Built, off by default. See [academy](systems/academy.md) |
+| 747B | 1 | 00D49D00 | 00DEBA40 | Academy · `UIIT_STT_TC_MACHING_CORRECT` | Built, off by default. See [academy](systems/academy.md) |
+| 747C | 1 | 00D3DE60 | 00DE23C0 | Academy · `UIIT_STT_TC_MACHING_PULL_DELETE` | Built, off by default. See [academy](systems/academy.md) |
+| 747E | 1 | 00D41860 | 00DE6A30 | Academy · `UIIT_STT_TC_MACHING_COMPLETE` | Built, off by default. See [academy](systems/academy.md) |
+| 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Not handled, see [academy](systems/academy.md) |
 | 74B2 | 1 | 00D2B060 | — | Unresolved | Open |
 | 74D3 | 2 | 00D2B060, 00E40350 | — | Unresolved | Open |
 | 74DF | 1 | 00D47CD0 | 00E05240 | Unresolved | Open |
@@ -113,10 +113,10 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 750D | 2 | 00D45690 | 00E04570 | Consignment market | Open |
 | 7515 | 1 | 00D47060 | 00DC3260 | Offer-bound reward selection · `UIIT_STT_QUESTREWARD_ERROR` | Implemented with checks |
 | 7516 | 1 | 00D3FA30 | 00DE2920 | Free PvP · `UIIT_MGS_ERR_FRPVP_ON` | Open |
-| 7517 | 9 | 00D29F20, 00D2A770, 00D2B060 | 00DB7560 | Rename · `UIIT_MSG_ITEM_CHANGE_NAME_CONFIRM` | Open |
+| 7517 | 9 | 00D29F20, 00D2A770, 00D2B060 | 00DB7560 | Rename · `UIIT_MSG_ITEM_CHANGE_NAME_CONFIRM` | Built, off by default. See [name changes](systems/renaming.md) |
 | 7519 | 1 | 00D48EF0 | 00E0B0D0 | Unresolved | Open |
-| 751A | 1 | 00D48FA0 | 00E054B0 | Unresolved | Open |
-| 751C | 1 | 00D3C2F0 | 00DF8620 | Unresolved | Open |
+| 751A | 1 | 00D48FA0 | 00E054B0 | Party summon into an instance dungeon | Not handled, no such dungeons. See [party extras](systems/party_extras.md) |
+| 751C | 1 | 00D3C2F0 | 00DF8620 | Party summon into an instance dungeon | Not handled, no such dungeons. See [party extras](systems/party_extras.md) |
 | 751D | 1 | 00D491B0 | 00E0DE00 | Unresolved | Open |
 | 7533 | 8 | 00D41050, 00D41120, 00D41210, 00D412E0, 00D413B0, 00D41510, 00D415E0, 00D416B0 | 00DC89C0 | Job and alias · `UIIT_STT_CONFLICT_SECESSION_SUCCESS` | Open |
 | 7534 | 1 | 00D42430 | 00DFE1E0 | Learn recipe · `UIIT_STT_MK_RC_LEARN_CONFIRM` | Open |
