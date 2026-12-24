@@ -309,6 +309,32 @@ fn hits_land_only_between_opponents_and_cost_the_loser_nothing() {
 }
 
 #[test]
+fn nobody_can_attack_themself_in_any_team() {
+    for team in 0..=LAST_TEAM {
+        let mut app = arena();
+        app.add_systems(Update, (action, crate::game::damage::handle_damage).chain());
+        let (a, _pa) = player(&mut app, 1, team, field(0.));
+        app.world_mut()
+            .run_system_once(move |fighters: Fighters| {
+                assert!(!fighters.allowed(a.0, a.0) && !fighters.duel_allowed(a.0, a.0), "{team}");
+            })
+            .unwrap();
+        app.world_mut()
+            .run_system_once(move |kinds: Kinds, positions: Query<&mut Position>| {
+                assert!(!may_attack(a.0, a.0, &kinds, &positions), "{team}");
+            })
+            .unwrap();
+        let skill = strike(vec![SkillParam::FixedDamage(10), SkillParam::Burn { min: 10, max: 10, chance: 100 }]);
+        hit(&mut app, a, a, 40, skill);
+        app.world_mut().entity_mut(a.0).remove::<Client>();
+        put(&mut app, a, PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(a.0), skill)));
+        step(&mut app, 10);
+        assert_eq!(hp(&app, a), 100, "{team}");
+        assert!(app.world().get::<ActiveStatusEffects>(a.0).unwrap().bad_status.is_empty());
+    }
+}
+
+#[test]
 fn a_hit_already_under_way_is_lost_when_the_target_reaches_town_or_leaves() {
     for safe in [true, false] {
         let mut app = arena();
@@ -356,6 +382,66 @@ fn damage_over_time_ends_with_the_fight_but_not_that_of_monsters() {
         status.bad_status.apply(BadStatusType::Poison, 60_000, 5, 1, 99);
         step(&mut app, 2_000);
         assert_eq!(hp(&app, b), expected - if change == "none" { 15 } else { 5 }, "{change}");
+    }
+}
+
+/// Stun, bind, sleep and slow are effects of the same list as damage over time.
+#[test]
+fn control_effects_of_a_player_end_with_the_fight_and_the_clients_hear_it() {
+    use crate::game::recovery::Recovery;
+    use silkroad_protocol::world::{EntityBarUpdates, EntityBarsUpdate};
+    let masks = |peer: &DetachedPeer| -> Vec<(u32, u32)> {
+        std::iter::from_fn(|| peer.sent())
+            .filter_map(|packet| packet.as_packet::<EntityBarsUpdate>().cloned())
+            .filter_map(|bars| match bars.updates {
+                EntityBarUpdates::Status { effects, .. } => Some((bars.unique_id, effects)),
+                _ => None,
+            })
+            .collect()
+    };
+    let ours = [BadStatusType::Stun, BadStatusType::Bind, BadStatusType::Sleep, BadStatusType::Dull];
+    let changes = [
+        "none", "victim in town", "source in town", "victim off", "source off", "same team", "victim teleports",
+        "source teleports",
+    ];
+    for change in changes {
+        let mut app = arena();
+        app.add_systems(Update, tick_status_and_buffs);
+        let (a, _pa) = player(&mut app, 1, 1, field(0.));
+        let (b, own) = player(&mut app, 2, 2, field(0.));
+        let (bystander, near) = player(&mut app, 3, 0, field(0.));
+        see(&mut app, b, &[a, bystander]);
+        let mut status = ActiveStatusEffects::default();
+        for kind in ours {
+            status.bad_status.apply(kind, 60_000, 0, 1, 1);
+        }
+        status.bad_status.apply(BadStatusType::Frostbite, 60_000, 0, 1, 99);
+        status.note_player_source(1);
+        put(&mut app, b, status);
+        step(&mut app, 10);
+        let all = ours.iter().fold(BadStatusType::Frostbite.bit(), |mask, kind| mask | kind.bit());
+        assert_eq!((masks(&own), masks(&near)), (vec![(2, all)], vec![(2, all)]));
+        match change {
+            "victim in town" => put(&mut app, b, jangan()),
+            "source in town" => put(&mut app, a, jangan()),
+            "victim off" => put(&mut app, b, FreePvp::default()),
+            "source off" => put(&mut app, a, FreePvp::default()),
+            "same team" => put(&mut app, b, FreePvp::in_team(1)),
+            "victim teleports" => put(&mut app, b, Recovery::for_test()),
+            "source teleports" => put(&mut app, a, Recovery::for_test()),
+            _ => {},
+        }
+        step(&mut app, 10);
+        let goes_on = change == "none";
+        let status = app.world().get::<ActiveStatusEffects>(b.0).unwrap();
+        assert_eq!(status.is_action_blocked(), goes_on, "{change}");
+        assert_eq!(status.player_sources.is_empty(), !goes_on, "{change}");
+        assert!(status.bad_status.has(BadStatusType::Frostbite), "a monster's effect stays: {change}");
+        // A travelling player gets no updates. Their client reloads, and the
+        // others remove them, so nobody shows the old effects.
+        let silent = goes_on || change == "victim teleports";
+        let told = if silent { vec![] } else { vec![(2, BadStatusType::Frostbite.bit())] };
+        assert_eq!((masks(&own), masks(&near)), (told.clone(), told), "{change}");
     }
 }
 

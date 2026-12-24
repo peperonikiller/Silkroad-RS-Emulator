@@ -62,8 +62,9 @@ impl FreePvp {
     }
 }
 
-fn fighter(pvp: Option<&FreePvp>, position: Option<&Position>) -> Fighter {
+fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>) -> Fighter {
     Fighter {
+        id,
         team: pvp.map_or(0, FreePvp::team),
         // Without a position nobody can tell, so nobody may fight.
         in_town: position.is_none_or(|position| is_town(position.location().region())),
@@ -80,7 +81,7 @@ pub(crate) struct Fighters<'w, 's> {
 
 impl Fighters<'_, '_> {
     fn get(&self, entity: Entity) -> Option<Fighter> {
-        self.players.get(entity).ok().map(|(pvp, position)| fighter(pvp, position))
+        self.players.get(entity).ok().map(|(pvp, position)| fighter(entity, pvp, position))
     }
 
     pub(crate) fn is_player(&self, entity: Entity) -> bool {
@@ -96,7 +97,7 @@ impl Fighters<'_, '_> {
 
     /// Both are players and may fight.
     pub(crate) fn duel_allowed(&self, source: Entity, target: Entity) -> bool {
-        source != target && self.is_player(source) && self.is_player(target) && self.allowed(source, target)
+        self.is_player(source) && self.is_player(target) && self.allowed(source, target)
     }
 
     /// Area effects choose their own victims, so they spare the party.
@@ -116,7 +117,7 @@ pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
         let (player, monster, pvp) = kinds.get(entity).ok()?;
-        Some((player.then(|| fighter(pvp, positions.get(entity).ok())), monster))
+        Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok())), monster))
     };
     match (get(source), get(target)) {
         // Pets and NPCs are neither.

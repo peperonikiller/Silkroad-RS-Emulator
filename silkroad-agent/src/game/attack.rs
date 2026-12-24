@@ -1,4 +1,5 @@
 use crate::comp::inventory::PlayerInventory;
+use bevy::prelude::Entity;
 use crate::comp::{GameEntity, Health, Mana};
 use crate::world::WorldData;
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
@@ -13,6 +14,7 @@ pub struct Attack;
 /// A player, as the rule below sees one.
 #[derive(Clone, Copy)]
 pub(crate) struct Fighter {
+    pub id: Entity,
     /// 0 without free PvP, otherwise the team of `FreePvpRequest`.
     pub team: u8,
     pub in_town: bool,
@@ -23,10 +25,12 @@ const EVERYONE: u8 = 5;
 
 /// Gate for every attack, hostile skill, debuff and area effect. `None` is
 /// anything but a player. Players harm each other only while both have free
-/// PvP on and both are outside towns. Members of one team are allies.
+/// PvP on and both are outside towns. Members of one team are allies. Nobody
+/// harms themself, not even in the team that fights its own members.
 pub(crate) fn hostile_action_allowed(source: Option<Fighter>, target: Option<Fighter>) -> bool {
     let (Some(source), Some(target)) = (source, target) else { return true };
-    source.team != 0
+    source.id != target.id
+        && source.team != 0
         && target.team != 0
         && (source.team != target.team || source.team == EVERYONE)
         && !source.in_town
@@ -204,8 +208,10 @@ impl Attack {
 
 #[test]
 fn players_fight_only_as_free_pvp_opponents_outside_towns() {
-    let at = |team, in_town| Some(Fighter { team, in_town });
-    for player in [at(0, false), at(1, false), at(5, true)] {
+    let mut world = bevy::prelude::World::new();
+    let ids = [world.spawn_empty().id(), world.spawn_empty().id()];
+    let at = |who: usize, team, in_town| Some(Fighter { id: ids[who], team, in_town });
+    for player in [at(0, 0, false), at(0, 1, false), at(0, 5, true)] {
         assert!(hostile_action_allowed(player, None));
         assert!(hostile_action_allowed(None, player));
     }
@@ -213,10 +219,11 @@ fn players_fight_only_as_free_pvp_opponents_outside_towns() {
     for a in 0..=5 {
         for b in 0..=5 {
             let expected = a != 0 && b != 0 && (a != b || a == 5);
-            assert_eq!(hostile_action_allowed(at(a, false), at(b, false)), expected, "{a} {b}");
+            assert_eq!(hostile_action_allowed(at(0, a, false), at(1, b, false)), expected, "{a} {b}");
             for (here, there) in [(true, false), (false, true), (true, true)] {
-                assert!(!hostile_action_allowed(at(a, here), at(b, there)), "{a} {b}");
+                assert!(!hostile_action_allowed(at(0, a, here), at(1, b, there)), "{a} {b}");
             }
         }
+        assert!(!hostile_action_allowed(at(0, a, false), at(0, a, false)), "{a} against themself");
     }
 }

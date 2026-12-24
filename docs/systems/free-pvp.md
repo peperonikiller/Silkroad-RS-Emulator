@@ -31,13 +31,13 @@ The Action window has a free PvP panel with five buttons (`00E8B270` to `00E8BE3
 | 4 | White |
 | 5 | Yellow |
 
-The team matters. The client only lets you attack a player when both have a team and the teams differ, or when both are yellow (`00A0D860`). The server uses the same rule.
+The team matters. The client only lets you attack a player when both have a team and the teams differ, or when both are yellow (`00A0D860`). The server uses the same rule and also refuses an attack on oneself.
 
 ## Rules
 
 - A player can hurt another only if both have a team, the teams allow it and neither stands in a town. The server checks this in `hostile_action_allowed`.
 - The check runs at the request, on the way to the target, at each swing, for area hits, repeated pulses, auras and summoned hawks, and again when damage is applied. A hit that is under way is lost when the target reaches a town or leaves free PvP.
-- Damage over time from a player ends when the two may no longer fight. Damage over time from monsters goes on.
+- Everything that a player caused on another ends when the two may no longer fight: stun, bind, sleep, slow, damage over time and all other bad effects. This happens when either of them enters a town, switches free PvP off, joins the same team, teleports or logs out. The clients get the usual status update (`3057`) with the effects that are left. A player who teleports needs none, because their client loads the world again and the others remove them. Effects from monsters go on.
 - A change takes effect after a countdown. Until then the old state counts, so nobody can leave a fight at once. Another request during the countdown cancels it. Death and teleports cancel it too.
 - Party members can attack each other directly if their teams allow it. Area effects spare the party.
 - The loser loses no items, no EXP and no durability. The winner gets no loot, EXP, quest credit, berserk points or unique kill.
@@ -72,7 +72,7 @@ The team matters. The client only lets you attack a player when both have a team
 1. Turn the switch on and restart the agent. Take players A, B and C outside a town.
 2. A chooses red. A, B and C see the countdown and then the red cape.
 3. B chooses blue. A and B can attack each other. C cannot attack either.
-4. A walks into a town while B attacks. The damage stops, also from poison and burns.
+4. A walks into a town while B attacks. The damage stops. Stun, sleep, slow, poison and burns from B end at once, and both clients stop showing them.
 5. A dies. The bag, the EXP and the durability stay the same. A comes back and still wears the cape.
 6. C logs in again near A and sees the cape. A logs in again and wears none.
 7. A chooses red twice in a row. The countdown stops.

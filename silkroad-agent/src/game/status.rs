@@ -279,6 +279,7 @@ pub(crate) fn tick_status_and_buffs(
     collector: Res<SynchronizationCollector>,
     lookup: Res<EntityLookup>,
     fighters: super::free_pvp::Fighters,
+    travelling: Query<(), (With<Player>, With<Recovery>)>,
     mut entity_died: MessageWriter<EntityDeath>,
     mut cmd: Commands,
     mut query: Query<
@@ -335,17 +336,19 @@ pub(crate) fn tick_status_and_buffs(
             ));
         }
 
-        // Damage over time from another player ends with the fight: one side
-        // switched free PvP off, entered a town or logged out.
+        // What another player caused ends with the fight: one side switched
+        // free PvP off, joined the same team, entered a town, teleported or
+        // logged out. Step 4 tells the clients, as for an effect that runs out.
         if !status.player_sources.is_empty() {
             let ActiveStatusEffects { player_sources, bad_status, .. } = &mut *status;
-            bad_status.stop_damage_from(|uid| {
+            bad_status.end_from(|uid| {
                 player_sources.contains(&uid)
-                    && !lookup.get_entity_for_id(uid).is_some_and(|source| fighters.duel_allowed(source, entity))
+                    && (recovering
+                        || !lookup.get_entity_for_id(uid).is_some_and(|source| {
+                            !travelling.contains(source) && fighters.duel_allowed(source, entity)
+                        }))
             });
-            if bad_status.is_empty() {
-                player_sources.clear();
-            }
+            player_sources.retain(|&uid| bad_status.has_source(uid));
         }
 
         // 2. Tick BadStatus DoTs & durations

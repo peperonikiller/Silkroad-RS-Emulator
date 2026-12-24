@@ -35,7 +35,7 @@ use crate::ext::DbPool;
 use crate::game::prompts::{Owner, Reply};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
-use crate::persistence::{flush_points, BalanceWrite, ProgressHold, ProgressionWrites, VitalWrites};
+use crate::persistence::{flush_progress, Progress, BalanceWrite, ProgressHold, ProgressionWrites, VitalWrites};
 use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
 use bevy::ecs::system::SystemParam;
@@ -236,7 +236,7 @@ fn settle(
                 queue.sync(vec![job.guild as i32]);
                 if matches!(job.request, Request::Contribute { .. }) {
                     // Only a reload can tell. The hold stays, so the last save
-                    // leaves out the skill points and cannot undo the result.
+                    // only adds the points gained since and cannot undo the result.
                     tracing::warn!(character = job.character, "Guild contribution was not acknowledged. Reload required.");
                     disconnect.write(ClientDisconnectedEvent(job.player));
                 } else if let Some((client, ..)) = present {
@@ -345,7 +345,7 @@ type Applicant = (
     &'static SP,
     &'static GoldPouch,
     &'static mut PlayerInventory,
-    (Has<ProgressHold>, Option<&'static MasteryKnowledge>),
+    (Has<ProgressHold>, Option<&'static MasteryKnowledge>, Option<Progress>),
 );
 
 fn requests(
@@ -393,7 +393,7 @@ fn requests(
         asked.push((event.player, Request::LevelUp, Err(NOT_DONE), Some(event.input.npc)));
     }
     for (entity, request, change, npc) in asked {
-        let Ok((client, player, health, position, target, sp, gold, mut inventory, (held, masteries))) = players.get_mut(entity) else {
+        let Ok((client, player, health, position, target, sp, gold, mut inventory, (held, masteries, progress))) = players.get_mut(entity) else {
             continue;
         };
         // A change of skill points waits until the previous one is known.
@@ -445,9 +445,9 @@ fn requests(
                 };
                 *left = rest;
                 // The points leave the live balance only after the commit. Until
-                // then no save writes them and nothing else may spend them.
-                flush_points(&mut saves.progression, &saves.tasks, &saves.pool, player, sp, masteries);
-                cmd.entity(entity).try_insert(ProgressHold);
+                // then saves only add what is gained, and nothing else may spend them.
+                flush_progress(&mut saves.progression, &saves.tasks, &saves.pool, player, progress, masteries);
+                cmd.entity(entity).try_insert(ProgressHold::new(sp));
             },
             Change::Title { title: wanted, .. } => title.clone_from(wanted),
             _ => {},
