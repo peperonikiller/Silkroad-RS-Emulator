@@ -1,5 +1,5 @@
 use super::super::fixture::received;
-use super::super::guild_extras::tests::{app as base, ask, master, run_until};
+use super::super::guild_extras::tests::{app as base, ask, master};
 use super::*;
 use crate::game::spend_item::{bag, ticket};
 use silkroad_game_base::Item;
@@ -79,7 +79,7 @@ fn while_the_switch_is_off_nothing_is_answered() {
     let mut app = app(&runtime, false);
     let (player, peer) = owner(&mut app, [1, 1, 0, 0]);
     ask(&mut app, player, using(vec![7; CREST_BYTES]));
-    ask(&mut app, player, CrestRequest { kind: GUILD_CREST, id: 9 });
+    ask(&mut app, player, CrestRequest { kind: GUILD_CREST, guild: 9 });
     let crests = app.world().resource::<Crests>();
     assert!(peer.sent().is_none() && crests.jobs.is_empty() && crests.readings.is_empty());
 }
@@ -133,30 +133,97 @@ fn wrong_pictures_and_other_members_are_refused() {
     assert!(app.world().resource::<Crests>().jobs.is_empty() && has_item(&app, player));
 }
 
+fn show_me(app: &mut App, player: Entity, kind: u8, guild: u32) {
+    app.world_mut().write_message(PlayerInputEvent::new(player, CrestRequest { kind, guild }));
+}
+
+/// Replaces the answer of the database to the first reading.
+fn picture(app: &mut App, result: Result<Option<CrestReply>, sqlx::Error>) {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.world_mut().resource_mut::<Crests>().readings[0].result = rx;
+    tx.send(result).unwrap();
+    app.update();
+}
+
+fn waiting(app: &App) -> usize {
+    app.world().resource::<Crests>().waiting.values().map(VecDeque::len).sum()
+}
+
+fn reading(app: &App) -> usize {
+    app.world().resource::<Crests>().readings.len()
+}
+
+fn advance(app: &mut App, time: Duration) {
+    app.world_mut().resource_mut::<Time>().advance_by(time);
+    app.update();
+}
+
+fn crest(kind: u8) -> CrestReply {
+    CrestReply::Success { kind, number: 6, pixels: [7; CREST_BYTES], guild: "Dawn".into() }
+}
+
 #[test]
-fn pictures_are_read_once_and_at_a_limited_rate() {
+fn pictures_are_read_once_and_the_rest_waits() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);
     let (player, peer) = master(&mut app, 1, 9, 0.0);
-    for id in [9, 9, 0, u32::MAX] {
-        app.world_mut().write_message(PlayerInputEvent::new(player, CrestRequest { kind: GUILD_CREST, id }));
+    for guild in [9, 9, 0, u32::MAX] {
+        show_me(&mut app, player, GUILD_CREST, guild);
     }
-    app.world_mut().write_message(PlayerInputEvent::new(player, CrestRequest { kind: 3, id: 9 }));
+    show_me(&mut app, player, 3, 9);
     app.update();
-    assert_eq!(app.world().resource::<Crests>().readings.len(), 1);
-    let reply = CrestReply::Success { kind: GUILD_CREST, number: 6, pixels: [7; CREST_BYTES], guild: "Dawn".into() };
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.world_mut().resource_mut::<Crests>().readings[0].result = rx;
-    tx.send(Ok(vec![reply.clone()])).unwrap();
-    app.update();
-    assert_eq!(received::<CrestReply>(&peer), [reply]);
-    for id in 100..400 {
-        app.world_mut().write_message(PlayerInputEvent::new(player, CrestRequest { kind: ALLIANCE_CREST, id }));
+    assert_eq!((reading(&app), waiting(&app)), (1, 0));
+    picture(&mut app, Ok(Some(crest(GUILD_CREST))));
+    assert_eq!(received::<CrestReply>(&peer), [crest(GUILD_CREST)]);
+    // The client never asks again, so nothing below the limit is dropped.
+    for guild in 100..100 + MAX_WAITING as u32 + 50 {
+        show_me(&mut app, player, ALLIANCE_CREST, guild);
     }
     app.update();
-    assert_eq!(app.world().resource::<Crests>().readings.len(), PICTURE_BURST as usize - 1);
-    // The database is not there, so nothing is answered.
-    run_until(&mut app, |app| app.world().resource::<Crests>().readings.is_empty());
+    let first = PICTURE_BURST as usize - 1;
+    assert_eq!((reading(&app), waiting(&app)), (first, MAX_WAITING - first));
+    // The same ones again, one of them read and one waiting.
+    show_me(&mut app, player, ALLIANCE_CREST, 100);
+    show_me(&mut app, player, ALLIANCE_CREST, 300);
+    app.update();
+    assert_eq!(waiting(&app), MAX_WAITING - first);
+    app.world_mut().resource_mut::<Crests>().readings.clear();
+    advance(&mut app, PICTURE_INTERVAL * 3);
+    assert_eq!((reading(&app), waiting(&app)), (3, MAX_WAITING - first - 3));
+    let next = app.world().resource::<Crests>().readings[0].crest;
+    assert_eq!(next, (Kind::Alliance, 100 + first as i32), "in the order of the requests");
+    app.world_mut().despawn(player);
+    app.update();
+    assert_eq!(waiting(&app), 0);
+}
+
+#[test]
+fn a_failed_read_is_repeated_a_few_times() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = master(&mut app, 1, 9, 0.0);
+    show_me(&mut app, player, ALLIANCE_CREST, 9);
+    app.update();
+    picture(&mut app, Err(sqlx::Error::PoolTimedOut));
+    assert_eq!((reading(&app), waiting(&app)), (0, 1), "not at once");
+    advance(&mut app, READ_AGAIN);
+    picture(&mut app, Ok(Some(crest(ALLIANCE_CREST))));
+    assert_eq!(received::<CrestReply>(&peer), [crest(ALLIANCE_CREST)]);
+    assert_eq!((reading(&app), waiting(&app)), (0, 0));
+    // No crest is an answer of the database and not an error.
+    show_me(&mut app, player, ALLIANCE_CREST, 10);
+    app.update();
+    picture(&mut app, Ok(None));
+    assert_eq!((reading(&app), waiting(&app)), (0, 0));
+    show_me(&mut app, player, GUILD_CREST, 9);
+    app.update();
+    for _ in 1..MAX_READS {
+        picture(&mut app, Err(sqlx::Error::PoolTimedOut));
+        advance(&mut app, READ_AGAIN);
+        assert_eq!(reading(&app), 1);
+    }
+    picture(&mut app, Err(sqlx::Error::PoolTimedOut));
+    assert_eq!((reading(&app), waiting(&app)), (0, 0));
     assert!(peer.sent().is_none());
 }
 
@@ -193,8 +260,13 @@ async fn crest_and_item_are_stored_together() -> Result<(), sqlx::Error> {
     // The item is gone, so the caller has to roll back.
     assert_eq!(store::write(&mut tx, 1, 9, &alliance, item).await?, Outcome::Reload);
     let shown = store::read(&mut tx, Kind::Guild, 9).await?;
-    assert!(matches!(&shown[..], [CrestReply::Success { kind: 1, guild, .. }] if guild == "Dawn"));
-    assert_eq!(store::read(&mut tx, Kind::Alliance, 4).await?.len(), 2);
-    assert!(store::read(&mut tx, Kind::Guild, 10).await?.is_empty());
+    assert!(matches!(&shown, Some(CrestReply::Success { kind: 1, guild, .. }) if guild == "Dawn"));
+    // The request names a guild, and the answer carries the name of this guild.
+    for (guild, name) in [(9, "Dawn"), (10, "Dusk")] {
+        let shown = store::read(&mut tx, Kind::Alliance, guild).await?;
+        assert!(matches!(&shown, Some(CrestReply::Success { kind: 2, guild, .. }) if guild == name));
+    }
+    assert!(store::read(&mut tx, Kind::Alliance, 4).await?.is_none(), "4 is the alliance");
+    assert!(store::read(&mut tx, Kind::Guild, 10).await?.is_none());
     tx.rollback().await
 }

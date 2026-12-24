@@ -194,9 +194,8 @@ pub(super) async fn apply(
     Ok(Ok(vec![guild]))
 }
 
-/// Nobody owns a fortress until the fortress war is built. It connects here.
-async fn owns_fortress(_db: &mut PgConnection, _guild: i32) -> Result<bool, sqlx::Error> {
-    Ok(false)
+async fn owns_fortress(db: &mut PgConnection, guild: i32) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM local_fortress WHERE guild_id = $1)").bind(guild).fetch_one(db).await
 }
 
 async fn assign(
