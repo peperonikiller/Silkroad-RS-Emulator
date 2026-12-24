@@ -13,6 +13,7 @@ use silkroad_protocol::stall::*;
 use silkroad_protocol::{
     combat::PerformAction,
     inventory::StorageOpenRequest,
+    mounts::{CompanionRequest, RideRequest},
     movement::{PlayerMovementRequest, StanceRequest, StopMovement},
     world::{BerserkRequest, GateTravel, NpcTalkRequest},
 };
@@ -81,13 +82,6 @@ pub(crate) fn classify(packet: DynamicPacket) -> Result<Command, DynamicPacket> 
 /// The owner stands still behind the goods. Requests that move, fight or open
 /// another window are dropped. Item requests fail on the locked bag.
 pub(crate) fn blocked_for_owner(opcode: u16) -> bool {
-    #[cfg(feature = "riding-horses")]
-    if matches!(
-        opcode,
-        silkroad_protocol::mounts::RideRequest::ID | silkroad_protocol::mounts::CompanionRequest::ID
-    ) {
-        return true;
-    }
     matches!(
         opcode,
         PlayerMovementRequest::ID
@@ -98,5 +92,7 @@ pub(crate) fn blocked_for_owner(opcode: u16) -> bool {
             | GateTravel::ID
             | NpcTalkRequest::ID
             | StorageOpenRequest::ID
+            | RideRequest::ID
+            | CompanionRequest::ID
     )
 }
