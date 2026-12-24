@@ -24,7 +24,7 @@ use cgmath::{InnerSpace, Vector2};
 use silkroad_data::DataEntry;
 use silkroad_game_base::{GlobalPosition, Heading, ItemTypeData, SpawningState};
 use silkroad_protocol::inventory::{
-    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData, RentInfo,
+    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData,
 };
 use silkroad_protocol::mounts::{CompanionResponse, COMPANION_PICKUP};
 use silkroad_protocol::movement::{MovementDestination, MovementSource, PlayerMovementResponse};
@@ -409,7 +409,7 @@ fn collect(
             store::save(writes, tasks, pool, owner.player, record);
             for (slot, stack) in stacks {
                 let content = crate::game::chest::build_item_content_data(&stack);
-                let item = ItemInfo { rent: RentInfo::Empty, content };
+                let item = ItemInfo { rent: crate::game::devil::rent(&stack), content };
                 owner.client.send(InventoryOperationResult::Success(Reply::PetPickup { pet, slot, item }));
             }
             true

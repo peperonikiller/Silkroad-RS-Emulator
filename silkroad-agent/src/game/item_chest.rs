@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use chrono::{DateTime, Utc};
 use silkroad_definitions::type_id::{ObjectItem, ObjectType};
 use silkroad_game_base::{Inventory, InventoryChange, Item, ItemTypeData, MainInventorySlot, SpawningState};
-use silkroad_protocol::inventory::{ItemInfo, RentInfo};
+use silkroad_protocol::inventory::ItemInfo;
 use silkroad_protocol::item_chest::{
     ItemChestClaimRequest, ItemChestClaimResponse, ItemChestClaimedSlot, ItemChestClose, ItemChestEntry,
     ItemChestEntryItem, ItemChestHistoryEntry, ItemChestHistoryPage, ItemChestHistoryRequest,
@@ -422,7 +422,7 @@ fn settle_claim(inventory: &mut PlayerInventory, outcome: ClaimOutcome) -> Optio
                 items.push(ItemChestClaimedSlot {
                     slot: slot.as_raw(),
                     item: ItemInfo {
-                        rent: RentInfo::Empty,
+                        rent: crate::game::devil::rent(&item),
                         content: build_item_content_data(&item),
                     },
                 });

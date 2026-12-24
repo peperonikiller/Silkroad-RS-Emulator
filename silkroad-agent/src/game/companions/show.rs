@@ -12,7 +12,7 @@ use crate::ext::EntityIdPool;
 use crate::game::jobs::Dress;
 use crate::game::recovery::Recovery;
 use silkroad_game_base::SpawningState;
-use silkroad_protocol::inventory::{InventoryItemData, PetScrollState, RentInfo};
+use silkroad_protocol::inventory::{InventoryItemData, PetScrollState};
 use silkroad_protocol::mounts::{PetBagItems, PetGrowth, PetInfo, PetSource};
 use silkroad_protocol::movement::{EntityMovementState, MovementType};
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
@@ -148,7 +148,7 @@ impl Active {
             if let Some(name) = &mut content.trade_owner {
                 name.clone_from(&owner.character.name);
             }
-            InventoryItemData::new(slot, RentInfo::Empty, content)
+            InventoryItemData::new(slot, crate::game::devil::rent(item), content)
         });
         let named = pet.kind != Kind::Transport;
         let (owner, size) = (self.owner.unique_id, pet.bag.size());

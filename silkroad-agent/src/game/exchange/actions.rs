@@ -8,7 +8,7 @@ use silkroad_protocol::{
     exchange::{ExchangeLocalItems, ExchangePeerItems, ExchangePeerUpdate, LocalOfferRow},
     inventory::{
         InventoryItemData, InventoryOperationError as Failure, InventoryOperationRequest as Request,
-        InventoryOperationResponseData as Ack, InventoryOperationResult, RentInfo,
+        InventoryOperationResponseData as Ack, InventoryOperationResult,
     },
 };
 
@@ -45,7 +45,7 @@ fn content(inventory: &Inventory, expected: OfferedItem, trade_slot: u8) -> Resu
     let item = inventory.get_item_at(pos).ok_or(Error::MissingItem)?;
     Ok(InventoryItemData::new(
         trade_slot,
-        RentInfo::Empty,
+        crate::game::devil::rent(item),
         build_item_content_data(item),
     ))
 }

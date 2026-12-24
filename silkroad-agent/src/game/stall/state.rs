@@ -4,7 +4,6 @@ use crate::game::chest::build_item_content_data;
 use crate::game::exchange::{Error as BagError, OfferedItem};
 use bevy::prelude::Entity;
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
-use silkroad_protocol::inventory::RentInfo;
 use silkroad_protocol::stall::{error, StallGood, StallGoods, STALL_SLOTS};
 use std::time::Duration;
 
@@ -159,7 +158,7 @@ impl Stall {
                     let good = good.as_ref()?;
                     Some(StallGood {
                         slot,
-                        rent: RentInfo::Empty,
+                        rent: crate::game::devil::rent(&good.item),
                         content: build_item_content_data(&good.item),
                         bag_slot: good.offered.raw(),
                         amount: good.amount,

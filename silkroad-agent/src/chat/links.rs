@@ -12,7 +12,6 @@ use crate::input::PlayerInputEvent;
 use bevy::prelude::*;
 use silkroad_game_base::MainInventorySlot;
 use silkroad_protocol::chat::ChatMessage;
-use silkroad_protocol::inventory::RentInfo;
 use silkroad_protocol::item_link::{
     ItemLinkAnnounce, ItemLinkCreate, ItemLinkCreated, LinkedItem, LinkedItems, LINKS_PER_LINE, LINK_END, LINK_START,
 };
@@ -169,7 +168,7 @@ fn serve(
             continue;
         };
         let content = build_item_content_data(item);
-        let link = links.create(request.player, |link| LinkedItem { link, rent: RentInfo::Empty, content });
+        let link = links.create(request.player, |link| LinkedItem { link, rent: crate::game::devil::rent(item), content });
         // Only this player sees the name. Everybody else reads it from the item.
         let name = request.input.name.chars().filter(|c| !c.is_control()).take(NAME_LIMIT).collect();
         client.send(ItemLinkCreated::Success { link, name });
