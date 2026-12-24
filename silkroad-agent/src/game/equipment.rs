@@ -684,4 +684,49 @@ mod tests {
         rejected(&mut inv, who, 7, 18, Error::InvalidTarget);
         assert_eq!(inv.get_item_at(slot(18)).unwrap().reference.common.ref_id, 10738);
     }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn broken_protector_loses_defense_but_still_occupies_the_leg_slot() {
+        let items = crate::world::packed_test_items();
+        let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+        let mut inv = PlayerInventory::for_test(49);
+        for (pos, id) in [(17, 3637), (18, 3641), (19, 3643)] {
+            let item = Item {
+                reference: items.find_id(id).unwrap(),
+                type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: None },
+                variance: Some(0),
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
+            };
+            inv.put_item_at(slot(pos), item).unwrap();
+        }
+        let swap = |inv: &mut Inventory, from, to| {
+            move_player_item(inv, who, slot(from), slot(to), 1).unwrap();
+        };
+        swap(&mut inv, 17, 1);
+        let armor_only = stats(&inv);
+        swap(&mut inv, 18, 4);
+        let mixed = stats(&inv);
+        assert!(mixed.1 > armor_only.1 && mixed.2 > armor_only.2);
+
+        // A broken piece stops contributing stats, but still rules out a garment.
+        let legs = slot(4);
+        let full = inv.get_item_at(legs).unwrap().max_durability();
+        assert!(inv.set_durability(legs, 0));
+        assert_eq!(stats(&inv), armor_only);
+        rejected(&mut inv, who, 19, 1, Error::IncompatibleArmor);
+        rejected(&mut inv, who, 1, 19, Error::IncompatibleArmor);
+        assert!(inv.set_durability(legs, full));
+        assert_eq!(stats(&inv), mixed);
+
+        assert!(inv.set_durability(legs, 0));
+        swap(&mut inv, 4, 18);
+        assert_eq!(stats(&inv), armor_only);
+        rejected(&mut inv, who, 18, 4, Error::BrokenEquipment);
+        swap(&mut inv, 19, 1);
+        assert_eq!(inv.get_item_at(slot(1)).unwrap().reference.common.ref_id, 3643);
+        assert_eq!(inv.get_item_at(slot(18)).unwrap().durability(), 0);
+    }
 }
