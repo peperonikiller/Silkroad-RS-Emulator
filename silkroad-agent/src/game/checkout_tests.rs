@@ -354,9 +354,7 @@ fn equipment_followups_atomic_swap_stow_and_retry() {
     });
 }
 
-#[tokio::test]
-#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
-async fn npc_repair_cutoff_persists_free_and_paid_gear() -> Result<(), sqlx::Error> {
+async fn merchant_test_pool() -> Result<sqlx::PgPool, sqlx::Error> {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
@@ -371,6 +369,97 @@ async fn npc_repair_cutoff_persists_free_and_paid_gear() -> Result<(), sqlx::Err
     )
     .execute(&pool)
     .await?;
+    Ok(pool)
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn six_sales_middle_buyback_rolls_back_and_retries_once() -> Result<(), sqlx::Error> {
+    let pool = merchant_test_pool().await?;
+    let items = crate::world::packed_test_items();
+    let mut bag = PlayerInventory::for_test(30);
+    let mut gold = GoldPouch::new(100_000);
+    sqlx::query("INSERT INTO characters VALUES (11, 1, NULL, 100000)").execute(&pool).await?;
+    // The six-sales probe gives only the fourth dagger a durability roll and wear.
+    for plus in 1..=6u8 {
+        let slot = 16 + plus;
+        let (roll, wear) = if plus == 4 { (528, Some(77)) } else { (0, None) };
+        let dagger = Item {
+            reference: items.find_id(10739).unwrap(),
+            type_data: ItemTypeData::Equipment { upgrade_level: plus, durability: wear },
+            variance: Some(roll),
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        bag.set_item(MainInventorySlot::from_raw(slot).unwrap(), dagger).unwrap();
+        sqlx::query("INSERT INTO character_items VALUES (11,$1,10739,$2,$3,1,$4)")
+            .bind(i16::from(slot))
+            .bind(i16::from(plus))
+            .bind(roll as i64)
+            .bind(wear.map(|v| v as i32))
+            .execute(&pool).await?;
+    }
+    for slot in 17..=22 {
+        let mut sale = Draft::new(&bag, gold);
+        let reply = merchant::trade(
+            &mut sale.debits, &mut sale.inventory, &mut sale.gold, 2003,
+            InventoryOperationRequest::SellItem { slot, amount: 1, npc_unique_id: 42 },
+        ).unwrap();
+        assert!(matches!(reply, InventoryOperationResponseData::SellItem { buyback_slot, .. }
+            if buyback_slot == (slot - 16).min(5)));
+        let plan = Commit::prepare(1, 11, &bag, &mut sale).unwrap();
+        assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+        bag = sale.inventory;
+        gold = sale.gold;
+    }
+    let stored = || sqlx::query_as::<_, (i16, i32, i16, i64, Option<i32>)>(
+        "SELECT slot,item_obj_id,upgrade_level,variance,durability FROM character_items
+         WHERE character_id=11 ORDER BY slot",
+    ).fetch_all(&pool);
+    let balance = || sqlx::query_scalar::<_, i64>("SELECT gold FROM characters WHERE id=11").fetch_one(&pool);
+    let history = |bag: &PlayerInventory| bag.sold.iter().map(|(i, _)| i.upgrade_level()).collect::<Vec<_>>();
+    assert_eq!(history(&bag), [2, 3, 4, 5, 6]);
+    assert!(stored().await?.is_empty());
+    assert_eq!(balance().await?, 102_850);
+
+    // Reject the wallet write after inserting the item. Discard the failed draft
+    // and retry from live state, just as a fresh request would.
+    sqlx::query("ALTER TABLE characters ADD CONSTRAINT reject_debit CHECK (gold = 102850)")
+        .execute(&pool).await?;
+    let mut failed = Draft::new(&bag, gold);
+    merchant::buyback(&mut failed.inventory, &mut failed.gold, 2).unwrap();
+    let plan = Commit::prepare(1, 11, &bag, &mut failed).unwrap();
+    let err = plan.write(&pool).await.err().expect("debit must fail");
+    assert_eq!(err.as_database_error().and_then(|e| e.constraint()), Some("reject_debit"));
+    assert!(stored().await?.is_empty());
+    assert_eq!(balance().await?, 102_850);
+    assert_eq!(history(&bag), [2, 3, 4, 5, 6]);
+    sqlx::query("ALTER TABLE characters DROP CONSTRAINT reject_debit").execute(&pool).await?;
+
+    for (index, slot) in [(2, 17), (1, 18)] {
+        let mut restore = Draft::new(&bag, gold);
+        let reply = merchant::buyback(&mut restore.inventory, &mut restore.gold, index).unwrap();
+        assert!(matches!(reply, InventoryOperationResponseData::Buyback { destination, index: i, amount: 1 }
+            if destination == slot && i == index));
+        let plan = Commit::prepare(1, 11, &bag, &mut restore).unwrap();
+        assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+        // Replaying the committed database plan must not charge twice.
+        assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+        bag = restore.inventory;
+        gold = restore.gold;
+        assert_eq!(balance().await?, gold.amount() as i64);
+    }
+    assert_eq!(history(&bag), [2, 5, 6]);
+    assert_eq!(gold.amount(), 101_900);
+    assert_eq!(stored().await?, [(17, 10739, 4, 528, Some(77)), (18, 10739, 3, 0, None)]);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn npc_repair_cutoff_persists_free_and_paid_gear() -> Result<(), sqlx::Error> {
+    let pool = merchant_test_pool().await?;
     let items = crate::world::packed_test_items();
     for (highest, initial, single, all) in [(72, 0, 0, 0), (73, 62, 29, 33)] {
         sqlx::query("INSERT INTO characters VALUES ($1, 1, NULL, $2)")
