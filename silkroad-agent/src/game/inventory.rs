@@ -631,6 +631,7 @@ fn ready_item_reuse(
 
 pub(crate) fn handle_item_use_input(
     #[cfg(feature = "riding-horses")] mut rides: ResMut<super::mounts::Rides>,
+    #[cfg(feature = "riding-horses")] mut pets: ResMut<super::pets::Pets>,
     mut cmd: Commands,
     mut id_pool: ResMut<EntityIdPool>,
     navmesh: Res<Navmesh>,
@@ -710,6 +711,28 @@ pub(crate) fn handle_item_use_input(
         let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|it.reference) else{
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
+        #[cfg(feature = "riding-horses")]
+        if super::pets::scroll(reference) {
+            let type_id = reference.common.type_id.to_packed_le_bytes();
+            let result = if channeling || pending_return_point || status.is_action_blocked()
+                || health.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished
+                || position.position().region().is_dungeon() || type_id != event.input.type_id || !extra.is_empty()
+            {
+                Err(INVALID_ITEM)
+            } else {
+                usable_slot(&inventory, &event.input, level.current_level()).and_then(|(_, item)| {
+                    pets.activate(event.player, *game_entity, raw_slot, &item, *position,
+                        WorldData::characters(), &mut id_pool, time.elapsed())
+                })
+            };
+            tracing::info!(item = reference.common.ref_id, slot = event.input.slot, kind = ?event.input.type_id,
+                extra = extra.len(), ?result, "704C companion scroll");
+            match result {
+                Ok(_) => client.send(ItemUseResponse::Success { slot: raw_slot, remaining_amount: 1, type_id }),
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            }
+            continue;
+        }
         let reverse_destination = if matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Reverse))))) {
             if pending_return_point || channeling || status.is_action_blocked() || raw_slot < 17

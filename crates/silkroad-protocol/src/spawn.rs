@@ -656,6 +656,20 @@ fn is_monster_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) fn is_attack_pet(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectPet;
+    matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(ObjectPet::AttackPet)))))
+}
+
+pub(crate) fn is_companion(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectPet;
+    matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
+            ObjectPet::AttackPet | ObjectPet::AbilityPet
+        )))))
+}
+
 fn is_riding_vehicle_ref(id: u32) -> bool {
     matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
@@ -765,6 +779,25 @@ pub enum EntityTypeSpawnData {
         interaction_options: InteractOptions,
         spawn_event: u8,
     },
+    // CICCos 009D27D0 reads the two names and job type, then one byte
+    // only for the attack pet. 009D237D reads the owner before the event.
+    #[silkroad(when = "is_companion(tag)")]
+    Companion {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        name: String,
+        owner_name: String,
+        job_type: u8,
+        #[silkroad(when = "is_attack_pet(tag)")]
+        attack_state: Option<u8>,
+        owner: u32,
+        spawn_event: u8,
+    },
     #[silkroad(when = "is_npc_ref(tag)")]
     NPC {
         #[silkroad(tag)]
@@ -827,6 +860,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Character { ref_id, unique_id, .. }
             | EntityTypeSpawnData::NPC { ref_id, unique_id, .. }
             | EntityTypeSpawnData::RidingHorse { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Companion { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),
@@ -1081,11 +1115,60 @@ mod tests {
             80_001,
             ObjectType::Item(ObjectItem::Trade(silkroad_definitions::type_id::ObjectItemTrade::HunterWeapon)),
         );
+        for (id, kind) in [(6106, 3), (7493, 4)] {
+            let ty = silkroad_definitions::type_id::TypeId(1, 2, 3, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
         for (id, kind) in [(7488, 1), (7489, 2)] {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
         register_ref_id(map);
+    }
+
+    #[test]
+    fn companion_spawns_and_owner_info_preserve_native_field_boundaries() {
+        use crate::mounts::*;
+        use crate::world::{ActionState, AliveState, BodyState};
+        use crate::movement::MovementType;
+        ensure_test_ref_ids();
+        let ctx = SerdeContext::default();
+        for (reference, attack) in [(6106, true), (7493, false)] {
+            let info = RidingInfo {
+                vehicle: 20, reference, hp: 101, max_hp: 101,
+                growth: attack.then_some(PetGrowth { experience: 0, level: 1, satiety: 10_000 }),
+                pet: Some(PetInfo { name: "Pet".into(), settings: 0 }),
+                inventory_slots: 0, source: Some(PetSource { slot: 21, owner: 7 }),
+            };
+            let mut bytes = bytes::BytesMut::new();
+            info.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(bytes.len(), if attack { 44 } else { 31 });
+            assert!(bytes.ends_with(b"\x03\x00Pet\0\x07\0\0\0\x15"));
+            let mut data = &bytes[..];
+            let decoded = RidingInfo::read_from(&mut data, &ctx).unwrap();
+            assert!(data.is_empty());
+            assert_eq!(decoded.source.unwrap().slot, 21);
+            assert_eq!(decoded.growth.is_some(), attack);
+            let packet = EntityTypeSpawnData::Companion {
+                ref_id: reference, unique_id: 20, owner: 7, position: Position::new(1, 2., 3., 4., 5),
+                movement: EntityMovementState::Standing { movement_type: MovementType::Running, unknown: 0, angle: 0 },
+                entity_state: EntityState {
+                    alive: AliveState::Alive, unknown1: 0, action_state: ActionState::None, body_state: BodyState::None,
+                    unknown2: 0, walk_speed: 50., run_speed: 75., berserk_speed: 75., active_buffs: vec![],
+                },
+                interaction_options: InteractOptions::None, name: "Pet".into(), owner_name: "Hero".into(),
+                job_type: 0, attack_state: attack.then_some(1), spawn_event: 0,
+            };
+            bytes.clear();
+            packet.write_to(&mut bytes, &ctx).unwrap();
+            let tail = if attack { &b"Hero\0\x01\x07\0\0\0\0"[..] } else { &b"Hero\0\x07\0\0\0\0"[..] };
+            assert!(bytes.ends_with(tail));
+            let mut data = &bytes[..];
+            assert!(matches!(EntityTypeSpawnData::read_from(&mut data, &ctx).unwrap(),
+                EntityTypeSpawnData::Companion { owner: 7, attack_state, .. } if attack_state.is_some() == attack));
+            assert!(data.is_empty());
+            assert!(EntityTypeSpawnData::read_from(&mut &bytes[..bytes.len()-1], &ctx).is_err());
+        }
     }
 
     #[cfg(feature = "v657")]

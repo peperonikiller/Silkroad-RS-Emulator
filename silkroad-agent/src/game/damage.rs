@@ -82,7 +82,8 @@ pub(crate) fn handle_damage(
             splash.clear();
             batch = Some(key);
         }
-        let indirect=damage_event.attack.secondary_effect;
+        use crate::event::DamageOrigin;
+        let indirect = damage_event.attack.origin != DamageOrigin::Direct;
         let secondary = damage_event.target != damage_event.primary;
         if secondary && !entities.get(damage_event.primary.0).is_ok_and(|(hp,_,_,_,_,id,..)| {
             *id == damage_event.primary.1 && !hp.is_dead()
@@ -252,8 +253,8 @@ pub(crate) fn handle_damage(
         }
 
         let part = PerEntityDamage { target: target.unique_id, damage:hit_parts };
-        if indirect {
-            // HP sync carries the loss. Replaying B070 here would restart the summon animation.
+        if damage_event.attack.origin == DamageOrigin::Effect {
+            // HP sync carries periodic damage without replaying the summon or cast.
         } else if secondary {
             splash.push(part);
         } else {
@@ -280,9 +281,15 @@ pub(crate) fn handle_damage(
                     },
                 ));
             } else {
+                // Only the displayed attacker changes. Threat, loot and XP stay with the owner.
+                let attacker = match damage_event.attack.origin {
+                    #[cfg(feature = "riding-horses")]
+                    DamageOrigin::Companion(uid) => uid,
+                    _ => attacker_entity.unique_id,
+                };
                 let packet = PerformActionUpdate::success(
                     damage_event.attack.skill.ref_id,
-                    attacker_entity.unique_id,
+                    attacker,
                     target.unique_id,
                     instance,
                     kind,

@@ -240,6 +240,9 @@ impl Ride {
                 reference: object.ref_id,
                 hp,
                 max_hp: hp,
+                growth: None,
+                pet: None,
+                source: None,
                 inventory_slots: 0,
             });
         }

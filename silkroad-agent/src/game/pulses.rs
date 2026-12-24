@@ -176,7 +176,7 @@ pub(super) fn tick(
                             skill: p.skill,
                             instance,
                             prepared: false,
-                            secondary_effect: true,
+                            origin: crate::event::DamageOrigin::Effect,
                         },
                         hits: vec![hit],
                         threat_pct,
@@ -298,7 +298,7 @@ pub(super) fn auras(
                         skill,
                         instance: ids.next(),
                         prepared: false,
-                        secondary_effect: true,
+                        origin: crate::event::DamageOrigin::Effect,
                     },
                     hits: vec![DamageHitInstance {
                         amount,

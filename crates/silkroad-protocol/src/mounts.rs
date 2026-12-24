@@ -1,5 +1,5 @@
-//! Native 1.696 riding vehicles. These narrow layouts must not be reused for
-//! attack pets, trade transports or pickup pets. See docs/riding-horses.md.
+//! Native 1.696 riding vehicles and companion scrolls. The owner packet
+//! varies by COS subtype. Cargo and nonempty COS inventories are unsupported.
 use crate::movement::MovementTarget;
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
@@ -20,14 +20,55 @@ pub enum RideResponse {
     Failure { reason: u16 },
 }
 
-#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x30C8)]
 pub struct RidingInfo {
     pub vehicle: u32,
     pub reference: u32,
     pub hp: u32,
     pub max_hp: u32,
+    #[silkroad(when = "crate::spawn::is_attack_pet(reference)")]
+    pub growth: Option<PetGrowth>,
+    #[silkroad(when = "crate::spawn::is_companion(reference)")]
+    pub pet: Option<PetInfo>,
+    // This server transfers loot directly to the player. No COS bag follows.
     pub inventory_slots: u8,
+    #[silkroad(when = "crate::spawn::is_companion(reference)")]
+    pub source: Option<PetSource>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct PetGrowth {
+    pub experience: u64,
+    pub level: u8,
+    pub satiety: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct PetInfo {
+    pub settings: u32,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
+pub struct PetSource {
+    pub owner: u32,
+    pub slot: u8,
+}
+
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x7116)]
+pub struct DismissPet {
+    pub unique_id: u32,
+}
+
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0xB116)]
+pub enum DismissPetResult {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { reason: u16 },
 }
 
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
@@ -120,6 +161,8 @@ pub fn register_agent_packets(
     builder
         .register_incoming::<RideRequest>()
         .register_incoming::<CompanionRequest>()
+        .register_incoming::<DismissPet>()
+        .register_outgoing::<DismissPetResult>()
         .register_outgoing::<RideResponse>()
         .register_outgoing::<CompanionResponse>()
         .register_outgoing::<RidingInfo>()
@@ -173,6 +216,9 @@ mod tests {
                 reference: 2191,
                 hp: 982,
                 max_hp: 983,
+                growth: None,
+                pet: None,
+                source: None,
                 inventory_slots: 0,
             },
             &[4, 3, 2, 1, 143, 8, 0, 0, 214, 3, 0, 0, 215, 3, 0, 0, 0],
