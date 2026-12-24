@@ -19,7 +19,7 @@ This restart path is for the local Windows layout with `target\debug\silkroad-ag
 
 Find a character by name or character ID. Sign out of the whole account, including character selection, and search again. Edits exclude pending logins and other edits and reject stale data. Skill points are the new total. A level change clears current level XP and adjusts Strength, Intelligence and free stat points by 1, 1 and 3 per level. Reductions need enough unspent points and cannot leave over-level gear or masteries.
 
-Search the item catalogue by display name, internal code or ID. The first search after agent startup rebuilds the per-server PostgreSQL lookup from active inventory items in the local Media archive. Icons are decoded on demand. Review the ID, recipient and quantity before confirming. Grants use empty backpack slots and split stacks to the game's limit. A full bag rejects the entire change. The database records one receipt per confirmed request in `smc_player_actions` in the same transaction. Players see changes at their next login.
+Search the item catalogue by display name, internal code or ID. The first search after agent startup rebuilds the per-server PostgreSQL lookup from active inventory items in the local Media archive. Icons are decoded on demand. Review the ID, recipient and quantity before confirming. Grants use empty backpack slots and split stacks to the game's limit. A full bag rejects the entire change. Trade goods are not in the catalogue because they belong into a transport. A granted pet scroll is new and holds no stored pet. The database records one receipt per confirmed request in `smc_player_actions` in the same transaction. Players see changes at their next login.
 
 ### Server notices
 

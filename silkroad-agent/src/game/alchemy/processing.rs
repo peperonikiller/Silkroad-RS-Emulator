@@ -14,7 +14,7 @@ use silkroad_definitions::TypeId;
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ProcessError {
+pub(in crate::game) enum ProcessError {
     Invalid,
     Full,
 }
@@ -120,7 +120,7 @@ fn spend(inventory: &mut Inventory, (slot, item): Input, count: u16) -> Result<(
     Ok(())
 }
 
-fn output(catalog: Catalog, code: &str) -> Result<Item, ProcessError> {
+pub(in crate::game) fn output(catalog: Catalog, code: &str) -> Result<Item, ProcessError> {
     let reference = catalog
         .find_code(code)
         .filter(|r| r.common.service && r.max_stack_size > 0)
@@ -302,7 +302,7 @@ fn dismantle(
     Ok(u16::from(degree))
 }
 
-fn deposit(staged: &mut Inventory, product: Item, mut amount: u32, slots: &mut Vec<u8>) -> Result<(), ProcessError> {
+pub(in crate::game) fn deposit(staged: &mut Inventory, product: Item, mut amount: u32, slots: &mut Vec<u8>) -> Result<(), ProcessError> {
     // A stack of by-products can yield more than a single max-sized stack.
     // Fill every matching bag stack before using an empty slot.
     let max = product.reference.max_stack_size;

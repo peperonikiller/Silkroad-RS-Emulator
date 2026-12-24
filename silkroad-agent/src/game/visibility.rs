@@ -90,8 +90,10 @@ pub(crate) fn visibility_update(
 }
 
 pub(crate) fn player_visibility_update(
-    guilds:Res<crate::chat::guild::Directory>,
-    mut query: Query<(&Client, &GameEntity, &mut Visibility), Without<Recovery>>,
+    plates: Res<crate::chat::guild_extras::Plates>,
+    guilds: Res<crate::chat::guild::Directory>,
+    parties: Res<super::party::Parties>,
+    mut query: Query<(Entity, &Client, &GameEntity, &Player, &mut Visibility), Without<Recovery>>,
     lookup: Query<
         (
             &Position,
@@ -108,17 +110,18 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
 ) {
-    for (client, player, mut visibility) in query.iter_mut() {
+    for (viewer, client, player, account, mut visibility) in query.iter_mut() {
         let mut spawns = Vec::new();
         let mut appearances = Vec::new();
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables)) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level))) =
                 lookup.get(added)
             {
                 let spawn_motion = || {
@@ -156,6 +159,7 @@ pub(crate) fn player_visibility_update(
                     let items = inventory_opt
                         .map(|inv| {
                             inv.equipment_items()
+                                .filter(|(_, item)| !super::devil::is_spirit(item))
                                 .map(|(_, item)| {
                                     CharacterSpawnEquipmentItem::new(
                                         item.reference.ref_id(),
@@ -165,26 +169,32 @@ pub(crate) fn player_visibility_update(
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let (guild_name, guild_information) = plates.spawn_fields(added, guilds.0.get(&added));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::character(
                         entity.ref_id,
                         player.character.scale,
                         0,
-                        PvpCape::None,
+                        pvp.map_or(PvpCape::None, |pvp| pvp.cape()),
                         player.character.beginner_mark,
                         inventory_opt.map(|inv| inv.size() as u8).unwrap_or(0),
                         items,
                         5,
-                        vec![],
+                        inventory_opt.and_then(|inv| inv.get_equipment_item(super::devil::SLOT))
+                            .filter(|item| super::devil::active(item))
+                            .map(|item| silkroad_protocol::inventory::CharacterSpawnItemData::new(item.reference.ref_id(), item.upgrade_level()))
+                            .into_iter().collect(),
                         None,
                         entity.unique_id,
                         pos.as_protocol(),
                         spawn_motion(),
                         state,
-                        player.character.name.clone(),
+                        dress.alias().unwrap_or(&player.character.name).to_owned(),
                         PlayerKillState::None,
-                        String::new(),
-                        guilds.0.get(&added).map(|(id,name)| GuildInformation::new(*id,name.clone(),0,0,0,0)).unwrap_or_default(),
-                    )));
+                        guild_name,
+                        guild_information,
+                    )
+                    .with_level(level.map_or(1, |level| level.current_level()))
+                    .with_stall(stall.map(|banner| banner.0.clone()))));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::monster(
@@ -200,7 +210,7 @@ pub(crate) fn player_visibility_update(
                     )));
                 } else if let Some(drop) = item_opt {
                     spawns.push(GroupSpawnDataContent::spawn(spawndata_from_item(
-                        entity, pos, drop, player,
+                        entity, pos, drop, drop_owner(drop, viewer, player, account, &parties),
                     )));
                 } else if gate {
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::TeleportGate {
@@ -272,11 +282,19 @@ fn entity_state_from_agent(
     }
 }
 
+// 00D38280 retains the JID for the pickup filter (0075BA40) even after
+// unlocking the pile locally. Never disclose another account's JID.
+pub(super) fn drop_owner(drop: &Drop, viewer: Entity, object: &GameEntity, player: &Player, parties: &super::party::Parties) -> Option<u32> {
+    drop.owner?;
+    let allowed = crate::agent::system::may_pick_up(drop, viewer, object, player.character.id, parties);
+    Some(if allowed { player.user.id as u32 } else { u32::MAX })
+}
+
 fn spawndata_from_item(
     entity: GameEntity,
     pos: &Position,
     drop: &Drop,
-    for_player: &GameEntity,
+    owner: Option<u32>,
 ) -> EntityTypeSpawnData {
     match drop.item.type_data {
         ItemTypeData::Equipment { upgrade_level, .. } => EntityTypeSpawnData::equipable_item(
@@ -284,18 +302,14 @@ fn spawndata_from_item(
             upgrade_level,
             entity.unique_id,
             pos.as_protocol(),
-            drop.owner
-                .map(|owner| owner.1.unique_id)
-                .filter(|id| *id != for_player.unique_id),
+            owner,
             0,
         ),
         ItemTypeData::COS | ItemTypeData::Consumable { .. } => EntityTypeSpawnData::consumable_item(
             entity.ref_id,
             entity.unique_id,
             pos.as_protocol(),
-            drop.owner
-                .map(|owner| owner.1.unique_id)
-                .filter(|id| *id != for_player.unique_id),
+            owner,
             0,
         ),
         ItemTypeData::Gold { amount } => EntityTypeSpawnData::gold(
@@ -303,9 +317,7 @@ fn spawndata_from_item(
             amount,
             entity.unique_id,
             pos.as_protocol(),
-            drop.owner
-                .map(|owner| owner.1.unique_id)
-                .filter(|id| *id != for_player.unique_id),
+            owner,
             0,
         ),
     }

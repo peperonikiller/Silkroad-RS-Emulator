@@ -426,7 +426,7 @@ pub(super) async fn load_world_join(
     }
     if std::env::var("SILKROAD_LOCAL_ACADEMY").as_deref() == Ok("1") {
         character.academy_xp = sqlx::query_scalar::<_, i32>(
-            "SELECT pending_xp FROM academy_graduation WHERE apprentice=$1",
+            "SELECT pending_xp FROM local_academy_graduation WHERE apprentice=$1",
         )
         .bind(character_id)
         .fetch_optional(&mut *transaction)

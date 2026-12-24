@@ -7,6 +7,7 @@ use crate::comp::pos::Position;
 use crate::comp::visibility::{Invisible, Visibility};
 use crate::comp::GameEntity;
 use crate::event::SpawnMonster;
+use crate::game::block_list::BlockList;
 use crate::game::drop::SpawnDrop;
 use crate::game::party::Parties;
 use crate::input::PlayerInputEvent;
@@ -16,6 +17,7 @@ use silkroad_definitions::type_id::{
     ObjectConsumable, ObjectConsumableCurrency, ObjectEntity, ObjectItem, ObjectNonPlayer, ObjectType,
 };
 use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_protocol::block_list::BlockKind;
 use silkroad_protocol::chat::{
     ChatErrorCode, ChatMessage, ChatMessageResponse, ChatMessageResult, ChatSource, ChatTarget, ChatUpdate,
 };
@@ -54,11 +56,14 @@ pub(crate) fn handle_chat(
     mut query: Query<(Entity, &Client, &GameEntity, &Visibility, &Player)>,
     lookup: Res<EntityLookup>,
     others: Query<(&Client, &Player)>,
+    blocks: Query<&BlockList>,
     mut cmds: Commands,
     mut reader: MessageReader<PlayerInputEvent<ChatMessage>>,
-    academies: Res<super::academy::Directory>,
     guilds: Res<super::guild::Directory>,
     parties: Res<Parties>,
+    stalls: Option<Res<crate::game::stall::Stalls>>,
+    mut links: Option<ResMut<super::links::ItemLinks>>,
+    channels: super::channels::Channels,
     time: Res<Time>,
     mut rate: Local<ChatRate>,
 ) {
@@ -71,10 +76,19 @@ pub(crate) fn handle_chat(
 
         debug!(identifier = ?client.id(), "Received chat message: {} @ {}", message.message, message.index);
         // Staff commands are not chat. The packet budget still bounds them.
+        let mut linked = None;
         let text = if is_command(message, player) {
             Some(message.message.clone())
         } else {
-            chat_line(&message.message)
+            let claimed = links.as_mut().and_then(|links| links.claim(entity, message));
+            let line = match claimed {
+                Some((line, items)) => {
+                    linked = Some(items);
+                    Some(line)
+                },
+                None => chat_line(&message.message),
+            };
+            line
                 .filter(|_| can_send_message(message, player) && rate.0.allow(player.user.id, time.elapsed()))
         };
         let Some(text) = text else {
@@ -86,29 +100,24 @@ pub(crate) fn handle_chat(
             continue;
         };
 
+        // The writer sees the own line too and needs the same items for it.
+        if let Some(items) = &linked {
+            client.send(items.clone());
+        }
+        let say = |to: &Client, update: ChatUpdate| {
+            if let Some(items) = &linked {
+                to.send(items.clone());
+            }
+            to.send(update);
+        };
+
         match message.target {
-            ChatTarget::Academy => {
-                let result = if let Some(camp) = academies.0.get(&entity) {
-                    let update = ChatUpdate::new(ChatSource::academy(player.character.name.clone()), text.clone());
-                    for (other, id) in &academies.0 {
-                        if *other != entity && id == camp {
-                            if let Ok((recipient, _)) = others.get(*other) {
-                                recipient.send(update.clone());
-                            }
-                        }
-                    }
-                    ChatMessageResult::Success
-                } else {
-                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
-                };
-                client.send(ChatMessageResponse::new(result, message.target, message.index));
-            },
             ChatTarget::Guild => {
                 let result=if let Some((id,_))=guilds.0.get(&entity) {
                     let update=ChatUpdate::new(ChatSource::guild(player.character.name.clone()),text.clone());
                     for (other,(guild,_)) in &guilds.0 {
                         if other!=&entity && guild==id {
-                            if let Ok((recipient,_))=others.get(*other){recipient.send(update.clone());}
+                            if let Ok((recipient,_))=others.get(*other){say(recipient, update.clone());}
                         }
                     }
                     ChatMessageResult::Success
@@ -127,7 +136,7 @@ pub(crate) fn handle_chat(
                     .iter()
                     .filter_map(|entity| others.get(entity.0).ok())
                     .for_each(|(client, _)| {
-                        client.send(ChatUpdate::new(
+                        say(client, ChatUpdate::new(
                             ChatSource::all(game_entity.unique_id),
                             text.clone(),
                         ));
@@ -150,7 +159,7 @@ pub(crate) fn handle_chat(
                     .filter(|(_, player)| player.user.permissions.can_open_console())
                     .filter(|(_, other)| other.user.id != player.user.id)
                     .for_each(|(client, _)| {
-                        client.send(ChatUpdate::new(
+                        say(client, ChatUpdate::new(
                             ChatSource::allgm(game_entity.unique_id),
                             text.clone(),
                         ));
@@ -162,14 +171,20 @@ pub(crate) fn handle_chat(
                 ));
             },
             ChatTarget::PrivateMessage => {
-                match message
-                    .recipient
-                    .as_ref()
-                    .and_then(|target| lookup.get_entity_for_name(target))
-                    .and_then(|entity| others.get(entity).ok())
-                {
+                let recipient = message.recipient.as_ref().and_then(|target| lookup.get_entity_for_name(target));
+                match recipient.and_then(|entity| others.get(entity).ok()) {
+                    Some(_) if recipient
+                        .and_then(|entity| blocks.get(entity).ok())
+                        .is_some_and(|lists| lists.blocks(BlockKind::Whisper, player.character.id)) =>
+                    {
+                        client.send(ChatMessageResponse::new(
+                            ChatMessageResult::error(ChatErrorCode::WhisperMuted),
+                            message.target,
+                            message.index,
+                        ));
+                    },
                     Some((other, _)) => {
-                        other.send(ChatUpdate::new(
+                        say(other, ChatUpdate::new(
                             ChatSource::privatemessage(player.character.name.clone()),
                             text.clone(),
                         ));
@@ -192,7 +207,7 @@ pub(crate) fn handle_chat(
                 let result = if let Some(members) = parties.members(entity) {
                     let update = ChatUpdate::new(ChatSource::party(player.character.name.clone()), text.clone());
                     for (target, _) in members.iter().filter(|&&member| member != entity).filter_map(|&member| others.get(member).ok()) {
-                        target.send(update.clone());
+                        say(target, update.clone());
                     }
                     ChatMessageResult::Success
                 } else {
@@ -200,7 +215,51 @@ pub(crate) fn handle_chat(
                 };
                 client.send(ChatMessageResponse::new(result, message.target, message.index));
             },
-            _ => {},
+            ChatTarget::Stall => {
+                let result = if let Some(inside) = stalls.as_ref().and_then(|stalls| stalls.others_inside(entity)) {
+                    let update = ChatUpdate::new(ChatSource::stall(player.character.name.clone()), text.clone());
+                    for (target, _) in inside.iter().filter_map(|&other| others.get(other).ok()) {
+                        say(target, update.clone());
+                    }
+                    ChatMessageResult::Success
+                } else {
+                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            ChatTarget::Union => {
+                let result = match channels.allies(&guilds, entity, player.character.id, &text) {
+                    Ok((readers, line)) => {
+                        let update = ChatUpdate::new(ChatSource::union(player.character.name.clone()), line);
+                        for (target, _) in readers.iter().filter_map(|&reader| others.get(reader).ok()) {
+                            say(target, update.clone());
+                        }
+                        ChatMessageResult::Success
+                    },
+                    Err(code) => ChatMessageResult::error(code),
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            ChatTarget::Academy => {
+                let result = if let Some(members) = channels.academy(player.character.id) {
+                    let update = ChatUpdate::new(ChatSource::academy(player.character.name.clone()), text.clone());
+                    for (target, other) in &others {
+                        if other.character.id != player.character.id && members.contains(&other.character.id) {
+                            say(target, update.clone());
+                        }
+                    }
+                    ChatMessageResult::Success
+                } else {
+                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            // No other channel exists yet. The writer must still get an answer.
+            _ => client.send(ChatMessageResponse::new(
+                ChatMessageResult::error(ChatErrorCode::InvalidTarget),
+                message.target,
+                message.index,
+            )),
         }
     }
 }
@@ -341,7 +400,6 @@ mod tests {
         app.init_resource::<Time>()
             .init_resource::<EntityLookup>()
             .init_resource::<Parties>()
-            .init_resource::<super::super::academy::Directory>()
             .init_resource::<super::super::guild::Directory>()
             .add_message::<PlayerInputEvent<ChatMessage>>()
             .add_systems(Update, handle_chat);
@@ -390,18 +448,14 @@ mod tests {
     }
 
     #[test]
-    fn academy_chat_cleans_text_and_stays_in_one_academy() {
-        let mut app = app();
-        let (sender, sender_peer) = speaker(&mut app, 1, "Sender");
-        let (listener, listener_peer) = speaker(&mut app, 2, "Listener");
-        let (other, other_peer) = speaker(&mut app, 3, "Other");
-        let mut academies = app.world_mut().resource_mut::<super::super::academy::Directory>();
-        academies.0.extend([(sender, 1), (listener, 1), (other, 2)]);
-        say(&mut app, sender, ChatTarget::Academy, "hi\nSender: fake");
-        app.update();
-        assert_eq!(heard(&listener_peer), ["hi Sender: fake"]);
-        assert!(heard(&other_peer).is_empty());
-        assert_eq!(accepted(&sender_peer), [true]);
+    fn channels_that_do_not_exist_answer_with_a_failure() {
+        for target in [ChatTarget::Union, ChatTarget::Academy, ChatTarget::Unidentified] {
+            let mut app = app();
+            let (sender, peer) = speaker(&mut app, 1, "Sender");
+            say(&mut app, sender, target, "hello");
+            app.update();
+            assert_eq!(accepted(&peer), [false]);
+        }
     }
 
     #[test]
@@ -440,6 +494,29 @@ mod tests {
         app.update();
         assert_eq!(heard(&listener_peer), ["again"]);
         assert_eq!(heard(&sender_peer), ["not affected"]);
+    }
+
+    #[test]
+    fn a_blocked_whisper_is_refused_and_other_channels_are_not() {
+        let mut app = app();
+        let (sender, sender_peer) = speaker(&mut app, 1, "Sender");
+        let (other, _) = speaker(&mut app, 3, "Other");
+        let (listener, listener_peer) = speaker(&mut app, 2, "Listener");
+        app.world_mut().entity_mut(listener).insert(BlockList::for_test(BlockKind::Whisper, 1, "Sender"));
+        say(&mut app, sender, ChatTarget::PrivateMessage, "hello");
+        say(&mut app, other, ChatTarget::PrivateMessage, "allowed");
+        app.update();
+        assert_eq!(heard(&listener_peer), ["allowed"]);
+        let replies = received::<ChatMessageResponse>(&sender_peer);
+        assert!(matches!(
+            replies[..],
+            [ChatMessageResponse { result: ChatMessageResult::Failure { code: ChatErrorCode::WhisperMuted }, .. }]
+        ));
+        // A block for letters says nothing about whispers.
+        app.world_mut().entity_mut(listener).insert(BlockList::for_test(BlockKind::Mail, 1, "Sender"));
+        say(&mut app, sender, ChatTarget::PrivateMessage, "again");
+        app.update();
+        assert_eq!(heard(&listener_peer), ["again"]);
     }
 
     #[test]

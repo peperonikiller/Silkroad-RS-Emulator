@@ -76,10 +76,24 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
         },
         Err(other) => other,
     };
+    let packet = match crate::game::stall::classify(packet) {
+        Ok(request) => {
+            cmd.write_message(PlayerInputEvent::new(entity, request));
+            return Ok(());
+        },
+        Err(other) => other,
+    };
+    let packet = match crate::game::consignment::classify(packet) {
+        Ok(request) => {
+            cmd.write_message(PlayerInputEvent::new(entity, request));
+            return Ok(());
+        },
+        Err(other) => other,
+    };
     use silkroad_protocol::community::*;
     #[cfg(feature = "riding-horses")]
-    if matches!(packet.opcode(), silkroad_protocol::mounts::RideRequest::ID | silkroad_protocol::mounts::CompanionRequest::ID | silkroad_protocol::mounts::DismissPet::ID) {
-        handle_packets!(packet, cmd, entity, [silkroad_protocol::mounts::RideRequest, silkroad_protocol::mounts::CompanionRequest, silkroad_protocol::mounts::DismissPet]);
+    if packet.opcode() == silkroad_protocol::mounts::RideRequest::ID {
+        handle_packets!(packet, cmd, entity, [silkroad_protocol::mounts::RideRequest]);
         return Ok(());
     }
     macro_rules! friend {
@@ -125,8 +139,41 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             ChatMessage,
             silkroad_protocol::mail::MailRequest,
             silkroad_protocol::mail::ClaimMail,
-            silkroad_protocol::academy::AcademyRequest,
-            silkroad_protocol::academy_roster::GraduateRequest,
+            silkroad_protocol::block_list::BlockRequest,
+            silkroad_protocol::union_party::UnionCreateRequest,
+            silkroad_protocol::union_party::UnionInviteRequest,
+            silkroad_protocol::union_party::UnionLeaveRequest,
+            MentorPageRequest,
+            silkroad_protocol::renaming::RenameRequest,
+            silkroad_protocol::academy::PanelQuery,
+            silkroad_protocol::academy::AcademyFound,
+            silkroad_protocol::academy::AcademyDisband,
+            silkroad_protocol::academy::AcademyInvite,
+            silkroad_protocol::academy::AcademyBan,
+            silkroad_protocol::academy::AcademyLeave,
+            silkroad_protocol::academy::AcademyGraduate,
+            silkroad_protocol::academy::AcademyForceGraduate,
+            silkroad_protocol::academy::AcademyNotice,
+            silkroad_protocol::academy::AcademyPublish,
+            silkroad_protocol::academy::AcademyEdit,
+            silkroad_protocol::academy::AcademyUnpublish,
+            silkroad_protocol::academy::AcademyApply,
+            silkroad_protocol::academy::AcademyApplicantAnswer,
+            silkroad_protocol::guild_extras::NoticeRequest,
+            silkroad_protocol::guild_extras::ContributeRequest,
+            silkroad_protocol::guild_extras::LevelUpRequest,
+            silkroad_protocol::guild_extras::TitleRequest,
+            silkroad_protocol::guild_extras::AllianceInvite,
+            silkroad_protocol::guild_extras::AllianceLeave,
+            silkroad_protocol::guild_extras::AllianceExpel,
+            silkroad_protocol::guild_extras::StorageOpen,
+            silkroad_protocol::guild_extras::StorageClose,
+            silkroad_protocol::guild_extras::StorageContent,
+            silkroad_protocol::guild_events::HistoryRequest,
+            silkroad_protocol::guild_events::ElectionRequest,
+            silkroad_protocol::guild_events::BallotRequest,
+            silkroad_protocol::guild_events::VoteRequest,
+            silkroad_protocol::guild_events::RecallAnswer,
             GuildRequest,
             GuildCreate,
             GuildBreak,
@@ -203,6 +250,22 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             IdentityInformation,
             MagicPopOpenRequest,
             MagicPopPlayRequest,
+            silkroad_protocol::item_link::ItemLinkCreate,
+            silkroad_protocol::item_link::ItemLinkAnnounce,
+            silkroad_protocol::party_guide::MapPin,
+            silkroad_protocol::party_guide::ReversePartyRequest,
+            silkroad_protocol::target_support::TargetSupport,
+            silkroad_protocol::mounts::CompanionRequest,
+            silkroad_protocol::mounts::DismissPet,
+            silkroad_protocol::companions::PetReleaseRequest,
+            silkroad_protocol::companions::PetRenameRequest,
+            silkroad_protocol::companions::PetSettingsRequest,
+            silkroad_protocol::jobs::JobRequest,
+            silkroad_protocol::free_pvp::FreePvpRequest,
+            silkroad_protocol::withdrawal::WithdrawSkillRequest,
+            silkroad_protocol::withdrawal::WithdrawMasteryRequest,
+            silkroad_protocol::crafting::LearnRecipeRequest,
+            silkroad_protocol::crafting::CraftRequest,
             Rotation
         ]
     );
@@ -210,25 +273,27 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
 }
 
 pub(crate) fn handle_packet_inputs(
-    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>)>,
+    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>)>,
     mut cmd: Commands,
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,
     mut disconnect_events: MessageWriter<ClientDisconnectedEvent>,
     mut unhandled: Local<LogLimit>,
 ) {
-    for (entity, client, mut last_action, health, recovery) in query.iter_mut() {
+    for (entity, client, mut last_action, health, recovery, stall) in query.iter_mut() {
         let mut had_action = false;
         let budget = if health.is_some() { PACKET_BUDGET } else { LOBBY_PACKET_BUDGET };
         for _ in 0..budget {
             match client.next_received() {
                 Ok(Some(Received { packet, length })) => {
                     had_action = true;
-                    if !accepts_player_packet(packet.opcode(), health, recovery, time.elapsed()) {
+                    if !accepts_player_packet(packet.opcode(), health, recovery, time.elapsed())
+                        || (stall && crate::game::stall::blocked_for_owner(packet.opcode()))
+                    {
                         continue;
                     }
 
-                    if packet.opcode() == MentorPageRequest::ID && health.is_some() {
+                    if packet.opcode() == MentorPageRequest::ID && health.is_some() && !settings.systems.academy {
                         if let Some(request) = packet.as_packet::<MentorPageRequest>() {
                             tracing::debug!(page = request.page, "Mentor matching list requested");
                             client.send(MentorPageResponse::empty());

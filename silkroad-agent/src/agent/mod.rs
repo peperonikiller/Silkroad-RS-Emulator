@@ -7,9 +7,7 @@ use bevy::prelude::*;
 pub mod component;
 pub mod goal;
 pub mod state;
-mod system;
-#[cfg(feature = "riding-horses")]
-pub(crate) use system::receive_pickup;
+pub(crate) mod system;
 pub(crate) mod chain;
 mod area;
 #[cfg(test)]

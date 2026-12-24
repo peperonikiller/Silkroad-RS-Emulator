@@ -14,3 +14,13 @@ The client handler at 0xDB6800 treats the second byte of B074 as pending action 
 ## Login investigation
 
 The database outage caused gateway timeouts. The local shortcut now checks the database and services before launch. The earlier December 20 22:26 local crash was a null read at 0x72E1B1 during reference data loading. It predates the observed outage and remains unconfirmed on retry. Preserve any new dump and compare its timestamp with the gateway and agent logs before attributing it to a server packet.
+
+## Ghost Walk Phantom and Shadow
+
+All 12 Phantom ranks (Gyeonggong B, group 261) and eight Shadow ranks (D, group 768) use an area target in 7074. Both families have a 500 ms tele parameter. The second operand limits the distance in decimetres. Phantom spans 10 to 21 metres and Shadow spans 21.5 to 25 metres. The wait animation uses ANI_SKILL_7 and the movement trails are lightning_bobeop_move_a and lightning_bobeop_move_b respectively. No separate damage release is required.
+
+The official 1.696 B070 handler at 00DCF190 starts a skill. The result reader at 00A211A0 accepts flag 08, a region and three signed 32-bit coordinates. It installs the movement callback through 00A270C0. That callback (00A297E0) advances the actor over multiple frames. The B023 handler at 00DCFF90 instead applies an absolute transform (00D8B4F0 and 00D8A210). B074 at 00DB6800 clears pending input independently.
+
+The agent commits the validated endpoint and facing at cast time. B070 alone drives the visual travel for both the owner and nearby players. Sending a B023 correction for the same position skips the travel. Ending a previous walk must also avoid the usual B021 stop that places observers at the endpoint. A later genuine correction still takes priority.
+
+To verify, cast both books while stationary and while running. Compare the trail and motion on the caster and another nearby client. Check a sector crossing, an obstacle and a repeated input during cooldown. No MP should be charged for rejected requests.

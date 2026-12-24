@@ -36,7 +36,7 @@ impl Preferences {
         self.accepts_trades == Some(true)
     }
 
-    fn set_trades(&mut self, preference: TradesAllowedResponse) {
+    pub(crate) fn set_trades(&mut self, preference: TradesAllowedResponse) {
         self.accepts_trades = Some(matches!(preference, TradesAllowedResponse::Allowed));
     }
 
@@ -141,6 +141,7 @@ pub(crate) fn preferences(
     server: Res<ServerId>,
     tasks: Res<TaskCreator>,
     mut writes: ResMut<crate::persistence::ProgressionWrites>,
+    config: Res<crate::config::GameConfig>,
 ) {
     pending.retain_mut(|write| {
         let result = write.result.try_recv();
@@ -197,10 +198,11 @@ pub(crate) fn preferences(
             result,
         });
     }
-    for request in lists.read() {
+    // The consignment market answers with the real list once it is on.
+    for request in lists.read().filter(|_| !config.systems.consignment) {
         if let Ok((client, player)) = players.get(request.player) {
             if player.character.state == SpawningState::Finished {
-                // No seller registrations exist on this shard. B50E expects
+                // No seller registrations exist while the market is off. B50E expects
                 // success + a one-byte row count even when the list is empty.
                 client.send(ConsignmentResponse::success_empty());
             }

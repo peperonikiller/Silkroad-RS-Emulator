@@ -249,6 +249,11 @@ pub(crate) fn collect_movement_transitions(
             }));
         }
         if let AgentState::Moving(from_target) = event.from {
+            // Ghost Walk replaces the old route. The normal B021 stop would
+            // put observers at the endpoint before their dash can play.
+            if pos.dashed() && matches!(event.to, AgentState::Idle) {
+                continue;
+            }
             if !matches!(event.to, AgentState::Moving(_)) {
                 let reached_destination = match from_target {
                     MovementTarget::Location(dest) => {
@@ -355,7 +360,10 @@ pub(crate) fn collect_movement_update(
     mut query: Query<(Entity, &GameEntity, &Position), (Changed<Position>, With<Idle>)>,
 ) {
     for (entity, game_entity, pos) in query.iter_mut() {
-        let update = if pos.did_move() {
+        if pos.dashed() {
+            continue;
+        }
+        let update = if pos.needs_correction() {
             // We probably teleported or something else messed up us.
             let packet = EntityMovementInterrupt {
                 entity_id: game_entity.unique_id,
@@ -373,11 +381,6 @@ pub(crate) fn collect_movement_update(
         let packet = create_movement_packet(game_entity, update);
         collector.send_update(Update::update_all(entity, packet));
     }
-}
-
-#[cfg(feature = "riding-horses")]
-pub(crate) fn companion_move(entity: &GameEntity, from: LocalPosition, to: LocalPosition) -> PlayerMovementResponse {
-    create_movement_packet(entity, MovementUpdate::StartMove(from, to))
 }
 
 fn create_movement_packet(entity: &GameEntity, update: MovementUpdate) -> PlayerMovementResponse {

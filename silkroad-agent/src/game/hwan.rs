@@ -129,7 +129,7 @@ pub(crate) fn update(
             lvl.current_level().saturating_sub(data.level),
             mob.rarity.kind(),
             rand::rng().random_range(0..10000),
-            crate::chat::honor::active(&status, crate::chat::honor::KING),
+            crate::game::academy::honor::active(&status, crate::game::academy::honor::KING),
         );
         if amount != old {
             player.character.berserk_points = amount;

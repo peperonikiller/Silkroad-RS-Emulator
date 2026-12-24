@@ -18,6 +18,7 @@ mod management;
 mod net;
 mod persistence;
 mod population;
+mod schema;
 mod server_plugin;
 mod sync;
 mod tasks;
@@ -79,6 +80,19 @@ fn main() {
     let db_pool = runtime
         .block_on(configuration.database.create_pool())
         .expect("Should be able to create db pool");
+
+    match runtime.block_on(schema::missing_migrations(&db_pool)) {
+        Ok(missing) if missing.is_empty() => {},
+        Ok(missing) => {
+            eprintln!("The database lacks these migrations. Run `cargo run --locked -p silkroad-migrate`, then start the agent again:");
+            missing.iter().for_each(|name| eprintln!("  {name}"));
+            std::process::exit(1);
+        },
+        Err(error) => {
+            eprintln!("The tables of the database could not be read: {error}");
+            std::process::exit(1);
+        },
+    }
 
     let token: String = rng().sample_iter(&Alphanumeric).take(30).map(char::from).collect();
 

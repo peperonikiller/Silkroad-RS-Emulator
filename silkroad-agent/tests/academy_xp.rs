@@ -12,9 +12,9 @@ async fn graduation_xp_is_cleared_only_by_the_save_that_includes_it() -> Result<
     sqlx::raw_sql(
         "SET search_path TO pg_temp;
         CREATE TEMP TABLE characters(id int primary key,level smallint,max_level smallint,exp bigint,sp_exp int,sp int);
-        CREATE TEMP TABLE academy_graduation(apprentice int primary key,pending_xp int);
+        CREATE TEMP TABLE local_academy_graduation(apprentice int primary key,pending_xp int);
         INSERT INTO characters(id,exp) VALUES (1,0);
-        INSERT INTO academy_graduation VALUES (1,2000000);",
+        INSERT INTO local_academy_graduation VALUES (1,2000000);",
     )
     .execute(&db)
     .await?;
@@ -27,7 +27,7 @@ async fn graduation_xp_is_cleared_only_by_the_save_that_includes_it() -> Result<
                 max_level: 40,
                 exp: xp,
                 sp_exp: 0,
-                sp: 0,
+                sp: silkroad_agent_persistence::SavedPoints::Known(0),
                 stats: None,
                 settled_quests: vec![],
                 academy_xp_applied: credited,
@@ -35,7 +35,7 @@ async fn graduation_xp_is_cleared_only_by_the_save_that_includes_it() -> Result<
         )
         .await?;
         let actual: (i64, i32) =
-            sqlx::query_as("SELECT exp,pending_xp FROM characters JOIN academy_graduation ON apprentice=id")
+            sqlx::query_as("SELECT exp,pending_xp FROM characters JOIN local_academy_graduation ON apprentice=id")
                 .fetch_one(&db)
                 .await?;
         assert_eq!(actual, (xp as i64, pending));

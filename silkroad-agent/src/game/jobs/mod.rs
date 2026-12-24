@@ -1,0 +1,363 @@
+//! Hunter and thief: alias, promotion, leaving, and the outfit that hides a
+//! character behind its alias. The job itself is chosen on the character list
+//! (login/jobs.rs). See docs/systems/jobs.md.
+mod commands;
+mod store;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use store::load;
+
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::player::Player;
+use crate::comp::visibility::Visibility;
+use crate::config::GameConfig;
+use crate::game::party::Parties;
+use crate::input::PlayerInputEvent;
+use bevy::ecs::query::QueryData;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use pk2_sync::sync::Pk2;
+use silkroad_data::FileError;
+use silkroad_definitions::inventory::EquipmentSlot;
+use silkroad_game_base::{Inventory, MainInventorySlot};
+use silkroad_protocol::inventory::InventoryOperationError as Error;
+use silkroad_protocol::jobs::JobRequest;
+use silkroad_protocol::spawn::{job_outfit, JobInformation};
+use silkroad_protocol::world::JobType;
+use std::collections::HashMap;
+use std::io::{Read, Seek};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+/// The client names this pause itself.
+const OUTFIT_PAUSE: Duration = Duration::from_secs(10 * 60);
+const OUTFIT: MainInventorySlot = MainInventorySlot::Equipment(EquipmentSlot::Special);
+
+/// 00D16A90 shows the job menu for these options, if the player has that job.
+const HUNTER_OPTION: u64 = 1 << 0x14;
+const THIEF_OPTION: u64 = 1 << 0x13;
+
+pub(crate) fn install(app: &mut App) {
+    let enabled = |settings: Res<GameConfig>| settings.systems.jobs;
+    app.init_resource::<commands::Pending>()
+        .add_message::<PlayerInputEvent<JobRequest>>()
+        .add_systems(
+            Update,
+            (commands::settle, commands::requests)
+                .chain()
+                .before(super::inventory::handle_inventory_input)
+                .run_if(enabled),
+        )
+        .add_systems(
+            PostUpdate,
+            show_changed_dress.before(super::visibility::player_visibility_update).run_if(enabled),
+        );
+}
+
+/// The traders and smugglers that sell job gear, and the two union presidents
+/// that the client itself looks for in this menu (00D1C8DC, 00D1C8F7).
+pub(crate) fn npc_options(code: &str) -> u64 {
+    if code.ends_with("_COMMERCE1") || code == "NPC_SD_M_AREA_HUNTER" {
+        HUNTER_OPTION
+    } else if code.ends_with("_COMMERCE2") || code == "NPC_SD_T_AREA_THIEF" {
+        THIEF_OPTION
+    } else {
+        0
+    }
+}
+
+fn option_of(job: i16) -> u64 {
+    match job_type(job) {
+        JobType::Hunter => HUNTER_OPTION,
+        JobType::Thief => THIEF_OPTION,
+        JobType::None => 0,
+    }
+}
+
+fn job_type(job: i16) -> JobType {
+    match job {
+        1 => JobType::Hunter,
+        2 => JobType::Thief,
+        _ => JobType::None,
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Promotion {
+    gold: u64,
+    items: Vec<(String, u16)>,
+}
+
+#[derive(Default)]
+struct Tables {
+    /// Rank that each job level asks for, starting at level 1.
+    ranks: Vec<u8>,
+    promotions: HashMap<u8, Promotion>,
+}
+
+static TABLES: OnceLock<Tables> = OnceLock::new();
+
+pub(crate) fn load_tables(media: &Pk2<impl Read + Seek>) -> Result<(), FileError> {
+    use super::alchemy::stones::catalog::table;
+    let tables = Tables::parse(
+        &table(media, "tradeconflict_joblevel.txt")?,
+        &table(media, "tradeconflict_promotion.txt")?,
+    );
+    let _ = TABLES.set(tables);
+    Ok(())
+}
+
+impl Tables {
+    fn parse(levels: &str, promotions: &str) -> Self {
+        let mut tables = Self::default();
+        for line in levels.lines() {
+            let row: Vec<_> = line.split('\t').map(str::trim).collect();
+            // Stop at a gap, so that no level can get the rank of another.
+            match (row.first().and_then(|level| level.parse::<usize>().ok()), row.get(2).map(|rank| rank.parse())) {
+                (Some(level), Some(Ok(rank))) if level == tables.ranks.len() + 1 => tables.ranks.push(rank),
+                _ => break,
+            }
+        }
+        for line in promotions.lines() {
+            let row: Vec<_> = line.split('\t').map(str::trim).collect();
+            let &[rank, kind, value, ref rest @ ..] = row.as_slice() else { continue };
+            let Ok(rank) = rank.parse() else { continue };
+            let promotion: &mut Promotion = tables.promotions.entry(rank).or_default();
+            match (kind, value.parse(), rest.first().map(|count| count.parse())) {
+                ("1", Ok(gold), _) => promotion.gold = gold,
+                ("2", _, Some(Ok(count))) => promotion.items.push((value.to_owned(), count)),
+                // An unknown cost makes this promotion impossible, not cheaper.
+                _ => promotion.gold = u64::MAX,
+            }
+        }
+        tables
+    }
+
+    /// The next rank and its cost, if the job level already asks for it.
+    fn next(&self, level: u8, rank: u8) -> Option<(u8, &Promotion)> {
+        let wanted = *self.ranks.get(usize::from(level).checked_sub(1)?)?;
+        let next = rank.checked_add(1).filter(|next| *next <= wanted)?;
+        Some((next, self.promotions.get(&next)?))
+    }
+}
+
+/// What the character has reached in its job. Present only while the system is
+/// on and the stored values could be read.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Career {
+    pub(super) alias: Option<String>,
+    level: u8,
+    exp: u64,
+    rank: u8,
+    /// When the outfit was taken off. Not kept over a new login.
+    undressed: Option<Duration>,
+    /// The outfit that nearby players know about.
+    shown: Option<JobType>,
+}
+
+impl Default for Career {
+    fn default() -> Self {
+        Self { alias: None, level: 1, exp: 0, rank: 0, undressed: None, shown: None }
+    }
+}
+
+impl Career {
+    pub(crate) fn level(&self) -> u8 {
+        self.level
+    }
+
+    pub(crate) fn information(career: Option<&Self>, job: i16) -> JobInformation {
+        let Some(career) = career.filter(|_| job_type(job) != JobType::None) else { return JobInformation::empty() };
+        JobInformation {
+            job_name: career.alias.clone().unwrap_or_default(),
+            job_type: job_type(job),
+            job_level: career.level,
+            job_exp: career.exp,
+            job_rank: career.rank,
+            ..JobInformation::empty()
+        }
+    }
+
+    /// Whether the outfit slot may change like this.
+    fn may_dress(
+        &self, job: i16, bag: &Inventory, source: MainInventorySlot, target: MainInventorySlot, scene: Scene,
+    ) -> Result<(), Error> {
+        let kind = |slot| bag.get_item_at(slot).filter(|item| is_job_gear(item.reference));
+        let (worn, incoming) = match (source, target) {
+            (OUTFIT, other) | (other, OUTFIT) => (kind(OUTFIT), kind(other)),
+            _ => return Ok(()),
+        };
+        if worn.is_none() && incoming.is_none() {
+            return Ok(());
+        }
+        if !scene.town {
+            return Err(Error::OutfitOnlyInTown);
+        }
+        if scene.party {
+            return Err(Error::OutfitInParty);
+        }
+        if scene.transport {
+            return Err(Error::OutfitWithTransport);
+        }
+        if scene.riding {
+            return Err(Error::Busy);
+        }
+        let Some(incoming) = incoming else { return Ok(()) };
+        if worn.is_some() {
+            return Err(Error::OutfitWorn);
+        }
+        if job_outfit(&incoming.reference.common.type_id).is_none_or(|wanted| wanted != job_type(job)) {
+            return Err(Error::OutfitNotAllowed);
+        }
+        if self.alias.is_none() {
+            return Err(Error::OutfitNeedsAlias);
+        }
+        if self.undressed.is_some_and(|since| scene.now.saturating_sub(since) < OUTFIT_PAUSE) {
+            return Err(Error::OutfitPause);
+        }
+        Ok(())
+    }
+}
+
+/// Outfits of all jobs, including the ones of the former traders.
+fn is_job_gear(reference: &silkroad_data::itemdata::RefItemData) -> bool {
+    matches!(reference.common.type_id, silkroad_definitions::type_id::TypeId(3, 1, 7, 1..=3 | 6 | 7))
+}
+
+#[derive(Clone, Copy)]
+struct Scene {
+    town: bool,
+    party: bool,
+    riding: bool,
+    transport: bool,
+    now: Duration,
+}
+
+/// Lets the inventory system ask whether the outfit may change.
+#[derive(SystemParam)]
+pub(crate) struct Wardrobe<'w, 's> {
+    careers: Query<'w, 's, &'static mut Career>,
+    parties: Res<'w, Parties>,
+    #[cfg(feature = "riding-horses")]
+    rides: Res<'w, super::mounts::Rides>,
+    keepers: Query<'w, 's, &'static super::companions::PetKeeper>,
+    rooms: Query<'w, 's, (), With<super::guild_storage::GuildStorage>>,
+    settings: Res<'w, crate::config::GameConfig>,
+    time: Res<'w, Time<Real>>,
+}
+
+impl Career {
+    pub(crate) fn alias(&self) -> Option<&str> {
+        self.alias.as_deref()
+    }
+
+    pub(crate) fn rename(&mut self, alias: String) {
+        self.alias = Some(alias);
+    }
+}
+
+impl Wardrobe<'_, '_> {
+    /// Whether transports and their goods can be bought.
+    pub(crate) fn companions(&self) -> bool {
+        self.settings.systems.companions
+    }
+
+    pub(crate) fn check(
+        &mut self, entity: Entity, player: &Player, bag: &Inventory, town: bool,
+        source: MainInventorySlot, target: MainInventorySlot,
+    ) -> Result<(), Error> {
+        let Ok(mut career) = self.careers.get_mut(entity) else { return Ok(()) };
+        // An outfit may not use the guild storage, so it cannot be put on there.
+        if self.rooms.contains(entity) && [source, target].contains(&OUTFIT) {
+            return Err(Error::Busy);
+        }
+        #[cfg(feature = "riding-horses")]
+        let riding = self.rides.mounted(entity);
+        #[cfg(not(feature = "riding-horses"))]
+        let riding = false;
+        let transport = self.keepers.get(entity).is_ok_and(super::companions::PetKeeper::leads_transport);
+        let scene = Scene { town, party: self.parties.members(entity).is_some(), riding, transport, now: self.time.elapsed() };
+        career.may_dress(player.user.job, bag, source, target, scene)?;
+        if source == OUTFIT && side_of(bag).is_some() {
+            career.undressed = Some(scene.now);
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn side_of(bag: &Inventory) -> Option<JobType> {
+    job_outfit(&bag.get_item_at(OUTFIT)?.reference.common.type_id)
+}
+
+/// The side that a player openly plays for. None without an outfit, and for
+/// everybody while the system is off.
+#[derive(QueryData)]
+pub(crate) struct Dress {
+    career: Option<&'static Career>,
+    bag: Option<&'static PlayerInventory>,
+}
+
+impl DressItem<'_, '_> {
+    pub(crate) fn side(&self) -> Option<JobType> {
+        self.career.and(self.bag).and_then(|bag| side_of(bag))
+    }
+
+    /// The name that everybody else sees.
+    pub(crate) fn alias(&self) -> Option<&str> {
+        self.side().and(self.career?.alias.as_deref())
+    }
+}
+
+/// Players of different sides cannot join each other.
+#[derive(SystemParam)]
+pub(crate) struct Sides<'w, 's>(Query<'w, 's, Dress>);
+
+impl Sides<'_, '_> {
+    pub(crate) fn same(&self, one: Entity, other: Entity) -> bool {
+        let side = |player| self.0.get(player).ok().and_then(|dress| dress.side());
+        side(one) == side(other)
+    }
+
+    pub(crate) fn dressed(&self, player: Entity) -> bool {
+        self.0.get(player).is_ok_and(|dress| dress.side().is_some())
+    }
+}
+
+/// Other clients read name and guild only when a character appears. Let it
+/// disappear for them now. The next frame shows it again in its new dress.
+fn show_changed_dress(
+    mut players: Query<(Entity, &PlayerInventory, &mut Career)>,
+    mut viewers: Query<&mut Visibility>,
+) {
+    for (entity, bag, mut career) in &mut players {
+        let side = side_of(bag);
+        if career.shown == side {
+            continue;
+        }
+        career.shown = side;
+        for mut viewer in &mut viewers {
+            let Some(known) = viewer.entities_in_radius.iter().find(|known| known.0 == entity).copied() else {
+                continue;
+            };
+            viewer.entities_in_radius.remove(&known);
+            // A viewer that has not been told about the character yet only
+            // needs the new appearance.
+            let before = viewer.added_entities.len();
+            viewer.added_entities.retain(|added| added.0 != entity);
+            if viewer.added_entities.len() == before {
+                viewer.removed_entities.push(known);
+            }
+        }
+    }
+}
+
+/// Puts a job outfit of this kind on a player with the alias Al.
+#[cfg(test)]
+pub(crate) fn dress_for_test(world: &mut World, player: Entity, kind: u8) {
+    use super::companions::tests::item;
+    let outfit = item(60 + u32::from(kind), silkroad_definitions::type_id::TypeId(3, 1, 7, kind), 1);
+    let mut bag = world.get_mut::<PlayerInventory>(player).unwrap();
+    bag.set_item(OUTFIT, outfit).unwrap();
+    world.entity_mut(player).insert(Career { alias: Some("Al".into()), ..Career::default() });
+}

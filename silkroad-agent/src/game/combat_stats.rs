@@ -16,7 +16,12 @@ use silkroad_protocol::character::CharacterStatsMessage;
 pub(crate) fn equipment_bonuses(inventory: Option<&PlayerInventory>) -> BlueBonuses {
     let mut effects = BlueBonuses::default();
     if let Some(inventory) = inventory {
-        for (_, item) in inventory.equipment_items() {
+        for (slot, item) in inventory.equipment_items() {
+            if super::devil::is_spirit(item) {
+                if slot != super::devil::SLOT || !super::devil::add_bonuses(item, &mut effects) {
+                    continue;
+                }
+            }
             if !item.magic_options().is_empty() && !item.broken() {
                 effects.absorb(item.magic_options());
             }
@@ -67,7 +72,7 @@ pub(crate) fn compute_player_combat_stats(
             inv.equipment_items()
                 .filter(|(_, item)| !item.broken())
                 .map(|(_, item)| {
-                    let variance = item.variance.unwrap_or(0);
+                    let variance = super::devil::wire_variance(item);
                     if !item.magic_options().is_empty() && (blue.hit > 0 || blue.parry > 0) {
                         // MATTR_HR and MATTR_ER are item-local percentages.
                         let rates = crate::game::alchemy::stones::bonuses(item.magic_options());
@@ -89,7 +94,7 @@ pub(crate) fn compute_player_combat_stats(
         equipped,
         &mods,
     );
-    if status.is_some_and(|s| crate::chat::honor::active(s, crate::chat::honor::BRONZE)) {
+    if status.is_some_and(|s| crate::game::academy::honor::active(s, crate::game::academy::honor::BRONZE)) {
         stats.hit_rate *= 1.10;
     }
     stats

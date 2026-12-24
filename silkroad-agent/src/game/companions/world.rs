@@ -1,0 +1,444 @@
+//! The pet in the world. It has no entity of its own: the owner's session
+//! drives it, and every player who sees the owner sees the pet.
+use super::combat::Fight;
+use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
+use super::*;
+use crate::agent::component::Agent;
+use crate::agent::system::{may_pick_up, receive_pickup, PARTY_PICKUP_RANGE_SQUARED};
+use crate::comp::drop::Drop;
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::{GameEntity, Health};
+use crate::ext::{DbPool, EntityIdPool};
+use crate::game::exchange::Exchanges;
+use crate::game::party::Parties;
+use crate::game::recovery::Recovery;
+use crate::persistence::{ProgressionWrites, VitalWrites};
+use crate::tasks::TaskCreator;
+use crate::world::EntityLookup;
+use bevy::ecs::query::QueryData;
+use cgmath::{InnerSpace, Vector2};
+use silkroad_data::DataEntry;
+use silkroad_game_base::{GlobalPosition, Heading, ItemTypeData, SpawningState};
+use silkroad_protocol::inventory::{
+    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData, RentInfo,
+};
+use silkroad_protocol::mounts::{CompanionResponse, COMPANION_PICKUP};
+use silkroad_protocol::movement::{MovementDestination, MovementSource, PlayerMovementResponse};
+use silkroad_protocol::world::JobType;
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+/// The client looks for drops within 500 units of the pet (0075D060).
+const PICKUP_RANGE: f32 = 500.0;
+/// Local choices for how a pet walks.
+const REACH: f32 = 15.0;
+const FOLLOW_FROM: f32 = 50.0;
+const FOLLOW_TO: f32 = 20.0;
+const RETARGET: f32 = 30.0;
+pub(super) const LOST: f32 = 700.0;
+/// Local choice: a drop that cannot be reached in this time is given up.
+const PICKUP_TIME: Duration = Duration::from_secs(10);
+
+// B0C5 failures for operation 8. 0075C310 stops the client on any reason that
+// it does not list, so only these may be sent.
+const NOT_POSSIBLE: u16 = 1;
+const GONE: u16 = 3;
+const LOCKED_BY_OTHERS: u16 = 0x1812;
+const TRY_LATER: u16 = 0x1813;
+const CANNOT_BE_PICKED: u16 = 0x1839;
+const PET_BAG_FULL: u16 = 0x18b4;
+
+pub(super) struct Job {
+    drop: Entity,
+    uid: u32,
+    until: Duration,
+}
+
+pub(super) struct Active {
+    pub pet: u64,
+    pub kind: Kind,
+    /// The outfit of the owner. Clients read the owner only at the first sight.
+    pub side: Option<JobType>,
+    pub owner: GameEntity,
+    pub object: GameEntity,
+    pub position: Position,
+    pub destination: Option<GlobalPosition>,
+    pub speed: Agent,
+    pub job: Option<Job>,
+    pub viewers: HashSet<Entity>,
+    /// The owner's client still has a window for this ID from before a reload.
+    pub stale: Option<u32>,
+    /// Not shown anywhere. Coming back needs a fresh ID.
+    pub hidden: bool,
+    /// Play the summon effect for everybody who sees the first spawn.
+    pub fresh: bool,
+    pub ending: bool,
+    pub lost: bool,
+    /// Summoned after its time ran out, only to hand over its bag.
+    pub farewell: bool,
+    pub fight: Fight,
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
+
+impl Companions {
+    pub(super) fn active(&self, owner: Entity, kind: Kind) -> Option<u64> {
+        self.0.get(&(owner, kind)).map(|active| active.pet)
+    }
+
+    fn known(&self, owner: Entity) -> impl Iterator<Item = &Active> {
+        let known = move |active: &&Active| !active.ending && active.viewers.contains(&owner);
+        Kind::ALL.into_iter().filter_map(move |kind| self.0.get(&(owner, kind))).filter(known)
+    }
+
+    /// The pet behind a world ID that the owner's client can talk about.
+    pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.pet)
+    }
+
+    /// The world ID of a pet, if the owner's client knows it.
+    pub(super) fn shown_pet(&self, owner: Entity, pet: u64) -> Option<u32> {
+        self.known(owner).find(|active| active.pet == pet).map(|active| active.object.unique_id)
+    }
+
+    pub(super) fn get_mut(&mut self, owner: Entity, kind: Kind) -> Option<&mut Active> {
+        self.0.get_mut(&(owner, kind))
+    }
+
+    pub(super) fn of_kind(&mut self, kind: Kind) -> impl Iterator<Item = (&(Entity, Kind), &mut Active)> {
+        self.0.iter_mut().filter(move |((_, active), _)| *active == kind)
+    }
+
+    pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<GlobalPosition> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position.position())
+    }
+
+    pub(super) fn summon(
+        &mut self,
+        owner: Entity,
+        entity: GameEntity,
+        position: Position,
+        pet: &Pet,
+        ids: &mut EntityIdPool,
+    ) -> bool {
+        if pet.hp == 0 || self.0.contains_key(&(owner, pet.kind)) {
+            return false;
+        }
+        let Some(unique_id) = ids.request_id() else { return false };
+        let active = Active {
+            pet: pet.id,
+            kind: pet.kind,
+            side: None,
+            owner: entity,
+            object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
+            position,
+            destination: None,
+            speed: Agent::from_character_data(pet.model),
+            job: None,
+            viewers: HashSet::new(),
+            stale: None,
+            hidden: false,
+            fresh: true,
+            ending: false,
+            lost: false,
+            farewell: pet.expired(),
+            fight: Fight::default(),
+        };
+        self.0.insert((owner, pet.kind), active);
+        true
+    }
+
+    pub(super) fn dismiss(&mut self, owner: Entity, uid: u32) {
+        for kind in Kind::ALL {
+            if let Some(active) = self.0.get_mut(&(owner, kind)).filter(|active| active.object.unique_id == uid) {
+                active.ending = true;
+            }
+        }
+    }
+}
+
+impl Active {
+    /// Set a new destination. Returns the message for everybody who sees it.
+    pub(super) fn head_to(&mut self, target: GlobalPosition) -> PlayerMovementResponse {
+        self.destination = Some(target);
+        let (from, to) = (self.position.position().to_local(), target.to_local());
+        PlayerMovementResponse::new(
+            self.object.unique_id,
+            MovementDestination::location(
+                to.0.id(),
+                to.1.x.round().clamp(0.0, 1920.0) as u16,
+                to.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
+                to.1.z.round().clamp(0.0, 1920.0) as u16,
+            ),
+            Some(MovementSource::new(
+                from.0.id(),
+                (from.1.x * 10.).round().clamp(0.0, 19200.0) as u16,
+                from.1.y,
+                (from.1.z * 10.).round().clamp(0.0, 19200.0) as u16,
+            )),
+        )
+    }
+
+    fn step(&mut self, seconds: f32) {
+        let Some(target) = self.destination else { return };
+        let way = target.0 - self.position.position().0;
+        let reach = self.speed.running_speed * seconds;
+        let heading = Heading::from(Vector2::new(way.x, way.z));
+        if way.magnitude2() <= reach * reach {
+            self.position.step(target, self.position.rotation());
+            self.destination = None;
+        } else {
+            self.position.step(GlobalPosition(self.position.position().0 + way.normalize_to(reach)), heading);
+        }
+    }
+
+    /// Where to walk to stay with the owner, if that changed enough.
+    fn follow(&self, owner: &Position) -> Option<GlobalPosition> {
+        let goal = self.destination.unwrap_or(self.position.position());
+        let limit = if self.destination.is_some() { RETARGET + FOLLOW_TO } else { FOLLOW_FROM };
+        if flat(goal, owner.position()) <= limit {
+            return None;
+        }
+        Some(beside(owner.position(), self.position.position(), FOLLOW_TO))
+    }
+}
+
+/// A place at this distance from `goal` on the side of `from`.
+pub(super) fn beside(goal: GlobalPosition, from: GlobalPosition, distance: f32) -> GlobalPosition {
+    let back = from.0 - goal.0;
+    // Both can be the same place, and that has no side.
+    if back.magnitude2() < 1.0 { goal } else { GlobalPosition(goal.0 + back.normalize_to(distance)) }
+}
+
+pub(super) fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
+    Vector2::new(a.0.x - b.0.x, a.0.z - b.0.z).magnitude()
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(super) struct Collector {
+    pub(super) client: &'static Client,
+    pub(super) entity: &'static GameEntity,
+    pub(super) player: &'static Player,
+    pub(super) health: &'static Health,
+    pub(super) position: &'static Position,
+    pub(super) inventory: &'static mut PlayerInventory,
+    pub(super) gold: &'static mut GoldPouch,
+    pub(super) keeper: Option<&'static mut PetKeeper>,
+}
+
+pub(super) fn advance(
+    mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
+    mut companions: ResMut<Companions>,
+    mut players: Query<Collector, Without<Recovery>>,
+    viewers: Query<&Client, Without<Recovery>>,
+    mut drops: Query<(&mut Drop, &Position)>,
+    lookup: Res<EntityLookup>,
+    (mut parties, exchanges): (ResMut<Parties>, Res<Exchanges>),
+    (mut writes, mut vitals): (ResMut<ProgressionWrites>, ResMut<VitalWrites>),
+    (tasks, pool): (Res<TaskCreator>, Res<DbPool>),
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    for event in requests.read() {
+        let Some(uid) = event.input.pickup() else { continue };
+        let Ok(owner) = players.get(event.player) else { continue };
+        let vehicle = event.input.vehicle;
+        let refuse = |reason| owner.client.send(pickup_failure(vehicle, uid, reason));
+        // The client's own lookup fails for ID zero, whatever the reason.
+        if uid == 0 {
+            continue;
+        }
+        let shown = companions.shown_to_owner(event.player, vehicle);
+        let pet = companions.0.get_mut(&(event.player, Kind::Pickup));
+        let Some(active) = pet.filter(|active| Some(active.pet) == shown) else {
+            refuse(NOT_POSSIBLE);
+            continue;
+        };
+        if owner.health.is_dead() || active.farewell {
+            refuse(NOT_POSSIBLE);
+            continue;
+        }
+        if active.job.is_some() {
+            refuse(TRY_LATER);
+            continue;
+        }
+        let Some(target) = lookup.get_entity_for_id(uid) else {
+            refuse(GONE);
+            continue;
+        };
+        let near = drops.get(target).is_ok_and(|(_, position)| {
+            flat(position.position(), active.position.position()) <= PICKUP_RANGE
+                && flat(position.position(), owner.position.position()) <= PICKUP_RANGE
+        });
+        if !near {
+            refuse(GONE);
+            continue;
+        }
+        active.job = Some(Job { drop: target, uid, until: time.elapsed() + PICKUP_TIME });
+    }
+
+    for (&(entity, _), active) in &mut companions.0 {
+        if active.ending || active.hidden {
+            continue;
+        }
+        let Ok(owner) = players.get(entity) else { continue };
+        let Some(keeper) = owner.keeper else { continue };
+        let expired = keeper.get(active.pet).is_none_or(Pet::expired);
+        // An extension makes it a normal pet again.
+        active.farewell &= expired;
+        if expired && !active.farewell && !keeper.locked {
+            active.ending = true;
+            continue;
+        }
+        let owner_position = *owner.position;
+        if flat(active.position.position(), owner_position.position()) > LOST {
+            active.lost = true;
+        }
+        active.step(time.delta_secs());
+
+        let mut target = None;
+        if let Some(job) = active.job.take() {
+            let place = drops.get(job.drop).ok().map(|(_, position)| position.position());
+            let result = match place {
+                None => Some(Err(GONE)),
+                Some(_) if owner.health.is_dead() || time.elapsed() >= job.until => Some(Err(NOT_POSSIBLE)),
+                Some(place) if flat(place, active.position.position()) <= REACH => Some(if exchanges.busy(entity) {
+                    Err(TRY_LATER)
+                } else { collect(
+                    entity,
+                    active,
+                    &job,
+                    &mut players,
+                    &mut drops,
+                    &mut parties,
+                    (&mut writes, &mut vitals, &tasks, &pool),
+                    &mut commands,
+                ) }),
+                Some(place) => {
+                    if active.destination.is_none_or(|goal| flat(goal, place) > 1.0) {
+                        target = Some(place);
+                    }
+                    None
+                },
+            };
+            match (result, viewers.get(entity)) {
+                (None, _) => active.job = Some(job),
+                (Some(result), Ok(client)) => client.send(match result {
+                    Ok(()) => CompanionResponse::Success {
+                        operation: COMPANION_PICKUP,
+                        vehicle: active.object.unique_id,
+                        item: Some(job.uid),
+                    },
+                    Err(reason) => pickup_failure(active.object.unique_id, job.uid, reason),
+                }),
+                (Some(_), Err(_)) => {},
+            }
+        } else if active.fight.prey.is_none() {
+            target = active.follow(&owner_position);
+        }
+        if let Some(target) = target {
+            let message = active.head_to(target);
+            for client in active.viewers.iter().filter_map(|&viewer| viewers.get(viewer).ok()) {
+                client.send(message.clone());
+            }
+        }
+    }
+}
+
+fn pickup_failure(vehicle: u32, item: u32, reason: u16) -> CompanionResponse {
+    CompanionResponse::Failure { operation: COMPANION_PICKUP, reason, vehicle, item: Some(item) }
+}
+
+type Saves<'a> = (&'a mut ProgressionWrites, &'a mut VitalWrites, &'a TaskCreator, &'a DbPool);
+
+/// The same rules as a pickup by hand (`agent::system::pickup`), except that
+/// items for the owner go into the pet bag.
+fn collect(
+    entity: Entity,
+    active: &Active,
+    job: &Job,
+    players: &mut Query<Collector, Without<Recovery>>,
+    drops: &mut Query<(&mut Drop, &Position)>,
+    parties: &mut Parties,
+    (writes, vitals, tasks, pool): Saves,
+    commands: &mut Commands,
+) -> Result<(), u16> {
+    let (mut drop, place) = drops.get_mut(job.drop).map_err(|_| GONE)?;
+    if drop.claimed {
+        return Err(GONE);
+    }
+    let mut owner = players.get_mut(entity).map_err(|_| NOT_POSSIBLE)?;
+    let locked = owner.keeper.as_ref().is_none_or(|keeper| keeper.locked);
+    if owner.inventory.busy() || locked {
+        return Err(TRY_LATER);
+    }
+    // Quest drops need the quest dialogue of a pickup by hand.
+    if drop.quest_id.is_some() {
+        return Err(CANNOT_BE_PICKED);
+    }
+    if !may_pick_up(&drop, entity, owner.entity, owner.player.character.id, parties) {
+        return Err(LOCKED_BY_OTHERS);
+    }
+    may_be_carried(&drop.item).map_err(|_| CANNOT_BE_PICKED)?;
+    let pet = active.object.unique_id;
+    if let ItemTypeData::Gold { amount } = drop.item.type_data {
+        let after = owner.gold.amount().saturating_add(u64::from(amount));
+        let (account, character) = (owner.player.user.id, owner.player.character.id);
+        if !writes.ground_gold(vitals, tasks, pool, account, character, &mut owner.gold, after) {
+            return Err(CANNOT_BE_PICKED);
+        }
+        owner.client.send(InventoryOperationResult::Success(Reply::PetPickupForOwner {
+            pet,
+            received: ItemPickupData::gold(amount),
+        }));
+    } else {
+        let item = drop.item;
+        let mut receive = |owner: &mut CollectorItem| {
+            let Some(record) = owner.keeper.as_deref_mut().and_then(|keeper| keeper.get_mut(active.pet)) else {
+                return false;
+            };
+            let Some(stacks) = record.bag.add(item) else { return false };
+            store::save(writes, tasks, pool, owner.player, record);
+            for (slot, stack) in stacks {
+                let content = crate::game::chest::build_item_content_data(&stack);
+                let item = ItemInfo { rent: RentInfo::Empty, content };
+                owner.client.send(InventoryOperationResult::Success(Reply::PetPickup { pet, slot, item }));
+            }
+            true
+        };
+        if let Some(party) = drop.shared_party.filter(|&party| parties.active_loot_party(party)) {
+            if parties.loot_party(entity) != Some(party) {
+                return Err(CANNOT_BE_PICKED);
+            }
+            let received = parties.assign_shared_item(party, |member| {
+                let Ok(mut member_row) = players.get_mut(member) else { return false };
+                if member_row.player.character.state != SpawningState::Finished
+                    || member_row.health.is_dead()
+                    || member_row.inventory.busy()
+                    || place.distance_to(member_row.position) > PARTY_PICKUP_RANGE_SQUARED
+                {
+                    return false;
+                }
+                if member == entity {
+                    receive(&mut member_row)
+                } else {
+                    receive_pickup(member_row.client, &mut member_row.inventory, item)
+                }
+            });
+            if !received {
+                return Err(PET_BAG_FULL);
+            }
+        } else if !receive(&mut owner) {
+            return Err(PET_BAG_FULL);
+        }
+    }
+    drop.claimed = true;
+    commands.entity(job.drop).despawn();
+    Ok(())
+}

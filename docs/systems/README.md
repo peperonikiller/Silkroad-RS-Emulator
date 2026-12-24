@@ -1,0 +1,43 @@
+# Systems for the official 1.696 client
+
+Each page here covers one system: its requests and replies, where the layout comes from, the rules the server applies, and what is still unknown. All systems are on by default. None has passed a test with the official client yet. To turn one off, write `<name> = false` under `[game.systems]` in `configs/agent_server.toml` and restart the agent. A name that does not exist stops the start.
+
+The agent needs the migrations of all systems, whatever the switches say. If one is missing it names the file and stops. Apply them with `cargo run --locked -p silkroad-migrate`.
+
+Two cargo features are separate and off in a plain build. Without `riding-horses` there are no horses. Pets and transports work. Without `player-exchange` players cannot trade items with each other.
+
+## How sure a layout is
+
+- **Read from the client:** the official client's own code writes or reads these fields in this order and size.
+- **Inferred:** the size is certain and the meaning comes from nearby code, text or game data.
+- **Unknown:** listed as unknown. The server does not send or accept a guess.
+
+A short reply is dangerous. When the official client reads past the end of a message it logs an assertion, keeps the old value of the field and continues (`006D85C0`, `005A4F60`). It then works with wrong data and can crash, for example on a missing object. A reply must contain every field its handler reads. The server skips a request that it cannot decode and logs a warning, so the player gets no answer to it.
+
+## When a character is deleted
+
+The server never removes the row of a character. Deleting only sets the time at which it becomes final. Until then the character can be restored with everything below.
+
+| System | After the time has passed |
+| --- | --- |
+| Academy | The place is free. An assistant takes over from a guardian, or the academy closes |
+| Guild storage | The lease ends when the player leaves the world, or after five minutes. A guild without members disappears, its stored items stay in the database |
+| Consignment | Goods can still be bought until their time runs out. Unsold goods and gold stay in the database, but nobody can collect them |
+| Pets | The pet and its bag stay with the character. A used scroll cannot be given away or stored, so no other character can hold one |
+
+If somebody removes the row by hand, the listings, pets, academy places and block list entries go with it. A guild member cannot be removed that way.
+
+## Reading the client
+
+Executable `sro_client.exe`, SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. Addresses are image virtual addresses.
+
+| Address | Purpose |
+| --- | --- |
+| `007CC270` | Asks whether the request with this ID may be sent now |
+| `006E1510` | Creates a message with this ID |
+| `006E4900` | Switches the message to writing (1) or reading (0) |
+| `006E62F0` | Writes a number of raw bytes |
+| `0087A4E0` | Writes text: a u16 byte length, then the bytes |
+| `006D85C0` | Reads a number of raw bytes. Leaves the field unchanged if too few remain |
+| `007CC620` | Sends the message |
+| `006E1A00` | Destroys the message |

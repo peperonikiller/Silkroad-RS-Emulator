@@ -4,12 +4,21 @@ use cgmath::{MetricSpace, Vector2};
 use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading};
 use silkroad_protocol::movement::{EntityMovementState, MovementType};
 
+// Only one packet owns a position change in this frame. A skill already
+// carries its destination in B070, while corrections need a separate B023.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Displacement {
+    None,
+    Correction,
+    Dash,
+}
+
 #[derive(Component, Copy, Clone)]
 pub(crate) struct Position {
     location: GlobalPosition,
     rotation: Heading,
     has_rotated: bool,
-    has_moved: bool,
+    displacement: Displacement,
 }
 
 impl Position {
@@ -18,7 +27,7 @@ impl Position {
             location: pos,
             rotation,
             has_rotated: false,
-            has_moved: false,
+            displacement: Displacement::None,
         }
     }
 
@@ -66,7 +75,7 @@ impl Position {
 
     pub fn move_to(&mut self, new_pos: GlobalPosition) {
         self.location = new_pos;
-        self.has_moved = true;
+        self.displacement = Displacement::Correction;
     }
 
     pub fn update(&mut self, pos: GlobalPosition, heading: Heading) {
@@ -83,14 +92,25 @@ impl Position {
         self.has_rotated
     }
 
-    pub fn did_move(&self) -> bool {
-        self.has_moved
+    pub fn dash_to(&mut self, end: GlobalPosition) {
+        let direction = end.to_location().0 - self.location().0;
+        self.step(end, Heading::from(direction));
+        self.has_rotated = false;
+        self.displacement = Displacement::Dash;
+    }
+
+    pub fn dashed(&self) -> bool {
+        self.displacement == Displacement::Dash
+    }
+
+    pub fn needs_correction(&self) -> bool {
+        self.displacement == Displacement::Correction
     }
 }
 
 impl Reset for Position {
     fn reset(&mut self) {
-        self.has_moved = false;
+        self.displacement = Displacement::None;
         self.has_rotated = false;
     }
 }

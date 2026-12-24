@@ -1,0 +1,167 @@
+//! Native 1.696 job messages. See docs/systems/jobs.md.
+use skrillax_packet::Packet;
+use skrillax_serde::{ByteSize, Deserialize, Serialize};
+
+/// Every action names the NPC whose menu was used.
+#[derive(Clone, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x7533)]
+pub enum JobRequest {
+    /// 00D41510
+    #[silkroad(value = 1)]
+    Leave { npc: u32 },
+    /// 00D413B0
+    #[silkroad(value = 2)]
+    SetAlias { npc: u32, alias: String },
+    /// 00D412E0
+    #[silkroad(value = 3)]
+    Promote { npc: u32 },
+    /// 00D41050
+    #[silkroad(value = 4)]
+    OpenInvestment { npc: u32 },
+    /// 00D41120
+    #[silkroad(value = 5)]
+    Invest { npc: u32, slot: u8 },
+    /// 00D41210
+    #[silkroad(value = 6)]
+    SettleInvestment { npc: u32 },
+    /// 00D415E0
+    #[silkroad(value = 7)]
+    StartTargetTrade { npc: u32 },
+    /// 00D416B0
+    #[silkroad(value = 8)]
+    FinishTargetTrade { npc: u32 },
+}
+
+impl JobRequest {
+    pub fn npc(&self) -> u32 {
+        match *self {
+            Self::Leave { npc }
+            | Self::SetAlias { npc, .. }
+            | Self::Promote { npc }
+            | Self::OpenInvestment { npc }
+            | Self::Invest { npc, .. }
+            | Self::SettleInvestment { npc }
+            | Self::StartTargetTrade { npc }
+            | Self::FinishTargetTrade { npc } => npc,
+        }
+    }
+
+    pub fn action(&self) -> u8 {
+        match self {
+            Self::Leave { .. } => 1,
+            Self::SetAlias { .. } => 2,
+            Self::Promote { .. } => 3,
+            Self::OpenInvestment { .. } => 4,
+            Self::Invest { .. } => 5,
+            Self::SettleInvestment { .. } => 6,
+            Self::StartTargetTrade { .. } => 7,
+            Self::FinishTargetTrade { .. } => 8,
+        }
+    }
+}
+
+/// The client stops on any code that is not in its own list (group 17 at
+/// 00CDAAB1). Only codes from that list may be sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u16)]
+pub enum JobError {
+    InvalidTarget = 0x0003,
+    TooFar = 0x0004,
+    InvalidOperation = 0x0005,
+    OutfitWorn = 0x9008,
+    NoJob = 0x9011,
+    AliasTaken = 0x9012,
+    AliasNotAllowed = 0x9013,
+    /// Any character of the account wears an outfit.
+    LeaveWithOutfit = 0x9014,
+    TransportOut = 0x9016,
+    /// A trading session is not finished: a transport still carries goods.
+    TradeUnfinished = 0x9018,
+    PromotionLevel = 0x9019,
+    PromotionGold = 0x9020,
+    PromotionItems = 0x9021,
+    NotEnoughGold = 0x9022,
+}
+
+/// 00DC89C0.
+#[derive(Clone, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0xB533)]
+pub struct JobResponse {
+    action: u8,
+    result: u16,
+    #[silkroad(when = "action == 2 && result == 1")]
+    alias: Option<String>,
+    #[silkroad(when = "action == 3 && result == 1")]
+    rank: Option<u8>,
+}
+
+impl JobResponse {
+    pub fn left() -> Self {
+        Self { action: 1, result: 1, alias: None, rank: None }
+    }
+
+    pub fn alias(alias: String) -> Self {
+        Self { action: 2, result: 1, alias: Some(alias), rank: None }
+    }
+
+    pub fn promoted(rank: u8) -> Self {
+        Self { action: 3, result: 1, alias: None, rank: Some(rank) }
+    }
+
+    pub fn failure(request: &JobRequest, error: JobError) -> Self {
+        Self { action: request.action(), result: error as u16, alias: None, rank: None }
+    }
+}
+
+pub fn register_agent_packets(
+    builder: skrillax_stream::registry::PacketRegistryBuilder,
+) -> skrillax_stream::registry::PacketRegistryBuilder {
+    builder.register_incoming::<JobRequest>().register_outgoing::<JobResponse>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skrillax_serde::SerdeContext;
+
+    #[test]
+    fn every_menu_action_is_read_completely() {
+        let ctx = SerdeContext::default();
+        let npc = 0x0102_0304;
+        for (wire, expected) in [
+            (vec![1, 4, 3, 2, 1], JobRequest::Leave { npc }),
+            (vec![2, 4, 3, 2, 1, 2, 0, b'H', b'i'], JobRequest::SetAlias { npc, alias: "Hi".into() }),
+            (vec![3, 4, 3, 2, 1], JobRequest::Promote { npc }),
+            (vec![4, 4, 3, 2, 1], JobRequest::OpenInvestment { npc }),
+            (vec![5, 4, 3, 2, 1, 19], JobRequest::Invest { npc, slot: 19 }),
+            (vec![6, 4, 3, 2, 1], JobRequest::SettleInvestment { npc }),
+            (vec![7, 4, 3, 2, 1], JobRequest::StartTargetTrade { npc }),
+            (vec![8, 4, 3, 2, 1], JobRequest::FinishTargetTrade { npc }),
+        ] {
+            let mut input = &wire[..];
+            let request = JobRequest::read_from(&mut input, &ctx).unwrap();
+            assert!(input.is_empty());
+            assert_eq!((request.npc(), request.action()), (npc, wire[0]));
+            assert_eq!(request, expected);
+        }
+        assert!(JobRequest::read_from(&mut &[9u8, 0, 0, 0, 0][..], &ctx).is_err());
+    }
+
+    #[test]
+    fn replies_carry_only_what_the_client_reads() {
+        let ctx = SerdeContext::default();
+        let alias = JobRequest::SetAlias { npc: 1, alias: "Hi".into() };
+        for (reply, wire) in [
+            (JobResponse::left(), vec![1, 1, 0]),
+            (JobResponse::alias("Hi".into()), vec![2, 1, 0, 2, 0, b'H', b'i']),
+            (JobResponse::promoted(2), vec![3, 1, 0, 2]),
+            (JobResponse::failure(&alias, JobError::AliasTaken), vec![2, 0x12, 0x90]),
+            (JobResponse::failure(&JobRequest::Promote { npc: 1 }, JobError::PromotionLevel), vec![3, 0x19, 0x90]),
+        ] {
+            let mut bytes = bytes::BytesMut::new();
+            reply.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(&bytes[..], &wire[..]);
+            assert_eq!(JobResponse::read_from(&mut &wire[..], &ctx).unwrap(), reply);
+        }
+    }
+}

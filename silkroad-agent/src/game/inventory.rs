@@ -18,6 +18,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::AccountChest;
+use crate::game::guild_storage::{is_guild_operation, GuildStorage};
 use crate::game::alchemy::stones::{honor_weapon, spend_honor_repair};
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
@@ -52,13 +53,14 @@ use silkroad_protocol::world::{
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "merchant.rs"]
-mod merchant;
+pub(in crate::game) mod merchant;
 
 #[path = "checkout.rs"]
 pub(crate) mod checkout;
 
 #[path = "public_drop.rs"]
 mod public_drop;
+pub(crate) use public_drop::check as check_public_drop;
 
 #[path = "gold_drop.rs"]
 mod gold_drop;
@@ -94,6 +96,7 @@ pub(crate) fn handle_inventory_input(
         Option<&mut AccountChest>,
         ShopContext<'_>,
         Option<&MasteryKnowledge>,
+        Option<&GuildStorage>,
     )>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut drops: Local<public_drop::Pending>,
@@ -106,6 +109,8 @@ pub(crate) fn handle_inventory_input(
     mut store: checkout::Store,
     mut commands: Commands,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    mut wardrobe: super::jobs::Wardrobe,
+    treasury: crate::chat::guild_extras::Treasury,
 ) {
     // The bag and wallet stay locked until the player is gone, so the final save
     // cannot overwrite what the database really has.
@@ -155,14 +160,37 @@ pub(crate) fn handle_inventory_input(
     });
     for event in reader.read() {
         let Ok((
-            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries,
+            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room,
         )) = query.get_mut(event.player)
         else {
             continue;
         };
 
+        // The companion system answers operations on a pet bag.
+        if event.input.data.companion().is_some() {
+            continue;
+        }
+        let guild_operation = is_guild_operation(&event.input.data);
+        // Also the case while the guild-extras switch is off.
+        if guild_operation && guild_room.is_none() {
+            continue;
+        }
         if inventory.busy() {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+            continue;
+        }
+        if let Some(storage) = guild_room.filter(|_| guild_operation) {
+            let result = if shop_context.0.is_dead() || !storage.usable(player) {
+                Err(InventoryOperationError::Busy)
+            } else if !storage.at_manager(&event.input.data, position, &lookup, |id| npcs.get(id).ok().map(|npc| npc.0)) {
+                Err(InventoryOperationError::InvalidTarget)
+            } else {
+                checkout::Draft::guild_storage(&inventory, *gold, storage, event.input.data)
+            };
+            match result {
+                Ok((draft, receipt)) => store.submit(event.player, player, &mut inventory, draft, receipt, client),
+                Err(error) => client.send(InventoryOperationResult::Failure(error)),
+            }
             continue;
         }
         // Item operations name the NPC. Gold operations rely on the open room.
@@ -178,6 +206,12 @@ pub(crate) fn handle_inventory_input(
             })
         };
         match event.input.data {
+            // Handled above.
+            InventoryOperationRequest::MoveGuild { .. }
+            | InventoryOperationRequest::DepositGuildItem { .. }
+            | InventoryOperationRequest::WithdrawGuildItem { .. }
+            | InventoryOperationRequest::DepositGuildGold { .. }
+            | InventoryOperationRequest::WithdrawGuildGold { .. } => {},
             // Never reserve an item or gold without a validated two-party session.
             InventoryOperationRequest::OfferItem { .. }
             | InventoryOperationRequest::RemoveOffer { .. }
@@ -234,6 +268,22 @@ pub(crate) fn handle_inventory_input(
                     goal.switch_goal_notified(AgentGoal::picking_up(target));
                 }
             },
+            InventoryOperationRequest::EquipAvatar { bag, avatar } | InventoryOperationRequest::UnequipAvatar { bag, avatar } => {
+                if player.character.state != silkroad_game_base::SpawningState::Finished || shop_context.0.is_dead() {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
+                let equip = matches!(event.input.data, InventoryOperationRequest::EquipAvatar { .. });
+                let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
+                let wearer = super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name, masteries);
+                let mut draft = checkout::Draft::new(&inventory, *gold);
+                let result = super::devil::move_avatar(&mut draft.inventory, wearer, bag, avatar, equip);
+                tracing::info!(bag, avatar, equip, accepted=result.is_ok(), "7034 avatar move");
+                match result {
+                    Ok(reply) => store.submit(event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client),
+                    Err(error) => client.send(InventoryOperationResult::Failure(error)),
+                }
+            },
             InventoryOperationRequest::Move { source, target, amount } => {
                 if player.character.state != silkroad_game_base::SpawningState::Finished {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
@@ -248,6 +298,11 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 };
 
+                let town = crate::world::monster_data::is_town(position.location().region());
+                if let Err(error) = wardrobe.check(event.player, player, &inventory, town, source_slot, target_slot) {
+                    client.send(InventoryOperationResult::Failure(error));
+                    continue;
+                }
                 let bag_move = matches!((source_slot, target_slot), (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)));
                 if let Some(&item) = inventory.get_item_at(source_slot).filter(|i| bag_move && amount < i.stack_size()) {
                     let mut next = inventory.preview();
@@ -286,9 +341,13 @@ pub(crate) fn handle_inventory_input(
                 let mut draft = checkout::Draft::new(&inventory, *gold);
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
-                    .and_then(|shop| merchant::trade(
-                        &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
-                    ));
+                    .and_then(|shop| {
+                        super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
+                        draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
+                        merchant::trade(
+                            &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
+                        )
+                    });
                 match result {
                     Ok(response) => {
                         store.submit(
@@ -320,6 +379,12 @@ pub(crate) fn handle_inventory_input(
                     Err(error) => { client.send(InventoryOperationResult::Failure(error)); }
                 }
             },
+            InventoryOperationRequest::MovePetItem { .. }
+            | InventoryOperationRequest::DropPetItem { .. }
+            | InventoryOperationRequest::BuyCargo { .. }
+            | InventoryOperationRequest::SellCargo { .. }
+            | InventoryOperationRequest::WithdrawPetItem { .. }
+            | InventoryOperationRequest::DepositPetItem { .. } => {},
         }
     }
 }
@@ -636,7 +701,6 @@ fn ready_item_reuse(
 
 pub(crate) fn handle_item_use_input(
     #[cfg(feature = "riding-horses")] mut rides: ResMut<super::mounts::Rides>,
-    #[cfg(feature = "riding-horses")] mut pets: ResMut<super::pets::Pets>,
     mut cmd: Commands,
     mut id_pool: ResMut<EntityIdPool>,
     navmesh: Res<Navmesh>,
@@ -650,7 +714,7 @@ pub(crate) fn handle_item_use_input(
             &GameEntity,
             &Leveled,
             &mut Player,
-            (Has<ReturnPointSave>,Has<PendingReturnScroll>),
+            (Has<ReturnPointSave>,Has<PendingReturnScroll>,Option<&super::companions::PetKeeper>),
             &mut PlayerInventory,
             (&mut Health, &mut Mana, &ActiveStatusEffects),
             &Agent,
@@ -687,7 +751,7 @@ pub(crate) fn handle_item_use_input(
             game_entity,
             level,
             mut player,
-            (pending_return_point,channeling),
+            (pending_return_point,channeling,keeper),
             mut inventory,
             (mut health, mut mana, status),
             agent,
@@ -703,6 +767,15 @@ pub(crate) fn handle_item_use_input(
             continue;
         };
 
+        if settings.systems.companions && super::companions::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if inventory.busy() {
             client.send(ItemUseResponse::Failure { error_code: 0x181e });
             continue;
@@ -716,26 +789,12 @@ pub(crate) fn handle_item_use_input(
         let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|it.reference) else{
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
-        #[cfg(feature = "riding-horses")]
-        if super::pets::scroll(reference) {
-            let type_id = reference.common.type_id.to_packed_le_bytes();
-            let result = if channeling || pending_return_point || status.is_action_blocked()
-                || health.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished
-                || position.position().region().is_dungeon() || type_id != event.input.type_id || !extra.is_empty()
-            {
-                Err(INVALID_ITEM)
-            } else {
-                usable_slot(&inventory, &event.input, level.current_level()).and_then(|(_, item)| {
-                    pets.activate(event.player, *game_entity, raw_slot, &item, *position,
-                        WorldData::characters(), &mut id_pool, time.elapsed())
-                })
-            };
-            tracing::info!(item = reference.common.ref_id, slot = event.input.slot, kind = ?event.input.type_id,
-                extra = extra.len(), ?result, "704C companion scroll");
-            match result {
-                Ok(_) => client.send(ItemUseResponse::Success { slot: raw_slot, remaining_amount: 1, type_id }),
-                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
-            }
+        if keeper.is_some_and(super::companions::PetKeeper::has_cargo)
+            && matches!(ObjectType::from_type_id(&reference.common.type_id),
+                Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(
+                    ObjectConsumableScroll::Return | ObjectConsumableScroll::Reverse)))))
+        {
+            client.send(ItemUseResponse::Failure { error_code: super::companions::NO_TELEPORT_WITH_TRANSPORT });
             continue;
         }
         let reverse_destination = if matches!(ObjectType::from_type_id(&reference.common.type_id),
@@ -777,6 +836,19 @@ pub(crate) fn handle_item_use_input(
         }
         if health.is_dead() || (channeling && channel>0) {
             client.send(ItemUseResponse::Failure{error_code:INVALID_ITEM});continue
+        }
+        if super::devil::handles(reference.common.type_id) {
+            let mut draft = checkout::Draft::new(&inventory, *gold);
+            let allowed = player.character.state == silkroad_game_base::SpawningState::Finished
+                && !channeling && !pending_return_point && !status.is_action_blocked();
+            let used = allowed.then(|| super::devil::use_item(&mut draft.inventory, &event.input,
+                level.current_level(), chrono::Utc::now().timestamp().max(0) as u64)).flatten();
+            tracing::info!(slot=raw_slot, kind=?event.input.type_id, extra=extra.len(), accepted=used.is_some(), "704C Devil's Spirit");
+            match used {
+                Some(reply) => store.submit(event.player, &player, &mut inventory, draft, checkout::Receipt::Spirit(reply), client),
+                None => client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM }),
+            }
+            continue;
         }
         // Check both sides before dispatching any other use (including mounts).
         // A stale hammer confirmation must not consume a replacement item.
@@ -1174,6 +1246,7 @@ pub(crate) fn tick_pending_return_scrolls(
             Has<Moving>,
             Has<PerformingSkill>,
             Has<Dead>,
+            Option<&super::companions::PetKeeper>,
         ),
         Without<Recovery>,
     >,
@@ -1193,9 +1266,12 @@ pub(crate) fn tick_pending_return_scrolls(
         is_moving,
         is_casting,
         is_dead,
+        keeper,
     ) in &mut query
     {
-        let interrupted = is_moving || is_casting || is_dead || health.current_health < scroll.start_hp;
+        // A transport can come after the scroll was used.
+        let cargo = keeper.is_some_and(super::companions::PetKeeper::has_cargo);
+        let interrupted = cargo || is_moving || is_casting || is_dead || health.current_health < scroll.start_hp;
         if interrupted {
             collector.send_update(Update::update_all(
                 entity,

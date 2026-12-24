@@ -29,9 +29,18 @@ pub(crate) struct ActiveStatusEffects {
     pub buffs: Vec<ActiveSkillBuff>,
     pub passives: Vec<ActiveSkillBuff>,
     pub last_sent_bad_status_mask: u32,
+    /// Players whose debuffs landed under the free PvP rule. Everything
+    /// they caused must end with the fight, also after they logged out.
+    pub player_sources: Vec<u32>,
 }
 
 impl ActiveStatusEffects {
+    pub(crate) fn note_player_source(&mut self, source: u32) {
+        if !self.player_sources.contains(&source) {
+            self.player_sources.push(source);
+        }
+    }
+
     /// Inserts a new buff/imbue, replacing any conflicting existing buff (same skill, same group,
     /// another weapon imbue, or matching nonzero interference class). Returns tokens of removed buffs.
     pub(crate) fn add_or_replace_buff(&mut self, buff: ActiveSkillBuff) -> Vec<u32> {
@@ -84,6 +93,7 @@ impl ActiveStatusEffects {
     /// Clears all debuffs and buffs (e.g., on entity death). Returns `(had_bad_status, removed_buff_tokens)`.
     pub(crate) fn clear_all(&mut self) -> (bool, Vec<u32>) {
         let had_bad = self.bad_status.clear_all();
+        self.player_sources.clear();
         let tokens: Vec<u32> = self.buffs.drain(..).map(|b| b.token).collect();
         (had_bad, tokens)
     }

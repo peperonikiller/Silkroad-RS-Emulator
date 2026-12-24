@@ -197,6 +197,9 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
             SkillParam::AbsorbDamage { percent, .. } => {
                 mods.snow_shield_absorb_pct = mods.snow_shield_absorb_pct.max(f32::from(percent));
             },
+            SkillParam::Extension { ref tag, ref values } if tag == "hst3" && super::devil::spirit_skill(skill) => {
+                mods.speed_pct += values.first().copied().unwrap_or_default() as f32;
+            },
             SkillParam::IncreaseSpeed(pct) => {
                 mods.speed_pct += pct as f32;
             },
@@ -278,6 +281,8 @@ pub(crate) fn tick_status_and_buffs(
     time: Res<Time>,
     collector: Res<SynchronizationCollector>,
     lookup: Res<EntityLookup>,
+    fighters: super::free_pvp::Fighters,
+    travelling: Query<(), (With<Player>, With<Recovery>)>,
     mut entity_died: MessageWriter<EntityDeath>,
     mut cmd: Commands,
     mut query: Query<
@@ -332,6 +337,21 @@ pub(crate) fn tick_status_and_buffs(
                     token: expired.token,
                 },
             ));
+        }
+
+        // What another player caused ends with the fight: one side switched
+        // free PvP off, joined the same team, entered a town, teleported or
+        // logged out. Step 4 tells the clients, as for an effect that runs out.
+        if !status.player_sources.is_empty() {
+            let ActiveStatusEffects { player_sources, bad_status, .. } = &mut *status;
+            bad_status.end_from(|uid| {
+                player_sources.contains(&uid)
+                    && (recovering
+                        || !lookup.get_entity_for_id(uid).is_some_and(|source| {
+                            !travelling.contains(source) && fighters.duel_allowed(source, entity)
+                        }))
+            });
+            player_sources.retain(|&uid| bad_status.has_source(uid));
         }
 
         // 2. Tick BadStatus DoTs & durations

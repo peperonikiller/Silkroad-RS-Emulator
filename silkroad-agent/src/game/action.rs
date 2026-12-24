@@ -11,7 +11,7 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::comp::monster::Monster;
 use crate::event::{DamageReceiveEvent, SkillDefinition};
-use crate::game::attack::hostile_action_allowed;
+use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
@@ -214,7 +214,7 @@ pub(crate) fn handle_action(
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
     knowledge: Query<&crate::comp::skill::SkillBook>,
-    targets: (Res<EntityLookup>, Query<(Has<Player>, Has<Monster>)>, MessageWriter<DamageReceiveEvent>),
+    targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -224,7 +224,6 @@ pub(crate) fn handle_action(
     let (weapons, rides) = gear;
     let (mut positions, moving) = motion;
     let (lookup, kinds, mut damage) = targets;
-    let attackable = |target| kinds.get(target).is_ok_and(|(player, _)| hostile_action_allowed(true, player));
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
         let Ok((Some(_), actor, _, _, _, hp, _, status, ..)) = actors.get(cast.actor) else {
@@ -234,7 +233,8 @@ pub(crate) fn handle_action(
         let interrupted = hp.is_dead() || status.is_action_blocked();
         if !interrupted && time.elapsed() < cast.due { return true; }
         let targets=match &cast.effect {
-            Support::Players(c) if !interrupted=>c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok(),
+            Support::Players(c) if !interrupted && (!super::devil::spirit_skill(c.skill)
+                || weapons.get(cast.actor).is_ok_and(|bag| super::devil::grants(bag, c.skill.ref_id))) => c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok(),
             _=>None,
         };
         // An ally may leave the party, accept a different resurrection or
@@ -323,8 +323,13 @@ pub(crate) fn handle_action(
             let learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level));
             let socket = weapons.get(event.player).is_ok_and(|bag| super::alchemy::sockets::grants(bag, skill));
             tracing::info!(skill = *ref_id, learned, socket, "skill check");
+            let granted = if super::devil::spirit_skill(skill) {
+                weapons.get(event.player).is_ok_and(|bag| super::devil::grants(bag, *ref_id))
+            } else {
+                learned || socket
+            };
             if matches!(skill.type_, silkroad_data::skilldata::SkillType::Passive)
-                || !(learned || socket)
+                || !granted
                 || crate::agent::chain::is_follow_up(skill.ref_id)
             {
                 if let Ok((Some(client), ..)) = actors.get(event.player) {
@@ -360,6 +365,7 @@ pub(crate) fn handle_action(
                 let mut revive=None;
                 let mut friendly=None;
                 let mut approach=None;
+                let mut opponent=false;
                 if let Some(limit)=cap {
                     let Ok((Some(client),actor,..))=actors.get(event.player) else {continue};
                     let uid=match target {ActionTarget::Entity(uid) if *uid!=0=>*uid,_=>actor.unique_id};
@@ -381,18 +387,27 @@ pub(crate) fn handle_action(
                     use silkroad_data::skilldata::TargetOption as T;
                     let Ok((Some(client),actor,..))=actors.get(event.player) else{continue};
                     let uid=match target{ ActionTarget::Entity(id) if *id!=0=>*id,_=>actor.unique_id };
+                    if super::devil::spirit_skill(skill) && uid != actor.unique_id {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                        continue;
+                    }
                     let main=if uid==actor.unique_id {Some(event.player)} else {lookup.get_entity_for_id(uid)};
                     let Some(main)=main else {client.reject_action(PerformActionError::InvalidTarget);continue};
-                    if actors.get(main).is_ok_and(|row|row.4.is_some()){
+                    // A debuff for enemies only. Anything an ally may receive stays support.
+                    opponent=main!=event.player && skill.target.intersects(T::ENEMY_PLAYER)
+                        && !skill.target.intersects(T::ALLY|T::PARTY)
+                        && kinds.get(main).is_ok_and(|(player,..)|player)
+                        && may_attack(event.player,main,&kinds,&positions);
+                    if !opponent && actors.get(main).is_ok_and(|row|row.4.is_some()){
                         let cast=support::Cast{skill,target:uid,main};
                         match cast.resolve(event.player,&actors,&positions,&parties,&navmesh){
                             Ok(recipients)=>friendly=Some((cast,recipients)),
                             Err(err)=>{client.reject_action(err);continue}
                         }
-                    } else if !skill.target.intersects(T::ENEMY_MONSTER){
+                    } else if !opponent && !skill.target.intersects(T::ENEMY_MONSTER){
                         client.reject_action(PerformActionError::InvalidTarget);continue
                     } else {
-                        if !kinds.get(main).is_ok_and(|(_, monster)| monster)
+                        if !(opponent || kinds.get(main).is_ok_and(|(_, monster, _)| monster))
                             || !actors.get(main).is_ok_and(|row| !row.5.is_dead()) {
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
@@ -468,7 +483,14 @@ pub(crate) fn handle_action(
                             queue.clear();
                             queue.push(Transition::force(AgentState::Idle));
                         }
-                        positions.get_mut(event.player).unwrap().move_to(dest);
+                        let mut position = positions.get_mut(event.player).unwrap();
+                        // Phantom and Shadow animate from the previous position
+                        // to the validated B070 point. Other teleports still snap.
+                        if skill.id.starts_with("SKILL_CH_LIGHTNING_GYEONGGONG_") {
+                            position.dash_to(dest);
+                        } else {
+                            position.move_to(dest);
+                        }
                         let local = dest.to_local();
                         result = ActionType::Teleport { destination: SkillPoint {
                             region: local.0.id(), x: local.1.x.round() as i32,
@@ -494,8 +516,9 @@ pub(crate) fn handle_action(
 
                 if friendly.is_none() && revive.is_none() && blink.is_none() {
                     if let Some(e)=lookup.get_entity_for_id(resolved_target_uid) {
-                        if let Ok((_,victim,_,_,None,hp,_,mut status,..))=actors.get_mut(e) {
-                            if !hp.is_dead() {
+                        if let Ok((_,victim,_,_,player,hp,_,mut status,..))=actors.get_mut(e) {
+                            if !hp.is_dead() && player.is_some()==opponent {
+                                if opponent {status.note_player_source(caster_uid);}
                                 roll_and_apply_debuffs(skill,None,caster_uid,&mut status);
                                 damage.write(debuff_threat(EntityReference(event.player, caster),
                                     EntityReference(e, *victim), skill, instance));
@@ -558,7 +581,7 @@ pub(crate) fn handle_action(
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
-                        if !attackable(target) {
+                        if !may_attack(event.player, target, &kinds, &positions) {
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         }
@@ -590,7 +613,7 @@ pub(crate) fn handle_action(
                                 client.reject_action(PerformActionError::InvalidTarget);
                                 continue;
                             };
-                            if !attackable(target) {
+                            if !may_attack(event.player, target, &kinds, &positions) {
                                 client.reject_action(PerformActionError::InvalidTarget);
                                 continue;
                             }

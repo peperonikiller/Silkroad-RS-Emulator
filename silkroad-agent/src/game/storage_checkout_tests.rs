@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::chest::load_account_chest;
+use crate::game::chest::{apply_chest_slots, load_account_chest, ChestSlotDbOp};
 use silkroad_game_base::ItemTypeData;
 use silkroad_protocol::inventory::InventoryOperationRequest::{DepositItem, MoveChest, WithdrawItem};
 
@@ -75,6 +75,172 @@ fn storage_items_draft_keeps_live_state_and_checks_the_affected_cells() {
         72
     )
     .is_err());
+}
+
+#[test]
+fn guild_transfers_keep_their_own_operations_and_need_the_same_room() {
+    use InventoryOperationRequest as Ask;
+    use InventoryOperationResponseData as Done;
+
+    let mut bag = fixture();
+    let slot = bag.slot_from_raw(17).unwrap();
+    let mut item = *bag.get_item_at(slot).unwrap();
+    let mut def = item.reference.clone();
+    def.storage_unit_price = 24;
+    item.reference = Box::leak(Box::new(def));
+    bag.set_item(slot, item).unwrap();
+    let deposit = Ask::DepositGuildItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 };
+    let mut room = AccountChest::default();
+    room.set_open_npc(Some(Entity::PLACEHOLDER));
+    let storage = GuildStorage::for_test(9, room.clone());
+    let wallet = GoldPouch::new(50);
+    let reply = |request, storage: &GuildStorage| match Draft::guild_storage(&bag, wallet, storage, request) {
+        Ok((_, Receipt::Trade(reply))) => reply,
+        _ => panic!("refused"),
+    };
+    // No fee, although the same item costs 24 gold in personal storage.
+    let (mut draft, _) = Draft::guild_storage(&bag, GoldPouch::new(0), &storage, deposit).unwrap();
+    assert!(matches!(reply(deposit, &storage), Done::DepositGuildItem { inventory_slot: 17, chest_slot: 2 }));
+    let commit = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+    assert_eq!(commit.vault, Vault::Guild { guild: 9, holder: 11 });
+    draft.storage.unwrap().apply(&mut room);
+    let filled = GuildStorage::for_test(9, room);
+    let withdraw = Ask::WithdrawGuildItem { chest_slot: 2, inventory_slot: 18, npc_unique_id: 1 };
+    assert!(matches!(reply(withdraw, &filled), Done::WithdrawGuildItem { chest_slot: 2, inventory_slot: 18 }));
+    let moved = Ask::MoveGuild { source: 2, target: 3, amount: 1, npc_unique_id: 1 };
+    assert!(matches!(reply(moved, &filled), Done::MoveGuild { source_slot: 2, target_slot: 3, amount: 1 }));
+    assert!(matches!(reply(Ask::DepositGuildGold { amount: 50 }, &filled), Done::DepositGuildGold { amount: 50 }));
+    for bad in [Ask::DepositGuildGold { amount: 51 }, Ask::WithdrawGuildGold { amount: 1 }, DEPOSIT, withdraw] {
+        assert!(Draft::guild_storage(&bag, wallet, &storage, bad).is_err());
+    }
+}
+
+#[test]
+fn used_pet_scrolls_never_enter_the_guild_storage() {
+    use silkroad_definitions::TypeId;
+
+    let mut reference = weapon(30).reference.clone();
+    reference.common.type_id = TypeId(3, 2, 1, 2);
+    let reference = Box::leak(Box::new(reference));
+    let scroll = |variance| Item { reference, variance, ..weapon(30) };
+    let deposit = InventoryOperationRequest::DepositGuildItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 };
+    let swap = InventoryOperationRequest::WithdrawGuildItem { chest_slot: 2, inventory_slot: 17, npc_unique_id: 1 };
+    let empty = GuildStorage::for_test(9, AccountChest::default());
+    let mut room = AccountChest::default();
+    room.accept_slots(vec![ChestSlotDbOp::Upsert { slot: 2, item: weapon(60) }]);
+    let filled = GuildStorage::for_test(9, room);
+    for (variance, used) in [(None, false), (Some(0), false), (Some(7), true)] {
+        let item = scroll(variance);
+        assert_eq!(crate::game::companions::is_used_scroll(&item), used);
+        let mut bag = fixture();
+        let slot = bag.slot_from_raw(17).unwrap();
+        bag.set_item(slot, item).unwrap();
+        // Taking an item out onto the scroll would swap the scroll in.
+        for (storage, request) in [(&empty, deposit), (&filled, swap)] {
+            let result = Draft::guild_storage(&bag, GoldPouch::new(0), storage, request);
+            assert_eq!(matches!(result, Err(InventoryOperationError::InvalidStorageItem)), used);
+            assert_eq!(result.is_ok(), !used);
+        }
+    }
+}
+
+#[test]
+fn a_visit_to_the_guild_storage_changes_nothing_about_an_item() {
+    let mut item = weapon(41);
+    item.variance = Some(0x1234_5678_9abc);
+    item.advanced = 4;
+    item.sockets = [5, 0, -1];
+    item.magic[0] = 99;
+    let mut bag = fixture();
+    let slot = bag.slot_from_raw(17).unwrap();
+    bag.set_item(slot, item).unwrap();
+    let original = Stored::at(0, &item);
+    let mut storage = GuildStorage::for_test(9, AccountChest::default());
+    let wallet = GoldPouch::new(0);
+    let requests = [
+        InventoryOperationRequest::DepositGuildItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 },
+        InventoryOperationRequest::MoveGuild { source: 2, target: 5, amount: 1, npc_unique_id: 1 },
+        InventoryOperationRequest::WithdrawGuildItem { chest_slot: 5, inventory_slot: 17, npc_unique_id: 1 },
+    ];
+    for (request, stored) in requests.into_iter().zip([Some(2), Some(5), None]) {
+        let (draft, _) = Draft::guild_storage(&bag, wallet, &storage, request).unwrap();
+        let edit = draft.storage.unwrap();
+        edit.apply(&mut storage.room);
+        bag.accept_merchant(draft.inventory);
+        let now = match stored {
+            Some(cell) => storage.room.get_item(cell),
+            None => bag.get_item_at(slot),
+        };
+        assert!(Stored::at(0, now.unwrap()) == original);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL, uses a schema that is rolled back"]
+async fn guild_rows_keep_every_field_of_an_item() -> Result<(), sqlx::Error> {
+    let pool = sqlx::PgPool::connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql("CREATE SCHEMA guild_rows_test; SET LOCAL search_path TO guild_rows_test;")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(include_str!("../../../migrations/20261227000010_guild_storage.sql")).execute(&mut *tx).await?;
+    let mut item = weapon(41);
+    (item.variance, item.advanced, item.sockets) = (Some(0x1234_5678_9abc), 4, [5, 0, -1]);
+    item.magic[0] = 99;
+    let vault = Vault::Guild { guild: 9, holder: 11 };
+    sqlx::query("INSERT INTO local_guild_storage (guild_id) VALUES (9)").execute(&mut *tx).await?;
+    apply_chest_slots(&mut tx, vault, &[ChestSlotDbOp::Upsert { slot: 2, item }]).await?;
+    let read = || {
+        sqlx::query_as::<_, Stored>(
+            "SELECT slot, item_obj_id, amount, upgrade_level, variance, durability, magic, advanced, sockets
+             FROM local_guild_storage_items WHERE guild_id=9",
+        )
+    };
+    assert!(read().fetch_all(&mut *tx).await? == [Stored::at(2, &item)]);
+    let loaded = crate::game::chest::load_cells(&mut *tx, vault, 30).await?;
+    assert_eq!((loaded.len(), loaded[0].variance, loaded[0].durability), (1, item.variance, Some(41)));
+    assert_eq!((loaded[0].magic, loaded[0].advanced, loaded[0].sockets), (item.magic, 4, item.sockets));
+    let mut chest = AccountChest::default();
+    chest.accept_slots(vec![ChestSlotDbOp::Upsert { slot: 2, item }]);
+    let edit = chest.plan_gold(&mut GoldPouch::new(20), true, 20).unwrap();
+    assert!(edit.write(&mut tx, vault).await? && !edit.write(&mut tx, vault).await?, "never twice");
+    apply_chest_slots(&mut tx, vault, &[ChestSlotDbOp::Delete { slot: 2 }]).await?;
+    assert!(read().fetch_all(&mut *tx).await?.is_empty());
+    tx.rollback().await
+}
+
+#[test]
+fn a_committed_guild_transfer_changes_only_the_guild_room() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    for (result, left, stored, gone) in [
+        (Outcome::Saved, 30, 20, 0),
+        (Outcome::RolledBack, 50, 0, 0),
+        (Outcome::Reload, 50, 0, 1),
+    ] {
+        let mut app = app();
+        let storage = GuildStorage::for_test(9, AccountChest::default());
+        let request = InventoryOperationRequest::DepositGuildGold { amount: 20 };
+        let (draft, receipt) = Draft::guild_storage(&fixture(), GoldPouch::new(50), &storage, request).unwrap();
+        let player = app.world_mut().spawn((fixture(), GoldPouch::new(50), AccountChest::default(), storage)).id();
+        let write = app.world_mut().resource_scope(|world, mut writes: Mut<ProgressionWrites>| {
+            let mut vitals = world.resource_mut::<VitalWrites>();
+            writes.enqueue_wallet(&mut vitals, &tasks, 7, 11, async move { result }).unwrap()
+        });
+        app.world_mut().get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
+        let order = Order { entity: player, draft, receipt, write, discarding: false };
+        app.world_mut().resource_mut::<Pending>().0.push(order);
+        let started = std::time::Instant::now();
+        while app.world().resource::<Pending>().0.iter().any(|order| !order.discarding) {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            app.update();
+        }
+        let world = app.world();
+        assert_eq!(world.get::<GoldPouch>(player).unwrap().amount(), left);
+        assert_eq!(world.get::<GuildStorage>(player).unwrap().room.gold(), stored);
+        assert_eq!(world.get::<AccountChest>(player).unwrap().gold(), 0);
+        assert_eq!(world.resource::<Messages<ClientDisconnectedEvent>>().len(), gone);
+    }
 }
 
 #[test]

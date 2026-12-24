@@ -1,7 +1,6 @@
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
-use std::fmt::{Debug, Formatter};
 
 #[derive(Clone, Eq, PartialEq, PartialOrd, Copy, Debug, Serialize, ByteSize, Deserialize)]
 pub enum ChatTarget {
@@ -27,6 +26,11 @@ pub enum ChatTarget {
     Academy,
     #[silkroad(value = 7)]
     Notice,
+    /// A line that starts with `^` (00A72B52). The client asks for a party first
+    /// and shows it as "Party", like kind 4. Who should read it is unknown. It
+    /// must be readable, or the player is disconnected.
+    #[silkroad(value = 18)]
+    Unidentified,
 }
 
 #[derive(Clone, ByteSize, Serialize, Deserialize, Debug)]
@@ -112,6 +116,12 @@ pub enum ChatErrorCode {
     WhisperMuted,
     #[silkroad(value = 0x2008)]
     InvalidCommand,
+    /// "Cannot use the Ally Chat because the selected guild is not your ally."
+    #[silkroad(value = 0x200b)]
+    NotAllied,
+    /// "You do not have union chatting authority, so you cannot chat."
+    #[silkroad(value = 0x200e)]
+    NoUnionChatRight,
 }
 
 #[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
@@ -128,91 +138,13 @@ impl ChatMessageResult {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, ByteSize, Packet)]
-#[packet(opcode = 0x3535)]
-pub struct TextCharacterInitialization {
-    // TODO this should be raw
-    pub characters: Vec<u64>,
-}
-
-impl Debug for TextCharacterInitialization {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "TextCharacterInitialization {{ characters: <{}> }}",
-            self.characters.len()
-        )
-    }
-}
-
-impl TextCharacterInitialization {
-    pub fn new(characters: Vec<u64>) -> Self {
-        TextCharacterInitialization { characters }
-    }
-}
-
-#[derive(Clone, Packet, Debug)]
+#[derive(Clone, Serialize, ByteSize, Packet, Deserialize, Debug)]
 #[packet(opcode = 0x3026)]
 pub struct ChatUpdate {
     pub source: ChatSource,
+    /// A u16 number of bytes, then UTF-8. 00A0BB40 reads exactly that many
+    /// bytes and 005986D0 converts them with code page 65001.
     pub message: String,
-}
-
-// In 1.696 the type-7 arm at 00D9A95D reads a byte count and converts
-// UTF-8 with code page 65001. Keep existing chat encodings independent.
-#[derive(Deserialize)]
-struct NoticeBody {
-    text: String,
-}
-
-#[derive(Deserialize)]
-struct ChatBody {
-    #[silkroad(size = 2)]
-    text: String,
-}
-
-impl ByteSize for ChatUpdate {
-    fn byte_size(&self) -> usize {
-        self.source.byte_size() + 2 + if matches!(self.source, ChatSource::Notice) {
-            self.message.len()
-        } else {
-            self.message.encode_utf16().count() * 2
-        }
-    }
-}
-
-impl Serialize for ChatUpdate {
-    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
-        let notice = matches!(self.source, ChatSource::Notice);
-        let actual = if notice { self.message.len() } else { self.message.encode_utf16().count() };
-        let length = u16::try_from(actual).map_err(|_| SerializationError::LengthOutOfRange {
-            field: "message", actual, maximum: u64::from(u16::MAX), width: 2,
-        })?;
-        self.source.write_to(writer, ctx)?;
-        length.write_to(writer, ctx)?;
-        if notice {
-            writer.extend_from_slice(self.message.as_bytes());
-        } else {
-            for unit in self.message.encode_utf16() {
-                unit.write_to(writer, ctx)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Deserialize for ChatUpdate {
-    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
-        reader: &mut T, ctx: &SerdeContext,
-    ) -> Result<Self, SerializationError> {
-        let source = ChatSource::read_from(reader, ctx)?;
-        let message = if matches!(source, ChatSource::Notice) {
-            NoticeBody::read_from(reader, ctx)?.text
-        } else {
-            ChatBody::read_from(reader, ctx)?.text
-        };
-        Ok(Self { source, message })
-    }
 }
 
 impl ChatUpdate {
@@ -221,12 +153,13 @@ impl ChatUpdate {
     }
 }
 
+#[cfg(test)]
 #[test]
 fn notice_has_no_sender_and_a_utf8_byte_count() {
     let ctx = SerdeContext::default();
     for (source, expected) in [
         (ChatSource::Notice, vec![7, 3, 0, b'A', 0xc3, 0xa9]),
-        (ChatSource::All { sender: 53 }, vec![1, 53, 0, 0, 0, 2, 0, b'A', 0, 0xe9, 0]),
+        (ChatSource::All { sender: 53 }, vec![1, 53, 0, 0, 0, 3, 0, b'A', 0xc3, 0xa9]),
     ] {
         let update = ChatUpdate::new(source, "Aé".into());
         let mut data = bytes::BytesMut::new();
@@ -238,17 +171,70 @@ fn notice_has_no_sender_and_a_utf8_byte_count() {
     }
 }
 
-#[derive(Clone, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[derive(Clone, Packet, Debug)]
 #[packet(opcode = 0x7025)]
 pub struct ChatMessage {
     pub target: ChatTarget,
     pub index: u8,
+    /// On the wire this is the number of links, up to three (00A75A9D).
     pub contains_link: bool,
     pub unknown: u8,
-    #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
     pub recipient: Option<String>,
-    #[silkroad(size = 2)]
     pub message: String,
+}
+
+#[derive(Deserialize, ByteSize, Serialize)]
+struct ChatMessageWire {
+    target: ChatTarget,
+    index: u8,
+    links: u8,
+    unknown: u8,
+    #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
+    recipient: Option<String>,
+    /// A u16 number of bytes, then UTF-8 (005982D0, 0087A4E0).
+    message: String,
+}
+
+impl From<&ChatMessage> for ChatMessageWire {
+    fn from(chat: &ChatMessage) -> Self {
+        ChatMessageWire {
+            target: chat.target,
+            index: chat.index,
+            links: chat.contains_link.into(),
+            unknown: chat.unknown,
+            recipient: chat.recipient.clone(),
+            message: chat.message.clone(),
+        }
+    }
+}
+
+impl ByteSize for ChatMessage {
+    fn byte_size(&self) -> usize {
+        ChatMessageWire::from(self).byte_size()
+    }
+}
+
+impl Serialize for ChatMessage {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        ChatMessageWire::from(self).write_to(writer, ctx)
+    }
+}
+
+impl Deserialize for ChatMessage {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let wire = ChatMessageWire::read_from(reader, ctx)?;
+        Ok(ChatMessage {
+            target: wire.target,
+            index: wire.index,
+            contains_link: wire.links != 0,
+            unknown: wire.unknown,
+            recipient: wire.recipient,
+            message: wire.message,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Packet, Debug)]
@@ -274,6 +260,61 @@ impl ChatPacketRegistryExt for PacketRegistryBuilder {
         self.register::<ChatMessage>()
             .register::<ChatMessageResponse>()
             .register::<ChatUpdate>()
-            .register::<TextCharacterInitialization>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 00A75A21 writes the kind, the index, the number of links and one more
+    /// byte. A line with two or three links must not be dropped.
+    #[test]
+    fn a_line_with_several_links_is_read() {
+        for links in 0..=3 {
+            let wire = [1, 7, links, 0, 2, 0, b'h', b'i'];
+            let chat = ChatMessage::read_from(&mut &wire[..], &SerdeContext::default()).unwrap();
+            assert_eq!((chat.index, chat.contains_link, chat.message.as_str()), (7, links != 0, "hi"));
+        }
+        crate::codec_test::exact(
+            0x7025,
+            ChatMessage {
+                target: ChatTarget::PrivateMessage,
+                index: 7,
+                contains_link: true,
+                unknown: 0,
+                recipient: Some("Bo".into()),
+                message: "hi".into(),
+            },
+            &[2, 7, 1, 0, 2, 0, b'B', b'o', 2, 0, b'h', b'i'],
+        );
+    }
+
+    /// 00D9A3D0 reads both kinds as sender and text, 00D99CB0 the codes.
+    #[test]
+    fn alliance_and_academy_lines_carry_the_sender_name() {
+        for (kind, source) in [(11, ChatSource::union("Bo".into())), (16, ChatSource::academy("Bo".into()))] {
+            let expected = [kind, 2, 0, b'B', b'o', 2, 0, b'h', b'i'];
+            crate::codec_test::exact(0x3026, ChatUpdate::new(source, "hi".into()), &expected);
+        }
+        for (code, low) in [(ChatErrorCode::NotAllied, 0x0b), (ChatErrorCode::NoUnionChatRight, 0x0e)] {
+            let reply = ChatMessageResponse::new(ChatMessageResult::error(code), ChatTarget::Union, 7);
+            crate::codec_test::exact(0xb025, reply, &[2, low, 0x20, 11, 7]);
+        }
+    }
+
+    /// The length counts bytes, also for text outside ASCII.
+    #[test]
+    fn chat_text_is_utf8_in_both_directions() {
+        let line = "h\u{e9} \u{ac00}";
+        let mut expected = vec![7, 7, 0];
+        expected.extend_from_slice(line.as_bytes());
+        crate::codec_test::exact(0x3026, ChatUpdate::new(ChatSource::Notice, line.into()), &expected);
+
+        let mut wire = vec![18, 1, 0, 0, 7, 0];
+        wire.extend_from_slice(line.as_bytes());
+        let mut rest = &wire[..];
+        let chat = ChatMessage::read_from(&mut rest, &SerdeContext::default()).unwrap();
+        assert_eq!((chat.target, chat.message.as_str(), rest.len()), (ChatTarget::Unidentified, line, 0));
     }
 }

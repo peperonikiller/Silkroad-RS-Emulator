@@ -1,5 +1,6 @@
 use super::{invalid_value, CharacterOwner, CharacterReadError};
 use sqlx::{PgPool, Postgres, Transaction};
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i16)]
@@ -49,13 +50,52 @@ pub struct QuestInventorySlot {
 
 type QuestRow = (i32, i16, bool, Vec<i16>);
 
+/// The skill points of a saved snapshot.
+#[derive(Clone, Debug)]
+pub enum SavedPoints {
+    Known(u32),
+    /// Another transaction was changing the stored points. Its result may be
+    /// unknown, but it is over when this save runs. These points came on top.
+    /// `stored` is shared by all saves and retries of one hold. It keeps the
+    /// first balance that was read, so that none of them can add twice.
+    Gained { amount: u32, stored: Arc<OnceLock<i32>> },
+}
+
+impl SavedPoints {
+    /// The balance to write, unless it does not fit. `read` is the stored one.
+    fn balance(&self, read: i32) -> Result<i32, u32> {
+        match self {
+            Self::Known(points) => i32::try_from(*points).map_err(|_| *points),
+            Self::Gained { amount, stored } => {
+                let amount = i32::try_from(*amount).unwrap_or(i32::MAX);
+                Ok(stored.get_or_init(|| read).saturating_add(amount))
+            },
+        }
+    }
+}
+
+#[test]
+fn gained_points_are_added_once_whatever_is_repeated() {
+    let stored = Arc::new(OnceLock::new());
+    let save = |amount| SavedPoints::Gained { amount, stored: stored.clone() };
+    // The transaction left 40 points. The first save rolls back or loses its
+    // acknowledgement, so the next attempt reads the old or the new balance.
+    let first = save(30);
+    assert_eq!([40, 40, 70].map(|read| first.balance(read)), [Ok(70); 3]);
+    // A later snapshot contains the same points and more.
+    assert_eq!(save(35).balance(70), Ok(75));
+    assert_eq!(save(u32::MAX).balance(75), Ok(i32::MAX));
+    assert_eq!(SavedPoints::Known(5).balance(70), Ok(5));
+    assert_eq!(SavedPoints::Known(u32::MAX).balance(70), Err(u32::MAX));
+}
+
 #[derive(Clone, Debug)]
 pub struct SavedProgression {
     pub level: u8,
     pub max_level: u8,
     pub exp: u64,
     pub sp_exp: u64,
-    pub sp: u32,
+    pub sp: SavedPoints,
     /// Level-ups award stat points. They are stored with the level and the
     /// settled rewards so that a crash cannot keep one without the other.
     pub stats: Option<SavedStats>,
@@ -331,13 +371,20 @@ pub(super) async fn save_progression(
 ) -> Result<(), CharacterReadError> {
     let character_id = character as i32;
     let mut tx = pool.begin().await?;
+    // The lock also waits for a commit whose acknowledgement was lost.
+    let stored: Option<i32> = sqlx::query_scalar("SELECT sp FROM characters WHERE id = $1 FOR UPDATE")
+        .bind(character_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
+    let points = progress.sp.balance(stored.unwrap_or(0)).map_err(|sp| invalid_value(character_id, "sp", sp))?;
     sqlx::query("UPDATE characters SET level = $2, max_level = $3, exp = $4, sp_exp = $5, sp = $6 WHERE id = $1")
         .bind(character_id)
         .bind(i16::from(progress.level))
         .bind(i16::from(progress.max_level))
         .bind(i64::try_from(progress.exp).map_err(|_| invalid_value(character_id, "exp", progress.exp))?)
         .bind(i32::try_from(progress.sp_exp).map_err(|_| invalid_value(character_id, "sp_exp", progress.sp_exp))?)
-        .bind(i32::try_from(progress.sp).map_err(|_| invalid_value(character_id, "sp", progress.sp))?)
+        .bind(points)
         .execute(&mut *tx)
         .await?;
     if let Some(stats) = progress.stats {
@@ -350,7 +397,7 @@ pub(super) async fn save_progression(
             .await?;
     }
     if progress.academy_xp_applied {
-        sqlx::query("UPDATE academy_graduation SET pending_xp=0 WHERE apprentice=$1 AND pending_xp>0")
+        sqlx::query("UPDATE local_academy_graduation SET pending_xp=0 WHERE apprentice=$1 AND pending_xp>0")
             .bind(character_id)
             .execute(&mut *tx)
             .await?;

@@ -1,6 +1,6 @@
 //! Native 1.696 alchemy. Build the entire operation on an inventory preview.
 //! Only the checkout worker can replace a player's bag or emit success.
-mod processing;
+pub(in crate::game) mod processing;
 mod reinforce;
 pub(crate) mod sockets;
 pub(crate) mod stones;
@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use silkroad_definitions::TypeId;
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::alchemy::*;
-use silkroad_protocol::inventory::{InventoryOperationResult, RentInfo};
+use silkroad_protocol::inventory::InventoryOperationResult;
 use std::time::Duration;
 
 const BUSY: u16 = 0x181e;
@@ -437,7 +437,7 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
 fn wire(item: &Item) -> Result<AlchemyItem, u16> {
     let data = build_item_content_data(item);
     Ok(AlchemyItem {
-        rent: RentInfo::Empty,
+        rent: super::devil::rent(item),
         res_id: data.res_id,
         equipment: data.equipment_data.ok_or(INVALID)?,
     })
@@ -468,7 +468,7 @@ fn stone(mut target: Item, method: u8, inputs: &[Input]) -> Option<(Item, bool)>
     }
     let result = stones::apply_with_catalyst(
         target.reference,
-        target.variance.unwrap_or(0),
+        super::devil::wire_variance(&target),
         target.magic_options(),
         material.reference,
         u8::try_from(material.variance.unwrap_or(0)).ok()?,
@@ -477,7 +477,7 @@ fn stone(mut target: Item, method: u8, inputs: &[Input]) -> Option<(Item, bool)>
     )?;
     if result.success {
         let old = target.durability();
-        target.variance = Some(result.variance);
+        if !super::devil::is_spirit(&target) { target.variance = Some(result.variance); }
         target.set_magic(&result.magic);
         let max = target.max_durability();
         if let ItemTypeData::Equipment { durability, .. } = &mut target.type_data {

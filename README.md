@@ -10,7 +10,7 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 
 ## Academy and Honor
 
-[Local Academy testing](docs/academy.md) covers enrollment, graduation, Honor and the checks still needed with iSRO 1.696. Use paired builds on a disposable database.
+[Local Academy testing](docs/academy.md) covers enrollment, graduation, Honor and the checks still needed with iSRO 1.696. Apply migration `20261228000003_academy_rewards.sql` before agent startup. Use paired builds on a disposable database for the optional rewards and panel.
 
 ## Current status
 
@@ -29,7 +29,8 @@ The [roadmap](ROADMAP.md#current-progress) tracks open live checks for repairs, 
 | Login, roster and world entry | [Gateway](silkroad-gateway/src), [agent login](silkroad-agent/src/login), [login notes](docs/official-login-and-movement.md) |
 | Packet layouts and pending requests | [Shared protocol](crates/silkroad-protocol), [request review](docs/official-request-review.md), [triage](docs/official-request-triage.md) |
 | Equipment | [Slot checks and test scenarios](docs/equipment-moves.md) |
-| Trading and companions | [Exchange settlement](docs/player-trading.md), [riding and dismount](docs/riding-horses.md), [Monkey and Grey Wolf test plan](docs/companion-pets.md) |
+| Trading and companions | [Exchange settlement](docs/player-trading.md), [riding and dismount](docs/riding-horses.md), [pets and transports](docs/systems/companions.md) |
+| Devil’s Spirit | [Awakening, extension gear, avatar equipment and testing](docs/devil-spirit.md) |
 | Alchemy | [1.696 requests, rates, item storage and verification](docs/alchemy.md) |
 | Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |

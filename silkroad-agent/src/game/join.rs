@@ -20,7 +20,7 @@ use crate::tasks::TaskCreator;
 use bevy::prelude::*;
 use silkroad_game_base::{MovementSpeed, SpawningState};
 use silkroad_protocol::character::FinishLoading;
-use silkroad_protocol::chat::{ChatSource, ChatUpdate, TextCharacterInitialization};
+use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use silkroad_protocol::movement::ChangeSpeed;
 use silkroad_protocol::world::{AliveState, CelestialUpdate, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
 use skrillax_packet::Packet;
@@ -89,11 +89,6 @@ pub(crate) fn load_finished(
         }
         tracing::info!(uid = game_entity.unique_id, "Finished loading.");
         player.character.state = SpawningState::Finished;
-        if std::env::var("SILKROAD_LOCAL_ACADEMY").as_deref() == Ok("1") {
-            use crate::chat::native_academy::{load, InitialRoster};
-            let rx = tasks.create_task(load((**pool).clone(), player.character.id as i32));
-            commands.entity(event.player).try_insert(InitialRoster(rx));
-        }
         client.send(build_character_stats_message(
             level.current_level(),
             stat_points,
@@ -101,7 +96,6 @@ pub(crate) fn load_finished(
             Some(masteries),
             Some(status),
         ));
-        send_text_initialization(client);
         let clock = daycycle.snapshot();
         client.send(CelestialUpdate {
             unique_id: game_entity.unique_id,
@@ -272,15 +266,4 @@ pub(crate) fn finish_speed_drug_restore(
             Err(TryRecvError::Empty) => {},
         }
     }
-}
-
-fn send_text_initialization(client: &Client) {
-    let mut characters = Vec::new();
-    for i in 0x1d..0x8cu64 {
-        if !(0x85..0x89).contains(&i) {
-            characters.push(i << 56);
-        }
-    }
-
-    client.send(TextCharacterInitialization::new(characters));
 }

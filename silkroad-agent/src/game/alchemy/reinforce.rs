@@ -229,7 +229,7 @@ pub(super) fn apply(
         _ => return None,
     };
     // Local upper limits for classic gear and job rune tables.
-    let cap = if job || spirit { 12 } else { 15 };
+    let cap = if spirit { 10 } else if job { 12 } else { 15 };
     if grade >= cap || !valid_rates(elixir) {
         return None;
     }

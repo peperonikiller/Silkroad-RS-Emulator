@@ -79,7 +79,13 @@ def stores(directory):
                 # Fellow charms, scales and tattoos use the gear reader in 1.696.
                 # Summon items and unsupported payment policies remain excluded.
                 fellow = item[9:11] == ["3", "5"] and item[11] in ("2", "4", "7") and item[12] == "0"
-                if (item[10] not in ("1", "3") and not fellow) or any(key < 0 or value <= 0 for key, value in payments):
+                transport = item[9:13] == ["3", "2", "1", "4"]
+                # Trade goods have no package price. The client then shows the
+                # price of the item data.
+                if item[9:12] == ["3", "3", "8"] and payments == [(0, 0)]:
+                    price = int(item[26])
+                    payments = [(0, price)]
+                if (item[10] not in ("1", "3") and not fellow and not transport) or any(key < 0 or value <= 0 for key, value in payments):
                     currency = -1
                 # In this catalog every enabled one-unit consumable has Data=0.
                 # A fixed Data=1 would require a separate delivery flag in both clients.

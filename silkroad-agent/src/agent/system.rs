@@ -15,7 +15,7 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{drop, EntityReference, GameEntity, Health, Mana};
 use rand::RngExt;
-use silkroad_definitions::rarity::EntityRarityType;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use crate::sync::{SynchronizationCollector, Update};
 use silkroad_protocol::combat::{ActionType, PerformActionUpdate, SkillRelease};
 use crate::event::{ DamageHitInstance, DamageReceiveEvent, SkillDefinition};
@@ -30,7 +30,7 @@ use crate::world::monster_data::is_town;
 use bevy::prelude::*;
 use cgmath::{Array, Deg, InnerSpace, Quaternion, Rotation3, Vector2, Vector3, Zero};
 use silkroad_data::skilldata::SkillParam;
-use crate::game::attack::{check_hands, hostile_action_allowed, Cost};
+use crate::game::attack::{check_hands, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
     calc_phy_str_balance, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
@@ -47,7 +47,7 @@ use std::time::Duration;
 use tracing::debug;
 
 const EPSYLON: f32 = 1.0;
-const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
+pub(crate) const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
 
 pub(crate) fn movement_mode(
     mut query: Query<&mut MovementState, With<Client>>,
@@ -264,7 +264,7 @@ pub(crate) fn pickup(
 /// Matches the owner UID in the drop's spawn packet. Party shares have no
 /// personal owner. The party check covers them while that party exists.
 /// Gold always has an owner, but item sharing lets the killer's party take it.
-fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity, character: u32, parties: &Parties) -> bool {
+pub(crate) fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity, character: u32, parties: &Parties) -> bool {
     let Some(owner) = drop.owner else { return true };
     drop.owned_by(player, character)
         || (matches!(drop.item.type_data, ItemTypeData::Gold { .. })
@@ -317,6 +317,7 @@ pub(crate) fn action(
         Without<Dead>,
     >,
     visibility: Query<&crate::comp::visibility::Visibility>,
+    fighters: crate::game::free_pvp::Fighters,
     nav: Res<Navmesh>,
     target_query: Query<
         (
@@ -404,7 +405,7 @@ pub(crate) fn action(
             cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
             continue;
         };
-        if !hostile_action_allowed(players.contains(entity), players.contains(target)) {
+        if !fighters.allowed(entity, target) {
             if let Some(client) = client {
                 client.reject_action(PerformActionError::InvalidTarget);
             }
@@ -449,7 +450,7 @@ pub(crate) fn action(
                 // Check both before announcing a draw and at release. A save
                 // or exchange can start during preparation. Reject before
                 // spending MP, HP or ammo, and stop auto-attack retries.
-                if inventory.is_some_and(|bag| bag.exchange_held || (cost.uses_ammo() && bag.busy())) {
+                if inventory.is_some_and(|bag| bag.exchange_held || bag.market_held || (cost.uses_ammo() && bag.busy())) {
                     if let Some(client) = client {
                         client.send(PerformActionResponse::Stop(PerformActionError::Completed));
                     }
@@ -581,16 +582,7 @@ pub(crate) fn action(
 
                 // Read official Silkroad `mc` (Multi-Hit Count) from RefSkill params (e.g. SKILL_CH_SWORD_BASE_01 = 2 hits,
                 // SKILL_EU_AXE_BASE_01 = 2 hits, SKILL_EU_DAGGER_BASE_01 = 2 hits) so 2nd/3rd swings play sound & deal damage.
-                let hit_count = action
-                    .parameter
-                    .skill
-                    .params
-                    .iter()
-                    .find_map(|p| match *p {
-                        SkillParam::Chain { unknown, .. } if unknown > 1 => Some(unknown.min(8) as usize),
-                        _ => None,
-                    })
-                    .unwrap_or(1);
+                let hit_count = hit_count(action.parameter.skill);
                 if action.chain_depth == 0 && skill.mastery.is_some(){
                     if let Ok(mut player)=players.get_mut(entity){
                         player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
@@ -599,11 +591,12 @@ pub(crate) fn action(
                 let instance = action.pending_release.take().unwrap_or_else(|| attack_instance_counter.next());
                 let primary = EntityReference(target,*target_entity);
                 let mut victims = Vec::new();
-                if client.is_some() && target_monster {
+                if client.is_some() && (target_monster || fighters.is_player(target)) {
                     if let (Some(area),Ok(visible)) = (super::area::Area::from_params(&skill.params), visibility.get(entity)) {
                         for reference in &visible.entities_in_radius {
                             if reference.0 == target || reference.0 == entity { continue; }
-                            let Ok((identity,pos,Some(_),..)) = target_query.get(reference.0) else { continue; };
+                            let Ok((identity,pos,mob,..)) = target_query.get(reference.0) else { continue; };
+                            if mob.is_none() && !fighters.splash_allowed(entity, reference.0) { continue; }
                             if *identity != reference.1 || is_town(pos.location().region()) { continue; }
                             if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
                                 if nav.clear_segment(position.location(),pos.location(), |_| true) {
@@ -694,6 +687,14 @@ fn physical_and_magical_scaling(){
     assert_eq!(attack_profile(8,44),(true,44));
     assert_eq!(attack_profile(10,167),(true,167));
 }
+fn hit_count(skill: &silkroad_data::skilldata::RefSkillData) -> usize {
+    let hits = skill.params.iter().find_map(|p| match *p {
+        SkillParam::Chain { unknown, .. } if unknown > 1 => Some(unknown.min(8) as usize),
+        _ => None,
+    });
+    hits.unwrap_or(1)
+}
+
 struct ComputedHit {
     amount: u32,
     is_crit: bool,
@@ -701,6 +702,57 @@ struct ComputedHit {
     is_knockdown: bool,
     is_knockback: bool,
     threat_pct: u64,
+}
+
+/// Roll against the pet model, not the owner's armour or level.
+pub(crate) fn hit_pet(
+    source: &GameEntity,
+    monster: &Monster,
+    skill: &silkroad_data::skilldata::RefSkillData,
+    target: &GameEntity,
+) -> DamageHitInstance {
+    let pet = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+    let hit = compute_combat_damage(
+        source, skill, None, Some(monster), None, None, None, None,
+        target, Some(&pet), None, None, None, None, None,
+    );
+    DamageHitInstance {
+        amount: hit.amount,
+        is_crit: hit.is_crit,
+        is_blocked: hit.is_blocked,
+        is_knockdown: false,
+        is_knockback: false,
+    }
+}
+
+/// The hits of an attack pet. It strikes like a common monster of its level.
+pub(crate) fn companion_hits(
+    pet: &GameEntity,
+    skill: &silkroad_data::skilldata::RefSkillData,
+    target: &GameEntity,
+    monster: &Monster,
+    status: Option<&ActiveStatusEffects>,
+) -> (Vec<DamageHitInstance>, u64) {
+    let strength = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+    let mut threat = 100;
+    let hits = (0..hit_count(skill))
+        .map(|_| {
+            let hit = compute_combat_damage(
+                pet, skill, None, Some(&strength), None, None, None, None,
+                target, Some(monster), None, None, None, None, status,
+            );
+            threat = hit.threat_pct;
+            DamageHitInstance {
+                amount: hit.amount,
+                is_crit: hit.is_crit,
+                is_blocked: hit.is_blocked,
+                // Hits of pets apply no states, so none may be shown.
+                is_knockdown: false,
+                is_knockback: false,
+            }
+        })
+        .collect();
+    (hits, threat)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -923,6 +975,9 @@ fn compute_combat_damage(
         flags |= HIT_FLAG_SKILL_FLAT_ADD;
     }
 
+    let target_def = if target_monster.is_some() {
+        crate::game::devil::monster_defense(attacker_status, target_def)
+    } else { target_def };
     let input = OrdinaryDamageInput {
         rolled_v,
         flags,
@@ -951,7 +1006,7 @@ fn compute_combat_damage(
         amount
     };
 
-    let amount = crate::chat::honor::damage(amount, attacker_status, target_status);
+    let amount = crate::game::academy::honor::damage(amount, attacker_status, target_status);
     let is_knockdown = kd_chance > 0 && rng.random_range(0u8..100) < kd_chance.min(100);
     let is_knockback = !is_knockdown && kb_chance > 0 && rng.random_range(0u8..100) < kb_chance.min(100);
 
