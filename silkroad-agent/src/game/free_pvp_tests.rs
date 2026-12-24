@@ -308,6 +308,32 @@ fn hits_land_only_between_opponents_and_cost_the_loser_nothing() {
 }
 
 #[test]
+fn nobody_can_attack_themself_in_any_team() {
+    for team in 0..=LAST_TEAM {
+        let mut app = arena();
+        app.add_systems(Update, (action, crate::game::damage::handle_damage).chain());
+        let (a, _pa) = player(&mut app, 1, team, field(0.));
+        app.world_mut()
+            .run_system_once(move |fighters: Fighters| {
+                assert!(!fighters.allowed(a.0, a.0) && !fighters.duel_allowed(a.0, a.0), "{team}");
+            })
+            .unwrap();
+        app.world_mut()
+            .run_system_once(move |kinds: Kinds, positions: Query<&mut Position>| {
+                assert!(!may_attack(a.0, a.0, &kinds, &positions), "{team}");
+            })
+            .unwrap();
+        let skill = strike(vec![SkillParam::FixedDamage(10), SkillParam::Burn { min: 10, max: 10, chance: 100 }]);
+        hit(&mut app, a, a, 40, skill);
+        app.world_mut().entity_mut(a.0).remove::<Client>();
+        put(&mut app, a, PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(a.0), skill)));
+        step(&mut app, 10);
+        assert_eq!(hp(&app, a), 100, "{team}");
+        assert!(app.world().get::<ActiveStatusEffects>(a.0).unwrap().bad_status.is_empty());
+    }
+}
+
+#[test]
 fn a_hit_already_under_way_is_lost_when_the_target_reaches_town_or_leaves() {
     for safe in [true, false] {
         let mut app = arena();

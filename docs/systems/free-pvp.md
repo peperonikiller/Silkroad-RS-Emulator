@@ -31,7 +31,7 @@ The Action window has a free PvP panel with five buttons (`00E8B270` to `00E8BE3
 | 4 | White |
 | 5 | Yellow |
 
-The team matters. The client only lets you attack a player when both have a team and the teams differ, or when both are yellow (`00A0D860`). The server uses the same rule.
+The team matters. The client only lets you attack a player when both have a team and the teams differ, or when both are yellow (`00A0D860`). The server uses the same rule and also refuses an attack on oneself.
 
 ## Rules
 
