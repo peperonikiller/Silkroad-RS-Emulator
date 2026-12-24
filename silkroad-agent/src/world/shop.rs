@@ -12,9 +12,9 @@ pub(crate) struct ShopOffer {
     pub guild_points: u32,
 }
 
-/// The guild recall scroll. The other goods for guild points serve guild
-/// mercenaries and the fortress war, which do not exist here.
-const GUILD_GOODS: [&str; 1] = ["9267"];
+/// The guild recall scroll and the four crest items. The other goods for guild
+/// points serve guild mercenaries and the fortress war, which do not exist here.
+const GUILD_GOODS: [&str; 5] = ["9267", "9268", "9269", "9270", "9271"];
 
 pub(super) type Catalog = HashMap<(u32, u8, u8), ShopOffer>;
 
@@ -102,8 +102,11 @@ mod tests {
     #[test]
     fn merchant_catalog_preserves_slots_and_package_costs() {
         let catalog = catalog();
-        // Eight guild managers sell the recall scroll besides the goods for gold and tokens.
-        assert_eq!(catalog.len(), 5801 + 8);
+        // Eight guild managers sell the recall scroll and four crest items besides the
+        // goods for gold and tokens.
+        assert_eq!(catalog.len(), 5801 + 8 + 32);
+        let crest = &catalog[&(2021, 0, 0)];
+        assert_eq!((crest.item_id, crest.gold, crest.guild_points), (9268, 1_000_000, 20_000));
         let scroll = &catalog[&(2021, 1, 0)];
         assert_eq!((scroll.item_id, scroll.gold, scroll.guild_points), (9267, 100_000, 1_000));
         assert!(scroll.tokens.is_empty());

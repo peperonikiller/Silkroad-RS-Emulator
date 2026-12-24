@@ -359,7 +359,7 @@ fn members_receive_differences_and_a_roster_only_when_they_need_one() {
         app.world_mut().resource_mut::<Queue>().last.insert(player, default());
     }
     let row = |id, rank| GuildRow { id, name: format!("P{id}"), rank, ..default() };
-    let people = [1, 2, 3].map(|id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new() }));
+    let people = [1, 2, 3].map(|id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new(), role: 0 }));
     let mut sheet = Sheet { guild: 9, level: 2, points: 70, people: people.into(), ..default() };
     let states = |sheet: &Sheet| -> States {
         let mut state = guild(1).0;
@@ -429,7 +429,7 @@ fn the_guild_stays_the_same_during_a_vote() {
     for player in [one, two] {
         app.world_mut().resource_mut::<Queue>().last.insert(player, default());
     }
-    let person = |id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new() });
+    let person = |id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new(), role: 0 });
     let mut sheet = Sheet { guild: 9, people: [person(1), person(2)].into(), ..default() };
     let states = |sheet: &Sheet| -> States {
         let mut state = guild(1).0;
@@ -529,6 +529,7 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
         include_str!("../../../migrations/20261227000011_guild_unions.sql"),
         include_str!("../../../migrations/20261227000016_guild_history.sql"),
         include_str!("../../../migrations/20261227000018_guild_election_winner.sql"),
+        include_str!("../../../migrations/20261229000014_guild_roles.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -658,7 +659,7 @@ fn a_new_guild_name_reaches_members_and_allies() {
                 state.status.clear();
                 state.guild = guild_id;
                 state.name = own.into();
-                let person = Person { name: format!("P{id}"), contribution: 0, title: String::new() };
+                let person = Person { name: format!("P{id}"), contribution: 0, title: String::new(), role: 0 };
                 let people = [(id, person)].into();
                 (id as i32, (state, rows, Sheet { guild: guild_id, alliance: Some(info.clone()), people, ..default() }))
             })
@@ -677,4 +678,41 @@ fn a_new_guild_name_reaches_members_and_allies() {
     assert_eq!(app.world().resource::<Directory>().0[&member], (9, "New".into()));
     assert_eq!(received::<GuildRoster>(&member_peer)[0].name, "New");
     assert_eq!(opcodes(&ally_peer), [0x34b3, 0x3101, 0x34b4, 0x3102]);
+}
+
+#[test]
+fn character_data_after_a_teleport_is_followed_by_the_roster() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (player, peer) = join(&mut app, 1, "One");
+    app.world_mut().resource_mut::<Queue>().last.insert(player, default());
+    finish_job(&mut app, player, REFRESH, [(1, guild(1))].into());
+    assert_eq!(opcodes(&peer), [0x34b3, 0x3101, 0x34b4]);
+    app.update();
+    assert!(app.world().resource::<Queue>().active.is_none());
+    let state = |app: &mut App, state| {
+        app.world_mut().get_mut::<Player>(player).unwrap().character.state = state;
+        app.update();
+    };
+    state(&mut app, SpawningState::Loading);
+    assert!(app.world().resource::<Queue>().sheet(player).is_none());
+    state(&mut app, SpawningState::Finished);
+    assert!(app.world().resource::<Queue>().active.as_ref().is_some_and(|job| job.0 == player));
+    finish_job(&mut app, player, REFRESH, [(1, guild(1))].into());
+    assert_eq!(opcodes(&peer), [0x34b3, 0x3101, 0x34b4]);
+}
+
+#[test]
+fn a_guild_at_war_cannot_be_disbanded() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (player, peer) = join(&mut app, 1, "One");
+    let mut queue = app.world_mut().resource_mut::<Queue>();
+    queue.last.insert(player, default());
+    queue.hostile.insert((3, 9));
+    queue.jobs.push_back((player, GuildRequest { op: DISBAND, guild: 9, argument: String::new() }));
+    app.update();
+    assert!(app.world().resource::<Queue>().active.is_none());
+    let replies = received::<GuildBreakReply>(&peer);
+    assert!(matches!(replies[..], [GuildBreakReply { result: GuildAck::Failure { error: 0x4c46 } }]));
 }

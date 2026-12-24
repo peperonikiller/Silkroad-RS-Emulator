@@ -773,6 +773,10 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.guild_crests && settings.systems.guild_extras
+            && crate::chat::guild_crests::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
             continue;
         }
