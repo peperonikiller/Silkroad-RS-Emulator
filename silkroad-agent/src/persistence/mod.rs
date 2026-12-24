@@ -369,13 +369,13 @@ fn apply_changes_combined(
     mut disconnections: MessageReader<ClientDisconnectedEvent>,
     task_creator: Res<TaskCreator>,
     db_pool: Res<DbPool>,
-    query: Query<(EntityRef, &Player, &Position, &Health, &Mana, &GoldPouch), Without<IsResource>>,
+    query: Query<(EntityRef, &Player, &Position, &Health, &Mana, &GoldPouch, Option<Progress>), Without<IsResource>>,
     mut vital_writes: ResMut<VitalWrites>,
     mut progression_writes: ResMut<ProgressionWrites>,
     repository: Res<CharacterPersistenceResource>,
 ) {
     for event in disconnections.read() {
-        let Ok((entity, player, position, health, mana, gold)) = query.get(event.0) else {
+        let Ok((entity, player, position, health, mana, gold, progress)) = query.get(event.0) else {
             continue;
         };
 
@@ -384,7 +384,7 @@ fn apply_changes_combined(
             &mut progression_writes, &task_creator, &db_pool, player.user.id, character_id,
             VitalSnapshot::new(position, health, mana, gold),
         );
-        if let Ok(progress) = entity.get_components::<Progress>() {
+        if let Some(progress) = progress {
             save_progression(&mut progression_writes, &task_creator, &repository, player, progress);
         }
         execute_db_update(&components, &mut progression_writes, &task_creator, &db_pool, entity, player);
@@ -395,19 +395,19 @@ fn apply_changes_periodically(
     components: Res<PersistedComponents>,
     task_creator: Res<TaskCreator>,
     db_pool: Res<DbPool>,
-    query: Query<(EntityRef, &Player, &Position, &Health, &Mana, &GoldPouch), Without<IsResource>>,
+    query: Query<(EntityRef, &Player, &Position, &Health, &Mana, &GoldPouch, Option<Progress>), Without<IsResource>>,
     mut vital_writes: ResMut<VitalWrites>,
     mut progression_writes: ResMut<ProgressionWrites>,
     repository: Res<CharacterPersistenceResource>,
 ) {
     progression_writes.forget_finished();
-    for (entity, player, position, health, mana, gold) in query.iter() {
+    for (entity, player, position, health, mana, gold, progress) in query.iter() {
         let character_id = player.character.id;
         vital_writes.enqueue(
             &mut progression_writes, &task_creator, &db_pool, player.user.id, character_id,
             VitalSnapshot::new(position, health, mana, gold),
         );
-        if let Ok(progress) = entity.get_components::<Progress>() {
+        if let Some(progress) = progress {
             save_progression(&mut progression_writes, &task_creator, &repository, player, progress);
         }
         execute_db_update(&components, &mut progression_writes, &task_creator, &db_pool, entity, player);
@@ -493,7 +493,9 @@ mod tests {
     fn a_save_adds_only_the_points_gained_while_a_transaction_holds_them() {
         let mut world = World::new();
         let player = world.spawn((Leveled::new(20, 20), Experienced::new(5, 6), SP::new(100))).id();
-        let saved = |world: &World| world.entity(player).get_components::<Progress>().unwrap().snapshot().sp;
+        // As in the save systems: nobody has used the hold yet, and progress must be found.
+        let mut query = world.query::<(EntityRef, Option<Progress>)>();
+        let mut saved = |world: &World| query.get(world, player).unwrap().1.unwrap().snapshot().sp;
         assert!(matches!(saved(&world), SavedPoints::Known(100)));
         world.entity_mut(player).insert(ProgressHold::new(&SP::new(100)));
         assert!(matches!(saved(&world), SavedPoints::Gained { amount: 0, .. }));
