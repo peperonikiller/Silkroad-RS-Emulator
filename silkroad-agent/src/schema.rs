@@ -31,6 +31,10 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261229000010_titles", "character_titles", "title_id"),
     ("20261229000010_titles", "character_worn_title", "title_id"),
     ("20261229000010_titles", "character_title_progress", "condition_id"),
+    ("20261229000013_guild_war", "local_guild_war", "ended_at"),
+    ("20261229000014_guild_roles", "local_guild_member", "role"),
+    ("20261229000015_guild_crests", "local_guild_crest", "pixels"),
+    ("20261229000015_guild_crests", "local_alliance_crest", "pixels"),
     ("20261229000017_event_claims", "character_event_claims", "event"),
 ];
 

@@ -1,18 +1,21 @@
 use super::super::fixture::{join, received};
 use super::*;
 use crate::comp::npc::NpcMenu;
+use crate::game::prompts::{Owner, Reply};
+use crate::world::EntityLookup;
 use silkroad_game_base::{GlobalPosition, Heading};
 use silkroad_protocol::local_guild::GuildState;
+use silkroad_protocol::party::{InvitationAnswer, PartyInvitation};
 use skrillax_server::DetachedPeer;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::runtime::Runtime;
 
-pub(super) const MANAGER: u32 = 77;
+pub(in crate::chat) const MANAGER: u32 = 77;
 
 /// The pool points at a closed port, so every real query fails.
-pub(super) fn app(runtime: &Arc<Runtime>, on: bool) -> App {
+pub(in crate::chat) fn app(runtime: &Arc<Runtime>, on: bool) -> App {
     let _guard = runtime.enter();
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(200))
@@ -38,12 +41,12 @@ pub(super) fn app(runtime: &Arc<Runtime>, on: bool) -> App {
     app
 }
 
-pub(super) fn place(x: f32) -> Position {
+pub(in crate::chat) fn place(x: f32) -> Position {
     Position::new(GlobalPosition(cgmath::Vector3::new(x, 0.0, 2000.0)), Heading(0.0))
 }
 
 /// A guild master with 100 skill points who selected the guild manager.
-pub(super) fn master(app: &mut App, id: u32, guild: u32, x: f32) -> (Entity, DetachedPeer) {
+pub(in crate::chat) fn master(app: &mut App, id: u32, guild: u32, x: f32) -> (Entity, DetachedPeer) {
     let npc = NPC { raw_heading: 0, menu: NpcMenu::Special, option_mask: CREATE_MASK, travel: None };
     let manager = app.world_mut().spawn((GameEntity { unique_id: MANAGER, ref_id: 2021 }, place(x), npc)).id();
     let name = format!("P{id}");
@@ -65,12 +68,12 @@ pub(super) fn master(app: &mut App, id: u32, guild: u32, x: f32) -> (Entity, Det
     (entity, peer)
 }
 
-pub(super) fn ask<T: Send + Sync + 'static>(app: &mut App, player: Entity, input: T) {
+pub(in crate::chat) fn ask<T: Send + Sync + 'static>(app: &mut App, player: Entity, input: T) {
     app.world_mut().write_message(PlayerInputEvent::new(player, input));
     app.update();
 }
 
-pub(super) fn run_until(app: &mut App, done: impl Fn(&App) -> bool) {
+pub(in crate::chat) fn run_until(app: &mut App, done: impl Fn(&App) -> bool) {
     let started = Instant::now();
     while !done(app) {
         assert!(started.elapsed() < Duration::from_secs(20), "never settled");
@@ -353,6 +356,8 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         include_str!("../../../../migrations/20261227000011_guild_unions.sql"),
         include_str!("../../../../migrations/20261227000016_guild_history.sql"),
         include_str!("../../../../migrations/20261227000018_guild_election_winner.sql"),
+        include_str!("../../../../migrations/20261229000014_guild_roles.sql"),
+        include_str!("../../../../migrations/20261229000015_guild_crests.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -403,6 +408,19 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE local_guild SET level=4").execute(&mut *tx).await?;
     assert_eq!(apply(&mut tx, 1, 1, &title(10, "Ace")).await?, Err(NO_MEMBER));
     assert_eq!(apply(&mut tx, 1, 1, &title(2, "Ace")).await?, Ok(vec![1]));
+
+    let role = |member, role| Change::Role { member, role };
+    assert_eq!(apply(&mut tx, 2, 1, &role(3, 1)).await?, Err(DENIED));
+    assert_eq!(apply(&mut tx, 1, 1, &role(1, 1)).await?, Err(ROLE_OF_MASTER));
+    assert_eq!(apply(&mut tx, 1, 1, &role(10, 1)).await?, Err(NO_MEMBER));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 0)).await?, Err(NO_ROLE));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 3)).await?, Err(NOT_DONE));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 4)).await?, Err(NO_FORTRESS));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 1)).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 2)).await?, Err(HAS_ROLE));
+    assert_eq!(apply(&mut tx, 1, 1, &role(3, 1)).await?, Err(ROLE_TAKEN));
+    assert_eq!(apply(&mut tx, 1, 1, &role(3, 2)).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 1, 1, &role(3, 0)).await?, Ok(vec![1]));
 
     // One guild asks two others. Only the first one can expel.
     let ally = |master, guild| Change::Ally { master, guild };
@@ -470,6 +488,10 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
             .fetch_one(&mut *tx)
             .await?;
     assert_eq!(master, 2);
+    let role: i16 = sqlx::query_scalar("SELECT role FROM local_guild_member WHERE character_id = 2")
+        .fetch_one(&mut *tx)
+        .await?;
+    assert_eq!(role, 0, "a master has no role");
 
     // Level 1 holds 15 members.
     sqlx::raw_sql(
@@ -510,7 +532,7 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     app.update();
     assert!(two_peer.sent().is_none(), "nothing changed");
 
-    let person = sheet::Person { name: "P1".into(), contribution: 0, title: "Ace".into() };
+    let person = sheet::Person { name: "P1".into(), contribution: 0, title: "Ace".into(), role: 0 };
     let sheet = sheet::Sheet { guild: 9, people: [(1, person)].into(), ..default() };
     app.world_mut().resource_mut::<Queue>().remember_sheet(one, sheet);
     app.update();
@@ -568,4 +590,44 @@ fn guild_points_need_a_guild_and_a_price_that_fits() {
     assert_eq!(charge(None, 0, 1), Ok(None), "ordinary goods");
     assert_eq!(charge(None, 1_000, 1), Err(()), "no guild, or the switch is off");
     assert_eq!(charge(Some(9), 1_000_000, 60_000), Err(()));
+}
+
+#[test]
+fn a_role_reaches_the_master_once() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = master(&mut app, 1, 9, 0.0);
+    let person = |name: &str| sheet::Person { name: name.into(), contribution: 0, title: String::new(), role: 0 };
+    let sheet = sheet::Sheet { guild: 9, people: [(1, person("P1")), (2, person("P2"))].into(), ..default() };
+    app.world_mut().resource_mut::<Queue>().remember_sheet(player, sheet);
+    app.world_mut().resource_mut::<GameConfig>().systems.guild_roles = false;
+    ask(&mut app, player, RoleRequest { member: 2, role: 2 });
+    assert!(peer.sent().is_none() && idle(&app));
+    app.world_mut().resource_mut::<GameConfig>().systems.guild_roles = true;
+    ask(&mut app, player, RoleRequest { member: u32::MAX, role: 2 });
+    assert_eq!(received::<RoleReply>(&peer), [RoleReply::Failure { error: NO_MEMBER }]);
+    ask(&mut app, player, RoleRequest { member: 2, role: 2 });
+    answer(&mut app, Some(Settled::Refused(ROLE_TAKEN)));
+    assert_eq!(received::<RoleReply>(&peer), [RoleReply::Failure { error: ROLE_TAKEN }]);
+    ask(&mut app, player, RoleRequest { member: 2, role: 2 });
+    answer(&mut app, Some(Settled::Saved(vec![9])));
+    assert_eq!(received::<RoleReply>(&peer), [RoleReply::Success { guild: 9, member: 2, role: 2 }]);
+    // The next read finds no difference for this client, but does for the others.
+    assert_eq!(app.world().resource::<Queue>().sheet(player).unwrap().people[&2].role, 2);
+}
+
+#[test]
+fn an_alliance_with_an_enemy_is_refused() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (one, one_peer) = master(&mut app, 1, 9, 0.0);
+    let (two, two_peer) = master(&mut app, 2, 10, 5.0);
+    ask(&mut app, one, AllianceInvite { target: 2 });
+    assert_eq!(received::<PartyInvitation>(&two_peer).len(), 1);
+    // The war began while the prompt was open.
+    app.world_mut().resource_mut::<Queue>().hostile.insert((10, 9));
+    reply(&mut app, two, 1);
+    assert_eq!(error(&received::<AllianceInviteReply>(&one_peer)[0].result), NOT_DONE);
+    ask(&mut app, one, AllianceInvite { target: 2 });
+    assert_eq!(error(&received::<AllianceInviteReply>(&one_peer)[0].result), HOSTILE);
 }

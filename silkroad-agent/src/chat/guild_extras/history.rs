@@ -16,6 +16,8 @@ use silkroad_protocol::inventory::{InventoryOperationError, InventoryOperationRe
 use sqlx::PgConnection;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+/// Register and delete the crest of a guild, then of an alliance.
+const CREST_GOODS: std::ops::RangeInclusive<u32> = 9268..=9271;
 /// Local choice. The count on the wire is one byte.
 const HISTORY_ROWS: i64 = 50;
 
@@ -100,7 +102,12 @@ impl Treasury<'_> {
         request: &InventoryOperationRequest,
     ) -> Result<Option<Bill>, InventoryOperationError> {
         let InventoryOperationRequest::BuyItem { tab, slot, amount, .. } = *request else { return Ok(None) };
-        let points = WorldData::get_npc_shop_item(shop, tab, slot).map_or(0, |offer| offer.guild_points);
+        let offer = WorldData::get_npc_shop_item(shop, tab, slot);
+        let crests = self.config.as_ref().is_some_and(|config| config.systems.guild_crests);
+        if !crests && offer.is_some_and(|offer| CREST_GOODS.contains(&offer.item_id)) {
+            return Err(InventoryOperationError::InvalidTarget);
+        }
+        let points = offer.map_or(0, |offer| offer.guild_points);
         let guild = self
             .directory
             .as_ref()

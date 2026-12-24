@@ -386,8 +386,15 @@ fn requests(
         }
         let no_alias = kind == Kind::Alias
             && (peer.player.user.job == 0 || career.is_none_or(|career| career.alias().is_none()));
-        let hindrance =
-            if no_alias { Some(reason::NO_ALIAS) } else { side_of(&bag).map(|_| kind.outfit_worn()) };
+        let at_war = kind == Kind::Guild
+            && engagements.guilds.0.get(&event.player).is_some_and(|guild| engagements.votes.wages_war(guild.0));
+        let hindrance = if no_alias {
+            Some(reason::NO_ALIAS)
+        } else if at_war {
+            Some(reason::GUILD_AT_WAR)
+        } else {
+            side_of(&bag).map(|_| kind.outfit_worn())
+        };
         if let Some(reason) = hindrance {
             renames.checked.remove(&event.player);
             peer.client.send(RenameResponse::failure(input.kind, input.step, reason));

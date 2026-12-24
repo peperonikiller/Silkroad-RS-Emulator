@@ -6,8 +6,10 @@ pub mod balloon;
 pub mod block_list;
 pub mod character;
 pub mod chat;
+pub mod guild_crest;
 pub mod guild_events;
 pub mod guild_extras;
+pub mod guild_war;
 #[cfg(test)]
 mod codec_test;
 pub mod local_guild;

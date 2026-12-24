@@ -9,6 +9,7 @@ pub(in crate::chat) const STORAGE_IN_USE: &str = "Guild storage is in use";
 pub(in crate::chat) const STORAGE_FILLED: &str = "Empty the guild storage first";
 pub(in crate::chat) const ALLIED: &str = "Leave the alliance first";
 pub(in crate::chat) const ELECTION: &str = "A new master is being elected";
+pub(in crate::chat) const AT_WAR: &str = "Your guild is at war";
 pub(in crate::chat) const UNION_CHAT_FULL: &str = "Too many members with union chat";
 
 /// Whether the change gives the union chat to more members than allowed. A
