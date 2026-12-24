@@ -20,7 +20,7 @@ use silkroad_game_base::{Character, Race, SpawningState, Stats};
 use std::time::Duration;
 
 #[derive(Component)]
-#[require(crate::game::free_pvp::FreePvp)]
+#[require(crate::game::free_pvp::FreePvp, crate::game::contest::Contests)]
 pub(crate) struct Player {
     pub preferences: crate::game::social::Preferences,
     pub timers:crate::game::hwan::Timers,

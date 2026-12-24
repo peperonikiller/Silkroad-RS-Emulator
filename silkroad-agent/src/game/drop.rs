@@ -12,16 +12,18 @@ use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, Item, Vector2E
 #[derive(Message)]
 pub(crate) struct SpawnDrop {
     pub item: Item,
-    pub relative_position: GlobalLocation,
+    /// The item falls next to it, in the same copy of the map.
+    pub origin: Position,
     pub fallback_y: f32,
     pub owner: Option<EntityReference>,
     pub shared_party: Option<u32>,
     pub quest_id: Option<u32>,
+    pub trader: Option<String>,
 }
 
 impl SpawnDrop {
-    pub(crate) fn new(item: Item, relative_position: GlobalLocation, owner: Option<EntityReference>) -> Self {
-        Self { item, relative_position, fallback_y: 0.0, owner, shared_party: None, quest_id: None }
+    pub(crate) fn new(item: Item, origin: &Position, owner: Option<EntityReference>) -> Self {
+        Self { item, origin: *origin, fallback_y: 0.0, owner, shared_party: None, quest_id: None, trader: None }
     }
 }
 
@@ -42,7 +44,7 @@ pub(crate) fn create_drops(
     mut cmd: Commands,
 ) {
     for spawn in reader.read() {
-        let pos = random_position_around(&navmesh, spawn.relative_position, spawn.fallback_y, 2.0);
+        let pos = random_position_around(&navmesh, spawn.origin.location(), spawn.fallback_y, 2.0);
         let drop_id = id_gen.request_id().expect("Should be able to generate an id");
         let rotation = rand::rng().random_range(0..360) as f32;
 
@@ -53,9 +55,10 @@ pub(crate) fn create_drops(
                 shared_party: spawn.shared_party,
                 item: spawn.item,
                 quest_id: spawn.quest_id,
+                trader: spawn.trader.clone(),
                 claimed: false,
             },
-            position: Position::new(pos, Heading(rotation)),
+            position: spawn.origin.beside(pos, Heading(rotation)),
             game_entity: GameEntity {
                 unique_id: drop_id,
                 ref_id: spawn.item.reference.ref_id(),
@@ -98,7 +101,7 @@ fn a_drop_remembers_the_character_who_owns_it() {
         type_data: silkroad_game_base::ItemTypeData::Gold { amount: 1 },
     };
     app.world_mut()
-        .write_message(SpawnDrop::new(item, GlobalLocation(cgmath::Vector2::new(10_000., 10_000.)), Some(killer)));
+        .write_message(SpawnDrop::new(item, &Position::new(GlobalPosition(cgmath::Vector3::new(10_000., 0., 10_000.)), Heading(0.)), Some(killer)));
     app.update();
     let drop = app.world_mut().query::<&Drop>().single(app.world()).unwrap();
     assert!(drop.owner == Some(killer) && drop.owner_character == Some(70));

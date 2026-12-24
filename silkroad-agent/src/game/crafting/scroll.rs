@@ -64,7 +64,7 @@ pub(super) fn plan(
     level: u8,
 ) -> Result<Reply, u16> {
     let (slot, item) = scroll_at(&draft.inventory, request.slot).ok_or(INVALID_ITEM)?;
-    if request.type_id != RECIPE_SCROLL.to_packed_le_bytes()
+    if request.kind() != RECIPE_SCROLL.to_packed_le_bytes()
         || !request.extra.is_empty()
         || item.stack_size() != 1
         || is_used_scroll(&item)
@@ -84,5 +84,5 @@ pub(super) fn plan(
     }
     draft.inventory.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
     draft.progress = Some(Progress::Recipe { recipe: recipe.id });
-    Ok(Reply::Studied { slot: slot.as_raw(), recipe: recipe.id, code: recipe.code.clone() })
+    Ok(Reply::Studied { slot: slot.as_raw(), type_id: request.type_id, recipe: recipe.id, code: recipe.code.clone() })
 }

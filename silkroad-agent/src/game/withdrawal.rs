@@ -1,14 +1,17 @@
 //! Taking back skill ranks and mastery levels with a skill restoration potion.
 //! The client opens its window without a packet when the potion is used, and
-//! asks with 7202 or 7203. See docs/systems/item-extras.md.
+//! asks with 7202 or 7203. With the quest potion a potion merchant opens it, and part of the points
+//! and some gold are lost. See docs/systems/item-extras.md.
 use crate::agent::state::PerformingSkill;
 use crate::chat::guild_extras::Work as GuildWork;
-use crate::comp::exp::SP;
+use crate::comp::exp::{Leveled, SP};
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::net::Client;
+use crate::comp::npc::NPC;
 use crate::comp::player::{PendingReturnScroll, Player};
+use crate::comp::pos::Position;
 use crate::comp::skill::SkillBook;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::Health;
@@ -16,6 +19,7 @@ use crate::config::GameConfig;
 use crate::game::chest::build_item_content_data;
 use crate::game::companions::is_used_scroll;
 use crate::game::inventory::checkout::{self, Draft, Progress, Receipt};
+use crate::game::target::MAX_TARGET_DISTANCE;
 use crate::input::PlayerInputEvent;
 use crate::persistence::{flush_progress, flush_skills, PersistenceCollection, Progress as SavedProgress, ProgressHold};
 use crate::world::WorldData;
@@ -25,6 +29,7 @@ use silkroad_definitions::TypeId;
 use silkroad_game_base::{Item, MainInventorySlot, SpawningState};
 use silkroad_protocol::inventory::InventoryOperationResult;
 use silkroad_protocol::withdrawal::*;
+use silkroad_protocol::world::{NpcTalkResponse, NPC_MENU_BIT_WITHDRAW_SKILL};
 
 #[cfg(test)]
 #[path = "withdrawal_tests.rs"]
@@ -32,18 +37,104 @@ mod tests;
 
 /// The items for which the client opens the window (00C91760).
 const POTIONS: [u32; 3] = [3828, 24440, 41619];
+/// The quest potion that belongs to the window of 3204 (00DCBC30).
+const QUEST_POTION: u32 = 3673;
+/// From this level on the quest potion also costs gold (00C52A40).
+const FEE_LEVEL: u8 = 73;
 
 pub(crate) fn install(app: &mut App) {
     app.add_message::<PlayerInputEvent<WithdrawSkillRequest>>()
         .add_message::<PlayerInputEvent<WithdrawMasteryRequest>>()
         .add_systems(
             Update,
-            handle
+            (note_potions.before(open_window), open_window.after(super::target::open_npc_shop), handle)
                 .after(super::mastery::learn_skill)
                 .after(super::mastery::handle_mastery_levelup)
                 .after(checkout::finish)
                 .run_if(|settings: Res<GameConfig>| settings.systems.item_extras),
         );
+}
+
+/// Set by the NPC dialogue after it checked the merchant.
+#[derive(Component)]
+pub(in crate::game) struct WindowWanted;
+
+/// What the client may still show. It aborts if 3204 arrives while the withdrawal window exists
+/// (00DCBC30). Only an answer B04B is known to close that window, and only if it finds neither a
+/// trade window nor the dialogue to close first (00893940).
+#[derive(Component, Default)]
+pub(in crate::game) struct ClientWindows {
+    trade: bool,
+    dialogue: bool,
+    withdrawal: bool,
+    /// A potion opens the window without a request, so nothing shows whether it is closed.
+    had_potion: bool,
+}
+
+impl ClientWindows {
+    fn may_open(&self) -> bool {
+        !self.withdrawal && !self.had_potion
+    }
+
+    fn open(&mut self) {
+        (self.dialogue, self.withdrawal) = (false, true);
+    }
+
+    fn close_one(&mut self) {
+        let top = [&mut self.trade, &mut self.dialogue, &mut self.withdrawal].into_iter().find(|shown| **shown);
+        if let Some(shown) = top {
+            *shown = false;
+        }
+    }
+
+    fn note(cmd: &mut Commands, player: Entity, change: impl FnOnce(&mut Self) + Send + 'static) {
+        cmd.entity(player).queue_silenced(move |mut player: EntityWorldMut| {
+            let mut windows = player.take::<Self>().unwrap_or_default();
+            change(&mut windows);
+            player.insert(windows);
+        });
+    }
+
+    /// B045 showed the menu of an NPC, a gate or a transport.
+    pub(in crate::game) fn dialogue_shown(cmd: &mut Commands, player: Entity) {
+        Self::note(cmd, player, |windows| windows.dialogue = true);
+    }
+
+    /// B046 opened a shop or the storage.
+    pub(in crate::game) fn trade_shown(cmd: &mut Commands, player: Entity) {
+        Self::note(cmd, player, |windows| windows.trade = true);
+    }
+
+    /// B04B was sent for a request of the client.
+    pub(in crate::game) fn closed(cmd: &mut Commands, player: Entity) {
+        Self::note(cmd, player, Self::close_one);
+    }
+}
+
+fn note_potions(bags: Query<(Entity, &PlayerInventory), Changed<PlayerInventory>>, mut cmd: Commands) {
+    for (entity, bag) in &bags {
+        if bag.items().any(|(_, item)| POTIONS.contains(&item.reference.common.ref_id)) {
+            ClientWindows::note(&mut cmd, entity, |windows| windows.had_potion = true);
+        }
+    }
+}
+
+fn open_window(
+    wanted: Query<(Entity, &Client, &PlayerInventory, Option<&ClientWindows>), With<WindowWanted>>,
+    mut cmd: Commands,
+) {
+    for (entity, client, bag, windows) in &wanted {
+        cmd.entity(entity).try_remove::<WindowWanted>();
+        let held = bag
+            .items()
+            .any(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && is_potion(item, QUEST_POTION));
+        if held && windows.is_none_or(ClientWindows::may_open) {
+            ClientWindows::note(&mut cmd, entity, ClientWindows::open);
+            client.send(OpenWithdrawal);
+        } else {
+            client.send(NpcTalkResponse::Failure { error: 0 });
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +189,9 @@ fn handle(
         &mut PersistenceCollection<SkillBook>,
         Option<&ActiveStatusEffects>,
         (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>, Option<SavedProgress>),
+        (Option<&Position>, Option<&Leveled>),
     )>,
+    npcs: Query<(&Position, &NPC)>,
     guild: Option<Res<GuildWork>>,
     mut store: checkout::Store,
     mut cmd: Commands,
@@ -112,7 +205,7 @@ fn handle(
                 .map(|e| (e.player, e.input.potion, Ask::Mastery { id: e.input.mastery, keep: e.input.keep })),
         );
     for (entity, potion, ask) in requests {
-        let Ok((client, player, mut bag, gold, health, sp, masteries, mut skills, mut unsaved, effects, (returning, casting, held, progress))) =
+        let Ok((client, player, mut bag, gold, health, sp, masteries, mut skills, mut unsaved, effects, (returning, casting, held, progress), (position, level))) =
             players.get_mut(entity)
         else {
             continue;
@@ -141,7 +234,27 @@ fn handle(
             ),
         };
         let mut draft = Draft::new(&bag, *gold);
-        let ready = planned.and_then(|(progress, reply, count)| {
+        let ready = planned.and_then(|(mut progress, reply, count)| {
+            if potion == QUEST_POTION {
+                let at_merchant = position.is_some_and(|here| {
+                    npcs.iter().any(|(place, npc)| {
+                        npc.option_mask & (1 << NPC_MENU_BIT_WITHDRAW_SKILL) != 0
+                            && place.gap_to(here) < MAX_TARGET_DISTANCE
+                    })
+                });
+                let level = level.filter(|_| at_merchant).ok_or(codes::UNKNOWN)?.current_level();
+                let fee = if level < FEE_LEVEL {
+                    0
+                } else {
+                    let base = *WorldData::gold().range_for_level(level).ok_or(codes::UNKNOWN)?.start();
+                    fee(base, &removed_levels(&progress, count, catalog()))
+                };
+                if draft.gold.amount() < fee {
+                    return Err(codes::NOT_ENOUGH_GOLD);
+                }
+                draft.gold.spend(fee);
+                keep_a_fifth(&mut progress);
+            }
             take_potions(&mut draft, potion, count)?;
             draft.progress = Some(progress);
             Ok(reply)
@@ -157,6 +270,42 @@ fn handle(
             },
             Err(error) => ask.refuse(client, error),
         }
+    }
+}
+
+/// The level by which the client prices each removed rank: the mastery level that a skill rank
+/// needs, or the mastery level below the removed one. The client takes the second required level
+/// of a rank if the first is zero. No skill of the 1.696 data has one.
+fn removed_levels<'a>(progress: &Progress, count: u16, catalog: impl Iterator<Item = &'a RefSkillData>) -> Vec<u8> {
+    match *progress {
+        Progress::Skill { group, from, to, .. } => {
+            let mut ranks: Vec<_> = catalog
+                .filter(|s| s.group == group && s.level > to && s.level <= from && learnable(s))
+                .map(|s| (s.level, s.mastery_level.or(s.second_mastery_level).map_or(0, |level| level.get())))
+                .collect();
+            ranks.sort_unstable();
+            ranks.dedup_by_key(|rank| rank.0);
+            ranks.into_iter().map(|rank| rank.1).filter(|&level| level > 0).collect()
+        },
+        Progress::Mastery { to, .. } => (u16::from(to)..u16::from(to) + count).map_while(|level| level.try_into().ok()).collect(),
+        Progress::Recipe { .. } | Progress::Event(_) => Vec::new(),
+    }
+}
+
+/// 00C52A40, with the order of its floating point operations. Each rank is cut to a whole number.
+fn fee(base: u32, levels: &[u8]) -> u64 {
+    levels
+        .iter()
+        .map(|&level| ((f64::from(base) / 0.8) * 80.0 * (f64::from(level) / 10.0 + 1.0) + 0.5) as u64)
+        .sum()
+}
+
+/// The quest potion gives back 80 percent of the points. The lost part is rounded down.
+fn keep_a_fifth(progress: &mut Progress) {
+    if let Progress::Skill { refund, sp, .. } | Progress::Mastery { refund, sp, .. } = progress {
+        let lost = (u64::from(*refund) * 20 / 100) as u32;
+        *refund -= lost;
+        *sp -= lost;
     }
 }
 
@@ -254,8 +403,8 @@ fn plan_mastery<'a, I: Iterator<Item = &'a RefSkillData>>(
 
 fn is_potion(item: &Item, wanted: u32) -> bool {
     item.reference.common.ref_id == wanted
-        && POTIONS.contains(&wanted)
-        && item.reference.common.type_id == TypeId(3, 3, 13, 0)
+        && (POTIONS.contains(&wanted) && item.reference.common.type_id == TypeId(3, 3, 13, 0)
+            || wanted == QUEST_POTION && item.reference.common.type_id == TypeId(3, 3, 9, 0))
         && item.reference.common.service
         && !is_used_scroll(item)
 }

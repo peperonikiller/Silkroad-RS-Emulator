@@ -116,6 +116,113 @@ fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
 }
 
 #[test]
+fn the_quest_potion_costs_a_fifth_of_the_points_and_gold_for_each_rank() {
+    // Level 80 has 305 in the first gold column of levelgold.txt.
+    // 305 / 0.8 * 80 * (m / 10 + 1): 30500 * 1.8 and 30500 * 1.5.
+    assert_eq!(fee(305, &[8]), 54_900);
+    assert_eq!(fee(305, &[5, 8]), 54_900 + 45_750);
+    assert_eq!(fee(305, &[]), 0);
+    let data = skills();
+    let (mut progress, _, count) = plan(&[(10, 3)], 103, 1, &[]).unwrap();
+    // The later stage 104 is no rank of its own.
+    assert_eq!(removed_levels(&progress, count, data.iter()), [5, 8]);
+    keep_a_fifth(&mut progress);
+    assert_eq!(progress, Progress::Skill { group: 10, from: 3, to: 1, refund: 256, sp: 1256 });
+    let mut mastery = Progress::Mastery { mastery: 257, to: 7, refund: 9, sp: 100 };
+    assert_eq!(removed_levels(&mastery, 3, data.iter()), [7, 8, 9]);
+    keep_a_fifth(&mut mastery);
+    // 1.8 points are lost. The part after the point is dropped.
+    assert_eq!(mastery, Progress::Mastery { mastery: 257, to: 7, refund: 8, sp: 99 });
+}
+
+fn quest_potion(kind: u8) -> &'static RefItemData {
+    let mut row = vec!["0".to_owned(); 160];
+    for (column, value) in [(0, 1), (1, QUEST_POTION), (9, 3), (10, 3), (11, kind.into()), (57, 5), (58, 2)] {
+        row[column] = value.to_string();
+    }
+    row[2] = "ITEM_TEST".into();
+    Box::leak(Box::new(row.join("\t").parse().unwrap()))
+}
+
+/// Whether one click on the menu entry gets 3204. The refusal is B046.
+fn click(app: &mut App, player: Entity, peer: &skrillax_server::DetachedPeer) -> bool {
+    app.world_mut().entity_mut(player).insert(WindowWanted);
+    app.update();
+    let packet = peer.sent().expect("every click gets an answer");
+    let opened = packet.as_packet::<OpenWithdrawal>().is_some();
+    assert!(opened || packet.as_packet::<NpcTalkResponse>().is_some());
+    opened
+}
+
+fn window_app() -> App {
+    let mut app = App::new();
+    app.add_systems(Update, (note_potions, open_window).chain());
+    app
+}
+
+fn change(app: &mut App, player: Entity, change: fn(&mut Commands, Entity)) {
+    change(&mut app.world_mut().commands(), player);
+    app.world_mut().flush();
+}
+
+#[test]
+fn the_window_opens_again_only_after_the_client_surely_closed_it() {
+    use crate::chat::fixture::join;
+    let mut app = window_app();
+    let (player, peer) = join(&mut app, 1, "Buyer");
+    app.world_mut().entity_mut(player).insert(PlayerInventory::for_test(40));
+    assert!(!click(&mut app, player, &peer), "no quest potion");
+    let mut bag = PlayerInventory::for_test(40);
+    put(&mut bag, 20, quest_potion(9), 1);
+    app.world_mut().entity_mut(player).insert(bag);
+    change(&mut app, player, ClientWindows::dialogue_shown);
+    assert!(click(&mut app, player, &peer));
+    assert!(!click(&mut app, player, &peer), "the window is open");
+    // Its own closing sends 704B. The answer finds no dialogue and destroys the window.
+    change(&mut app, player, ClientWindows::closed);
+    assert!(click(&mut app, player, &peer));
+    // With a new dialogue over the window, the first B04B closes only the dialogue.
+    change(&mut app, player, ClientWindows::dialogue_shown);
+    assert!(!click(&mut app, player, &peer));
+    change(&mut app, player, ClientWindows::closed);
+    assert!(!click(&mut app, player, &peer));
+    // A shop or the storage closes before both.
+    change(&mut app, player, ClientWindows::trade_shown);
+    change(&mut app, player, ClientWindows::closed);
+    assert!(!click(&mut app, player, &peer));
+    change(&mut app, player, ClientWindows::closed);
+    assert!(click(&mut app, player, &peer));
+}
+
+#[test]
+fn a_player_who_had_a_restoration_potion_gets_no_window_from_the_merchant() {
+    use crate::chat::fixture::join;
+    let mut app = window_app();
+    let (player, peer) = join(&mut app, 1, "Buyer");
+    let bag = || {
+        let mut bag = PlayerInventory::for_test(40);
+        put(&mut bag, 20, quest_potion(9), 1);
+        bag
+    };
+    let mut both = bag();
+    put(&mut both, 21, potion(3828, 0), 1);
+    app.world_mut().entity_mut(player).insert(both);
+    assert!(!click(&mut app, player, &peer), "the potion may have opened the window");
+    app.world_mut().entity_mut(player).insert(bag());
+    change(&mut app, player, ClientWindows::closed);
+    assert!(!click(&mut app, player, &peer), "the window may still be open");
+}
+
+#[test]
+fn the_second_required_level_counts_when_the_first_is_zero() {
+    let mut data = vec![skill(101, 10, 1, 1, 0), skill(102, 10, 2, 20, 5), skill(103, 10, 3, 300, 0)];
+    data[0].second_mastery_level = NonZeroU8::new(4);
+    data[1].second_mastery_level = NonZeroU8::new(9);
+    let progress = Progress::Skill { group: 10, from: 3, to: 0, refund: 0, sp: 0 };
+    assert_eq!(removed_levels(&progress, 3, data.iter()), [4, 5], "without any level a rank is free");
+}
+
+#[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
 fn packed_player_skills_can_be_taken_back_completely() {
     let data = crate::world::packed_test_skills();

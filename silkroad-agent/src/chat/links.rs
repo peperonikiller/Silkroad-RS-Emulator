@@ -1,6 +1,6 @@
 //! Item links in chat lines. The switch is `item-links`. While it is off the
 //! requests are ignored and chat lines lose their link marks, as before.
-//! See docs/systems/item-links.md.
+//! See docs/systems/item-links.md. Linked titles wait here for their line too.
 use super::limits::{chat_line, Throttle};
 use super::system::handle_chat;
 use crate::comp::inventory::PlayerInventory;
@@ -11,11 +11,11 @@ use crate::game::chest::build_item_content_data;
 use crate::input::PlayerInputEvent;
 use bevy::prelude::*;
 use silkroad_game_base::MainInventorySlot;
-use silkroad_protocol::chat::ChatMessage;
-use silkroad_protocol::inventory::RentInfo;
+use silkroad_protocol::chat::{ChatMessage, ChatTarget};
 use silkroad_protocol::item_link::{
     ItemLinkAnnounce, ItemLinkCreate, ItemLinkCreated, LinkedItem, LinkedItems, LINKS_PER_LINE, LINK_END, LINK_START,
 };
+use silkroad_protocol::titles::{LinkedTitles, TitleResponse, TITLES_PER_LINE};
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -31,16 +31,58 @@ const REFUSED: u16 = 0;
 /// Longest item name that is sent back, in characters. Local choice.
 const NAME_LIMIT: usize = 64;
 
+/// The client writes items and titles with the same mark and looks for an item
+/// first (00CEB3A0). Item links start above every title ID.
+const FIRST_LINK: u64 = 1_000_000;
+
+struct Waiting {
+    target: ChatTarget,
+    recipient: Option<String>,
+    links: Vec<u64>,
+    titles: bool,
+}
+
 #[derive(Default)]
 struct Shelf {
     items: VecDeque<LinkedItem>,
-    waiting: VecDeque<ItemLinkAnnounce>,
+    waiting: VecDeque<Waiting>,
 }
 
-#[derive(Resource, Default)]
+impl Shelf {
+    fn wait(&mut self, line: Waiting) {
+        self.waiting.push_back(line);
+        while self.waiting.len() > WAITING_LINES {
+            self.waiting.pop_front();
+        }
+    }
+}
+
+/// What the readers of a line get before it.
+#[derive(Clone, Debug)]
+pub(crate) enum Linked {
+    Items(LinkedItems),
+    Titles(TitleResponse),
+}
+
+impl Linked {
+    pub(super) fn send(&self, to: &Client) {
+        match self {
+            Linked::Items(items) => to.send(items.clone()),
+            Linked::Titles(titles) => to.send(titles.clone()),
+        };
+    }
+}
+
+#[derive(Resource)]
 pub(crate) struct ItemLinks {
     last: u64,
     shelves: HashMap<Entity, Shelf>,
+}
+
+impl Default for ItemLinks {
+    fn default() -> Self {
+        Self { last: FIRST_LINK, shelves: HashMap::new() }
+    }
 }
 
 impl ItemLinks {
@@ -60,15 +102,34 @@ impl ItemLinks {
         if line.links.is_empty() || line.links.len() > LINKS_PER_LINE || !owned {
             return;
         }
-        shelf.waiting.push_back(line.clone());
-        while shelf.waiting.len() > WAITING_LINES {
-            shelf.waiting.pop_front();
+        let line = line.clone();
+        shelf.wait(Waiting { target: line.target, recipient: line.recipient, links: line.links, titles: false });
+    }
+
+    /// The caller has checked that the player owns the titles.
+    pub(crate) fn announce_titles(
+        &mut self,
+        player: Entity,
+        target: ChatTarget,
+        recipient: Option<String>,
+        titles: &[u32],
+    ) {
+        if titles.is_empty() || titles.len() > TITLES_PER_LINE {
+            return;
+        }
+        let links = titles.iter().copied().map(u64::from).collect();
+        self.shelves.entry(player).or_default().wait(Waiting { target, recipient, links, titles: true });
+    }
+
+    pub(crate) fn forget_all_but(&mut self, stays: impl Fn(Entity) -> bool) {
+        if self.shelves.keys().any(|&player| !stays(player)) {
+            self.shelves.retain(|&player, _| stays(player));
         }
     }
 
     /// The cleaned text of a chat line and the items it links. Only links that
     /// this player announced for this line survive.
-    pub(super) fn claim(&mut self, player: Entity, chat: &ChatMessage) -> Option<(String, LinkedItems)> {
+    pub(crate) fn claim(&mut self, player: Entity, chat: &ChatMessage) -> Option<(String, Linked)> {
         let used = marks(&chat.message);
         let shelf = self.shelves.get_mut(&player)?;
         if used.is_empty() || used.len() > LINKS_PER_LINE {
@@ -77,14 +138,18 @@ impl ItemLinks {
         let found = shelf.waiting.iter().position(|line| {
             line.target == chat.target && line.recipient == chat.recipient && used.iter().all(|id| line.links.contains(id))
         })?;
-        shelf.waiting.drain(..=found);
+        let line = shelf.waiting.drain(..=found).next_back()?;
+        if line.titles {
+            let titles = LinkedTitles::Success { titles: line.links.iter().map(|&title| title as u32).collect() };
+            return Some((linked_line(&chat.message)?, Linked::Titles(TitleResponse::Linked { titles })));
+        }
         let mut items: Vec<LinkedItem> = Vec::new();
         for link in &used {
             if items.iter().all(|item| item.link != *link) {
                 items.push(shelf.items.iter().find(|item| item.link == *link)?.clone());
             }
         }
-        Some((linked_line(&chat.message)?, LinkedItems::Success { items }))
+        Some((linked_line(&chat.message)?, Linked::Items(LinkedItems::Success { items })))
     }
 }
 
@@ -126,13 +191,18 @@ fn clean(part: &str) -> String {
     chat_line(part).unwrap_or_else(|| " ".repeat(part.chars().filter(|c| c.is_whitespace()).count()))
 }
 
+/// Systems that announce links run before the chat lines are read.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct AnnounceLinks;
+
 pub(super) fn install(app: &mut App) {
     app.init_resource::<ItemLinks>()
+        .configure_sets(Update, AnnounceLinks.before(handle_chat))
         .add_message::<PlayerInputEvent<ItemLinkCreate>>()
         .add_message::<PlayerInputEvent<ItemLinkAnnounce>>()
         .add_systems(
             Update,
-            serve.before(handle_chat).run_if(|config: Res<GameConfig>| config.systems.item_links),
+            serve.in_set(AnnounceLinks).run_if(|config: Res<GameConfig>| config.systems.item_links),
         );
 }
 
@@ -152,9 +222,7 @@ fn serve(
     time: Res<Time>,
     mut rate: Local<LinkRate>,
 ) {
-    if links.shelves.keys().any(|&player| !players.contains(player)) {
-        links.shelves.retain(|&player, _| players.contains(player));
-    }
+    links.forget_all_but(|player| players.contains(player));
     for request in created.read() {
         let Ok((client, player, inventory)) = players.get(request.player) else {
             continue;
@@ -169,7 +237,7 @@ fn serve(
             continue;
         };
         let content = build_item_content_data(item);
-        let link = links.create(request.player, |link| LinkedItem { link, rent: RentInfo::Empty, content });
+        let link = links.create(request.player, |link| LinkedItem { link, rent: crate::game::devil::rent(item), content });
         // Only this player sees the name. Everybody else reads it from the item.
         let name = request.input.name.chars().filter(|c| !c.is_control()).take(NAME_LIMIT).collect();
         client.send(ItemLinkCreated::Success { link, name });

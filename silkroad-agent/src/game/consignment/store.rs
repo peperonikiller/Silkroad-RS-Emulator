@@ -8,7 +8,7 @@ use crate::world::WorldData;
 use silkroad_agent_persistence::CharacterWorldItem;
 use silkroad_game_base::{ChangeTracked, Item, MainInventorySlot};
 use silkroad_protocol::consignment::*;
-use silkroad_protocol::inventory::{ConsignmentItem, ItemInfo, RentInfo};
+use silkroad_protocol::inventory::{ConsignmentItem, ItemInfo};
 use sqlx::{PgPool, Postgres, Transaction};
 
 /// The acting character. The bag is a copy without tracked changes.
@@ -152,7 +152,7 @@ pub(super) fn sellable(item: &Item) -> bool {
 }
 
 pub(super) fn info(item: &Item) -> ItemInfo {
-    ItemInfo { rent: RentInfo::Empty, content: build_item_content_data(item) }
+    ItemInfo { rent: crate::game::devil::rent(item), content: build_item_content_data(item) }
 }
 
 /// The caller holds the bag and the wallet of the character until it has

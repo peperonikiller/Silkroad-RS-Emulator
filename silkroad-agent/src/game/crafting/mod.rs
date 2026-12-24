@@ -25,7 +25,6 @@ use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
 use catalog::{catalog, Recipe, RECIPE_SCROLL};
-use cgmath::MetricSpace;
 use rand::{Rng, RngExt};
 use silkroad_data::itemdata::RefItemData;
 use silkroad_data::{DataEntry, DataMap};
@@ -92,7 +91,8 @@ pub(in crate::game) struct Crafting {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Reply {
     Learned { recipe: u32, code: String },
-    Studied { slot: u8, recipe: u32, code: String },
+    /// The item word of the request goes back with its flags.
+    Studied { slot: u8, type_id: [u8; 4], recipe: u32, code: String },
     Crafted { success: bool, spent: Vec<SlotAmount> },
 }
 
@@ -101,11 +101,11 @@ impl Reply {
         match self {
             Self::Learned { recipe, code } => client.send(LearnRecipeReply::Success { recipe, code }),
             // The client takes the scroll away, and learns the recipe only from the second reply.
-            Self::Studied { slot, recipe, code } => {
+            Self::Studied { slot, type_id, recipe, code } => {
                 client.send(ItemUseResponse::Success {
                     slot,
                     remaining_amount: 0,
-                    type_id: RECIPE_SCROLL.to_packed_le_bytes(),
+                    type_id,
                 });
                 client.send(LearnRecipeReply::Success { recipe, code });
             },
@@ -203,9 +203,9 @@ fn announce(
     }
 }
 
-type Occupied = (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<Recovery>);
+pub(in crate::game) type Occupied = (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<Recovery>);
 
-fn free(player: &Player, health: &Health, (returning, casting, travelling): (bool, bool, bool)) -> bool {
+pub(in crate::game) fn free(player: &Player, health: &Health, (returning, casting, travelling): (bool, bool, bool)) -> bool {
     player.character.state == SpawningState::Finished && !health.is_dead() && !returning && !casting && !travelling
 }
 
@@ -240,7 +240,7 @@ fn learn(
             .and_then(|npc| npcs.get(npc).ok())
             .filter(|(_, place, npc)| {
                 npc.option_mask & (1 << NPC_MENU_BIT_RECIPES) != 0
-                    && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+                    && place.gap_to(position) < MAX_TARGET_DISTANCE
             })
             .and_then(|(entity, ..)| WorldData::characters().find_id(entity.ref_id));
         let planned = match (npc, known, catalog()) {

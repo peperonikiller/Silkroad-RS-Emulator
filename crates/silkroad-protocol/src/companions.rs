@@ -318,6 +318,46 @@ mod tests {
         exact(flute, &[0x40, 0x1d, 0, 0, 4, 0x93, 0x5f, 1, 0, 2, 0, b'B', b'o', 7, 0]);
     }
 
+    /// 00885220 writes the three forms of 704C. 00DD4E00 reads 3057, 00DDA3E0
+    /// reads 30BF and 00DC34C0 reads 3040.
+    #[test]
+    fn care_and_death_of_a_pet() {
+        use crate::world::*;
+        assert_eq!((ItemUseRequest::ID, EntityBarsUpdate::ID, EntityUpdateState::ID), (0x704C, 0x3057, 0x30BF));
+        // Kits and cures name the pet, the revival item names the scroll.
+        for (wire, slot, extra) in [
+            (&[20, 0x30, 0x0C, 1, 4, 4, 3, 2, 1][..], 20, vec![4, 3, 2, 1]),
+            (&[21, 0x30, 0x0C, 1, 6, 17][..], 21, vec![17]),
+        ] {
+            let request = ItemUseRequest::read_from(&mut &wire[..], &SerdeContext::default()).unwrap();
+            // Flags of the item sit in the low four bits of the word.
+            let types = [4, 6].map(|kind| silkroad_definitions::TypeId(3, 3, 1, kind));
+            let mut flagged = request.clone();
+            flagged.type_id[0] |= 0x0f;
+            assert_eq!(types.map(|kind| request.is_for(kind)), [slot == 20, slot == 21]);
+            assert_eq!(types.map(|kind| flagged.is_for(kind)), [slot == 20, slot == 21]);
+            assert_eq!(request, ItemUseRequest { slot, type_id: wire[1..5].try_into().unwrap(), extra });
+            assert_eq!(flagged.kind(), wire[1..5], "the low four bits are flags");
+        }
+        exact(EntityBarsUpdate::hp(PET, EntityBarUpdateSource::Potion, 80), &[4, 3, 2, 1, 0x20, 0, 1, 80, 0, 0, 0]);
+        // 009E0C60 reads no level for burn, poison (3, 4), petrify (12) and hidden (23).
+        for (effects, levels, wire) in [
+            (0x18_u32, &[5, 6][..], &[][..]),
+            (0x0080_1858, &[1, 2, 3, 4, 5, 6][..], &[3, 4][..]),
+            (0x01FF_FFFF, &std::array::from_fn::<u8, 25, _>(|bit| bit as u8)[..], &[
+                6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24,
+            ][..]),
+        ] {
+            let updates = EntityBarUpdates::status(effects, levels);
+            let bytes = [&[4, 3, 2, 1, 1, 0, 4][..], &effects.to_le_bytes(), wire].concat();
+            exact(EntityBarsUpdate { unique_id: PET, source: EntityBarUpdateSource::Damage, updates }, &bytes);
+        }
+        exact(EntityUpdateState::life(PET, AliveState::Dead), &[4, 3, 2, 1, 0, 2]);
+        ensure_test_ref_ids();
+        let dead = PetScrollState::Dead(PetScrollRecord::new(TEST_ATTACK_PET, "Bo".into(), 7, 9));
+        exact(PetScrollUpdate::new(17, &dead), &[0, 17, 0x00, 0x80, 4]);
+    }
+
     #[test]
     fn trade_goods_name_their_owner() {
         ensure_test_ref_ids();

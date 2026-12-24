@@ -231,8 +231,11 @@ fn a_crafted_weapon_is_one_new_piece_of_equipment() {
     assert_eq!(craft(&mut draft, recipe, &[17, 18, 19], items(), &mut rand::rng()), Err(codes::BAG_FULL));
 }
 
+/// With the flags that the client leaves in the low four bits.
 fn study(raw: u8) -> ItemUseRequest {
-    ItemUseRequest { slot: raw, type_id: catalog::RECIPE_SCROLL.to_packed_le_bytes(), extra: Vec::new() }
+    let mut type_id = catalog::RECIPE_SCROLL.to_packed_le_bytes();
+    type_id[0] |= 0x0c;
+    ItemUseRequest { slot: raw, type_id, extra: Vec::new() }
 }
 
 #[test]
@@ -248,7 +251,7 @@ fn a_scroll_teaches_its_recipe_once_and_is_used_up() {
     };
     let refused = |request: &ItemUseRequest, known: &[u32], level| ask(&bag, request, known, level).err();
     let (draft, reply) = ask(&bag, &study(21), &[5], 1).ok().unwrap();
-    assert_eq!(reply, Reply::Studied { slot: 21, recipe: 11, code: "MK_RC_SWORD".into() });
+    assert_eq!(reply, Reply::Studied { slot: 21, type_id: study(21).type_id, recipe: 11, code: "MK_RC_SWORD".into() });
     assert_eq!(draft.progress, Some(Progress::Recipe { recipe: 11 }));
     assert_eq!((held(&draft.inventory, 21), held(&bag, 21)), (None, Some((SCROLL, 1))));
     assert_eq!(refused(&study(21), &[11], 1), Some(0x187b));
@@ -265,7 +268,7 @@ fn a_scroll_teaches_its_recipe_once_and_is_used_up() {
 #[test]
 fn a_learned_scroll_first_empties_its_slot_and_then_names_the_recipe() {
     let (connection, peer) = Connection::detached();
-    let reply = Reply::Studied { slot: 21, recipe: 148, code: "MK_RC_X".into() };
+    let reply = Reply::Studied { slot: 21, type_id: study(21).type_id, recipe: 148, code: "MK_RC_X".into() };
     reply.send(&Client(connection));
     let used = peer.sent().unwrap();
     let ItemUseResponse::Success { slot, remaining_amount, type_id } = *used.as_packet::<ItemUseResponse>().unwrap()

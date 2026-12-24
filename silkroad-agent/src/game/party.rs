@@ -86,6 +86,11 @@ struct MatchingRequest {
 impl Parties {
     /// Any open question of the party, union party or academy.
     pub(crate) fn has_prompt(&self, e: Entity) -> bool { self.owns_prompt(e) || self.other_prompts.contains(&e) }
+    /// Opens or removes a question of the union party or academy.
+    #[cfg(test)]
+    pub(crate) fn ask_for_test(&mut self, e: Entity, open: bool) {
+        if open { self.other_prompts.insert(e); } else { self.other_prompts.remove(&e); }
+    }
     pub(super) fn owns_prompt(&self, e: Entity) -> bool { self.pending.contains_key(&e) }
 
     /// Also while only listed for matching or waiting for an answer.

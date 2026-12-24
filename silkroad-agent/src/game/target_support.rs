@@ -10,7 +10,6 @@ use crate::config::GameConfig;
 use crate::input::PlayerInputEvent;
 use crate::world::EntityLookup;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_protocol::target_support::TargetSupport;
 use silkroad_protocol::world::TargetEntity;
 
@@ -43,7 +42,7 @@ fn follow_selection(
         let Ok((monster, life)) = monsters.get(target.entity()) else {
             continue;
         };
-        if health.is_dead() || life.is_dead() || there.position().distance2(here.position().0) >= MAX_TARGET_DISTANCE {
+        if health.is_dead() || life.is_dead() || there.gap_to(here) >= MAX_TARGET_DISTANCE {
             continue;
         }
         selections.write(PlayerInputEvent::new(request.player, TargetEntity { unique_id: monster.unique_id }));

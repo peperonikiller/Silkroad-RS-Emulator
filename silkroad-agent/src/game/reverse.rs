@@ -39,13 +39,22 @@ impl Points {
     }
 
     pub(crate) fn recall(&mut self, pos: Position) {
-        self.slots[3] = Some(pos);
-        self.dirty[3] = true;
+        self.remember(3, pos);
     }
 
+    /// No scroll leads into an arena, so a death there keeps the older point.
     pub(crate) fn death(&mut self, pos: Position) {
-        self.slots[4] = Some(pos);
-        self.dirty[4] = true;
+        if !super::arena::contains(pos.location().region()) {
+            self.remember(4, pos);
+        }
+    }
+
+    /// Nobody returns into a copy of a map, it may be gone by then.
+    fn remember(&mut self, slot: usize, pos: Position) {
+        if pos.copy_number() == 0 {
+            self.slots[slot] = Some(pos);
+            self.dirty[slot] = true;
+        }
     }
 
     pub(crate) fn destination(&self, target: ReverseTarget) -> Option<Position> {
@@ -79,7 +88,13 @@ fn encode(index: u8, pos: Position) -> ReversePoint {
 
 pub(crate) fn allowed(pos: &Position, navmesh: &Navmesh) -> bool {
     let region = pos.position().region();
-    !region.is_dungeon() && navmesh.mesh_ref_for(region).is_some()
+    pos.copy_number() == 0 && !closed(region) && navmesh.mesh_ref_for(region).is_some()
+}
+
+/// A fortress is entered through its gates or with the return of its own guild.
+/// Both check the guild, which a scroll does not.
+fn closed(region: silkroad_definitions::Region) -> bool {
+    region.is_dungeon() || super::arena::contains(region) || super::fortress::catalog::at(region).is_some()
 }
 
 async fn save(db: sqlx::PgPool, character: u32, p: ReversePoint) -> bool {
@@ -210,6 +225,17 @@ async fn public_drop_database_reverse_points() -> Result<(), sqlx::Error> {
 }
 
 #[test]
+fn no_scroll_leads_into_a_fortress() {
+    super::fortress::catalog::set_regions_for_test();
+    for inside in [17221u16, 17990, 14661] {
+        assert!(closed(inside.into()));
+        // A guild recall only starts in a town.
+        assert!(!crate::world::monster_data::is_town(inside.into()));
+    }
+    assert!(!closed(25000u16.into()));
+}
+
+#[test]
 fn personal_slots_never_alias_last_recall_or_death() {
     let mut points = Points::default();
     assert!(points.destination(ReverseTarget::Recall).is_none());
@@ -220,6 +246,11 @@ fn personal_slots_never_alias_last_recall_or_death() {
     points.recall(origin);
     assert!(points.destination(ReverseTarget::Death).is_none());
     points.death(origin);
+    // A death in an arena must not replace a point that a scroll can reach.
+    let arena = LocalPosition(29910u16.into(), cgmath::Vector3::new(400., 0., 100.)).to_global();
+    points.death(Position::new(arena, Heading::from(0u16)));
+    let kept = points.destination(ReverseTarget::Death).unwrap();
+    assert_eq!(kept.location().region().id(), 25000);
     assert!(points.destination(ReverseTarget::Saved(3)).is_none());
     assert!(points.list().is_empty());
     points.slots[1] = Some(origin);

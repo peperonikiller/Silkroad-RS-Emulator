@@ -1,8 +1,9 @@
 //! What an attack pet does beside following: it fights the monster that its
-//! owner names, earns experience and gets hungry. Monsters can strike back.
+//! owner names, earns experience and gets hungry. Monsters can strike back,
+//! see `defence` and `health`.
 use super::pet::{Kind, Pet, FULL_HUNGER};
 use super::store;
-use super::world::{beside, flat, Collector, Companions, LOST};
+use super::world::{apart, beside, flat, Collector, Companions, LOST};
 use super::*;
 use crate::agent::state::Dead;
 use crate::agent::system::companion_hits;
@@ -31,7 +32,7 @@ use std::time::Duration;
 /// Local choice: a monster this far from the owner is out of reach.
 const FIGHT_RANGE: f32 = 500.0;
 /// Local choice: added to the range of the pet's skill.
-const SPARE_RANGE: f32 = 15.0;
+pub(super) const SPARE_RANGE: f32 = 15.0;
 /// Local choice: the shortest pause between two hits.
 const SHORTEST_PAUSE: u64 = 1000;
 /// Local choice: a full pet is hungry after 500 minutes in the world.
@@ -98,7 +99,7 @@ pub(super) fn fight(
         let refused = match prey {
             None => Some(WRONG_TARGET),
             _ if hungry || owner.health.is_dead() || is_town(owner.position.location().region()) => Some(WRONG_TARGET),
-            Some((_, place)) if flat(place.position(), owner.position.position()) > FIGHT_RANGE => Some(TOO_FAR),
+            Some((_, place)) if apart(place, owner.position) > FIGHT_RANGE => Some(TOO_FAR),
             _ => None,
         };
         match refused {
@@ -122,7 +123,7 @@ pub(super) fn fight(
                 && view.entities_in_radius.contains(&prey)
                 && !is_town(position.location().region())
                 && !is_town(active.position.location().region())
-                && flat(position.position(), place.position()) <= LOST
+                && apart(position, place) <= LOST
         });
         let Some((object, position, _, monster, status)) = target.filter(|_| {
             !active.ending && !hungry && !owner.health.is_dead() && !is_town(place.location().region())
@@ -131,7 +132,7 @@ pub(super) fn fight(
             active.fight.prey = None;
             continue;
         };
-        if active.hidden || active.lost {
+        if active.hidden || active.lost || active.body.stunned() {
             continue;
         }
         let Some(skill) = Attack::find_attack_for_monster(active.object) else {
@@ -140,13 +141,13 @@ pub(super) fn fight(
             continue;
         };
         let reach = AttackSkill::get_range_for_attack(skill, None) + SPARE_RANGE;
-        let near = flat(position.position(), active.position.position()) <= reach;
+        let near = apart(position, &active.position) <= reach;
         if !near || !nav.clear_segment(active.position.location(), position.location(), |_| true) {
             if near {
                 // It stands behind something.
                 active.fight.engaged = None;
                 active.fight.prey = None;
-            } else if active.destination.is_none_or(|old| flat(old, position.position()) > reach) {
+            } else if !active.body.rooted() && active.destination.is_none_or(|old| flat(old, position.position()) > reach) {
                 let goal = beside(position.position(), active.position.position(), reach / 2.0);
                 let message = active.head_to(goal);
                 for client in active.viewers.iter().filter_map(|&viewer| clients.get(viewer).ok()) {
@@ -178,7 +179,7 @@ fn refusal(vehicle: u32, reason: u16) -> CompanionResponse {
     CompanionResponse::Failure { operation: COMPANION_ATTACK, reason, vehicle, item: None }
 }
 
-fn pause(skill: &RefSkillData) -> Duration {
+pub(super) fn pause(skill: &RefSkillData) -> Duration {
     let timings = &skill.timings;
     let swing = u64::from(timings.cast_time) + timings.duration.max(0) as u64;
     let wait = u64::from(timings.cooldown.max(timings.next_delay));
@@ -210,7 +211,7 @@ pub(super) fn grow(
             }
             let Ok(owner) = owners.get(entity) else { continue };
             if owner.health.is_dead() || owner.player.character.state != SpawningState::Finished
-                || flat(position.position(), owner.position.position()) > LOST
+                || apart(position, owner.position) > LOST
             {
                 continue;
             }

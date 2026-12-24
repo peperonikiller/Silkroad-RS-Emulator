@@ -24,9 +24,9 @@ use silkroad_protocol::mounts::{CompanionResponse, COMPANION_FOLLOW};
 use skrillax_server::DetachedPeer;
 use std::time::Duration;
 
-const WOLF: u64 = 99;
+pub(super) const WOLF: u64 = 99;
 
-fn wolf(level: u8) -> &'static RefCharacterData {
+pub(super) fn wolf(level: u8) -> &'static RefCharacterData {
     Box::leak(Box::new(RefCharacterData {
         common: common(902, TypeId(1, 2, 3, 3)),
         level,
@@ -35,7 +35,7 @@ fn wolf(level: u8) -> &'static RefCharacterData {
     }))
 }
 
-fn wolf_scroll() -> Item {
+pub(super) fn wolf_scroll() -> Item {
     Item { variance: Some(WOLF), ..item(20, TypeId(3, 2, 1, 1), 1) }
 }
 
@@ -47,7 +47,7 @@ fn food(amount: u16) -> Item {
     food
 }
 
-fn command(pet: u32, operation: u8, target: Option<u32>) -> CompanionRequest {
+pub(super) fn command(pet: u32, operation: u8, target: Option<u32>) -> CompanionRequest {
     let payload = target.map_or(vec![], |uid| uid.to_le_bytes().to_vec());
     CompanionRequest { vehicle: pet, operation, payload }
 }
@@ -69,7 +69,7 @@ fn changes(peer: &DetachedPeer) -> Vec<CompanionChange> {
 }
 
 impl Game {
-    fn arena() -> Self {
+    pub(super) fn arena() -> Self {
         let mut game = Self::new();
         game.app
             .init_resource::<ActionIdCounter>()
@@ -81,7 +81,7 @@ impl Game {
             .add_message::<StateTransitionEvent>()
             .add_systems(
                 Update,
-                (run_transitions, combat::fight, crate::game::damage::handle_damage, combat::grow)
+                (run_transitions, combat::fight, health::suffer, crate::game::damage::handle_damage, combat::grow)
                     .chain()
                     .after(world::advance),
             );
@@ -91,7 +91,7 @@ impl Game {
         game
     }
 
-    fn tamer(&mut self, pet: Pet, position: Position) -> (Entity, DetachedPeer, u32) {
+    pub(super) fn tamer(&mut self, pet: Pet, position: Position) -> (Entity, DetachedPeer, u32) {
         let (owner, peer) = self.join(1, &[(17, wolf_scroll()), (18, food(3))]);
         self.app.world_mut().entity_mut(owner).insert((
             PetKeeper::new([pet]),
@@ -107,11 +107,11 @@ impl Game {
         (owner, peer, uid)
     }
 
-    fn wolf(&self, owner: Entity) -> Option<u32> {
+    pub(super) fn wolf(&self, owner: Entity) -> Option<u32> {
         self.app.world().resource::<Companions>().shown_pet(owner, WOLF)
     }
 
-    fn prey(&mut self, viewer: Entity, uid: u32, ref_id: u32, position: Position, hp: u32) -> EntityReference {
+    pub(super) fn prey(&mut self, viewer: Entity, uid: u32, ref_id: u32, position: Position, hp: u32) -> EntityReference {
         let object = GameEntity { unique_id: uid, ref_id };
         let monster = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
         let parts = (AgentStateQueue::default(), DamageReceiver::default(), ActiveStatusEffects::default());
@@ -122,12 +122,12 @@ impl Game {
         reference
     }
 
-    fn wait(&mut self, ms: u64) {
+    pub(super) fn wait(&mut self, ms: u64) {
         self.app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
         self.app.update();
     }
 
-    fn fighting(&mut self, owner: Entity) -> bool {
+    pub(super) fn fighting(&mut self, owner: Entity) -> bool {
         self.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Attack).unwrap().fight.prey.is_some()
     }
 }
@@ -232,6 +232,27 @@ fn hunger_grows_and_food_is_one_change_with_the_bag() {
     assert_eq!(game.keeper(owner).get(WOLF).unwrap().hunger, 500, "nothing changes before the commit");
 }
 
+/// Two places in a region outside the towns with nothing between them.
+pub(super) fn open_ground(distance: f32) -> (Navmesh, Position, Position) {
+    let data =
+        pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_DATA_PK2").unwrap(), "169841").unwrap();
+    let region = Region::from(25004u16);
+    assert!(!is_town(region));
+    let nav = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |candidate| candidate == region).unwrap();
+    let nav = Navmesh::from(nav);
+    let at = |x: f32, z: f32| {
+        let height = nav.walkable_height(LocalLocation(region, cgmath::Vector2::new(x, z)).to_global()).unwrap_or(0.0);
+        let local = LocalPosition(region, cgmath::Vector3::new(x, height, z));
+        Position::new(local.to_global(), Heading::from(0u16))
+    };
+    let (home, field) = (1..9)
+        .flat_map(|x| (1..9).map(move |z| (x as f32 * 200.0, z as f32 * 200.0)))
+        .map(|(x, z)| (at(x, z), at(x + distance, z)))
+        .find(|(from, to)| nav.clear_segment(from.location(), to.location(), |_| true))
+        .unwrap();
+    (nav, home, field)
+}
+
 /// A whole fight with the skill, the levels and the models of the client data.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
@@ -263,23 +284,7 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
     println!("{families} attack pet scrolls");
     assert!(families > 0);
 
-    // Open ground in a region outside the towns.
-    let data =
-        pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_DATA_PK2").unwrap(), "169841").unwrap();
-    let region = Region::from(25004u16);
-    assert!(!is_town(region));
-    let nav = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |candidate| candidate == region).unwrap();
-    let nav = Navmesh::from(nav);
-    let at = |x: f32, z: f32| {
-        let height = nav.walkable_height(LocalLocation(region, cgmath::Vector2::new(x, z)).to_global()).unwrap_or(0.0);
-        let local = LocalPosition(region, cgmath::Vector3::new(x, height, z));
-        Position::new(local.to_global(), Heading::from(0u16))
-    };
-    let (home, field) = (1..9)
-        .flat_map(|x| (1..9).map(move |z| (x as f32 * 200.0, z as f32 * 200.0)))
-        .map(|(x, z)| (at(x, z), at(x + 200.0, z)))
-        .find(|(from, to)| nav.clear_segment(from.location(), to.location(), |_| true))
-        .unwrap();
+    let (nav, home, field) = open_ground(200.0);
     let mut game = Game::arena();
     game.app.insert_resource(nav);
     let model = WorldData::characters().find_code("COS_P_WOLF_001").unwrap();

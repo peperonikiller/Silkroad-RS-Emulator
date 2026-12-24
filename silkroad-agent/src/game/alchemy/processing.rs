@@ -141,7 +141,7 @@ fn ingredient_count(value: isize) -> Result<u16, ProcessError> {
 
 // Local policy for generated stones. Packed Param2 and Param3 supply the
 // possible percentages. The selection weights are not published by Media.
-fn set_assimilation(item: &mut Item, rng: &mut impl Rng) {
+pub(in crate::game) fn set_assimilation(item: &mut Item, rng: &mut impl Rng) {
     if !matches!(item.reference.common.type_id, TypeId(3, 3, 11, 1 | 2)) {
         return;
     }

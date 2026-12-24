@@ -1,7 +1,9 @@
 //! The pet in the world. It has no entity of its own: the owner's session
 //! drives it, and every player who sees the owner sees the pet.
 use super::combat::Fight;
+use super::health::Body;
 use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
+use super::raid::Raid;
 use super::*;
 use crate::agent::component::Agent;
 use crate::agent::system::{may_pick_up, receive_pickup, PARTY_PICKUP_RANGE_SQUARED};
@@ -24,7 +26,7 @@ use cgmath::{InnerSpace, Vector2};
 use silkroad_data::DataEntry;
 use silkroad_game_base::{GlobalPosition, Heading, ItemTypeData, SpawningState};
 use silkroad_protocol::inventory::{
-    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData, RentInfo,
+    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData,
 };
 use silkroad_protocol::mounts::{CompanionResponse, COMPANION_PICKUP};
 use silkroad_protocol::movement::{MovementDestination, MovementSource, PlayerMovementResponse};
@@ -81,12 +83,19 @@ pub(super) struct Active {
     /// Summoned after its time ran out, only to hand over its bag.
     pub farewell: bool,
     pub fight: Fight,
+    pub body: Body,
+    pub raid: Raid,
 }
 
 #[derive(Resource, Default)]
 pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
+    /// A pet or transport of this player is in the world.
+    pub(crate) fn accompany(&self, owner: Entity) -> bool {
+        Kind::ALL.into_iter().any(|kind| self.0.contains_key(&(owner, kind)))
+    }
+
     pub(super) fn active(&self, owner: Entity, kind: Kind) -> Option<u64> {
         self.0.get(&(owner, kind)).map(|active| active.pet)
     }
@@ -98,12 +107,44 @@ impl Companions {
 
     /// The pet behind a world ID that the owner's client can talk about.
     pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
-        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.pet)
+        let mut known = self.known(owner).filter(|active| !active.wrecked());
+        known.find(|active| active.object.unique_id == uid).map(|active| active.pet)
+    }
+
+    /// The transport that a player leads, if it can still carry something.
+    pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
+        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && !active.wrecked());
+        known.next().map(|active| (active.pet, active.position))
+    }
+
+    /// Hit a short time ago, so it cannot be sent away.
+    pub(super) fn pinned(&self, owner: Entity, uid: u32) -> bool {
+        self.known(owner).any(|active| active.object.unique_id == uid && active.raid.pinned.is_some())
+    }
+
+    pub(super) fn end(&mut self, owner: Entity, pet: u64) {
+        for kind in Kind::ALL {
+            if let Some(active) = self.0.get_mut(&(owner, kind)).filter(|active| active.pet == pet) {
+                active.ending = true;
+            }
+        }
+    }
+
+    pub(super) fn shown_active(&self, owner: Entity, uid: u32) -> Option<&Active> {
+        self.known(owner).find(|active| active.object.unique_id == uid)
     }
 
     /// The world ID of a pet, if the owner's client knows it.
     pub(super) fn shown_pet(&self, owner: Entity, pet: u64) -> Option<u32> {
         self.known(owner).find(|active| active.pet == pet).map(|active| active.object.unique_id)
+    }
+
+    /// Whether the owner sees this pet, or will again after loading.
+    pub(super) fn returns(&self, owner: Entity, pet: u64) -> bool {
+        self.shown_pet(owner, pet).is_some()
+            || Kind::ALL.iter().filter_map(|&kind| self.0.get(&(owner, kind))).any(|active| {
+                active.pet == pet && !active.ending && !active.wrecked()
+            })
     }
 
     pub(super) fn get_mut(&mut self, owner: Entity, kind: Kind) -> Option<&mut Active> {
@@ -114,8 +155,8 @@ impl Companions {
         self.0.iter_mut().filter(move |((_, active), _)| *active == kind)
     }
 
-    pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<GlobalPosition> {
-        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position.position())
+    pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<Position> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position)
     }
 
     pub(super) fn summon(
@@ -148,6 +189,9 @@ impl Companions {
             lost: false,
             farewell: pet.expired(),
             fight: Fight::default(),
+            body: Body::default(),
+            // Local choice: a transport starts healthy each time it is called.
+            raid: Raid::new(pet),
         };
         self.0.insert((owner, pet.kind), active);
         true
@@ -163,6 +207,16 @@ impl Companions {
 }
 
 impl Active {
+    /// A transport without health. It stays until its goods are stored as lost.
+    pub(super) fn wrecked(&self) -> bool {
+        self.kind == Kind::Transport && self.raid.hp == 0
+    }
+
+    /// Transports have their health only while they are in the world.
+    pub(super) fn health(&self, pet: &Pet) -> u32 {
+        if self.kind == Kind::Transport { self.raid.hp } else { pet.hp }
+    }
+
     /// Set a new destination. Returns the message for everybody who sees it.
     pub(super) fn head_to(&mut self, target: GlobalPosition) -> PlayerMovementResponse {
         self.destination = Some(target);
@@ -213,6 +267,11 @@ pub(super) fn beside(goal: GlobalPosition, from: GlobalPosition, distance: f32) 
     let back = from.0 - goal.0;
     // Both can be the same place, and that has no side.
     if back.magnitude2() < 1.0 { goal } else { GlobalPosition(goal.0 + back.normalize_to(distance)) }
+}
+
+/// The distance on the ground, infinite between copies of a map.
+pub(super) fn apart(a: &Position, b: &Position) -> f32 {
+    a.distance_to(b).sqrt()
 }
 
 pub(super) fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
@@ -273,8 +332,8 @@ pub(super) fn advance(
             continue;
         };
         let near = drops.get(target).is_ok_and(|(_, position)| {
-            flat(position.position(), active.position.position()) <= PICKUP_RANGE
-                && flat(position.position(), owner.position.position()) <= PICKUP_RANGE
+            apart(position, &active.position) <= PICKUP_RANGE
+                && apart(position, owner.position) <= PICKUP_RANGE
         });
         if !near {
             refuse(GONE);
@@ -284,7 +343,7 @@ pub(super) fn advance(
     }
 
     for (&(entity, _), active) in &mut companions.0 {
-        if active.ending || active.hidden {
+        if active.ending || active.hidden || active.wrecked() {
             continue;
         }
         let Ok(owner) = players.get(entity) else { continue };
@@ -297,14 +356,15 @@ pub(super) fn advance(
             continue;
         }
         let owner_position = *owner.position;
-        if flat(active.position.position(), owner_position.position()) > LOST {
+        if apart(&active.position, &owner_position) > LOST {
             active.lost = true;
         }
         active.step(time.delta_secs());
 
         let mut target = None;
         if let Some(job) = active.job.take() {
-            let place = drops.get(job.drop).ok().map(|(_, position)| position.position());
+            let place = drops.get(job.drop).ok().filter(|(_, position)| apart(position, &active.position).is_finite())
+                .map(|(_, position)| position.position());
             let result = match place {
                 None => Some(Err(GONE)),
                 Some(_) if owner.health.is_dead() || time.elapsed() >= job.until => Some(Err(NOT_POSSIBLE)),
@@ -339,7 +399,7 @@ pub(super) fn advance(
                 }),
                 (Some(_), Err(_)) => {},
             }
-        } else if active.fight.prey.is_none() {
+        } else if active.fight.prey.is_none() && !active.body.rooted() {
             target = active.follow(&owner_position);
         }
         if let Some(target) = target {
@@ -407,7 +467,7 @@ fn collect(
             store::save(writes, tasks, pool, owner.player, record);
             for (slot, stack) in stacks {
                 let content = crate::game::chest::build_item_content_data(&stack);
-                let item = ItemInfo { rent: RentInfo::Empty, content };
+                let item = ItemInfo { rent: crate::game::devil::rent(&stack), content };
                 owner.client.send(InventoryOperationResult::Success(Reply::PetPickup { pet, slot, item }));
             }
             true

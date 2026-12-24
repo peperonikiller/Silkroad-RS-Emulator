@@ -111,6 +111,10 @@ pub(crate) fn movement_input(
                     continue;
                 }
                 let local_position = position.position().to_local();
+                // A copy holds one region only. What lies around it is empty.
+                if position.copy_number() != 0 && local_position.0.id() != region {
+                    continue;
+                }
                 let target_loc = LocalLocation(region.into(), Vector2::new(x.into(), z.into()));
                 if navmesh.leaves_navmesh(position.location(), target_loc.to_global()) {
                     continue;
@@ -197,8 +201,8 @@ pub(crate) fn pickup(
             };
 
             pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
-            let Ok((player, _, _, _, mut inventory, mut gold, identity)) = players.get_mut(entity) else { continue };
-            if drop.claimed || inventory.busy() {
+            let Ok((player, _, stands, _, mut inventory, mut gold, identity)) = players.get_mut(entity) else { continue };
+            if drop.claimed || inventory.busy() || stands.copy_number() != position.copy_number() {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                 continue;
             }
@@ -215,6 +219,14 @@ pub(crate) fn pickup(
                 continue;
             }
 
+            if crate::game::companions::is_trade_goods(drop.item.reference) {
+                // Only a transport carries goods. It answers in the next frame.
+                cmd.entity(entity).try_insert(crate::game::companions::raid::GoodsWanted(pickup.parameter.target));
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
+                continue;
+            }
             if crate::game::quest::is_quest_item(&drop.item) {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
                 continue;
@@ -597,7 +609,7 @@ pub(crate) fn action(
                             if reference.0 == target || reference.0 == entity { continue; }
                             let Ok((identity,pos,mob,..)) = target_query.get(reference.0) else { continue; };
                             if mob.is_none() && !fighters.splash_allowed(entity, reference.0) { continue; }
-                            if *identity != reference.1 || is_town(pos.location().region()) { continue; }
+                            if *identity != reference.1 || pos.copy_number() != position.copy_number() || is_town(pos.location().region()) { continue; }
                             if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
                                 if nav.clear_segment(position.location(),pos.location(), |_| true) {
                                     victims.push((score,*reference,area.multiplier));
@@ -1201,6 +1213,7 @@ fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
             type_data: ItemTypeData::Gold { amount: 1 },
         },
         quest_id: None,
+        trader: None,
         claimed: false,
     };
     assert!(may_pick_up(&drop, killer, &id(7, 1907), 70, &keeps));

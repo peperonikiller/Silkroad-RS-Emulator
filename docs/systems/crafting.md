@@ -14,7 +14,7 @@ It lets a player learn recipes at the accessory NPCs or from recipe scrolls and 
 | `7046`, `B046` | Both | option `2A` opens the recipe window | Read | `008913B0` |
 | `7534` | Request | u32 NPC, u32 recipe, text recipe code | Read | `00D42430` |
 | `B534` | Reply | `1`, u32 recipe, text, or `2` and u16 error. On success the client adds the recipe. The server sends the recipe code as the text, which is inferred from the request | Read | `00DFE1E0` |
-| `704C` | Request | An ordinary item use with the slot and the item type `3/3/11/11`, nothing else | Read | `00885220` |
+| `704C` | Request | An ordinary item use with the slot and the item type `3/3/11/11`, nothing else. The type is the packed word of the item. Its low four bits are flags, for example of cash items. The server compares only the type and answers with the whole word | Read | `00885220` |
 | `B04C` | Reply | `1`, u8 slot, u16 rest, u32 item type, or `2` and u16 error. For this item type the client only changes the stack | Read | `00DAABA0` |
 | `3535` | Push | u8 count, then u32 recipe and u32 cooldown seconds | Read | `00DF8680` |
 | `7538` | Request | `1`, u32 recipe, text recipe code, u8 count and slots, u8 number of crafts | Read | `00EE1460` |

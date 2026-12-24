@@ -4,7 +4,7 @@ use crate::comp::net::Client;
 use crate::comp::npc::{NpcMenu, NPC};
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
-use crate::comp::Health;
+use crate::comp::{GameEntity, Health};
 use crate::ext::Navmesh;
 use crate::game::chest::{on_npc_storage_talk, AccountChest};
 use crate::game::quest::QuestSession;
@@ -12,13 +12,14 @@ use crate::game::recovery::{available_return_point, has_city_route, ReturnGate};
 use crate::input::PlayerInputEvent;
 use crate::world::EntityLookup;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use derive_more::Deref;
 use silkroad_protocol::world::{
     NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityError, TargetEntityResponse, TargetEntityResult,
     UnTargetEntity, UnTargetEntityResponse, GATE_MENU_BIT_RETURN_POINT, GATE_MENU_BIT_TRAVEL, NPC_OPTION_STORAGE,
     NPC_OPTION_TALK_END, NPC_SHOP_OPTION,
 };
+
+use super::withdrawal::ClientWindows;
 
 pub(crate) const MAX_TARGET_DISTANCE: f32 = 500. * 500.;
 
@@ -78,11 +79,15 @@ pub(crate) fn player_update_target(
         Option<&NPC>,
         Option<&Player>,
         Option<&ReturnGate>,
+        Has<super::companions::raid::Cart>,
+        Option<&GameEntity>,
     )>,
+    fortresses: Option<Res<crate::game::fortress::Fortresses>>,
     mut conversations: Query<&mut QuestSession>,
     mut reader_target: MessageReader<PlayerInputEvent<TargetEntity>>,
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
+    arenas: super::arena::Menus,
 ) {
     // The 1.696 store can close the dialogue and request the shop in the
     // same input batch. Keep only the selection, never the old OpenShop.
@@ -103,8 +108,8 @@ pub(crate) fn player_update_target(
         let target = &event.input;
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id) {
-            if let Ok((target_pos, health, monster, npc, player, gate)) = target_lookup.get(target_entity) {
-                let distance = target_pos.position().distance2(pos.position().0);
+            if let Ok((target_pos, health, monster, npc, player, gate, cart, model)) = target_lookup.get(target_entity) {
+                let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
                 if distance >= MAX_TARGET_DISTANCE {
                     // Is this an adequate response?
@@ -133,6 +138,15 @@ pub(crate) fn player_update_target(
                         menu,
                         gate.has_tax.then_some(0),
                     )));
+                    ClientWindows::dialogue_shown(&mut cmd, entity);
+                    cmd.entity(entity).try_insert(Target(target_entity));
+                    continue;
+                }
+                if let Some(health) = health.filter(|_| cart) {
+                    // 00DC6520 reads the health and the menu options, without the monster's extra u32.
+                    let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
+                    client.send(TargetEntityResponse::new(result));
+                    ClientWindows::dialogue_shown(&mut cmd, entity);
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }
@@ -157,13 +171,13 @@ pub(crate) fn player_update_target(
                             mask |= 1u64 << GATE_MENU_BIT_TRAVEL;
                         }
                         tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
-                        let result = match npc.menu {
-                            NpcMenu::Special => TargetEntityResult::success_npc(target.unique_id),
-                            NpcMenu::Standard | NpcMenu::Shop => {
-                                TargetEntityResult::success_standard_npc_with_mask(target.unique_id, mask)
-                            },
-                        };
+                        let shop = model.map_or(0, |model| model.ref_id);
+                        let tax = fortresses.as_ref().map_or(0, |fortresses| i16::from(fortresses.rate_at(shop)));
+                        let menu = arenas.menu(entity, target_entity, mask);
+                        let result =
+                            TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax);
                         client.send(TargetEntityResponse::new(result));
+                        ClientWindows::dialogue_shown(&mut cmd, entity);
                     },
                     (Some(health), _, _, Some(player)) => {},
                     _ => {
@@ -210,7 +224,7 @@ pub(crate) fn player_update_target(
             let uid = event.input.unique_id;
             let merchant = current_target.map(|t| t.0).filter(|&id| !shopping
                 && (uid == 0 || lookup.get_entity_for_id(uid) == Some(id))
-                && matches!(target_lookup.get(id), Ok((_, _, _, Some(npc), _, _)) if npc.menu == NpcMenu::Shop
+                && matches!(target_lookup.get(id), Ok((_, _, _, Some(npc), ..)) if npc.menu == NpcMenu::Shop
                     || has_option(npc.option_mask, NPC_OPTION_STORAGE)));
             let paired = merchant.is_some_and(|id| opening.iter().any(|&(who, shop)|
                 who == entity && lookup.get_entity_for_id(shop) == Some(id)));
@@ -222,6 +236,7 @@ pub(crate) fn player_update_target(
                     cmd.entity(entity).try_insert(ShopTransition(id, time.elapsed()));
                 }
                 client.send(UnTargetEntityResponse::new(true));
+                ClientWindows::closed(&mut cmd, entity);
             }
         }
     }
@@ -260,6 +275,7 @@ pub(crate) fn open_npc_shop(
         if option == NPC_OPTION_TALK_END {
             cmd.entity(event.player).try_remove::<Target>();
             client.send(UnTargetEntityResponse::new(true));
+            ClientWindows::closed(&mut cmd, event.player);
             continue;
         }
         // Never acknowledge an action from a stale or unrelated NPC menu.
@@ -280,14 +296,14 @@ pub(crate) fn open_npc_shop(
         };
         if player.character.state != silkroad_game_base::SpawningState::Finished
             || health.is_dead()
-            || npc_pos.position().distance2(position.position().0) >= MAX_TARGET_DISTANCE
+            || npc_pos.gap_to(position) >= MAX_TARGET_DISTANCE
             || !has_option(npc.option_mask, option)
             || (option == silkroad_protocol::world::NPC_OPTION_TALK_START && quests.is_none_or(QuestSession::busy))
             || (option == NPC_SHOP_OPTION && npc.menu != NpcMenu::Shop)
         {
             tracing::warn!(uid = event.input.unique_id, option, menu = ?npc.menu, mask = npc.option_mask,
                 joined = player.character.state == silkroad_game_base::SpawningState::Finished,
-                dead = health.is_dead(), meters = npc_pos.position().distance2(position.position().0).sqrt()/10.,
+                dead = health.is_dead(), meters = npc_pos.gap_to(position).sqrt()/10.,
                 "B046 rejected menu option");
             client.send(NpcTalkResponse::Failure { error: 0 });
             continue;
@@ -297,12 +313,16 @@ pub(crate) fn open_npc_shop(
             if let Some(mut chest) = chest {
                 cmd.entity(event.player).try_insert(Target(entity));
                 on_npc_storage_talk(client, &mut chest, entity);
+                ClientWindows::trade_shown(&mut cmd, event.player);
             } else {
                 client.send(NpcTalkResponse::Failure { error: 0 });
             }
+        } else if option == silkroad_protocol::world::NPC_OPTION_WITHDRAW_SKILL {
+            cmd.entity(event.player).try_insert(super::withdrawal::WindowWanted);
         } else {
             if option == NPC_SHOP_OPTION {
                 cmd.entity(event.player).try_insert((Target(entity), OpenShop(entity)));
+                ClientWindows::trade_shown(&mut cmd, event.player);
             }
             client.send(NpcTalkResponse::Success { option });
         }

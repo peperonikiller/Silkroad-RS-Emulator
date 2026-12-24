@@ -2,7 +2,7 @@
 
 Switch: `item-extras` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply.
 
-It lets a player take back skill ranks and mastery levels with a skill restoration potion. It has not been tested with the official client or against a database yet. The other requests on this page are described but not handled.
+It lets a player take back skill ranks and mastery levels with a skill restoration potion, or with the quest potion at a potion merchant. It has not been tested with the official client or against a database yet. The other requests on this page are described but not handled.
 
 ## Messages
 
@@ -10,6 +10,8 @@ It lets a player take back skill ranks and mastery levels with a skill restorati
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
+| `7046` | Request | u32 NPC, option `0A`. The menu entry "Withdrawing Skill" | Read | `00D2B060` case `16` |
+| `3204` | Push | Empty. Opens the window for potion `3673`. The client aborts if the window is open already | Read. That it answers option `0A` is inferred: `B046` has no case for that option (`00DBF370`) | `00DCBC30` |
 | `7202` | Request | u32 potion item, u32 skill (the rank known now), u8 rank to keep | Read | `00D481D0` |
 | `B202` | Reply | `1` and u32 skill, or `2` and u16 error. The rank known now means "forgotten", any other ID is the rank that remains | Read | `00DCBAC0` |
 | `7203` | Request | u32 potion item, u32 mastery, u8 level to keep | Read | `00D42DE0` |
@@ -22,31 +24,81 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 - The player uses item `3828`, `24440` or `41619` from the bag. The client opens the window by itself (`00C91760`). No request reaches the server at that moment.
 - One potion pays for one rank or one mastery level. The client window shows the same count and a refund of 100 percent.
 - A skill gives back the skill points of every removed rank from the game data. A mastery gives back what its removed levels cost. Learning uses the same tables.
+- Potion merchants show "Withdrawing Skill". With potion `3673` in the bag, `3204` opens the window. Without it, or while the window may still be open, the dialogue is refused. See below.
+- Potion `3673` gives back 80 percent. The lost points are the total times 20 divided by 100, rounded down. It works only near a potion merchant.
+- From level 73 on, potion `3673` also costs gold. The formula is below.
 - A mastery cannot go below the level that a known skill needs. A skill cannot go below the rank that another known skill needs.
 - Refused: a rank that is not the current one, a level that is not lower, a dead, casting, returning or loading player, a locked bag, and a second request while the first is being stored.
 - Potions, skill or mastery, and skill points are one transaction. The player sees the result after the commit. While it runs, learning is refused, and saves leave the masteries out and only add skill points that were gained meanwhile, so that a logout cannot store the old values over the new ones. If the server does not learn the result of the commit, the player is disconnected and loads the stored state.
 
+## Gold for the quest potion
+
+Read from `00C52A40`. For each removed rank or level the client computes
+
+`G / 0.8 * 80 * (m / 10 + 1) + 0.5`
+
+in 64 bit floating point, drops the part after the point, and adds the results.
+
+- `G` is the second column of `levelgold.txt` for the level of the character (`008FDFD0`, `GetDropGold`).
+- For a skill, `m` is the mastery level that the removed rank needs. If the first of its two required levels is zero, the second counts. No skill in the 1.696 data has a second one. For a mastery, `m` is the removed level minus 1.
+- Example: at level 80, `G` is 305. A rank that needs mastery level 8 costs 54,900 gold.
+
+Without enough gold the reply is `7804`.
+
 ## Local choices
 
 - A skill whose own effect is still running on the player cannot be taken back. The reply is `7803`.
+- The merchant opens the window only when it cannot be open already. See the next section.
 - The potion items `35257` and `43678` have the same type but are not among the items for which the client opens the window. They are refused.
+
+## When the merchant may open the window
+
+`3204` while the window exists stops the client with a failed check (`00DCBC30`). Nothing in the click on an NPC (`0087EF60`, `00861050`) or in the request for its menu (`00885120`) looks for the window, so the player can reach the entry again while it is open. This is also true for a window that a potion opened.
+
+- A window from a merchant closes with `704B` (`00C56290`). The answer `B04B` destroys it, but only if no trade window and no dialogue is shown. Otherwise `B04B` closes that one first (`00893940`).
+- The server keeps the same order: trade window, dialogue, withdrawal window. After `3204` the entry is refused until a `B04B` has closed the withdrawal window. If the player opens another NPC over the window, closing that dialogue does not count.
+- A potion opens the window without any request, and closing it sends none. So a player who has or had potion `3828`, `24440` or `41619` since entering the world gets no window from the merchant until the next login. The potions themselves work as before.
+- If the client refuses `3204`, because its macro window is open (`00892900`), the server still counts the window as open. The next login clears this.
+
+The rule is read from the client and not tested live.
 
 ## Not built
 
 | ID | What the client shows | What is missing |
 | --- | --- | --- |
-| `3204` and the potion `3673` | An empty message opens the same window with a refund of 80 percent and a gold fee from level 73 | What makes the original server send it. The client aborts if the window is open already. The gold formula in the client was read only in part |
-| `7580`, `7583`, `3585` | Item lock. `7583` asks for a code by email, `7580` sends u8 slot, u8 slot and the code, `3585` closes the window. `B580` returns the used slot, the seconds and the locked slot | An email step. Without the code, the lock would protect nothing. A lock must also be checked in every path by which an item leaves the bag |
-| `34A9` | Grants a magic option to an avatar item: u8 slot, text with the option name | The client has no reply handler for it. How the item changes on the screen is unknown |
-| `7160` | u32 and u32 for one entry of a list. `B160` returns two numbers without a visible effect | The purpose |
-| `7619` | `14`, `00` and a u32, sent by a click on one kind of icon | The purpose. It probably ends a timed effect. There is no reply handler |
-| `758A`, `758B`, `7591` | A u32 and an item slot, in windows `109` and `10A`. The replies are `1` with small values, or an error | The purpose. Texts near them suggest skills of fellow pets |
+| Quest `QSP_ALL_POTION_1` | It gives potion `3673` for ten cursed hearts `3674` from level 20 on | The quest. Until then only an administrator can give the potion |
+| `7160` | u32 and u32. When the player confirms a message before opening a stall, the client sends one for each effect in a list, then opens the stall (`00B84580`, `00866070`). So it ends effects that do not go with a stall. `315C` adds to the list (three u32, the first and third are kept), `315E` removes (two u32). `B160` is `1` and two u32, or `2` and u8, and changes nothing on the screen (`00DF94A0`) | Which effects these are and what the numbers name. This server never sends `315C`, so the client never sends `7160` |
+| `7619` | `14`, `00` and u32 item, sent by a click on an icon of kind `15`. It ends a look change item for the berserk state. The same three values appear in `30BF`, state `14`: u8 on, u32 item, and u32 seconds left if on (`00DDA3E0`) | The items that start this look. The server does not support them, so nothing can be ended |
+| Item lock: `7580`, `7581`, `7583`, `3585` | A lock on an item of the bag | Nothing. The owner does not want an item lock. The layouts are below |
+| `7680` | Opens a random box or exchanges equipment. u8 kind and u8 slot (`00885220`): kind 1 Silkroad Box, 2 limited equipment box, 3 ruin equipment box, 7 recipe box, 8 avatar box. Kind 5 is another type. Kind 4 is the Equipment Exchange Ticket for equipment of degree 16 or higher, with two slots (`00EC0260`). `B680` is u8 result, u8 kind, then u32 item, or u16 error (`00DCAB70`) | The possible results and their chances. They are not in the client. The boxes come from the Item Mall or events |
+| Chat kind 18 | A party line that starts with `^`, see [party_extras.md](party_extras.md) | Who receives it. The writer gets a failure |
+| `758A`, `758B`, `7591` | See [item-exchange](item-exchange.md) | `7591` works there. For `758A` and `758B` the page lists the missing values |
+
+The item lock, for the record:
+
+| ID | Layout | Client |
+| --- | --- | --- |
+| `7580` | u8 slot of the tool, u8 slot of the item, text code | `00D48050` |
+| `B580` | `1`, u8 slot of the tool, u32 tools left, u8 slot of the item, or `2` and u16 error | `00DFD890` |
+| `7581` | u8 slot | `00885220` |
+| `B581` | u16 `1` and u8 slot, or u16 `2` and u16 error | `00E05C20` |
+| `7583` | empty | `00F4AAB0`, `00F4C2A0` |
+| `B583` | u16 `1`, or u16 `2` and u16 error. The countdown is 7200 seconds | `00DFA040` |
+| `3585` | empty | `00D3E2A0` |
+
+An item can carry the lock in group 4 of its data (`01061B20`). The server never sends it.
 
 ## Test with the official client
+
+First of all, without any restoration potion since the login and with potion `3673`: open the window at a potion merchant, leave it open, click the merchant again and choose the entry again. The client must not abort. Then close everything, click the merchant and choose the entry. The window must open. Repeat it after a withdrawal, and with a shop opened in between.
 
 1. Give a test character potion `3828`, a skill with several ranks and enough mastery levels.
 2. Use the potion. Lower the skill by one rank, then by several. Check the points, the potions and the skill window.
 3. Remove a skill completely. Check that its icon is gone and that it cannot be cast.
 4. Try to lower a mastery below what a known skill needs. The client should show the text for `7806`.
 5. Lower a mastery. Check health, mana and the mastery window.
-6. Log out directly after a withdrawal and return. Points, ranks and potions must be the same.
+6. Give the character potion `3673` and choose "Withdrawing Skill" at a potion merchant. The window should open and show 80 percent of the points. Compare its gold with the gold that is taken, below and from level 73.
+7. Use potion `3828`, leave its window open and choose the entry at the merchant. It must be refused. Also try the entry without potion `3673`.
+8. Log out directly after a withdrawal and return. Points, ranks and potions must be the same.
+
+See also [avatar-options.md](avatar-options.md) for `34A9`.

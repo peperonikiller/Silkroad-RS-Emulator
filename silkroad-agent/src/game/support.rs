@@ -232,6 +232,50 @@ mod tests {
         );
     }
 
+    /// The leader heals a party that is split over two copies of one map.
+    #[test]
+    fn heals_and_buffs_stay_in_their_copy() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::comp::pos::Copied;
+        use silkroad_game_base::{GlobalPosition, Heading};
+        let place = |copy: u32, x: f32| {
+            let place = Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.));
+            match std::num::NonZeroU32::new(copy) {
+                Some(copy) => place.inside(Copied::new(copy, place.position())),
+                None => place,
+            }
+        };
+        let mut world = World::new();
+        let party = [(1, 0.), (1, 5.), (2, 5.), (0, 5.)].map(|(copy, x)| place(copy, x));
+        let nav = Navmesh::flat_for_test(party[0].position().region());
+        let mut uid = 0;
+        let party = party.map(|place| {
+            uid += 1;
+            let client = Client(skrillax_server::Connection::detached().0);
+            let object = GameEntity { unique_id: uid, ref_id: 1907 };
+            world.spawn((client, object, place, Player::for_test("player"), Health::new(100), ActiveStatusEffects::default())).id()
+        });
+        let [healer, near, other, outside] = party;
+        let parties = Parties::for_test(&party, 0);
+        let skill = |params| {
+            let mut skill = crate::game::status::tests::dummy_skill(silkroad_data::skilldata::SkillType::Action, params);
+            (skill.requires_target, skill.range, skill.target) = (true, 200, T::SELF | T::PARTY | T::ALLY);
+            &*Box::leak(Box::new(skill))
+        };
+        let area = SkillParam::AOE { origin: 1, area_type: 2, area_size: 250, unknown_type: 8, val1: 0, val2: 4 };
+        let (single, group) = (skill(vec![]), skill(vec![area]));
+        world
+            .run_system_once(move |actors: Actors, positions: Query<&mut Position>| {
+                let resolve = |skill, main, target| {
+                    Cast { skill, target, main }.resolve(healer, &actors, &positions, &parties, &nav).ok()
+                };
+                assert_eq!(resolve(group, healer, 1), Some(vec![(healer, 100), (near, 100)]));
+                assert_eq!(resolve(single, near, 2), Some(vec![(near, 100)]));
+                assert_eq!((resolve(single, other, 3), resolve(single, outside, 4)), (None, None));
+            })
+            .unwrap();
+    }
+
     #[test]
     #[ignore = "requires local Media.pk2"]
     fn packed_support_targets_and_effects() {

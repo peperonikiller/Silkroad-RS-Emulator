@@ -4,16 +4,18 @@
 //!
 //! A request becomes one transaction in the save queue of its account. Clients
 //! learn the result from `guild::handle`, which reads the guild again.
+mod alliances;
 pub(super) mod election;
 pub(super) mod guard;
 mod history;
 mod names;
 mod recall;
-mod rules;
+pub(super) mod rules;
 pub(super) mod sheet;
 mod store;
 
 pub(crate) use history::{spend, Bill, Spent, Treasury};
+pub(super) use alliances::Prompts;
 pub(crate) use names::Plates;
 pub(crate) use recall::claims_item_use;
 pub(crate) use store::lock_guilds;
@@ -32,28 +34,25 @@ use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
-use crate::game::prompts::{Owner, Reply};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
 use crate::persistence::{flush_progress, Progress, BalanceWrite, ProgressHold, ProgressionWrites, VitalWrites};
 use crate::tasks::TaskCreator;
-use crate::world::EntityLookup;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use rules::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::guild_events::*;
 use silkroad_protocol::guild_extras::*;
+use silkroad_protocol::guild_war::{RoleReply, RoleRequest};
 use silkroad_protocol::inventory::ItemUseRequest;
 use silkroad_protocol::local_guild::{GuildAck, CREATE_MASK};
-use silkroad_protocol::party::{InvitationAnswer, PartyInvitation};
 use std::time::Duration;
 use store::{Change, Raised, Settled};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 /// Same as guild and party invitations.
-const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) fn enabled(config: Res<GameConfig>) -> bool {
     config.systems.guild_extras
@@ -78,9 +77,10 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<AllianceInvite>>()
         .add_message::<PlayerInputEvent<AllianceLeave>>()
         .add_message::<PlayerInputEvent<AllianceExpel>>()
+        .add_message::<PlayerInputEvent<RoleRequest>>()
         .add_systems(
             Update,
-            (settle, requests, alliances, history::announce_spent, history::show, election::run)
+            (settle, requests, alliances::alliances, history::announce_spent, history::show, election::run)
                 .chain()
                 // Learning may spend points in the same frame, before the hold is there.
                 .after(crate::game::mastery::learn_skill)
@@ -118,6 +118,7 @@ enum Request {
     Ally,
     LeaveAlliance,
     ExpelAlly,
+    Role { member: u32, role: u8 },
 }
 
 impl Request {
@@ -131,6 +132,7 @@ impl Request {
             Self::Ally => client.send(AllianceInviteReply { result }),
             Self::LeaveAlliance => client.send(AllianceLeaveReply { result }),
             Self::ExpelAlly => client.send(AllianceExpelReply { result }),
+            Self::Role { .. } => client.send(RoleReply::Failure { error }),
         }
     }
 
@@ -144,6 +146,7 @@ impl Request {
             Self::Ally => client.send(AllianceInviteReply { result }),
             Self::LeaveAlliance => client.send(AllianceLeaveReply { result }),
             Self::ExpelAlly => client.send(AllianceExpelReply { result }),
+            Self::Role { member, role } => client.send(RoleReply::Success { guild, member, role }),
         }
     }
 }
@@ -224,6 +227,10 @@ fn settle(
                     if let (Request::Contribute { amount }, Some(mut points)) = (job.request, points) {
                         points.spend(amount);
                     }
+                    if let Request::Role { member, role } = job.request {
+                        // This client changes the row itself when it reads the reply.
+                        queue.knows_role(job.player, member, role);
+                    }
                     job.request.accept(client, job.guild, &job.title);
                 }
             },
@@ -294,6 +301,8 @@ struct Inputs<'w, 's> {
     levels: MessageReader<'w, 's, PlayerInputEvent<LevelUpRequest>>,
     leaves: MessageReader<'w, 's, PlayerInputEvent<AllianceLeave>>,
     expulsions: MessageReader<'w, 's, PlayerInputEvent<AllianceExpel>>,
+    roles: MessageReader<'w, 's, PlayerInputEvent<RoleRequest>>,
+    config: Res<'w, GameConfig>,
 }
 
 type Npc = (&'static GameEntity, &'static Position, &'static NPC);
@@ -303,7 +312,7 @@ fn at_manager(target: Option<&Target>, position: &Position, npcs: &Query<Npc, Wi
     target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(npc, place, manager)| {
         npc.unique_id == uid
             && manager.option_mask & CREATE_MASK != 0
-            && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+            && place.gap_to(position) < MAX_TARGET_DISTANCE
     })
 }
 
@@ -311,16 +320,16 @@ type Visitor = (&'static Player, &'static Health, &'static Position, Option<&'st
 
 /// The checks of requests that neither take gold nor items.
 #[derive(SystemParam)]
-struct Visitors<'w, 's> {
+pub(super) struct Visitors<'w, 's> {
     players: Query<'w, 's, Visitor>,
     npcs: Query<'w, 's, Npc, Without<Player>>,
     directory: Res<'w, Directory>,
-    time: Res<'w, Time>,
+    pub(super) time: Res<'w, Time>,
 }
 
 impl Visitors<'_, '_> {
     /// The account, the character and the guild.
-    fn check(&self, entity: Entity, npc: Option<u32>) -> Result<(i32, u32, u32), u16> {
+    pub(super) fn check(&self, entity: Entity, npc: Option<u32>) -> Result<(i32, u32, u32), u16> {
         let (player, health, position, target) = self.players.get(entity).map_err(|_| BUSY)?;
         if player.character.state != SpawningState::Finished {
             return Err(BUSY);
@@ -387,6 +396,11 @@ fn requests(
     for event in input.expulsions.read() {
         let change = i32::try_from(event.input.guild).map(|guild| Change::ExpelAlly { guild }).map_err(|_| NO_GUILD);
         asked.push((event.player, Request::ExpelAlly, change, None));
+    }
+    for event in input.roles.read().filter(|_| input.config.systems.guild_roles) {
+        let RoleRequest { member, role } = event.input;
+        let change = i32::try_from(member).map(|member| Change::Role { member, role }).map_err(|_| NO_MEMBER);
+        asked.push((event.player, Request::Role { member, role }, change, None));
     }
     for event in input.levels.read() {
         // Never run as a plain change. The wallet needs its own path.
@@ -458,131 +472,5 @@ fn requests(
     }
 }
 
-#[derive(SystemParam)]
-struct Prompts<'w> {
-    parties: Res<'w, crate::game::party::Parties>,
-    exchanges: Res<'w, crate::game::exchange::Exchanges>,
-    revivals: Res<'w, crate::game::revival::Offers>,
-    time: Res<'w, Time>,
-}
-
-impl Prompts<'_> {
-    fn open(&self, directory: &Directory, player: Entity) -> bool {
-        directory.has_prompt(player)
-            || self.parties.has_prompt(player)
-            || self.exchanges.busy(player)
-            || self.revivals.has_prompt(player, self.time.elapsed())
-    }
-}
-
-type Master = (
-    &'static Client,
-    &'static Player,
-    &'static GameEntity,
-    &'static Position,
-    &'static Health,
-);
-
-/// The asking guild leads the alliance. Both masters stand near each other,
-/// because the client shows the prompt only for a visible player.
-fn alliances(
-    mut invites: MessageReader<PlayerInputEvent<AllianceInvite>>,
-    mut answers: MessageReader<Reply>,
-    mut directory: ResMut<Directory>,
-    queue: Res<Queue>,
-    mut work: ResMut<Work>,
-    mut saves: Saves,
-    players: Query<Master>,
-    lookup: Res<EntityLookup>,
-    prompts: Prompts,
-) {
-    let now = prompts.time.elapsed();
-    let refuse = |player: Entity, error: u16| {
-        if let Ok((client, ..)) = players.get(player) {
-            Request::Ally.refuse(client, error);
-        }
-    };
-    let leads = |directory: &Directory, player: Entity| {
-        directory.0.get(&player).map(|guild| guild.0).filter(|_| queue.is_master(player))
-    };
-    let near = |a: Entity, b: Entity| {
-        matches!((players.get(a), players.get(b)), (Ok(a), Ok(b))
-            if [&a, &b].iter().all(|p| p.1.character.state == SpawningState::Finished && !p.4.is_dead())
-                && a.3.position().distance2(b.3.position().0) < MAX_TARGET_DISTANCE)
-    };
-    for reply in answers.read().filter(|reply| reply.owner == Owner::Guild) {
-        let Some(offer) = directory.2.remove(&reply.player) else { continue };
-        if !matches!(reply.input, InvitationAnswer::Accept { answer: 1 }) {
-            refuse(offer.inviter, REFUSED);
-            continue;
-        }
-        // Everything can have changed while the prompt was open.
-        if leads(&directory, offer.inviter) != Some(offer.inviter_guild)
-            || leads(&directory, reply.player) != Some(offer.guild)
-            || !near(offer.inviter, reply.player)
-            || work.busy(offer.inviter)
-        {
-            refuse(offer.inviter, NOT_DONE);
-            continue;
-        }
-        let (Ok((_, inviter, ..)), Ok((_, master, ..))) = (players.get(offer.inviter), players.get(reply.player)) else {
-            continue;
-        };
-        let (account, character) = (inviter.user.id, inviter.character.id);
-        let change = Change::Ally { master: master.character.id as i32, guild: offer.guild as i32 };
-        let run = store::run((**saves.pool).clone(), character as i32, offer.inviter_guild as i32, change);
-        let result = saves.progression.enqueue(&saves.tasks, account, run);
-        work.jobs.push(Job {
-            player: offer.inviter,
-            character,
-            guild: offer.inviter_guild,
-            request: Request::Ally,
-            title: String::new(),
-            result,
-        });
-    }
-    directory.2.retain(|player, offer| {
-        let open = now < offer.expires_at && players.contains(*player) && players.contains(offer.inviter);
-        if !open {
-            refuse(offer.inviter, REFUSED);
-        }
-        open
-    });
-    for event in invites.read() {
-        let Ok((_, player, model, ..)) = players.get(event.player) else { continue };
-        let target = lookup.get_entity_for_id(event.input.target).filter(|target| players.contains(*target));
-        let checked = (|| {
-            let target = target.ok_or(NO_MEMBER)?;
-            let guild = leads(&directory, event.player).ok_or(DENIED)?;
-            let other = directory.0.get(&target).ok_or(NO_GUILD)?.0;
-            if other == guild {
-                return Err(OWN_GUILD);
-            }
-            leads(&directory, target).ok_or(TARGET_DENIED)?;
-            if !near(event.player, target) {
-                return Err(TOO_FAR);
-            }
-            if work.busy(event.player)
-                || prompts.open(&directory, target)
-                || directory.2.values().any(|offer| offer.inviter == event.player)
-                || !work.attempts.allow(player.user.id, now)
-            {
-                return Err(BUSY);
-            }
-            Ok((target, guild, other))
-        })();
-        match checked {
-            Ok((target, inviter_guild, guild)) => {
-                if let Ok((client, ..)) = players.get(target) {
-                    client.send(PartyInvitation::Alliance { uid: model.unique_id });
-                }
-                let expires_at = now + PROMPT_TIMEOUT;
-                directory.2.insert(target, Offer { inviter: event.player, inviter_guild, guild, expires_at });
-            },
-            Err(error) => refuse(event.player, error),
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

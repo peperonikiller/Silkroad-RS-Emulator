@@ -8,7 +8,9 @@ use silkroad_protocol::chat::ChatPacketRegistryExt;
 use silkroad_protocol::combat::CombatPacketRegistryExt;
 use silkroad_protocol::community::CommunityPacketRegistryExt;
 use silkroad_protocol::gm::GmPacketRegistryExt;
+use silkroad_protocol::guild_crest::GuildCrestRegistryExt;
 use silkroad_protocol::guild_events::GuildEventsRegistryExt;
+use silkroad_protocol::guild_war::GuildWarRegistryExt;
 use silkroad_protocol::guild_extras::GuildExtrasRegistryExt;
 use silkroad_protocol::inventory::InventoryPacketRegistryExt;
 use silkroad_protocol::item_chest::ItemChestPacketRegistryExt;
@@ -42,10 +44,19 @@ fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::free_pvp::register_agent_packets(packets);
     let packets = silkroad_protocol::withdrawal::register_agent_packets(packets);
     let packets = silkroad_protocol::crafting::register_agent_packets(packets);
+    let packets = silkroad_protocol::item_exchange::register_agent_packets(packets);
+    let packets = silkroad_protocol::dungeon::register_agent_packets(packets);
+    let packets = silkroad_protocol::balloon::register_agent_packets(packets);
+    let packets = silkroad_protocol::prize_draw::register_agent_packets(packets);
+    let packets = silkroad_protocol::avatar_options::register_agent_packets(packets);
+    let packets = silkroad_protocol::battle_arena::register_agent_packets(packets);
+    let packets = silkroad_protocol::survival_arena::register_agent_packets(packets);
+    let packets = silkroad_protocol::fortress::register_agent_packets(packets);
     #[cfg(feature = "riding-horses")]
     let packets = silkroad_protocol::mounts::register_agent_packets(packets);
     let packets = silkroad_protocol::stall::register_agent_packets(packets);
     let packets = silkroad_protocol::item_link::register_agent_packets(packets);
+    let packets = silkroad_protocol::titles::register_agent_packets(packets);
     let packets = silkroad_protocol::party_guide::register_agent_packets(packets);
     let packets = silkroad_protocol::target_support::register_agent_packets(packets);
     let packets = silkroad_protocol::consignment::register_agent_packets(packets);
@@ -85,6 +96,8 @@ fn agent_packet_registry() -> PacketRegistry {
         .register::<silkroad_protocol::local_guild::GuildState>()
         .register_guild_extras_packets()
         .register_guild_event_packets()
+        .register_guild_war_packets()
+        .register_guild_crest_packets()
         .register_combat_packets()
         .register_incoming::<silkroad_protocol::block_list::BlockRequest>()
         .register_outgoing::<silkroad_protocol::block_list::BlockReply>()

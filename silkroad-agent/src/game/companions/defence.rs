@@ -2,12 +2,13 @@
 //! existing swing here so a pet never creates extra swings or player deaths.
 use super::{
     store,
-    world::{flat, Companions},
+    world::{apart, Active, Companions},
     Kind, PetKeeper,
 };
 use crate::agent::system::hit_pet;
 use crate::comp::{monster::Monster, net::Client, player::Player, pos::Position};
 use crate::event::DamageReceiveEvent;
+use crate::config::GameConfig;
 use crate::ext::DbPool;
 use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
@@ -27,6 +28,7 @@ pub(crate) struct PetDefence<'w, 's> {
     writes: Option<ResMut<'w, ProgressionWrites>>,
     tasks: Option<Res<'w, TaskCreator>>,
     pool: Option<Res<'w, DbPool>>,
+    settings: Option<Res<'w, GameConfig>>,
 }
 
 impl PetDefence<'_, '_> {
@@ -56,7 +58,7 @@ impl PetDefence<'_, '_> {
             return false;
         };
         let skill = event.attack.skill;
-        if flat(position.position(), active.position.position()) > AttackSkill::get_range_for_attack(skill, None) + 15.0
+        if apart(position, &active.position) > AttackSkill::get_range_for_attack(skill, None) + 15.0
         {
             return false;
         }
@@ -90,13 +92,15 @@ impl PetDefence<'_, '_> {
             let value = DamageValue::new(kind, hit.amount);
             if pet.hp == 0 {
                 damage.push(SkillPartDamage::KillingBlow(value));
-                active.ending = true;
                 break;
             }
             damage.push(SkillPartDamage::Default(value));
         }
         if pet.hp != previous {
             store::save(writes, tasks, pool, owner, pet);
+            if pet.hp > 0 && self.settings.as_ref().is_some_and(|settings| settings.systems.pet_extras) {
+                active.body.suffer_from(skill, event.source.1.unique_id);
+            }
         }
         let action = ActionType::Attack {
             damage: DamageContent {
@@ -117,11 +121,23 @@ impl PetDefence<'_, '_> {
             .filter_map(|&viewer| self.clients.get(viewer).ok())
         {
             client.send(packet.clone());
-            client.send(EntityBarsUpdate::hp(uid, EntityBarUpdateSource::Damage, pet.hp));
-            if pet.hp == 0 {
-                client.send(EntityUpdateState::life(uid, AliveState::Dead));
-            }
         }
+        show_health(active, pet.hp, EntityBarUpdateSource::Damage, |viewer| self.clients.get(viewer).ok());
         true
+    }
+}
+
+/// Health for everybody who sees the pet. Without any it dies here, whatever
+/// the cause was: it leaves the world and its scroll waits for a revival item.
+pub(super) fn show_health<'c>(
+    active: &mut Active, hp: u32, source: EntityBarUpdateSource, client: impl Fn(Entity) -> Option<&'c Client>,
+) {
+    let uid = active.object.unique_id;
+    active.ending |= hp == 0;
+    for client in active.viewers.iter().filter_map(|&viewer| client(viewer)) {
+        client.send(EntityBarsUpdate::hp(uid, source, hp));
+        if hp == 0 {
+            client.send(EntityUpdateState::life(uid, AliveState::Dead));
+        }
     }
 }

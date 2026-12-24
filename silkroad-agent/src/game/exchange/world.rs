@@ -92,6 +92,7 @@ impl View for Live<'_, '_> {
                 || inventory.market_held
                 || row.shopping
                 || row.recovery
+                || row.position.copy_number() != 0
                 || row.returning
                 || row.chest.and_then(AccountChest::open_npc).is_some()
                 || self.parties.has_prompt(entity)
@@ -375,6 +376,37 @@ mod tests {
         world.get_mut::<PlayerInventory>(b).unwrap().quest_pending = true;
         sync_holds(&trades, &mut query.get_mut(&mut world).unwrap(), involved());
         assert!(world.get::<PlayerInventory>(b).unwrap().busy());
+    }
+
+    /// Two groups in the same map cannot trade, and nobody trades inside a copy of a map.
+    #[test]
+    fn copies_of_a_map_keep_traders_apart() {
+        use crate::comp::pos::Copied;
+        use bevy::ecs::system::RunSystemOnce;
+        use skrillax_server::Connection;
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Parties>();
+        world.init_resource::<Directory>();
+        world.init_resource::<Offers>();
+        let spot = silkroad_game_base::GlobalPosition(cgmath::Vector3::new(9_000., 0., 9_000.));
+        let field = Position::new(spot, silkroad_game_base::Heading(0.));
+        let copy = |number| field.inside(Copied::new(std::num::NonZeroU32::new(number).unwrap(), spot));
+        let [outside, one, two] = [(1, field), (2, copy(1)), (3, copy(2))].map(|(uid, place)| {
+            let mut player = Player::for_test("trader");
+            player.character.state = SpawningState::Finished;
+            let body = (GameEntity { unique_id: uid, ref_id: 1907 }, Health::new(100), place);
+            let goods = (PlayerInventory::for_test(18), GoldPouch::new(0), Visibility::with_radius(500.));
+            world.spawn((Client(Connection::detached().0), player, body, goods)).id()
+        });
+        world
+            .run_system_once(move |live: Live| {
+                assert_eq!([outside, one, two].map(|entity| live.trader(entity).unwrap().blocked), [false, true, true]);
+                for pair in [[outside, one], [one, two]] {
+                    assert_eq!(live.distance_squared(pair), Some(f32::INFINITY));
+                }
+            })
+            .unwrap();
     }
 
     #[test]

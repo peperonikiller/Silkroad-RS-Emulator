@@ -37,11 +37,11 @@ use silkroad_data::masterydata::RefMasteryData;
 use silkroad_data::DataEntry;
 use silkroad_definitions::type_id::{ObjectEntity, ObjectRace, ObjectType};
 use silkroad_game_base::{Character, Heading, LocalLocation, LocalPosition, Race};
+use silkroad_protocol::titles::{AchievementUpdate, OwnedTitles, TitleResponse, TitleUpdate};
 use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult, AuthResultError, UnknownLargePacket};
 use silkroad_protocol::character::{
     CharacterJoinRequest, CharacterJoinResponse, CharacterListAction, CharacterListContent, CharacterListError,
     CharacterListRequest, CharacterListRequestAction, CharacterListResponse, CharacterListResult,
-    UnknownPacket, UnknownPacket2,
 };
 use silkroad_protocol::inventory::{
     BagContent, InventoryItemData,
@@ -426,6 +426,7 @@ pub(crate) fn handle_character_join_received(
             .to_global(),
             Heading::from(location.heading),
         );
+        let position = crate::game::arena::rescue(position, &player, &navmesh);
         let agent = Agent::from_character_data(character_data);
         let game_entity = GameEntity {
             ref_id: loaded.reference_id,
@@ -446,6 +447,7 @@ pub(crate) fn handle_character_join_received(
             &position,
             &agent,
             settings.max_level,
+            crate::game::events::client_flags(&settings),
             &settings.masteries,
             &hotbar,
             &quest_journal,
@@ -669,6 +671,7 @@ pub(crate) fn send_spawn(
     position: &Position,
     agent: &Agent,
     max_level: u8,
+    event_flags: u32,
     mastery_config: &MasteryConfig,
     hotbar: &Hotbar,
     journal: &QuestJournal,
@@ -714,6 +717,7 @@ pub(crate) fn send_spawn(
     let skill_data = WorldData::skills();
 
     let now = Utc::now();
+    let world = crate::game::fortress::catalog::world_at(position.location().region());
     let mut spawn = CharacterSpawn::new(
         silkroad_protocol::spawn::pack_client_server_time(now),
         entity.ref_id,
@@ -795,6 +799,11 @@ pub(crate) fn send_spawn(
             .collect(),
     );
     spawn.unknown_18 = guide_flags;
+    spawn.unknown_21 |= event_flags;
+    if let Some(world) = world {
+        // Game world in the low half (00DD88B6). The menus of a fortress need it.
+        spawn.unknown_20 = 0x0001_0000 | u32::from(world);
+    }
     [spawn.blocked_mail, spawn.blocked_whispers, spawn.blocked_party_matching] = blocks.names();
     spawn.quest_markers = starter_quests.markers(
         character_data.race, character_data.level, journal, position.as_protocol().region,
@@ -809,9 +818,9 @@ pub(crate) fn send_spawn(
 
 pub(crate) fn send_spawn_extras(client: &Client, unique_id: u32, macro_session: &MacroSession) {
     client.send(macro_session.projection());
-    client.send(UnknownLargePacket::known());
-    client.send(UnknownPacket::new());
-    client.send(UnknownPacket2::new(unique_id));
+    client.send(AchievementUpdate::from(UnknownLargePacket::known()));
+    client.send(TitleUpdate::List { titles: OwnedTitles::default() });
+    client.send(TitleResponse::Worn { unique_id, title: 0 });
 }
 
 pub(crate) fn create_character_from(

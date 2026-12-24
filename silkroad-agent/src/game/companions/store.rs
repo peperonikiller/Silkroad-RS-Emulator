@@ -1,6 +1,7 @@
 use super::pet::{Kind, Pet, PetKeeper, FULL_HUNGER};
 use crate::comp::inventory::{apply_inventory_tx, item_from_stored};
 use crate::comp::player::Player;
+use crate::game::jobs::Gain;
 use crate::persistence::{retry_rolled_back, ProgressionWrites, WriteOutcome};
 use crate::tasks::TaskCreator;
 use crate::world::WorldData;
@@ -216,9 +217,10 @@ pub(super) struct Payment {
     pub after: u64,
 }
 
-/// Store a pet, the main bag slots and the wallet of the same action together.
+/// Store a pet, the main bag slots, the wallet and the job experience of the
+/// same action together.
 pub(super) async fn commit(
-    pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange], payment: Option<Payment>,
+    pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange], payment: Option<Payment>, gain: Option<Gain>,
 ) -> WriteOutcome {
     let result = retry_rolled_back(|| async {
         let mut tx = pool.begin().await?;
@@ -231,6 +233,22 @@ pub(super) async fn commit(
                 .await?;
             // The stored wallet is not the one that the price was checked with.
             if paid.rows_affected() != 1 {
+                tx.rollback().await?;
+                return Ok(WriteOutcome::Uncertain);
+            }
+        }
+        if let Some(Gain { before, after }) = gain {
+            let grown = sqlx::query(
+                "UPDATE character_jobs SET level = $1, exp = $2 WHERE character_id = $3 AND level = $4 AND exp = $5",
+            )
+            .bind(i16::from(after.0))
+            .bind(after.1 as i64)
+            .bind(pet.character as i32)
+            .bind(i16::from(before.0))
+            .bind(before.1 as i64)
+            .execute(&mut *tx)
+            .await?;
+            if grown.rows_affected() != 1 {
                 tx.rollback().await?;
                 return Ok(WriteOutcome::Uncertain);
             }
@@ -263,6 +281,10 @@ pub(super) fn save(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &P
 
 #[cfg(test)]
 impl StoredPet {
+    pub(super) fn hp(&self) -> Option<i64> {
+        self.hp
+    }
+
     pub(super) fn growth(&self) -> (i64, i32) {
         (self.experience, self.hunger)
     }

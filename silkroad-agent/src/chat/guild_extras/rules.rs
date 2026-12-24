@@ -2,17 +2,17 @@
 use crate::chat::limits::breaks_line;
 use silkroad_protocol::guild_extras::Notice;
 
-pub(super) const BUSY: u16 = 0x4c06;
+pub(in crate::chat) const BUSY: u16 = 0x4c06;
 pub(super) const DEAD: u16 = 0x4c07;
 pub(super) const REFUSED: u16 = 0x4c16;
-pub(super) const NOT_DONE: u16 = 0x4c1b;
+pub(in crate::chat) const NOT_DONE: u16 = 0x4c1b;
 pub(super) const NO_MEMBER: u16 = 0x4c1d;
-pub(super) const DENIED: u16 = 0x4c1e;
+pub(in crate::chat) const DENIED: u16 = 0x4c1e;
 pub(super) const LEVEL_FULL: u16 = 0x4c21;
 pub(super) const NO_TITLE: u16 = 0x4c22;
 pub(super) const NO_NOTICE: u16 = 0x4c23;
 pub(super) const TARGET_DENIED: u16 = 0x4c24;
-pub(super) const NO_GUILD: u16 = 0x4c25;
+pub(in crate::chat) const NO_GUILD: u16 = 0x4c25;
 pub(super) const OWN_GUILD: u16 = 0x4c26;
 pub(super) const ALLIED_ALREADY: u16 = 0x4c27;
 pub(super) const TARGET_ALLIED: u16 = 0x4c28;
@@ -22,8 +22,14 @@ pub(super) const JOINER_LEVEL: u16 = 0x4c2b;
 pub(super) const FEW_GOLD: u16 = 0x4c31;
 pub(super) const FEW_POINTS: u16 = 0x4c32;
 pub(super) const NO_ELECTION: u16 = 0x4c33;
+pub(in crate::chat) const HOSTILE: u16 = 0x4c3a;
 pub(super) const BAD_LETTERS: u16 = 0x4c4d;
-pub(super) const TOO_FAR: u16 = 0x4c60;
+pub(super) const ROLE_OF_MASTER: u16 = 0x4c58;
+pub(super) const ROLE_TAKEN: u16 = 0x4c59;
+pub(super) const HAS_ROLE: u16 = 0x4c5a;
+pub(super) const NO_FORTRESS: u16 = 0x4c5b;
+pub(super) const NO_ROLE: u16 = 0x4c5c;
+pub(in crate::chat) const TOO_FAR: u16 = 0x4c60;
 
 /// The client enables the title button from this guild level.
 pub(super) const TITLE_LEVEL: u8 = 4;
@@ -51,6 +57,19 @@ pub(super) fn check_notice(notice: &Notice) -> Result<(), u16> {
         return Err(NOT_DONE);
     }
     Ok(())
+}
+
+/// How many members can have a role and whether it needs a fortress. `None` for
+/// a number that the client has no name for.
+pub(super) fn role_rules(role: u8) -> Option<(i64, bool)> {
+    use silkroad_protocol::guild_war::role;
+    match role {
+        role::COMMANDER => Some((1, false)),
+        role::DEPUTY => Some((4, false)),
+        role::ENGINEER => Some((3, false)),
+        role::BATTLE | role::PRODUCTION | role::TRAINING => Some((1, true)),
+        _ => None,
+    }
 }
 
 /// An empty title removes the old one.

@@ -1,10 +1,12 @@
 //! Requests of the owner. A change of the main bag and the pet bag is one
 //! transaction: both stay locked and unchanged until it is stored.
 use super::cargo::{self, Deal, TRADE_RANGE};
+use super::health::Care;
 use super::pet::{may_be_carried, transfer, Kind, Pet, PetKeeper};
 use super::store::{self, Payment, PetWrite};
-use super::world::{flat, Companions};
+use super::world::{apart, Active, Companions};
 use super::*;
+use crate::comp::drop::Drop;
 use crate::comp::exp::Leveled;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
@@ -19,7 +21,7 @@ use crate::ext::{DbPool, EntityIdPool};
 use crate::game::drop::SpawnDrop;
 use crate::game::exchange::Exchanges;
 use crate::game::inventory::merchant;
-use crate::game::jobs::{side_of, Career};
+use crate::game::jobs::{for_goods, side_of, Career, Gain, BUYER_OF_STOLEN_GOODS};
 use crate::game::recovery::Recovery;
 use crate::game::target::{OpenShop, Target};
 use crate::persistence::{
@@ -33,16 +35,17 @@ use rand::RngExt;
 use silkroad_game_base::{InventoryChange, SpawningState};
 use silkroad_protocol::inventory::{
     InventoryOperation, InventoryOperationError as Error, InventoryOperationRequest as Operation,
-    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemUseResponse, PetScrollState,
+    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemUseResponse, PetScrollState,
 };
 use silkroad_protocol::world::JobType;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+/// Local choice: the pause between two cures or transport kits of one kind, as for other items.
+const CARE_PAUSE: Duration = Duration::from_secs(1);
 /// Local choice: extensions stop adding up at one year ahead.
 const LONGEST_LIFETIME: i64 = 365 * 24 * 60 * 60;
-/// Local choice: the client shows longer names, but nothing needs them.
-const LONGEST_NAME: usize = 12;
 
 pub(super) enum Effect {
     /// The first use of a scroll. It brings the pet into the world.
@@ -54,8 +57,15 @@ pub(super) enum Effect {
     ScrollChange { slot: u8, remaining: u16, type_id: [u8; 4], scroll: MainInventorySlot },
     /// Food or a recovery potion for a living attack pet.
     Feed { slot: u8, remaining: u16, type_id: [u8; 4] },
+    /// A cure for an attack pet or a kit for a transport.
+    Care { slot: u8, remaining: u16, type_id: [u8; 4], care: Care },
     /// Goods bought or sold. The answer already names slot and count.
-    Trade { payment: Payment, reply: Reply },
+    Trade { payment: Payment, gain: Option<Gain>, reply: Reply },
+    /// A destroyed transport loses its goods. They appear once that is stored.
+    Raid { spoils: Vec<SpawnDrop> },
+    /// Goods from the ground for the bag of a transport. The drop is claimed
+    /// until the answer.
+    Haul { drop: Option<Entity>, stacks: Vec<(u8, Item)> },
 }
 
 pub(super) enum Ticket {
@@ -96,23 +106,23 @@ pub(crate) struct Store<'w> {
 }
 
 impl Store<'_> {
-    fn submit(&mut self, entity: Entity, owner: &mut OwnerItem, bag: Vec<InventoryChange>, mut pet: Pet, effect: Effect) {
+    pub(super) fn submit(&mut self, entity: Entity, owner: &mut OwnerItem, bag: Vec<InventoryChange>, mut pet: Pet, effect: Effect) {
         let Some(keeper) = owner.keeper.as_deref_mut() else { return };
         flush_inventory(&mut self.writes, &self.tasks, &self.pool, owner.player, &mut owner.inventory);
         let bag: Arc<[_]> = bag.into();
         let write = PetWrite::of(owner.player.character.id, &mut pet);
         let (pool, stored) = ((**self.pool).clone(), bag.clone());
         let account = owner.player.user.id;
-        let result = if let Effect::Trade { payment, .. } = &effect {
-            let (payment, character) = (*payment, owner.player.character.id);
-            let work = async move { store::commit(&pool, &write, &stored, Some(payment)).await };
+        let result = if let Effect::Trade { payment, gain, .. } = &effect {
+            let (payment, gain, character) = (*payment, *gain, owner.player.character.id);
+            let work = async move { store::commit(&pool, &write, &stored, Some(payment), gain).await };
             let Some(write) = self.writes.enqueue_wallet(&mut self.vitals, &self.tasks, account, character, work) else {
                 refuse(owner.client, &effect);
                 return;
             };
             Ticket::Wallet(write)
         } else {
-            let work = async move { store::commit(&pool, &write, &stored, None).await };
+            let work = async move { store::commit(&pool, &write, &stored, None, None).await };
             Ticket::Bag(self.writes.enqueue(&self.tasks, account, work))
         };
         owner.inventory.quest_pending = true;
@@ -132,25 +142,31 @@ impl Store<'_> {
 #[derive(QueryData)]
 #[query_data(mutable)]
 pub(crate) struct Owner {
-    client: &'static Client,
+    pub(super) client: &'static Client,
     entity: &'static GameEntity,
-    player: &'static Player,
+    pub(super) player: &'static Player,
     level: &'static Leveled,
     health: &'static Health,
     position: &'static Position,
-    inventory: &'static mut PlayerInventory,
+    pub(super) inventory: &'static mut PlayerInventory,
     gold: &'static mut GoldPouch,
-    career: Option<&'static Career>,
+    career: Option<&'static mut Career>,
     shop: (Option<&'static Target>, Option<&'static OpenShop>),
-    keeper: Option<&'static mut PetKeeper>,
+    pub(super) keeper: Option<&'static mut PetKeeper>,
     recovering: Has<Recovery>,
     status: Option<&'static ActiveStatusEffects>,
 }
 
 impl OwnerItem<'_, '_> {
     /// Hunter or thief while the outfit is worn. None while `jobs` is off.
-    fn side(&self) -> Option<JobType> {
-        self.career.and_then(|_| side_of(&self.inventory))
+    pub(super) fn side(&self) -> Option<JobType> {
+        self.career.as_ref().and_then(|_| side_of(&self.inventory))
+    }
+
+    /// The name that everybody else sees.
+    pub(super) fn shown_name(&self) -> &str {
+        let alias = self.side().and(self.career.as_ref()).and_then(|career| career.alias());
+        alias.unwrap_or(&self.player.character.name)
     }
 
     fn present(&self) -> bool {
@@ -158,7 +174,7 @@ impl OwnerItem<'_, '_> {
     }
 
     /// Bags may only change while nothing else is changing or showing them.
-    fn may_change(&self, trading: bool) -> bool {
+    pub(super) fn may_change(&self, trading: bool) -> bool {
         self.present()
             && !self.health.is_dead()
             && !trading
@@ -176,12 +192,13 @@ pub(super) fn settle(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
     mut drops: MessageWriter<SpawnDrop>,
+    mut ground: Query<&mut Drop>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut commands: Commands,
 ) {
     let waiting = std::mem::take(&mut pending.0);
     for mut change in waiting {
-        if settle_one(&mut change, &mut owners, &mut companions, &mut ids, &mut drops) {
+        if settle_one(&mut change, &mut owners, &mut companions, &mut ids, (&mut drops, &mut ground, &mut commands)) {
             pending.0.push(change);
         } else if change.outcome == Some(WriteOutcome::Uncertain)
             && owners.get(change.player).is_ok_and(|owner| owner.player.character.id == change.character)
@@ -201,7 +218,7 @@ fn settle_one(
     owners: &mut Query<Owner>,
     companions: &mut Companions,
     ids: &mut EntityIdPool,
-    drops: &mut MessageWriter<SpawnDrop>,
+    (drops, ground, commands): (&mut MessageWriter<SpawnDrop>, &mut Query<&mut Drop>, &mut Commands),
 ) -> bool {
     if change.outcome.is_none() {
         change.outcome = match change.result.try_recv() {
@@ -217,6 +234,13 @@ fn settle_one(
                 drops.write(spawn);
             }
         }
+        if let Effect::Raid { spoils } = &mut change.effect {
+            drops.write_batch(std::mem::take(spoils));
+        }
+    }
+    if let Effect::Haul { drop, .. } = &mut change.effect {
+        // An unknown commit may have stored the goods, so nobody else gets them.
+        super::raid::release(drop.take(), outcome == WriteOutcome::Rejected, ground, commands);
     }
     let Ok(mut owner) = owners.get_mut(change.player) else { return false };
     if owner.player.character.id != change.character {
@@ -227,13 +251,18 @@ fn settle_one(
     }
     let shown = companions.shown_pet(change.player, change.pet.id);
     let trade = matches!(change.effect, Effect::Trade { .. });
-    if trade && (!owner.present() || shown.is_none()) {
+    let bag_operation = matches!(change.effect, Effect::Move(_) | Effect::Drop { .. });
+    // The client cannot learn of a change in the bag of a pet that never returns.
+    let moved = bag_operation && outcome == WriteOutcome::Stored;
+    let gone = moved && !companions.returns(change.player, change.pet.id);
+    if trade && (!owner.present() || shown.is_none()) || gone {
         // The shop that the answer refers to is closed by now.
         change.outcome = Some(WriteOutcome::Uncertain);
         return false;
     }
-    let bag_operation = matches!(change.effect, Effect::Move(_) | Effect::Drop { .. });
-    if !owner.present() || (bag_operation && shown.is_none()) {
+    // Nothing is sent about a destroyed transport, so it does not wait.
+    let raid = matches!(change.effect, Effect::Raid { .. });
+    if !raid && !owner.present() || (moved && shown.is_none()) {
         return true;
     }
     let Some(keeper) = owner.keeper.as_deref_mut() else { return false };
@@ -300,9 +329,35 @@ fn settle_one(
                 }
             }
         },
-        Effect::Trade { payment, reply } => {
+        Effect::Care { slot, remaining, type_id, care } => {
+            owner.client.send(ItemUseResponse::Success {
+                slot: *slot,
+                remaining_amount: *remaining,
+                type_id: *type_id,
+            });
+            let active = companions.get_mut(change.player, change.pet.kind).filter(|active| active.pet == change.pet.id);
+            if let Some(active) = active {
+                active.treat(*care);
+            }
+        },
+        Effect::Trade { payment, gain, reply } => {
             *owner.gold = GoldPouch::new(payment.after);
             owner.client.send(InventoryOperationResult::Success(reply.clone()));
+            if let Some((career, gain)) = owner.career.as_deref_mut().zip(*gain) {
+                owner.client.send(career.grown(gain));
+            }
+        },
+        Effect::Raid { .. } => companions.end(change.player, change.pet.id),
+        Effect::Haul { stacks, .. } => {
+            for (slot, stack) in shown.is_some().then_some(stacks).into_iter().flatten() {
+                let mut content = crate::game::chest::build_item_content_data(stack);
+                if let Some(name) = &mut content.trade_owner {
+                    name.clone_from(&owner.player.character.name);
+                }
+                let item = ItemInfo { rent: crate::game::devil::rent(stack), content };
+                let pet = shown.unwrap_or_default();
+                owner.client.send(InventoryOperationResult::Success(Reply::PetPickup { pet, slot: *slot, item }));
+            }
         },
     }
     false
@@ -310,8 +365,14 @@ fn settle_one(
 
 fn refuse(client: &Client, effect: &Effect) {
     match effect {
-        Effect::Summon { .. } | Effect::ScrollChange { .. } | Effect::Feed { .. } => client.send(ItemUseResponse::Failure { error_code: BUSY }),
-        Effect::Move(_) | Effect::Drop { .. } | Effect::Trade { .. } => client.send(InventoryOperationResult::Failure(Error::Busy)),
+        Effect::Summon { .. } | Effect::ScrollChange { .. } | Effect::Feed { .. } | Effect::Care { .. } => {
+            client.send(ItemUseResponse::Failure { error_code: BUSY })
+        },
+        Effect::Move(_) | Effect::Drop { .. } | Effect::Trade { .. } | Effect::Haul { .. } => {
+            client.send(InventoryOperationResult::Failure(Error::Busy));
+        },
+        // Tried again by `raid::fall`.
+        Effect::Raid { .. } => {},
     }
 }
 
@@ -337,25 +398,34 @@ pub(super) fn use_items(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
     mut store: Store,
+    settings: Res<GameConfig>,
+    time: Res<Time>,
 ) {
+    let now = time.elapsed();
     for event in requests.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
-        if !claims_item_use(&owner.inventory, &event.input) {
+        let extras = settings.systems.pet_extras;
+        if !claims_item_use(&owner.inventory, &event.input, extras) {
             continue;
         }
         if !owner.may_change(exchanges.busy(event.player)) {
             owner.client.send(ItemUseResponse::Failure { error_code: BUSY });
             continue;
         }
-        let shown = |uid| companions.shown_to_owner(event.player, uid);
-        let result = plan_use(&owner, &event.input, |kind| companions.active(event.player, kind).is_some(), shown);
+        let shown = |uid| companions.shown_active(event.player, uid);
+        let result = plan_use(&owner, &event.input, (extras, now), |kind| companions.active(event.player, kind).is_some(), shown);
         match result {
             Err(error_code) => {
                 tracing::info!(slot = event.input.slot, kind = ?event.input.type_id, extra = event.input.extra.len(),
                     error_code, "704C companion item refused");
                 owner.client.send(ItemUseResponse::Failure { error_code });
             },
-            Ok(Use::Store { bag, pet, effect }) => store.submit(event.player, &mut owner, bag, pet, effect),
+            Ok(Use::Store { bag, pet, effect }) => {
+                if let (Effect::Care { .. }, Some(keeper)) = (&effect, owner.keeper.as_deref_mut()) {
+                    keeper.next_care.insert(event.input.kind(), now + CARE_PAUSE);
+                }
+                store.submit(event.player, &mut owner, bag, pet, effect);
+            },
             Ok(Use::Return(id)) => {
                 let summoned = owner.keeper.as_ref().and_then(|keeper| keeper.get(id)).is_some_and(|pet| {
                     companions.summon(event.player, *owner.entity, *owner.position, pet, &mut ids)
@@ -380,20 +450,18 @@ enum Use {
     Store { bag: Vec<InventoryChange>, pet: Pet, effect: Effect },
 }
 
-fn plan_use(
+fn plan_use<'a>(
     owner: &OwnerItem,
     request: &ItemUseRequest,
+    (extras, now): (bool, Duration),
     summoned: impl Fn(Kind) -> bool,
-    shown: impl Fn(u32) -> Option<u64>,
+    shown: impl Fn(u32) -> Option<&'a Active>,
 ) -> Result<Use, u16> {
     let keeper = owner.keeper.as_deref().ok_or(BUSY)?;
     let (slot, item) = item_in_bag(&owner.inventory, request.slot).ok_or(INVALID_ITEM)?;
     let reference = item.reference;
-    // 00885220 copies the complete item word. Its low four bits are flags,
-    // outside the four type fields. Keep the original word for B04C.
-    let mut kind = request.type_id;
-    kind[0] &= 0xf0;
-    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != kind {
+    // Keep the original word with its flags for B04C.
+    if !reference.common.service || !request.is_for(reference.common.type_id) {
         return Err(INVALID_ITEM);
     }
     let mut bag = owner.inventory.merchant_preview();
@@ -423,34 +491,50 @@ fn plan_use(
         };
         return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
     }
-    if is_pet_supply(reference) {
+    if is_pet_supply(reference) || (extras && is_cure(reference)) {
+        if reference.required_level.is_some_and(|needed| owner.level.current_level() < needed.get()) {
+            return Err(LEVEL_TOO_LOW);
+        }
         // The world ID of the pet (00885220).
         let uid = request.extra.as_slice().try_into().map(u32::from_le_bytes).map_err(|_| INVALID_ITEM)?;
-        let pet = shown(uid).and_then(|id| keeper.get(id)).filter(|pet| pet.kind == Kind::Attack);
-        let mut pet = pet.ok_or(INVALID_ITEM)?.clone();
-        if pet.hp == 0 {
+        let active = shown(uid).ok_or(INVALID_ITEM)?;
+        let mut pet = keeper.get(active.pet).ok_or(INVALID_ITEM)?.clone();
+        // Only an attack pet eats, falls ill and keeps its health.
+        let care = if is_cure(reference) || pet.kind != Kind::Attack {
+            Some(super::health::plan(active, &pet, reference).filter(|_| extras).ok_or(INVALID_ITEM)?)
+        } else {
+            None
+        };
+        if active.health(&pet) == 0 {
             return Err(INVALID_ITEM);
         }
-        let amount = u32::try_from(reference.params[0]).map_err(|_| INVALID_ITEM)?;
-        if is_pet_food(reference) {
+        if care.is_some() && keeper.next_care.get(&request.kind()).is_some_and(|&next| now < next) {
+            return Err(REUSE_DELAY);
+        }
+        let amount = u32::try_from(reference.params[0]).unwrap_or(0);
+        if care.is_some() {
+            // The pet itself does not change. `Active` does after the commit.
+        } else if is_pet_food(reference) {
             if amount == 0 {
                 return Err(INVALID_ITEM);
             }
             pet.feed(amount).ok_or(NOT_HUNGRY)?;
         } else {
             let max = pet.model.hp.max(1);
+            // Zombies take harm from it, as players do.
             let percent = reference.params[1].clamp(0, 100) as u32;
-            let hp = pet.hp.saturating_add(amount).saturating_add(max.saturating_mul(percent) / 100).min(max);
-            if hp <= pet.hp {
+            let gain = amount.saturating_add((u64::from(max) * u64::from(percent) / 100) as u32);
+            if gain == 0 || pet.hp >= max {
                 return Err(INVALID_ITEM);
             }
-            pet.hp = hp;
+            pet.hp = active.body.healed(pet.hp, gain).min(max);
         }
         bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
-        let effect = Effect::Feed {
-            slot: request.slot,
-            remaining: bag.get_item_at(slot).map_or(0, Item::stack_size),
-            type_id: request.type_id,
+        let (slot, remaining, type_id) =
+            (request.slot, bag.get_item_at(slot).map_or(0, Item::stack_size), request.type_id);
+        let effect = match care {
+            Some(care) => Effect::Care { slot, remaining, type_id, care },
+            None => Effect::Feed { slot, remaining, type_id },
         };
         return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
     }
@@ -462,6 +546,9 @@ fn plan_use(
         return Err(BUSY);
     }
     if kind == Kind::Transport {
+        if owner.position.copy_number() != 0 {
+            return Err(NO_VEHICLE_IN_DUNGEON);
+        }
         may_lead(owner, reference)?;
         if summoned(kind) {
             return Err(TRANSPORT_OUT);
@@ -472,8 +559,11 @@ fn plan_use(
         return Err(LEVEL_TOO_LOW);
     }
     if let Some(pet) = keeper.of_scroll(&item).map_err(|()| INVALID_ITEM)? {
+        if pet.is_dead() {
+            return Err(PET_IS_DEAD);
+        }
         // An expired pet only comes back to hand over what it still carries.
-        return if pet.hp == 0 || (pet.expired() && pet.bag.items().next().is_none()) { Err(INVALID_ITEM) } else { Ok(Use::Return(pet.id)) };
+        return if pet.expired() && pet.bag.items().next().is_none() { Err(INVALID_ITEM) } else { Ok(Use::Return(pet.id)) };
     }
     let model = reference.linked_skill.as_deref().and_then(|code| WorldData::characters().find_code(code));
     let model = model
@@ -508,7 +598,7 @@ fn may_lead(owner: &OwnerItem, reference: &RefItemData) -> Result<(), u16> {
     if side == JobType::Thief && is_town(owner.position.location().region()) {
         return Err(TRANSPORT_NOT_USABLE);
     }
-    let level = owner.career.map_or(0, Career::level);
+    let level = owner.career.as_deref().map_or(0, Career::level);
     if reference.required_level.is_some_and(|needed| level < needed.get()) {
         return Err(JOB_LEVEL_TOO_LOW);
     }
@@ -528,6 +618,7 @@ pub(super) fn bag_operations(
     companions: Res<Companions>,
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
+    settings: Res<GameConfig>,
     mut store: Store,
 ) {
     for event in requests.read() {
@@ -541,21 +632,36 @@ pub(super) fn bag_operations(
         } else if let Operation::BuyCargo { npc_unique_id, .. } | Operation::SellCargo { npc_unique_id, .. } = operation {
             let place = companions.position(event.player, uid);
             pet.zip(place).ok_or(Error::NoTransport).and_then(|(pet, place)| {
-                if owner.side().is_none() {
-                    return Err(Error::NoTransport);
-                }
+                let side = owner.side().ok_or(Error::NoTransport)?;
                 let context = (owner.health, owner.shop.0, owner.shop.1);
                 let shop = merchant::shop_id(&lookup, &npcs, owner.position, npc_unique_id, context)
                     .ok_or(Error::InvalidTarget)?;
-                if flat(place, owner.position.position()) > TRADE_RANGE {
+                if apart(&place, owner.position) > TRADE_RANGE {
                     return Err(Error::TransportTooFar);
                 }
                 let before = owner.gold.amount();
-                let Deal { pet, gold, reply } = cargo::plan(pet, before, operation, |tab, slot| {
-                    let offer = WorldData::get_npc_shop_item(shop, tab, slot)?;
-                    Some((offer, WorldData::items().find_id(offer.item_id)?))
-                })?;
-                Ok((vec![], pet, Effect::Trade { payment: Payment { before, after: gold }, reply }))
+                // Local choice: with robbery on, thieves have a buyer of their own.
+                let fence = settings.systems.job_robbery && shop == BUYER_OF_STOLEN_GOODS;
+                if settings.systems.job_robbery && fence != (side == JobType::Thief) {
+                    return Err(Error::NoTradeGoodsDealer);
+                }
+                let sold = match operation {
+                    Operation::SellCargo { slot, amount, .. } => pet.bag.get(slot).map(|item| (item.reference.common.ref_id, amount)),
+                    _ => None,
+                };
+                let Deal { pet, gold, reply } = if fence {
+                    cargo::sell(pet, before, operation)?
+                } else {
+                    cargo::plan(pet, before, operation, |tab, slot| {
+                        let offer = WorldData::get_npc_shop_item(shop, tab, slot)?;
+                        Some((offer, WorldData::items().find_id(offer.item_id)?))
+                    })?
+                };
+                let gain = sold
+                    .filter(|(goods, _)| settings.systems.job_progress && !cargo::sold_here(shop, *goods))
+                    .zip(owner.career.as_deref())
+                    .and_then(|((_, units), career)| for_goods(career, units, owner.level.current_level()));
+                Ok((vec![], pet, Effect::Trade { payment: Payment { before, after: gold }, gain, reply }))
             })
         } else {
             pet.ok_or(Error::InvalidTarget).and_then(|pet| plan_operation(&owner.inventory, *owner.position, pet, operation))
@@ -621,7 +727,7 @@ pub(super) fn plan_operation(
             let item = *pet.bag.get(slot).ok_or(Error::InvalidTarget)?;
             crate::game::inventory::check_public_drop(&item)?;
             pet.bag.set(slot, None);
-            let mut spawn = SpawnDrop::new(item, position.location(), None);
+            let mut spawn = SpawnDrop::new(item, &position, None);
             spawn.fallback_y = position.as_protocol().pos_y;
             Effect::Drop { operation, spawn: Some(spawn) }
         },
@@ -637,95 +743,5 @@ fn replace(bag: &mut PlayerInventory, slot: MainInventorySlot, item: Option<Item
             bag.remove_from_slot(slot);
             Ok(())
         },
-    }
-}
-
-pub(super) fn valid_name(name: &str) -> bool {
-    (1..=LONGEST_NAME).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
-}
-
-pub(super) fn pet_requests(
-    mut dismissals: MessageReader<PlayerInputEvent<DismissPet>>,
-    mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
-    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
-    mut names: MessageReader<PlayerInputEvent<PetRenameRequest>>,
-    mut settings: MessageReader<PlayerInputEvent<PetSettingsRequest>>,
-    mut owners: Query<Owner>,
-    mut companions: ResMut<Companions>,
-    mut writes: ResMut<ProgressionWrites>,
-    tasks: Res<TaskCreator>,
-    pool: Res<DbPool>,
-) {
-    // The client sends one request for transports and one for all other pets.
-    let dismissals = dismissals.read().map(|event| (event.player, event.input.unique_id, false));
-    let releases = releases.read().map(|event| (event.player, event.input.pet, true));
-    for (player, uid, transport) in dismissals.chain(releases) {
-        // The riding system answers for its horses.
-        #[cfg(feature = "riding-horses")]
-        if transport && rides.has_vehicle(player, uid) {
-            continue;
-        }
-        let Ok(owner) = owners.get_mut(player) else { continue };
-        let pet = companions
-            .shown_to_owner(player, uid)
-            .and_then(|id| owner.keeper.as_ref()?.get(id))
-            .filter(|pet| (pet.kind == Kind::Transport) == transport);
-        let error = if pet.is_none() {
-            Some(INVALID_ITEM)
-        } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked) {
-            Some(BUSY)
-        } else {
-            None
-        };
-        if let Some(reason) = error {
-            if transport {
-                owner.client.send(PetReleaseResponse::Failure { reason });
-            } else {
-                owner.client.send(DismissPetResult::Failure { reason });
-            }
-            continue;
-        }
-        if transport {
-            owner.client.send(PetReleaseResponse::Success);
-        } else {
-            owner.client.send(DismissPetResult::Success);
-        }
-        companions.dismiss(player, uid);
-    }
-    for event in names.read() {
-        let Ok(mut owner) = owners.get_mut(event.player) else { continue };
-        let shown = companions.shown_to_owner(event.player, event.input.pet);
-        let pet = owner.keeper.as_deref_mut().filter(|keeper| !keeper.locked);
-        let pet = pet.zip(shown).and_then(|(keeper, id)| keeper.get_mut(id));
-        let Some(pet) = pet.filter(|pet| pet.kind != Kind::Transport).filter(|_| valid_name(&event.input.name)) else {
-            let reason = if valid_name(&event.input.name) { INVALID_ITEM } else { NAME_NOT_ALLOWED };
-            owner.client.send(PetRenameResponse::Failure { reason });
-            continue;
-        };
-        if pet.name != event.input.name {
-            pet.name = event.input.name.clone();
-            store::save(&mut writes, &tasks, &pool, owner.player, pet);
-        }
-        owner.client.send(PetRenameResponse::Success);
-        owner.client.send(CompanionUpdate {
-            companion: event.input.pet,
-            change: CompanionChange::Renamed(event.input.name.clone()),
-        });
-    }
-    for event in settings.read() {
-        let Ok(mut owner) = owners.get_mut(event.player) else { continue };
-        let PetSettingsRequest { pet: uid, kind, settings } = event.input;
-        let shown = companions.shown_to_owner(event.player, uid);
-        let pet = owner.keeper.as_deref_mut().filter(|keeper| !keeper.locked);
-        let pet = pet.zip(shown).and_then(|(keeper, id)| keeper.get_mut(id));
-        let Some(pet) = pet.filter(|pet| matches!((pet.kind, kind), (Kind::Pickup, PICKUP_SETTINGS) | (Kind::Attack, COMMAND_SETTINGS))) else {
-            owner.client.send(PetSettingsResponse::Failure { reason: INVALID_ITEM });
-            continue;
-        };
-        if pet.settings != settings {
-            pet.settings = settings;
-            store::save(&mut writes, &tasks, &pool, owner.player, pet);
-        }
-        owner.client.send(PetSettingsResponse::Success { pet: uid, kind, settings });
     }
 }

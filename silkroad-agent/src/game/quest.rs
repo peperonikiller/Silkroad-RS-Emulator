@@ -800,7 +800,7 @@ fn valid_npc(player: &QuestPlayerItem<'_, '_>, npc_entity: Entity, npc: &NPC, po
     player.player.character.state == SpawningState::Finished
         && !player.health.is_dead()
         && player.target.is_some_and(|target| target.entity() == npc_entity)
-        && player.position.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+        && player.position.gap_to(position) < MAX_TARGET_DISTANCE
         && npc.option_mask & (1 << NPC_MENU_BIT_TALK_START) != 0
 }
 
@@ -916,7 +916,7 @@ fn npc_dialogue_uses_local_keys_and_stable_page_choices() {
 pub(crate) fn open_dialogue(
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     mut players: Query<(QuestPlayer, &mut QuestSession), Without<Recovery>>,
-    npcs: Query<(&NPC, &Position, &GameEntity)>,
+    npcs: Query<(&NPC, &Position, &GameEntity), Without<super::events::HoldsEvent>>,
     lookup: Res<EntityLookup>,
     rules: Res<StarterQuests>,
     time: Res<Time<Real>>,
@@ -1360,10 +1360,11 @@ pub(crate) fn credit_kills(
                             drops.write(SpawnDrop {
                                 shared_party: None,
                                 item,
-                                relative_position: position.location(),
+                                origin: *position,
                                 fallback_y: position.position().y,
                                 owner: Some(killer),
                                 quest_id: Some(id),
+                                trader: None,
                             });
                         }
                     }

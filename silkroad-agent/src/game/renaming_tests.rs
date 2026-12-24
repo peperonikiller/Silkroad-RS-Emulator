@@ -401,3 +401,14 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
     assert_eq!(name, "Third");
     tx.rollback().await
 }
+
+#[test]
+fn a_guild_at_war_keeps_its_name() {
+    let mut game = game();
+    let player = game.player;
+    let world = game.app.world_mut();
+    world.resource_mut::<Directory>().0.insert(player, (9, "Dawn".into()));
+    world.resource_mut::<Queue>().start_war(10, 9);
+    game.send(GUILD_NAME, START, None);
+    assert_eq!(game.answers(), [RenameResponse::failure(GUILD_NAME, START, reason::GUILD_AT_WAR)]);
+}

@@ -94,6 +94,8 @@ pub struct RefSkillData {
     pub target: TargetOption,
     pub mastery: Option<NonZeroU16>,
     pub mastery_level: Option<NonZeroU8>,
+    /// The level of the second required mastery.
+    pub second_mastery_level: Option<NonZeroU8>,
     pub required_skills: Vec<LearnedSkill>,
     pub sp: u32,
     pub race: u8,
@@ -188,6 +190,7 @@ impl FromStr for RefSkillData {
 
         let mastery: u16 = elements.get(34).ok_or(ParseError::MissingColumn(34))?.parse()?;
         let mastery_level: u8 = elements.get(36).ok_or(ParseError::MissingColumn(36))?.parse()?;
+        let second_mastery_level: u8 = elements.get(37).ok_or(ParseError::MissingColumn(37))?.parse()?;
         let skills = vec![
             LearnedSkill {
                 group: elements.get(40).ok_or(ParseError::MissingColumn(40))?.parse()?,
@@ -251,6 +254,7 @@ impl FromStr for RefSkillData {
             target: target_options,
             mastery: NonZeroU16::new(mastery),
             mastery_level: NonZeroU8::new(mastery_level),
+            second_mastery_level: NonZeroU8::new(second_mastery_level),
             required_skills: skills,
             sp: elements.get(46).ok_or(ParseError::MissingColumn(46))?.parse()?,
             race: elements.get(47).ok_or(ParseError::MissingColumn(47))?.parse()?,

@@ -1,0 +1,528 @@
+use super::desk::{survival_turn, Clock};
+use super::*;
+use crate::agent::goal::GoalTracker;
+use crate::agent::state::AgentStateQueue;
+use crate::comp::exp::Leveled;
+use crate::comp::net::Client;
+use crate::comp::npc::{NpcMenu, NPC};
+use crate::comp::visibility::Visibility;
+use crate::comp::{EntityReference, Health};
+use crate::event::{ClientDisconnectedEvent, EntityDeath};
+use crate::ext::DbPool;
+use crate::game::contest::Contests;
+use crate::game::exchange::Exchanges;
+use crate::game::free_pvp::FreePvp;
+use crate::game::party::Parties;
+use crate::game::recovery::Recovery;
+use crate::persistence::{ProgressionWrites, VitalWrites};
+use crate::tasks::TaskCreator;
+use silkroad_definitions::Region;
+use silkroad_game_base::{Heading, LocalPosition, SpawningState};
+use silkroad_protocol::battle_arena::{BattleArenaEvent, BattleArenaNotice, REGISTER_SCORE};
+use silkroad_protocol::survival_arena::{codes, CancelResult, JoinResult, SurvivalEvent, SurvivalReply};
+use silkroad_protocol::world::WorldReset;
+use skrillax_server::{Connection, DetachedPeer};
+use std::sync::Arc;
+
+struct World {
+    app: App,
+    runtime: Arc<tokio::runtime::Runtime>,
+    ids: u32,
+}
+
+fn at(text: &str) -> NaiveDateTime {
+    NaiveDateTime::parse_from_str(&format!("2026-12-23 {text}"), "%Y-%m-%d %H:%M:%S").unwrap()
+}
+
+fn place(region: u16, x: f32) -> Position {
+    Position::new(LocalPosition(Region::new(region), cgmath::Vector3::new(x, 0., 500.)).to_global(), Heading(0.))
+}
+
+const TOWN: u16 = 25000;
+
+impl World {
+    fn new(time: &str) -> Self {
+        let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let guard = runtime.enter();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut config = GameConfig { client_timeout: 30, ..default() };
+        config.systems = crate::config::SystemsConfig { battle_arena: true, survival_arena: true, ..crate::config::SystemsConfig::NONE };
+        // Rewards need the item data.
+        config.arena.win_rewards = default();
+        config.arena.other_rewards = default();
+        let mut app = App::new();
+        app.insert_resource(config)
+            .insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<DbPool>(pool.into())
+            .insert_resource(Clock(at(time)))
+            .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Exchanges>()
+            .init_resource::<Parties>()
+            .init_resource::<ProgressionWrites>()
+            .init_resource::<VitalWrites>()
+            .init_resource::<Arena>()
+            .init_resource::<records::Results>()
+            .add_message::<EntityDeath>()
+            .add_message::<ClientDisconnectedEvent>()
+            .add_message::<PlayerInputEvent<BattleArenaRequest>>()
+            .add_message::<PlayerInputEvent<SurvivalRequest>>()
+            .add_message::<PlayerInputEvent<RankingRequest>>()
+            .add_systems(
+                Update,
+                (
+                    desk::open_and_close, desk::recheck_parties, desk::battle, desk::survival, desk::rankings,
+                    world::run, records::start, records::settle, world::travel,
+                )
+                    .chain(),
+            )
+            .add_systems(PostUpdate, world::leave_game);
+        for ref_id in [BATTLE_MANAGER, SURVIVAL_MANAGER] {
+            let npc = NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 1, travel: None };
+            app.world_mut().spawn((GameEntity { unique_id: ref_id, ref_id }, npc, place(TOWN, 500.)));
+        }
+        drop(guard);
+        let mut world = Self { app, runtime, ids: 0 };
+        world.step(0);
+        world
+    }
+
+    fn step(&mut self, secs: u64) {
+        let runtime = self.runtime.clone();
+        let _guard = runtime.enter();
+        self.app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(secs));
+        self.app.update();
+    }
+
+    fn player(&mut self) -> (Entity, DetachedPeer) {
+        self.ids += 1;
+        let id = self.ids;
+        let (connection, peer) = Connection::detached();
+        let mut player = Player::for_test(&format!("p{id}"));
+        (player.character.id, player.user.id) = (id, id as i32);
+        let entity = self
+            .app
+            .world_mut()
+            .spawn((
+                (player, GameEntity { unique_id: id, ref_id: 1907 }, place(TOWN, 510.), Client(connection)),
+                (Health::new(100), Leveled::new(50, 50), Visibility::with_radius(500.)),
+                (GoalTracker::default(), AgentStateQueue::default()),
+            ))
+            .id();
+        (entity, peer)
+    }
+
+    fn send<T: Send + Sync + 'static>(&mut self, player: Entity, input: T) {
+        self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
+        self.step(0);
+    }
+
+    fn register(&mut self, player: Entity, kind: u8) {
+        self.send(player, BattleArenaRequest::Register { kind, rule: REGISTER_SCORE, members: vec![] });
+    }
+
+    fn join(&mut self, player: Entity, kind: u8, matching: u8) {
+        self.send(player, SurvivalRequest { action: SurvivalRequest::JOIN, kind, matching });
+    }
+
+    /// What the client and `finish_reset` do together.
+    fn arrive(&mut self, player: Entity, region: u16) {
+        let mut player = self.app.world_mut().entity_mut(player);
+        player.insert(place(region, 500.)).remove::<Recovery>();
+        player.get_mut::<Player>().unwrap().character.state = SpawningState::Finished;
+        player.get_mut::<Health>().unwrap().current_health = 100;
+    }
+
+    fn die(&mut self, player: Entity, killer: Entity) {
+        let world = self.app.world_mut();
+        world.get_mut::<Health>(player).unwrap().current_health = 0;
+        let [died, killer] = [player, killer].map(|e| EntityReference(e, *world.get::<GameEntity>(e).unwrap()));
+        world.write_message(EntityDeath { died, killer: Some(killer) });
+        self.step(0);
+    }
+
+    fn opposed(&self, one: Entity, other: Entity) -> bool {
+        let sides = |player| self.app.world().get::<Contests>(player).unwrap();
+        sides(one).opposes(sides(other))
+    }
+
+    fn matches(&self) -> usize {
+        self.app.world().resource::<Arena>().matches.len()
+    }
+
+    fn loading(&self, player: Entity) -> bool {
+        self.app.world().get::<Recovery>(player).is_some()
+    }
+
+    /// Two players wait in the small arena of the battle arena.
+    fn battle() -> (Self, [Entity; 2], [DetachedPeer; 2]) {
+        let mut world = Self::new("19:00:00");
+        let ((a, one), (b, two)) = (world.player(), world.player());
+        world.register(a, 0);
+        world.register(b, 0);
+        world.step(600);
+        assert_eq!(world.matches(), 1);
+        world.step(10);
+        (world, [a, b], [one, two])
+    }
+}
+
+fn battle_events(peer: &DetachedPeer) -> Vec<BattleArenaEvent> {
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.as_packet::<BattleArenaEvent>().cloned()).collect()
+}
+
+fn notices(peer: &DetachedPeer) -> Vec<BattleArenaNotice> {
+    let notice = |event| match event {
+        BattleArenaEvent::Notice(notice) => Some(notice),
+        _ => None,
+    };
+    battle_events(peer).into_iter().filter_map(notice).collect()
+}
+
+fn replies(peer: &DetachedPeer) -> Vec<SurvivalReply> {
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.as_packet::<SurvivalReply>().copied()).collect()
+}
+
+#[test]
+fn a_battle_takes_both_teams_there_and_back() {
+    let (mut world, [a, b], [one, two]) = World::battle();
+    for (player, peer) in [(a, &one), (b, &two)] {
+        assert!(world.loading(player));
+        let resets: Vec<_> =
+            std::iter::from_fn(|| peer.sent()).filter_map(|p| p.as_packet::<WorldReset>().copied()).collect();
+        assert_eq!(resets.iter().map(|reset| reset.region).collect::<Vec<_>>(), [29910]);
+        world.arrive(player, 29910);
+    }
+    world.step(0);
+    assert!(matches!(battle_events(&one)[..], [BattleArenaEvent::Entered { kind: ArenaType::Random, .. }]));
+    assert!(!world.opposed(a, b), "nobody fights before the start");
+    world.step(60);
+    assert!(world.opposed(a, b));
+    world.die(b, a);
+    assert!(notices(&one).contains(&BattleArenaNotice::PointsGained { points: 6 }));
+    world.step(10);
+    assert!(world.loading(b), "the dead come back by themselves");
+    world.arrive(b, 29910);
+    world.step(600);
+    assert!(!world.opposed(a, b), "the fight ends with the match");
+    world.step(10);
+    assert!(world.loading(a) && world.loading(b));
+    for player in [a, b] {
+        world.arrive(player, TOWN);
+    }
+    world.step(0);
+    for player in [a, b] {
+        assert!(world.app.world().get::<Contestant>(player).is_none() && !world.loading(player));
+    }
+    assert_eq!(world.matches(), 0);
+    // Parties take their turn next.
+    let running = world.app.world().resource::<Arena>().battle.as_ref().unwrap().kind;
+    assert_eq!(running, ArenaType::Party);
+}
+
+#[test]
+fn registration_is_refused_with_the_right_reason() {
+    let mut world = World::new("19:00:00");
+    let (a, peer) = world.player();
+    for (kind, rule) in [(1, REGISTER_SCORE), (9, REGISTER_SCORE), (0, 2)] {
+        world.send(a, BattleArenaRequest::Register { kind, rule, members: vec![] });
+        assert_eq!(notices(&peer), [BattleArenaNotice::Closed], "{kind} {rule}");
+    }
+    world.send(a, BattleArenaRequest::Cancel);
+    assert_eq!(notices(&peer), [BattleArenaNotice::NotRegistered]);
+    let refused = |world: &mut World, change: &dyn Fn(&mut EntityWorldMut), expected| {
+        change(&mut world.app.world_mut().entity_mut(a));
+        world.register(a, 0);
+        assert_eq!(notices(&peer), [expected]);
+        assert!(world.app.world().resource::<Arena>().units.is_empty());
+        let mut player = world.app.world_mut().entity_mut(a);
+        player.insert((place(TOWN, 510.), Health::new(100), Leveled::new(50, 50), FreePvp::default()));
+        player.remove::<Recovery>().get_mut::<Player>().unwrap().character.state = SpawningState::Finished;
+    };
+    let situation = BattleArenaNotice::Situation;
+    refused(&mut world, &|p| { p.insert(Leveled::new(19, 19)); }, BattleArenaNotice::Level);
+    refused(&mut world, &|p| { p.insert(FreePvp::in_team(1)); }, situation.clone());
+    refused(&mut world, &|p| { p.insert(place(TOWN, 1900.)); }, situation.clone());
+    refused(&mut world, &|p| { p.insert(Recovery::for_test()); }, situation.clone());
+    refused(&mut world, &|p| { p.get_mut::<Health>().unwrap().current_health = 0; }, situation.clone());
+    refused(&mut world, &|p| { p.get_mut::<Player>().unwrap().character.state = SpawningState::Loading; }, situation);
+    world.register(a, 0);
+    world.register(a, 0);
+    let action = BattleArenaNotice::REGISTERED;
+    let kind = ArenaType::Random;
+    assert_eq!(
+        notices(&peer),
+        [BattleArenaNotice::Registration { action, kind }, BattleArenaNotice::AlreadyRegistered { kind }]
+    );
+    // One registration at a time, also across the two arenas.
+    world.join(a, PARTY, 0);
+    world.send(a, BattleArenaRequest::Cancel);
+    assert_eq!(notices(&peer), [BattleArenaNotice::Registration { action: BattleArenaNotice::CANCELLED, kind }]);
+}
+
+#[test]
+fn nothing_opens_outside_the_hours_or_while_switched_off() {
+    let mut world = World::new("18:59:59");
+    let (a, peer) = world.player();
+    world.register(a, 0);
+    assert_eq!(notices(&peer), [BattleArenaNotice::Closed]);
+    world.join(a, PARTY, 0);
+    let closed = SurvivalReply::Join(JoinResult::Failure { error: codes::NOT_OPEN });
+    assert_eq!(replies(&peer), [closed]);
+    let mut world = World::new("19:00:00");
+    let (a, peer) = world.player();
+    let mut settings = world.app.world_mut().resource_mut::<GameConfig>();
+    (settings.systems.battle_arena, settings.systems.survival_arena) = (false, false);
+    world.register(a, 0);
+    world.join(a, PARTY, 0);
+    world.send(a, RankingRequest::Current { kind: 0 });
+    let sent = std::iter::from_fn(|| peer.sent())
+        .filter(|p| p.as_packet::<SurvivalReply>().is_some() || p.as_packet::<BattleArenaEvent>().is_some())
+        .count();
+    assert_eq!(sent, 0);
+}
+
+#[test]
+fn a_single_player_finds_no_match() {
+    let mut world = World::new("19:00:00");
+    let (a, peer) = world.player();
+    world.register(a, 0);
+    battle_events(&peer);
+    world.step(600);
+    let kind = ArenaType::Random;
+    assert!(notices(&peer).contains(&BattleArenaNotice::TooFewPlayers { kind }));
+    assert_eq!(world.matches(), 0);
+    assert!(!world.loading(a));
+}
+
+#[test]
+fn only_the_leader_registers_a_party_and_any_member_may_cancel() {
+    let mut world = World::new("19:00:00");
+    let ((a, one), (b, two)) = (world.player(), world.player());
+    world.join(a, PARTY, 0);
+    let refused = |error| SurvivalReply::Join(JoinResult::Failure { error });
+    assert_eq!(replies(&one), [refused(codes::NO_PARTY)]);
+    world.app.insert_resource(Parties::for_test(&[a, b], 0));
+    world.join(b, PARTY, 0);
+    assert_eq!(replies(&two), [refused(codes::NEED_LEADER)]);
+    // A member in the field is not pulled away.
+    world.app.world_mut().entity_mut(b).insert(place(24000, 500.));
+    world.join(a, PARTY, 0);
+    assert_eq!(replies(&one), [refused(codes::SITUATION)]);
+    world.app.world_mut().entity_mut(b).insert(place(TOWN, 900.));
+    world.join(a, PARTY, 0);
+    // The client of a member would otherwise read solo messages after a solo match.
+    let joined = SurvivalReply::Join(JoinResult::Success { kind: PARTY, matching: 0, running: 1, waiting: 2 });
+    assert_eq!((replies(&one), replies(&two)), (vec![joined], vec![joined]));
+    world.send(b, SurvivalRequest { action: SurvivalRequest::CANCEL, kind: 0, matching: 0 });
+    let cancelled = SurvivalReply::Cancel(CancelResult::Success { kind: 0, matching: 0 });
+    assert_eq!((replies(&one), replies(&two)), (vec![cancelled], vec![cancelled]));
+}
+
+#[test]
+fn a_solo_match_runs_to_its_result() {
+    let mut world = World::new("20:30:00");
+    let ((a, one), (b, _two)) = (world.player(), world.player());
+    world.join(a, SOLO, 0);
+    world.join(b, SOLO, 0);
+    world.step(120);
+    world.step(10);
+    for player in [a, b] {
+        assert!(world.loading(player));
+        world.arrive(player, 25580);
+    }
+    world.step(0);
+    world.step(60);
+    assert!(world.opposed(a, b), "everybody is alone");
+    world.die(b, a);
+    world.step(0);
+    // The database is away, so the result comes without a tally, once every
+    // attempt has failed.
+    let mut events = Vec::new();
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(50));
+        world.step(0);
+        events.extend(std::iter::from_fn(|| one.sent()).filter_map(|p| p.as_packet::<SurvivalEvent>().cloned()));
+        if events.iter().any(|event| matches!(event, SurvivalEvent::Result(_))) {
+            break;
+        }
+    }
+    use silkroad_protocol::survival_arena::SurvivalResult::Solo;
+    assert!(events.iter().any(|event| matches!(event, SurvivalEvent::Result(Solo { result: 0, rank: 1, .. }))), "{events:?}");
+    world.step(10);
+    assert!(world.loading(a) && world.loading(b) && world.matches() == 0);
+}
+
+#[test]
+fn leaving_or_disconnecting_ends_the_match_and_never_saves_the_arena() {
+    let (mut world, [a, b], _peers) = World::battle();
+    world.arrive(a, 29910);
+    world.arrive(b, 29910);
+    world.step(0);
+    world.step(60);
+    world.app.world_mut().get_mut::<Health>(b).unwrap().current_health = 0;
+    world.app.world_mut().write_message(ClientDisconnectedEvent(b));
+    world.step(0);
+    let left = world.app.world().entity(b);
+    assert_eq!(left.get::<Position>().unwrap().location().region().id(), TOWN);
+    assert_eq!(left.get::<Health>().unwrap().current_health, 100);
+    world.app.world_mut().despawn(b);
+    world.step(0);
+    world.step(10);
+    assert!(world.loading(a) && world.matches() == 0, "the other one goes home");
+
+    // A return scroll is a way out as well.
+    let (mut world, [a, b], _peers) = World::battle();
+    world.arrive(a, 29910);
+    world.arrive(b, 29910);
+    world.step(0);
+    world.step(60);
+    world.arrive(b, TOWN);
+    world.step(0);
+    assert!(world.app.world().get::<Contestant>(b).is_none() && !world.loading(b));
+    assert!(!world.opposed(a, b));
+}
+
+#[test]
+fn a_connection_lost_on_the_way_home_does_not_save_an_arena_death() {
+    let (mut world, [a, b], _peers) = World::battle();
+    world.arrive(a, 29910);
+    world.arrive(b, 29910);
+    world.step(0);
+    world.step(60);
+    world.step(595);
+    world.die(b, a);
+    world.step(5);
+    world.step(10);
+    assert!(world.loading(b) && world.matches() == 0);
+    assert_eq!(world.app.world().get::<Health>(b).unwrap().current_health, 0);
+    world.app.world_mut().write_message(ClientDisconnectedEvent(b));
+    world.step(0);
+    let left = world.app.world().entity(b);
+    assert_eq!(left.get::<Position>().unwrap().location().region().id(), TOWN);
+    assert_eq!(left.get::<Health>().unwrap().current_health, 100);
+}
+
+#[test]
+fn a_dismissed_member_is_neither_taken_along_nor_able_to_cancel() {
+    let mut world = World::new("19:00:00");
+    let ((a, one), (b, two), (c, three)) = (world.player(), world.player(), world.player());
+    world.app.insert_resource(Parties::for_test(&[a, b, c], 0));
+    world.join(a, PARTY, 0);
+    for peer in [&one, &two, &three] {
+        assert!(matches!(replies(peer)[..], [SurvivalReply::Join(JoinResult::Success { waiting: 3, .. })]));
+    }
+    world.app.insert_resource(Parties::for_test(&[a, b], 0));
+    world.send(c, SurvivalRequest { action: SurvivalRequest::CANCEL, kind: 0, matching: 0 });
+    let called_off = SurvivalReply::CalledOff { kind: PARTY, matching: 0, error: codes::ENTRY_CANCELLED };
+    let refused = SurvivalReply::Cancel(CancelResult::Failure { error: codes::SITUATION });
+    assert_eq!(replies(&three), [called_off, refused]);
+    assert_eq!((replies(&one), replies(&two)), (vec![], vec![]));
+    assert_eq!(world.app.world().resource::<Arena>().units[0].members, [a, b]);
+    // Without its leader the registration is worth nothing.
+    world.app.insert_resource(Parties::default());
+    world.step(0);
+    assert_eq!((replies(&one), replies(&two)), (vec![called_off], vec![called_off]));
+    assert!(world.app.world().resource::<Arena>().units.is_empty());
+}
+
+#[test]
+fn the_reply_counts_the_waiting_players_of_the_same_match() {
+    let mut world = World::new("20:30:00");
+    let ((a, one), (b, two), (c, three)) = (world.player(), world.player(), world.player());
+    world.join(a, SOLO, 0);
+    world.join(b, SOLO, 1);
+    world.join(c, SOLO, 0);
+    let count = |peer| match replies(peer)[..] {
+        [SurvivalReply::Join(JoinResult::Success { waiting, .. })] => waiting,
+        ref other => panic!("{other:?}"),
+    };
+    assert_eq!([count(&one), count(&two), count(&three)], [1, 1, 2]);
+}
+
+#[test]
+fn closing_time_calls_off_who_waits_and_lets_a_match_go_on() {
+    let mut world = World::new("21:59:00");
+    let ((a, _one), (b, _two), (c, three)) = (world.player(), world.player(), world.player());
+    let fight = Duration::from_secs(300);
+    let mut arena = world.app.world_mut().resource_mut::<Arena>();
+    let member = |player, id: u32| matches::Member::new(player, id as i32, id, id, "p".into());
+    let teams = [vec![member(a, 1)], vec![member(b, 2)]];
+    arena.matches.push(Match::new(9, Game::Party(0), 0, teams, fight, Duration::ZERO, &mut Vec::new()));
+    arena.units.push(Unit { game: Game::Solo(1), members: vec![c], levels: 50, since: Duration::ZERO });
+    world.app.insert_resource(Clock(at("22:00:00")));
+    world.step(0);
+    assert_eq!(replies(&three), [SurvivalReply::CalledOff { kind: SOLO, matching: 1, error: codes::ENTRY_CANCELLED }]);
+    world.join(c, SOLO, 1);
+    assert_eq!(replies(&three), [SurvivalReply::Join(JoinResult::Failure { error: codes::NOT_OPEN })]);
+    world.step(10);
+    assert!(world.loading(a) && world.loading(b) && world.matches() == 1);
+}
+
+#[test]
+fn whoever_became_busy_after_the_call_stays_where_they_are() {
+    let mut world = World::new("19:00:00");
+    let ((a, _one), (b, two)) = (world.player(), world.player());
+    world.register(a, 0);
+    world.register(b, 0);
+    world.step(600);
+    world.app.world_mut().entity_mut(b).insert(place(24000, 500.));
+    world.step(10);
+    assert!(!world.loading(b));
+    let kind = ArenaType::Random;
+    assert!(notices(&two).contains(&BattleArenaNotice::EntryFailed { kind }));
+    world.arrive(a, 29910);
+    world.step(0);
+    assert!(world.loading(a), "without opponents the other one returns at once");
+    assert_eq!(world.matches(), 0);
+}
+
+#[test]
+fn the_menus_follow_the_state() {
+    let mut world = World::new("20:30:00");
+    let (a, _peer) = world.player();
+    let mut managers = world.app.world_mut().query_filtered::<Entity, With<NPC>>();
+    let managers: Vec<_> = managers.iter(world.app.world()).collect();
+    let menus = |world: &mut World| {
+        let managers = managers.clone();
+        let read = move |menus: Menus| [menus.menu(a, managers[0], 1), menus.menu(a, managers[1], 1), menus.menu(a, a, 1)];
+        bevy::ecs::system::RunSystemOnce::run_system_once(world.app.world_mut(), read).unwrap()
+    };
+    let [battle, survival, other] = menus(&mut world);
+    assert_eq!((battle.option_mask, battle.battle_arena), (1 | 1 << 0x1f, 0x20));
+    assert_eq!(survival.option_mask, 1 | 1 << 0x37);
+    let entries = survival.survival_arena.unwrap().entries;
+    let open = |state| Some(SurvivalMenuOpen { state, closes: Some(21 * 3600) });
+    assert_eq!((entries[0].open, entries[1].open), (None, open(0)), "0 offers to join");
+    assert_eq!(other, StandardNpcTargetMenu::new(1));
+    world.register(a, 0);
+    let [battle, survival, _] = menus(&mut world);
+    assert_eq!(battle.battle_arena, 0x8020);
+    assert_eq!(survival.survival_arena.unwrap().entries[1].open, open(0), "the other arena is no reason to cancel");
+    world.send(a, BattleArenaRequest::Cancel);
+    world.join(a, SOLO, 0);
+    let entries = menus(&mut world)[1].survival_arena.clone().unwrap().entries;
+    assert_eq!((entries[0].open, entries[1].open), (None, open(1)), "anything else offers to cancel");
+    let mut settings = world.app.world_mut().resource_mut::<GameConfig>();
+    (settings.systems.battle_arena, settings.systems.survival_arena) = (false, false);
+    let [battle, survival, _] = menus(&mut world);
+    assert_eq!((battle.option_mask, survival.option_mask), (1, 1));
+    assert!(survival.survival_arena.unwrap().entries.iter().all(|entry| entry.open.is_none()));
+}
+
+#[test]
+fn the_survival_kinds_take_turns_until_the_end() {
+    let end = at("22:00:00");
+    for (now, kind, until) in [
+        ("19:00:00", PARTY, "20:00:00"),
+        ("19:59:59", PARTY, "20:00:00"),
+        ("20:00:00", SOLO, "21:00:00"),
+        ("21:00:00", PARTY, "22:00:00"),
+        ("21:59:59", PARTY, "22:00:00"),
+    ] {
+        assert_eq!(survival_turn(at(now), end), (kind, at(until)), "{now}");
+    }
+}

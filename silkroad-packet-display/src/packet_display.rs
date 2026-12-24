@@ -4,11 +4,11 @@ use silkroad_gateway_protocol::{
     SecurityCodeInput, SecurityCodeResponse, ShardListRequest, ShardListResponse,
 };
 use silkroad_protocol::auth::{
-    AuthRequest, AuthResponse, Disconnect, LogoutFinished, LogoutRequest, LogoutResponse, UnknownLargePacket,
+    AuthRequest, AuthResponse, Disconnect, LogoutFinished, LogoutRequest, LogoutResponse,
 };
 use silkroad_protocol::character::{
     CharacterJoinRequest, CharacterJoinResponse, CharacterListRequest, CharacterListResponse, CharacterStatsMessage,
-    FinishLoading, MacroStatus, UnknownPacket, UnknownPacket2,
+    FinishLoading, MacroStatus,
 };
 use silkroad_protocol::chat::ChatMessage;
 use silkroad_protocol::crafting::KnownRecipes;
@@ -26,6 +26,7 @@ use silkroad_protocol::quest::{
     AbandonQuest, AbandonQuestResult, QuestDialogue, QuestDialogueSelection, QuestMapMarker, QuestNotice,
     QuestProgressUpdate, RemoveQuestMarker,
 };
+use silkroad_protocol::titles::{AchievementUpdate, TitleResponse, TitleUpdate};
 use silkroad_protocol::skill::{HotbarUpdate, LearnSkill, LevelUpMastery};
 use silkroad_protocol::spawn::{
     CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart, EntityDespawn, EntitySpawn, GroupEntitySpawnData,
@@ -163,7 +164,7 @@ pub(crate) fn display_packet(packet: DynamicPacket) {
             GroupEntitySpawnStart,
             GroupEntitySpawnData,
             GroupEntitySpawnEnd,
-            UnknownLargePacket,
+            AchievementUpdate,
             AuthResponse,
             CharacterListResponse,
             CharacterSpawnStart,
@@ -172,8 +173,8 @@ pub(crate) fn display_packet(packet: DynamicPacket) {
             CelestialUpdate,
             MacroStatus,
             LunarEventInfo,
-            UnknownPacket,
-            UnknownPacket2,
+            TitleUpdate,
+            TitleResponse,
             CharacterStatsMessage,
             CharacterEquipmentUpdate,
             CharacterEquipmentRemove,

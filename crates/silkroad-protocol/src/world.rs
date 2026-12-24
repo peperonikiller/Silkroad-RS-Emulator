@@ -141,11 +141,54 @@ pub struct TargetNPCData {
     talk_options: Option<InteractOptions>,
 }
 
-#[derive(Clone, Deserialize, Serialize, ByteSize, Debug, PartialEq, Eq)]
+/// Reader 00DC6520. The mask and the kind of NPC decide about the middle parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StandardNpcTargetMenu {
     pub option_mask: u64,
     pub flag_war: u8,
+    /// Read exactly when the mask has the battle arena bit. The second word that
+    /// follows is a mask of the Muhan battle entries, always 0.
+    pub battle_arena: u16,
+    /// Read exactly for `NPC_SURVIVAL_ARENA_MANAGER`.
+    pub survival_arena: Option<SurvivalMenu>,
+    /// Read exactly for the specialty traders, see `is_specialty_trader`. 0 or
+    /// 1. What it switches is unknown (009256F0).
+    pub trader: Option<u8>,
+    /// Percent. The client reads it only for an NPC that pays taxes to a
+    /// fortress (00DC7374) and ignores it for all others.
     pub fortress_tax: i16,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenu {
+    pub entries: Vec<SurvivalMenuEntry>,
+}
+
+/// One kind of survival arena in the menu of its manager.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenuEntry {
+    /// 0 party, 1 solo.
+    pub kind: u8,
+    pub open: Option<SurvivalMenuOpen>,
+    /// Past seasons that the ranking window offers. 0 and 0 offers none, and
+    /// the window calls the current one season 1 (00E310F0).
+    pub first_season: u16,
+    pub last_season: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
+pub struct SurvivalMenuOpen {
+    /// The menu offers to join at 0 and to cancel at anything else (00D1C930).
+    pub state: u8,
+    /// Seconds after midnight.
+    pub closes: Option<u32>,
+}
+
+/// The list in 00D98E70.
+pub fn is_specialty_trader(code_name: &str) -> bool {
+    let name = code_name.strip_prefix("NPC_");
+    let town = name.and_then(|name| name.strip_suffix("_COMMERCE1").or_else(|| name.strip_suffix("_COMMERCE2")));
+    matches!(town, Some("CH" | "WC" | "EU" | "CA" | "KT" | "SD" | "JUPITER" | "AR"))
 }
 
 impl StandardNpcTargetMenu {
@@ -153,8 +196,71 @@ impl StandardNpcTargetMenu {
         Self {
             option_mask,
             flag_war: 0,
+            battle_arena: 0,
+            survival_arena: None,
+            trader: None,
             fortress_tax: 0,
         }
+    }
+
+    fn has_battle_arena(&self) -> bool {
+        self.option_mask & (1 << crate::battle_arena::NPC_MENU_BIT_BATTLE_ARENA) != 0
+    }
+}
+
+impl ByteSize for StandardNpcTargetMenu {
+    fn byte_size(&self) -> usize {
+        let arena = if self.has_battle_arena() { 4 } else { 0 };
+        11 + arena + self.survival_arena.as_ref().map_or(0, ByteSize::byte_size) + usize::from(self.trader.is_some())
+    }
+}
+
+impl Serialize for StandardNpcTargetMenu {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.option_mask.write_to(writer, ctx)?;
+        self.flag_war.write_to(writer, ctx)?;
+        if self.has_battle_arena() {
+            self.battle_arena.write_to(writer, ctx)?;
+            0u16.write_to(writer, ctx)?;
+        }
+        if let Some(entries) = &self.survival_arena {
+            entries.write_to(writer, ctx)?;
+        }
+        self.trader.map_or(Ok(()), |trader| trader.write_to(writer, ctx))?;
+        self.fortress_tax.write_to(writer, ctx)
+    }
+}
+
+// B045 omits the model ID. Use the spawn catalog and the same Media data
+// that identifies specialty traders on the server.
+static TRADER_REFS: std::sync::OnceLock<std::collections::HashSet<u32>> = std::sync::OnceLock::new();
+pub const SURVIVAL_MANAGER_REF: u32 = 41224;
+
+pub fn register_trader_refs<'a>(models: impl Iterator<Item = (u32, &'a str)>) {
+    TRADER_REFS.get_or_init(|| models.filter(|(_, name)| is_specialty_trader(name)).map(|(id, _)| id).collect());
+}
+
+impl Deserialize for StandardNpcTargetMenu {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        Self::read_for(reader, ctx, 0)
+    }
+}
+
+impl StandardNpcTargetMenu {
+    fn read_for<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext, ref_id: u32) -> Result<Self, SerializationError> {
+        let mut menu = Self::new(u64::read_from(reader, ctx)?);
+        menu.flag_war = u8::read_from(reader, ctx)?;
+        if menu.has_battle_arena() {
+            menu.battle_arena = u16::read_from(reader, ctx)?;
+            u16::read_from(reader, ctx)?;
+        }
+        if ref_id == SURVIVAL_MANAGER_REF {
+            menu.survival_arena = Some(SurvivalMenu::read_from(reader, ctx)?);
+        } else if TRADER_REFS.get().is_some_and(|refs| refs.contains(&ref_id)) {
+            menu.trader = Some(u8::read_from(reader, ctx)?);
+        }
+        menu.fortress_tax = i16::read_from(reader, ctx)?;
+        Ok(menu)
     }
 }
 
@@ -190,6 +296,8 @@ pub struct TargetSuccessData {
     npc_data: Option<TargetNPCData>,
     standard_npc_menu: Option<StandardNpcTargetMenu>,
     gate_menu: Option<(u64, Option<u16>)>,
+    /// Menu options of a transport. They follow the health.
+    transport_menu: Option<u64>,
 }
 
 impl TargetSuccessData {
@@ -240,6 +348,15 @@ impl TargetSuccessData {
             });
         }
 
+        let transport_expected = kind == WireEntityKind::Other;
+        if self.transport_menu.is_some() != transport_expected {
+            return Err(SerializationError::ConditionalPresenceMismatch {
+                field: "transport_menu",
+                condition: transport_expected,
+                present: self.transport_menu.is_some(),
+            });
+        }
+
         Ok(())
     }
 
@@ -255,12 +372,13 @@ impl TargetSuccessData {
 impl ByteSize for TargetSuccessData {
     fn byte_size(&self) -> usize {
         self.unique_id.byte_size()
-            + 1
+            + usize::from(self.gate_menu.is_none())
             + self.health.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.monster_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.npc_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.standard_npc_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
+            + self.transport_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
     }
 }
 
@@ -270,11 +388,13 @@ impl Serialize for TargetSuccessData {
         self.validate_contextual_fields(kind)?;
 
         self.unique_id.write_to(writer, ctx)?;
+        // Only characters have the mask in front of their health (`00DC6520`).
         match self.health {
             Some(health) => {
                 1u8.write_to(writer, ctx)?;
                 health.write_to(writer, ctx)?;
             },
+            None if matches!(kind, WireEntityKind::TeleportGate { .. }) => {},
             None => 0u8.write_to(writer, ctx)?,
         }
 
@@ -308,7 +428,10 @@ impl Serialize for TargetSuccessData {
                     tax.write_to(writer, ctx)?;
                 }
             },
-            WireEntityKind::Other => {},
+            WireEntityKind::Other => self
+                .transport_menu
+                .expect("validated transport menu")
+                .write_to(writer, ctx)?,
         }
 
         Ok(())
@@ -321,7 +444,18 @@ impl Deserialize for TargetSuccessData {
         Self: Sized,
     {
         let unique_id = u32::read_from(reader, ctx)?;
-        let health = match u8::read_from(reader, ctx)? {
+        let record = WireEntityCatalog::for_context(ctx)
+            .lookup(unique_id)
+            .ok_or(SerializationError::UnknownVariation(
+                u64::from(unique_id),
+                "WireEntityCatalog unique_id",
+            ))?;
+        let kind = record.kind;
+        let mask = match kind {
+            WireEntityKind::TeleportGate { .. } => 0,
+            _ => u8::read_from(reader, ctx)?,
+        };
+        let health = match mask {
             0 => None,
             1 => Some(u32::read_from(reader, ctx)?),
             value => {
@@ -332,14 +466,6 @@ impl Deserialize for TargetSuccessData {
             },
         };
 
-        let kind = WireEntityCatalog::for_context(ctx)
-            .lookup(unique_id)
-            .map(|record| record.kind)
-            .ok_or(SerializationError::UnknownVariation(
-                u64::from(unique_id),
-                "WireEntityCatalog unique_id",
-            ))?;
-
         let mut result = Self {
             unique_id,
             health,
@@ -347,19 +473,20 @@ impl Deserialize for TargetSuccessData {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         match kind {
             WireEntityKind::Monster => result.monster_data = Some(TargetMonsterData::read_from(reader, ctx)?),
             WireEntityKind::Npc => result.npc_data = Some(TargetNPCData::read_from(reader, ctx)?),
             WireEntityKind::StandardNpc => {
-                result.standard_npc_menu = Some(StandardNpcTargetMenu::read_from(reader, ctx)?);
+                result.standard_npc_menu = Some(StandardNpcTargetMenu::read_for(reader, ctx, record.ref_id)?);
             },
             WireEntityKind::TeleportGate { has_tax } => {
                 let menu = u64::read_from(reader, ctx)?;
                 let tax = if has_tax { Some(u16::read_from(reader, ctx)?) } else { None };
                 result.gate_menu = Some((menu, tax));
             },
-            WireEntityKind::Other => {},
+            WireEntityKind::Other => result.transport_menu = Some(u64::read_from(reader, ctx)?),
         }
         Ok(result)
     }
@@ -378,6 +505,21 @@ impl TargetEntityResult {
         TargetEntityResult::Failure { error }
     }
 
+    /// A transport: the health and 64 menu options, none of them set (00DC6520).
+    /// The monster's extra u32 is absent. The u16 at the end belongs to objects
+    /// of a fortress town, and no transport is one.
+    pub fn success_transport(unique_id: u32, health: u32) -> Self {
+        TargetEntityResult::Success(TargetSuccessData {
+            unique_id,
+            health: Some(health),
+            monster_data: None,
+            npc_data: None,
+            standard_npc_menu: None,
+            gate_menu: None,
+            transport_menu: Some(0),
+        })
+    }
+
     pub fn success_monster(unique_id: u32, health: u32) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
@@ -392,9 +534,11 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         })
     }
 
+    #[cfg(not(feature = "v657"))]
     pub fn success_npc(unique_id: u32) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
@@ -405,6 +549,7 @@ impl TargetEntityResult {
             }),
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         })
     }
 
@@ -417,14 +562,26 @@ impl TargetEntityResult {
     }
 
     pub fn success_standard_npc_with_mask(unique_id: u32, option_mask: u64) -> Self {
+        Self::success_standard_npc_with_menu(unique_id, StandardNpcTargetMenu::new(option_mask))
+    }
+
+    pub fn success_standard_npc_with_menu(unique_id: u32, menu: StandardNpcTargetMenu) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
             health: None,
             monster_data: None,
             npc_data: None,
-            standard_npc_menu: Some(StandardNpcTargetMenu::new(option_mask)),
+            standard_npc_menu: Some(menu),
             gate_menu: None,
+            transport_menu: None,
         })
+    }
+
+    pub fn with_fortress_tax(mut self, percent: i16) -> Self {
+        if let Self::Success(TargetSuccessData { standard_npc_menu: Some(menu), .. }) = &mut self {
+            menu.fortress_tax = percent;
+        }
+        self
     }
 
     pub fn success_teleport_gate(unique_id: u32, menu: u64, tax: Option<u16>) -> Self {
@@ -435,6 +592,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: Some((menu, tax)),
+            transport_menu: None,
         })
     }
 }
@@ -597,6 +755,9 @@ pub enum GameNotification {
     UniqueSpawned { ref_id: u32 },
     #[silkroad(value = 0xc06)]
     UniqueKilled { ref_id: u32, player: String },
+    /// "After %d minute, instance dungeon will vanish." (00D9E880)
+    #[silkroad(value = 0xc1a)]
+    DungeonCloses { minutes: u8 },
 }
 
 impl GameNotification {
@@ -732,6 +893,10 @@ pub enum EntityBarUpdateSource {
     LevelUp,
 }
 
+/// The client reads a level only for these state bits (009E0C60). Bits 0 to 5,
+/// 12 and 23 have none. One byte too many would shift every level after it.
+pub const STATES_WITH_LEVEL: u32 = 0x017F_EFC0;
+
 // Maybe this should be a bitflag?
 #[derive(Serialize, ByteSize, Deserialize, Clone, Debug)]
 pub enum EntityBarUpdates {
@@ -746,7 +911,8 @@ pub enum EntityBarUpdates {
     #[silkroad(value = 4)]
     Status {
         effects: u32,
-        #[silkroad(list_type = "calculated", calculate = "effects.count_ones()")]
+        /// Only for the bits of `STATES_WITH_LEVEL`. Use `EntityBarUpdates::status`.
+        #[silkroad(list_type = "calculated", calculate = "(effects & STATES_WITH_LEVEL).count_ones()")]
         levels: Vec<u8>,
     },
     #[silkroad(value = 5)]
@@ -759,6 +925,15 @@ pub struct EntityBarsUpdate {
     pub unique_id: u32,
     pub source: EntityBarUpdateSource,
     pub updates: EntityBarUpdates,
+}
+
+impl EntityBarUpdates {
+    /// `levels` holds one level for every set bit, from the lowest bit up.
+    pub fn status(effects: u32, levels: &[u8]) -> Self {
+        let bits = (0..u32::BITS).map(|bit| 1 << bit).filter(|bit| effects & bit != 0);
+        let shown = bits.zip(levels).filter(|(bit, _)| STATES_WITH_LEVEL & bit != 0);
+        Self::Status { effects, levels: shown.map(|(_, &level)| level).collect() }
+    }
 }
 
 impl EntityBarsUpdate {
@@ -1117,6 +1292,23 @@ mod tests {
     use crate::wire_entity::WireEntityCatalog;
     use std::io::Cursor;
 
+    #[test]
+    fn a_selected_transport_is_answered_with_its_health_and_an_empty_menu() {
+        let context = context_with(42, WireEntityKind::Other);
+        let mut bytes = BytesMut::new();
+        let reply = TargetEntityResult::success_transport(42, 700);
+        reply.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(&bytes[..], &[1, 42, 0, 0, 0, 1, 188, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(reply.byte_size(), bytes.len());
+
+        let mut rest = Cursor::new(&bytes);
+        let TargetEntityResult::Success(decoded) = TargetEntityResult::read_from(&mut rest, &context).unwrap() else {
+            panic!("expected successful target");
+        };
+        assert_eq!(rest.position(), bytes.len() as u64);
+        assert_eq!((decoded.health, decoded.transport_menu), (Some(700), Some(0)));
+    }
+
     fn context_with(unique_id: u32, kind: WireEntityKind) -> SerdeContext {
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context).record_spawn(unique_id, 1000, kind);
@@ -1216,6 +1408,7 @@ mod tests {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -1240,6 +1433,25 @@ mod tests {
         assert!(decoded.npc_data.is_none());
     }
 
+    #[cfg(feature = "v657")]
+    #[test]
+    fn pulleys_and_dungeon_stones_answer_like_every_npc() {
+        use silkroad_definitions::{type_id::ObjectType, TypeId};
+        for kind in 0..=3 {
+            let object = ObjectType::from_type_id(&TypeId(1, 2, 2, kind));
+            let kind = crate::spawn::wire_object_kind(object.as_ref());
+            assert_eq!(kind, WireEntityKind::StandardNpc);
+            let context = context_with(7, kind);
+            let target = TargetEntityResult::success_standard_npc_with_mask(7, 1);
+            let mut bytes = BytesMut::new();
+            target.write_to(&mut bytes, &context).unwrap();
+            // u32 ID, u8 mask, u64 menu, u8, and the tax that only taxed NPCs read.
+            assert_eq!(bytes.as_ref(), &[1, 7, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(target.byte_size(), bytes.len());
+        }
+    }
+
+    #[cfg(not(feature = "v657"))]
     #[test]
     fn npc_target_success_round_trips_without_a_wire_discriminator() {
         let context = context_with(7, WireEntityKind::Npc);
@@ -1252,6 +1464,7 @@ mod tests {
             }),
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -1292,6 +1505,58 @@ mod tests {
         assert_eq!(menu.fortress_tax, 0);
     }
 
+    /// 00D98E70 compares the code name with these 16 names.
+    #[test]
+    fn npc_spawn_determines_extra_menu_fields_before_tax() {
+        register_trader_refs([(7070, "NPC_CH_COMMERCE1")].into_iter());
+        let ctx = SerdeContext::default();
+        let catalog = WireEntityCatalog::install(&ctx);
+        for model in [7070, SURVIVAL_MANAGER_REF, 1000] {
+            catalog.record_spawn(7495, model, WireEntityKind::StandardNpc);
+            let mut menu = StandardNpcTargetMenu::new(3);
+            menu.fortress_tax = 7;
+            if model == 7070 {
+                menu.trader = Some(1);
+            } else if model == SURVIVAL_MANAGER_REF {
+                menu.survival_arena = Some(SurvivalMenu {
+                    entries: vec![SurvivalMenuEntry {
+                        kind: 1,
+                        open: Some(SurvivalMenuOpen { state: 0, closes: Some(77700) }),
+                        first_season: 1,
+                        last_season: 3,
+                    }],
+                });
+            }
+            let target = TargetEntityResult::success_standard_npc_with_menu(7495, menu.clone());
+            let mut bytes = BytesMut::new();
+            target.write_to(&mut bytes, &ctx).unwrap();
+            let mut reader = Cursor::new(&bytes);
+            let TargetEntityResult::Success(decoded) = TargetEntityResult::read_from(&mut reader, &ctx).unwrap() else {
+                panic!("expected successful selection");
+            };
+            assert_eq!(decoded.standard_npc_menu(), Some(&menu));
+            assert_eq!(reader.position() as usize, bytes.len());
+        }
+    }
+
+    #[test]
+    fn only_specialty_traders_carry_one_more_byte() {
+        for name in ["NPC_CH_COMMERCE1", "NPC_JUPITER_COMMERCE2", "NPC_AR_COMMERCE1"] {
+            assert!(is_specialty_trader(name), "{name}");
+        }
+        for name in ["NPC_CH_SMITH", "NPC_XX_COMMERCE1", "NPC_CH_COMMERCE3", "NPC_SURVIVAL_ARENA_MANAGER"] {
+            assert!(!is_specialty_trader(name), "{name}");
+        }
+        let context = context_with(7495, WireEntityKind::StandardNpc);
+        let mut menu = StandardNpcTargetMenu::new(3);
+        (menu.trader, menu.fortress_tax) = (Some(0), 7);
+        let target = TargetEntityResult::success_standard_npc_with_menu(7495, menu);
+        let mut bytes = BytesMut::new();
+        target.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes.as_ref(), &[1, 0x47, 0x1D, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0]);
+        assert_eq!(bytes.len(), target.byte_size());
+    }
+
     #[test]
     fn standard_smith_target_includes_repair_and_avatar_magic() {
         let context = context_with(7495, WireEntityKind::StandardNpc);
@@ -1300,12 +1565,12 @@ mod tests {
             | (1u64 << NPC_MENU_BIT_TALK_START)
             | (1u64 << NPC_MENU_BIT_REPAIR)
             | (1u64 << NPC_MENU_BIT_AVATAR_MAGIC);
-        let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask);
+        let target = TargetEntityResult::success_standard_npc_with_mask(7495, option_mask).with_fortress_tax(7);
         let mut bytes = BytesMut::new();
         target.write_to(&mut bytes, &context).unwrap();
         assert_eq!(
             bytes.as_ref(),
-            &[1, 0x47, 0x1D, 0, 0, 0, 0x17, 0, 0, 0x40, 0, 0, 0, 0, 0, 0, 0]
+            &[1, 0x47, 0x1D, 0, 0, 0, 0x17, 0, 0, 0x40, 0, 0, 0, 0, 0, 7, 0]
         );
         let TargetEntityResult::Success(decoded) =
             TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap()
@@ -1344,6 +1609,24 @@ mod tests {
     }
 
     #[test]
+    fn gates_have_no_health_mask_in_front_of_their_menu() {
+        for (tax, tail) in [(None, &[][..]), (Some(10), &[10, 0][..])] {
+            let context = context_with(42, WireEntityKind::TeleportGate { has_tax: tax.is_some() });
+            let result = TargetEntityResult::success_teleport_gate(42, 0x0102, tax);
+            let mut bytes = BytesMut::new();
+            result.write_to(&mut bytes, &context).unwrap();
+            assert_eq!(bytes.as_ref(), [&[1, 42, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0][..], tail].concat());
+            assert_eq!(result.byte_size(), bytes.len());
+            let mut rest = &bytes[..];
+            let TargetEntityResult::Success(gate) = TargetEntityResult::read_from(&mut rest, &context).unwrap() else {
+                panic!("a gate answers with a success");
+            };
+            assert!(rest.is_empty());
+            assert_eq!((gate.unique_id, gate.health, gate.gate_menu()), (42, None, Some((0x0102, tax))));
+        }
+    }
+
+    #[test]
     fn unknown_ids_fail_before_serialization_guesses_a_layout() {
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context);
@@ -1360,6 +1643,7 @@ mod tests {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         let mut bytes = BytesMut::new();
 

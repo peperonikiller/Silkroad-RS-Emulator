@@ -1,0 +1,595 @@
+//! Robbery with the systems in their real order. The test plays the database:
+//! `answer` decides how the oldest open write ended.
+use super::cargo_tests::*;
+use super::commands::{Effect, Pending, Ticket};
+use super::pet::Pet;
+use super::raid::{Cart, GoodsWanted};
+use super::tests::*;
+use super::world::Companions;
+use super::*;
+use crate::comp::damage::DamageReceiver;
+use crate::comp::drop::Drop;
+use crate::comp::gold::GoldPouch;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::npc::{NpcMenu, NPC};
+use crate::comp::player::Player;
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::{EntityReference, GameEntity, Health};
+use crate::agent::state::AgentStateQueue;
+use crate::event::{ClientDisconnectedEvent, DamageHitInstance, DamageOrigin, DamageReceiveEvent, EntityDeath, SkillDefinition};
+use crate::ext::{ActionIdCounter, Navmesh};
+use crate::game::contest::{ContestKind, Contests, Side};
+use crate::game::free_pvp::{Fighters, FreePvp};
+use crate::game::jobs::{dress_for_test, robbery, Career, Gain};
+use crate::game::target::{OpenShop, Target};
+use crate::persistence::WriteOutcome;
+use crate::sync::SynchronizationCollector;
+use crate::world::EntityLookup;
+use bevy::ecs::system::RunSystemOnce;
+use silkroad_protocol::inventory::{
+    InventoryOperation, InventoryOperationError as Error, InventoryOperationRequest as Operation,
+    InventoryOperationResponseData as Reply,
+};
+use silkroad_game_base::SpawningState;
+use silkroad_protocol::jobs::JobProgress;
+use silkroad_protocol::world::{EntityBarUpdates, EntityBarsUpdate};
+use skrillax_server::DetachedPeer;
+use std::time::Duration;
+
+const HUNTER: u8 = 3;
+const THIEF: u8 = 2;
+const SHOP: u32 = 9;
+
+fn road(robbery_on: bool) -> Game {
+    let mut game = Game::bare();
+    let mut config = GameConfig::default();
+    config.systems.job_robbery = robbery_on;
+    config.systems.job_progress = false;
+    game.app
+        .insert_resource(config)
+        .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+        .init_resource::<ActionIdCounter>()
+        .init_resource::<SynchronizationCollector>()
+        .init_resource::<crate::game::pulses::Pulses>()
+        .add_message::<DamageReceiveEvent>()
+        .add_message::<EntityDeath>();
+    install(&mut game.app);
+    game.app
+        .add_systems(Update, robbery::take_sides.run_if(robbery_enabled))
+        .add_systems(Update, crate::game::damage::handle_damage)
+        .add_systems(PostUpdate, crate::game::drop::create_drops);
+    game
+}
+
+impl Game {
+    /// Somebody in an outfit with a transport that carries these goods.
+    fn leader(&mut self, id: u32, kind: u8, cargo: &[(u8, Item)]) -> (Entity, DetachedPeer) {
+        let (player, peer) = self.join(id, &[(17, cart_scroll())]);
+        let mut pet = cart(3);
+        for &(slot, item) in cargo {
+            pet.bag.set(slot, Some(item));
+        }
+        pet.bag.take_changes();
+        self.app.world_mut().entity_mut(player).insert((
+            PetKeeper::new([pet]),
+            ActiveStatusEffects::default(),
+            AgentStateQueue::default(),
+            DamageReceiver::default(),
+        ));
+        dress_for_test(self.app.world_mut(), player, kind);
+        self.lead(player);
+        assert!(self.cart(player).is_some());
+        self.app.update();
+        sent(&peer);
+        (player, peer)
+    }
+
+    fn body(&mut self, owner: Entity) -> Option<EntityReference> {
+        let mut bodies = self.app.world_mut().query::<(Entity, &GameEntity, &Cart)>();
+        let bodies: Vec<_> = bodies.iter(self.app.world()).filter(|(.., cart)| cart.owner == owner).collect();
+        assert!(bodies.len() <= 1);
+        bodies.first().map(|(entity, object, _)| EntityReference(*entity, **object))
+    }
+
+    fn may_attack(&mut self, source: Entity, target: Entity) -> bool {
+        self.app.world_mut().run_system_once(move |fighters: Fighters| fighters.allowed(source, target)).unwrap()
+    }
+
+    fn strike(&mut self, source: Entity, owner: Entity, amount: u32) {
+        let target = self.body(owner).unwrap();
+        let source = EntityReference(source, *self.app.world().get::<GameEntity>(source).unwrap());
+        let skill = crate::game::status::tests::dummy_skill(silkroad_data::skilldata::SkillType::Action, vec![]);
+        let hit = DamageHitInstance { amount, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false };
+        self.app.world_mut().write_message(DamageReceiveEvent {
+            primary: target,
+            source,
+            target,
+            attack: SkillDefinition { origin: DamageOrigin::Direct, skill: Box::leak(Box::new(skill)), instance: 1, prepared: false },
+            hits: vec![hit],
+            threat_pct: 100,
+        });
+        self.app.update();
+    }
+
+    fn pending(&self) -> usize {
+        self.app.world().resource::<Pending>().0.len()
+    }
+
+    fn answer(&mut self, outcome: WriteOutcome) {
+        let (answer, result) = tokio::sync::oneshot::channel();
+        self.app.world_mut().resource_mut::<Pending>().0[0].result = Ticket::Bag(result);
+        assert!(answer.send(outcome).is_ok());
+        self.app.update();
+    }
+
+    /// The goods on the ground, and whether somebody is about to take them.
+    fn ground(&mut self) -> Vec<(u32, u16, bool)> {
+        let mut drops = self.app.world_mut().query::<&Drop>();
+        let mut found: Vec<_> = drops
+            .iter(self.app.world())
+            .map(|drop| (drop.item.reference.common.ref_id, drop.item.stack_size(), drop.claimed))
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    fn cargo(&self, player: Entity) -> Vec<(u8, u32, u16)> {
+        stacks(self.keeper(player).get(CART).unwrap())
+    }
+
+    fn pick_up(&mut self, player: Entity, drop: Entity) {
+        self.app.world_mut().entity_mut(player).insert(GoodsWanted(drop));
+        self.app.update();
+    }
+
+    fn pause(&mut self, seconds: u64) {
+        self.app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(seconds));
+        self.app.update();
+    }
+}
+
+fn load() -> [(u8, Item); 2] {
+    [(0, goods(30, 40)), (2, goods(31, 7))]
+}
+
+fn named(errors: &[Error]) -> Vec<String> {
+    errors.iter().map(|error| format!("{error:?}")).collect()
+}
+
+fn failures(peer: &DetachedPeer) -> Vec<String> {
+    sent(peer).into_iter().filter_map(|message| if let Sent::Bag(Err(error)) = message { Some(format!("{error:?}")) } else { None }).collect()
+}
+
+#[test]
+fn only_the_other_side_may_hit_a_transport_and_only_outside_towns() {
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    let (partner, _p) = game.leader(3, HUNTER, &[]);
+    let (civilian, _c) = game.join(4, &[]);
+    let (cart, stolen) = (game.body(hunter).unwrap().0, game.body(thief).unwrap().0);
+    assert!(game.may_attack(thief, cart) && game.may_attack(thief, hunter));
+    assert!(game.may_attack(hunter, stolen) && game.may_attack(partner, stolen));
+    for (source, target) in [(hunter, cart), (partner, cart), (civilian, cart), (thief, stolen), (civilian, hunter), (partner, hunter)] {
+        assert!(!game.may_attack(source, target));
+    }
+    // Monsters leave transports alone, and pets of other fights do not matter.
+    let beast = game.app.world_mut().spawn_empty().id();
+    assert!(!game.may_attack(beast, cart));
+    // Free PvP and other contests do not open a transport.
+    for (index, player) in [hunter, civilian].into_iter().enumerate() {
+        game.app.world_mut().entity_mut(player).insert(FreePvp::in_team(index as u8 + 1));
+        let entry = Side { kind: ContestKind::GuildWar, id: 1, side: index as u64 };
+        game.app.world_mut().get_mut::<Contests>(player).unwrap().join(entry);
+    }
+    assert!(game.may_attack(civilian, hunter) && !game.may_attack(civilian, cart));
+    // A town protects the transport, its owner and the attacker.
+    let town = silkroad_game_base::LocalPosition(25000.into(), cgmath::Vector3::new(500., 0., 500.)).to_global();
+    let town = crate::comp::pos::Position::new(town, silkroad_game_base::Heading(0.));
+    let old = game.app.world_mut().entity_mut(thief).insert(town).id();
+    assert!(!game.may_attack(old, cart));
+    game.app.world_mut().entity_mut(thief).insert(place(1000.0));
+    game.app.world_mut().get_mut::<Cart>(cart).unwrap().in_town = true;
+    assert!(!game.may_attack(thief, cart));
+    game.app.world_mut().get_mut::<Cart>(cart).unwrap().in_town = false;
+    // Without the outfit nobody takes part any more.
+    game.app.world_mut().entity_mut(thief).insert(main_bag(&[]));
+    game.app.update();
+    assert!(!game.may_attack(thief, cart) && !game.may_attack(thief, hunter));
+}
+
+#[test]
+fn without_the_switch_no_transport_can_be_hit() {
+    let mut game = road(false);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    assert!(game.body(hunter).is_none());
+    assert!(!game.may_attack(thief, hunter));
+}
+
+#[test]
+fn a_destroyed_transport_drops_its_goods_once_and_only_after_the_store() {
+    let mut game = road(true);
+    let (hunter, peer) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    game.strike(thief, hunter, 40);
+    let bars: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet::<EntityBarsUpdate>().ok()).collect();
+    assert!(matches!(bars[..], [EntityBarsUpdate { updates: EntityBarUpdates::HP { amount: 60 }, .. }]));
+    let uid = game.cart(hunter).unwrap();
+    // It cannot be sent away in a fight.
+    game.send(hunter, PetReleaseRequest { pet: uid });
+    assert_eq!(game.cart(hunter), Some(uid));
+
+    game.strike(thief, hunter, 1_000);
+    assert!(game.body(hunter).is_none());
+    game.app.update();
+    assert_eq!((game.pending(), game.ground()), (1, vec![]), "nothing falls before the store");
+    game.app.update();
+    assert_eq!(game.pending(), 1, "one write");
+    game.answer(WriteOutcome::Stored);
+    game.app.update();
+    assert_eq!(game.ground(), [(30, 40, false), (31, 7, false)]);
+    let mut drops = game.app.world_mut().query::<&Drop>();
+    assert!(drops.iter(game.app.world()).all(|drop| drop.trader.as_deref() == Some("Al") && drop.owner.is_none()));
+    assert!(game.cargo(hunter).is_empty() && game.cart(hunter).is_none());
+    assert!(!game.keeper(hunter).locked && !game.keeper(hunter).leads_transport());
+    game.pause(60);
+    assert_eq!((game.pending(), game.ground().len()), (0, 2), "never twice");
+    // The scroll still works, and the new transport is whole and empty.
+    game.lead(hunter);
+    game.app.update();
+    let body = game.body(hunter).unwrap().0;
+    assert_eq!(game.app.world().get::<Health>(body).unwrap().current_health, 100);
+}
+
+#[test]
+fn an_empty_transport_just_leaves() {
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &[]);
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    game.strike(thief, hunter, 1_000);
+    game.app.update();
+    assert!(game.pending() == 0 && game.cart(hunter).is_none() && game.ground().is_empty());
+}
+
+#[test]
+fn a_calm_transport_can_be_sent_away_again() {
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    game.strike(thief, hunter, 1);
+    game.pause(30);
+    let uid = game.cart(hunter).unwrap();
+    game.send(hunter, PetReleaseRequest { pet: uid });
+    assert!(game.cart(hunter).is_none() && game.body(hunter).is_none());
+    assert_eq!(game.cargo(hunter).len(), 2);
+}
+
+#[test]
+fn a_loss_that_is_not_stored_drops_nothing() {
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    game.strike(thief, hunter, 1_000);
+    game.app.update();
+    game.answer(WriteOutcome::Rejected);
+    assert_eq!((game.ground(), game.cargo(hunter).len(), game.pending()), (vec![], 2, 0));
+    // Tried again after a pause. This time the answer is lost.
+    game.pause(3);
+    assert_eq!(game.pending(), 1);
+    game.answer(WriteOutcome::Uncertain);
+    game.app.update();
+    assert!(game.ground().is_empty() && game.pending() == 0);
+    assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 1);
+    assert!(game.keeper(hunter).locked, "nothing more happens to these goods in this session");
+}
+
+#[test]
+fn a_logout_leaves_the_goods_in_exactly_one_place() {
+    // Before the loss was sent to the database: nothing was lost.
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    game.strike(thief, hunter, 1_000);
+    game.app.world_mut().despawn(hunter);
+    game.app.update();
+    game.pause(5);
+    assert!(game.pending() == 0 && game.ground().is_empty() && game.body(hunter).is_none());
+
+    // After that: the stored bag is empty, so the goods appear without an owner.
+    for (outcome, dropped) in [(WriteOutcome::Stored, 2), (WriteOutcome::Rejected, 0), (WriteOutcome::Uncertain, 0)] {
+        let mut game = road(true);
+        let (hunter, _h) = game.leader(1, HUNTER, &load());
+        let (thief, _t) = game.leader(2, THIEF, &[]);
+        game.strike(thief, hunter, 1_000);
+        game.app.update();
+        game.app.world_mut().despawn(hunter);
+        game.answer(outcome);
+        game.app.update();
+        assert_eq!((game.pending(), game.ground().len()), (0, dropped));
+    }
+}
+
+fn drop_goods(game: &mut Game, amount: u16) -> Entity {
+    game.drop_item(8_000, 1_010.0, goods(30, amount), None)
+}
+
+#[test]
+fn two_players_cannot_take_the_same_goods() {
+    let mut game = road(true);
+    let (thief, peer) = game.leader(1, THIEF, &[(0, goods(30, 30))]);
+    let (rival, rival_peer) = game.leader(2, THIEF, &[]);
+    let drop = drop_goods(&mut game, 15);
+    game.app.world_mut().entity_mut(rival).insert(GoodsWanted(drop));
+    game.pick_up(thief, drop);
+    assert_eq!((game.pending(), game.ground()), (1, vec![(30, 15, true)]));
+    let refused = [failures(&peer), failures(&rival_peer)];
+    assert_eq!(refused.iter().flatten().count(), 1);
+    let (winner, loser, peer) = if refused[0].is_empty() { (thief, rival, &peer) } else { (rival, thief, &rival_peer) };
+    let before = game.cargo(loser);
+    game.pick_up(loser, drop);
+    assert_eq!(game.pending(), 1, "claimed goods stay claimed");
+    game.answer(WriteOutcome::Stored);
+    assert!(game.ground().is_empty());
+    assert_eq!(game.cargo(loser), before);
+    let total: u16 = [thief, rival].iter().flat_map(|&player| game.cargo(player)).map(|(_, _, amount)| amount).sum();
+    assert_eq!(total, 45);
+    let picked = sent(peer).into_iter().filter(|message| matches!(message, Sent::Bag(Ok(Reply::PetPickup { .. })))).count();
+    assert_eq!(picked, game.cargo(winner).len(), "every changed slot is told");
+    game.pick_up(loser, drop);
+    assert_eq!(game.pending(), 0);
+}
+
+#[test]
+fn goods_that_were_not_stored_go_back_or_vanish_but_never_double() {
+    for (outcome, stays) in [(WriteOutcome::Rejected, true), (WriteOutcome::Uncertain, false), (WriteOutcome::Stored, false)] {
+        for logout in [false, true] {
+            let mut game = road(true);
+            let (thief, _t) = game.leader(1, THIEF, &[]);
+            let drop = drop_goods(&mut game, 15);
+            game.pick_up(thief, drop);
+            if logout {
+                game.app.world_mut().despawn(thief);
+            }
+            game.answer(outcome);
+            assert_eq!(game.ground(), if stays { vec![(30, 15, false)] } else { vec![] }, "{outcome:?} {logout}");
+            if !logout {
+                assert_eq!(game.cargo(thief).len(), usize::from(outcome == WriteOutcome::Stored));
+            }
+        }
+    }
+}
+
+#[test]
+fn only_a_present_transport_with_room_takes_goods() {
+    let mut game = road(true);
+    let (thief, peer) = game.leader(1, THIEF, &[(0, goods(31, 1)), (1, goods(32, 1)), (2, goods(33, 1))]);
+    let drop = drop_goods(&mut game, 15);
+    game.pick_up(thief, drop);
+    assert_eq!(failures(&peer), named(&[Error::CompanionBagFull]));
+    let far = game.drop_item(8_001, 1_900.0, goods(31, 1), None);
+    game.pick_up(thief, far);
+    assert_eq!(failures(&peer), named(&[Error::TransportTooFar]));
+    let potion = game.drop_item(8_002, 1_010.0, item(12, TypeId(3, 3, 1, 1), 1), None);
+    game.pick_up(thief, potion);
+    assert_eq!(failures(&peer), named(&[Error::CannotBePicked]));
+    game.app.world_mut().get_mut::<Health>(thief).unwrap().current_health = 0;
+    game.pick_up(thief, drop);
+    assert_eq!(failures(&peer), named(&[Error::Busy]));
+    let (walker, peer) = game.join(2, &[]);
+    dress_for_test(game.app.world_mut(), walker, THIEF);
+    game.pick_up(walker, drop);
+    assert_eq!(failures(&peer), named(&[Error::NoTransport]));
+    assert_eq!((game.pending(), game.ground().iter().filter(|drop| drop.2).count()), (0, 0));
+}
+
+impl Game {
+    fn merchant(&mut self, reference: u32, customer: Entity) {
+        let npc = NPC { raw_heading: 0, menu: NpcMenu::Shop, option_mask: u64::MAX, travel: None };
+        let object = GameEntity { ref_id: reference, unique_id: SHOP };
+        let npc = self.app.world_mut().spawn((npc, object, place(1000.0))).id();
+        self.app.world_mut().resource_mut::<EntityLookup>().add_entity(SHOP, npc);
+        self.app.world_mut().entity_mut(customer).insert((OpenShop(npc), Target::for_test(npc)));
+    }
+
+    fn sell(&mut self, player: Entity, slot: u8, amount: u16) {
+        let pet = self.cart(player).unwrap_or(1);
+        let data = Operation::SellCargo { pet, slot, amount, npc_unique_id: SHOP };
+        self.send(player, InventoryOperation { data });
+    }
+
+    fn gold(&self, player: Entity) -> u64 {
+        self.app.world().get::<GoldPouch>(player).unwrap().amount()
+    }
+}
+
+#[test]
+fn thieves_sell_to_their_own_buyer_and_nobody_else_does() {
+    let mut game = road(true);
+    let (thief, peer) = game.leader(1, THIEF, &load());
+    game.merchant(robbery::BUYER_OF_STOLEN_GOODS, thief);
+    game.sell(thief, 0, 10);
+    assert_eq!((game.pending(), game.gold(thief)), (1, 0));
+    // A second sale waits for the first.
+    game.sell(thief, 0, 40);
+    assert_eq!((game.pending(), failures(&peer)), (1, named(&[Error::Busy])));
+    game.answer(WriteOutcome::Stored);
+    assert_eq!((game.gold(thief), game.cargo(thief)), (50_000, vec![(0, 30, 30), (2, 31, 7)]));
+    game.sell(thief, 0, 31);
+    assert_eq!(failures(&peer), named(&[Error::InvalidTarget]));
+    game.merchant(42_907, thief);
+    game.sell(thief, 0, 1);
+    assert_eq!(failures(&peer), named(&[Error::NoTradeGoodsDealer]));
+
+    let (hunter, peer) = game.leader(2, HUNTER, &load());
+    game.merchant(robbery::BUYER_OF_STOLEN_GOODS, hunter);
+    game.sell(hunter, 0, 1);
+    assert_eq!((failures(&peer), game.pending()), (named(&[Error::NoTradeGoodsDealer]), 0));
+}
+
+#[test]
+fn a_transport_that_falls_during_a_sale_loses_only_what_is_left() {
+    for (outcome, gold, first) in [(WriteOutcome::Stored, 50_000, 30), (WriteOutcome::Rejected, 0, 40)] {
+        let mut game = road(true);
+        let (thief, _t) = game.leader(1, THIEF, &load());
+        let (hunter, _h) = game.leader(2, HUNTER, &[]);
+        game.merchant(robbery::BUYER_OF_STOLEN_GOODS, thief);
+        game.sell(thief, 0, 10);
+        game.strike(hunter, thief, 1_000);
+        game.pause(5);
+        assert_eq!((game.pending(), game.ground().len()), (1, 0), "the sale comes first");
+        game.answer(outcome);
+        assert_eq!((game.gold(thief), game.pending()), (gold, 1));
+        // The destroyed transport sells nothing more.
+        game.sell(thief, 0, 10);
+        assert_eq!(game.pending(), 1);
+        game.answer(WriteOutcome::Stored);
+        game.app.update();
+        assert_eq!(game.ground(), [(30, first, false), (31, 7, false)]);
+        assert!(game.cargo(thief).is_empty());
+        assert_eq!(game.gold(thief), gold);
+        assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 0);
+    }
+}
+
+#[test]
+fn experience_comes_with_the_stored_sale() {
+    for outcome in [WriteOutcome::Stored, WriteOutcome::Rejected] {
+        let mut game = road(true);
+        let (thief, peer) = game.leader(1, THIEF, &load());
+        game.merchant(robbery::BUYER_OF_STOLEN_GOODS, thief);
+        game.sell(thief, 0, 10);
+        sent(&peer);
+        let mut pending = game.app.world_mut().resource_mut::<Pending>();
+        let super::commands::Effect::Trade { gain, .. } = &mut pending.0[0].effect else { panic!("a sale") };
+        assert_eq!(*gain, None, "job_progress is off");
+        *gain = Some(Gain { before: (1, 0), after: (3, 4) });
+        game.answer(outcome);
+        let news: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet::<JobProgress>().ok()).collect();
+        let stored = outcome == WriteOutcome::Stored;
+        assert_eq!(news, if stored { vec![JobProgress::new(3, 4)] } else { vec![] });
+        assert_eq!(game.app.world().get::<Career>(thief).unwrap().level(), if stored { 3 } else { 1 });
+    }
+}
+
+#[test]
+fn a_transport_out_of_sight_has_no_body_and_keeps_its_wounds() {
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    game.strike(thief, hunter, 40);
+    let old = game.body(hunter).unwrap();
+    game.app.world_mut().resource_mut::<Companions>().get_mut(hunter, Kind::Transport).unwrap().lost = true;
+    game.app.update();
+    game.app.update();
+    let new = game.body(hunter).unwrap();
+    assert!(old.0 != new.0 && old.1.unique_id != new.1.unique_id);
+    assert_eq!(game.app.world().get::<Health>(new.0).unwrap().current_health, 60);
+    let _: &Pet = game.keeper(hunter).get(CART).unwrap();
+}
+
+#[test]
+fn a_kit_and_a_hit_on_a_transport_both_count() {
+    use super::health::Care;
+    let mut game = road(true);
+    let (trader, _) = game.leader(1, HUNTER, &[]);
+    let (thief, _) = game.leader(2, THIEF, &[]);
+    let hp = |game: &mut Game| {
+        let mut companions = game.app.world_mut().resource_mut::<Companions>();
+        companions.get_mut(trader, Kind::Transport).unwrap().raid.hp
+    };
+    let full = hp(&mut game);
+    assert!(full > 60);
+    game.strike(thief, trader, 60);
+    game.app.update();
+    assert_eq!(hp(&mut game), full - 60);
+    // The kit is paid, and before the next frame another hit lands.
+    let mut companions = game.app.world_mut().resource_mut::<Companions>();
+    companions.get_mut(trader, Kind::Transport).unwrap().treat(Care::Mend(40));
+    game.strike(thief, trader, 10);
+    game.app.update();
+    assert_eq!(hp(&mut game), full - 30);
+    let body = game.body(trader).unwrap().0;
+    assert_eq!(game.app.world().get::<Health>(body).unwrap().current_health, full - 30);
+    // The request of the client takes the same way, with the flags of the item.
+    let kit = super::health_tests::remedy(31, TypeId(3, 3, 1, 4), [30, 10, -1, -1], [-1; 4]);
+    let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(trader).unwrap();
+    let slot = bag_slot(&bag, 40);
+    bag.put_item_at(slot, kit).unwrap();
+    bag.take_final_slots();
+    let uid = game.app.world().resource::<Companions>().shown_pet(trader, CART).unwrap();
+    let mut type_id = TypeId(3, 3, 1, 4).to_packed_le_bytes();
+    type_id[0] |= 5;
+    game.send(trader, ItemUseRequest { slot: 40, type_id, extra: uid.to_le_bytes().to_vec() });
+    let pending = &game.app.world().resource::<Pending>().0;
+    let gain = 30 + full / 10;
+    assert!(matches!(pending[0].effect, Effect::Care { care: Care::Mend(paid), .. } if paid == gain));
+    game.answer(WriteOutcome::Stored);
+    // The next one works after a second, not as soon as the first is stored.
+    game.strike(thief, trader, 50);
+    let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(trader).unwrap();
+    let _ = bag.put_item_at(slot, kit);
+    bag.take_final_slots();
+    for (seconds, writes) in [(0, 0), (1, 1)] {
+        game.pause(seconds);
+        game.send(trader, ItemUseRequest { slot: 40, type_id, extra: uid.to_le_bytes().to_vec() });
+        assert_eq!(game.pending(), writes);
+    }
+}
+
+/// The owner loads while something else keeps the bag busy.
+fn sink_while_loading(game: &mut Game, hunter: Entity, thief: Entity) {
+    game.app.world_mut().get_mut::<PlayerInventory>(hunter).unwrap().quest_pending = true;
+    game.strike(thief, hunter, 1_000);
+    for state in [SpawningState::Loading, SpawningState::Finished] {
+        game.app.world_mut().get_mut::<Player>(hunter).unwrap().character.state = state;
+        game.app.update();
+        game.app.update();
+    }
+    assert!(game.cart(hunter).is_none() && game.pending() == 0, "nobody sees it again");
+}
+
+#[test]
+fn loading_does_not_save_the_goods_of_a_destroyed_transport() {
+    let mut game = road(true);
+    let (hunter, _h) = game.leader(1, HUNTER, &load());
+    let (thief, _t) = game.leader(2, THIEF, &[]);
+    sink_while_loading(&mut game, hunter, thief);
+    game.app.world_mut().get_mut::<PlayerInventory>(hunter).unwrap().quest_pending = false;
+    game.app.update();
+    assert_eq!(game.pending(), 1);
+    game.answer(WriteOutcome::Stored);
+    game.app.update();
+    assert_eq!(game.ground(), [(30, 40, false), (31, 7, false)]);
+    let mut companions = game.app.world_mut().resource_mut::<Companions>();
+    assert!(companions.get_mut(hunter, Kind::Transport).is_none());
+    assert!(!game.keeper(hunter).leads_transport());
+}
+
+#[test]
+fn a_move_in_a_transport_that_never_returns_ends_the_wait() {
+    for (outcome, reloads) in [(WriteOutcome::Stored, 1), (WriteOutcome::Rejected, 0)] {
+        let mut game = road(true);
+        let (hunter, _h) = game.leader(1, HUNTER, &load());
+        let (thief, _t) = game.leader(2, THIEF, &[]);
+        let operation = Operation::DepositPetItem { pet: game.cart(hunter).unwrap(), inventory_slot: 18, pet_slot: 2 };
+        let pet = game.keeper(hunter).get(CART).unwrap().clone();
+        game.app.world_mut().get_mut::<PetKeeper>(hunter).unwrap().locked = true;
+        sink_while_loading(&mut game, hunter, thief);
+        let (_open, result) = tokio::sync::oneshot::channel();
+        game.app.world_mut().resource_mut::<Pending>().0.push(super::commands::Change {
+            player: hunter,
+            character: 1,
+            result: Ticket::Bag(result),
+            outcome: None,
+            bag: Vec::new().into(),
+            pet,
+            effect: Effect::Move(operation),
+        });
+        game.answer(outcome);
+        // A refused move changed nothing, so then the loss is stored next.
+        assert!(!game.app.world().resource::<Pending>().0.iter().any(|change| matches!(change.effect, Effect::Move(_))));
+        assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), reloads);
+        assert_eq!(game.keeper(hunter).locked, reloads == 1 || game.pending() == 1);
+    }
+}

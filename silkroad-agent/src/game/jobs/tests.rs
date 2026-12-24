@@ -136,6 +136,7 @@ impl Game {
         app.insert_resource(TaskCreator::from(runtime.clone()))
             .insert_resource::<DbPool>(pool.into())
             .init_resource::<Pending>()
+            .init_resource::<GameConfig>()
             .init_resource::<ProgressionWrites>()
             .init_resource::<VitalWrites>()
             .init_resource::<EntityLookup>()
@@ -232,15 +233,28 @@ fn refused_requests_change_nothing_and_name_the_reason() {
         expect(&mut game, alias(name), JobError::AliasNotAllowed);
     }
     expect(&mut game, JobRequest::Leave { npc: 9 }, JobError::InvalidTarget);
-    for request in [
-        JobRequest::OpenInvestment { npc: NPC_UID },
-        JobRequest::Invest { npc: NPC_UID, slot: 17 },
-        JobRequest::SettleInvestment { npc: NPC_UID },
-        JobRequest::StartTargetTrade { npc: NPC_UID },
-        JobRequest::FinishTargetTrade { npc: NPC_UID },
-    ] {
-        expect(&mut game, request, JobError::InvalidOperation);
+    let trades = [
+        (JobRequest::OpenInvestment { npc: NPC_UID }, JobError::InvestmentClosed),
+        (JobRequest::Invest { npc: NPC_UID, slot: 17 }, JobError::InvestmentClosed),
+        (JobRequest::SettleInvestment { npc: NPC_UID }, JobError::NothingToSettle),
+        (JobRequest::StartTargetTrade { npc: NPC_UID }, JobError::NoSpecialBoxes),
+        (JobRequest::FinishTargetTrade { npc: NPC_UID }, JobError::NoTargetTrade),
+    ];
+    for (request, _) in &trades {
+        expect(&mut game, request.clone(), JobError::OutfitNeeded);
     }
+    game.app.world_mut().entity_mut(player).insert(main_bag(&[(8, outfit(3))]));
+    for (request, error) in &trades {
+        expect(&mut game, request.clone(), *error);
+    }
+    // With the switch off nobody answers. The other requests stay.
+    game.app.world_mut().resource_mut::<GameConfig>().systems.job_progress = false;
+    for (request, _) in trades {
+        game.ask(player, request);
+        assert!(replies(&peer).is_empty());
+    }
+    expect(&mut game, leave(), JobError::LeaveWithOutfit);
+    game.app.world_mut().entity_mut(player).insert(main_bag(&[]));
     for (goods, error) in [(false, JobError::TransportOut), (true, JobError::TradeUnfinished)] {
         let keeper = if goods { PetKeeper::loaded_for_test() } else { PetKeeper::leading_for_test() };
         game.app.world_mut().entity_mut(player).insert(keeper);

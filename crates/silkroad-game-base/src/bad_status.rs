@@ -139,7 +139,7 @@ impl BadStatusState {
         self.active.keys().fold(0u32, |mask, &k| mask | k.bit())
     }
 
-    /// Level vector ordered by ascending bit index (matches `effects.count_ones()` in 0x3057).
+    /// One level for every active state, by ascending bit. 0x3057 carries only some of them.
     pub fn active_levels(&self) -> Vec<u8> {
         self.active.values().map(|s| s.level).collect()
     }

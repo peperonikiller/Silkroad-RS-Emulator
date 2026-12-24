@@ -71,6 +71,32 @@ pub(crate) struct GameConfig {
     /// Systems that have not passed a test with the official client yet.
     #[serde(default)]
     pub(crate) systems: SystemsConfig,
+    /// The fights in the dungeons. Without them every dungeon is closed.
+    #[serde(default)]
+    pub(crate) dungeons: crate::game::instance::DungeonConfig,
+    #[serde(default)]
+    pub(crate) events: crate::game::events::config::EventsConfig,
+    #[serde(default)]
+    pub(crate) arena: crate::game::arena::ArenaConfig,
+    #[serde(default)]
+    pub(crate) fortress: FortressConfig,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct FortressConfig {
+    /// First owners by guild name. A fortress that has an owner keeps it.
+    #[serde(default)]
+    pub(crate) owners: FortressOwners,
+}
+
+#[derive(Deserialize, Default, Clone)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct FortressOwners {
+    pub(crate) jangan: Option<String>,
+    pub(crate) hotan: Option<String>,
+    pub(crate) constantinople: Option<String>,
+    pub(crate) bandit: Option<String>,
 }
 
 /// Every system is on unless its owner turns it off with `<name> = false`.
@@ -94,6 +120,22 @@ pub(crate) struct SystemsConfig {
     pub(crate) events: bool,
     pub(crate) item_links: bool,
     pub(crate) target_support: bool,
+    pub(crate) job_progress: bool,
+    pub(crate) job_robbery: bool,
+    pub(crate) pet_extras: bool,
+    pub(crate) avatar_options: bool,
+    pub(crate) stall_network: bool,
+    pub(crate) titles: bool,
+    pub(crate) guild_wars: bool,
+    pub(crate) guild_roles: bool,
+    pub(crate) guild_crests: bool,
+    pub(crate) balloon_event: bool,
+    pub(crate) prize_draw: bool,
+    pub(crate) survival_arena: bool,
+    pub(crate) battle_arena: bool,
+    pub(crate) battlefield_of_infinity: bool,
+    pub(crate) dungeon_calls: bool,
+    pub(crate) fortress_war: bool,
 }
 
 impl SystemsConfig {
@@ -114,6 +156,22 @@ impl SystemsConfig {
             events: on,
             item_links: on,
             target_support: on,
+            job_progress: on,
+            job_robbery: on,
+            pet_extras: on,
+            avatar_options: on,
+            stall_network: on,
+            titles: on,
+            guild_wars: on,
+            guild_roles: on,
+            guild_crests: on,
+            balloon_event: on,
+            prize_draw: on,
+            survival_arena: on,
+            battle_arena: on,
+            battlefield_of_infinity: on,
+            dungeon_calls: on,
+            fortress_war: on,
         }
     }
 
@@ -304,7 +362,7 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (15, 0) } else { (0, 15) });
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (31, 0) } else { (0, 31) });
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);

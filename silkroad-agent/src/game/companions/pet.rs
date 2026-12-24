@@ -201,6 +201,7 @@ pub(crate) struct Pet {
     pub experience: u64,
     /// Zero is starving.
     pub hunger: u32,
+    /// Zero is a dead attack pet. Only attack pets keep it when they leave.
     pub hp: u32,
     pub(super) bag: PetBag,
 }
@@ -225,7 +226,7 @@ impl Pet {
     }
 
     pub fn resting_state(&self) -> PetScrollState {
-        if self.kind == Kind::Attack && self.hp == 0 {
+        if self.is_dead() {
             PetScrollState::Dead(self.record())
         } else {
             PetScrollState::Dismissed(self.record())
@@ -234,6 +235,14 @@ impl Pet {
 
     pub fn expired(&self) -> bool {
         self.kind == Kind::Pickup && self.expires_at <= unix_now()
+    }
+
+    pub fn full_hp(&self) -> u32 {
+        self.model.hp.max(1)
+    }
+
+    pub fn is_dead(&self) -> bool {
+        self.kind == Kind::Attack && self.hp == 0
     }
 
     pub fn record(&self) -> PetScrollRecord {
@@ -259,11 +268,13 @@ pub(crate) struct PetKeeper {
     pub(super) unreadable: HashSet<u64>,
     /// The player has a job and could sell the goods of a transport.
     pub(crate) working: bool,
+    /// When cures and transport kits of a kind may be used again.
+    pub(super) next_care: HashMap<[u8; 4], std::time::Duration>,
 }
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true }
+        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, next_care: HashMap::new() }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {

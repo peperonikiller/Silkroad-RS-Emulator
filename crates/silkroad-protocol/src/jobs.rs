@@ -69,6 +69,7 @@ pub enum JobError {
     TooFar = 0x0004,
     InvalidOperation = 0x0005,
     OutfitWorn = 0x9008,
+    OutfitNeeded = 0x9009,
     NoJob = 0x9011,
     AliasTaken = 0x9012,
     AliasNotAllowed = 0x9013,
@@ -81,6 +82,32 @@ pub enum JobError {
     PromotionGold = 0x9020,
     PromotionItems = 0x9021,
     NotEnoughGold = 0x9022,
+    /// No special goods boxes for a target trade.
+    NoSpecialBoxes = 0x9034,
+    /// There was no target trade.
+    NoTargetTrade = 0x9036,
+    /// The time for investments is over.
+    InvestmentClosed = 0x9048,
+    /// Nothing is left to settle.
+    NothingToSettle = 0x905A,
+}
+
+/// 00DC9270, form 1. The client shows the gain itself: it knows how much every
+/// level needs. The other forms are 2 for the class of a player nearby and 3
+/// for a failed target trade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x3541)]
+pub struct JobProgress {
+    form: u8,
+    pub level: u8,
+    /// Since the last level.
+    pub experience: u64,
+}
+
+impl JobProgress {
+    pub fn new(level: u8, experience: u64) -> Self {
+        Self { form: 1, level, experience }
+    }
 }
 
 /// 00DC89C0.
@@ -116,7 +143,7 @@ impl JobResponse {
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
-    builder.register_incoming::<JobRequest>().register_outgoing::<JobResponse>()
+    builder.register_incoming::<JobRequest>().register_outgoing::<JobResponse>().register_outgoing::<JobProgress>()
 }
 
 #[cfg(test)]
@@ -148,6 +175,14 @@ mod tests {
     }
 
     #[test]
+    fn progress_is_a_level_and_its_experience() {
+        let ctx = SerdeContext::default();
+        let mut bytes = bytes::BytesMut::new();
+        JobProgress::new(7, 0x0102_0304_0506_0708).write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[1, 7, 8, 7, 6, 5, 4, 3, 2, 1]);
+    }
+
+    #[test]
     fn replies_carry_only_what_the_client_reads() {
         let ctx = SerdeContext::default();
         let alias = JobRequest::SetAlias { npc: 1, alias: "Hi".into() };
@@ -157,6 +192,10 @@ mod tests {
             (JobResponse::promoted(2), vec![3, 1, 0, 2]),
             (JobResponse::failure(&alias, JobError::AliasTaken), vec![2, 0x12, 0x90]),
             (JobResponse::failure(&JobRequest::Promote { npc: 1 }, JobError::PromotionLevel), vec![3, 0x19, 0x90]),
+            (JobResponse::failure(&JobRequest::OpenInvestment { npc: 1 }, JobError::InvestmentClosed), vec![4, 0x48, 0x90]),
+            (JobResponse::failure(&JobRequest::SettleInvestment { npc: 1 }, JobError::NothingToSettle), vec![6, 0x5A, 0x90]),
+            (JobResponse::failure(&JobRequest::StartTargetTrade { npc: 1 }, JobError::NoSpecialBoxes), vec![7, 0x34, 0x90]),
+            (JobResponse::failure(&JobRequest::FinishTargetTrade { npc: 1 }, JobError::NoTargetTrade), vec![8, 0x36, 0x90]),
         ] {
             let mut bytes = bytes::BytesMut::new();
             reply.write_to(&mut bytes, &ctx).unwrap();

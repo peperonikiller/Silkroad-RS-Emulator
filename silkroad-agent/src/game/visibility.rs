@@ -11,6 +11,7 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::{Invisible, Visibility};
 use crate::comp::{EntityReference, GameEntity};
+use crate::game::companions::raid::Cart;
 use crate::game::player_activity::PlayerActivity;
 use bevy::prelude::*;
 use cgmath::num_traits::Pow;
@@ -34,16 +35,22 @@ use tracing::{instrument, trace};
 
 static EMPTY_VEC: Vec<(Entity, &Position, &GameEntity)> = vec![];
 
+/// Where to look for what somebody at this position sees in a region.
+pub(crate) fn bucket(position: &Position, region: Region) -> (u32, Region) {
+    (position.copy_number(), region)
+}
+
 #[instrument(level = "trace", skip_all)]
 pub(crate) fn visibility_update(
     activity: Res<PlayerActivity>,
     mut query: Query<(Entity, &GameEntity, &mut Visibility, &Position), Without<Recovery>>,
-    lookup: Query<(Entity, &Position, &GameEntity), (Without<Invisible>, Without<Recovery>)>,
+    lookup: Query<(Entity, &Position, &GameEntity), (Without<Invisible>, Without<Recovery>, Without<Cart>)>,
 ) {
+    // All copies of a map share their regions, so each copy has its own groups.
     let grouped = lookup.iter().fold(
         BTreeMap::new(),
-        |mut acc: BTreeMap<Region, Vec<(Entity, &Position, &GameEntity)>>, (entity, pos, game_entity)| {
-            acc.entry(pos.position().region())
+        |mut acc: BTreeMap<(u32, Region), Vec<(Entity, &Position, &GameEntity)>>, (entity, pos, game_entity)| {
+            acc.entry(bucket(pos, pos.position().region()))
                 .or_default()
                 .push((entity, pos, game_entity));
             acc
@@ -55,7 +62,7 @@ pub(crate) fn visibility_update(
         let close_regions = my_region.with_grid_neighbours();
         if close_regions.clone().any(|region| activity.is_region_active(&region)) {
             let entities_in_range: HashSet<EntityReference> = close_regions
-                    .flat_map(|region| grouped.get(&region).unwrap_or(&EMPTY_VEC))
+                    .flat_map(|region| grouped.get(&bucket(position, region)).unwrap_or(&EMPTY_VEC))
                     .filter(|(other_entity, _, _)| other_entity.index() != entity.index())
                     .filter(|(_, other_position, _)| {
                         position.distance_to(other_position) < (visibility.visibility_radius.pow(2))
@@ -110,7 +117,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -121,7 +128,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles))) =
                 lookup.get(added)
             {
                 let spawn_motion = || {
@@ -194,6 +201,7 @@ pub(crate) fn player_visibility_update(
                         guild_information,
                     )
                     .with_level(level.map_or(1, |level| level.current_level()))
+                    .with_title(titles.map_or(0, |titles| titles.worn()))
                     .with_stall(stall.map(|banner| banner.0.clone()))));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();
@@ -311,7 +319,8 @@ fn spawndata_from_item(
             pos.as_protocol(),
             owner,
             0,
-        ),
+        )
+        .with_owner_name(drop.trader.as_deref().unwrap_or_default()),
         ItemTypeData::Gold { amount } => EntityTypeSpawnData::gold(
             entity.ref_id,
             amount,

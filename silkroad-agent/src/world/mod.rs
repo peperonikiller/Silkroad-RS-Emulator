@@ -95,6 +95,8 @@ impl Plugin for WorldPlugin {
             .unwrap_or_else(|error| panic!("Invalid starter gear configuration: {error}"));
 
         let settings = app.world().resource::<GameConfig>();
+        settings.events.check(WorldData::items()).unwrap_or_else(|error| panic!("Invalid events configuration: {error}"));
+        settings.arena.check(WorldData::items()).unwrap_or_else(|error| panic!("Invalid arena configuration: {error}"));
         let mut effective_disabled_regions = settings.disabled_regions.clone();
         if let Ok(bind_cfg_raw) = config::Config::builder()
             .add_source(config::File::with_name("configs/cluster/region_bind_assoc").required(false))
@@ -186,9 +188,17 @@ impl Plugin for WorldPlugin {
         }
 
         register_ref_id(object_map);
+        if app.world().resource::<GameConfig>().systems.fortress_war {
+            crate::game::fortress::catalog::load(&media_pk2).expect("Should be able to load fortress regions");
+        }
         register_teleport_gate_refs(WorldData::return_gates().map(|(_, building, tax)| (building.common.ref_id, tax)).collect());
 
         let starter_quests = StarterQuests::from_world(&npcs, &navmesh);
+        let navmesh = Navmesh::from(navmesh);
+        let systems = &app.world().resource::<GameConfig>().systems;
+        if systems.jobs && systems.companions {
+            crate::game::jobs::merchants::place(&mut npcs, &navmesh, systems.job_robbery);
+        }
         npcs.retain(|spawn| !effective_disabled_regions.contains(&spawn.region));
         app.insert_resource(LootResource::new(loot_tables))
             .insert_resource(starter_quests)
@@ -202,6 +212,6 @@ impl Plugin for WorldPlugin {
             .add_systems(Last, collect_entities)
             .add_systems(Update, spawning::spawn_monsters)
             .add_systems(Last, spawning::collect_monster_deaths)
-            .insert_resource::<Navmesh>(navmesh.into());
+            .insert_resource(navmesh);
     }
 }

@@ -7,7 +7,6 @@ use crate::{
     tasks::TaskCreator,
 };
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_protocol::local_guild::*;
 use crate::comp::inventory::PlayerInventory;
 use crate::event::ClientDisconnectedEvent;
@@ -38,6 +37,8 @@ pub(crate) struct Directory(
     pub(super) HashMap<Entity, super::guild_extras::Offer>,
     /// Guilds that must be read again.
     std::collections::HashSet<u32>,
+    /// Questions about a guild war.
+    pub(super) HashMap<Entity, super::guild_wars::Offer>,
 );
 use silkroad_protocol::party::InvitationAnswer;
 #[derive(bevy::ecs::system::SystemParam)]
@@ -73,6 +74,7 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
                 guard::STORAGE_FILLED => 0x4c1b,
                 guard::ALLIED => 0x4c20,
                 guard::UNION_CHAT_FULL => 0x4c4b,
+                guard::AT_WAR => 0x4c46,
                 guard::ELECTION if op == LEAVE => 0x4c38,
                 guard::ELECTION if op == REMOVE => 0x4c39,
                 _ => 0x4c06,
@@ -91,7 +93,7 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
 }
 impl Directory {
     pub(crate) fn has_prompt(&self, e: Entity) -> bool {
-        self.1.contains_key(&e) || self.2.contains_key(&e)
+        self.1.contains_key(&e) || self.2.contains_key(&e) || self.4.contains_key(&e)
     }
     /// Show this guild again to every member who is here, and to its allies.
     pub(crate) fn reload(&mut self, guild: u32) {
@@ -128,6 +130,10 @@ pub(crate) struct Queue {
     syncing: Vec<i32>,
     retry_at: Duration,
     pub(super) elections: HashMap<u32, Election>,
+    /// Clients that received a new roster in this frame. It cleared their wars.
+    pub(super) rosters: Vec<Entity>,
+    /// Pairs of guilds at war, kept by `guild_wars`.
+    pub(super) hostile: std::collections::HashSet<(u32, u32)>,
 }
 
 impl Default for Queue {
@@ -148,6 +154,8 @@ impl Default for Queue {
             syncing: Vec::new(),
             retry_at: Duration::ZERO,
             elections: default(),
+            rosters: Vec::new(),
+            hostile: default(),
         }
     }
 }
@@ -170,6 +178,32 @@ impl Queue {
     /// Reads these guilds again and tells their online members what changed.
     pub(super) fn sync(&mut self, guilds: Vec<i32>) {
         self.stale.extend(guilds);
+    }
+
+    pub(super) fn at_war(&self, one: u32, other: u32) -> bool {
+        self.hostile.contains(&(one, other)) || self.hostile.contains(&(other, one))
+    }
+
+    /// Whether the guild is in any war.
+    pub(crate) fn wages_war(&self, guild: u32) -> bool {
+        self.hostile.iter().any(|&(one, other)| one == guild || other == guild)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_war(&mut self, one: u32, other: u32) {
+        self.hostile.insert((one, other));
+    }
+
+    /// Whether this character is in the roster on the screen of the player.
+    pub(super) fn lists(&self, player: Entity, character: u32) -> bool {
+        self.last.get(&player).is_some_and(|state| state.members.iter().any(|member| member.id == character))
+    }
+
+    /// The client of this player already shows the new role.
+    pub(super) fn knows_role(&mut self, player: Entity, member: u32, role: u8) {
+        if let Some(person) = self.sheets.get_mut(&player).and_then(|sheet| sheet.people.get_mut(&member)) {
+            person.role = role;
+        }
     }
 
     /// What the client of this member was sent last.
@@ -422,9 +456,9 @@ async fn try_found(
 }
 
 async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<States, sqlx::Error> {
-    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String)>(
+    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String,i16)>(
         "SELECT p.id,coalesce(g.id,0),coalesce(g.name,''),coalesce(m.grade,0)::smallint,
-         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,'')
+         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,''),coalesce(r.role,0)::smallint
          FROM characters p LEFT JOIN local_guild_member m ON m.character_id=p.id
          LEFT JOIN local_guild_invite i ON i.character_id=p.id AND i.expires>now()
          LEFT JOIN characters s ON s.id=i.sender
@@ -437,7 +471,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
     .fetch_all(&mut *db)
     .await?;
     let mut states = States::new();
-    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights, given, title) in rows {
+    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights, given, title, role) in rows {
         let (state, native, _) = states.entry(id).or_insert_with(|| {
             (
                 GuildState {
@@ -469,6 +503,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
                     _ if rank == 2 => "Officer".into(),
                     _ => String::new(),
                 },
+                siege: if extras { role as u8 } else { 0 },
                 ..default()
             });
             state.members.push(Member {
@@ -493,12 +528,28 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
                 .iter()
                 .map(|row| {
                     let (name, title) = (row.name.clone(), row.nickname.clone());
-                    (row.id, Person { name, contribution: row.contribution, title })
+                    (row.id, Person { name, contribution: row.contribution, title, role: row.siege })
                 })
                 .collect();
         }
     }
     Ok(states)
+}
+
+/// Roles and crests that were stored while their switch was on.
+fn hide_disabled(states: &mut States, systems: &crate::config::SystemsConfig) {
+    for (_, rows, sheet) in states.values_mut() {
+        if !systems.guild_roles {
+            rows.iter_mut().for_each(|row| row.siege = 0);
+            sheet.people.values_mut().for_each(|person| person.role = 0);
+        }
+        if !systems.guild_crests {
+            sheet.crest = 0;
+            if let Some(alliance) = &mut sheet.alliance {
+                alliance.emblem = 0;
+            }
+        }
+    }
 }
 
 pub(crate) fn valid_name(name: &str) -> bool {
@@ -623,11 +674,23 @@ pub(super) fn handle(
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) {
+    q.rosters.clear();
     directory.0.retain(|e, _| players.contains(*e));
     directory.1.retain(|e, _| players.contains(*e));
     q.local.retain(|e| players.contains(*e));
     q.last.retain(|entity, _| players.contains(*entity));
     q.sheets.retain(|entity, _| players.contains(*entity));
+    // Character data clears the guild of the official client (009F7AF3). After
+    // loading it needs the roster again.
+    let Queue { local, last, sheets, .. } = &mut *q;
+    last.retain(|entity, _| {
+        let reads = |state| matches!(state, silkroad_game_base::SpawningState::Finished);
+        let keep = local.contains(entity) || players.get(*entity).is_ok_and(|(_, p)| reads(p.character.state));
+        if !keep {
+            sheets.remove(entity);
+        }
+        keep
+    });
     let extras = native.config.as_ref().is_some_and(|config| config.systems.guild_extras);
     if extras {
         q.announce_presence(&directory, &players);
@@ -776,7 +839,7 @@ pub(super) fn handle(
                     && target.and_then(|t| npcs.get(t.entity()).ok()).is_some_and(|(n, loc, manager)| {
                         n.unique_id == uid
                             && manager.option_mask & CREATE_MASK != 0
-                            && loc.position().distance2(pos.position().0) < MAX_TARGET_DISTANCE
+                            && loc.gap_to(pos) < MAX_TARGET_DISTANCE
                     })
             })
         });
@@ -807,7 +870,7 @@ pub(super) fn handle(
             .is_some_and(|(npc, loc, manager)| {
                 manager.option_mask & CREATE_MASK != 0
                     && npc.unique_id == req.npc
-                    && loc.position().distance2(pos.position().0) < MAX_TARGET_DISTANCE
+                    && loc.gap_to(pos) < MAX_TARGET_DISTANCE
             });
         let refusal = if !at_manager || player.character.state != silkroad_game_base::SpawningState::Finished {
             Some((0x4c06, "Speak to a nearby Guild Manager."))
@@ -862,6 +925,9 @@ pub(super) fn handle(
                 return;
             },
             Ok(Ok(mut states)) => {
+                if let Some(config) = &native.config {
+                    hide_disabled(&mut states, &config.systems);
+                }
                 let changed: std::collections::BTreeSet<u32> = states
                     .values()
                     .filter(|(state, ..)| state.grade > 0)
@@ -924,6 +990,7 @@ pub(super) fn handle(
                                 let vote = queue.elections.get_mut(&state.guild);
                                 let votes = vote.map(|vote| vote.introduce(entity, now)).into_iter().collect();
                                 sheet.send_roster(&state, members, votes, client);
+                                queue.rosters.push(entity);
                             }
                         }
                         state.status.clear();
@@ -1013,6 +1080,18 @@ pub(super) fn handle(
                 }
                 return;
             }
+        }
+        let own = directory.0.get(&actor).map_or(req.guild, |guild| guild.0);
+        if req.op == DISBAND && q.wages_war(own) {
+            let Ok((client, _)) = players.get(actor) else { return };
+            if q.local.contains(&actor) {
+                let mut state = q.last.get(&actor).cloned().unwrap_or_default();
+                state.status = guard::AT_WAR.into();
+                client.send(state);
+            } else {
+                acknowledge(client, req.op, guard::AT_WAR);
+            }
+            return;
         }
         q.active_op = req.op;
         let Ok((_, p)) = players.get(actor) else { return };

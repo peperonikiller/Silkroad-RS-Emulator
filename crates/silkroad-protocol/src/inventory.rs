@@ -935,8 +935,23 @@ pub const NOTHING_TO_REPAIR: u16 = 0x1888;
 #[packet(opcode = 0x704C)]
 pub struct ItemUseRequest {
     pub slot: u8,
+    /// The packed word of the item. Replies echo it whole, see [`Self::kind`].
     pub type_id: [u8; 4],
     pub extra: Vec<u8>,
+}
+
+impl ItemUseRequest {
+    /// The type fields alone. The low four bits of the word are flags of the
+    /// item (00885220), so they say nothing about its type.
+    pub fn kind(&self) -> [u8; 4] {
+        let [first, rest @ ..] = self.type_id;
+        [first & 0xf0, rest[0], rest[1], rest[2]]
+    }
+
+    /// The client copies the whole item word, and answers repeat it.
+    pub fn is_for(&self, type_id: silkroad_definitions::TypeId) -> bool {
+        self.kind() == type_id.to_packed_le_bytes()
+    }
 }
 
 /// iSRO 1.696 item-use suffix. The party target is followed by an inventory
@@ -1701,6 +1716,16 @@ mod tests {
             InventoryOperationResult::Success(response).write_to(&mut wire, &ctx).unwrap();
             assert_eq!(&wire[..], &[1, op, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
         }
+    }
+
+    /// 00885220 writes the packed item word with its flags. This is the repair hammer in slot 17.
+    #[test]
+    fn an_item_use_keeps_the_flags_but_its_kind_leaves_them_out() {
+        let ctx = SerdeContext::default();
+        let bytes = [0x91, 0x31, 0x0c, 0x0d, 0x07];
+        let request = ItemUseRequest::read_from(&mut bytes.as_slice(), &ctx).unwrap();
+        assert_eq!((request.slot, request.type_id), (0x91, [0x31, 0x0c, 0x0d, 0x07]));
+        assert_eq!(request.kind(), [0x30, 0x0c, 0x0d, 0x07]);
     }
 
     #[test]

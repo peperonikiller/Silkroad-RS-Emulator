@@ -11,6 +11,8 @@ pub(crate) struct Drop {
     pub shared_party: Option<u32>,
     pub item: Item,
     pub quest_id: Option<u32>,
+    /// Who lost these trade goods. The client shows this name.
+    pub trader: Option<String>,
     pub claimed: bool,
 }
 

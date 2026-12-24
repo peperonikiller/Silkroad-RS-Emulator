@@ -12,7 +12,7 @@ use crate::ext::EntityIdPool;
 use crate::game::jobs::Dress;
 use crate::game::recovery::Recovery;
 use silkroad_game_base::SpawningState;
-use silkroad_protocol::inventory::{InventoryItemData, PetScrollState, RentInfo};
+use silkroad_protocol::inventory::{InventoryItemData, PetScrollState};
 use silkroad_protocol::mounts::{PetBagItems, PetGrowth, PetInfo, PetSource};
 use silkroad_protocol::movement::{EntityMovementState, MovementType};
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
@@ -45,6 +45,11 @@ pub(super) fn replicate(
         let transport = kind == Kind::Transport;
         // Nobody leads a transport without the outfit.
         active.ending |= transport && dress.side().is_none();
+        // A destroyed transport never comes back into view. It stays until the
+        // loss of its goods is stored, see `raid::fall`.
+        let laden = keeper.as_deref().and_then(|keeper| keeper.get(active.pet)).is_some_and(|pet| pet.bag.items().next().is_some());
+        let sunk = active.wrecked() && active.hidden;
+        active.ending |= sunk && !laden;
         if let Some(keeper) = keeper.as_deref_mut().filter(|_| transport) {
             keeper.leading = !active.ending && scroll.is_some();
         }
@@ -62,6 +67,9 @@ pub(super) fn replicate(
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
             return false;
+        }
+        if sunk {
+            return true;
         }
         if recovering || player.character.state != SpawningState::Finished {
             if active.viewers.remove(&entity) {
@@ -148,8 +156,9 @@ impl Active {
             if let Some(name) = &mut content.trade_owner {
                 name.clone_from(&owner.character.name);
             }
-            InventoryItemData::new(slot, RentInfo::Empty, content)
+            InventoryItemData::new(slot, crate::game::devil::rent(item), content)
         });
+        self.body.shown_again();
         let named = pet.kind != Kind::Transport;
         let (owner, size) = (self.owner.unique_id, pet.bag.size());
         client.send(RidingInfo {
@@ -163,7 +172,7 @@ impl Active {
             items: (size != 0).then(|| PetBagItems { items: items.collect() }),
             source: named.then_some(PetSource { owner, slot: scroll_slot }),
             cargo_owner: (!named).then_some(owner),
-            ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, pet.hp, pet.model.hp.max(1))
+            ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.health(pet), pet.full_hp())
         });
     }
 
@@ -182,7 +191,7 @@ impl Active {
             None => self.position.as_standing(),
         };
         let entity_state = EntityState {
-            alive: AliveState::Alive,
+            alive: if self.health(pet) == 0 { AliveState::Dead } else { AliveState::Alive },
             unknown1: 0,
             action_state: ActionState::None,
             body_state: BodyState::None,

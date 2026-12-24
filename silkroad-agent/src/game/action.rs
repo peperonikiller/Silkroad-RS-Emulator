@@ -407,7 +407,7 @@ pub(crate) fn handle_action(
                     } else if !opponent && !skill.target.intersects(T::ENEMY_MONSTER){
                         client.reject_action(PerformActionError::InvalidTarget);continue
                     } else {
-                        if !(opponent || kinds.get(main).is_ok_and(|(_, monster, _)| monster))
+                        if !(opponent || kinds.get(main).is_ok_and(|(_, monster, ..)| monster))
                             || !actors.get(main).is_ok_and(|row| !row.5.is_dead()) {
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;

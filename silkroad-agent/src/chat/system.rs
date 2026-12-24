@@ -102,11 +102,11 @@ pub(crate) fn handle_chat(
 
         // The writer sees the own line too and needs the same items for it.
         if let Some(items) = &linked {
-            client.send(items.clone());
+            items.send(client);
         }
         let say = |to: &Client, update: ChatUpdate| {
             if let Some(items) = &linked {
-                to.send(items.clone());
+                items.send(to);
             }
             to.send(update);
         };
@@ -308,6 +308,7 @@ pub(crate) fn handle_gm_commands(
                     monster_spawn.write(SpawnMonster {
                         ref_id: *ref_id,
                         location: position.location(),
+                        beside: Some(*position),
                         spawner: Some(SpawnedBy::Player(entity)),
                         rarity: (u8::from(*rarity) != 0).then_some(*rarity),
                     });
@@ -358,7 +359,7 @@ pub(crate) fn handle_gm_commands(
                         variance: None,
                         type_data: item_type,
                     },
-                    position.location(),
+                    position,
                     None,
                 ));
                 client.send(GmResponse::success_message(format!("Dropped 1 of {}", item.common.id)));

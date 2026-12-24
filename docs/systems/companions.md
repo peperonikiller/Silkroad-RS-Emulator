@@ -2,9 +2,15 @@
 
 Switch: `companions` under `[game.systems]`, on by default. Migrations: `20261227000003_companions.sql`, `20261227000006_pet_growth.sql` and `20261227000019_pet_health.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
 
+Health, death, food, HP kits and revival of attack pets belong to `companions`. A second switch, `pet_extras`, adds the states that a monster's hit can leave on a pet, the cures for them, and kits for transports. It has no effect without `companions`.
+
 A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience, eat, take damage and can be revived. Fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
 
 ## With the switch off
+
+With `pet_extras` off a hit leaves no state on a pet. Cures and kits for transports are refused.
+
+With `companions` off:
 
 Pet scrolls are refused and no pet request gets an answer. A used scroll still cannot be dropped, sold or traded. Its pet and bag wait in the database.
 
@@ -76,6 +82,16 @@ The client selects the drop. Its 3013 reader saves the account ID (009F6770 and 
 
 00754F9C reads auto pickup (0x80) and public pickup (0x40). New pickup pets start with auto pickup on. Existing masks survive the update. 0075D060 chooses a nearby eligible drop using the category exclusions and 0075D5D0 sends operation 8. Use 7420 kind 2 to change options. Check B420 before showing them as saved.
 
+More about kits, cures and states:
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| 704C | request | HP kit (item type 3.3.1.4) or cure (3.3.2.7): slot u8, type u32, pet u32. The client names the selected companion for a kit and the attack pet for a cure, or else the transport | Read | 00885220 |
+| B04C | reply | The existing reply. `187A` cannot be used now, `18A4` the pet of the scroll is dead | Read. Which of them the original server uses in each case is inferred from the texts | 00CDE110 |
+| 3057 | update | Entity u32, source u16, mask u8. Bit 1: HP u32. Bit 4: states u32, then one level u8 for each set bit of `017FEFC0` (`009E0C60`). Bits 0 to 5, 12 and 23 have no level. The reader also updates the window of a companion | Read | 00DD4E00 |
+| 30BF | update | Entity u32, 0, 2. The pet is dead | Read. It works for every known entity | 00DDA3E0 |
+| 3040 | update | State 4, dead | Read | 00DC34C0 |
+
 ## Rules
 
 - A scroll gets a random number on its first use. The number is saved in the item's variance column, and the pet and its bag are saved under that number.
@@ -83,7 +99,7 @@ The client selects the drop. Its 3013 reader saves the account ID (009F6770 and 
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
 - A player whose status blocks actions, for example a stunned one, cannot summon.
 - A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
-- If a pet owner dies, the pet stays. Bag and pickup requests are refused until the owner is alive. Only attack pets take damage.
+- If a pet owner dies, the pet stays. Bag and pickup requests are refused until the owner is alive. Pickup pets cannot be hurt.
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
 - Pickup follows the same rules as by hand: owner, party share, quest item and room. A party share of the pet's owner goes into the pet. The share of another member goes into that member's own bag. Gold goes to the owner.
@@ -93,18 +109,19 @@ The client selects the drop. Its 3013 reader saves the account ID (009F6770 and 
 
 ## Rules for transports
 
-- The scrolls 43087 to 43101 and the goods 43102 to 43126 are in the shop lists of the trade merchants. Older transport scrolls of another item type stay unhandled.
-- A player needs the outfit of a hunter or thief. A thief cannot summon in a town. The level on a scroll is a job level (requirement type 6, used by these scrolls only). The donkey, the lizard and the behemoth have none. Nothing raises the job level yet, so the others cannot be used.
+- The scrolls 43087 to 43101 and the goods 43102 to 43126 are in the shop lists of the trade merchants. The client places none of these merchants, so the server does, see [jobs](jobs.md). Older transport scrolls of another item type stay unhandled.
+- A player needs the outfit of a hunter or thief. A thief cannot summon in a town. The level on a scroll is a job level (requirement type 6, used by these scrolls only). The donkey, the lizard and the behemoth have none. The job level grows with sold goods, see [jobs](jobs.md).
 - One transport at a time. It walks behind its owner. Riding it is refused.
 - Goods exist only in a transport. The merchant must sell goods to buy any. The price comes from the shop list of the server, the outfit is checked again, and goods, wallet and answer belong to one transaction.
-- Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged.
+- Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged. They fall to the ground only when the transport is destroyed.
 - The outfit cannot be changed while a transport is out. If it is gone for another reason, the transport leaves.
 - Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. Stored goods hold nobody back who has no job, or while the switch `jobs` is off. A return after death is allowed, and the transport follows.
 - A return scroll or recall that is still counting down ends when a transport appears.
 - A guild recall is refused with a transport or stored goods.
 - Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
-- Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are never lost. On death the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
-- A transport cannot be hurt. Robbing it needs player fights, which are allowed only through free PvP.
+- Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are lost only with a destroyed transport. On the death of the owner the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
+- Only the robbery between jobs can hurt a transport, see [jobs](jobs.md). With `job_robbery = false` nothing can. Then thieves trade at the normal merchants.
+- With `pet_extras` on a kit heals a transport that was hit. At full health it is refused with `187A`. States never stay on a transport, so there is nothing to cure. It starts with full health each time it is called.
 
 ## Rules for attack pets
 
@@ -117,8 +134,16 @@ The client selects the drop. Its 3013 reader saves the account ID (009F6770 and 
 - Experience and hunger wait while another change of the pet is being stored.
 - A starving pet does not fight. The client blocks this too.
 - Local combat rule. After a fed attack pet hits a monster, an ordinary direct swing aimed at the owner can hit that pet instead while both remain engaged and in range. Damage uses the pet model. Area attacks, PvP and a disengaged pet do not redirect the hit. This does not give the pet an independent monster threat list.
-- Food 7553 restores 10 percentage points below 99% satiety. Pet HP potions 2143 and 2144 heal up to the maximum. A supply and its pet change commit together. Fellow supplies are separate.
+- Food 7553 restores 10 percentage points below 99% satiety. Pet HP potions 2143 and 2144 heal up to the maximum. A supply and its pet change commit together. Fellow supplies (`Param5` is 1) stay refused.
 - A legacy null HP value loads at full health. Zero HP persists through reconnects and blocks summoning. Use revival item 7552 or 10387 on the dead attack scroll with no other attack pet out. Local rules restore full HP, keep XP and hunger and leave the pet dismissed. Summon it again to continue.
+- The health of an attack pet is one value, `character_pets.hp`. Every wound is queued for the database in the frame that dealt it. While a supply is on its way nothing can hurt the pet. So a logout or a lost session in any moment leaves the right health.
+- Every cause of death takes the same way: the pet leaves the world at once and its scroll shows it as dead.
+
+With `pet_extras` on, these are added:
+
+- The skill of the monster can put states on the pet. Burn and poison hurt it, a stunned pet does nothing, a bound one does not walk. The states stand still while a supply is on its way. They end with death, dismissal, teleport and logout.
+- A zombie state turns an HP kit into harm, as for players. This can kill the pet.
+- A cure ends freezing, frostbite, burn, shock, poison and zombie if the level of the state is not above the points of the item (36 or 68). If it would end nothing it is refused.
 
 ## Local choices
 
@@ -138,6 +163,11 @@ The client selects the drop. Its 3013 reader saves the account ID (009F6770 and 
 | Experience of a pet | The player formula at pet level using the combined damage share, without the rarity bonus. The living owner must be within 700 world units. |
 | Highest level of a pet | The `max-level` of the server |
 | Hunger | 20 of 10000 every minute while the pet is out. Food gives its value as percent of a full stomach |
+| Strength of a revived pet | Full health. The item data has no numbers |
+| Recovery without items | None. Only kits and a new level restore health |
+| Cost of a death | The revival item only. The client has a text for lost pet experience, but no amount |
+| Strength of a cure | It ends states up to a level equal to its points |
+| Dismissal during a fight | Allowed. The client has a text (`18A7`) that the original may have refused it |
 | Price of goods | 10000 to buy and 5000 to sell, everywhere. Both come from the item data. A trade therefore only costs gold until price rules exist |
 | Count in one purchase | One stack, into one slot |
 
@@ -147,13 +177,31 @@ The client selects the drop. Its 3013 reader saves the account ID (009F6770 and 
 | --- | --- |
 | 7421, 7425, 7427, 7547 | These belong to fellow pets. See below |
 | 725A | Empty request. The pet window sends it to dismiss a companion of kind 5 (00AC7FB8). No system here creates such a companion, so it is never sent |
-| 70C7 | NPC u32, then u8 3. One button of the companion status window sends it (00AD7DA0). B0C7 is 1 and a u8, or 2 and a u16 (00DD4B60). What the button does is not established |
-| 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. Nothing in this client calls the sender 00893BD0, so it is never sent |
-| 715F | Two u32, then a kind u8 with more data. Neither the kinds nor the reply are understood |
+| 70C7 | NPC u32, then u8 3. Button 1 of the companion status window (`IFCOSStatus`) sends it (00AD8670, 00AD7DA0). B0C7 is 1 and a u8 that the client ignores, or 2 and a u16 (00DD4B60). The client has texts for an NPC that heals, cures or buys a transport, but nothing ties one of them to this request. So neither the service nor its price is known |
+| 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. REA finds no caller of the sender 00893BD0, so it is never sent |
+| 715F | Not a pet request, see below |
+| 758A, 758B, 7591 | Not pet requests either, see [item-exchange](item-exchange.md) |
 | 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |
-| Robbery | Goods on the ground and attacks on a transport are not built |
 
-**Fellow pets (kind 9).** The first message is read now (00742620): the common start, HP u32, second value u32, experience u64, level u8, satiety u32, a u16, a u32, learned skills as 30 bits (u32), settings u32, name, bag size, bag count and items, owner u32, a u8 and the scroll slot u8. Three things are missing. The meaning of the u16, the u32 and the last u8 is not known. The client also expects fourteen combat values for the pet in 30CA (007430B0), and the rules that make them from level, item set and skills exist only on the original server. The same is true for the cost and effect of each skill. A fellow without them would show wrong values, so its scrolls are refused and its requests stay unhandled.
+### 715F
+
+It uses an item from a separate item list by its item ID, without a slot in the bag (00B7F3C0, 0088B790). The senders are the macro for the berserk potion (006DBBD0), a question with the choices of a reverse scroll (0087B9C0) and two more (00A6DBE0, 00A7FB80). Layout: item u32, a second u32, and for some items a kind u8 with more data. Kind 8 adds u32, u8 1, u32, u32. Kind 9 adds a u8. B15F (00DF9E80) is 1, u32, item u32, or 2 and a u16 that the client shows as a failed item use. The success removes the item from that list. The server has no such list and never sends one, so the request cannot come.
+
+### Fellow pets
+
+**What they are (kind 9).** A fellow is a pet that fights with skills of its own and wears equipment. That it can be ridden is inferred from its saddle items. Its scrolls are of type 3.2.1.3, the models are `COS_PET2_...` with type 1.2.3.9, in three lines: aggressive, defensive and buffs. The first message is read now (00742620): the common start, HP u32, second value u32, experience u64, level u8, satiety u32, a u16, a u32, learned skills as 30 bits (u32), settings u32, name, bag size, bag count and items, owner u32, a u8 and the scroll slot u8. Three things are missing. The meaning of the u16, the u32 and the last u8 is not known. The client also expects fourteen combat values for the pet in 30CA (007430B0), and the rules that make them from level, item set and skills exist only on the original server. The same is true for the cost and effect of each skill. A fellow without them would show wrong values, so its scrolls are refused and its requests stay unhandled.
+
+The layouts, all read in the client:
+
+| ID | Layout | Reply | What is missing |
+| --- | --- | --- | --- |
+| 7421 | Pet u32, skill u32, on u8 (00E56D40). Switches the automatic use of a skill | B421 (00DD69B0): 1, pet u32, skill u32, on u8. Or 2, u16. The client stops if the pet is not a fellow | Effects, cost and targets of the skills |
+| 7425 | Pet u32, a u32, item slot u8, place of the skill u8 (00E5D5B0). Removes a skill with an item and gold | B425 (00DD6930): 1, or else u16 | The meaning of the second u32, and the gold |
+| 7427 kind 1 | Pet u32, 1, slot u8, slot u8, choice u8 (00E5BC10). Evolution | B427 (00DD62C0): kind u8, step u8. Step 2 for kind 1: u32, gold u64, slot u8, slot u8, model u32, u32. Step 3: u16 | Gold, chances and which model results |
+| 7427 kind 2 | Pet u32, 2, three slots u8 (00E5EFA0). Level transfer between two scrolls | Step 2 for kind 2: u32, gold u64, level u8, three slots u8 | Gold and how much of the level is lost |
+| 7547 | NPC u32, the pet u32 of the window, item place u32 (00884D20). Repairs fellow equipment | B547 (00DDA240): 2 and a u16. Success reads nothing | Equipment slots of a fellow and their record |
+
+The equipment slots 8 to 13 of a fellow can give six more skills beside its own six. Their order in the 30 skill bits was read, their effects were not.
 
 An expired scroll with an empty bag cannot be thrown away. It takes a slot until its time is extended.
 
@@ -187,3 +235,4 @@ For attack pets:
 4. Order the pet back during a fight. Order an attack on another player and in a town. Both must fail.
 5. Below 99% satiety, feed it. Heal a wounded wolf. Reconnect and compare HP, level, experience, hunger and supply counts.
 6. Let an engaged monster kill the wolf. Check the player is alive and the scroll stays dead after reconnect. Confirm summoning fails. Use a revival item on that scroll, check one item was spent, summon and reconnect. A second revival on the living pet must leave the stack unchanged.
+7. With `pet_extras` on, fight a monster that burns or poisons. Check the icon in the pet window, then use a cure (9226).

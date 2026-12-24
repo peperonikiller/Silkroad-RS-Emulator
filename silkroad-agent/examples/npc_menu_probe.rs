@@ -62,6 +62,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         matches!(ObjectType::from_type_id(&item.common.type_id), Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_))))
     }).map(|item| item.common.ref_id).collect::<std::collections::HashSet<_>>());
     let chars = load_character_map(&pk2)?;
+    silkroad_protocol::world::register_trader_refs(chars.iter().map(|c| (c.common.ref_id, c.common.id.as_str())));
     register_ref_id(items.iter().map(|entry| &entry.common).chain(chars.iter().map(|entry| &entry.common))
         .filter_map(|entry| ObjectType::from_type_id(&entry.type_id).map(|kind| (entry.ref_id, kind))).collect());
     let gates = load_teleport_map(&pk2)?;

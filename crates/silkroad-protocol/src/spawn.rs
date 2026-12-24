@@ -592,12 +592,17 @@ fn wire_entity_kind(ref_id: u32) -> WireEntityKind {
     if let Some(&has_tax) = TELEPORT_GATES.get().and_then(|gates| gates.get(&ref_id)) {
         return WireEntityKind::TeleportGate { has_tax };
     }
-    match REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&ref_id)) {
+    wire_object_kind(REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&ref_id)))
+}
+
+pub(crate) fn wire_object_kind(object: Option<&ObjectType>) -> WireEntityKind {
+    match object {
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(_)))) => WireEntityKind::Monster,
+        // 00D35640 makes a CICNPC of all of them, also of gate pulleys and
+        // dungeon stones. `B045` is therefore the same.
         #[cfg(feature = "v657")]
-        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(ObjectNpc::Standard)))) => {
-            WireEntityKind::StandardNpc
-        },
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))) => WireEntityKind::StandardNpc,
+        #[cfg(not(feature = "v657"))]
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))) => WireEntityKind::Npc,
         _ => WireEntityKind::Other,
     }
@@ -643,6 +648,18 @@ pub(crate) fn is_trade_goods_ref(id: u32) -> bool {
             REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Trade(_))))
         )
+}
+
+/// Items on the ground that carry the name of an owner before the world ID:
+/// trade goods (3.3.8, 0075C1F0) and quest items (3.3.9, 00AF3960).
+pub(crate) fn is_named_drop_ref(id: u32) -> bool {
+    use silkroad_definitions::type_id::TypeId;
+    is_trade_goods_ref(id)
+        || (cfg!(feature = "v657")
+            && REF_ID_TO_OBJ
+                .get()
+                .and_then(|objects| objects.get(&id))
+                .is_some_and(|object| matches!(object.type_id(), TypeId(3, 3, 9, _))))
 }
 
 /// Outfits that put their wearer into job mode (00A0D2B0): 1 for a hunter,
@@ -800,6 +817,9 @@ pub enum EntityTypeSpawnData {
     ConsumableItem {
         #[silkroad(tag)]
         ref_id: u32,
+        // 00D383A5 reads it before the world ID and position (00D3845C).
+        #[silkroad(when = "is_named_drop_ref(tag)")]
+        owner_name: Option<String>,
         unique_id: u32,
         position: Position,
         owner: Option<u32>,
@@ -844,7 +864,8 @@ pub enum EntityTypeSpawnData {
         unknown_8a4: u8,
         unknown_336: u8,
         unknown_344: u32,
-        unknown_3b8: u32,
+        /// 00A12129. Zero for none.
+        title: u32,
         unknown_8fa: u8,
         unknown_8f9: u8,
     },
@@ -1033,7 +1054,7 @@ impl EntityTypeSpawnData {
             unknown_8a4: 0,
             unknown_336: 0,
             unknown_344: 0,
-            unknown_3b8: 0,
+            title: 0,
             unknown_8fa: 0,
             unknown_8f9: 0,
         }
@@ -1043,6 +1064,14 @@ impl EntityTypeSpawnData {
     pub fn with_level(mut self, level: u8) -> Self {
         if let EntityTypeSpawnData::Character { job: Some(job), .. } = &mut self {
             job.level = level;
+        }
+        self
+    }
+
+    /// The title in front of the name.
+    pub fn with_title(mut self, worn: u32) -> Self {
+        if let EntityTypeSpawnData::Character { title, .. } = &mut self {
+            *title = worn;
         }
         self
     }
@@ -1105,11 +1134,20 @@ impl EntityTypeSpawnData {
     ) -> Self {
         EntityTypeSpawnData::ConsumableItem {
             ref_id,
+            owner_name: is_named_drop_ref(ref_id).then(String::new),
             unique_id,
             position,
             owner,
             rarity,
         }
+    }
+
+    /// The name on trade goods. Other items have none.
+    pub fn with_owner_name(mut self, name: &str) -> Self {
+        if let EntityTypeSpawnData::ConsumableItem { owner_name: Some(owner), .. } = &mut self {
+            name.clone_into(owner);
+        }
+        self
     }
 
     pub fn equipable_item(
@@ -1217,6 +1255,8 @@ pub(crate) mod tests {
     pub(crate) const TEST_TRANSPORT: u32 = 90_002;
     pub(crate) const TEST_ATTACK_PET: u32 = 90_003;
     pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
+    const TEST_QUEST_ITEM: u32 = 90_022;
+    const TEST_OTHER_QUEST_ITEM: u32 = 90_023;
     const TEST_EQUIPPED_GEAR: [u32; 8] = [10955, 12053, 12089, 14501, 12161, 12125, 12017, 12197];
 
     pub(crate) fn ensure_test_ref_ids() {
@@ -1264,11 +1304,42 @@ pub(crate) mod tests {
             TEST_TRADE_GOODS,
             ObjectType::from_type_id(&silkroad_definitions::type_id::TypeId(3, 3, 8, 1)).unwrap(),
         );
+        for (id, kind) in [(TEST_QUEST_ITEM, 1), (TEST_OTHER_QUEST_ITEM, 7)] {
+            let ty = silkroad_definitions::type_id::TypeId(3, 3, 9, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
         for (id, kind) in TEST_OUTFITS {
             let ty = silkroad_definitions::type_id::TypeId(3, 1, 7, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
         register_ref_id(map);
+    }
+
+    #[cfg(feature = "v657")]
+    #[test]
+    fn goods_on_the_ground_name_their_owner_before_the_world_id() {
+        ensure_test_ref_ids();
+        let ctx = SerdeContext::default();
+        let drop = |reference| {
+            EntityTypeSpawnData::consumable_item(reference, 77, Position::new(1, 0., 0., 0., 0), None, 0)
+                .with_owner_name("Al")
+        };
+        let wire = |item: EntityTypeSpawnData| {
+            let mut bytes = bytes::BytesMut::new();
+            item.write_to(&mut bytes, &ctx).unwrap();
+            bytes.to_vec()
+        };
+        for reference in [TEST_TRADE_GOODS, TEST_QUEST_ITEM, TEST_OTHER_QUEST_ITEM] {
+            let mut expected = reference.to_le_bytes().to_vec();
+            expected.extend([2, 0, b'A', b'l', 77, 0, 0, 0]);
+            // Region, three coordinates, heading, no owner, rarity.
+            expected.extend([1, 0]);
+            expected.extend([0; 12 + 2 + 2]);
+            assert_eq!(wire(drop(reference)), expected);
+        }
+        let potion = wire(drop(5));
+        assert_eq!(potion[..8], [5, 0, 0, 0, 77, 0, 0, 0]);
+        assert_eq!(potion.len(), 26);
     }
 
     /// Trader, thief, hunter, free PvP cape, hunter.

@@ -4,6 +4,21 @@ use cgmath::{MetricSpace, Vector2};
 use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading};
 use silkroad_protocol::movement::{EntityMovementState, MovementType};
 
+/// A separate copy of a map. Things in different copies share coordinates but never meet.
+#[derive(Copy, Clone)]
+pub(crate) struct Copied {
+    /// Never 0 and never used twice while the server runs.
+    number: u32,
+    /// Where someone in this copy is saved, so that nobody logs in inside one.
+    exit: GlobalPosition,
+}
+
+impl Copied {
+    pub(crate) fn new(number: std::num::NonZeroU32, exit: GlobalPosition) -> Self {
+        Self { number: number.get(), exit }
+    }
+}
+
 // Only one packet owns a position change in this frame. A skill already
 // carries its destination in B070, while corrections need a separate B023.
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -17,6 +32,8 @@ enum Displacement {
 pub(crate) struct Position {
     location: GlobalPosition,
     rotation: Heading,
+    /// None is the open world. Moves keep it, a teleport replaces the whole position.
+    copy: Option<Copied>,
     has_rotated: bool,
     displacement: Displacement,
 }
@@ -26,9 +43,38 @@ impl Position {
         Position {
             location: pos,
             rotation,
+            copy: None,
             has_rotated: false,
             displacement: Displacement::None,
         }
+    }
+
+    pub(crate) fn inside(mut self, copy: Copied) -> Self {
+        self.copy = Some(copy);
+        self
+    }
+
+    /// Another place in the same copy of the map. Use it for everything that appears next to something.
+    pub(crate) fn beside(&self, pos: GlobalPosition, rotation: Heading) -> Self {
+        Self { copy: self.copy, ..Self::new(pos, rotation) }
+    }
+
+    /// The number of the copy, 0 in the open world.
+    pub(crate) fn copy_number(&self) -> u32 {
+        self.copy.map_or(0, |copy| copy.number)
+    }
+
+    /// Where to save this character.
+    pub(crate) fn saved(&self) -> GlobalPosition {
+        self.copy.map_or(self.location, |copy| copy.exit)
+    }
+
+    /// The squared distance including height. Infinite between copies of a map.
+    pub(crate) fn gap_to(&self, other: &Position) -> f32 {
+        if self.copy_number() != other.copy_number() {
+            return f32::INFINITY;
+        }
+        self.location.distance2(other.location.0)
     }
 
     pub fn as_protocol(&self) -> silkroad_protocol::movement::Position {
@@ -50,7 +96,11 @@ impl Position {
         }
     }
 
+    /// The squared distance on the ground. Infinite between copies of a map.
     pub fn distance_to(&self, other: &Position) -> f32 {
+        if self.copy_number() != other.copy_number() {
+            return f32::INFINITY;
+        }
         let my_vec2 = Vector2::new(self.location.0.x, self.location.0.z);
         let other_vec2 = Vector2::new(other.location.0.x, other.location.0.z);
         my_vec2.distance2(other_vec2)
