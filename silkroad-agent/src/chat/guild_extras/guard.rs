@@ -1,13 +1,32 @@
 //! Checks that run in the same transaction ahead of `local_guild_command`.
 use super::store::lock_guilds;
-use silkroad_protocol::guild_extras::member_limit;
+use silkroad_protocol::guild_extras::{member_limit, CAN_UNION_CHAT, UNION_CHAT_LIMIT};
 use silkroad_protocol::local_guild::*;
 use sqlx::PgConnection;
+use std::collections::BTreeMap;
 
 pub(in crate::chat) const STORAGE_IN_USE: &str = "Guild storage is in use";
 pub(in crate::chat) const STORAGE_FILLED: &str = "Empty the guild storage first";
 pub(in crate::chat) const ALLIED: &str = "Leave the alliance first";
 pub(in crate::chat) const ELECTION: &str = "A new master is being elected";
+pub(in crate::chat) const UNION_CHAT_FULL: &str = "Too many members with union chat";
+
+/// Whether the change gives the union chat to more members than allowed. A
+/// guild that already has more keeps them and can still take the right away.
+fn crowds_union_chat(stored: &[(i32, i32)], argument: &str) -> bool {
+    let count = |rights: &BTreeMap<i32, i32>| rights.values().filter(|&&mask| mask & CAN_UNION_CHAT != 0).count();
+    let mut rights: BTreeMap<i32, i32> = stored.iter().copied().collect();
+    let before = count(&rights);
+    for change in argument.split(',') {
+        let Some((member, mask)) = change.split_once(':') else { continue };
+        // The command itself refuses strangers and malformed changes.
+        if let (Ok(member), Ok(mask)) = (member.parse(), mask.parse()) {
+            rights.entry(member).and_modify(|known| *known = mask);
+        }
+    }
+    let after = count(&rights);
+    after > UNION_CHAT_LIMIT && after > before
+}
 
 /// Whether the command would take the storage away from the member using it.
 fn touches(op: u8, actor: i32, argument: &str, holder: i32, name: &str) -> bool {
@@ -72,6 +91,14 @@ pub(in crate::chat) async fn refusal(
     if holder.is_some_and(|(id, name)| touches(request.op, actor, &request.argument, id, &name)) {
         return Ok(Some(STORAGE_IN_USE));
     }
+    if extras && request.op == PERMISSIONS {
+        let stored: Vec<(i32, i32)> =
+            sqlx::query_as("SELECT character_id, rights FROM local_guild_member WHERE guild_id = $1")
+                .bind(guild)
+                .fetch_all(&mut *db)
+                .await?;
+        return Ok(crowds_union_chat(&stored, &request.argument).then_some(UNION_CHAT_FULL));
+    }
     if request.op != DISBAND {
         return Ok(None);
     }
@@ -94,6 +121,19 @@ pub(in crate::chat) async fn refusal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn at_most_twelve_members_get_the_union_chat() {
+        // The master and ten others have the right, two do not.
+        let mut stored: Vec<(i32, i32)> = (1..=11).map(|id| (id, 4)).chain([(12, 3), (13, 0)]).collect();
+        stored[0].1 = 31;
+        assert!(!crowds_union_chat(&stored, "12:7"));
+        assert!(crowds_union_chat(&stored, "12:7,13:4"));
+        assert!(!crowds_union_chat(&stored, "12:7,13:4,2:0"));
+        assert!(!crowds_union_chat(&stored, "12:7,99:4,x"), "strangers are left to the command");
+        let crowded: Vec<(i32, i32)> = (1..=20).map(|id| (id, 4)).collect();
+        assert!(!crowds_union_chat(&crowded, "5:0") && !crowds_union_chat(&crowded, "5:5"));
+    }
 
     #[test]
     fn a_member_using_the_storage_keeps_rank_and_rights() {

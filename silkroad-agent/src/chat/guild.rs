@@ -72,6 +72,7 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
                 guard::STORAGE_IN_USE => 0x4c48,
                 guard::STORAGE_FILLED => 0x4c1b,
                 guard::ALLIED => 0x4c20,
+                guard::UNION_CHAT_FULL => 0x4c4b,
                 guard::ELECTION if op == LEAVE => 0x4c38,
                 guard::ELECTION if op == REMOVE => 0x4c39,
                 _ => 0x4c06,
@@ -174,6 +175,12 @@ impl Queue {
     /// What the client of this member was sent last.
     pub(super) fn sheet(&self, player: Entity) -> Option<&Sheet> {
         self.sheets.get(&player)
+    }
+
+    /// The rights of this character in its guild.
+    pub(super) fn rights(&self, player: Entity, character: u32) -> i32 {
+        let member = self.last.get(&player).and_then(|state| state.members.iter().find(|member| member.id == character));
+        member.map_or(0, |member| member.rights.into())
     }
 
     pub(super) fn is_local(&self, player: Entity) -> bool {

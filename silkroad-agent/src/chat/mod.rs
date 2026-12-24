@@ -1,4 +1,5 @@
 mod system;
+mod channels;
 mod mail;
 mod attachment;
 pub(crate) mod limits;

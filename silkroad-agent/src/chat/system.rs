@@ -63,6 +63,7 @@ pub(crate) fn handle_chat(
     parties: Res<Parties>,
     stalls: Option<Res<crate::game::stall::Stalls>>,
     mut links: Option<ResMut<super::links::ItemLinks>>,
+    channels: super::channels::Channels,
     time: Res<Time>,
     mut rate: Local<ChatRate>,
 ) {
@@ -219,6 +220,33 @@ pub(crate) fn handle_chat(
                     let update = ChatUpdate::new(ChatSource::stall(player.character.name.clone()), text.clone());
                     for (target, _) in inside.iter().filter_map(|&other| others.get(other).ok()) {
                         say(target, update.clone());
+                    }
+                    ChatMessageResult::Success
+                } else {
+                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            ChatTarget::Union => {
+                let result = match channels.allies(&guilds, entity, player.character.id, &text) {
+                    Ok((readers, line)) => {
+                        let update = ChatUpdate::new(ChatSource::union(player.character.name.clone()), line);
+                        for (target, _) in readers.iter().filter_map(|&reader| others.get(reader).ok()) {
+                            say(target, update.clone());
+                        }
+                        ChatMessageResult::Success
+                    },
+                    Err(code) => ChatMessageResult::error(code),
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
+            ChatTarget::Academy => {
+                let result = if let Some(members) = channels.academy(player.character.id) {
+                    let update = ChatUpdate::new(ChatSource::academy(player.character.name.clone()), text.clone());
+                    for (target, other) in &others {
+                        if other.character.id != player.character.id && members.contains(&other.character.id) {
+                            say(target, update.clone());
+                        }
                     }
                     ChatMessageResult::Success
                 } else {
