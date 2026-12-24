@@ -909,7 +909,7 @@ fn npc_dialogue_uses_local_keys_and_stable_page_choices() {
 pub(crate) fn open_dialogue(
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     mut players: Query<(QuestPlayer, &mut QuestSession), Without<Recovery>>,
-    npcs: Query<(&NPC, &Position, &GameEntity)>,
+    npcs: Query<(&NPC, &Position, &GameEntity), Without<super::events::HoldsEvent>>,
     lookup: Res<EntityLookup>,
     rules: Res<StarterQuests>,
     time: Res<Time<Real>>,

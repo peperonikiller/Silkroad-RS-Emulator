@@ -31,6 +31,44 @@ data-location = "./Silkroad"
 # directory = "configs/starter-gear"
 
 
+# Events. All values are optional. Times are the local time of this computer.
+# The balloon event runs without this section, ten minutes in every hour. The
+# other two stay closed until both a schedule and gifts are set. A wrong item
+# code, amount or chance stops the start. The chances of one list may add up to
+# less than 1. The rest gives nothing. See docs/systems/balloon-event.md,
+# christmas-socks.md and prize-draw.md.
+# [game.events]
+# [game.events.balloon]
+# schedule = [{ every-minutes = 60, for-minutes = 10 }]
+# daily-limit = 10
+# points = 10
+# chances = [0.9, 0.8, 0.7, 0.6, 0.5]
+# rewards = [
+#     [{ gold = 1000 }],
+#     [{ gold = 3000, chance = 0.5 }],
+#     [{ item = "ITEM_ETC_HP_POTION_03", amount = 10, chance = 0.5 }],
+#     [{ gold = 10000 }],
+#     [{ gold = 20000 }],
+#     [{ item = "ITEM_ETC_SCROLL_RETURN_01", amount = 3 }],
+# ]
+# [game.events.christmas-socks]
+# schedule = [{ first-date = "2026-12-18", last-date = "2027-01-02" }]
+# daily-limit = 5
+# rewards = [
+#     { gold = 5000, chance = 0.6 },
+#     { item = "ITEM_ETC_HP_POTION_04", amount = 10, chance = 0.4 },
+# ]
+# [game.events.prize-draw]
+# schedule = [{ days = ["saturday", "sunday"], from = "18:00", to = "22:00" }]
+# [[game.events.prize-draw.offers]]
+# id = 1
+# min-level = 10
+# max-level = 140
+# daily-limit = 3
+# costs = [{ item = "ITEM_ETC_HP_POTION_03", amount = 20 }]
+# prize = { item = "ITEM_ETC_HP_POTION_05", amount = 20, chance = 0.2 }
+# End of the events example.
+
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,
 # remove the "#" before [game.systems] and before its line, then restart the

@@ -119,6 +119,7 @@ impl Plugin for GamePlugin {
         free_pvp::install(app);
         withdrawal::install(app);
         crafting::install(app);
+        events::install(app);
         stall::install(app);
         consignment::install(app);
         party_guide::install(app);

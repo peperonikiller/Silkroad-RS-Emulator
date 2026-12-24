@@ -446,6 +446,7 @@ pub(crate) fn handle_character_join_received(
             &position,
             &agent,
             settings.max_level,
+            crate::game::events::client_flags(&settings),
             &settings.masteries,
             &hotbar,
             &quest_journal,
@@ -669,6 +670,7 @@ pub(crate) fn send_spawn(
     position: &Position,
     agent: &Agent,
     max_level: u8,
+    event_flags: u32,
     mastery_config: &MasteryConfig,
     hotbar: &Hotbar,
     journal: &QuestJournal,
@@ -795,6 +797,7 @@ pub(crate) fn send_spawn(
             .collect(),
     );
     spawn.unknown_18 = guide_flags;
+    spawn.unknown_21 |= event_flags;
     [spawn.blocked_mail, spawn.blocked_whispers, spawn.blocked_party_matching] = blocks.names();
     spawn.quest_markers = starter_quests.markers(
         character_data.race, character_data.level, journal, position.as_protocol().region,

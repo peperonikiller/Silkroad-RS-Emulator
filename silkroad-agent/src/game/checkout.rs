@@ -38,6 +38,7 @@ pub(in crate::game) enum Receipt {
     },
     Withdrawal(crate::game::withdrawal::Reply),
     Crafting(crate::game::crafting::Reply),
+    Event(crate::game::events::Reply),
 }
 
 impl Receipt {
@@ -56,6 +57,7 @@ impl Receipt {
             Self::Alchemy { reply, .. } => reply.send(client),
             Self::Withdrawal(reply) => reply.send(client),
             Self::Crafting(reply) => reply.send(client),
+            Self::Event(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
@@ -82,6 +84,7 @@ impl Receipt {
             Self::Alchemy { reply, .. } => reply.reject(client),
             Self::Withdrawal(reply) => reply.reject(client),
             Self::Crafting(reply) => reply.reject(client),
+            Self::Event(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -98,7 +101,7 @@ pub(in crate::game) struct Draft {
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
     guild: Option<u32>,
-    /// Skill, mastery or recipe that changes together with the bag and gold.
+    /// Skill, mastery, recipe or event count that changes together with the bag and gold.
     pub(in crate::game) progress: Option<Progress>,
     pub bill: Option<Bill>,
 }
@@ -502,7 +505,7 @@ pub(crate) fn finish(
         }
         if let Ok((mut bag, mut wallet, client, player, mut parts, chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
-            // A recipe has no hold. The one that is there belongs to another transaction.
+            // A recipe and an event count have no hold. The one that is there belongs to another transaction.
             if draft.progress.as_ref().is_some_and(Progress::moves_points) {
                 cmd.entity(entity).try_remove::<crate::persistence::ProgressHold>();
             }

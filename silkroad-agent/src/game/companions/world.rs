@@ -88,6 +88,11 @@ pub(super) struct Active {
 pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
+    /// A pet or transport of this player is in the world.
+    pub(crate) fn accompany(&self, owner: Entity) -> bool {
+        Kind::ALL.into_iter().any(|kind| self.0.contains_key(&(owner, kind)))
+    }
+
     pub(super) fn active(&self, owner: Entity, kind: Kind) -> Option<u64> {
         self.0.get(&(owner, kind)).map(|active| active.pet)
     }
