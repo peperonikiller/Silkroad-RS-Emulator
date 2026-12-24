@@ -375,9 +375,10 @@ fn listings_are_registered_sold_once_settled_and_returned() {
         );
         let wins = [race.0.is_ok(), race.1.is_ok()];
         assert_eq!(wins.iter().filter(|&&won| won).count(), 1);
+        let winner = if wins[0] { 22 } else { 33 };
         let loser = if wins[0] { race.1 } else { race.0 };
         assert!(refused(loser, error::NO_LONGER_FOR_SALE));
-        assert_eq!(bags(&pool).await.len(), 1);
+        assert_eq!(bags(&pool).await, [(winner, 17, 17)]);
         assert_eq!(gold(&pool).await.iter().sum::<i64>(), 2495);
 
         assert_eq!(own(&pool, 5, 11, 1).await.unwrap().len(), 1);
@@ -388,7 +389,6 @@ fn listings_are_registered_sold_once_settled_and_returned() {
         assert!(refused(again, error::ALREADY_SETTLED));
 
         // The winner lists the potions, lets them expire and takes them back.
-        let winner = if wins[0] { 22 } else { 33 };
         let bag = stored_bag(17);
         change(&pool, party(winner, 500, &bag), register(&bag, 17), 1).await.unwrap();
         let back = change(&pool, party(winner, 495, &empty), Change::Cancel(None), 200).await.unwrap();

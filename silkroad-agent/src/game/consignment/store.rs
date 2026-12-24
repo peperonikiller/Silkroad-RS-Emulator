@@ -257,7 +257,8 @@ async fn deliver(
 ) -> Result<(u8, ItemInfo), Failure> {
     let item = listing.item().ok_or(CommitError::Stale)?;
     let slot = party.live.inventory.empty_slot().ok_or(Failure::Refused(full))?;
-    party.live.inventory.set_item(slot, item).map_err(|_| Failure::Refused(full))?;
+    // Both purchases and returns must write the bag row in the listing transaction.
+    party.live.inventory.put_item_at(slot, item).map_err(|_| Failure::Refused(full))?;
     let changes = party.live.inventory.changes();
     apply_inventory_tx(tx, party.character as u32, &changes, None).await?;
     Ok((slot.as_raw(), info(&item)))

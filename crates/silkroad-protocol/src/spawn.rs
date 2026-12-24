@@ -1217,8 +1217,11 @@ pub(crate) mod tests {
     pub(crate) const TEST_TRANSPORT: u32 = 90_002;
     pub(crate) const TEST_ATTACK_PET: u32 = 90_003;
     pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
+    const TEST_EQUIPPED_GEAR: [u32; 8] = [10955, 12053, 12089, 14501, 12161, 12125, 12017, 12197];
 
     pub(crate) fn ensure_test_ref_ids() {
+        // The runtime registry is write-once. Every spawn test needs the same catalog.
+        crate::runtime::initialize_equipment_ids(std::collections::HashSet::from(TEST_EQUIPPED_GEAR));
         let mut map = HashMap::new();
         map.insert(14717, ObjectType::Entity(ObjectEntity::Player));
         map.insert(
@@ -1303,7 +1306,6 @@ pub(crate) mod tests {
     #[test]
     fn job_outfits_hide_the_guild_block_from_the_client() {
         ensure_test_ref_ids();
-        crate::runtime::initialize_equipment_ids([10955].into_iter().collect::<std::collections::HashSet<_>>());
         let spawn = |outfit: Option<u32>| {
             EntityTypeSpawnData::character(
                 14717, 68, 0, PvpCape::None, false, 49,
@@ -1584,9 +1586,7 @@ pub(crate) mod tests {
     fn character_spawn_wire_roundtrip_matches_v1696_cicuser() {
         ensure_test_ref_ids();
 
-        let equipped_gear = [10955, 12053, 12089, 14501, 12161, 12125, 12017, 12197];
-        crate::runtime::initialize_equipment_ids(equipped_gear.into_iter().collect::<std::collections::HashSet<_>>());
-        let equipment = equipped_gear.into_iter().map(|id| CharacterSpawnEquipmentItem::new(id, 0)).collect();
+        let equipment = TEST_EQUIPPED_GEAR.into_iter().map(|id| CharacterSpawnEquipmentItem::new(id, 0)).collect();
         let mut char_spawn = EntityTypeSpawnData::character(
             14717,
             68,
