@@ -34,6 +34,18 @@ pub(in crate::chat) async fn refusal(
 ) -> Result<Option<&'static str>, sqlx::Error> {
     lock_guilds(db).await?;
     let guild = request.guild as i32;
+    // The vote itself is in memory. This also holds right after a restart.
+    if extras && request.op != DECLINE {
+        let decided: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM local_guild_election WHERE guild_id = $1 AND winner IS NOT NULL)",
+        )
+        .bind(guild)
+        .fetch_one(&mut *db)
+        .await?;
+        if decided {
+            return Ok(Some(ELECTION));
+        }
+    }
     if matches!(request.op, INVITE | ACCEPT) {
         if !extras {
             return Ok(None);
