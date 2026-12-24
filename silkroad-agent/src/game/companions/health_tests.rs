@@ -58,8 +58,11 @@ fn active(game: &mut Game, owner: Entity) -> &mut Active {
     game.app.world_mut().resource_mut::<Companions>().into_inner().get_mut(owner, Kind::Attack).unwrap()
 }
 
+/// With the flags that the client leaves in the low four bits.
 fn uses(slot: u8, type_id: TypeId, extra: &[u8]) -> ItemUseRequest {
-    ItemUseRequest { slot, type_id: type_id.to_packed_le_bytes(), extra: extra.to_vec() }
+    let mut type_id = type_id.to_packed_le_bytes();
+    type_id[0] |= 0x0c;
+    ItemUseRequest { slot, type_id, extra: extra.to_vec() }
 }
 
 fn kit(uid: u32) -> ItemUseRequest {

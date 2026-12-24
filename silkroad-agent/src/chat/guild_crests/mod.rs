@@ -156,7 +156,7 @@ fn use_item(
         let (account, character) = (player.user.id, player.character.id);
         let checked = if player.character.state != SpawningState::Finished || bag.busy() {
             Err(BUSY)
-        } else if input.type_id != CREST_ITEM.to_packed_le_bytes() || health.is_dead() {
+        } else if input.kind() != CREST_ITEM.to_packed_le_bytes() || health.is_dead() {
             Err(INVALID_ITEM)
         } else {
             match (guild, item, order) {

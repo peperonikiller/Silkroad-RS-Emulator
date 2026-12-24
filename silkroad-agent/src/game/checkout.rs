@@ -150,7 +150,7 @@ impl Draft {
             used: ItemUseResponse::Success {
                 slot: request.slot & 0x7f,
                 remaining_amount,
-                type_id: REPAIR_HAMMER_TYPE,
+                type_id: request.type_id,
             },
             updates,
             family,

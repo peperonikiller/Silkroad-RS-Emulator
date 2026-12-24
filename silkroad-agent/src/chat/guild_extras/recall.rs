@@ -92,7 +92,7 @@ pub(super) fn use_scroll(
         let guild = directory.0.get(&event.player).map(|guild| guild.0);
         // Local choice: only the master may use it.
         let sheet = queue.sheet(event.player).filter(|sheet| Some(sheet.guild) == guild && queue.is_master(event.player));
-        let refusal = if event.input.type_id != SCROLL.to_packed_le_bytes() || health.is_dead() {
+        let refusal = if event.input.kind() != SCROLL.to_packed_le_bytes() || health.is_dead() {
             Some(INVALID_ITEM)
         } else if player.character.state != SpawningState::Finished || bag.busy() || casting || status.is_action_blocked() {
             Some(BUSY)

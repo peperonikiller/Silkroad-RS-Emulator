@@ -331,6 +331,7 @@ mod tests {
         ] {
             let request = ItemUseRequest::read_from(&mut &wire[..], &SerdeContext::default()).unwrap();
             assert_eq!(request, ItemUseRequest { slot, type_id: wire[1..5].try_into().unwrap(), extra });
+            assert_eq!(request.kind(), [0xE0, 0x20, wire[3], 0], "the low four bits are flags");
         }
         exact(EntityBarsUpdate::hp(PET, EntityBarUpdateSource::Potion, 80), &[4, 3, 2, 1, 0x20, 0, 1, 80, 0, 0, 0]);
         let updates = EntityBarUpdates::Status { effects: 0x18, levels: vec![5, 6] };

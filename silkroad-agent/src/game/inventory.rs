@@ -575,7 +575,7 @@ fn take_repair_hammer(
     level: u8,
 ) -> Result<(Vec<ItemDurabilityUpdate>, u16), u16> {
     let (slot, item) = usable_slot(inventory, request, level)?;
-    if request.type_id != REPAIR_HAMMER_TYPE || !request.extra.is_empty() || !item.reference.is_repair_hammer() {
+    if request.kind() != REPAIR_HAMMER_TYPE || !request.extra.is_empty() || !item.reference.is_repair_hammer() {
         return Err(INVALID_ITEM);
     }
     let (_, updates) = repair_quote(inventory, None)?;
@@ -596,7 +596,7 @@ fn take_usable_item(
     reverse_destination: Option<Position>,
 ) -> Result<(Item, ItemUseEffect, u16), u16> {
     let (slot, item) = usable_slot(inventory, request, level)?;
-    if request.type_id == REPAIR_HAMMER_TYPE {
+    if request.kind() == REPAIR_HAMMER_TYPE {
         return Err(INVALID_ITEM);
     }
 
@@ -813,7 +813,7 @@ pub(crate) fn handle_item_use_input(
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Reverse))))) {
             if pending_return_point || channeling || status.is_action_blocked() || raw_slot < 17
                 || health.is_dead() || player.character.state != silkroad_game_base::SpawningState::Finished
-                || event.input.slot != raw_slot || event.input.type_id != reference.common.type_id.to_packed_le_bytes()
+                || event.input.slot != raw_slot || event.input.kind() != reference.common.type_id.to_packed_le_bytes()
                 || position.position().region().is_dungeon()
             {
                 client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
@@ -864,7 +864,7 @@ pub(crate) fn handle_item_use_input(
         }
         // Check both sides before dispatching any other use (including mounts).
         // A stale hammer confirmation must not consume a replacement item.
-        if event.input.type_id == REPAIR_HAMMER_TYPE || reference.common.type_id.to_packed_le_bytes() == REPAIR_HAMMER_TYPE {
+        if event.input.kind() == REPAIR_HAMMER_TYPE || reference.common.type_id.to_packed_le_bytes() == REPAIR_HAMMER_TYPE {
             if player.character.state != silkroad_game_base::SpawningState::Finished || channeling {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
                 continue;
@@ -878,9 +878,9 @@ pub(crate) fn handle_item_use_input(
         #[cfg(feature = "riding-horses")]
         if matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Transport))))) {
-            let type_id = reference.common.type_id.to_packed_le_bytes();
+            let type_id = event.input.type_id;
             let result = if channeling || pending_return_point || goals.has_goal() || status.is_action_blocked()
-                || type_id != event.input.type_id || raw_slot != event.input.slot {
+                || event.input.kind() != reference.common.type_id.to_packed_le_bytes() || raw_slot != event.input.slot {
                 Err(INVALID_ITEM)
             } else {
                 inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM).and_then(|slot|
@@ -913,11 +913,10 @@ pub(crate) fn handle_item_use_input(
             },
         };
         player.timers.items.insert(family,time.elapsed()+Duration::from_millis(ms.into()));
-        let type_id = item.reference.common.type_id;
         client.send(ItemUseResponse::Success {
             slot: raw_slot,
             remaining_amount,
-            type_id: type_id.to_packed_le_bytes(),
+            type_id: event.input.type_id,
         });
 
         let params = item.reference.params;
@@ -1527,7 +1526,8 @@ mod item_use_tests {
             req.type_id = [0x30, 0x0c, 1, 1];
             assert!(matches!(take_repair_hammer(&mut inv, &req, 1), Err(INVALID_ITEM)));
             assert!(inv.changes().is_empty());
-            req.type_id = REPAIR_HAMMER_TYPE;
+            // The low four bits are flags and not part of the type.
+            req.type_id = [0x3c, 0x0c, 13, 7];
             req.slot = 17;
             assert_eq!(take_repair_hammer(&mut inv, &req, 1).unwrap().1, 1);
         }

@@ -448,7 +448,7 @@ fn plan_use(
     let keeper = owner.keeper.as_deref().ok_or(BUSY)?;
     let (slot, item) = item_in_bag(&owner.inventory, request.slot).ok_or(INVALID_ITEM)?;
     let reference = item.reference;
-    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != request.type_id {
+    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != request.kind() {
         return Err(INVALID_ITEM);
     }
     let mut bag = owner.inventory.merchant_preview();

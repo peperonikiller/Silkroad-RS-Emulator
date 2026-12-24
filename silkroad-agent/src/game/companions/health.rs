@@ -151,13 +151,13 @@ pub(super) fn plan(
 ) -> Result<(Vec<InventoryChange>, Pet, Effect), u16> {
     let (slot, item) = item_in_bag(inventory, request.slot).ok_or(INVALID_ITEM)?;
     let reference = item.reference;
-    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != request.type_id {
+    if !reference.common.service || reference.common.type_id.to_packed_le_bytes() != request.kind() {
         return Err(INVALID_ITEM);
     }
     if reference.required_level.is_some_and(|needed| level < needed.get()) {
         return Err(LEVEL_TOO_LOW);
     }
-    if keeper.next_care.get(&request.type_id).is_some_and(|&next| now < next) {
+    if keeper.next_care.get(&request.kind()).is_some_and(|&next| now < next) {
         return Err(REUSE_DELAY);
     }
     let (pet, care) = if reference.common.type_id == TypeId(3, 3, 1, 6) {
@@ -203,7 +203,7 @@ pub(super) fn plan(
     let mut bag = inventory.merchant_preview();
     bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
     let remaining = bag.get_item_at(slot).map_or(0, Item::stack_size);
-    keeper.next_care.insert(request.type_id, now + CARE_PAUSE);
+    keeper.next_care.insert(request.kind(), now + CARE_PAUSE);
     let effect = Effect::Care { slot: request.slot, remaining, type_id: request.type_id, care };
     Ok((bag.take_final_slots(), pet, effect))
 }
