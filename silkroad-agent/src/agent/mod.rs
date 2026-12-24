@@ -8,8 +8,10 @@ pub mod component;
 pub mod goal;
 pub mod state;
 mod system;
-mod chain;
+pub(crate) mod chain;
 mod area;
+#[cfg(test)]
+mod tests;
 
 pub(crate) struct AgentPlugin;
 

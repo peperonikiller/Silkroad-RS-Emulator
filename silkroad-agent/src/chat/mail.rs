@@ -4,11 +4,21 @@ use crate::{
     input::PlayerInputEvent,
     tasks::TaskCreator,
 };
-use bevy::prelude::{Entity, Local, MessageReader, Query, Res};
+use super::limits::{breaks_line, Throttle};
+use bevy::prelude::{Entity, Local, MessageReader, Query, Res, Time};
 use silkroad_protocol::mail::*;
 use sqlx::{PgConnection, PgPool};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+
+/// Unanswered requests per player.
+const WAITING_LIMIT: usize = 8;
+/// Players served at the same time, one request each.
+const PARALLEL: usize = 4;
+const INBOX_LIMIT: i64 = 30;
+/// Messages from one account that may sit in one inbox. Deleting them makes room.
+const SENDER_LIMIT: i64 = 10;
 
 fn operation(c: &Command) -> u8 {
     match c {
@@ -27,6 +37,10 @@ fn valid(s: &str, limit: usize) -> bool {
     !s.trim().is_empty()
         && s.encode_utf16().count() <= limit
         && !s.chars().any(|c| c.is_control() && !matches!(c, '\r' | '\n'))
+}
+/// Names and subjects appear in lists, where a line break could fake an entry.
+fn valid_line(s: &str, limit: usize) -> bool {
+    valid(s, limit) && !s.contains(breaks_line)
 }
 type Delivery = Vec<(i32, NewPost)>;
 type Response = Result<(Outcome, Delivery), sqlx::Error>;
@@ -100,10 +114,10 @@ async fn execute(
                 || recipients.is_empty()
                 || recipients.len() > 50
                 || kind == 1 && recipients.len() != 1
-                || (!subject.is_empty() && !valid(&subject, 40))
+                || (!subject.is_empty() && !valid_line(&subject, 40))
                 || !valid(&body, 512)
                 || body.starts_with("$&^#")
-                || recipients.iter().any(|n| !valid(n, 16))
+                || recipients.iter().any(|n| !valid_line(n, 16))
             {
                 return Ok(failed(op));
             }
@@ -134,7 +148,10 @@ async fn execute(
                 };
                 let Some((id, sent)) = sqlx::query_as::<_, (i64, i64)>(
                     "INSERT INTO personal_mail(recipient,sender,subject,body,kind)
-                   SELECT $1,$2,$3,$4,$5 WHERE (SELECT count(*) FROM personal_mail WHERE recipient=$1)<30
+                   SELECT $1,$2,$3,$4,$5 WHERE (SELECT count(*) FROM personal_mail WHERE recipient=$1)<$7
+                   AND (SELECT count(*) FROM personal_mail m WHERE m.recipient=$1 AND m.item_ref IS NULL
+                     AND m.sender IN (SELECT alt.charname FROM characters me
+                       JOIN characters alt ON alt.user_id=me.user_id AND alt.server_id=me.server_id WHERE me.id=$6))<$8
                    RETURNING id,extract(epoch from sent)::bigint",
                 )
                 .bind(recipient)
@@ -142,6 +159,9 @@ async fn execute(
                 .bind(&subject)
                 .bind(&body)
                 .bind(kind as i16)
+                .bind(actor)
+                .bind(INBOX_LIMIT)
+                .bind(SENDER_LIMIT)
                 .fetch_optional(&mut *db)
                 .await?
                 else {
@@ -221,10 +241,61 @@ async fn apply(pool: PgPool, actor: i32, cmd: Command) -> Response {
     tx.commit().await?;
     Ok((out, delivery))
 }
-#[derive(Default)]
+struct Active {
+    player: Entity,
+    character: i32,
+    op: u8,
+    result: Receiver<Response>,
+}
+/// Players take turns, so a full queue of one player delays the others by at
+/// most one request each. Requests of one player run in order.
 pub(super) struct Queue {
-    jobs: VecDeque<(Entity, i32, Command)>,
-    pending: Option<(Entity, i32, u8, Receiver<Response>)>,
+    waiting: HashMap<Entity, VecDeque<(i32, Command)>>,
+    turns: VecDeque<Entity>,
+    active: Vec<Active>,
+    sends: Throttle,
+}
+impl Default for Queue {
+    fn default() -> Self {
+        Queue {
+            waiting: HashMap::new(),
+            turns: VecDeque::new(),
+            active: Vec::new(),
+            // A burst of five letters, then one every ten seconds.
+            sends: Throttle::new(5, Duration::from_secs(10)),
+        }
+    }
+}
+impl Queue {
+    fn accept(&mut self, player: Entity, account: i32, character: i32, cmd: Command, now: Duration) -> bool {
+        let waiting = self.waiting.get(&player).map_or(0, VecDeque::len);
+        if waiting >= WAITING_LIMIT || matches!(cmd, Command::Send { .. }) && !self.sends.allow(account, now) {
+            return false;
+        }
+        if waiting == 0 {
+            self.turns.push_back(player);
+        }
+        self.waiting.entry(player).or_default().push_back((character, cmd));
+        true
+    }
+    fn next(&mut self) -> Option<(Entity, i32, Command)> {
+        if self.active.len() >= PARALLEL {
+            return None;
+        }
+        let turn = self
+            .turns
+            .iter()
+            .position(|player| self.active.iter().all(|job| job.player != *player))?;
+        let player = self.turns.remove(turn)?;
+        let jobs = self.waiting.get_mut(&player)?;
+        let (character, cmd) = jobs.pop_front()?;
+        if jobs.is_empty() {
+            self.waiting.remove(&player);
+        } else {
+            self.turns.push_back(player);
+        }
+        Some((player, character, cmd))
+    }
 }
 pub(super) fn handle(
     mut q: Local<Queue>,
@@ -232,22 +303,21 @@ pub(super) fn handle(
     players: Query<(&Client, &Player)>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
+    time: Res<Time>,
 ) {
     for e in requests.read() {
         if let Ok((client, p)) = players.get(e.player) {
-            if q.jobs.len() >= 128 || q.jobs.iter().filter(|j| j.0 == e.player).count() >= 8 {
+            let cmd = e.input.command.clone();
+            if !q.accept(e.player, p.user.id, p.character.id as i32, cmd, time.elapsed()) {
                 client.send(MailReply {
                     result: failed(operation(&e.input.command)),
                 });
-                continue;
             }
-            q.jobs
-                .push_back((e.player, p.character.id as i32, e.input.command.clone()));
         }
     }
-    if let Some((entity, id, op, rx)) = &mut q.pending {
-        let result = match rx.try_recv() {
-            Err(TryRecvError::Empty) => return,
+    q.active.retain_mut(|job| {
+        let result = match job.result.try_recv() {
+            Err(TryRecvError::Empty) => return true,
             Ok(Ok((r, delivery))) => {
                 for (recipient, post) in delivery {
                     if let Some((client, _)) = players.iter().find(|(_, p)| {
@@ -259,22 +329,96 @@ pub(super) fn handle(
                 }
                 r
             },
-            _ => failed(*op),
+            _ => failed(job.op),
         };
-        if let Ok((client, p)) = players.get(*entity) {
-            if p.character.id as i32 == *id {
+        if let Ok((client, p)) = players.get(job.player) {
+            if p.character.id as i32 == job.character {
                 client.send(MailReply { result });
             }
         }
-        q.pending = None;
+        false
+    });
+    while let Some((player, character, cmd)) = q.next() {
+        q.active.push(Active {
+            player,
+            character,
+            op: operation(&cmd),
+            result: tasks.create_task(apply((**pool).clone(), character, cmd)),
+        });
     }
-    if let Some((e, id, cmd)) = q.jobs.pop_front() {
-        q.pending = Some((
-            e,
-            id,
-            operation(&cmd),
-            tasks.create_task(apply((**pool).clone(), id, cmd)),
-        ))
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+    use bevy::prelude::World;
+
+    fn letter() -> Command {
+        Command::Send {
+            kind: 1,
+            subject: String::new(),
+            body: "hello".into(),
+            recipients: vec!["Reader".into()],
+        }
+    }
+
+    fn start(q: &mut Queue) -> Option<(Entity, i32, Command)> {
+        let (player, character, cmd) = q.next()?;
+        q.active.push(Active {
+            player,
+            character,
+            op: operation(&cmd),
+            result: tokio::sync::oneshot::channel().1,
+        });
+        Some((player, character, cmd))
+    }
+
+    #[test]
+    fn players_take_turns_and_keep_their_own_order() {
+        let mut world = World::new();
+        let [a, b, c] = std::array::from_fn(|_| world.spawn_empty().id());
+        let mut q = Queue::default();
+        for id in 0..WAITING_LIMIT as u64 {
+            assert!(q.accept(a, 1, 1, Command::Open { id }, Duration::ZERO));
+        }
+        assert!(!q.accept(a, 1, 1, Command::List, Duration::ZERO), "one player cannot queue more");
+        assert!(q.accept(b, 2, 2, Command::List, Duration::ZERO));
+        assert!(q.accept(c, 3, 3, Command::Check, Duration::ZERO));
+        // One request each at a time, even with free capacity.
+        assert_eq!(std::iter::from_fn(|| start(&mut q)).map(|job| job.0).collect::<Vec<_>>(), [a, b, c]);
+        for expected in 1..WAITING_LIMIT as u64 {
+            q.active.clear();
+            assert!(matches!(start(&mut q), Some((who, 1, Command::Open { id })) if who == a && id == expected));
+        }
+        q.active.clear();
+        assert!(start(&mut q).is_none());
+        assert!(q.waiting.is_empty() && q.turns.is_empty());
+    }
+
+    #[test]
+    fn a_flood_of_letters_is_refused_without_blocking_reading() {
+        let mut world = World::new();
+        let player = world.spawn_empty().id();
+        let mut q = Queue::default();
+        let mut sent = 0;
+        for second in 0..60 {
+            for _ in 0..20 {
+                sent += usize::from(q.accept(player, 1, 1, letter(), Duration::from_secs(second)));
+            }
+            assert!(q.accept(player, 1, 1, Command::List, Duration::from_secs(second)));
+            q.waiting.clear();
+            q.turns.clear();
+        }
+        assert_eq!(sent, 5 + 5);
+    }
+
+    #[test]
+    fn list_text_cannot_contain_line_breaks_but_letters_can() {
+        assert!(valid("Hello\r\nsee you", 512));
+        assert!(!valid_line("Hello\r\nsee you", 40));
+        assert!(!valid_line("Hello\u{2028}see you", 40));
+        assert!(valid_line("안녕하세요 привет", 40));
+        assert!(!valid("beep\u{7}", 512));
     }
 }
 
@@ -283,7 +427,7 @@ pub(super) fn handle(
 async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let pool = PgPool::connect(&std::env::var("DATABASE_URL").unwrap()).await?;
     let mut tx = pool.begin().await?;
-    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp);INSERT INTO characters VALUES(1,1,'Sender',NULL),(2,1,'Reader',NULL),(3,2,'Other',NULL);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7)").execute(&mut *tx).await?;
+    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7)").execute(&mut *tx).await?;
     async fn execute(db: &mut PgConnection, actor: i32, cmd: Command) -> Result<Outcome, sqlx::Error> {
         let mut delivery = Vec::new();
         let result = self::execute(db, actor, cmd, &mut delivery).await?;
@@ -359,7 +503,7 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
         body: "Hello".into(),
         recipients: vec!["Reader".into(), "READER".into(), "Other".into(), "Outsider".into()],
     };
-    sqlx::query("INSERT INTO characters VALUES(4,1,'Outsider',NULL)")
+    sqlx::query("INSERT INTO characters VALUES(4,1,'Outsider',NULL,4),(5,1,'Second',NULL,1)")
         .execute(&mut *tx)
         .await?;
     let result = self::execute(&mut tx, 1, request, &mut delivered).await?;
@@ -377,5 +521,16 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
             data: Data::Status { total: 1, .. }
         }
     ));
+    // Two characters of one account share a limit. Others still get through.
+    let mut accepted = 0;
+    for _ in 0..SENDER_LIMIT {
+        for sender in [1, 5] {
+            let result = self::execute(&mut tx, sender, send("Reader"), &mut vec![]).await?;
+            accepted += i64::from(matches!(result, Outcome::Ok { .. }));
+        }
+    }
+    assert_eq!(accepted, SENDER_LIMIT);
+    let result = self::execute(&mut tx, 4, send("Reader"), &mut vec![]).await?;
+    assert!(matches!(result, Outcome::Ok { .. }));
     tx.rollback().await
 }

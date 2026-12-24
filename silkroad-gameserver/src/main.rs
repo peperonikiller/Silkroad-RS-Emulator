@@ -7,25 +7,24 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio::time::{interval, Duration};
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
-fn load_config() -> GameServerConfig {
+fn load_config() -> Result<GameServerConfig, String> {
     let path = std::env::var("SILKROAD_GAMESERVER_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("configs/cluster/gameserver_1.toml"));
-    if let Ok(raw) = std::fs::read_to_string(&path) {
-        if let Ok(cfg) = toml::from_str::<GameServerConfig>(&raw) {
-            info!(path = %path.display(), node_id = %cfg.node_id, "Loaded silkroad-gameserver config");
-            return cfg;
-        }
-    }
-    GameServerConfig::default()
+    let cfg = GameServerConfig::load(&path)?;
+    info!(path = %path.display(), node_id = %cfg.node_id, "Loaded silkroad-gameserver config");
+    Ok(cfg)
 }
 
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt::init();
-    let cfg = load_config();
+    let cfg = load_config().unwrap_or_else(|error| {
+        error!("{error}");
+        std::process::exit(1);
+    });
     let ingress_listener = TcpListener::bind(cfg.agent_ingress_addr)
         .await
         .expect("Failed to bind GameServer Agent ingress listener");

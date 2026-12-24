@@ -33,6 +33,10 @@ Only the single-use session ID comes back on success, with `Cache-Control: no-st
 
 The service caps login requests at 1 KiB, four concurrent attempts and 60 attempts per minute per process. A busy service responds with 429, an already connected account with 409, and an unavailable gateway or shard with a 5xx status. The proxy should enforce per-source limits for public deployments.
 
+The gateway limits wrong passwords per source address and per account and source address. It never locks an account for every address. Loopback is exempt, because all HTTPS sign-ins arrive from this service and one guesser would lock out everyone. Do not put a plain TCP proxy on loopback in front of the public gateway port, since that would also bypass the limit. Passcodes are limited per account. The optional `[login-control]` and `[passcode-control]` tables in `configs/gateway_server.toml` change the defaults.
+
+An account has one reservation or session per shard. A new sign-in replaces an unused reservation and closes a running session, then waits up to three seconds for it. The 409 status means that the old session has not closed yet. Signing in again shortly afterwards works.
+
 ## Verification
 
 - `cargo test --locked -p silkroad-launcher --features service` tests the pack index, invalid inputs, changed publication, added files, stale requests and sign-in against a loopback gateway. The tests cover success, wrong credentials, second-factor challenges, absent encryption and request limits.

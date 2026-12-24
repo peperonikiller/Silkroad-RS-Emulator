@@ -1,10 +1,11 @@
 //! Claim server-issued rewards. The client supplies only message IDs.
 use crate::{
     comp::{inventory::PlayerInventory, net::Client, player::Player},
+    event::ClientDisconnectedEvent,
     ext::DbPool,
     game::chest::build_item_content_data,
     input::PlayerInputEvent,
-    persistence::{flush_inventory, ProgressionWrites},
+    persistence::{flush_inventory, ProgressionWrites, WriteOutcome},
     tasks::TaskCreator,
     world::WorldData,
 };
@@ -71,24 +72,75 @@ async fn reserve<T>(
     }
     Ok(Some(items))
 }
-type ResultItems = Result<Option<Vec<(u8, Item)>>, sqlx::Error>;
-#[derive(Default)]
-pub(super) struct Pending(Vec<(Entity, i32, Vec<u64>, Receiver<ResultItems>)>);
+enum Claimed {
+    Stored(Vec<(u8, Item)>),
+    /// Nothing was stored.
+    Rejected,
+    /// The connection was lost before COMMIT was answered.
+    Uncertain,
+}
+
+async fn claim(db: sqlx::PgPool, actor: i32, ids: Vec<u64>, slots: Vec<u8>) -> Claimed {
+    let attempt = async {
+        let mut tx = db.begin().await?;
+        let Some(items) = reserve(&mut tx, actor, &ids, &slots, item).await? else {
+            tx.rollback().await?;
+            return Ok(Claimed::Rejected);
+        };
+        Ok(match WriteOutcome::of(tx.commit().await.map(|()| 1), actor as u32, "mail claim") {
+            WriteOutcome::Stored => Claimed::Stored(items),
+            WriteOutcome::Rejected => Claimed::Rejected,
+            WriteOutcome::Uncertain => Claimed::Uncertain,
+        })
+    };
+    // Every error up to here happened before COMMIT was sent.
+    attempt.await.unwrap_or_else(|error: sqlx::Error| {
+        tracing::error!(%error, actor, "Mail claim rolled back");
+        Claimed::Rejected
+    })
+}
+
+/// Shows a stored claim in the live bag and unlocks it. Returns nothing and
+/// keeps the bag locked if only a reload can tell what is stored.
+fn settle(inv: &mut PlayerInventory, claimed: Claimed) -> Option<Vec<(u8, Item)>> {
+    let items = match claimed {
+        Claimed::Stored(items) => items,
+        Claimed::Rejected => Vec::new(),
+        Claimed::Uncertain => return None,
+    };
+    if !items.is_empty() {
+        let mut next = inv.preview();
+        for &(slot, it) in &items {
+            let pos = next.slot_from_raw(slot).ok()?;
+            if next.get_item_at(pos).is_some() || next.put_item_at(pos, it).is_err() {
+                return None;
+            }
+        }
+        inv.apply_quest_inventory(next);
+    }
+    inv.quest_pending = false;
+    Some(items)
+}
+
+#[derive(Resource, Default)]
+pub(super) struct Pending(Vec<(Entity, i32, Vec<u64>, Receiver<Claimed>)>);
 pub(super) fn handle(
     mut requests: MessageReader<PlayerInputEvent<ClaimMail>>,
     mut players: Query<(&Client, &Player, &mut PlayerInventory)>,
-    mut pending: Local<Pending>,
+    mut pending: ResMut<Pending>,
     mut writes: ResMut<ProgressionWrites>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
     let reject = |c: &Client| {
         c.send(ClaimResult::Failure { error: 0xdc12 });
     };
     pending.0.retain_mut(|(e, actor, ids, rx)| {
-        let result = match rx.try_recv() {
+        let claimed = match rx.try_recv() {
             Err(TryRecvError::Empty) => return true,
-            v => v,
+            Ok(claimed) => claimed,
+            Err(TryRecvError::Closed) => Claimed::Uncertain,
         };
         let Ok((client, p, mut inv)) = players.get_mut(*e) else {
             return false;
@@ -96,24 +148,17 @@ pub(super) fn handle(
         if p.character.id as i32 != *actor {
             return false;
         }
-        inv.quest_pending = false;
-        let Ok(Ok(Some(items))) = result else {
-            reject(client);
+        // Showing the items replaces the bag, so queue its own changes first.
+        flush_inventory(&mut writes, &tasks, &pool, p, &mut inv);
+        let Some(items) = settle(&mut inv, claimed) else {
+            tracing::warn!(actor, "Mail claim has an unknown result. Reload required.");
+            disconnect.write(ClientDisconnectedEvent(*e));
             return false;
         };
-        let mut next = inv.preview();
-        for &(slot, it) in &items {
-            let Ok(pos) = next.slot_from_raw(slot) else {
-                reject(client);
-                return false;
-            };
-            if next.get_item_at(pos).is_some() || next.put_item_at(pos, it).is_err() {
-                tracing::error!("Mail inventory changed during claim");
-                reject(client);
-                return false;
-            }
+        if items.is_empty() {
+            reject(client);
+            return false;
         }
-        inv.apply_quest_inventory(next);
         for (slot, it) in items {
             client.send(InventoryOperationResult::success_gain_item(
                 slot,
@@ -151,16 +196,7 @@ pub(super) fn handle(
         let actor = p.character.id as i32;
         let db = (**pool).clone();
         let batch = ids.clone();
-        let rx = writes.enqueue(&tasks, p.user.id, async move {
-            let mut tx = db.begin().await?;
-            let items = reserve(&mut tx, actor, &batch, &slots, item).await?;
-            if items.is_some() {
-                tx.commit().await?
-            } else {
-                tx.rollback().await?
-            }
-            Ok(items)
-        });
+        let rx = writes.enqueue(&tasks, p.user.id, claim(db, actor, batch, slots));
         pending.0.push((req.player, actor, ids.clone(), rx));
     }
 }
@@ -193,4 +229,162 @@ async fn mail_claim_atomicity() -> Result<(), sqlx::Error> {
     assert!(reserve(&mut tx, 10, &[8], &[17], decode).await?.is_none());
     assert!(reserve(&mut tx, 10, &[8], &[18], decode).await?.is_some());
     tx.rollback().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fixture::{join, received};
+    use super::*;
+    use silkroad_data::common::{RefCommon, RefOrigin};
+    use silkroad_data::itemdata::{RefBiologicalType, RefItemData, RefItemRarity};
+    use silkroad_definitions::TypeId;
+    use skrillax_server::DetachedPeer;
+    use std::{sync::Arc, time::Duration};
+    use tokio::runtime::Runtime;
+
+    fn potions() -> Item {
+        let reference = RefItemData {
+            common: RefCommon {
+                service: true,
+                ref_id: 12,
+                id: "ITEM_TEST".into(),
+                type_id: TypeId(3, 3, 1, 1),
+                country: RefOrigin::General,
+                despawn_time: Duration::ZERO,
+            },
+            price: 100,
+            npc_sell_price: None,
+            repair_cost: 0,
+            broken_repair_cost: 0,
+            rarity: RefItemRarity::General,
+            can_drop: true,
+            public_drop: false,
+            can_store: true,
+            storage_unit_price: 0,
+            standard_exchange_flags: false,
+            max_stack_size: 50,
+            durability_range: [0; 2],
+            range: None,
+            required_level: None,
+            equip_requirements: Default::default(),
+            biological_type: RefBiologicalType::Both,
+            params: [0; 4],
+            linked_skill: None,
+            extra_params: [0; 4],
+            stone_option: None,
+            socket_skills: None,
+            processing: None,
+            combat: Default::default(),
+        };
+        Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            reference: Box::leak(Box::new(reference)),
+            type_data: ItemTypeData::Consumable { amount: 3 },
+            variance: None,
+        }
+    }
+
+    /// The pool points at a closed port, so every real query fails.
+    fn app(runtime: &Arc<Runtime>) -> (App, Entity, DetachedPeer) {
+        let _guard = runtime.enter();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(300))
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut app = App::new();
+        app.insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<DbPool>(pool.into())
+            .init_resource::<Pending>()
+            .init_resource::<ProgressionWrites>()
+            .add_message::<ClientDisconnectedEvent>()
+            .add_message::<PlayerInputEvent<ClaimMail>>()
+            .add_systems(Update, handle);
+        let (player, peer) = join(&mut app, 1, "Claimer");
+        app.world_mut().entity_mut(player).insert(PlayerInventory::for_test(20));
+        (app, player, peer)
+    }
+
+    fn bag(app: &App, player: Entity) -> &PlayerInventory {
+        app.world().get(player).unwrap()
+    }
+
+    fn replies(peer: &DetachedPeer) -> Vec<bool> {
+        received::<ClaimResult>(peer)
+            .iter()
+            .map(|reply| matches!(reply, ClaimResult::Success { .. }))
+            .collect()
+    }
+
+    /// Answers a running claim, or loses the answer. Returns the disconnects.
+    fn answer(app: &mut App, player: Entity, claimed: Option<Claimed>) -> usize {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        match claimed {
+            Some(claimed) => assert!(tx.send(claimed).is_ok()),
+            None => drop(tx),
+        }
+        app.world_mut().get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
+        app.world_mut().resource_mut::<Pending>().0.push((player, 1, vec![7], rx));
+        app.update();
+        app.world_mut().resource_mut::<Messages<ClientDisconnectedEvent>>().drain().count()
+    }
+
+    #[test]
+    fn a_stored_claim_reaches_the_bag_and_a_rejected_one_unlocks_it() {
+        let runtime = Arc::new(Runtime::new().unwrap());
+        let (mut app, player, peer) = app(&runtime);
+        assert_eq!(answer(&mut app, player, Some(Claimed::Rejected)), 0);
+        assert!(!bag(&app, player).busy());
+        assert_eq!(replies(&peer), [false]);
+
+        assert_eq!(answer(&mut app, player, Some(Claimed::Stored(vec![(17, potions())]))), 0);
+        assert!(!bag(&app, player).busy());
+        assert_eq!(bag(&app, player).items().count(), 1);
+        assert_eq!(replies(&peer), [true]);
+    }
+
+    #[test]
+    fn an_unknown_result_keeps_the_bag_locked_and_disconnects() {
+        let runtime = Arc::new(Runtime::new().unwrap());
+        for claimed in [Some(Claimed::Uncertain), None] {
+            let (mut app, player, peer) = app(&runtime);
+            assert_eq!(answer(&mut app, player, claimed), 1);
+            assert!(bag(&app, player).busy());
+            assert!(replies(&peer).is_empty(), "it is not reported as a failure");
+        }
+    }
+
+    #[test]
+    fn stored_items_that_do_not_fit_the_live_bag_force_a_reload() {
+        let runtime = Arc::new(Runtime::new().unwrap());
+        // The second item does not fit, so the first is not shown either.
+        for slots in [[17, 17], [17, 200]] {
+            let (mut app, player, peer) = app(&runtime);
+            let items = slots.map(|slot| (slot, potions())).to_vec();
+            assert_eq!(answer(&mut app, player, Some(Claimed::Stored(items))), 1);
+            assert!(bag(&app, player).busy());
+            assert_eq!(bag(&app, player).items().count(), 0);
+            assert!(replies(&peer).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_claim_that_never_reached_the_database_is_a_normal_failure() {
+        let runtime = Arc::new(Runtime::new().unwrap());
+        let (mut app, player, peer) = app(&runtime);
+        app.world_mut()
+            .write_message(PlayerInputEvent::new(player, ClaimMail { ids: vec![7] }));
+        app.update();
+        assert!(bag(&app, player).busy());
+        for _ in 0..1000 {
+            if !bag(&app, player).busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            app.update();
+        }
+        assert!(!bag(&app, player).busy());
+        assert_eq!(replies(&peer), [false]);
+        assert_eq!(app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 0);
+    }
 }

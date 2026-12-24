@@ -9,12 +9,24 @@ use crate::{
 use bevy::prelude::*;
 use cgmath::MetricSpace;
 use silkroad_protocol::local_guild::*;
+use crate::comp::inventory::PlayerInventory;
+use crate::event::ClientDisconnectedEvent;
+use crate::persistence::{BalanceWrite, ProgressionWrites, VitalWrites, WriteOutcome};
+use sqlx::PgConnection;
 use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 type States = HashMap<i32, (GuildState, Vec<GuildRow>)>;
+// Same as party invitations.
+const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct Prompt {
+    guild: u32,
+    expires_at: Duration,
+}
 #[derive(Resource, Default)]
-pub(crate) struct Directory(pub HashMap<Entity, (u32, String)>, HashMap<Entity, u32>);
+pub(crate) struct Directory(pub HashMap<Entity, (u32, String)>, HashMap<Entity, Prompt>);
 use silkroad_protocol::party::InvitationAnswer;
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Native<'w, 's> {
@@ -42,7 +54,7 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
         _ => GuildAck::Failure {
             error: match status {
                 "Guild is full" => 0x4c13,
-                "Already a member or invited" => 0x4c12,
+                "Already a member or invited" | "Character is already a member or invited" => 0x4c12,
                 _ => 0x4c06,
             },
         },
@@ -69,49 +81,219 @@ impl Directory {
         }
     }
 }
-#[derive(Default)]
+#[derive(Resource)]
 pub(super) struct Queue {
+    // Clients that sent the private guild request in this session. Only they
+    // may receive GuildState, the official client has no handler for it.
     local: std::collections::HashSet<Entity>,
     last: HashMap<Entity, GuildState>,
     jobs: VecDeque<(Entity, GuildRequest)>,
     active_op: u8,
     active: Option<(Entity, Receiver<Result<States, sqlx::Error>>)>,
+    foundings: Vec<Founding>,
+    attempts: super::limits::Throttle,
 }
 
-async fn apply(
-    pool: sqlx::PgPool,
+impl Default for Queue {
+    fn default() -> Self {
+        Queue {
+            local: default(),
+            last: default(),
+            jobs: default(),
+            active_op: REFRESH,
+            active: None,
+            foundings: Vec::new(),
+            // Each attempt that gets this far runs a transaction and is free
+            // when the name is taken.
+            attempts: super::limits::Throttle::new(3, Duration::from_secs(2)),
+        }
+    }
+}
+
+impl Queue {
+    fn founding(&self, player: Entity) -> bool {
+        self.foundings.iter().any(|job| job.player == player)
+    }
+}
+
+/// A guild being created. Until it settles the player's bag is locked and the
+/// wallet is fenced, exactly as for a merchant checkout.
+struct Founding {
+    player: Entity,
+    character: u32,
+    write: BalanceWrite<Founded, 1>,
+    discarding: bool,
+}
+
+#[derive(Debug)]
+enum Founded {
+    Created(Box<GuildState>),
+    Rejected(String),
+    RolledBack,
+    /// The stored wallet differs from the live one, or the commit result is unknown.
+    Reload,
+}
+
+type Founder = (
+    &'static Health,
+    &'static Position,
+    &'static Leveled,
+    &'static mut GoldPouch,
+    &'static mut PlayerInventory,
+    Option<&'static Target>,
+    &'static GameEntity,
+);
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Wallets<'w, 's> {
+    progression: ResMut<'w, ProgressionWrites>,
+    vitals: ResMut<'w, VitalWrites>,
+    entities: Query<'w, 's, Entity>,
+    disconnect: MessageWriter<'w, ClientDisconnectedEvent>,
+}
+
+async fn command(
+    db: &mut PgConnection,
+    actor: i32,
+    op: u8,
+    guild: u32,
+    argument: &str,
+) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar::<_, String>("SELECT local_guild_command($1,$2,$3,$4)")
+        .bind(actor)
+        .bind(op as i32)
+        .bind(guild as i32)
+        .bind(argument)
+        .fetch_one(db)
+        .await
+}
+
+/// The guilds that a request of this character can change.
+async fn guilds_of(db: &mut PgConnection, actor: i32) -> Result<Vec<i32>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT guild_id FROM local_guild_member WHERE character_id=$1
+         UNION SELECT guild_id FROM local_guild_invite WHERE character_id=$1",
+    )
+    .bind(actor)
+    .fetch_all(db)
+    .await
+}
+
+/// Online members and invited characters of these guilds.
+async fn audience(db: &mut PgConnection, guilds: &[i32], online: &[i32]) -> Result<Vec<i32>, sqlx::Error> {
+    if guilds.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_scalar(
+        "SELECT character_id FROM local_guild_member WHERE guild_id=ANY($1) AND character_id=ANY($2)
+         UNION SELECT character_id FROM local_guild_invite WHERE guild_id=ANY($1) AND character_id=ANY($2)",
+    )
+    .bind(guilds)
+    .bind(online)
+    .fetch_all(db)
+    .await
+}
+
+/// Runs one request and returns the state of the online characters it can affect.
+async fn apply(pool: sqlx::PgPool, actor: i32, req: GuildRequest, online: Vec<i32>) -> Result<States, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let (states, succession) = execute(&mut tx, actor, req, online).await?;
+    tx.commit().await?;
+    for (guild, outcome, character) in succession {
+        tracing::info!(guild, outcome, character, "Guild changed after a character was deleted");
+    }
+    Ok(states)
+}
+
+type Succession = Vec<(i32, String, Option<i32>)>;
+
+async fn execute(
+    db: &mut PgConnection,
     actor: i32,
     req: GuildRequest,
-    ids: Vec<i32>,
-    balance: Option<u64>,
-) -> Result<States, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    if balance.is_some() {
-        sqlx::query("SET LOCAL lock_timeout = '250ms'")
-            .execute(&mut *tx)
-            .await?;
+    online: Vec<i32>,
+) -> Result<(States, Succession), sqlx::Error> {
+    let succession: Succession = sqlx::query_as("SELECT affected,outcome,person FROM local_guild_succession()")
+        .fetch_all(&mut *db)
+        .await?;
+    let mut guilds: Vec<i32> = succession.iter().map(|row| row.0).collect();
+    let mut ids = vec![actor];
+    let mut status = String::new();
+    if req.op != REFRESH {
+        // Look before and after. A command can remove its target or add one.
+        guilds.extend(guilds_of(db, actor).await?);
+        ids.extend(audience(db, &guilds, &online).await?);
+        status = command(db, actor, req.op, req.guild, &req.argument).await?;
+        guilds.extend(guilds_of(db, actor).await?);
     }
-    let status = if req.op == REFRESH {
-        String::new()
-    } else {
-        sqlx::query_scalar::<_, String>("SELECT local_guild_command($1,$2,$3,$4)")
-            .bind(actor)
-            .bind(req.op as i32)
-            .bind(req.guild as i32)
-            .bind(req.argument)
-            .fetch_one(&mut *tx)
-            .await?
+    ids.extend(audience(db, &guilds, &online).await?);
+    let mut states = load(db, ids).await?;
+    if let Some(s) = states.get_mut(&actor) {
+        s.0.status = status;
+    }
+    Ok((states, succession))
+}
+
+async fn found(pool: sqlx::PgPool, account: i32, actor: i32, name: String, gold: u64) -> Founded {
+    let attempt = async {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *tx).await?;
+        let outcome = try_found(&mut tx, account, actor, &name, gold).await?;
+        if !matches!(outcome, Founded::Created(_)) {
+            tx.rollback().await?;
+            return Ok(outcome);
+        }
+        // A connection loss at COMMIT cannot safely be treated as a rollback.
+        Ok(match WriteOutcome::of(tx.commit().await.map(|()| 1), actor as u32, "guild creation") {
+            WriteOutcome::Stored => outcome,
+            WriteOutcome::Rejected => Founded::RolledBack,
+            WriteOutcome::Uncertain => Founded::Reload,
+        })
     };
-    if status == "Guild created" {
-        let remaining = balance
-            .and_then(|n| n.checked_sub(FEE))
-            .ok_or(sqlx::Error::RowNotFound)?;
-        sqlx::query_scalar::<_, i32>("UPDATE characters SET gold=$1 WHERE id=$2 RETURNING id")
-            .bind(remaining as i64)
-            .bind(actor)
-            .fetch_one(&mut *tx)
-            .await?;
+    attempt.await.unwrap_or_else(|error: sqlx::Error| {
+        tracing::error!(%error, "Guild creation rolled back");
+        Founded::RolledBack
+    })
+}
+
+/// Only `Created` may be committed.
+async fn try_found(
+    db: &mut PgConnection,
+    account: i32,
+    actor: i32,
+    name: &str,
+    gold: u64,
+) -> Result<Founded, sqlx::Error> {
+    let status = command(db, actor, CREATE, 0, name).await?;
+    if status != "Guild created" {
+        return Ok(Founded::Rejected(status));
     }
+    let (Some(remaining), Ok(expected)) = (gold.checked_sub(FEE), i64::try_from(gold)) else {
+        return Ok(Founded::Reload);
+    };
+    let owner = sqlx::query(
+        "SELECT id FROM characters WHERE id=$1 AND user_id=$2 AND gold=$3 AND deletion_end IS NULL FOR UPDATE",
+    )
+    .bind(actor)
+    .bind(account)
+    .bind(expected)
+    .fetch_optional(&mut *db)
+    .await?;
+    if owner.is_none() {
+        return Ok(Founded::Reload);
+    }
+    sqlx::query_scalar::<_, i32>("UPDATE characters SET gold=$1 WHERE id=$2 RETURNING id")
+        .bind(remaining as i64)
+        .bind(actor)
+        .fetch_one(&mut *db)
+        .await?;
+    let mut states = load(db, vec![actor]).await?;
+    let (mut state, _) = states.remove(&actor).ok_or(sqlx::Error::RowNotFound)?;
+    state.status = status;
+    Ok(Founded::Created(Box::new(state)))
+}
+
+async fn load(db: &mut PgConnection, ids: Vec<i32>) -> Result<States, sqlx::Error> {
     let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32)>(
         "SELECT p.id,coalesce(g.id,0),coalesce(g.name,''),coalesce(m.grade,0)::smallint,
          coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0)
@@ -124,7 +306,7 @@ async fn apply(
          WHERE p.id=ANY($1) ORDER BY p.id,r.grade DESC,c.charname",
     )
     .bind(ids)
-    .fetch_all(&mut *tx)
+    .fetch_all(db)
     .await?;
     let mut states = States::new();
     for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights) in rows {
@@ -164,28 +346,124 @@ async fn apply(
             });
         }
     }
-    tx.commit().await?;
-    if let Some(s) = states.get_mut(&actor) {
-        s.0.status = status;
-    }
     Ok(states)
+}
+
+fn valid_name(name: &str) -> bool {
+    (3..=16).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn announce(q: &mut Queue, directory: &mut Directory, player: Entity, client: &Client, mut state: GuildState, result: Creation) {
+    directory.update(player, &state);
+    if q.local.contains(&player) {
+        client.send(state.clone());
+    } else {
+        client.send(GuildCreated { result });
+    }
+    state.status.clear();
+    q.last.insert(player, state);
+}
+
+fn settle_foundings(
+    q: &mut Queue,
+    directory: &mut Directory,
+    founders: &mut Query<Founder>,
+    players: &Query<(&Client, &Player)>,
+    wallets: &mut Wallets,
+) {
+    for i in (0..q.foundings.len()).rev() {
+        let job = &mut q.foundings[i];
+        let entity = job.player;
+        if job.discarding {
+            // The final save must still skip the fenced balance.
+            if !wallets.entities.contains(entity) {
+                q.foundings.swap_remove(i).write.release(&mut wallets.vitals);
+            }
+            continue;
+        }
+        let outcome = match job.write.result.try_recv() {
+            Err(TryRecvError::Empty) => continue,
+            Err(TryRecvError::Closed) => Founded::Reload,
+            Ok(outcome) => outcome,
+        };
+        if matches!(outcome, Founded::Reload) && wallets.entities.contains(entity) {
+            tracing::warn!("Wallet diverged or commit result was lost while founding a guild. Reload required.");
+            job.discarding = true;
+            wallets.disconnect.write(ClientDisconnectedEvent(entity));
+            continue;
+        }
+        let job = q.foundings.swap_remove(i);
+        if let (Ok((client, player)), Ok((_, pos, level, mut gold, mut inventory, _, model))) =
+            (players.get(entity), founders.get_mut(entity))
+        {
+            if player.character.id == job.character {
+                inventory.quest_pending = false;
+                let mut state = q.last.get(&entity).cloned().unwrap_or_default();
+                let mut fail = |error, status: &str| {
+                    state.status = status.into();
+                    (state.clone(), Creation::Failure { error })
+                };
+                let (state, result) = match outcome {
+                    Founded::Created(created) => {
+                        gold.spend(FEE);
+                        let result = created_reply(&created, player, level, pos, model);
+                        (*created, result)
+                    },
+                    Founded::Rejected(status) => match status.as_str() {
+                        "Guild name taken" => fail(0x4c1a, "Guild name taken."),
+                        "Already a member or invited" => fail(0x4c12, "Already a member or invited."),
+                        _ => fail(0x4c19, "Invalid guild name."),
+                    },
+                    Founded::RolledBack | Founded::Reload => fail(0x4c1b, "Guild database unavailable."),
+                };
+                announce(q, directory, entity, client, state, result);
+            }
+        }
+        job.write.release(&mut wallets.vitals);
+    }
+}
+
+fn created_reply(state: &GuildState, player: &Player, level: &Leveled, pos: &Position, model: &GameEntity) -> Creation {
+    Creation::Success {
+        guild: state.guild,
+        name: state.name.clone(),
+        level: 1,
+        points: 0,
+        title_len: 0,
+        notice_len: 0,
+        emblem: 0,
+        flags: 0,
+        count: 1,
+        id: player.character.id,
+        master: player.character.name.clone(),
+        rank: 0,
+        character_level: level.current_level(),
+        contribution: 0,
+        donation: 0,
+        model: model.ref_id,
+        online: 1,
+        permissions: ALL_RIGHTS as u32,
+        nickname: String::new(),
+        remaining: 0,
+        siege: 0,
+        region: pos.as_protocol().region,
+        last_seen: 0,
+        reserved: 0,
+        status: 0,
+        alliance_count: 0,
+    }
 }
 
 // Only subscribers receive the local extension. Never trust a client-supplied actor.
 pub(super) fn handle(
-    mut q: Local<Queue>,
+    mut q: ResMut<Queue>,
     mut native: Native,
     mut directory: ResMut<Directory>,
     mut creations: MessageReader<PlayerInputEvent<GuildCreate>>,
-    mut founders: Query<(
-        &Health,
-        &Position,
-        &Leveled,
-        &mut GoldPouch,
-        &crate::comp::inventory::PlayerInventory,
-        Option<&Target>,
-        &GameEntity,
-    )>,
+    mut founders: Query<Founder>,
+    mut wallets: Wallets,
     npcs: Query<(&GameEntity, &Position, &NPC)>,
     mut input: MessageReader<PlayerInputEvent<GuildRequest>>,
     connected: Query<Entity, (With<Client>, With<Player>)>,
@@ -197,13 +475,15 @@ pub(super) fn handle(
     directory.1.retain(|e, _| players.contains(*e));
     q.local.retain(|e| players.contains(*e));
     q.last.retain(|entity, _| players.contains(*entity));
+    settle_foundings(&mut q, &mut directory, &mut founders, &players, &mut wallets);
     for event in input.read() {
         if let Ok((client, p)) = players.get(event.player) {
+            // Remember it even while loading. The refresh after loading answers it.
+            q.local.insert(event.player);
             if p.character.state != silkroad_game_base::SpawningState::Finished {
                 continue;
             }
             directory.1.remove(&event.player);
-            q.local.insert(event.player);
             let req = &event.input;
             if req.op == REFRESH && q.jobs.iter().any(|(e, r)| *e == event.player && r.op == REFRESH) {
                 continue;
@@ -213,6 +493,7 @@ pub(super) fn handle(
                 || req.op > DISBAND
                 || q.jobs.len() >= 128
                 || q.jobs.iter().any(|(e, _)| *e == event.player)
+                || q.founding(event.player)
             {
                 let mut state = q.last.get(&event.player).cloned().unwrap_or_default();
                 state.status = "Request unavailable. Refresh and retry.".into();
@@ -225,6 +506,7 @@ pub(super) fn handle(
     }
     for e in connected.iter() {
         if !q.last.contains_key(&e)
+            && !q.founding(e)
             && players
                 .get(e)
                 .is_ok_and(|(_, p)| p.character.state == silkroad_game_base::SpawningState::Finished)
@@ -244,7 +526,7 @@ pub(super) fn handle(
     // owner of the open prompt. Party processing runs before this system.
     let mut requests = Vec::new();
     for ev in native.answers.read().filter(|ev| ev.owner == crate::game::prompts::Owner::Guild) {
-        if let Some(guild) = directory.1.remove(&ev.player) {
+        if let Some(Prompt { guild, .. }) = directory.1.remove(&ev.player) {
             let op = if matches!(ev.input, InvitationAnswer::Accept { answer: 1 }) {
                 ACCEPT
             } else {
@@ -252,6 +534,25 @@ pub(super) fn handle(
             };
             requests.push((ev.player, op, None, String::new(), Some(guild)));
         }
+    }
+    // An unanswered prompt blocks every other one, so it counts as declined.
+    let now = native.clock.elapsed();
+    let expired: Vec<_> = directory
+        .1
+        .iter()
+        .filter(|(e, prompt)| now >= prompt.expires_at && !q.jobs.iter().any(|(actor, _)| actor == *e))
+        .map(|(e, prompt)| (*e, prompt.guild))
+        .collect();
+    for (e, guild) in expired {
+        directory.1.remove(&e);
+        q.jobs.push_back((
+            e,
+            GuildRequest {
+                op: DECLINE,
+                guild,
+                argument: String::new(),
+            },
+        ));
     }
     for e in native.breaks.read() {
         requests.push((e.player, DISBAND, Some(e.input.npc), String::new(), None));
@@ -315,6 +616,7 @@ pub(super) fn handle(
             || (op != PERMISSIONS && argument.len() > 32)
             || q.jobs.len() >= 128
             || q.jobs.iter().any(|(actor, _)| *actor == e)
+            || q.founding(e)
             || (q.local.contains(&e) && !matches!(op, TRANSFER | PERMISSIONS))
         {
             reject();
@@ -327,7 +629,7 @@ pub(super) fn handle(
         let Ok((client, player)) = players.get(actor) else {
             continue;
         };
-        let Ok((hp, pos, level, mut gold, inventory, selected, model)) = founders.get_mut(actor) else {
+        let Ok((hp, pos, level, gold, mut inventory, selected, _)) = founders.get_mut(actor) else {
             continue;
         };
         let req = &event.input;
@@ -338,85 +640,51 @@ pub(super) fn handle(
                     && npc.unique_id == req.npc
                     && loc.position().distance2(pos.position().0) < MAX_TARGET_DISTANCE
             });
-        let id = player.character.id as i32;
-        let mut state = q.last.get(&actor).cloned().unwrap_or_default();
-        let result = if !at_manager || player.character.state != silkroad_game_base::SpawningState::Finished {
-            Err((0x4c06, "Speak to a nearby Guild Manager."))
+        let refusal = if !at_manager || player.character.state != silkroad_game_base::SpawningState::Finished {
+            Some((0x4c06, "Speak to a nearby Guild Manager."))
         } else if hp.is_dead() {
-            Err((0x4c07, "Resurrect before founding a guild."))
+            Some((0x4c07, "Resurrect before founding a guild."))
         } else if level.current_level() < MIN_LEVEL {
-            Err((0x4c0a, "Level 20 required."))
+            Some((0x4c0a, "Level 20 required."))
         } else if inventory.busy() {
-            Err((0x4c06, "Please wait and try again."))
+            Some((0x4c06, "Please wait and try again."))
         } else if gold.amount() < FEE {
-            Err((0x4c0c, "You need 500,000 gold."))
+            Some((0x4c0c, "You need 500,000 gold."))
         } else if !(3..=16).contains(&req.name.len()) {
-            Err((0x4c18, "Use 3-16 characters."))
-        } else if q.active.as_ref().is_some_and(|job| job.0 == actor) || q.jobs.iter().any(|job| job.0 == actor) {
-            Err((0x4c06, "Please wait and try again."))
+            Some((0x4c18, "Use 3-16 characters."))
+        } else if !valid_name(&req.name) {
+            Some((0x4c19, "Invalid guild name."))
+        } else if q.active.as_ref().is_some_and(|job| job.0 == actor)
+            || q.jobs.iter().any(|job| job.0 == actor)
+            || q.founding(actor)
+            || !q.attempts.allow(player.user.id, now)
+        {
+            Some((0x4c06, "Please wait and try again."))
         } else {
-            // Keep the live pouch exclusively borrowed through the DB commit.
-            let cmd = GuildRequest {
-                op: CREATE,
-                guild: 0,
-                argument: req.name.clone(),
-            };
-            let task = apply((**pool).clone(), id, cmd, vec![id], Some(gold.amount()));
-            match tasks.create_task(task).blocking_recv() {
-                Ok(Ok(mut rows)) if rows.contains_key(&id) => {
-                    state = rows.remove(&id).unwrap().0;
-                    match state.status.as_str() {
-                        "Guild created" => {
-                            gold.spend(FEE);
-                            Ok(Creation::Success {
-                                guild: state.guild,
-                                name: state.name.clone(),
-                                level: 1,
-                                points: 0,
-                                title_len: 0,
-                                notice_len: 0,
-                                emblem: 0,
-                                flags: 0,
-                                count: 1,
-                                id: id as u32,
-                                master: player.character.name.clone(),
-                                rank: 0,
-                                character_level: level.current_level(),
-                                contribution: 0,
-                                donation: 0,
-                                model: model.ref_id,
-                                online: 1,
-                                permissions: ALL_RIGHTS as u32,
-                                nickname: String::new(),
-                                remaining: 0,
-                                siege: 0,
-                                region: pos.as_protocol().region,
-                                last_seen: 0,
-                                reserved: 0,
-                                status: 0,
-                                alliance_count: 0,
-                            })
-                        },
-                        "Guild name taken" => Err((0x4c1a, "Guild name taken.")),
-                        "Already a member or invited" => Err((0x4c12, "Already a member or invited.")),
-                        _ => Err((0x4c19, "Invalid guild name.")),
-                    }
+            let (account, character) = (player.user.id, player.character.id);
+            let work = found((**pool).clone(), account, character as i32, req.name.clone(), gold.amount());
+            match wallets
+                .progression
+                .enqueue_wallet(&mut wallets.vitals, &tasks, account, character, work)
+            {
+                Some(write) => {
+                    inventory.quest_pending = true;
+                    q.foundings.push(Founding {
+                        player: actor,
+                        character,
+                        write,
+                        discarding: false,
+                    });
+                    None
                 },
-                _ => Err((0x4c1b, "Guild database unavailable.")),
+                None => Some((0x4c06, "Please wait and try again.")),
             }
         };
-        let result = result.unwrap_or_else(|(error, msg)| {
-            state.status = msg.into();
-            Creation::Failure { error }
-        });
-        directory.update(actor, &state);
-        if q.local.contains(&actor) {
-            client.send(state.clone());
-        } else {
-            client.send(GuildCreated { result });
+        if let Some((error, status)) = refusal {
+            let mut state = q.last.get(&actor).cloned().unwrap_or_default();
+            state.status = status.into();
+            announce(&mut q, &mut directory, actor, client, state, Creation::Failure { error });
         }
-        state.status.clear();
-        q.last.insert(actor, state);
     }
     if let Some((actor, mut rx)) = q.active.take() {
         match rx.try_recv() {
@@ -518,20 +786,23 @@ pub(super) fn handle(
             sender: state.inviter.clone(),
             guild: state.name.clone(),
         });
-        directory.1.insert(e, state.guild);
+        directory.1.insert(
+            e,
+            Prompt {
+                guild: state.guild,
+                expires_at: now + PROMPT_TIMEOUT,
+            },
+        );
     }
     if let Some((actor, req)) = q.jobs.pop_front() {
         q.active_op = req.op;
         let Ok((_, p)) = players.get(actor) else { return };
         let id = p.character.id as i32;
-        let ids = if req.op == REFRESH {
-            vec![id]
-        } else {
-            q.last
-                .keys()
-                .filter_map(|e| players.get(*e).ok().map(|(_, p)| p.character.id as i32))
-                .collect()
-        };
-        q.active = Some((actor, tasks.create_task(apply((**pool).clone(), id, req, ids, None))));
+        let online = players.iter().map(|(_, p)| p.character.id as i32).collect();
+        q.active = Some((actor, tasks.create_task(apply((**pool).clone(), id, req, online))));
     }
 }
+
+#[cfg(test)]
+#[path = "guild_tests.rs"]
+mod tests;

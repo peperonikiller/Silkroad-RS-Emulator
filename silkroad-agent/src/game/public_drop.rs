@@ -1,5 +1,6 @@
 //! A player drop becomes public only after the source slot has been committed.
 use super::*;
+use crate::persistence::WriteOutcome;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, Item), InventoryOperationError> {
@@ -24,7 +25,7 @@ pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, I
     Ok((slot, item))
 }
 
-pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: Item) -> bool {
+pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: Item) -> WriteOutcome {
     let result = sqlx::query(
         "DELETE FROM character_items WHERE character_id=$1 AND slot=$2 AND item_obj_id=$3 AND amount=$4
          AND COALESCE(upgrade_level,0)=$5 AND COALESCE(variance,0)=$6 AND COALESCE(durability,0)=$7 AND magic=$8 AND advanced=$9 AND sockets=$10",
@@ -41,13 +42,29 @@ pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: 
     .bind(item.sockets.as_slice())
     .execute(pool)
     .await;
-    match result {
-        Ok(row) => row.rows_affected() == 1,
-        Err(error) => {
-            tracing::error!(%error, "Could not commit public item drop");
-            false
+    WriteOutcome::of(result.map(|row| row.rows_affected()), character, "public item drop")
+}
+
+/// Unlock the bag after the drop. Returns nothing and keeps it locked if only a
+/// reload can tell what is stored.
+pub(super) fn settle(
+    inventory: &mut PlayerInventory,
+    slot: MainInventorySlot,
+    outcome: WriteOutcome,
+) -> Option<InventoryOperationResult> {
+    let reply = match outcome {
+        WriteOutcome::Stored => {
+            // The slot is locked from validation through the DELETE. Do not queue another removal.
+            let mut next = inventory.preview();
+            next.remove_from_slot(slot);
+            inventory.apply_quest_inventory(next);
+            InventoryOperationResult::Success(InventoryOperationResponseData::DropItem { slot: slot.into() })
         },
-    }
+        WriteOutcome::Rejected => InventoryOperationResult::Failure(InventoryOperationError::Busy),
+        WriteOutcome::Uncertain => return None,
+    };
+    inventory.quest_pending = false;
+    Some(reply)
 }
 
 struct Transfer {
@@ -55,7 +72,7 @@ struct Transfer {
     character: u32,
     slot: MainInventorySlot,
     spawn: SpawnDrop,
-    result: Receiver<bool>,
+    result: Receiver<WriteOutcome>,
 }
 
 #[derive(Default)]
@@ -69,7 +86,7 @@ impl Pending {
         slot: MainInventorySlot,
         item: Item,
         position: Position,
-        result: Receiver<bool>,
+        result: Receiver<WriteOutcome>,
     ) {
         let mut spawn = SpawnDrop::new(item, position.location(), None);
         spawn.fallback_y = position.as_protocol().pos_y;
@@ -85,21 +102,22 @@ impl Pending {
     pub(super) fn finish(
         &mut self,
         out: &mut MessageWriter<SpawnDrop>,
-        mut reply: impl FnMut(Entity, u32, MainInventorySlot, bool),
+        mut reply: impl FnMut(Entity, u32, MainInventorySlot, WriteOutcome),
     ) {
         let mut i = 0;
         while i < self.0.len() {
-            let ok = match self.0[i].result.try_recv() {
+            let outcome = match self.0[i].result.try_recv() {
                 Err(TryRecvError::Empty) => {
                     i += 1;
                     continue;
                 },
-                v => v.unwrap_or(false),
+                v => v.unwrap_or(WriteOutcome::Uncertain),
             };
             let transfer = self.0.swap_remove(i);
-            reply(transfer.player, transfer.character, transfer.slot, ok);
+            reply(transfer.player, transfer.character, transfer.slot, outcome);
             // A disconnect after confirmation does not cancel a committed drop.
-            if ok {
+            // An unknown result publishes nothing, or the item could exist twice.
+            if outcome == WriteOutcome::Stored {
                 out.write(transfer.spawn);
             }
         }

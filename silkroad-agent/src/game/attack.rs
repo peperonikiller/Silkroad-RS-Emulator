@@ -10,6 +10,12 @@ use silkroad_protocol::combat::PerformActionError as Error;
 
 pub struct Attack;
 
+/// Gate for every attack, hostile skill, debuff and area effect. Players
+/// cannot harm players until PvP rules exist. Add those rules here.
+pub(crate) fn hostile_action_allowed(source_is_player: bool, target_is_player: bool) -> bool {
+    !(source_is_player && target_is_player)
+}
+
 #[cfg(test)]
 #[path = "attack_tests.rs"]
 mod tests;
@@ -177,4 +183,12 @@ impl Attack {
                 })
         })
     }
+}
+
+#[test]
+fn only_player_against_player_is_blocked() {
+    assert!(!hostile_action_allowed(true, true));
+    assert!(hostile_action_allowed(true, false));
+    assert!(hostile_action_allowed(false, true));
+    assert!(hostile_action_allowed(false, false));
 }

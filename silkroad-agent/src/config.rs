@@ -62,6 +62,20 @@ pub(crate) struct GameConfig {
     pub(crate) disabled_regions: std::collections::HashSet<u16>,
     #[serde(default = "unique_spawns_enabled")]
     pub(crate) unique_spawns_enabled: bool,
+    /// Seconds that players get to leave after a shutdown request.
+    #[serde(default = "default_shutdown_grace")]
+    pub(crate) shutdown_grace: u64,
+    /// Seconds that the final saves may take before the server gives up.
+    #[serde(default = "default_shutdown_save_timeout")]
+    pub(crate) shutdown_save_timeout: u64,
+}
+
+fn default_shutdown_grace() -> u64 {
+    30
+}
+
+fn default_shutdown_save_timeout() -> u64 {
+    60
 }
 
 fn unique_spawns_enabled() -> bool {

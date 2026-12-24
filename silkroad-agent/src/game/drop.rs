@@ -1,4 +1,5 @@
 use crate::comp::drop::{Drop, DropBundle};
+use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::{Despawn, EntityReference, GameEntity};
 use crate::ext::{EntityIdPool, Navmesh};
@@ -37,6 +38,7 @@ pub(crate) fn create_drops(
     mut reader: MessageReader<SpawnDrop>,
     navmesh: Res<Navmesh>,
     mut id_gen: ResMut<EntityIdPool>,
+    players: Query<&Player>,
     mut cmd: Commands,
 ) {
     for spawn in reader.read() {
@@ -47,6 +49,7 @@ pub(crate) fn create_drops(
         cmd.spawn(DropBundle {
             drop: Drop {
                 owner: spawn.owner,
+                owner_character: spawn.owner.and_then(|owner| players.get(owner.0).ok()).map(|p| p.character.id),
                 shared_party: spawn.shared_party,
                 item: spawn.item,
                 quest_id: spawn.quest_id,
@@ -74,4 +77,29 @@ fn random_position_around(navmesh: &Navmesh, origin: GlobalLocation, fallback_y:
     };
     let drop_position = drop_position.with_height(height);
     GlobalPosition(drop_position)
+}
+
+#[test]
+fn a_drop_remembers_the_character_who_owns_it() {
+    let mut app = App::new();
+    app.init_resource::<EntityIdPool>()
+        .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+        .add_message::<SpawnDrop>()
+        .add_systems(Update, create_drops);
+    let mut player = Player::for_test("killer");
+    player.character.id = 70;
+    let killer = EntityReference(app.world_mut().spawn(player).id(), GameEntity { unique_id: 7, ref_id: 0 });
+    let item = Item {
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+        reference: Box::leak(Box::new(crate::game::loot::fake_gold_item(1))),
+        variance: None,
+        type_data: silkroad_game_base::ItemTypeData::Gold { amount: 1 },
+    };
+    app.world_mut()
+        .write_message(SpawnDrop::new(item, GlobalLocation(cgmath::Vector2::new(10_000., 10_000.)), Some(killer)));
+    app.update();
+    let drop = app.world_mut().query::<&Drop>().single(app.world()).unwrap();
+    assert!(drop.owner == Some(killer) && drop.owner_character == Some(70));
 }

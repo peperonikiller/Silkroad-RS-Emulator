@@ -12,7 +12,7 @@ mod server;
 use crate::agentserver::AgentServerManager;
 use crate::cli::{Cli, Commands};
 use crate::config::{get_config, DbOptions, GatewayServerConfig};
-use crate::login::{LoginProvider, RegistrationResult};
+use crate::login::{LoginLimits, LoginProvider, RegistrationResult};
 use crate::news::NewsCacheAsync;
 use crate::patch::Patcher;
 use crate::server::GatewayServer;
@@ -100,7 +100,10 @@ async fn main() -> Result<()> {
         cancellation.clone(),
         news,
         patcher,
-        LoginProvider::new(db_pool),
+        LoginProvider::new(
+            db_pool,
+            LoginLimits::new(&configuration.login_control, &configuration.passcode_control),
+        ),
         agent_server_manager,
     );
 
@@ -119,13 +122,13 @@ async fn run_command(command: &Commands, configuration: &GatewayServerConfig) ->
             passcode,
         } => {
             let db = create_db(&configuration.database).await?;
-            let login_handler = LoginProvider::new(db);
+            let login_handler = LoginProvider::new(db, LoginLimits::default());
             match login_handler
                 .register(username, password, passcode.as_ref().map(|r| r.as_ref()))
                 .await
             {
                 RegistrationResult::Success => {
-                    info!("Registered user {} with password {}.", username, password)
+                    info!("Registered user {}.", username)
                 },
                 RegistrationResult::UsernameTaken => {
                     return Err(eyre!(
