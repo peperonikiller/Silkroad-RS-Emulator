@@ -16,14 +16,14 @@ pub(crate) struct NestRules {
     pub respawn_seconds: (u64, u64),
 }
 
-pub(super) fn nest_key(id: u32, region: u16, x: f32, y: f32, z: f32) -> NestKey {
+pub(crate) fn nest_key(id: u32, region: u16, x: f32, y: f32, z: f32) -> NestKey {
     // Target text stores decimal coordinates. Match at the precision of the
     // source export while keeping separate rows for distinct spawn centers.
     let coordinate = |value: f32| (value * 100.0).round() as i32 as u32;
     (id, region, coordinate(x), coordinate(y), coordinate(z))
 }
 
-pub(super) fn nest_rules() -> HashMap<NestKey, NestRules> {
+pub(crate) fn nest_rules() -> HashMap<NestKey, NestRules> {
     include_str!("../../data/mob-nests-1696.tsv")
         .lines()
         .map(|line| {

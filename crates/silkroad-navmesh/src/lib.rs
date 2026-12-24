@@ -1,3 +1,4 @@
+use crate::dungeon::{DungeonMesh, Zone};
 use crate::navmesh::NavmeshContainer;
 use crate::object::Object;
 use silkroad_definitions::Region;
@@ -8,6 +9,7 @@ use std::{fs, io};
 
 pub mod builder;
 pub mod collision;
+pub mod dungeon;
 pub mod heightmap;
 pub mod map_info_ext;
 pub mod navmesh;
@@ -42,6 +44,9 @@ const MAP_INFO_FILE: &str = "navmesh/mapinfo.mfo";
 pub struct GlobalNavmesh {
     loaded_meshes: HashMap<Region, Arc<NavmeshContainer>>,
     loaded_objects: HashMap<u32, Arc<Object>>,
+    dungeons: HashMap<Region, DungeonMesh>,
+    /// The event zones of outdoor objects, such as cave entrances, in region coordinates.
+    field_zones: HashMap<Region, Vec<Zone>>,
 }
 
 impl GlobalNavmesh {
@@ -51,6 +56,30 @@ impl GlobalNavmesh {
 
     pub fn object_count(&self) -> usize {
         self.loaded_objects.len()
+    }
+
+    pub fn dungeon_count(&self) -> usize {
+        self.dungeons.len()
+    }
+
+    pub fn dungeon(&self, region: Region) -> Option<&DungeonMesh> {
+        self.dungeons.get(&region)
+    }
+
+    pub fn insert_dungeon(&mut self, region: Region, mesh: DungeonMesh) {
+        self.dungeons.insert(region, mesh);
+    }
+
+    /// Whether the server knows the ground of this region, in the field or in a dungeon.
+    pub fn has_region(&self, region: Region) -> bool {
+        self.loaded_meshes.contains_key(&region) || self.dungeons.contains_key(&region)
+    }
+
+    pub fn zones(&self, region: Region) -> &[Zone] {
+        match self.dungeons.get(&region) {
+            Some(dungeon) => dungeon.zones(),
+            None => self.field_zones.get(&region).map_or(&[], Vec::as_slice),
+        }
     }
 
     pub fn mesh_for(&self, region: Region) -> Option<Arc<NavmeshContainer>> {
@@ -70,6 +99,9 @@ impl GlobalNavmesh {
         z: f32,
         reference_y: Option<f32>,
     ) -> Option<f32> {
+        if let Some(dungeon) = self.dungeons.get(&region) {
+            return dungeon.height(x, z, reference_y);
+        }
         let container = self.loaded_meshes.get(&region)?;
         let terrain_y = container.walkable_height(x, z);
         let cell_idx = container.cell_index_at(x, z);
@@ -93,6 +125,9 @@ impl GlobalNavmesh {
         to_xz: (f32, f32),
         reference_y: f32,
     ) -> bool {
+        if let Some(dungeon) = self.dungeons.get(&region) {
+            return dungeon.blocked(from_xz, to_xz, reference_y);
+        }
         let Some(container) = self.loaded_meshes.get(&region) else {
             return true;
         };

@@ -165,9 +165,22 @@ struct Guidance {
 
 impl StarterQuests {
     pub(crate) fn from_world(positions: &NpcPositionList, navmesh: &GlobalNavmesh) -> Self {
+        let ways = super::caves::ways_in(navmesh);
+        let in_field = |position: &&NpcPosition| navmesh.mesh_for(position.region.into()).is_some();
+        // Monsters also count in a cave that players can enter.
         let available = |position: &&NpcPosition| {
-            let region = position.region.into();
-            !silkroad_definitions::Region::is_dungeon(&region) && navmesh.mesh_for(region).is_some()
+            in_field(position)
+                || ways.contains_key(&position.region.into()) && (position.x, position.y, position.z) != (0., 0., 0.)
+        };
+        // The marker of a hunt in a cave points at the entrance. Local choice.
+        let hunt_marker = |id: u32, point: &NpcPosition| {
+            let mut marker = map_marker(id, 2, point);
+            if let Some(way) = ways.get(&point.region.into()) {
+                let gate = way.entrance;
+                marker.region = gate.spawn_region.id();
+                (marker.x, marker.y, marker.z) = (gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into());
+            }
+            marker
         };
         let mut quests = Vec::new();
         for definition in HUNTS.iter().chain(EGYPT).chain(supplier::rules()) {
@@ -200,9 +213,9 @@ impl StarterQuests {
             {
                 continue;
             }
-            let giver_pos = positions.positions_of(definition.giver).find(available);
+            let giver_pos = positions.positions_of(definition.giver).find(in_field);
             let original_giver = giver_pos.or_else(|| positions.positions_of(definition.giver).next());
-            let turn_in_pos = positions.positions_of(definition.turn_in).find(available);
+            let turn_in_pos = positions.positions_of(definition.turn_in).find(in_field);
             let objectives = definition
                 .monsters
                 .iter()
@@ -221,7 +234,7 @@ impl StarterQuests {
                         monster,
                         needed,
                         text_key: key,
-                        marker: hunt_pos.map(|point| map_marker(definition.id, 2, point)),
+                        marker: hunt_pos.map(|point| hunt_marker(definition.id, point)),
                     }
                 })
                 .collect();
@@ -249,6 +262,12 @@ impl StarterQuests {
             }
         }
         reachable.len()
+    }
+
+    /// The quests that somebody of this level could start.
+    #[cfg(test)]
+    pub(crate) fn offered(&self, level: u8) -> std::collections::BTreeSet<u32> {
+        self.0.iter().filter(|quest| quest.can_offer(level)).map(StarterQuest::id).collect()
     }
 
     fn for_race(&self, race: Race) -> impl Iterator<Item = &StarterQuest> {

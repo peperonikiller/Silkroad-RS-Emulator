@@ -142,7 +142,7 @@ pub(super) fn fight(
         };
         let reach = AttackSkill::get_range_for_attack(skill, None) + SPARE_RANGE;
         let near = apart(position, &active.position) <= reach;
-        if !near || !nav.clear_segment(active.position.location(), position.location(), |_| true) {
+        if !near || !nav.clear_segment(&active.position, position, |_| true) {
             if near {
                 // It stands behind something.
                 active.fight.engaged = None;

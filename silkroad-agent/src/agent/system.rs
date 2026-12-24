@@ -115,14 +115,20 @@ pub(crate) fn movement_input(
                 if position.copy_number() != 0 && local_position.0.id() != region {
                     continue;
                 }
-                let target_loc = LocalLocation(region.into(), Vector2::new(x.into(), z.into()));
+                let target_loc = LocalLocation(region.into(), Vector2::new(x as f32, z as f32));
+                // Only a gate leads into a dungeon or out of it.
+                let dungeon = target_loc.0.is_dungeon();
+                if (dungeon || local_position.0.is_dungeon()) && local_position.0 != target_loc.0 {
+                    continue;
+                }
                 if navmesh.leaves_navmesh(position.location(), target_loc.to_global()) {
                     continue;
                 }
-                let client_y = f32::from(y);
+                let client_y = y as f32;
                 // Preserve client vertical coordinates on bridges, stairs, city walls, and elevated meshes
                 // where the terrain-only heightmap reports the ground below the object.
                 let target_height = match navmesh.height_for(target_loc) {
+                    _ if dungeon => navmesh.dungeon_floor(target_loc.to_global().with_y(client_y)).unwrap_or(client_y),
                     Some(terrain_y) if (terrain_y - 40.0..=terrain_y + 1500.0).contains(&client_y) => client_y,
                     Some(terrain_y) => terrain_y,
                     None => client_y,
@@ -611,7 +617,7 @@ pub(crate) fn action(
                             if mob.is_none() && !fighters.splash_allowed(entity, reference.0) { continue; }
                             if *identity != reference.1 || pos.copy_number() != position.copy_number() || is_town(pos.location().region()) { continue; }
                             if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
-                                if nav.clear_segment(position.location(),pos.location(), |_| true) {
+                                if nav.clear_segment(position, pos, |_| true) {
                                     victims.push((score,*reference,area.multiplier));
                                 }
                             }
@@ -1105,7 +1111,20 @@ pub(crate) fn movement(
 
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
             || navmesh.leaves_navmesh(pos.location(), next_location);
-        if !blocked && monster {
+        if !blocked && pos.location().region().is_dungeon() {
+            // Everybody walks on the floor they stand on, up to the next wall.
+            match navmesh.walk(pos.position(), next_location, |_| true) {
+                Some(height) => pos.step(next_location.with_y(height), heading),
+                None => {
+                    blocked = true;
+                    if is_player {
+                        // The client stops at the same wall, but not always in the same place.
+                        let here = pos.position();
+                        pos.move_to(here);
+                    }
+                },
+            }
+        } else if !blocked && monster {
             if let Some(height) = navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region())) {
                 pos.step(next_location.with_y(height), heading);
             } else {

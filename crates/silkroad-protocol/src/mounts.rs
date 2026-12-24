@@ -122,7 +122,7 @@ pub const COMPANION_FOLLOW: u8 = 9;
 pub const COMPANION_PICKUP: u8 = 8;
 
 // Multiple unrelated companion actions share this envelope. Only decode
-// movement inside an exact-length, surface-world command.
+// movement inside an exact-length command. A dungeon has longer coordinates.
 #[derive(Clone, Debug, Packet)]
 #[packet(opcode = 0x70C5)]
 pub struct CompanionRequest {
@@ -153,7 +153,7 @@ impl CompanionRequest {
     }
 
     pub fn movement(&self) -> Option<MovementTarget> {
-        if self.operation != 1 || !matches!(self.payload.len(), 4 | 9) {
+        if self.operation != 1 || !matches!(self.payload.len(), 4 | 9 | 15) {
             return None;
         }
         let mut data = &self.payload[..];
@@ -168,7 +168,8 @@ impl CompanionRequest {
                 x: 0..=1920,
                 z: 0..=1920,
                 ..
-            } => Some(target),
+            }
+            | MovementTarget::TargetLocation { region: 0x8000.., .. } => Some(target),
             _ => None,
         }
     }
@@ -337,6 +338,11 @@ mod tests {
         ));
         req.payload[2] |= 128;
         assert!(req.movement().is_none());
+        req.payload = vec![1, 1, 0x80, 0x20, 3, 0, 0, 0xf6, 255, 255, 255, 0xe0, 255, 255, 255];
+        assert!(matches!(
+            req.movement(),
+            Some(MovementTarget::TargetLocation { region: 0x8001, x: 800, y: -10, z: -32 })
+        ));
         req.payload = vec![0, 1, 0, 4];
         assert!(matches!(
             req.movement(),

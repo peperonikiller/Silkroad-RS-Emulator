@@ -97,7 +97,7 @@ impl Cast {
         };
         if actor != self.main
             && (from.distance_to(center) > f32::from(self.skill.range).powi(2)
-                || !nav.clear_segment(from.location(), center.location(), |_| true))
+                || !nav.clear_segment(from, center, |_| true))
         {
             return Err(PerformActionError::InvalidDistance);
         }
@@ -117,7 +117,7 @@ impl Cast {
             let (Some(_), _, _, _, Some(_), health, ..) = actors.get(e).ok()? else {
                 return None;
             };
-            if e != self.main && !nav.clear_segment(center.location(), pos.location(), |_| true) {
+            if e != self.main && !nav.clear_segment(center, pos, |_| true) {
                 return None;
             }
             Some((center.distance_to(pos), health.current_health, health.max_health))

@@ -546,7 +546,7 @@ fn plan_use<'a>(
         return Err(BUSY);
     }
     if kind == Kind::Transport {
-        if owner.position.copy_number() != 0 {
+        if owner.position.copy_number() != 0 || owner.position.location().region().is_dungeon() {
             return Err(NO_VEHICLE_IN_DUNGEON);
         }
         may_lead(owner, reference)?;

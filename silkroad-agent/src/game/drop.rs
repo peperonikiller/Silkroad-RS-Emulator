@@ -44,7 +44,7 @@ pub(crate) fn create_drops(
     mut cmd: Commands,
 ) {
     for spawn in reader.read() {
-        let pos = random_position_around(&navmesh, spawn.origin.location(), spawn.fallback_y, 2.0);
+        let pos = random_position_around(&navmesh, spawn.origin.position(), spawn.fallback_y, 2.0);
         let drop_id = id_gen.request_id().expect("Should be able to generate an id");
         let rotation = rand::rng().random_range(0..360) as f32;
 
@@ -68,10 +68,12 @@ pub(crate) fn create_drops(
     }
 }
 
-fn random_position_around(navmesh: &Navmesh, origin: GlobalLocation, fallback_y: f32, radius: f32) -> GlobalPosition {
-    let drop_position = origin.random_in_radius(radius);
-    let local_drop_pos = GlobalLocation(drop_position).to_local();
-    let height = match navmesh.height_for(local_drop_pos) {
+fn random_position_around(navmesh: &Navmesh, origin: GlobalPosition, fallback_y: f32, radius: f32) -> GlobalPosition {
+    let drop_position = origin.to_location().random_in_radius(radius);
+    let height = match navmesh.footing(origin, GlobalLocation(drop_position)) {
+        // It lies on the floor of the fight. Next to a wall it stays where it fell.
+        Some(floor) if origin.region().is_dungeon() => floor,
+        None if origin.region().is_dungeon() => return origin,
         Some(terrain_y) if fallback_y != 0.0 && (fallback_y - terrain_y) > 5.0 && (fallback_y - terrain_y) < 500.0 => {
             fallback_y
         },

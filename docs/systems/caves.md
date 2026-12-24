@@ -1,0 +1,111 @@
+# Caves and dungeons
+
+Switch: `caves` under `[game.systems]`, on by default. With `caves = false` the server loads no dungeon at all. Every gate into one is then closed, and a player whose saved place is in a dungeon starts in the return town. No migration is needed. A restart of the agent is.
+
+Nothing on this page has been tested with the official client. The layouts were read from its code, and the floors, gates and monsters come from its files.
+
+## Regions
+
+A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt` in `Data.pk2` gives the file. Monsters and levels come from `npcpos.txt` and the character data. "Way in" is the lowest level that a player needs for the gates on the way.
+
+| Region | Name | File | Spawn points | Monster levels | Way in | Status |
+| --- | --- | --- | ---: | --- | --- | --- |
+| 8001 | Donwhang Stone Cave | `dunhwang_cv` | 172 | 61 to 70 | 50 | Open |
+| 8007 | Tomb of Qin-Shi, level 1 | `jinsi_floor01` | 137 | 81 to 85 | 70 | Open |
+| 8006 | Tomb of Qin-Shi, level 2 | `jinsi_floor02` | 388 | 85 to 90 | 70 | Open. 20 rooms, joined by gates |
+| 8005 | Tomb of Qin-Shi, level 3 | `jinsi_floor03` | 643 | 90 to 95 | 70 | Open. One row at 0, 0, 0 is left out |
+| 8004 | Tomb of Qin-Shi, level 4 | `jinsi_floor04` | 534 | 95 to 99 | 70 | Open |
+| 8003 | Tomb of Qin-Shi, level 5 | `jinsi_floor05` | 5 | 98 to 100 | none | Closed. Nothing in the data says what opens the gate on level 4 |
+| 8002 | Tomb of Qin-Shi, level 6 | `jinsi_floor06` | 4 | 90 to 100 | none | Closed, it lies behind level 5 |
+| 8010 | Egypt temple | `pha_cv` | 73 | 105 to 110 | 105 | Open through two buildings |
+| 800A to 800F | Shrines of the temple | `selkis`, `neith`, `anubis`, `isis`, `haro`, `st_seth` | 33 | 105 to 110 | none | Closed. No gate leads there. See [Egypt temple](egypt-temple.md) |
+| 8012 | Flame Mountain | `flame` | 608 | 71 to 89 | none | Closed. No gate leads there, it is an instance with a ticket |
+| 8011 | Cave of Discipline | `fortress_dungeon` | 86 | 60 to 106 | none | Closed. A fortress creates it as an instance |
+| 8009 | Event cave | `event` | 0 | | none | Closed, no gate and no monsters |
+| 8017, 8018 | GM room, prison | `gm_event`, `prison` | 0 | | none | Closed, no gate |
+| 801A | Vicious Shadows | `boss_dungeon` | 6 stones | | none | Not built, see [its page](vicious-shadows.md) |
+| 8013 to 8016 | Jupiter | | 1061 | 113 to 120 | | Off, above level 110 |
+| 8019 | Kalia Hideout | `bagh_mong_boss` | 27 | 123 to 125 | | Off, above level 110 |
+| 801B, 801C | Secret tomb | | 46 | 150 to 170 | | Not enterable at the level cap of 110 |
+| 8008 | | `gngwc` | | | | Switched off in the client's own list |
+
+`configs/cluster/region_bind_assoc.toml` still decides which areas load. The areas above level 110 stay off there.
+
+## Gates
+
+Two kinds of gate exist.
+
+- **A building.** Outside, two buildings lead into the temple: 26993 in region 22347 (gate 171 to 173) and 26994 in region 21067 (gate 172 to 174). They use the normal travel menu and `705A`. The server now places both.
+- **A zone.** The meshes of the caves mark a surface with a name such as `GATE_DUNGEON_DH_OUT`. `EventZoneData.txt` ties the name to a gate in `TeleportData.txt`, and `TeleportLink.txt` says where it leads. The client has no request for this. The server moves a player who walks into the zone. This rule is **inferred**, not read.
+
+| Gates | From | To | Level |
+| --- | --- | --- | --- |
+| 11 and 10 | Region 27028, at 1403, 1845. The way out ends in region 27027 | Donwhang cave | 50, the way out is free |
+| 55 and 56 | Region 26284, at 960, 1662 | Tomb, level 1 | 70, the way out is free |
+| 57 and 59 | Tomb, level 1 | Tomb, level 2 | |
+| 58 to 124 | Between the rooms of level 2 | | Some lead one way only |
+| 117 and 126 | Tomb, level 2 | Tomb, level 3 | |
+| 127 to 130 and 132 to 135 | Tomb, level 3 | Tomb, level 4 | |
+| 173 and 174 | Temple | Outside, to 171 and 172 | 105 |
+
+The server checks each use: the player stands in the zone, is alive and has finished loading, the link exists, the level fits and the arrival has a floor. Refusals use `B05A` with the client's own texts: `1C15` level too low, `1C30` riding, `1C10` with a loaded transport, `1C0B` busy. The client shows them for its own request. Whether it also shows one that it did not ask for is not tested. Whoever was refused, or arrives inside a zone, has to leave it before it works.
+
+## Layouts
+
+A field region keeps its short coordinates. All of these bytes are unchanged. A dungeon counts from its middle and has signed values.
+
+| ID | Direction | In a field region | In a dungeon | Evidence |
+| --- | --- | --- | --- | --- |
+| `7021`, `70C5` | client | u8 1, u16 region, u16 x, i16 y, u16 z | u8 1, u16 region, i32 x, i32 y, i32 z | read |
+| `B021` destination | server | u8 1, u16 region, u16 x, i16 y, u16 z | u8 1, u16 region, i32 x, i32 y, i32 z | read |
+| `B021` source | server | u8 1, u16 region, u16 x, f32 y, u16 z | u8 1, u16 region, i32 x, f32 y, i32 z | read |
+| Spawn data, moving | server | u8 1, u8 pace, u16 region, three of 2 bytes | u8 1, u8 pace, u16 region, three of i32 | read |
+
+`x` and `z` of the source count tenths of a unit. For the source, the client picks the width by the region that it stands in itself. So the server never sends `B021` from the field to a dungeon or back. A place with f32 values, as in `B023`, is the same everywhere.
+
+## What the server does
+
+- **Floors.** All rooms of a dungeon are loaded with their triangles, walls and one-way ledges. Several floors can lie above each other. A height always belongs to the floor within 50 units.
+- **Walking.** Players, monsters and drops stay on their floor. A step without a floor or through a wall stops the walk, and the player gets the server's place with `B023`.
+- **Monsters.** They spawn on the floor of their spawn point, see nobody through a wall and find the way around corners. Attacks and skills do not pass walls or floors.
+- **Death.** A dead player can return to the town. The choice to rise on the spot exists only up to level 10, as outside, so in a cave it takes the resurrection skill of another player.
+- **Scrolls.** Return scrolls and guild recall work from inside. Reverse scrolls can save a point in an open cave and lead to one. The client's own table has four such places (Donwhang cave, tomb levels 2 to 4). A scroll into a cave needs the level of its gates. The client has a text for exactly that rule.
+- **Vehicles.** Horses and transports cannot be called in a dungeon (`1879`). Nobody rides in.
+- **Entering the game.** A place in a dungeon counts only if the dungeon loads, a gate leads to it and a floor lies within 50 units. Otherwise the player starts in the return town.
+- **Quests.** 1206 to 1235 have their targets in the Donwhang cave and are now offered. See [NPC quests](../npc-quests.md).
+
+## Local choices
+
+| Choice | Value | Where |
+| --- | --- | --- |
+| Distance at which a part of a dungeon wakes up and falls asleep | 2500 and 3500 units | `game/player_activity.rs` |
+| Height within which a floor counts | 50 units | `OBJECT_VERTICAL_TOLERANCE` |
+| Gap between two doorways that still belong together | 40 units | `DOORWAY_GAP` in `silkroad-navmesh/src/dungeon.rs` |
+| Marker of a hunt in a cave points at the entrance in the field | | `game/quest.rs` |
+
+## Not known or not built
+
+- What opens the gate from level 4 to level 5 of the tomb. The client has the texts "Gate of Sarin Tribe has opened" and "closed", but the condition is not in its files. Levels 5 and 6 stay closed until then.
+- How players get into the shrines, Flame Mountain and the Cave of Discipline.
+- The 59 quests of the tomb.
+- The treasure boxes on level 2 of the tomb stand there but do nothing.
+- Pets walk straight to their owner and can cross a corner of a wall.
+- Wall edges with flag 32 in the files. They are treated as open.
+
+## Test with the official client
+
+Start the agent with the default settings. The log line "World navigation loaded" must show `loaded_dungeons` above 0.
+
+1. **Way in.** With a level 50 character walk to the cave entrance in region 27028, around 1403, 1845. The loading screen appears and the character stands in the cave. With level 49 nothing may happen except a message.
+2. **Walking.** Walk by mouse and by keys, along walls and around corners. The character must not jump back in the open and must not pass a wall. A second player must see the same walk.
+3. **Monsters.** They stand on the floor. Hit one, run around a corner, and check that it follows. Pick up its drop.
+4. **Skills.** Use a skill that jumps or blinks. Attack around a corner, which must fail or make the character walk.
+5. **Death.** Die and revive in town. Die again and let another player use the resurrection skill.
+6. **Scrolls.** Use a return scroll inside. Save a reverse point inside and use it from a town. Use the reverse scroll to the cave from the list, and to a party member inside. Let the guild master use a recall scroll while you are inside.
+7. **Vehicles.** Try to call a horse inside, and to ride in.
+8. **Login.** Log out inside and in again. The character stands in the same place. Set the saved `y` of a test character 500 lower and log in: the character starts in town.
+9. **Way out.** Walk into the gate next to the arrival.
+10. **Quests.** At level 61 take quest 1206 from its soldier in Donwhang and check that kills in the cave count.
+11. **Tomb.** With level 70 or more enter at region 26284, around 960, 1662. Walk through the rooms to level 4 and back.
+12. **Temple.** With level 105 or more use the two buildings in regions 22347 and 21067.
+13. **Open world.** Walk, ride and fight outside. Nothing may differ from before.

@@ -88,13 +88,15 @@ fn encode(index: u8, pos: Position) -> ReversePoint {
 
 pub(crate) fn allowed(pos: &Position, navmesh: &Navmesh) -> bool {
     let region = pos.position().region();
-    pos.copy_number() == 0 && !closed(region) && navmesh.mesh_ref_for(region).is_some()
+    pos.copy_number() == 0 && !closed(region) && navmesh.has_region(region)
+        // Somebody can only have been in a dungeon that a gate leads to.
+        && (!region.is_dungeon() || super::caves::ways_in(navmesh).contains_key(&region) && navmesh.dungeon_floor(pos.position()).is_some())
 }
 
 /// A fortress is entered through its gates or with the return of its own guild.
 /// Both check the guild, which a scroll does not.
 fn closed(region: silkroad_definitions::Region) -> bool {
-    region.is_dungeon() || super::arena::contains(region) || super::fortress::catalog::at(region).is_some()
+    super::arena::contains(region) || super::fortress::catalog::at(region).is_some()
 }
 
 async fn save(db: sqlx::PgPool, character: u32, p: ReversePoint) -> bool {

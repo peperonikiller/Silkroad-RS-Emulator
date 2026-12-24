@@ -78,7 +78,10 @@ fn finish(actor: Entity, collector: &SynchronizationCollector) {
 fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Navmesh)
     -> Option<silkroad_game_base::GlobalPosition> {
     let ActionTarget::Area(point) = target else { return None };
-    if !(0..1920).contains(&point.x) || !(0..1920).contains(&point.z) {
+    let region = silkroad_definitions::Region::new(point.region);
+    let here = pos.location().region();
+    let within = |value: &i32| region.is_dungeon() || (0..1920).contains(value);
+    if !within(&point.x) || !within(&point.z) || (region.is_dungeon() || here.is_dungeon()) && region != here {
         return None;
     }
     let end = silkroad_game_base::LocalLocation(point.region.into(),
@@ -90,6 +93,9 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
         return None;
     }
     let end = start + delta * (f32::from(range) / length).min(1.0);
+    if region.is_dungeon() {
+        return nav.walk(pos, end, |_| true).map(|height| end.with_y(height));
+    }
     if !nav.clear_segment(start, end, |_| true) {
         return None;
     }

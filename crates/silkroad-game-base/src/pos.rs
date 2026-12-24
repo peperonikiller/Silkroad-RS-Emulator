@@ -5,6 +5,65 @@ use silkroad_definitions::Region;
 use std::fmt::{Display, Formatter};
 use std::ops::{Add, Deref};
 
+/// Edge of a field region.
+const FIELD: f32 = 1920.0;
+/// Field regions end here. Region ids from 0x8000 are dungeons.
+const FIELDS_END: f32 = 128.0 * FIELD;
+
+/// A dungeon counts from its own origin and reaches about 22,500 units in every
+/// direction. Each one gets a square of its own past the last field region, so
+/// that global coordinates stay unique. This layout is a local choice and never
+/// leaves the server.
+const DUNGEON_SQUARE: f32 = 49_152.0;
+const DUNGEON_COLUMNS: u16 = 8;
+const DUNGEON_COUNT: u16 = 32;
+const DUNGEONS_START: f32 = 262_144.0;
+/// Every place that belongs to no region.
+const NOWHERE: Region = Region::new(0xFFFF);
+const NOWHERE_AT: Vector2<f32> = Vector2::new(0.0, 500_000.0);
+
+fn dungeon_centre(region: Region) -> Option<Vector2<f32>> {
+    let index = region.id().checked_sub(0x8000).filter(|index| *index < DUNGEON_COUNT)?;
+    let (column, row) = (index % DUNGEON_COLUMNS, index / DUNGEON_COLUMNS);
+    Some(Vector2::new(
+        (f32::from(column) + 0.5) * DUNGEON_SQUARE,
+        DUNGEONS_START + (f32::from(row) + 0.5) * DUNGEON_SQUARE,
+    ))
+}
+
+fn local_to_global(region: Region, x: f32, z: f32) -> Vector2<f32> {
+    if !region.is_dungeon() {
+        return Vector2::new(x + (region.x() as f32 * FIELD), z + (region.y() as f32 * FIELD));
+    }
+    let reach = DUNGEON_SQUARE / 2.0;
+    match dungeon_centre(region) {
+        Some(centre) if x.abs() < reach && z.abs() < reach => centre + Vector2::new(x, z),
+        _ => NOWHERE_AT,
+    }
+}
+
+fn region_at(x: f32, z: f32) -> Region {
+    if z < FIELDS_END || z.is_nan() {
+        return Region::from_xy((x / FIELD) as u8, (z / FIELD) as u8);
+    }
+    let (column, row) = ((x / DUNGEON_SQUARE).floor(), ((z - DUNGEONS_START) / DUNGEON_SQUARE).floor());
+    let rows = DUNGEON_COUNT / DUNGEON_COLUMNS;
+    if (0.0..f32::from(DUNGEON_COLUMNS)).contains(&column) && (0.0..f32::from(rows)).contains(&row) {
+        Region::new(0x8000 | (row as u16 * DUNGEON_COLUMNS + column as u16))
+    } else {
+        NOWHERE
+    }
+}
+
+fn global_to_local(x: f32, z: f32) -> (Region, Vector2<f32>) {
+    let region = region_at(x, z);
+    let local = match dungeon_centre(region) {
+        Some(centre) => Vector2::new(x, z) - centre,
+        None => Vector2::new(x % FIELD, z % FIELD),
+    };
+    (region, local)
+}
+
 #[derive(Copy, Clone)]
 pub struct LocalLocation(pub Region, pub Vector2<f32>);
 
@@ -41,9 +100,7 @@ impl From<LocalLocation> for GlobalLocation {
 
 impl LocalLocation {
     pub fn to_global(&self) -> GlobalLocation {
-        let global_x = self.1.x + (self.0.x() as f32 * 1920.);
-        let global_z = self.1.y + (self.0.y() as f32 * 1920.);
-        GlobalLocation(Vector2::new(global_x, global_z))
+        GlobalLocation(local_to_global(self.0, self.1.x, self.1.y))
     }
 
     pub fn with_y(&self, y: f32) -> LocalPosition {
@@ -53,10 +110,8 @@ impl LocalLocation {
 
 impl GlobalLocation {
     pub fn to_local(&self) -> LocalLocation {
-        let region = self.region();
-        let local_x = self.0.x % 1920.;
-        let local_z = self.0.y % 1920.;
-        LocalLocation(region, Vector2::new(local_x, local_z))
+        let (region, local) = global_to_local(self.0.x, self.0.y);
+        LocalLocation(region, local)
     }
 
     pub fn from_ingame_location(x: f32, z: f32) -> GlobalLocation {
@@ -84,9 +139,7 @@ impl GlobalLocation {
     }
 
     pub fn region(&self) -> Region {
-        let region_x = (self.0.x / 1920.) as u8;
-        let region_y = (self.0.y / 1920.) as u8;
-        Region::from_xy(region_x, region_y)
+        region_at(self.0.x, self.0.y)
     }
 }
 
@@ -107,9 +160,8 @@ impl Display for LocalPosition {
 
 impl LocalPosition {
     pub fn to_global(&self) -> GlobalPosition {
-        let global_x = self.1.x + (self.0.x() as f32 * 1920.);
-        let global_z = self.1.z + (self.0.y() as f32 * 1920.);
-        GlobalPosition(Vector3::new(global_x, self.1.y, global_z))
+        let global = local_to_global(self.0, self.1.x, self.1.z);
+        GlobalPosition(Vector3::new(global.x, self.1.y, global.y))
     }
 }
 
@@ -140,18 +192,12 @@ impl Display for GlobalPosition {
 
 impl GlobalPosition {
     pub fn to_local(&self) -> LocalPosition {
-        let region_x = (self.0.x / 1920.) as u8;
-        let region_y = (self.0.z / 1920.) as u8;
-        let region = Region::from_xy(region_x, region_y);
-        let local_x = self.0.x % 1920.;
-        let local_z = self.0.z % 1920.;
-        LocalPosition(region, Vector3::new(local_x, self.0.y, local_z))
+        let (region, local) = global_to_local(self.0.x, self.0.z);
+        LocalPosition(region, Vector3::new(local.x, self.0.y, local.y))
     }
 
     pub fn region(&self) -> Region {
-        let region_x = (self.0.x / 1920.) as u8;
-        let region_y = (self.0.z / 1920.) as u8;
-        Region::from_xy(region_x, region_y)
+        region_at(self.0.x, self.0.z)
     }
 
     pub fn to_location(&self) -> GlobalLocation {
@@ -251,6 +297,43 @@ mod test {
         assert_eq!(local.0, Region::from(24998));
         assert_eq!(local.1.x, 950.0);
         assert_eq!(local.1.y, 1840.0);
+    }
+
+    #[test]
+    fn field_coordinates_stay_as_they_were() {
+        for id in 0..0x8000u16 {
+            let region = Region::new(id);
+            for (x, z) in [(0.0, 0.0), (1.5, 960.25), (1919.0, 1919.0)] {
+                let old = Vector2::new(x + region.x() as f32 * 1920., z + region.y() as f32 * 1920.);
+                let global = LocalLocation(region, Vector2::new(x, z)).to_global();
+                assert_eq!(global.0, old);
+                let back = global.to_local();
+                assert_eq!((back.0, back.1), (region, Vector2::new(old.x % 1920., old.y % 1920.)));
+                assert_eq!(global.with_y(3.0).to_local().1, Vector3::new(back.1.x, 3.0, back.1.y));
+            }
+        }
+    }
+
+    #[test]
+    fn dungeons_have_signed_coordinates_and_never_overlap() {
+        for index in 0..32u16 {
+            let region = Region::new(0x8000 | index);
+            for (x, z) in [(0.0, 0.0), (-1003.0, 879.0), (22_466.0, -22_466.0), (-24_000.0, 24_000.0)] {
+                let global = LocalPosition(region, Vector3::new(x, -11.0, z)).to_global();
+                let back = global.to_local();
+                assert_eq!((global.region(), back.0), (region, region));
+                assert!((back.1 - Vector3::new(x, -11.0, z)).magnitude() < 0.05);
+                assert!(global.0.z > 128.0 * 1920.0, "no field region is there");
+            }
+            // Leaving the square never leads into the neighbour.
+            assert_eq!(LocalLocation(region, Vector2::new(30_000.0, 0.0)).to_global().region(), NOWHERE);
+        }
+        for id in [0x8020u16, 0x9000, 0xFFFF] {
+            assert_eq!(LocalLocation(id.into(), Vector2::new(5.0, 5.0)).to_global().region(), NOWHERE);
+        }
+        assert_eq!(GlobalLocation(Vector2::new(10.0, 250_000.0)).region(), NOWHERE);
+        assert_eq!(GlobalLocation(Vector2::new(-10.0, 270_000.0)).region(), NOWHERE);
+        assert_eq!(GlobalLocation(Vector2::new(400_000.0, 270_000.0)).region(), NOWHERE);
     }
 
     #[test]

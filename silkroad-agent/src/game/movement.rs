@@ -84,7 +84,7 @@ pub(crate) fn movement_monster(
                 if **speed != MovementSpeed::Running {
                     **speed = MovementSpeed::Running;
                 }
-                if let Some(height) = navmesh.walkable_height(stroll.home) {
+                if let Some(height) = stroll.home_floor.or_else(|| navmesh.walkable_height(stroll.home)) {
                     goal.switch_goal(AgentGoal::moving_to(stroll.home.with_y(height)));
                 }
             }
@@ -103,7 +103,7 @@ pub(crate) fn movement_monster(
                         && !health.is_dead()
                         && stroll.in_pursuit_area(player.location())
                         && navmesh
-                            .clear_segment(pos.location(), player.location(), |point| stroll.in_pursuit_area(point)))
+                            .clear_segment(pos, player, |point| stroll.in_pursuit_area(point)))
                     .then_some((entity, distance))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1));
@@ -131,11 +131,16 @@ pub(crate) fn movement_monster(
             if !in_nest
                 || settings.disabled_regions.contains(&location.region().id())
                 || !stroll.in_pursuit_area(location)
-                || !navmesh.clear_segment(pos.location(), location, |point| stroll.in_pursuit_area(point))
+                || !navmesh.clear_segment(pos, location, |point| stroll.in_pursuit_area(point))
             {
                 return None;
             }
-            navmesh.walkable_height(location).map(|height| location.with_y(height))
+            let height = if location.region().is_dungeon() {
+                navmesh.footing(pos.position(), location)
+            } else {
+                navmesh.walkable_height(location)
+            };
+            height.map(|height| location.with_y(height))
         });
         if let Some(destination) = destination {
             if **speed != MovementSpeed::Walking {

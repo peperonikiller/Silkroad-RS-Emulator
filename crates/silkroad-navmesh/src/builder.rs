@@ -1,10 +1,12 @@
+use crate::dungeon::{placed, DungeonMesh, Zone};
 use crate::map_info_ext::MapInfoExt;
 use crate::navmesh::NavmeshContainer;
-use crate::object::ObjectLoader;
+use crate::object::{Object, ObjectLoader};
 use crate::{get_path_for_region, FileLoader, GlobalNavmesh, MAP_INFO_FILE};
 use silkroad_definitions::Region;
 use sr_formats::jmxvmfo::JmxMapInfo;
 use sr_formats::jmxvnvm::JmxNvm;
+use std::collections::HashMap;
 use std::io;
 use std::io::ErrorKind;
 use std::sync::Arc;
@@ -22,18 +24,32 @@ impl NavmeshBuilder {
             .map_err(|_| io::Error::new(ErrorKind::InvalidData, "Could not parse map info file."))?;
         let regions = region_info
             .enabled_regions()
-            .filter(|region| enabled(*region))
+            .filter(|region| !region.is_dungeon() && enabled(*region))
             .map(|region| {
                 let new_mesh = Self::load_mesh_for_region(loader, region)?;
                 let container = NavmeshContainer::new(region, new_mesh);
                 let new_mesh = Arc::new(container);
                 Ok((region, new_mesh))
             })
-            .collect::<io::Result<_>>()?;
+            .collect::<io::Result<HashMap<_, _>>>()?;
+        let field_zones = regions.iter().map(|(region, mesh)| (*region, Self::zones_of(mesh, &objects)));
         Ok(GlobalNavmesh {
+            field_zones: field_zones.filter(|(_, zones)| !zones.is_empty()).collect(),
+            dungeons: DungeonMesh::load_all(loader, enabled),
             loaded_meshes: regions,
             loaded_objects: objects,
         })
+    }
+
+    fn zones_of(mesh: &NavmeshContainer, objects: &HashMap<u32, Arc<Object>>) -> Vec<Zone> {
+        let mut zones = Vec::new();
+        for entry in mesh.raw_mesh().nav_entries.iter() {
+            for nav in objects.get(&entry.id).map(|object| object.nav_meshes()).unwrap_or_default() {
+                let vertex = |index: u16| nav.vertices.get(usize::from(index));
+                zones.extend(Zone::all_of(nav, |index| Some(placed(entry.position, entry.yaw, vertex(index)?.0))));
+            }
+        }
+        zones
     }
 
     fn load_mesh_for_region(loader: &dyn FileLoader, region: Region) -> io::Result<JmxNvm> {

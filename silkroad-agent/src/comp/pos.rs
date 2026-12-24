@@ -1,8 +1,36 @@
 use crate::sync::Reset;
 use bevy::prelude::*;
 use cgmath::{MetricSpace, Vector2};
-use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading};
-use silkroad_protocol::movement::{EntityMovementState, MovementType};
+use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, LocalPosition};
+use silkroad_protocol::movement::{EntityMovementState, MovementDestination, MovementSource, MovementType};
+
+/// A place in whole units. A field region ends at 1920, a dungeon counts from its middle.
+fn whole_units(place: LocalPosition) -> (u16, i32, i32, i32) {
+    let axis = |value: f32| {
+        let value = value.round();
+        (if place.0.is_dungeon() { value } else { value.clamp(0.0, 1920.0) }) as i32
+    };
+    let y = place.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i32;
+    (place.0.id(), axis(place.1.x), y, axis(place.1.z))
+}
+
+pub(crate) fn destination(place: LocalPosition) -> MovementDestination {
+    let (region, x, y, z) = whole_units(place);
+    MovementDestination::location(region, x, y, z)
+}
+
+pub(crate) fn source(place: LocalPosition) -> MovementSource {
+    let axis = |value: f32| {
+        let value = (value * 10.).round();
+        (if place.0.is_dungeon() { value } else { value.clamp(0.0, 19200.0) }) as i32
+    };
+    MovementSource::new(place.0.id(), axis(place.1.x), place.1.y, axis(place.1.z))
+}
+
+pub(crate) fn seen_moving(movement_type: MovementType, place: LocalPosition) -> EntityMovementState {
+    let (region, x, y, z) = whole_units(place);
+    EntityMovementState::moving(movement_type, region, x, y, z)
+}
 
 /// A separate copy of a map. Things in different copies share coordinates but never meet.
 #[derive(Copy, Clone)]

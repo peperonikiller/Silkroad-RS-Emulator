@@ -38,7 +38,7 @@ pub struct OptionalTeleportLocation {
 
 impl OptionalTeleportLocation {
     pub fn available(&self, level: u8) -> bool {
-        self.active && !self.region.is_dungeon() && self.name_key != "xxx"
+        self.active && self.name_key != "xxx"
             && u16::from(level) >= self.min_level
             && (self.max_level == 0 || u16::from(level) <= self.max_level)
     }

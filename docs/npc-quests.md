@@ -17,7 +17,7 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
-Of the 304 regional and inventory rules, 286 have complete routes through non-dungeon NpcPos records. Four hunts and seven collections have only missing or dungeon targets. Seven subsequent deliveries depend on those objectives. The live count also depends on the host's active navigation regions and level cap. The agent checks loaded quest codes, objective count, item references and NPC/monster availability before offering a quest.
+Of the 304 regional and inventory rules, 286 have complete routes through non-dungeon NpcPos records. Four hunts and seven collections have their targets only in the Donwhang cave, and seven subsequent deliveries depend on them. A target in a dungeon counts if the dungeon loads and an open gate leads there, see [caves and dungeons](systems/caves.md). The map marker of such a hunt points at the entrance of the cave. With `caves = false` these quests are not offered. The live count also depends on the host's active navigation regions and level cap. The agent checks loaded quest codes, objective count, item references and NPC/monster availability before offering a quest.
 
 ## Egypt field quests
 
@@ -52,9 +52,7 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 454 | The configured world has the required route, subject to individual eligibility |
-| ROUTE | 18 | Quests 1206–1223 have no reachable objective on this host |
-| REQUIRES | 12 | Quests 1224–1235 depend on those objectives |
+| AVAILABLE | 484 | The configured world has the required route, subject to individual eligibility |
 | NO_RULE | 764 | Catalogued without a server rule |
 
 ## Remaining catalogue

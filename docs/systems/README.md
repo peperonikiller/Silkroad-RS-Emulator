@@ -16,7 +16,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
 | Parties and people | [Party extras](party_extras.md), [party guide](party-guide.md), [academy](academy.md), [block list](block_list.md), [name changes](renaming.md), [titles](titles.md), [target support](target-support.md) |
 | Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md) |
-| Dungeons | [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md) |
+| Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md) |
 | Events | [Overview](events.md) |
 | Not built, layouts only | [Mercenaries](mercenaries.md), [Egypt temple](egypt-temple.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
 | Single requests | [Request identification](request-identification.md) |

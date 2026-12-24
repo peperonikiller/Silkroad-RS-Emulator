@@ -11,6 +11,7 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::ext::{EntityIdPool, Navmesh, NpcPositionList};
+use crate::game::caves;
 use crate::game::player_activity::PlayerActivity;
 use crate::game::quest::StarterQuests;
 use crate::game::recovery::ReturnGate;
@@ -62,7 +63,8 @@ pub(crate) fn spawn_return_gates(
     mut id_pool: ResMut<EntityIdPool>,
 ) {
     for (gate, building, has_tax) in WorldData::return_gates() {
-        if navmesh.mesh_ref_for(building.region).is_none() {
+        let other_use = gate.respawn_point || WorldData::city_gate(&gate.code);
+        if !navmesh.has_region(building.region) || !other_use && caves::is_entrance(gate) && !caves::is_open(gate, &navmesh) {
             continue;
         }
         let location = LocalPosition(
@@ -142,6 +144,8 @@ pub(crate) fn spawn_npcs(
             && matches!(character_data.rarity.kind(),
                 EntityRarityType::Normal | EntityRarityType::Champion | EntityRarityType::Giant | EntityRarityType::Elite)
             && !is_town(spawn.region.into())
+            // One row of the tomb has no place.
+            && (spawn.x, spawn.y, spawn.z) != (0., 0., 0.)
         {
             let pos = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             let position = Position::new(pos, Heading(0.0));
@@ -168,7 +172,10 @@ pub(crate) fn spawn_monsters(
         .collect();
 
     for (entity, mut spawner, position) in query.iter_mut() {
-        let should_be_active = settings.spawner.amount > 0 && active_regions.contains(&position.position().region());
+        let region = position.position().region();
+        let near = active_regions.contains(&region)
+            && (!region.is_dungeon() || activity.is_dungeon_part_active(position.location(), spawner.active));
+        let should_be_active = settings.spawner.amount > 0 && near;
         if !spawner.active && should_be_active {
             trace!(spawner = ?entity, "Activating spawner");
             activate_spawner(entity, &mut spawner, position, &mut commands, &navmesh, &mut id_pool, &settings.disabled_regions);
@@ -200,7 +207,7 @@ pub(crate) fn spawn_monsters(
 fn spawn_n_monsters(
     spawner_entity: Entity,
     commands: &mut Commands,
-    navmesh: &GlobalNavmesh,
+    navmesh: &Navmesh,
     id_pool: &mut IdPool,
     spawner: &mut Spawner,
     position: &Position,
@@ -209,6 +216,9 @@ fn spawn_n_monsters(
 ) -> usize {
     (0..to_spawn)
         .filter_map(|_| {
+            if position.location().region().is_dungeon() {
+                return dungeon_position(position, spawner.radius, navmesh);
+            }
             (0..8)
                 .find_map(|_| to_position(generate_position(position, spawner.radius), navmesh, disabled_regions))
         })
@@ -218,7 +228,7 @@ fn spawn_n_monsters(
                 spawner.reference,
                 id_pool.request_id().unwrap(),
                 pos,
-                position.location(),
+                position,
                 spawner.nest,
                 commands,
             );
@@ -230,7 +240,7 @@ fn activate_spawner(
     spawner: &mut Spawner,
     position: &Position,
     commands: &mut Commands,
-    navmesh: &GlobalNavmesh,
+    navmesh: &Navmesh,
     id_pool: &mut IdPool,
     disabled_regions: &HashSet<u16>,
 ) {
@@ -270,6 +280,18 @@ fn generate_position(source_position: &Position, radius: f32) -> GlobalLocation 
     GlobalLocation(vec)
 }
 
+/// A place around the nest that a monster can walk to from there, or the nest itself.
+fn dungeon_position(nest: &Position, radius: f32, navmesh: &Navmesh) -> Option<Position> {
+    let floor = navmesh.dungeon_floor(nest.position())?;
+    let place = (0..8).find_map(|_| {
+        let location = generate_position(nest, radius);
+        let height = navmesh.walk(nest, location, |_| true)?;
+        Some(location.with_y(height))
+    });
+    let heading = Heading(rand::rng().random_range(0..360) as f32);
+    Some(Position::new(place.unwrap_or(nest.location().with_y(floor)), heading))
+}
+
 fn to_position(location: GlobalLocation, navmesh: &GlobalNavmesh, disabled_regions: &HashSet<u16>) -> Option<Position> {
     let local = location.to_local();
     if local.0.is_dungeon() || is_town(local.0) || disabled_regions.contains(&local.0.id()) {
@@ -286,13 +308,14 @@ fn spawn_monster(
     reference: &RefCharacterData,
     unique_id: u32,
     target_location: Position,
-    nest_center: GlobalLocation,
+    nest_center: &Position,
     nest: Option<NestRules>,
     cmd: &mut Commands,
 ) {
     let spawn_center = target_location.location();
     let mut stroll = RandomStroll::new(spawn_center, 300.0, 10..60);
-    stroll.center = nest_center;
+    stroll.center = nest_center.location();
+    stroll.home_floor = Some(target_location.position().0.y).filter(|_| spawn_center.region().is_dungeon());
     let mut rarity = reference.rarity;
     if let Some(nest) = nest {
         stroll.radius = nest.radius;
