@@ -39,6 +39,9 @@ impl<'a> Wearer<'a> {
 
     fn accepts(self, item: &Item, slot: EquipmentSlot) -> Result<ObjectType, Error> {
         let kind = item_kind(item).ok_or(Error::EquipItemErr)?;
+        if slot == super::devil::SLOT && !super::devil::active(item) {
+            return Err(Error::EquipItemErr);
+        }
         if !item_type_matches_equipment_slot(slot, kind) {
             return Err(Error::EquipItemErr);
         }

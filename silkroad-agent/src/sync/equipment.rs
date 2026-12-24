@@ -23,6 +23,7 @@ impl LastSynchronizedEquipment {
     pub(crate) fn from_inventory(inventory: &PlayerInventory) -> Self {
         let mut items = [None; EQUIPMENT_SLOT_COUNT];
         for (slot, item) in inventory.equipment_items() {
+            if crate::game::devil::is_spirit(item) && !crate::game::devil::active(item) { continue; }
             items[slot as usize] = Some(SynchronizedEquipmentItem {
                 item_id: item.reference.common.ref_id,
                 upgrade_level: item.upgrade_level(),

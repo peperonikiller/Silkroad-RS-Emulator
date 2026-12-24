@@ -234,7 +234,8 @@ pub(crate) fn handle_action(
         let interrupted = hp.is_dead() || status.is_action_blocked();
         if !interrupted && time.elapsed() < cast.due { return true; }
         let targets=match &cast.effect {
-            Support::Players(c) if !interrupted=>c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok(),
+            Support::Players(c) if !interrupted && (!super::devil::spirit_skill(c.skill)
+                || weapons.get(cast.actor).is_ok_and(|bag| super::devil::grants(bag, c.skill.ref_id))) => c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok(),
             _=>None,
         };
         // An ally may leave the party, accept a different resurrection or
@@ -323,8 +324,13 @@ pub(crate) fn handle_action(
             let learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level));
             let socket = weapons.get(event.player).is_ok_and(|bag| super::alchemy::sockets::grants(bag, skill));
             tracing::info!(skill = *ref_id, learned, socket, "skill check");
+            let granted = if super::devil::spirit_skill(skill) {
+                weapons.get(event.player).is_ok_and(|bag| super::devil::grants(bag, *ref_id))
+            } else {
+                learned || socket
+            };
             if matches!(skill.type_, silkroad_data::skilldata::SkillType::Passive)
-                || !(learned || socket)
+                || !granted
                 || crate::agent::chain::is_follow_up(skill.ref_id)
             {
                 if let Ok((Some(client), ..)) = actors.get(event.player) {
@@ -381,6 +387,10 @@ pub(crate) fn handle_action(
                     use silkroad_data::skilldata::TargetOption as T;
                     let Ok((Some(client),actor,..))=actors.get(event.player) else{continue};
                     let uid=match target{ ActionTarget::Entity(id) if *id!=0=>*id,_=>actor.unique_id };
+                    if super::devil::spirit_skill(skill) && uid != actor.unique_id {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                        continue;
+                    }
                     let main=if uid==actor.unique_id {Some(event.player)} else {lookup.get_entity_for_id(uid)};
                     let Some(main)=main else {client.reject_action(PerformActionError::InvalidTarget);continue};
                     if actors.get(main).is_ok_and(|row|row.4.is_some()){

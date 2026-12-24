@@ -10,6 +10,10 @@ pub const GOLD_DROP_MAX: u64 = 100_000_000;
 
 #[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Debug)]
 pub enum InventoryOperationRequest {
+    #[silkroad(value = 0x23)]
+    UnequipAvatar { avatar: u8, bag: u8 },
+    #[silkroad(value = 0x24)]
+    EquipAvatar { bag: u8, avatar: u8 },
     #[silkroad(value = 0x00)]
     Move { source: u8, target: u8, amount: u16 },
     #[silkroad(value = 0x01)]
@@ -169,6 +173,10 @@ pub enum AdditionalMove {
 
 #[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
 pub enum InventoryOperationResponseData {
+    #[silkroad(value = 0x23)]
+    UnequipAvatar { avatar: u8, bag: u8, amount: u16, additional: Vec<AdditionalMove> },
+    #[silkroad(value = 0x24)]
+    EquipAvatar { bag: u8, avatar: u8, amount: u16, additional: Vec<AdditionalMove> },
     #[silkroad(value = 0x00)]
     UpdateSlots {
         source_slot: u8,
@@ -1528,6 +1536,26 @@ mod tests {
             wire.clear();
             InventoryOperationResult::Success(response).write_to(&mut wire, &ctx).unwrap();
             assert_eq!(&wire[..], &[1, op, 0x88, 0x13, 0, 0, 0, 0, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn devil_avatar_moves_use_separate_bag_and_avatar_namespaces() {
+        let ctx = SerdeContext::default();
+        for request in [[0x24, 37, 4], [0x23, 4, 37]] {
+            let mut bytes = request.as_slice();
+            let decoded = InventoryOperationRequest::read_from(&mut bytes, &ctx).unwrap();
+            assert!(bytes.is_empty());
+            let reply = match decoded {
+                InventoryOperationRequest::EquipAvatar { bag: 37, avatar: 4 } =>
+                    InventoryOperationResponseData::EquipAvatar { bag: 37, avatar: 4, amount: 1, additional: vec![] },
+                InventoryOperationRequest::UnequipAvatar { avatar: 4, bag: 37 } =>
+                    InventoryOperationResponseData::UnequipAvatar { avatar: 4, bag: 37, amount: 1, additional: vec![] },
+                _ => panic!("wrong avatar operation"),
+            };
+            let mut wire = bytes::BytesMut::new();
+            InventoryOperationResult::Success(reply).write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], &[1, request[0], request[1], request[2], 1, 0, 0]);
         }
     }
 }
