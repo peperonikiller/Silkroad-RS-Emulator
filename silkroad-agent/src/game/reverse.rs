@@ -79,7 +79,13 @@ fn encode(index: u8, pos: Position) -> ReversePoint {
 
 pub(crate) fn allowed(pos: &Position, navmesh: &Navmesh) -> bool {
     let region = pos.position().region();
-    !region.is_dungeon() && !super::arena::contains(region) && navmesh.mesh_ref_for(region).is_some()
+    !closed(region) && navmesh.mesh_ref_for(region).is_some()
+}
+
+/// A fortress is entered through its gates or with the return of its own guild.
+/// Both check the guild, which a scroll does not.
+fn closed(region: silkroad_definitions::Region) -> bool {
+    region.is_dungeon() || super::arena::contains(region) || super::fortress::catalog::at(region).is_some()
 }
 
 async fn save(db: sqlx::PgPool, character: u32, p: ReversePoint) -> bool {
@@ -207,6 +213,17 @@ async fn public_drop_database_reverse_points() -> Result<(), sqlx::Error> {
     ).fetch_all(&pool).await?;
     assert_eq!(rows, [(1, 0, 3.), (1, 4, 4.), (2, 0, 2.)]);
     Ok(())
+}
+
+#[test]
+fn no_scroll_leads_into_a_fortress() {
+    super::fortress::catalog::set_regions_for_test();
+    for inside in [17221u16, 17990, 14661] {
+        assert!(closed(inside.into()));
+        // A guild recall only starts in a town.
+        assert!(!crate::world::monster_data::is_town(inside.into()));
+    }
+    assert!(!closed(25000u16.into()));
 }
 
 #[test]

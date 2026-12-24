@@ -118,6 +118,6 @@ pub(crate) fn taxed_by(shop: u32) -> Option<&'static Fortress> {
 }
 
 #[cfg(test)]
-pub(super) fn set_regions_for_test() {
+pub(in crate::game) fn set_regions_for_test() {
     let _ = REGIONS.set(HashMap::from([(17221, 1), (17990, 1), (14661, 3)]));
 }

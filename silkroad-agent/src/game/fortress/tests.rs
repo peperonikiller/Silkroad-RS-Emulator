@@ -66,6 +66,7 @@ fn visitor(app: &mut App, id: u32, guild: Option<u32>) -> (Entity, DetachedPeer)
         Visibility::with_radius(100.0),
         GoalTracker::default(),
         AgentStateQueue::default(),
+        ActiveStatusEffects::default(),
     ));
     if let Some(guild) = guild {
         app.world_mut().resource_mut::<Directory>().0.insert(entity, (guild, "Dawn".into()));
@@ -111,11 +112,16 @@ fn only_strangers_pay_taxes() {
     let (alone, _d) = visitor(&mut app, 4, None);
     let mut state = bevy::ecs::system::SystemState::<Taxes>::new(app.world_mut());
     let taxes = state.get(app.world()).unwrap();
-    let pay = |player, shop, before, now| {
+    let pay_for = |pieces, player, shop, before, now| {
         let mut gold = GoldPouch::new(now);
-        let tax = taxes.collect(player, shop, before, &mut gold);
+        let tax = taxes.collect(player, shop, pieces, before, &mut gold);
         (tax.map(|tax| tax.map(|tax| (tax.fortress, tax.amount))).map_err(drop), gold.amount())
     };
+    let pay = |player, shop, before, now| pay_for(1, player, shop, before, now);
+    // Ten for 19 each: the window shows 20 each, so 200 and not 209.
+    assert_eq!(pay_for(10, other, JANGAN_SMITH, 1_000, 810), (Ok(Some((1, 10))), 800));
+    assert_eq!(pay_for(10, other, JANGAN_SMITH, 810, 1_000), (Ok(Some((1, 10))), 990));
+    assert_eq!(pay_for(10, other, JANGAN_SMITH, 1_000, 910), (Ok(None), 910), "9 each is free of tax");
     for free in [own, ally] {
         assert_eq!(pay(free, JANGAN_SMITH, 1_000, 900), (Ok(None), 900));
     }
@@ -291,7 +297,14 @@ fn returning_needs_an_own_fortress() {
     app.world_mut().write_message(PlayerInputEvent::new(own, FortressReturn { fortress: 1 }));
     app.update();
     assert_eq!(error(&peer), Some(Some(FortressReturnReply::Failure { error: codes::RETURN_NOT_YET })));
-    app.world_mut().entity_mut(own).insert(Health::new(0));
+    let mut stunned = ActiveStatusEffects::default();
+    assert!(held(true, &stunned) && !held(false, &stunned), "a match keeps its players");
+    stunned.bad_status.apply(silkroad_game_base::BadStatusType::Stun, 5_000, 0, 1, 0);
+    app.world_mut().entity_mut(own).insert(stunned);
+    app.world_mut().write_message(PlayerInputEvent::new(own, FortressReturn { fortress: 1 }));
+    app.update();
+    assert_eq!(error(&peer), Some(Some(FortressReturnReply::Failure { error: codes::RETURN_NOT_ALLOWED })));
+    app.world_mut().entity_mut(own).insert((ActiveStatusEffects::default(), Health::new(0)));
     ask(&mut app, own, &peer, 1);
 }
 
@@ -392,6 +405,17 @@ fn the_shipped_gates_lead_into_their_fortress() {
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
     WorldData::load_data_from(&media).unwrap();
     catalog::load(&media).unwrap();
+    // `00DC6520` reads one more block for these before the menu.
+    for (gate, building, _) in WorldData::return_gates() {
+        let name = building.common.id.as_str();
+        assert!(
+            !["TOMB_GATE_IN", "DESERT_MERCHANT_HUNTER_GATE", "DESERT_THIEF_GATE", "SETH_TELEPORT", "TAHOMET_GATE"]
+                .iter()
+                .any(|special| name.contains(special)),
+            "{}",
+            gate.code
+        );
+    }
     let mut gates = 0;
     for (gate, building, has_tax) in WorldData::return_gates().filter(|(gate, ..)| catalog::is_gate(gate.ref_id)) {
         let fortress = catalog::entered_by(gate.ref_id.into()).map(|fortress| fortress.id);
