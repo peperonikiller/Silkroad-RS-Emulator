@@ -44,7 +44,7 @@ pub(crate) fn packed_test_items() -> &'static silkroad_data::DataMap<silkroad_da
 }
 mod lookup;
 pub(crate) mod monster_data;
-mod spawning;
+pub(crate) mod spawning;
 #[cfg(test)]
 pub(crate) use spawning::spawn_monsters;
 
@@ -201,9 +201,10 @@ impl Plugin for WorldPlugin {
         }
         register_teleport_gate_refs(WorldData::return_gates().map(|(_, building, tax)| (building.common.ref_id, tax)).collect());
 
-        let starter_quests = StarterQuests::from_world(&npcs, &navmesh);
-        let navmesh = Navmesh::from(navmesh);
         let systems = &app.world().resource::<GameConfig>().systems;
+        let job_quests = systems.jobs && systems.companions && systems.job_progress;
+        let starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
+        let navmesh = Navmesh::from(navmesh);
         if systems.jobs && systems.companions {
             crate::game::jobs::merchants::place(&mut npcs, &navmesh, systems.job_robbery);
         }

@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server reports **454 available quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server reports **706 available quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -13,7 +13,8 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| **Total rules** | **484** |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 222 |
+| **Total rules** | **706** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -23,7 +24,7 @@ Of the 304 regional and inventory rules, 286 have complete routes through non-du
 
 Quests 424 through 539 include 24 conversations, 38 package deliveries, 8 hunts and 46 collection quests. Of those, 74 depend on an earlier quest. Each is a one-time quest according to its Media description. Both clients use the same NPC, objective and reward rules. The server verifies the quest code and the published EXP, skill points and gold before enabling an offer. A single database transaction updates the turn-in state, inventory and gold. The existing reward ledger settles EXP and skill points.
 
-The generator uses counts from the tracked objective if dialogue disagrees. Quest 474 uses the second quest item, the sword mentioned in the objective. The first item is armor. The local guaranteed collection policy applies here too. The next main story stage needs the Sphinx heart encounter. The later training missions are explicitly repeatable and require separate rules for reacceptance and settlement.
+The generator uses counts from the tracked objective if dialogue disagrees. Quest 474 uses the second quest item, the sword mentioned in the objective. The first item is armor. The local guaranteed collection policy applies here too. The next main story stage needs the Sphinx heart encounter in the Pharaoh's Tomb, which is closed. The repeatable training missions are among the [further quests](#further-quests).
 
 Run `python tools/egypt_quests.py PATH_TO_TEXTDATA --check` to compare the generated rules to the extraction. The [skill and quest report](skill-parity.md) covers verification and remaining work.
 
@@ -46,15 +47,75 @@ The local level 110 route test found all 64 supplier quests available. The towns
 
 The server offers five Chinese or nine European weapons. It resolves a six-piece defense set for the character model, or a necklace, earrings and two separate rings for the accessory reward. Armor set expansion uses the matching region, gender, grade, equipment family and rarity from the local item table. Choosing the helm instead of the alternate head cover is a local decision. The server checks the entire bundle on a copy of the bag, then saves the one-time claim and the inventory changes in one transaction. No player-supplied item IDs are inserted directly.
 
+## Further quests
+
+`tools/more_quests.py` generates 222 rules: Tomb of Qin-Shi (38), Roc Mountain (12), Taklamakan (4), Egypt (32), Forgotten World messengers (5), beginner support (5), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+
+**Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
+
+**Daily quests.** Six quests, each in five towns. The five versions count as one: one of them a day, and any daily manager pays. The day changes at midnight UTC, like the attendance event. The text says that the reward grows, but not how, so the server pays the published start value (213 to 1489 skill points).
+
+**Job quests.** They need the job and the outfit, and deliveries also need a transport beside the player.
+
+- The first answer is Safe Mode with half of the job experience, the second is Danger Mode.
+- Safe Mode takes a player out of the fights between hunters and thieves until the quest ends. It does not count while the transport carries trade goods.
+- Collections can be repeated. Fewer items pay the published experience for each, the full number pays 10% more.
+- Job experience is stored in the same transaction as the turn-in.
+- The two Egypt messengers for unions (605, 606) need the job, but no outfit.
+
+**People on the way.** Quests 133, 264, 273, 285, 291 and 416 send the player to somebody else first. Every handover checks its items and the space in the bag. Giving up takes all quest items back.
+
+**Things outside of a quest.** 413 counts when the player opens the academy matching list, 414 when a friend request is sent, 417 when equipment is dismantled and 419 when the player leads an academy.
+
+**Monsters by level.** Some collections name levels instead of monsters. They count every ordinary monster of these levels that appears in the fields, the Donwhang cave, the tomb down to level 4 and the temple.
+
+**Local choices**
+
+- Items always drop for an eligible kill. The client data has no chances.
+- Champions, giants and party monsters do not count for ordinary targets, as before. A target that is a named boss counts.
+- The outfit is needed for the start and the turn-in. A delivery needs the transport both times.
+- Quest 46 collects only the first of its three items. The texts do not mention the others.
+- The texts of 827 and 828 name another level and amount than their title and the reward table. The server follows the title and the table.
+- Quests 296 and 297 name a code that does not exist. The text sends the player to WalYoung in the Wealthy Village, and the server uses that NPC.
+- Where the client has no English speech, the dialogue shows the name of the quest.
+- Job quests and quests with several givers have no marker on the map before they are taken.
+
 ## Reproducing the live coverage count
 
 Run the ignored `packed_quest_routes` test from the server project with `--nocapture` and save its output to `target/npc-routes.log`. Run `python tools/goods_supplier.py PATH_TO_TEXTDATA --check` and `python tools/quest_coverage.py PATH_TO_TEXTDATA`. The packed test loads the server's region configuration. Skipping that configuration overstates the result by 12 quests on this installation.
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 484 | The configured world has the required route, subject to individual eligibility |
-| NO_RULE | 764 | Catalogued without a server rule |
+| AVAILABLE | 706 | The configured world has the required route, subject to individual eligibility |
+| NO_RULE | 542 | Catalogued without a server rule. The last column has the reason |
 
-## Remaining catalogue
+## Quests that are not offered
 
-764 other records still need explicit server rules. Their code groups are SD (110), JUPITER (127), TRADE (103), FW (98), AR (82), DAILY (65), TQ (59), RM (37), SKYTEMPLE (26), CH/EU HWAN (28), ALL (13), KT (9), 2011 (6) and GUIDE (1). The remaining families include timed events, repeat limits, job and instance requirements, item choices, and scripted encounters. The catalogue alone does not implement those systems.
+542 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 290 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+
+| Quests up to level 110 | Offered | Not offered | Main reasons |
+| --- | ---: | ---: | --- |
+| Forgotten World | 5 | 93 | The Forgotten World is closed |
+| Egypt | 148 | 78 | Pharaoh's Tomb instances, points of the temple contest |
+| Hwan | 0 | 28 | Test Arena instance, no published reward |
+| Roc Mountain | 12 | 25 | Roc is closed, capture and party objectives, unknown amounts |
+| Tomb of Qin-Shi | 38 | 21 | Capture and summon objectives, digging, tomb below level 4 |
+| Genie's Lamp | 0 | 20 | Random reward without published chances |
+| Tutorial | 0 | 6 | No reward, or free potions of unknown number |
+| Taklamakan | 4 | 5 | Time limit of 4 days without a unit, and its followers |
+| Job quests | 96 | 5 | Merchant job, places above level 110 |
+| Beginner support | 5 | 5 | Unpublished event rules, unknown place |
+| Potion merchants | 0 | 3 | Premium items, marked as not available |
+| Guide entry | 0 | 1 | Not a quest |
+
+## Test with the official client
+
+1. Take 254 from the armor trader in Jangan at level 81. Finish it, reconnect, and take it again. After three times it must not be offered.
+2. Take 273 from Gwakwi in Jangan at level 90, visit Haraho in Donwhang and return. Give it up once on the way. All its items must be gone.
+3. Try the same with a full bag. The NPC must refuse, and nothing may change.
+4. Take a daily quest in Jangan. The managers of the other towns must offer nothing until the next day. Turn it in at another town.
+5. Wear a hunter outfit and take 815. Check both modes, a turn-in with a few items and one with all of them, and the job experience.
+6. Take 833 with a transport, then try to turn it in without one.
+7. In Safe Mode, let a thief attack outside a town. It must fail. With goods on the transport it must work.
+8. Read every page of a dialogue. A page with a wrong or empty text is a fault of `SPEECHES` in `tools/more_quests.py`.
+9. Kill a quest monster with poison, and Apis for quest 539. Both must count.

@@ -27,7 +27,8 @@ use bevy::{
 };
 use cgmath::{MetricSpace, Vector3};
 use silkroad_agent_persistence::{
-    CharacterOwner, CharacterReadError, QuestInventorySlot, QuestState, QuestTransition, QuestWriteResult, StoredQuest, WorldJoinCharacter,
+    quest_day, CharacterOwner, CharacterReadError, QuestInventorySlot, QuestJobGain, QuestLimit, QuestState, QuestTerms,
+    QuestTransition, QuestWriteResult, StoredQuest, WorldJoinCharacter,
 };
 use rand::RngExt;
 use silkroad_data::npc_pos::NpcPosition;
@@ -35,7 +36,7 @@ use silkroad_data::DataEntry;
 use silkroad_data::quest::{QuestCategory, QuestDefinition};
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{ObjectConsumable, ObjectItem, ObjectType};
-use silkroad_game_base::{Inventory, Item, ItemTypeData, LocalPosition, Race, SpawningState, Stats};
+use silkroad_game_base::{Inventory, Item, ItemTypeData, LocalPosition, MainInventorySlot, Race, SpawningState, Stats};
 use silkroad_protocol::inventory::{
     InventoryOperationError, InventoryOperationResult, StorageExpansionUpdate,
 };
@@ -53,6 +54,7 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 const FIRST_CHOICE: u8 = 5;
 const SECOND_CHOICE: u8 = 6;
+const THIRD_CHOICE: u8 = 7;
 const ABANDON_NOT_ALLOWED: u8 = 4;
 struct CollectionDefinition {
     items: &'static [u32],
@@ -106,7 +108,7 @@ impl HuntDefinition {
     }
 
     fn unlocked(&self, journal: &QuestJournal) -> bool {
-        self.previous.is_empty() || self.previous.iter().any(|&id| journal.state(id) == Some(QuestState::Completed))
+        self.previous.is_empty() || self.previous.iter().any(|&id| journal.done(id))
     }
 }
 
@@ -118,6 +120,14 @@ enum QuestGold { Fee(u64), Award(u64) }
 
 #[path = "supplier.rs"]
 mod supplier;
+
+#[path = "more_quests.rs"]
+mod more;
+pub(crate) use more::{credit_deeds, Dismantled};
+
+fn all_rules() -> impl Iterator<Item = &'static HuntDefinition> {
+    HUNTS.iter().chain(EGYPT).chain(supplier::rules()).chain(more::rules())
+}
 
 const INITIAL_INVENTORY_SIZE: usize = 49;
 
@@ -140,6 +150,10 @@ pub(crate) fn inventory_size(quests: &[StoredQuest]) -> usize {
 mod regional_quest_tests;
 
 #[cfg(test)]
+#[path = "more_quest_tests.rs"]
+mod more_quest_tests;
+
+#[cfg(test)]
 #[path = "quest_credit_tests.rs"]
 mod quest_credit_tests;
 
@@ -148,6 +162,7 @@ pub(crate) struct StarterQuests(Vec<StarterQuest>);
 
 struct StarterQuest {
     definition: &'static HuntDefinition,
+    more: Option<&'static more::More>,
     data: &'static QuestDefinition,
     objectives: Vec<HuntObjective>,
     offer_marker: Option<QuestMapMarker>,
@@ -168,7 +183,9 @@ struct Guidance {
 }
 
 impl StarterQuests {
-    pub(crate) fn from_world(positions: &NpcPositionList, navmesh: &GlobalNavmesh) -> Self {
+    /// Without job progress the job quests have nothing to pay with, so `jobs`
+    /// leaves them out.
+    pub(crate) fn from_world(positions: &NpcPositionList, navmesh: &GlobalNavmesh, jobs: bool) -> Self {
         let ways = super::caves::ways_in(navmesh);
         let in_field = |position: &&NpcPosition| navmesh.mesh_for(position.region.into()).is_some();
         // Monsters also count in a cave that players can enter.
@@ -177,8 +194,8 @@ impl StarterQuests {
                 || ways.contains_key(&position.region.into()) && (position.x, position.y, position.z) != (0., 0., 0.)
         };
         // The marker of a hunt in a cave points at the entrance. Local choice.
-        let hunt_marker = |id: u32, point: &NpcPosition| {
-            let mut marker = map_marker(id, 2, point);
+        let place_marker = |id: u32, kind: u8, point: &NpcPosition| {
+            let mut marker = map_marker(id, kind, point);
             if let Some(way) = ways.get(&point.region.into()) {
                 let gate = way.entrance;
                 marker.region = gate.spawn_region.id();
@@ -187,7 +204,11 @@ impl StarterQuests {
             marker
         };
         let mut quests = Vec::new();
-        for definition in HUNTS.iter().chain(EGYPT).chain(supplier::rules()) {
+        for definition in all_rules() {
+            let more = more::find(definition.id);
+            if !jobs && more.is_some_and(|more| more.job.is_some()) {
+                continue;
+            }
             if supplier::offer(definition.id).is_some_and(|offer| !offer.validated()) {
                 tracing::warn!(quest = definition.id, "Unavailable Goods Supplier equipment");
                 continue;
@@ -195,12 +216,16 @@ impl StarterQuests {
             let Some(data) = WorldData::quests().find_id(definition.id) else {
                 continue;
             };
-            if definition.code.starts_with("QNO_SD_") && !data.reward.as_ref().is_some_and(|r|
+            if more.is_some_and(|more| !more.validated(data)) {
+                tracing::warn!(quest = definition.id, "The client publishes another reward or misses an item");
+                continue;
+            }
+            if more.is_none() && definition.code.starts_with("QNO_SD_") && !data.reward.as_ref().is_some_and(|r|
                 r.has_basic_reward && !r.has_item_reward && r.exp==definition.exp && r.sp==definition.sp
                 && r.sp_exp==0 && r.gold>0) {
                 continue;
             }
-            if data.category != QuestCategory::Normal
+            if (more.is_none() && data.category != QuestCategory::Normal)
                 || data.code != definition.code
                 || data.objective_keys.len() != definition.monsters.len()
             {
@@ -217,19 +242,30 @@ impl StarterQuests {
             {
                 continue;
             }
-            let giver_pos = positions.positions_of(definition.giver).find(in_field);
+            // Some of the later quests are given and rewarded inside of a cave.
+            let person = |id: u32| {
+                let mut places = positions.positions_of(id);
+                if more.is_some() { places.find(available) } else { places.find(in_field) }
+            };
+            let anybody = |ids: &[u32]| ids.iter().find_map(|&id| person(id));
+            let giver_pos = anybody(more.map_or(&[definition.giver], |more| more.givers));
             let original_giver = giver_pos.or_else(|| positions.positions_of(definition.giver).next());
-            let turn_in_pos = positions.positions_of(definition.turn_in).find(in_field);
+            let turn_in_pos = anybody(more.map_or(&[definition.turn_in], |more| more.receivers));
             let objectives = definition
                 .monsters
                 .iter()
                 .zip(&data.objective_keys)
-                .map(|(&(monster, needed), key)| {
-                    let hunt_pos = if monster==0 {turn_in_pos} else {original_giver.and_then(|giver| {
+                .enumerate()
+                .map(|(index, (&(monster, needed), key))| {
+                    let visit = more.and_then(|more| more.visits.iter().find(|visit| visit.done & (1 << index) != 0));
+                    let also = more.map_or(&[][..], |more| more.also);
+                    let hunt_pos = if let Some(visit) = visit { anybody(visit.npcs) }
+                        else if monster==0 {turn_in_pos} else {original_giver.and_then(|giver| {
                         let origin = global(giver);
                         let sources = definition.collection.as_ref().filter(|c|c.items.len()==1).map(|collection| collection.sources);
                         sources.into_iter().flatten().map(|&(source, _)| source)
                             .chain(std::iter::once(monster).filter(|_| sources.is_none()))
+                            .chain(also.iter().filter(|&&(_, objective)| usize::from(objective) == index).map(|&(id, _)| id))
                             .flat_map(|source| positions.positions_of(source))
                             .filter(available)
                             .min_by(|a, b| global(a).distance2(origin).total_cmp(&global(b).distance2(origin)))
@@ -238,16 +274,17 @@ impl StarterQuests {
                         monster,
                         needed,
                         text_key: key,
-                        marker: hunt_pos.map(|point| hunt_marker(definition.id, point)),
+                        marker: hunt_pos.map(|point| place_marker(definition.id, 2, point)),
                     }
                 })
                 .collect();
             quests.push(StarterQuest {
                 definition,
+                more,
                 data,
                 objectives,
-                offer_marker: giver_pos.map(|p| map_marker(definition.id, 1, p)),
-                turn_in_marker: turn_in_pos.map(|p| map_marker(definition.id, 3, p)),
+                offer_marker: giver_pos.map(|p| place_marker(definition.id, 1, p)),
+                turn_in_marker: turn_in_pos.map(|p| place_marker(definition.id, 3, p)),
             });
         }
         for quest in &quests {
@@ -286,8 +323,9 @@ impl StarterQuests {
         if silkroad_definitions::Region::new(region).is_dungeon() {
             return Vec::new();
         }
+        let today = quest_day();
         self.for_race(race)
-            .filter(|quest|quest.definition.unlocked(journal)).filter_map(|quest| quest.guidance(journal.quests.get(&quest.id()), level))
+            .filter(|quest|quest.definition.unlocked(journal)).filter_map(|quest| quest.guidance_in(journal, level, today))
             .map(|guide| guide.marker)
             .collect()
     }
@@ -304,12 +342,13 @@ impl StarterQuests {
         for quest in &mut self.0 {
             for marker in [&mut quest.offer_marker, &mut quest.turn_in_marker] {
                 let Some(point) = *marker else { continue };
-                let expected = if point.kind == 1 {
-                    quest.definition.giver
-                } else {
-                    quest.definition.turn_in
+                let expected = match (quest.more, point.kind) {
+                    (Some(more), 1) => more.givers,
+                    (Some(more), _) => more.receivers,
+                    (None, 1) => &[quest.definition.giver],
+                    (None, _) => &[quest.definition.turn_in],
                 };
-                if spawn.npc_id == expected
+                if expected.contains(&spawn.npc_id)
                     && (point.region, point.x, point.y, point.z)
                         == (
                             spawn.region,
@@ -363,7 +402,74 @@ impl StarterQuest {
         self.definition.id
     }
 
+    fn is_giver(&self, npc: u32) -> bool {
+        self.more.map_or(self.definition.giver == npc, |more| more.givers.contains(&npc))
+    }
+
+    fn is_receiver(&self, npc: u32) -> bool {
+        self.more.map_or(self.definition.turn_in == npc, |more| more.receivers.contains(&npc))
+    }
+
+    /// Nothing is left to do but to see the receiver.
+    fn delivery(&self) -> bool {
+        self.definition.delivery() && self.more.is_none_or(|more| more.visits.is_empty() && more.deed.is_none())
+    }
+
+    fn limit(&self) -> QuestLimit {
+        self.more.map_or(QuestLimit::Once, |more| more.limit)
+    }
+
+    /// Whether the player may take the quest as far as earlier times count.
+    fn open(&self, journal: &QuestJournal, today: i32) -> bool {
+        self.limit().open(journal.quests.get(&self.id()), today)
+            && !self.more.is_some_and(|more| more.taken_elsewhere(journal, today))
+    }
+
+    fn terms(&self, safe_mode: bool, job: Option<QuestJobGain>) -> QuestTerms {
+        let paid = self.definition.exp > 0 || self.definition.sp > 0 || self.more.is_none_or(|more| more.sp_exp > 0);
+        QuestTerms {
+            limit: self.limit(),
+            same_day: self.more.map_or(&[], |more| more.same_day),
+            safe_mode,
+            settled: self.more.is_some() && !paid,
+            job,
+        }
+    }
+
+    /// Objectives that a killed monster counts for, with the chance to credit each.
+    fn credited_by(&self, monster: u32) -> Vec<(usize, u8)> {
+        let mut credits = self.definition.credited_by(monster);
+        let also = self.more.map_or(&[][..], |more| more.also);
+        credits.extend(also.iter().filter(|&&(id, _)| id == monster).map(|&(_, index)| (usize::from(index), 100)));
+        credits
+    }
+
+    /// Whether this action hands items over.
+    fn moves_items(&self, action: QuestTransition) -> bool {
+        let packages = !self.definition.packages.is_empty();
+        // Somebody on the way hands out the items of some quests.
+        let errands = self.more.is_some_and(|more| more.visits.iter().any(|visit| !visit.gives.is_empty()));
+        match action {
+            QuestTransition::Accept => packages && !self.delivery(),
+            QuestTransition::AcceptDelivery => packages,
+            QuestTransition::Visit { done, .. } => self.more.and_then(|more| more.visit(done))
+                .is_some_and(|visit| !visit.takes.is_empty() || !visit.gives.is_empty()),
+            QuestTransition::Complete | QuestTransition::CompletePart => {
+                packages || errands || self.definition.collection.is_some() || self.definition.item_reward.is_some()
+            },
+            QuestTransition::Abandon => packages || errands || self.definition.collection.is_some(),
+            _ => false,
+        }
+    }
+
+    fn total(&self) -> u16 {
+        self.objectives.iter().map(|objective| objective.needed).sum()
+    }
+
     fn gold_reward(&self) -> u64 {
+        if let Some(more) = self.more {
+            return more.gold;
+        }
         if self.definition.code.starts_with("QNO_SD_") {
             self.data.reward.as_ref().map_or(0, |r| r.gold)
         } else { 0 }
@@ -387,8 +493,21 @@ impl StarterQuest {
         row.objective_counts.get(index).copied().unwrap_or(0).min(needed)
     }
 
+    /// The marker of this quest, for somebody with these other quests.
+    fn guidance_in(&self, journal: &QuestJournal, level: u8, today: i32) -> Option<Guidance> {
+        let row = journal.quests.get(&self.id());
+        if self.more.is_some() && !row.is_some_and(StoredQuest::active) && !self.open(journal, today) {
+            return None;
+        }
+        self.guidance(row, level)
+    }
+
     fn guidance(&self, row: Option<&StoredQuest>, level: u8) -> Option<Guidance> {
-        let (marker, monster) = match row.map(|row| row.state) {
+        let offered = !row.is_some_and(StoredQuest::active);
+        if self.more.is_some_and(|more| more.unmarked() || offered && !more.shows_offer(row)) {
+            return None;
+        }
+        let (marker, monster) = match row.map(|row| row.state).filter(|_| !offered || self.more.is_none()) {
             None if self.can_offer(level) => (
                 self.offer_marker.or_else(|| {
                     self.turn_in_marker.map(|mut marker| {
@@ -421,7 +540,8 @@ impl StarterQuest {
         Some(QuestProgress {
             id: self.id(),
             detail: QuestProgressDetail {
-                count: 0,
+                // How often it was done before.
+                count: row.completions.min(u16::MAX.into()) as u16,
                 state: 0,
                 flags: 0x18,
                 timer: None,
@@ -444,11 +564,15 @@ impl StarterQuest {
     }
 
     fn line(&self, number: u8) -> String {
+        if let Some(more) = self.more {
+            return more.line(self.data, number);
+        }
         format!("SN_TALK_{}_{number:02}", self.data.code)
     }
 
     fn grant_reward(&self, level: &mut Leveled, exp: &mut Experienced, sp: &mut SP, cap: u8, on_level: impl FnMut(u8)) {
-        apply_gain(level, exp, sp, cap, self.definition.exp, 0, None, on_level);
+        let sp_exp = self.more.map_or(0, |more| more.sp_exp);
+        apply_gain(level, exp, sp, cap, self.definition.exp, sp_exp.into(), None, on_level);
         sp.gain(self.definition.sp);
     }
 }
@@ -456,7 +580,8 @@ impl StarterQuest {
 #[derive(Component, Default)]
 pub(crate) struct QuestJournal {
     quests: BTreeMap<u32, StoredQuest>,
-    settled: Vec<u32>,
+    /// Quest and number of the completion.
+    settled: Vec<(u32, u32)>,
     pub(crate) academy_xp_applied: bool,
 }
 
@@ -474,7 +599,7 @@ impl QuestJournal {
         for row in &loaded.quests {
             if let Some(quest) = rules.by_id(row.id).filter(|_| row.reward_pending) {
                 quest.grant_reward(&mut level, &mut experience, &mut sp, cap, |_| level_ups += 1);
-                journal.settled.push(row.id);
+                journal.settled.push((row.id, row.completions));
             }
         }
         // Recover a committed graduation if the session ended before its progression save.
@@ -500,6 +625,20 @@ impl QuestJournal {
         self.quests.get(&id).map(|quest| quest.state)
     }
 
+    fn done(&self, id: u32) -> bool {
+        self.quests.get(&id).is_some_and(|quest| quest.completions > 0)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(quest: StoredQuest) -> Self {
+        Self { quests: BTreeMap::from([(quest.id, quest)]), ..Self::default() }
+    }
+
+    /// Somebody on a job quest in Safe Mode cannot be attacked for the job.
+    pub(crate) fn safe_mode(&self) -> bool {
+        self.quests.values().any(|quest| quest.safe_mode && quest.active())
+    }
+
     pub(crate) fn completed(&self) -> Vec<u32> {
         self.quests
             .values()
@@ -508,7 +647,7 @@ impl QuestJournal {
             .collect()
     }
 
-    pub(crate) fn settled_rewards(&self) -> Vec<u32> {
+    pub(crate) fn settled_rewards(&self) -> Vec<(u32, u32)> {
         self.settled.clone()
     }
 }
@@ -575,6 +714,8 @@ enum DialoguePage {
     SelectQuest { ids: Vec<u32>, offset: usize },
     Gift { quest: u32, options: Vec<&'static supplier::Gift>, selected: Option<usize> },
     Confirm { quest: u32, action: QuestTransition },
+    /// Safe Mode, Danger Mode or no.
+    Mode { quest: u32 },
     Message,
 }
 
@@ -641,6 +782,8 @@ struct QuestWrite {
     /// Gold to move once the turn-in is stored. The hold stays with the player,
     /// so a disconnect save cannot write the old balance over the new one.
     payment: Option<(QuestGold, BalanceHold)>,
+    /// Job experience that is stored with the turn-in.
+    gain: Option<QuestJobGain>,
 }
 
 #[derive(Message)]
@@ -692,6 +835,10 @@ impl InventoryPlan {
 }
 
 fn quest_item(id: u32, amount: u16) -> Option<Item> {
+    #[cfg(test)]
+    if !WorldData::loaded() {
+        return Some(more_quest_tests::stand_in(id, amount));
+    }
     let reference = WorldData::items().find_id(id).filter(|item| item.common.service && amount <= item.max_stack_size)?;
     Some(Item { magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, type_data: ItemTypeData::Consumable { amount }, variance: None })
 }
@@ -724,20 +871,52 @@ impl TurnInFee {
     }
 }
 
-fn quest_inventory(inventory: &Inventory, rule: &StarterQuest, action: QuestTransition, fee: TurnInFee) -> Option<InventoryPlan> {
-    let mut next=inventory.preview();
-    let def=&rule.definition;
-    if matches!(action,QuestTransition::AcceptDelivery){
-        for &id in def.packages{ next.add_item(quest_item(id,1)?)?; }
-    } else {
-        let items=def.collection.as_ref().map_or(def.packages, |c|c.items);
-        for (index,&id) in items.iter().enumerate(){
-            let stacks: Vec<_> = inventory.items().filter(|(_,item)|item.reference.ref_id()==id)
-                .map(|(slot,item)|(slot,item.stack_size())).collect();
-            let needed=if def.delivery(){1}else{rule.objectives[index].needed};
-            if matches!(action,QuestTransition::Complete) && stacks.iter().map(|&(_,n)|u32::from(n)).sum::<u32>()!=u32::from(needed){return None;}
-            for (slot,n) in stacks {next.take_from_slot(slot,n).ok()?;}
+fn quest_inventory(
+    inventory: &Inventory, rule: &StarterQuest, action: QuestTransition, fee: TurnInFee, row: Option<&StoredQuest>,
+) -> Option<InventoryPlan> {
+    let mut next = inventory.preview();
+    let def = rule.definition;
+    let visits = rule.more.map_or(&[][..], |more| more.visits);
+    let stacks = |id: u32| -> Vec<(MainInventorySlot, u16)> {
+        inventory.items().filter(|(_, item)| item.reference.ref_id() == id).map(|(slot, item)| (slot, item.stack_size())).collect()
+    };
+    // What the quest wants back, with the exact amount. Abandoning takes whatever is there.
+    let wanted: Vec<(u32, Option<u16>)> = match action {
+        QuestTransition::Accept | QuestTransition::AcceptDelivery => vec![],
+        QuestTransition::Visit { done, .. } => {
+            rule.more?.visit(done)?.takes.iter().map(|&id| (id, Some(1))).collect()
+        },
+        QuestTransition::Abandon => {
+            let mut all: Vec<u32> = def.collection.as_ref().map_or(def.packages, |c| c.items).to_vec();
+            all.extend(visits.iter().flat_map(|visit| visit.gives));
+            all.into_iter().map(|id| (id, None)).collect()
+        },
+        QuestTransition::CompletePart => def.collection.as_ref()?.items.iter().enumerate()
+            .map(|(index, &id)| Some((id, Some(rule.count(row?, index))))).collect::<Option<_>>()?,
+        _ => match (&def.collection, rule.more) {
+            (Some(collection), _) => collection.items.iter().zip(&rule.objectives)
+                .map(|(&id, objective)| (id, Some(objective.needed))).collect(),
+            (None, Some(more)) if !visits.is_empty() => more.returns.iter().map(|&id| (id, Some(1))).collect(),
+            _ => def.packages.iter().map(|&id| (id, Some(1))).collect(),
+        },
+    };
+    for (id, amount) in wanted {
+        let stacks = stacks(id);
+        if amount.is_some_and(|amount| stacks.iter().map(|&(_, n)| u32::from(n)).sum::<u32>() != u32::from(amount)) {
+            return None;
         }
+        for (slot, n) in stacks {
+            next.take_from_slot(slot, n).ok()?;
+        }
+    }
+    let given = match action {
+        QuestTransition::Accept | QuestTransition::AcceptDelivery => def.packages,
+        QuestTransition::Visit { done, .. } => rule.more?.visit(done)?.gives,
+        _ => &[],
+    };
+    for &id in given {
+        next.add_item(quest_item(id, 1)?)?;
+    }
         if matches!(action, QuestTransition::Complete) {
             if fee == TurnInFee::GeneralTokens {
                 let mut remaining = 2;
@@ -765,7 +944,6 @@ fn quest_inventory(inventory: &Inventory, rule: &StarterQuest, action: QuestTran
                 next.add_item(quest_item(id, amount)?)?;
             }
         }
-    }
     Some(InventoryPlan::new(inventory,next,None))
 }
 
@@ -817,6 +995,8 @@ pub(crate) struct QuestPlayer {
     level: &'static Leveled,
     target: Option<&'static Target>,
     journal: &'static QuestJournal,
+    career: Option<&'static super::jobs::Career>,
+    pets: Option<&'static super::companions::PetKeeper>,
 }
 
 fn valid_npc(player: &QuestPlayerItem<'_, '_>, npc_entity: Entity, npc: &NPC, position: &Position) -> bool {
@@ -839,16 +1019,55 @@ fn quest_page(
             && quest.can_offer(player.level.current_level()))
             .then_some((Some(QuestTransition::ClaimGift), 1));
     }
-    let at_giver = quest.definition.giver == npc;
-    let at_turn_in = quest.definition.turn_in == npc;
-    if !at_giver && !at_turn_in {
+    let id = quest.id();
+    let row = player.journal.quests.get(&id).filter(|row| row.active());
+    let (at_giver, at_receiver) = (quest.is_giver(npc), quest.is_receiver(npc));
+    if let (Some(more), Some(row)) = (quest.more, row) {
+        let next = more.next_visit(row);
+        // Somebody on the way that is also the giver or receiver is met as such otherwise.
+        if row.state == QuestState::Hunting && more.visits.get(next).is_some_and(|visit| visit.npcs.contains(&npc)) {
+            let visit = &more.visits[next];
+            return Some((Some(QuestTransition::Visit { done: visit.done, total: quest.total() }), visit.speech));
+        }
+        if let Some(visit) = more.visits[..next].iter().rev().find(|visit| visit.npcs.contains(&npc)) {
+            if !at_giver && !at_receiver {
+                return Some((None, visit.after));
+            }
+        }
+    }
+    if !at_giver && !at_receiver {
         return None;
     }
-    match player.journal.state(quest.id()) {
-        None if (at_giver || quest.offer_marker.is_none()) && quest.definition.unlocked(&player.journal) && quest.can_offer(player.level.current_level()) => Some((Some(QuestTransition::Accept), 1)),
-        Some(QuestState::Ready) if at_turn_in => Some((Some(QuestTransition::Complete), quest.definition.turn_in_line)),
+    let job = quest.more.and_then(|more| more.job.as_ref());
+    let unfit = match job.map(|job| {
+        job.fitness(player.player.user.job, player.career, player.pets.is_some_and(super::companions::PetKeeper::leads_transport))
+    }) {
+        None | Some(more::Fitness::Fit) => None,
+        Some(more::Fitness::Unfit(line)) => Some((None, line)),
+        Some(more::Fitness::Stranger) => return None,
+    };
+    match row.map(|row| row.state) {
+        None if (at_giver || quest.offer_marker.is_none())
+            && quest.open(player.journal, quest_day())
+            && quest.definition.unlocked(player.journal)
+            && quest.can_offer(player.level.current_level()) =>
+        {
+            let line = quest.more.map_or(1, |more| if player.journal.done(id) { more.lines.again } else { more.lines.offer });
+            unfit.or(Some((Some(QuestTransition::Accept), line)))
+        },
+        Some(QuestState::Ready) if at_receiver => {
+            unfit.or(Some((Some(QuestTransition::Complete), quest.definition.turn_in_line)))
+        },
         Some(QuestState::Ready) => Some((None, quest.definition.ready_line)),
-        Some(QuestState::Hunting) => Some((None, if at_giver { 4 } else { 5 })),
+        Some(QuestState::Hunting) => {
+            let part = job.and_then(|job| job.part).filter(|_| {
+                at_receiver && row.is_some_and(|row| row.objective_counts.iter().any(|&count| count > 0))
+            });
+            if let Some((line, _)) = part {
+                return unfit.or(Some((Some(QuestTransition::CompletePart), line)));
+            }
+            Some((None, quest.more.map_or(if at_giver { 4 } else { 5 }, |more| more.lines.progress)))
+        },
         _ => None,
     }
 }
@@ -865,8 +1084,20 @@ fn show_quest(quest: &StarterQuest, player: &QuestPlayerItem<'_, '_>, npc: u32) 
         choices(player.client, quest.data.name_key.clone(), labels);
         return Some(DialoguePage::Gift { quest: quest.id(), options, selected: None });
     }
+    if matches!(action, Some(QuestTransition::Accept))
+        && quest.more.and_then(|more| more.job.as_ref()).is_some_and(|job| job.modes)
+    {
+        let modes = ["SN_TALK_COMMON_SAFE", "SN_TALK_COMMON_DANGER", "SN_TALK_COMMON_DENY"];
+        choices(player.client, quest.line(line), modes.map(String::from).to_vec());
+        return Some(DialoguePage::Mode { quest: quest.id() });
+    }
     if let Some(action) = action {
-        confirm(player.client, quest.line(line), matches!(action, QuestTransition::Complete));
+        if matches!(action, QuestTransition::Visit { .. }) {
+            choices(player.client, quest.line(line), vec!["SN_TALK_COMMON_OK".into()]);
+        } else {
+            let turn_in = matches!(action, QuestTransition::Complete | QuestTransition::CompletePart);
+            confirm(player.client, quest.line(line), turn_in);
+        }
         Some(DialoguePage::Confirm {
             quest: quest.id(),
             action,
@@ -910,8 +1141,7 @@ fn quest_choices(ids: &[u32], offset: usize) -> Vec<PageChoice> {
 }
 
 fn quest_list(client: &Client, rules: &StarterQuests, npc_id: u32, ids: Vec<u32>, offset: usize) -> Option<DialoguePage> {
-    let npc = WorldData::characters().find_id(npc_id)?;
-    let (greeting, prompt) = npc_lines(&npc.common.id);
+    let (greeting, prompt) = npc_lines(WorldData::character_code(npc_id).unwrap_or_default());
     if ids.is_empty() {
         choices(client, greeting.into(), vec!["SN_TALK_COMMON_EXIT".into()]);
         return Some(DialoguePage::Message);
@@ -994,40 +1224,41 @@ pub(crate) struct QuestWrites<'w> {
 }
 
 impl QuestWrites<'_> {
-    fn transition(&mut self, player: &Player, quest: u32, action: QuestTransition) -> QuestWrite {
-        let work = self.store(player, quest, action, vec![]);
+    fn transition(&mut self, player: &Player, quest: u32, action: QuestTransition, terms: QuestTerms) -> QuestWrite {
+        let work = self.store(player, quest, action, vec![], terms);
         let result = self.writes.enqueue(&self.tasks, player.user.id, work);
-        QuestWrite { quest, result, action, inventory: None, payment: None, input: QuestInput::Dialogue }
+        QuestWrite { quest, result, action, inventory: None, payment: None, gain: None, input: QuestInput::Dialogue }
     }
 
     /// Lock the bag, and the wallet if gold moves, until the result is applied.
     /// Returns nothing if another transaction is still using the wallet.
     fn transition_inventory(
         &mut self, player: &Player, quest: u32, action: QuestTransition,
-        inventory: &mut PlayerInventory, plan: InventoryPlan, payment: Option<(u64, QuestGold)>,
+        inventory: &mut PlayerInventory, plan: InventoryPlan, payment: Option<(u64, QuestGold)>, terms: QuestTerms,
     ) -> Option<QuestWrite> {
         flush_inventory(&mut self.writes, &self.tasks, &self.pool, player, inventory);
         let slots = plan.slots.clone();
+        let gain = terms.job;
         let (result, payment) = if let Some((balance, gold)) = payment {
             let paid = match gold {
                 QuestGold::Fee(price) => QuestTransition::CompletePaid { balance, price },
                 QuestGold::Award(gold) => QuestTransition::CompleteReward { balance, gold },
             };
-            let work = self.store(player, quest, paid, slots);
+            let work = self.store(player, quest, paid, slots, terms);
             let (result, hold) = self.writes
                 .enqueue_wallet(&mut self.vitals, &self.tasks, player.user.id, player.character.id, work)?
                 .into_parts();
             (result, Some((gold, hold)))
         } else {
-            let work = self.store(player, quest, action, slots);
+            let work = self.store(player, quest, action, slots, terms);
             (self.writes.enqueue(&self.tasks, player.user.id, work), None)
         };
         inventory.quest_pending = true;
-        Some(QuestWrite { quest, result, action, inventory: Some(plan), payment, input: QuestInput::Dialogue })
+        Some(QuestWrite { quest, result, action, inventory: Some(plan), payment, gain, input: QuestInput::Dialogue })
     }
 
     fn store(
-        &self, player: &Player, quest: u32, action: QuestTransition, slots: Vec<QuestInventorySlot>,
+        &self, player: &Player, quest: u32, action: QuestTransition, slots: Vec<QuestInventorySlot>, terms: QuestTerms,
     ) -> impl Future<Output = Result<QuestWriteResult, CharacterReadError>> + Send + 'static {
         let repository = self.repository.clone();
         let owner = CharacterOwner {
@@ -1039,11 +1270,11 @@ impl QuestWrites<'_> {
             if matches!(action, QuestTransition::CreditKill { .. }) {
                 // The monster is gone, so the player cannot repeat this one.
                 return retry_rolled_back(|| {
-                    repository.transition_quest(owner, character, quest, action, slots.clone())
+                    repository.transition_quest_on(owner, character, quest, action, slots.clone(), terms.clone())
                 })
                 .await;
             }
-            repository.transition_quest(owner, character, quest, action, slots).await
+            repository.transition_quest_on(owner, character, quest, action, slots, terms).await
         }
     }
 }
@@ -1056,6 +1287,7 @@ pub(crate) fn select_dialogue(
     npcs: Query<(&NPC, &Position, &GameEntity)>,
     rules: Res<StarterQuests>,
     time: Res<Time<Real>>,
+    progress: Query<crate::persistence::Progress>,
     mut writes: QuestWrites,
 ) {
     let selections = choices.read().map(|e| (e.player, e.input.selection, QuestInput::Dialogue))
@@ -1147,20 +1379,32 @@ pub(crate) fn select_dialogue(
                     continue;
                 };
                 let Some(write) = writes.transition_inventory(player.player, quest, QuestTransition::ClaimGift,
-                    &mut inventory, plan, None)
+                    &mut inventory, plan, None, QuestTerms::default())
                 else {
                     input.reply(player.client, false);
                     continue;
                 };
                 session.pending.push_back(QuestWrite { input, ..write });
             },
-            DialoguePage::Confirm { quest, action } => {
+            page @ (DialoguePage::Confirm { .. } | DialoguePage::Mode { .. }) => {
+                // The mode is one more choice than a plain confirmation has.
+                let (quest, action, modes) = match page {
+                    DialoguePage::Confirm { quest, action } => (quest, action, false),
+                    DialoguePage::Mode { quest } => (quest, QuestTransition::Accept, true),
+                    _ => continue,
+                };
+                let safe_mode = modes && selection == FIRST_CHOICE;
+                let selection = match selection {
+                    SECOND_CHOICE if modes => FIRST_CHOICE,
+                    THIRD_CHOICE if modes => SECOND_CHOICE,
+                    other => other,
+                };
                 let Some(rule) = rules.by_id(quest) else { input.reply(player.client, false); continue };
                 let is_deny = selection == SECOND_CHOICE;
                 let is_confirm = selection == FIRST_CHOICE;
                 if is_deny {
                     if matches!(action, QuestTransition::Accept) {
-                        message(player.client, rule.line(3));
+                        message(player.client, rule.line(rule.more.map_or(3, |more| more.lines.refused)));
                         session.dialogue = Some(Dialogue {
                             npc: dialogue.npc,
                             page: DialoguePage::Message,
@@ -1172,15 +1416,27 @@ pub(crate) fn select_dialogue(
                     continue;
                 }
                 if is_confirm
-                    && matches!(
-                        (action, quest_page(rule, &player, identity.ref_id)),
-                        (QuestTransition::Accept, Some((Some(QuestTransition::Accept), _)))
-                            | (QuestTransition::Complete, Some((Some(QuestTransition::Complete), _)))
-                    )
+                    && quest_page(rule, &player, identity.ref_id).is_some_and(|(now, _)| now == Some(action))
                 {
-                    let action=if matches!(action,QuestTransition::Accept) && rule.definition.delivery(){QuestTransition::AcceptDelivery}else{action};
-                    let write = if (matches!(action,QuestTransition::Complete) && (rule.gold_reward()>0 || rule.definition.collection.is_some() || rule.definition.item_reward.is_some() || !rule.definition.packages.is_empty()))
-                        || (matches!(action,QuestTransition::AcceptDelivery) && !rule.definition.packages.is_empty()) {
+                    let action=if matches!(action,QuestTransition::Accept) && rule.delivery(){QuestTransition::AcceptDelivery}else{action};
+                    let row = player.journal.quests.get(&quest);
+                    let turn_in = matches!(action, QuestTransition::Complete | QuestTransition::CompletePart);
+                    let gain = rule.more.and_then(|more| more.job.as_ref()).zip(row).zip(player.career).filter(|_| turn_in)
+                        .and_then(|((job, row), career)| {
+                            let pay = job.pay(row, matches!(action, QuestTransition::CompletePart));
+                            super::jobs::for_quest(career, pay, player.level.current_level())
+                        });
+                    let terms = rule.terms(safe_mode, gain);
+                    if turn_in && row.is_some_and(|row| row.completions > 0) {
+                        // The last reward has to be settled before the next one is stored.
+                        if let Ok(progress) = progress.get(entity) {
+                            let QuestWrites { repository, tasks, writes, .. } = &mut writes;
+                            crate::persistence::save_progression(writes, tasks, repository, player.player, progress);
+                        }
+                    }
+                    let write = if rule.moves_items(action)
+                        || (matches!(action, QuestTransition::Complete) && (rule.gold_reward() > 0 || expansion_slots(quest).is_some()))
+                    {
                         if inventory.busy() {
                             input.reply(player.client, false);
                             continue;
@@ -1197,9 +1453,15 @@ pub(crate) fn select_dialogue(
                                 Some((gold.amount(), QuestGold::Award(rule.gold_reward()))),
                             _ => None,
                         };
-                        let Some(plan) = quest_inventory(&inventory, rule, action, fee) else {
+                        let Some(plan) = quest_inventory(&inventory, rule, action, fee, row) else {
                             input.reply(player.client, false);
-                            let line = if fee == TurnInFee::GeneralTokens { 5 }
+                            let visit = match action {
+                                QuestTransition::Visit { done, .. } => rule.more.and_then(|more| more.visit(done)),
+                                _ => None,
+                            };
+                            let line = if let Some(visit) = visit { visit.full }
+                                else if let Some(more) = rule.more { more.lines.full }
+                                else if fee == TurnInFee::GeneralTokens { 5 }
                                 else if matches!(action, QuestTransition::AcceptDelivery) { 4 }
                                 else { rule.definition.turn_in_line + 1 };
                             message(player.client, rule.line(line));
@@ -1211,14 +1473,14 @@ pub(crate) fn select_dialogue(
                             continue;
                         };
                         let Some(write) = writes.transition_inventory(
-                            player.player, quest, action, &mut inventory, plan, payment,
+                            player.player, quest, action, &mut inventory, plan, payment, terms,
                         ) else {
                             input.reply(player.client, false);
                             continue;
                         };
                         write
                     } else {
-                        writes.transition(player.player, quest, action)
+                        writes.transition(player.player, quest, action, terms)
                     };
                     session.pending.push_back(QuestWrite { input, ..write });
                     session.dialogue = Some(Dialogue {
@@ -1275,20 +1537,20 @@ pub(crate) fn abandon(
             continue;
         }
         session.dialogue = None;
-        let write = if let Some(rule) = rules.by_id(id).filter(|rule|rule.definition.collection.is_some() || !rule.definition.packages.is_empty()) {
-            let Some(plan) = quest_inventory(&inventory,rule,QuestTransition::Abandon,TurnInFee::Free) else {
+        let write = if let Some(rule) = rules.by_id(id).filter(|rule| rule.moves_items(QuestTransition::Abandon)) {
+            let Some(plan) = quest_inventory(&inventory,rule,QuestTransition::Abandon,TurnInFee::Free,None) else {
                 player.client.send(AbandonQuestResult::Failure(ABANDON_NOT_ALLOWED));
                 continue;
             };
             let Some(write) =
-                writes.transition_inventory(player.player, id, QuestTransition::Abandon, &mut inventory, plan, None)
+                writes.transition_inventory(player.player, id, QuestTransition::Abandon, &mut inventory, plan, None, QuestTerms::default())
             else {
                 player.client.send(AbandonQuestResult::Failure(ABANDON_NOT_ALLOWED));
                 continue;
             };
             write
         } else {
-            writes.transition(player.player, id, QuestTransition::Abandon)
+            writes.transition(player.player, id, QuestTransition::Abandon, QuestTerms::default())
         };
         session.pending.push_back(write);
     }
@@ -1329,7 +1591,7 @@ pub(crate) fn pickup(
         }
         let plan = InventoryPlan::new(&inventory, next, Some(event.drop));
         let Some(write) = writes.transition_inventory(
-            player, id, QuestTransition::Collect { index:index as u8, needed:rule.objectives[index].needed, total:rule.objectives.iter().map(|o|o.needed).sum() }, &mut inventory, plan, None,
+            player, id, QuestTransition::Collect { index:index as u8, needed:rule.objectives[index].needed, total:rule.total() }, &mut inventory, plan, None, QuestTerms::default(),
         ) else {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
             continue;
@@ -1381,7 +1643,7 @@ pub(crate) fn credit_kills(
             {
                 continue;
             }
-            for (index, chance) in quest.definition.credited_by(identity.ref_id) {
+            for (index, chance) in quest.credited_by(identity.ref_id) {
                 let needed = quest.objectives[index].needed;
                 if let Some(collection) = &quest.definition.collection {
                     if quest.count(row, index) < needed && rand::rng().random_range(0..100) < chance {
@@ -1410,8 +1672,9 @@ pub(crate) fn credit_kills(
                     QuestTransition::CreditKill {
                         index: index as u8,
                         needed,
-                        total: quest.objectives.iter().map(|objective| objective.needed).sum(),
+                        total: quest.total(),
                     },
+                    QuestTerms::default(),
                 ));
             }
         }
@@ -1434,6 +1697,7 @@ pub(crate) struct QuestProjection {
     level: &'static mut Leveled,
     exp: &'static mut Experienced,
     sp: &'static mut SP,
+    career: Option<&'static mut super::jobs::Career>,
 }
 
 pub(crate) fn apply_writes(
@@ -1469,6 +1733,7 @@ pub(crate) fn apply_writes(
             let input = pending.input;
             let inventory = pending.inventory.take();
             let payment = pending.payment.take();
+            let gain = pending.gain;
             player.session.pending.pop_front();
             if inventory.is_some() {
                 player.inventory.quest_pending = false;
@@ -1476,15 +1741,19 @@ pub(crate) fn apply_writes(
             let Some(quest) = rules.by_id(id) else { continue };
             let previous = player.journal.quests.get(&id);
             let old_state = previous.map(|row| row.state);
-            let old_guide = quest.guidance(previous, player.level.current_level());
+            let today = quest_day();
+            let old_guide = quest.guidance_in(&player.journal, player.level.current_level(), today);
             let committed = matches!(&result, Ok(Ok(QuestWriteResult::Saved(row))) if
                 previous != Some(row) && matches!((action, row.state),
                     (QuestTransition::Accept | QuestTransition::AcceptDelivery, QuestState::Hunting | QuestState::Ready)
-                    | (QuestTransition::Complete | QuestTransition::ClaimGift, QuestState::Completed)));
+                    | (QuestTransition::Complete | QuestTransition::CompletePart | QuestTransition::ClaimGift, QuestState::Completed)));
             input.reply(player.client, committed);
             let message_key = match result {
-                Ok(Ok(QuestWriteResult::Abandoned)) => {
+                Ok(Ok(QuestWriteResult::Abandoned(left))) => {
                     player.journal.quests.remove(&id);
+                    if let Some(row) = left {
+                        player.journal.quests.insert(id, row);
+                    }
                     player.client.send(AbandonQuestResult::Success(id));
                     player.client.send(QuestProgressUpdate::Remove(id));
                     if let Some(plan) = inventory {
@@ -1513,7 +1782,11 @@ pub(crate) fn apply_writes(
                     if state != QuestState::Hunting && quest.definition.collection.is_some() {
                         clear_collection_drops(&mut drops, &mut commands, player.identity, player.player.character.id, id);
                     }
-                    if row.reward_pending && !player.journal.settled.contains(&id) {
+                    if let (Some(gain), Some(career)) = (gain, player.career.as_mut()) {
+                        player.client.send(career.grown(super::jobs::Gain { before: gain.before, after: gain.after }));
+                    }
+                    let reward = (id, row.completions);
+                    if row.reward_pending && !player.journal.settled.contains(&reward) {
                         let target = EntityReference(player.entity, *player.identity);
                         quest.grant_reward(
                             &mut player.level,
@@ -1524,20 +1797,35 @@ pub(crate) fn apply_writes(
                                 level_ups.write(LevelUpEvent { target, level });
                             },
                         );
-                        player.journal.settled.push(id);
+                        // Only one completion of a quest can wait to be stored as settled.
+                        player.journal.settled.retain(|&(other, _)| other != id);
+                        player.journal.settled.push(reward);
                     }
                     match quest.progress(&row) {
-                        Some(progress) if old_state.is_none() => player.client.send(QuestProgressUpdate::Add(progress)),
+                        Some(progress) if old_state.is_none_or(|old| old == QuestState::Completed) => player.client.send(QuestProgressUpdate::Add(progress)),
                         Some(progress) => player.client.send(QuestProgressUpdate::Update(progress)),
                         None => player.client.send(QuestProgressUpdate::Complete(id)),
                     }
+                    let danger = quest.more.and_then(|more| more.job.as_ref())
+                        .filter(|job| job.modes && !row.safe_mode).map(|job| job.danger);
                     player.journal.quests.insert(id, row);
                     match (action, state) {
-                        (QuestTransition::Accept, QuestState::Hunting) | (QuestTransition::AcceptDelivery,QuestState::Ready) => Some(quest.line(2)),
+                        (QuestTransition::Accept, QuestState::Hunting) | (QuestTransition::AcceptDelivery,QuestState::Ready) => {
+                            Some(quest.line(danger.unwrap_or(quest.more.map_or(2, |more| more.lines.accepted))))
+                        },
+                        (QuestTransition::Visit { done, .. }, _) => {
+                            let visit = quest.more.and_then(|more| more.visit(done));
+                            let notice = visit.and_then(|visit| visit.notice)
+                                .or((state == QuestState::Ready).then_some(quest.definition.ready_line));
+                            if let Some(line) = notice {
+                                player.client.send(QuestNotice { text_key: quest.line(line) });
+                            }
+                            visit.map(|visit| quest.line(visit.given))
+                        },
                         (QuestTransition::CreditKill { .. } | QuestTransition::Collect { .. }, QuestState::Ready) => {
                             Some(quest.line(quest.definition.ready_line))
                         },
-                        (QuestTransition::Complete | QuestTransition::ClaimGift, QuestState::Completed) => Some("SN_TALK_COMMON_END".into()),
+                        (QuestTransition::Complete | QuestTransition::CompletePart | QuestTransition::ClaimGift, QuestState::Completed) => Some("SN_TALK_COMMON_END".into()),
                         _ => None,
                     }
                 },
@@ -1560,7 +1848,7 @@ pub(crate) fn apply_writes(
                     continue;
                 },
             };
-            let new_guide = quest.guidance(player.journal.quests.get(&id), player.level.current_level());
+            let new_guide = quest.guidance_in(&player.journal, player.level.current_level(), today);
             if old_guide != new_guide && !player.position.position().region().is_dungeon() {
                 player
                     .session
@@ -1610,6 +1898,7 @@ pub(crate) fn refresh_hunt_guidance(
     monsters: Query<(&Monster, &Health, &Position, &GameEntity)>,
     rules: Res<StarterQuests>,
 ) {
+    let today = quest_day();
     for (player, client, position, visibility, level, journal, mut session) in &mut players {
         if player.character.state != SpawningState::Finished || position.position().region().is_dungeon() {
             continue;
@@ -1618,7 +1907,7 @@ pub(crate) fn refresh_hunt_guidance(
             let id = quest.id();
             if !quest.definition.unlocked(journal){continue;}
             let marker = quest
-                .guidance(journal.quests.get(&id), level.current_level())
+                .guidance_in(journal, level.current_level(), today)
                 .map(|guide| {
                     let Some(monster_ref) = guide.monster else {
                         return guide.marker;
@@ -1631,7 +1920,7 @@ pub(crate) fn refresh_hunt_guidance(
                             let matches = quest.definition.collection.as_ref().filter(|c|c.items.len()==1).map_or(
                                 reference.1.ref_id == monster_ref,
                                 |collection| collection.sources.iter().any(|&(source, _)| source == reference.1.ref_id),
-                            );
+                            ) || quest.more.is_some_and(|more| more.also.iter().any(|&(id, _)| id == reference.1.ref_id));
                             if !matches {
                                 return None;
                             }

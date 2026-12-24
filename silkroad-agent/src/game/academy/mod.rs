@@ -130,6 +130,16 @@ impl Academies {
         self.groups.insert(group.id, group);
     }
 
+    #[cfg(test)]
+    pub(crate) fn found_for_test(&mut self, character: u32) {
+        let group = tests::group(1, &[(character, silkroad_protocol::academy::AcademyRole::Guardian)]);
+        self.groups.insert(group.id, group);
+    }
+
+    pub(crate) fn leads(&self, character: u32) -> bool {
+        self.led_by(character).is_ok()
+    }
+
     /// The academy that this character leads.
     fn led_by(&self, character: u32) -> Result<&Group, u16> {
         let group = self.of(character).ok_or(reason::NOT_A_MEMBER)?;

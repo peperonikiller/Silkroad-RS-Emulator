@@ -429,7 +429,7 @@ pub(crate) struct Progress {
     hold: Option<&'static ProgressHold>,
 }
 
-fn save_progression(
+pub(crate) fn save_progression(
     writes: &mut ProgressionWrites,
     tasks: &TaskCreator,
     repository: &CharacterPersistence,

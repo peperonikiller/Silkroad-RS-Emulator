@@ -6,7 +6,7 @@ mod user;
 pub use character::{
     CharacterListItem, CharacterOwner, CharacterPersistence, CharacterRace, CharacterReadError, CharacterWorldItem,
     CharacterWriteError, ListedCharacter, NewCharacter, NewCharacterItem, SavedLocation, WorldJoinCharacter,
-    QuestInventorySlot, QuestState, QuestTransition, QuestWriteResult, SavedPoints, SavedProgression, SavedStats, StoredQuest,
+    advance_quest, quest_day, QuestInventorySlot, QuestJobGain, QuestLimit, QuestNext, QuestState, QuestTerms, QuestTransition, QuestWriteResult, SavedPoints, SavedProgression, SavedStats, StoredQuest,
     WorldJoinError,
 };
 pub use inventory_slots::storage_slot;

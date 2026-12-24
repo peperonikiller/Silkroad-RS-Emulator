@@ -78,12 +78,7 @@ fn both_origins_and_completed_prerequisites_are_enforced_after_restore() {
     for state in [QuestState::Hunting, QuestState::Ready, QuestState::Completed] {
         journal.quests.insert(
             1245,
-            StoredQuest {
-                id: 1245,
-                state,
-                reward_pending: false,
-                objective_counts: vec![2],
-            },
+            StoredQuest { reward_pending: false, objective_counts: vec![2], ..StoredQuest::new(1245, state) },
         );
         assert_eq!(rule(1249).unlocked(&journal), state == QuestState::Completed);
     }
@@ -106,12 +101,7 @@ fn regional_tokens_packages_and_multi_source_drops_use_the_correct_references() 
 
 #[test]
 fn bag_entitlements_recover_once_before_loading_the_last_slot() {
-    let row = |id, state| StoredQuest {
-        id,
-        state,
-        reward_pending: true,
-        objective_counts: vec![],
-    };
+    let row = |id, state| StoredQuest { reward_pending: true, objective_counts: vec![], ..StoredQuest::new(id, state) };
     for (first, second) in [(220, 221), (252, 253)] {
         let mut journal = vec![row(first, QuestState::Ready)];
         assert_eq!(inventory_size(&journal), 49);
@@ -144,12 +134,7 @@ fn both_expansion_routes_converge_and_use_the_turn_in_level() {
             }
             journal.quests.insert(
                 id,
-                StoredQuest {
-                    id,
-                    state: QuestState::Completed,
-                    reward_pending: false,
-                    objective_counts: vec![],
-                },
+                StoredQuest { reward_pending: false, objective_counts: vec![], ..StoredQuest::new(id, QuestState::Completed) },
             );
             assert_eq!(
                 inventory_size(&journal.quests.values().cloned().collect::<Vec<_>>()),
@@ -195,7 +180,7 @@ fn packed_quest_routes() {
     app.add_plugins(crate::world::WorldPlugin);
     let rules = app.world().resource::<StarterQuests>();
     let mut reached = std::collections::BTreeSet::new();
-    for def in HUNTS.iter().chain(EGYPT).chain(supplier::rules()) {
+    for def in all_rules() {
         let Some(q) = rules.by_id(def.id) else {
             println!("MISSING {} {}", def.id, def.code);
             continue;

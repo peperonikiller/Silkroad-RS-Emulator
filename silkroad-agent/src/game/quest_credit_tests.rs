@@ -37,6 +37,7 @@ fn credited(quest: u32, rarity: EntityRarity, killer_model: u32) -> usize {
         .init_resource::<VitalWrites>()
         .insert_resource(StarterQuests(vec![StarterQuest {
             definition,
+            more: None,
             data,
             objectives,
             offer_marker: None,
@@ -49,12 +50,7 @@ fn credited(quest: u32, rarity: EntityRarity, killer_model: u32) -> usize {
     let mut journal = QuestJournal::default();
     journal.quests.insert(
         quest,
-        StoredQuest {
-            id: quest,
-            state: QuestState::Hunting,
-            objective_counts: vec![0; definition.monsters.len()],
-            reward_pending: false,
-        },
+        StoredQuest { objective_counts: vec![0; definition.monsters.len()], ..StoredQuest::new(quest, QuestState::Hunting) },
     );
     let player = app.world_mut().spawn((Player::for_test("hunter"), actor, journal, QuestSession::default())).id();
     let mob = GameEntity { unique_id: 2, ref_id: definition.monsters[0].0 };

@@ -311,6 +311,11 @@ impl PetKeeper {
         self.leading || (self.working && self.stores_cargo())
     }
 
+    /// Goods that robbers could get at.
+    pub(crate) fn has_goods(&self) -> bool {
+        self.stores_cargo()
+    }
+
     fn stores_cargo(&self) -> bool {
         self.pets.values().any(|pet| pet.kind == Kind::Transport && pet.bag.items().next().is_some())
     }

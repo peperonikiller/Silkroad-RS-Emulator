@@ -82,6 +82,19 @@ pub(crate) fn spawn_return_gates(
     }
 }
 
+/// Whether monsters appear at this place on their own.
+pub(crate) fn is_nest(spawn: &silkroad_data::npc_pos::NpcPosition, monster: &RefCharacterData) -> bool {
+    matches!(
+        ObjectType::from_type_id(&monster.common.type_id),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(ObjectMonster::General))))
+    ) && monster.common.service
+        && matches!(monster.rarity.kind(),
+            EntityRarityType::Normal | EntityRarityType::Champion | EntityRarityType::Giant | EntityRarityType::Elite)
+        && !is_town(spawn.region.into())
+        // One row of the tomb has no place.
+        && (spawn.x, spawn.y, spawn.z) != (0., 0., 0.)
+}
+
 pub(crate) fn spawn_npcs(
     npc_spawns: Res<NpcPositionList>,
     settings: Res<GameConfig>,
@@ -135,18 +148,7 @@ pub(crate) fn spawn_npcs(
                 option_mask,
                 Agent::from_character_data(character_data),
             ));
-        } else if matches!(
-            type_id,
-            ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(
-                ObjectMonster::General
-            )))
-        ) && character_data.common.service
-            && matches!(character_data.rarity.kind(),
-                EntityRarityType::Normal | EntityRarityType::Champion | EntityRarityType::Giant | EntityRarityType::Elite)
-            && !is_town(spawn.region.into())
-            // One row of the tomb has no place.
-            && (spawn.x, spawn.y, spawn.z) != (0., 0., 0.)
-        {
+        } else if is_nest(spawn, character_data) {
             let pos = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             let position = Position::new(pos, Heading(0.0));
             let key = nest_key(spawn.npc_id, spawn.region, spawn.x, spawn.y, spawn.z);

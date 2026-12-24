@@ -1,5 +1,5 @@
 use silkroad_agent_persistence::{
-    CharacterOwner, CharacterPersistence, QuestState, QuestTransition as T, QuestWriteResult as R, SavedPoints, SavedProgression,
+    quest_day, CharacterOwner, CharacterPersistence, QuestInventorySlot, QuestJobGain, QuestLimit, QuestState, QuestTerms, QuestTransition as T, QuestWriteResult as R, SavedPoints, SavedProgression,
     SavedStats,
 };
 #[tokio::test]
@@ -17,7 +17,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,user_id int,server_id int,deletion_end timestamp,level smallint,max_level smallint,exp bigint,sp_exp int,sp int,strength smallint,intelligence smallint,stat_points smallint);
  INSERT INTO characters (id,user_id,server_id) VALUES (1,1,1);
- CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',primary key(character_id,quest_id))").execute(&db).await?;
+ CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,primary key(character_id,quest_id))").execute(&db).await?;
     let repo = CharacterPersistence::new(db.clone());
     sqlx::query("CREATE TEMP TABLE character_items(character_id int, slot smallint,item_obj_id int,amount smallint,upgrade_level smallint,variance bigint, primary key(character_id,slot))").execute(&db).await?;
     let advance=|id,action,items| repo.transition_quest(CharacterOwner{user_id:1,server_id:1},1,id,action,items);
@@ -26,7 +26,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(advance(1165,T::AcceptDelivery,parcel.clone()).await?,R::Saved(row) if row.state==QuestState::Ready));
     assert!(matches!(advance(1165,T::AcceptDelivery,parcel).await?,R::Rejected));
     assert!(matches!(advance(1165,T::Complete,vec![change(13,Some((40108,1)),None),change(14,None,None)]).await?,R::Rejected));
-    assert!(matches!(advance(1165,T::Abandon,vec![change(13,Some((40108,1)),None),change(14,Some((40109,1)),None)]).await?,R::Abandoned));
+    assert!(matches!(advance(1165,T::Abandon,vec![change(13,Some((40108,1)),None),change(14,Some((40109,1)),None)]).await?,R::Abandoned(_)));
     advance(1163,T::Accept,vec![]).await?;
     for index in [1u8,0] {
         for n in 0..35 {
@@ -59,7 +59,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
         };
         step(T::Accept).await?;
         assert!(matches!(step(T::Complete).await?, R::Rejected));
-        assert!(matches!(step(T::Abandon).await?, R::Abandoned));
+        assert!(matches!(step(T::Abandon).await?, R::Abandoned(_)));
         step(T::Accept).await?;
         for (index, needed) in [(0, first), (1, second)] {
             for _ in 0..=needed {
@@ -89,7 +89,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
                 sp_exp: 0,
                 sp: SavedPoints::Known(sp),
                 stats: Some(SavedStats { strength: 27, intelligence: 27, points: 21 }),
-                settled_quests: vec![id],
+                settled_quests: vec![(id, 1)],
                 academy_xp_applied: false,
             },
         )
@@ -98,6 +98,43 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
         let stored=sqlx::query_as::<_,(i16,bool)>("SELECT state,reward_pending FROM character_quests WHERE character_id=1 AND quest_id=$1").bind(id as i32).fetch_one(&db).await?;
         assert_eq!(stored,(QuestState::Completed as i16,false));
     }
+    // A quest that comes three times, with the payment of each time saved before the next.
+    let owner = CharacterOwner { user_id: 1, server_id: 1 };
+    let act = |id, action, terms| repo.transition_quest_on(owner, 1, id, action, Vec::<QuestInventorySlot>::new(), terms);
+    let kill = T::CreditKill { index: 0, needed: 1, total: 1 };
+    let thrice = || QuestTerms { limit: QuestLimit::Times(3), ..QuestTerms::default() };
+    for time in 1..=3 {
+        assert!(matches!(act(254, T::Accept, thrice()).await?, R::Saved(row) if row.objective_counts.is_empty()));
+        act(254, kill, thrice()).await?;
+        assert!(matches!(act(254, T::Complete, thrice()).await?, R::Saved(row) if row.completions == time && row.reward_pending));
+        assert!(matches!(act(254, T::Complete, thrice()).await?, R::Rejected));
+        let settled = vec![(254, time)];
+        repo.save_progression(1, SavedProgression { level: 8, max_level: 8, exp, sp_exp: 0, sp: SavedPoints::Known(sp),
+            stats: Some(SavedStats { strength: 27, intelligence: 27, points: 21 }), settled_quests: settled, academy_xp_applied: false }).await?;
+    }
+    assert!(matches!(act(254, T::Accept, thrice()).await?, R::Rejected));
+    // One town closes the daily quest in the others until the next day.
+    let daily = || QuestTerms { limit: QuestLimit::Daily, same_day: &[1661, 1662], settled: true, ..QuestTerms::default() };
+    act(1661, T::Accept, daily()).await?;
+    assert!(matches!(act(1662, T::Accept, daily()).await?, R::Rejected));
+    act(1661, kill, daily()).await?;
+    assert!(matches!(act(1661, T::Complete, daily()).await?, R::Saved(row) if row.completed_day == Some(quest_day()) && !row.reward_pending));
+    assert!(matches!(act(1661, T::Accept, daily()).await?, R::Rejected));
+    assert!(matches!(act(1662, T::Accept, daily()).await?, R::Rejected));
+    sqlx::query("UPDATE character_quests SET completed_day = completed_day - 1 WHERE quest_id = 1661").execute(&db).await?;
+    assert!(matches!(act(1662, T::Accept, daily()).await?, R::Saved(_)));
+    // Job experience is part of the turn-in. If it changed meanwhile, nothing is stored.
+    sqlx::raw_sql("CREATE TEMP TABLE character_jobs(character_id int, level smallint, exp bigint);
+        INSERT INTO character_jobs VALUES (1, 2, 50)").execute(&db).await?;
+    let paid = |before, after| QuestTerms { limit: QuestLimit::Unlimited, safe_mode: true, settled: true,
+        job: Some(QuestJobGain { before: (2, before), after: (2, after) }), ..QuestTerms::default() };
+    let free = || QuestTerms { limit: QuestLimit::Unlimited, safe_mode: true, ..QuestTerms::default() };
+    assert!(matches!(act(815, T::Accept, free()).await?, R::Saved(row) if row.safe_mode));
+    act(815, kill, free()).await?;
+    assert!(matches!(act(815, T::Complete, paid(49, 99)).await?, R::Rejected));
+    assert!(matches!(act(815, T::Complete, paid(50, 100)).await?, R::Saved(row) if !row.safe_mode));
+    let grown: i64 = sqlx::query_scalar("SELECT exp FROM character_jobs").fetch_one(&db).await?;
+    assert_eq!(grown, 100);
     // Points gained during another transaction: repeated saves add them once.
     let stored = std::sync::Arc::default();
     for amount in [4, 4, 6] {
@@ -140,7 +177,7 @@ async fn hotan_expansion_fee_is_atomic() -> Result<(), Box<dyn std::error::Error
     sqlx::raw_sql(
         "CREATE TEMP TABLE characters(id int primary key, user_id int, server_id int, deletion_end timestamp, gold bigint);
          CREATE TEMP TABLE character_quests(character_id int, quest_id int, state smallint,
-            reward_pending boolean default false, objective_counts smallint[] default '{}',
+            reward_pending boolean default false, objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,
             PRIMARY KEY(character_id,quest_id));
          CREATE TEMP TABLE character_items(character_id int, slot smallint, item_obj_id int, amount smallint,
             upgrade_level smallint, variance bigint, PRIMARY KEY(character_id, slot));
@@ -196,7 +233,7 @@ async fn supplier_bundle_is_atomic_and_unique() -> Result<(), Box<dyn std::error
         .await?;
     sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,user_id int,server_id int,deletion_end timestamp,level smallint,max_level smallint,exp bigint,sp_exp int,sp int);
  INSERT INTO characters (id,user_id,server_id) VALUES (1,1,1);
- CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',primary key(character_id,quest_id))").execute(&db).await?;
+ CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,primary key(character_id,quest_id))").execute(&db).await?;
     let repo = CharacterPersistence::new(db.clone());
     sqlx::query("CREATE TEMP TABLE character_items(character_id int, slot smallint,item_obj_id int,amount smallint,upgrade_level smallint,variance bigint, primary key(character_id,slot))").execute(&db).await?;
     let advance=|id,action,items| repo.transition_quest(CharacterOwner{user_id:1,server_id:1},1,id,action,items);

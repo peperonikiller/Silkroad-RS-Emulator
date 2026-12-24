@@ -1,0 +1,890 @@
+//! Plays the quests with the real systems. The test plays the database: it
+//! decides about every write with the function that the real transaction uses,
+//! and it refuses items that are not in the stored bag.
+use super::*;
+use crate::comp::npc::NpcMenu;
+use crate::comp::EntityReference;
+use crate::game::companions::tests::{item, place};
+use crate::game::companions::PetKeeper;
+use crate::game::jobs::{dress_for_test, Career};
+use silkroad_agent_persistence::{advance_quest, QuestNext};
+use silkroad_definitions::type_id::TypeId;
+use silkroad_protocol::community::{AddFriend, FriendCommand, MentorPageRequest};
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, OnceLock};
+
+const LEVEL: u8 = 110;
+const GOLD: u64 = 1_000_000;
+
+/// Any item, as long as no client data is loaded. Quest items stack to 250.
+pub(super) fn stand_in(id: u32, amount: u16) -> Item {
+    static MADE: OnceLock<Mutex<BTreeMap<u32, Item>>> = OnceLock::new();
+    let mut made = MADE.get_or_init(Mutex::default).lock().unwrap();
+    let known = made.entry(id).or_insert_with(|| {
+        let mut new = item(id, TypeId(3, 3, 9, 0), 1);
+        let mut reference = item(id, TypeId(3, 3, 9, 0), 1).reference.clone();
+        reference.max_stack_size = 250;
+        new.reference = Box::leak(Box::new(reference));
+        new
+    });
+    Item { type_data: ItemTypeData::Consumable { amount }, ..*known }
+}
+
+fn every_rule() -> impl Iterator<Item = &'static HuntDefinition> {
+    // Goods Supplier gifts are a choice of real equipment. See the test with client data.
+    HUNTS.iter().chain(EGYPT).chain(more::rules())
+}
+
+fn stand_in_quest(definition: &'static HuntDefinition) -> StarterQuest {
+    let more = more::find(definition.id);
+    let marker = |kind| QuestMapMarker {
+        id: definition.id, context: definition.id, flags: 0, kind, region: 25000, x: 0, y: 0, z: 0, npc_uid: None,
+    };
+    let data = QuestDefinition {
+        id: definition.id,
+        code: definition.code.into(),
+        level: 1,
+        category: QuestCategory::Normal,
+        name_key: format!("SN_{}", definition.code),
+        reward_key: String::new(),
+        objective_keys: vec![],
+        npc_codes: [None, None],
+        reward: None,
+    };
+    StarterQuest {
+        definition,
+        more,
+        data: Box::leak(Box::new(data)),
+        objectives: definition
+            .monsters
+            .iter()
+            .map(|&(monster, needed)| HuntObjective { monster, needed, text_key: "", marker: Some(marker(2)) })
+            .collect(),
+        offer_marker: Some(marker(1)),
+        turn_in_marker: Some(marker(3)),
+    }
+}
+
+/// What is stored of the player.
+#[derive(Default)]
+struct Stored {
+    rows: BTreeMap<u32, StoredQuest>,
+    bag: BTreeMap<u8, (u32, u16)>,
+    gold: u64,
+}
+
+struct Game {
+    app: App,
+    player: Entity,
+    stored: Stored,
+    today: i32,
+    next_id: u32,
+    npcs: BTreeMap<u32, Entity>,
+    _runtime: Arc<tokio::runtime::Runtime>,
+}
+
+impl Game {
+    fn new(quests: Vec<StarterQuest>) -> Self {
+        let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let _guard = runtime.enter();
+        // Nothing listens there. The answers come from this test.
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut app = App::new();
+        app.insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<CharacterPersistenceResource>(
+                silkroad_agent_persistence::CharacterPersistence::new(pool.clone()).into(),
+            )
+            .insert_resource::<DbPool>(pool.clone().into())
+            .insert_resource(ServerId(1))
+            .insert_resource(GameConfig { max_level: LEVEL, ..GameConfig::default() })
+            .insert_resource(StarterQuests(quests))
+            .init_resource::<ProgressionWrites>()
+            .init_resource::<VitalWrites>()
+            .init_resource::<EntityLookup>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<crate::game::academy::Academies>()
+            .add_message::<PlayerInputEvent<NpcTalkRequest>>()
+            .add_message::<PlayerInputEvent<QuestDialogueSelection>>()
+            .add_message::<PlayerInputEvent<AcceptQuest>>()
+            .add_message::<PlayerInputEvent<SelectQuestReward>>()
+            .add_message::<PlayerInputEvent<AbandonQuest>>()
+            .add_message::<PlayerInputEvent<MentorPageRequest>>()
+            .add_message::<PlayerInputEvent<FriendCommand>>()
+            .add_message::<EntityDeath>()
+            .add_message::<SpawnDrop>()
+            .add_message::<QuestPickup>()
+            .add_message::<LevelUpEvent>()
+            .add_message::<ClientDisconnectedEvent>()
+            .add_systems(
+                Update,
+                (apply_writes, open_dialogue, select_dialogue, abandon, pickup, credit_kills, credit_deeds).chain(),
+            );
+        let player = app.world_mut().spawn_empty().id();
+        drop(_guard);
+        let mut game = Self {
+            app, player, stored: Stored::default(), today: quest_day(), next_id: 10, npcs: BTreeMap::new(), _runtime: runtime,
+        };
+        game.join(1, Race::Chinese);
+        game
+    }
+
+    /// A new character with an empty bag.
+    fn join(&mut self, id: u32, race: Race) {
+        self.app.world_mut().despawn(self.player);
+        self.stored = Stored { gold: GOLD, ..Stored::default() };
+        self.enter(id, race);
+    }
+
+    /// Everything the server knows comes from what is stored.
+    fn enter(&mut self, id: u32, race: Race) {
+        let mut player = Player::for_test("quester");
+        player.character.id = id;
+        player.user.id = id as i32;
+        player.character.race = race;
+        player.character.state = SpawningState::Finished;
+        let mut bag = PlayerInventory::for_test(109);
+        for (&slot, &(item, amount)) in &self.stored.bag {
+            let slot = bag.slot_from_raw(slot).unwrap();
+            bag.put_item_at(slot, quest_item(item, amount).unwrap()).unwrap();
+        }
+        bag.take_final_slots();
+        let journal = QuestJournal { quests: self.stored.rows.clone(), ..QuestJournal::default() };
+        self.next_id += 1;
+        let actor = GameEntity { unique_id: self.next_id, ref_id: if race == Race::Chinese { 1907 } else { 14717 } };
+        let (client, _peer) = skrillax_server::Connection::detached();
+        // Without a peer nobody reads the packets, and nothing needs to.
+        self.player = self.app.world_mut().spawn((
+            (player, actor, Client(client), place(1000.0), Health::new(100)),
+            (Leveled::new(LEVEL, LEVEL), Experienced::new(0, 0), SP::new(0), GoldPouch::new(self.stored.gold)),
+            (bag, journal, QuestSession::default()),
+        )).id();
+    }
+
+    fn relog(&mut self) {
+        let (id, race) = self.player::<Player, _>(|player| (player.character.id, player.character.race));
+        self.app.world_mut().despawn(self.player);
+        self.enter(id, race);
+    }
+
+    fn player<C: Component, T>(&self, read: impl Fn(&C) -> T) -> T {
+        read(self.app.world().get::<C>(self.player).unwrap())
+    }
+
+    fn rule(&self, id: u32) -> &StarterQuest {
+        self.app.world().resource::<StarterQuests>().by_id(id).unwrap()
+    }
+
+    fn send<T: Send + Sync + 'static>(&mut self, input: T) {
+        let player = self.player;
+        self.app.world_mut().write_message(PlayerInputEvent { player, input });
+        self.app.update();
+    }
+
+    fn talk(&mut self, npc: u32) {
+        let entity = match self.npcs.get(&npc) {
+            Some(&entity) => entity,
+            None => {
+                self.next_id += 1;
+                let body = NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 1 << NPC_MENU_BIT_TALK_START, travel: None };
+                let object = GameEntity { unique_id: self.next_id, ref_id: npc };
+                let entity = self.app.world_mut().spawn((body, object, place(1001.0))).id();
+                self.app.world_mut().resource_mut::<EntityLookup>().add_entity(self.next_id, entity);
+                self.npcs.insert(npc, entity);
+                entity
+            },
+        };
+        let unique_id = self.app.world().get::<GameEntity>(entity).unwrap().unique_id;
+        self.app.world_mut().entity_mut(self.player).insert(Target::for_test(entity));
+        self.send(NpcTalkRequest { unique_id, option: NPC_OPTION_TALK_START });
+    }
+
+    /// Opens this quest, from the list if the NPC has several.
+    fn talk_about(&mut self, npc: u32, id: u32) {
+        self.talk(npc);
+        for _ in 0..30 {
+            let choice = self.player::<QuestSession, _>(|session| match &session.dialogue.as_ref()?.page {
+                DialoguePage::SelectQuest { ids, offset } => {
+                    let entries = quest_choices(ids, *offset);
+                    let next = PageChoice::Page(offset + PAGE_SIZE);
+                    let found = entries.iter().position(|entry| *entry == PageChoice::Quest(id));
+                    found.or_else(|| entries.iter().position(|entry| *entry == next))
+                },
+                _ => None,
+            });
+            let Some(choice) = choice else { return };
+            self.choose(FIRST_CHOICE + choice as u8);
+        }
+        panic!("{id} is not on the list of {npc}");
+    }
+
+    fn choose(&mut self, selection: u8) {
+        self.send(QuestDialogueSelection { selection });
+    }
+
+    fn page(&self) -> Option<String> {
+        self.player::<QuestSession, _>(|session| session.dialogue.as_ref().map(|dialogue| format!("{:?}", dialogue.page)))
+    }
+
+    /// The transition that the open page would confirm.
+    fn offered(&self) -> Option<QuestTransition> {
+        self.player::<QuestSession, _>(|session| match session.dialogue.as_ref()?.page {
+            DialoguePage::Confirm { action, .. } => Some(action),
+            DialoguePage::Mode { .. } => Some(QuestTransition::Accept),
+            _ => None,
+        })
+    }
+
+    fn open_writes(&self) -> usize {
+        self.player::<QuestSession, _>(|session| session.pending.len())
+    }
+
+    /// Decides about the oldest open write as the database would.
+    fn answer(&mut self, safe_mode: bool) -> QuestWriteResult {
+        let (id, action, gain, gold, slots) = self.player::<QuestSession, _>(|session| {
+            let write = session.pending.front().expect("a write");
+            let slots = write.inventory.as_ref().map_or(vec![], |plan| plan.slots.clone());
+            (write.quest, write.action, write.gain, write.payment.as_ref().map(|(gold, _)| *gold), slots)
+        });
+        let terms = self.rule(id).terms(safe_mode, gain);
+        let row = self.stored.rows.get(&id);
+        let same = slots.iter().all(|slot| self.stored.bag.get(&slot.slot).copied() == slot.before);
+        let result = match advance_quest(id, row, action, &terms, self.today, &slots) {
+            _ if !same => QuestWriteResult::Rejected,
+            QuestNext::Rejected => QuestWriteResult::Rejected,
+            QuestNext::Unchanged => QuestWriteResult::Saved(row.unwrap().clone()),
+            QuestNext::Removed => QuestWriteResult::Abandoned(None),
+            QuestNext::Stored(next) if action == QuestTransition::Abandon => QuestWriteResult::Abandoned(Some(next)),
+            QuestNext::Stored(next) => QuestWriteResult::Saved(next),
+        };
+        match &result {
+            QuestWriteResult::Saved(next) | QuestWriteResult::Abandoned(Some(next)) => {
+                self.stored.rows.insert(id, next.clone());
+            },
+            QuestWriteResult::Abandoned(None) => {
+                self.stored.rows.remove(&id);
+            },
+            _ => {},
+        }
+        if !matches!(result, QuestWriteResult::Rejected) {
+            for slot in slots {
+                match slot.after {
+                    Some(item) => self.stored.bag.insert(slot.slot, item),
+                    None => self.stored.bag.remove(&slot.slot),
+                };
+            }
+            match gold {
+                Some(QuestGold::Fee(price)) => self.stored.gold -= price,
+                Some(QuestGold::Award(gold)) => self.stored.gold += gold,
+                None => {},
+            }
+        }
+        let (answer, receiver) = tokio::sync::oneshot::channel();
+        self.app.world_mut().get_mut::<QuestSession>(self.player).unwrap().pending[0].result = receiver;
+        assert!(answer.send(Ok(result.clone())).is_ok());
+        self.app.update();
+        self.agrees();
+        result
+    }
+
+    /// The live player has exactly what is stored.
+    fn agrees(&self) {
+        let bag: BTreeMap<u8, (u32, u16)> = self.player::<PlayerInventory, _>(|bag| {
+            bag.items().filter(|(slot, _)| matches!(slot, MainInventorySlot::Bag(_)))
+                .map(|(slot, item)| (u8::from(slot), (item.reference.common.ref_id, item.stack_size()))).collect()
+        });
+        assert_eq!(bag, self.stored.bag);
+        assert_eq!(self.player::<GoldPouch, _>(GoldPouch::amount), self.stored.gold);
+        assert_eq!(self.player::<QuestJournal, _>(|journal| journal.quests.clone()), self.stored.rows);
+    }
+
+    /// The regular progress save.
+    fn save(&mut self) {
+        for (id, time) in self.player::<QuestJournal, _>(QuestJournal::settled_rewards) {
+            if let Some(row) = self.stored.rows.get_mut(&id).filter(|row| row.completions == time) {
+                row.reward_pending = false;
+            }
+        }
+        let rows = self.stored.rows.clone();
+        self.app.world_mut().get_mut::<QuestJournal>(self.player).unwrap().quests = rows;
+    }
+
+    fn state(&self, id: u32) -> Option<QuestState> {
+        self.stored.rows.get(&id).map(|row| row.state)
+    }
+
+    /// What the job quests ask for.
+    fn equip(&mut self, id: u32) {
+        let Some(job) = self.rule(id).more.and_then(|more| more.job.as_ref()) else { return };
+        let side = job.side;
+        self.app.world_mut().get_mut::<Player>(self.player).unwrap().user.job = side as i16;
+        // Outfit kinds 3 and 2 belong to hunters and thieves.
+        let kind = if side == silkroad_protocol::world::JobType::Hunter { 3 } else { 2 };
+        dress_for_test(self.app.world_mut(), self.player, kind);
+        self.app.world_mut().get_mut::<Career>(self.player).unwrap().wear_for_test(Some(side));
+        self.app.world_mut().entity_mut(self.player).insert(PetKeeper::leading_for_test());
+    }
+
+    /// Kills one monster, picks up what it leaves and stores the result.
+    fn kill(&mut self, monster: u32) {
+        self.next_id += 1;
+        let object = GameEntity { unique_id: self.next_id, ref_id: monster };
+        let rarity = EntityRarityType::Normal.into();
+        let target = self.app.world_mut().spawn((Monster { target: None, rarity }, object, place(1000.0))).id();
+        let killer = EntityReference(self.player, *self.app.world().get::<GameEntity>(self.player).unwrap());
+        self.app.world_mut().resource_mut::<Messages<SpawnDrop>>().clear();
+        self.app.world_mut().write_message(EntityDeath { died: EntityReference(target, object), killer: Some(killer) });
+        self.app.update();
+        self.app.world_mut().despawn(target);
+        while self.open_writes() > 0 {
+            self.answer(false);
+        }
+        let fallen: Vec<_> = self.app.world_mut().resource_mut::<Messages<SpawnDrop>>().drain().collect();
+        for fall in fallen {
+            let drop = self.app.world_mut().spawn(Drop {
+                owner: fall.owner, owner_character: None, shared_party: None, item: fall.item,
+                quest_id: fall.quest_id, trader: None, claimed: false,
+            }).id();
+            let player = self.player;
+            self.app.world_mut().write_message(QuestPickup { player, drop });
+            self.app.update();
+            while self.open_writes() > 0 {
+                self.answer(false);
+            }
+        }
+    }
+
+    /// As if all but the last credit of an objective had been earned.
+    fn skip_to_the_last(&mut self, id: u32, index: usize) {
+        let needed = self.rule(id).objectives[index].needed;
+        let missing = needed - 1 - self.stored.rows[&id].objective_counts[index];
+        self.stored.rows.get_mut(&id).unwrap().objective_counts[index] += missing;
+        let collected = self.rule(id).definition.collection.as_ref().map(|collection| collection.items[index]);
+        if let Some(item) = collected {
+            self.stored.bag.retain(|_, held| held.0 != item);
+            let mut left = needed - 1;
+            for slot in 17.. {
+                if left == 0 {
+                    break;
+                }
+                if !self.stored.bag.contains_key(&slot) && slot != 8 {
+                    self.stored.bag.insert(slot, (item, left.min(250)));
+                    left -= left.min(250);
+                }
+            }
+        }
+        self.relog();
+        self.equip(id);
+    }
+
+    fn accept(&mut self, id: u32, safe_mode: bool) {
+        self.equip(id);
+        let rule = self.rule(id);
+        let giver = rule.more.map_or(rule.definition.giver, |more| more.givers[0]);
+        self.talk_about(giver, id);
+        let job = self.rule(id).more.and_then(|more| more.job.as_ref()).is_some_and(|job| job.modes);
+        assert_eq!(self.offered(), Some(QuestTransition::Accept), "{id}: {:?}", self.page());
+        self.choose(if job && !safe_mode { SECOND_CHOICE } else { FIRST_CHOICE });
+        assert_eq!(self.open_writes(), 1, "{id}");
+        assert!(matches!(self.answer(safe_mode), QuestWriteResult::Saved(_)), "{id}");
+    }
+
+    fn fulfil(&mut self, id: u32) {
+        let rule = self.rule(id);
+        let (definition, more) = (rule.definition, rule.more);
+        if let Some(deed) = more.and_then(|more| more.deed) {
+            match deed {
+                more::Deed::AcademyMatching => self.send(MentorPageRequest { page: 0 }),
+                more::Deed::FriendRequest => self.send(FriendCommand::Add(AddFriend { name: "Pal".into() })),
+                more::Deed::Dismantling => {
+                    self.app.world_mut().entity_mut(self.player).insert(Dismantled);
+                    self.app.update();
+                },
+                more::Deed::AcademyFounding => {
+                    let id = self.player::<Player, _>(|player| player.character.id);
+                    self.app.world_mut().resource_mut::<crate::game::academy::Academies>().found_for_test(id);
+                    self.app.update();
+                },
+            }
+            assert_eq!(self.open_writes(), 1, "{id}");
+            self.answer(false);
+        }
+        for visit in more.map_or(&[][..], |more| more.visits) {
+            for &npc in visit.npcs {
+                self.talk_about(npc, id);
+                assert!(matches!(self.offered(), Some(QuestTransition::Visit { .. })), "{id}: {npc}");
+            }
+            self.choose(FIRST_CHOICE);
+            assert!(matches!(self.answer(false), QuestWriteResult::Saved(_)), "{id}");
+            // Once is enough.
+            self.talk_about(visit.npcs[0], id);
+            assert_ne!(self.offered(), Some(QuestTransition::Visit { done: visit.done, total: visit.done.into() }), "{id}");
+        }
+        if !self.rule(id).definition.delivery() {
+            let sources = |index: usize| -> Vec<u32> {
+                let named = match &definition.collection {
+                    Some(collection) if collection.items.len() == 1 => collection.sources.iter().map(|s| s.0).collect(),
+                    Some(collection) => vec![collection.sources[index].0],
+                    None => vec![definition.monsters[index].0],
+                };
+                let also = more.map_or(&[][..], |more| more.also).iter().filter(|a| usize::from(a.1) == index).map(|a| a.0);
+                named.into_iter().chain(also).collect()
+            };
+            for index in 0..definition.monsters.len() {
+                let needed = definition.monsters[index].1;
+                let monsters = sources(index);
+                let count = |game: &Self| game.stored.rows[&id].objective_counts.get(index).copied().unwrap_or(0);
+                let mut tries = 0;
+                if needed > 1 {
+                    // Some of the older rules drop their item by chance.
+                    while count(self) == 0 {
+                        self.kill(monsters[tries % monsters.len()]);
+                        tries += 1;
+                        assert!(tries < 2000, "{id}: {monsters:?} never counts");
+                    }
+                    if count(self) < needed - 1 {
+                        self.skip_to_the_last(id, index);
+                    }
+                }
+                while count(self) < needed {
+                    self.kill(monsters[tries % monsters.len()]);
+                    tries += 1;
+                    assert!(tries < 4000, "{id}: {monsters:?} never counts");
+                }
+            }
+        }
+        assert_eq!(self.state(id), Some(QuestState::Ready), "{id}");
+    }
+
+    fn turn_in(&mut self, id: u32, npc: u32) {
+        self.talk_about(npc, id);
+        assert_eq!(self.offered(), Some(QuestTransition::Complete), "{id}: {:?}", self.page());
+        self.choose(FIRST_CHOICE);
+        assert_eq!(self.open_writes(), 1, "{id}");
+        assert!(matches!(self.answer(false), QuestWriteResult::Saved(_)), "{id}");
+        assert_eq!(self.state(id), Some(QuestState::Completed), "{id}");
+    }
+}
+
+/// From the offer to the reward, with a new login in between.
+fn play(game: &mut Game, id: u32, safe_mode: bool) {
+    let rule = game.rule(id);
+    let (definition, more) = (rule.definition, rule.more);
+    let race = definition.race.unwrap_or(Race::Chinese);
+    game.join(id, race);
+    for &previous in definition.previous {
+        game.stored.rows.insert(previous, StoredQuest::new(previous, QuestState::Completed));
+    }
+    game.relog();
+    game.accept(id, safe_mode);
+    assert!(matches!(game.state(id), Some(QuestState::Hunting | QuestState::Ready)), "{id}");
+    assert_eq!(game.stored.rows[&id].safe_mode, safe_mode, "{id}");
+    game.relog();
+    game.equip(id);
+    if !game.rule(id).delivery() {
+        game.fulfil(id);
+    }
+    game.relog();
+    game.equip(id);
+    let paid = game.stored.gold;
+    let receivers = more.map_or(vec![definition.turn_in], |more| more.receivers.to_vec());
+    for &receiver in &receivers {
+        game.talk_about(receiver, id);
+        assert_eq!(game.offered(), Some(QuestTransition::Complete), "{id}: {receiver}");
+    }
+    let sp = game.player::<SP, _>(SP::current);
+    game.turn_in(id, receivers[0]);
+    // What is left in the bag is the reward, nothing else.
+    let reward: BTreeMap<u32, u16> = game.stored.bag.values().copied().collect();
+    assert_eq!(reward, definition.item_reward.into_iter().collect(), "{id}");
+    let gold = game.rule(id).gold_reward();
+    assert_eq!(game.stored.gold, if id == 222 { paid - 10_000 } else { paid + gold }, "{id}");
+    let sp_exp = more.map_or(0, |more| more.sp_exp);
+    assert_eq!(game.player::<SP, _>(SP::current) - sp, definition.sp + sp_exp / 400, "{id}");
+    let row = &game.stored.rows[&id];
+    let points = definition.exp > 0 || definition.sp > 0 || sp_exp > 0;
+    if points {
+        assert!(row.reward_pending, "{id}");
+        assert_eq!(game.player::<QuestJournal, _>(QuestJournal::settled_rewards), [(id, 1)], "{id}");
+    }
+    assert_eq!(row.completions, 1, "{id}");
+}
+
+fn play_every(share: usize) {
+    let rules: Vec<_> = every_rule().skip(share).step_by(4).collect();
+    let mut game = Game::new(rules.iter().map(|rule| stand_in_quest(rule)).collect());
+    for rule in rules {
+        let modes = more::find(rule.id).and_then(|more| more.job.as_ref()).is_some_and(|job| job.modes);
+        play(&mut game, rule.id, false);
+        if modes {
+            play(&mut game, rule.id, true);
+        }
+    }
+}
+
+// Four parts, so that they run side by side.
+#[test]
+fn every_offered_quest_leads_to_its_reward_1() {
+    play_every(0);
+}
+
+#[test]
+fn every_offered_quest_leads_to_its_reward_2() {
+    play_every(1);
+}
+
+#[test]
+fn every_offered_quest_leads_to_its_reward_3() {
+    play_every(2);
+}
+
+#[test]
+fn every_offered_quest_leads_to_its_reward_4() {
+    play_every(3);
+}
+
+fn game(ids: &[u32]) -> Game {
+    Game::new(every_rule().filter(|rule| ids.contains(&rule.id)).map(stand_in_quest).collect())
+}
+
+#[test]
+fn the_further_rules_are_consistent() {
+    let mut ids: BTreeSet<_> = HUNTS.iter().chain(EGYPT).chain(supplier::rules()).map(|rule| rule.id).collect();
+    for more in more::rules().map(|rule| more::find(rule.id).unwrap()) {
+        let rule = &more.rule;
+        for previous in rule.previous {
+            assert!(ids.contains(previous), "{} must follow {previous}", rule.code);
+        }
+        assert!(ids.insert(rule.id), "{} twice", rule.code);
+        assert_eq!((more.givers[0], more.receivers[0]), (rule.giver, rule.turn_in));
+        assert!((1..=8).contains(&rule.monsters.len()));
+        let done: Vec<_> = more.visits.iter().map(|visit| visit.done).collect();
+        assert_eq!(done.iter().fold(0, |all, bit| all ^ bit), done.iter().fold(0, |all, bit| all | bit));
+        // Something to gain: points, items or job experience.
+        let job = more.job.as_ref().map_or(0, |job| job.exp);
+        assert!(rule.exp > 0 || rule.sp > 0 || rule.item_reward.is_some() || job > 0, "{}", rule.code);
+        for other in more.same_day {
+            let other = more::find(*other).unwrap();
+            assert_eq!(more.same_day, other.same_day);
+            assert_eq!((rule.sp, rule.monsters), (other.rule.sp, other.rule.monsters));
+        }
+        assert_eq!(more.limit == QuestLimit::Daily, more.same_day.contains(&rule.id));
+    }
+}
+
+#[test]
+fn a_repeatable_quest_ends_at_its_limit() {
+    // Three times, by the client's text.
+    let mut game = game(&[254]);
+    game.join(1, Race::Chinese);
+    for time in 1..=3 {
+        game.accept(254, false);
+        game.fulfil(254);
+        game.turn_in(254, 2004);
+        assert_eq!(game.stored.rows[&254].completions, time);
+        game.save();
+        game.relog();
+    }
+    game.talk(2004);
+    assert_eq!(game.offered(), None);
+    // Without a limit, and with the last reward still to be saved.
+    let mut game = self::game(&[560]);
+    game.stored.rows.insert(559, StoredQuest::new(559, QuestState::Completed));
+    game.relog();
+    let before = game.stored.gold;
+    for _ in 0..5 {
+        game.accept(560, false);
+        game.fulfil(560);
+        game.save();
+        game.turn_in(560, 26747);
+    }
+    assert_eq!(game.stored.gold, before + 5 * 14_043);
+}
+
+#[test]
+fn a_daily_quest_counts_in_every_town_until_midnight() {
+    let mut game = game(&[1528, 1661, 1662, 1663, 1664]);
+    game.accept(1661, false);
+    // The others are closed while one is open and for the rest of the day.
+    game.talk(40772);
+    assert_eq!(game.offered(), None);
+    game.fulfil(1661);
+    // Any manager pays.
+    game.turn_in(1661, 40774);
+    for npc in [40771, 40772, 40773, 40774, 40775] {
+        game.talk(npc);
+        assert_eq!(game.offered(), None, "{npc}");
+    }
+    game.save();
+    game.stored.rows.get_mut(&1661).unwrap().completed_day = Some(quest_day() - 1);
+    game.relog();
+    for npc in [40771, 40772, 40773, 40774, 40775] {
+        game.talk(npc);
+        assert_eq!(game.offered(), Some(QuestTransition::Accept), "{npc}");
+    }
+    game.accept(1662, false);
+}
+
+#[test]
+fn giving_up_takes_every_item_back() {
+    let rules = [133, 273, 285, 264, 833, 815, 1528, 274, 719, 134];
+    let mut game = game(&rules);
+    for id in rules {
+        // Right after the start, and in the middle of an errand.
+        for half in [false, true] {
+            let rule = game.rule(id);
+            let (definition, more) = (rule.definition, rule.more.unwrap());
+            game.join(id, definition.race.unwrap_or(Race::Chinese));
+            for &previous in definition.previous {
+                game.stored.rows.insert(previous, StoredQuest::new(previous, QuestState::Completed));
+            }
+            // A finished quest stays finished.
+            game.stored.bag.insert(40, (1, 5));
+            game.relog();
+            game.accept(id, false);
+            if half {
+                if let Some(visit) = more.visits.first() {
+                    game.talk(visit.npcs[0]);
+                    game.choose(FIRST_CHOICE);
+                    game.answer(false);
+                } else if !game.rule(id).delivery() {
+                    game.kill(definition.collection.as_ref().unwrap().sources[0].0);
+                    assert!(game.stored.bag.len() > 1, "{id}");
+                }
+            }
+            let rows = game.stored.rows.len();
+            game.send(AbandonQuest { id });
+            assert_eq!(game.answer(false), QuestWriteResult::Abandoned(None), "{id}");
+            assert_eq!(game.stored.bag, BTreeMap::from([(40, (1, 5))]), "{id}");
+            assert_eq!(game.stored.rows.len(), rows - 1);
+            // It can be taken again.
+            game.accept(id, false);
+        }
+    }
+}
+
+#[test]
+fn a_full_bag_changes_nothing() {
+    // Items at the start, on the way, and as the reward.
+    for (id, at_start) in [(273, true), (264, false), (133, false), (269, false), (833, true)] {
+        let mut game = game(&[id]);
+        let rule = game.rule(id);
+        let (definition, more) = (rule.definition, rule.more.unwrap());
+        for &previous in definition.previous {
+            game.stored.rows.insert(previous, StoredQuest::new(previous, QuestState::Completed));
+        }
+        game.relog();
+        let fill = |game: &mut Game| {
+            for slot in 17..109 {
+                game.stored.bag.entry(slot).or_insert((1, 250));
+            }
+            game.relog();
+            game.equip(id);
+        };
+        if at_start {
+            fill(&mut game);
+            game.talk(more.givers[0]);
+            game.choose(FIRST_CHOICE);
+            assert_eq!((game.open_writes(), game.state(id)), (0, None), "{id}");
+            continue;
+        }
+        game.accept(id, false);
+        if let Some(visit) = more.visits.first() {
+            fill(&mut game);
+            game.talk(visit.npcs[0]);
+            game.choose(FIRST_CHOICE);
+            // 133 needs two places and gets one back.
+            assert_eq!((game.open_writes(), game.state(id)), (0, Some(QuestState::Hunting)), "{id}");
+        } else {
+            game.fulfil(id);
+            // 120 powders lie in one stack, and that place is free for the reward.
+            fill(&mut game);
+            game.turn_in(id, more.receivers[0]);
+            assert!(game.stored.bag.values().any(|held| held.0 == 10531));
+        }
+    }
+    // The reward of quest 413 has no place of its own.
+    let mut game = game(&[413]);
+    game.accept(413, false);
+    game.fulfil(413);
+    for slot in 17..109 {
+        game.stored.bag.insert(slot, (1, 250));
+    }
+    game.relog();
+    game.talk(2005);
+    game.choose(FIRST_CHOICE);
+    assert_eq!((game.open_writes(), game.state(413)), (0, Some(QuestState::Ready)));
+}
+
+#[test]
+fn a_request_that_comes_twice_counts_once() {
+    let mut game = game(&[815, 254, 264]);
+    game.equip(815);
+    game.talk(35148);
+    game.choose(FIRST_CHOICE);
+    game.choose(FIRST_CHOICE);
+    assert_eq!(game.open_writes(), 1);
+    game.answer(true);
+    // The old page is gone.
+    game.choose(FIRST_CHOICE);
+    game.send(AcceptQuest { quest: 815 });
+    assert_eq!(game.open_writes(), 0);
+    game.fulfil(815);
+    game.talk(35148);
+    game.choose(FIRST_CHOICE);
+    game.choose(FIRST_CHOICE);
+    game.send(SelectQuestReward { quest: 815, choices: vec![] });
+    assert_eq!(game.open_writes(), 1);
+    game.answer(false);
+    assert_eq!(game.stored.rows[&815].completions, 1);
+    // A reward window cannot name a quest that is not on the page.
+    game.accept(264, false);
+    game.send(SelectQuestReward { quest: 264, choices: vec![] });
+    assert_eq!(game.open_writes(), 0);
+    // A second pickup of the same drop, before the first one is stored.
+    game.accept(254, false);
+    game.kill(14791);
+    assert_eq!(game.stored.rows[&254].objective_counts, [1]);
+}
+
+#[test]
+fn job_quests_need_the_job_the_outfit_and_the_transport() {
+    let mut game = game(&[815, 833, 865, 605]);
+    // Nobody without a job sees them.
+    for npc in [35148, 35153, 26744] {
+        game.talk(npc);
+        assert_eq!(game.offered(), None);
+        assert!(!game.page().unwrap_or_default().contains("SelectQuest"), "{npc}");
+    }
+    game.equip(815);
+    // Two quests are listed for a hunter. The thieves have nothing for one.
+    game.talk(35148);
+    assert!(game.page().unwrap().contains("[815, 833]"));
+    game.talk(35153);
+    assert_eq!(game.offered(), None);
+    game.choose(FIRST_CHOICE);
+    assert_eq!(game.open_writes(), 0);
+    // The transport is only needed for the delivery.
+    game.app.world_mut().entity_mut(game.player).remove::<PetKeeper>();
+    game.talk(35148);
+    game.choose(SECOND_CHOICE);
+    assert_eq!(game.page().unwrap(), "Message");
+    game.talk(35148);
+    game.choose(FIRST_CHOICE);
+    assert_eq!(game.offered(), Some(QuestTransition::Accept));
+    // Without the outfit even the open page is worth nothing.
+    game.app.world_mut().get_mut::<Career>(game.player).unwrap().wear_for_test(None);
+    game.choose(FIRST_CHOICE);
+    assert_eq!(game.open_writes(), 0);
+    // The union presidents only ask for the job.
+    game.talk(26744);
+    assert_eq!(game.offered(), Some(QuestTransition::Accept));
+}
+
+#[test]
+fn a_part_of_the_goods_is_paid_by_the_piece() {
+    let mut game = game(&[815]);
+    game.accept(815, false);
+    game.talk(35148);
+    assert_eq!(game.offered(), None, "nothing to turn in yet");
+    let monster = game.rule(815).definition.monsters[0].0;
+    for _ in 0..3 {
+        game.kill(monster);
+    }
+    let job = game.rule(815).more.unwrap().job.as_ref().unwrap();
+    let row = &game.stored.rows[&815];
+    assert_eq!((job.pay(row, true), job.pay(row, false)), (3 * 160, 3520));
+    let safe = StoredQuest { safe_mode: true, ..row.clone() };
+    assert_eq!((job.pay(&safe, true), job.pay(&safe, false)), (3 * 80, 1760));
+    game.talk(35151);
+    assert_eq!(game.offered(), Some(QuestTransition::CompletePart));
+    game.choose(FIRST_CHOICE);
+    game.answer(false);
+    assert!(game.stored.bag.is_empty());
+    assert_eq!((game.state(815), game.stored.rows[&815].completions), (Some(QuestState::Completed), 1));
+    // Job experience is stored with the turn-in, so nothing is owed.
+    assert!(!game.stored.rows[&815].reward_pending);
+    game.accept(815, true);
+    assert!(game.player::<QuestJournal, _>(QuestJournal::safe_mode));
+    game.send(AbandonQuest { id: 815 });
+    assert!(matches!(game.answer(false), QuestWriteResult::Abandoned(Some(row)) if row.completions == 1));
+    assert!(!game.player::<QuestJournal, _>(QuestJournal::safe_mode));
+}
+
+#[test]
+fn a_write_that_fails_leaves_the_items_and_the_quest() {
+    let mut game = game(&[560]);
+    game.stored.rows.insert(559, StoredQuest::new(559, QuestState::Completed));
+    game.relog();
+    game.accept(560, false);
+    game.fulfil(560);
+    game.talk(26747);
+    game.choose(FIRST_CHOICE);
+    // Somebody else changed the row in the meantime.
+    game.stored.rows.get_mut(&560).unwrap().reward_pending = true;
+    let row = game.stored.rows[&560].clone();
+    let (answer, receiver) = tokio::sync::oneshot::channel();
+    game.app.world_mut().get_mut::<QuestSession>(game.player).unwrap().pending[0].result = receiver;
+    assert!(answer.send(Ok(QuestWriteResult::Rejected)).is_ok());
+    game.app.update();
+    assert_eq!(game.stored.rows[&560], row);
+    assert_eq!(game.player::<GoldPouch, _>(GoldPouch::amount), GOLD);
+    assert_eq!(game.player::<QuestJournal, _>(|journal| journal.state(560)), Some(QuestState::Ready));
+    assert!(!game.player::<PlayerInventory, _>(PlayerInventory::busy));
+}
+
+/// With the names, items, places and rewards of the real client data.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn every_quest_of_the_client_data_leads_to_its_reward() {
+    let open = |name| pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os(name).unwrap(), "169841").unwrap();
+    let media = open("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    crate::game::caves::load(&media).unwrap();
+    let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
+    let rules = StarterQuests::from_world(&npcs, &mesh, true);
+    let ids: Vec<_> = rules.0.iter().filter(|quest| quest.can_offer(LEVEL)).map(StarterQuest::id).collect();
+    for rule in more::rules() {
+        assert!(ids.contains(&rule.id), "{} {} cannot be offered", rule.id, rule.code);
+        let quest = rules.by_id(rule.id).unwrap();
+        assert!((1..=110).contains(&quest.data.level), "{}", rule.code);
+    }
+    // The people have a talk entry in their menu, and the monsters appear on their own.
+    let ground = crate::ext::Navmesh::from(mesh);
+    let appears = |id: u32| {
+        let monster = WorldData::characters().find_id(id).unwrap();
+        npcs.positions_of(id).filter(|spawn| crate::world::spawning::is_nest(spawn, monster)).any(|spawn| {
+            let nest = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
+            ground.dungeon_floor(nest).or_else(|| ground.walkable_height(nest.to_location())).is_some()
+        })
+    };
+    for rule in more::rules() {
+        let more = more::find(rule.id).unwrap();
+        for &npc in more.givers.iter().chain(more.receivers).chain(more.visits.iter().flat_map(|visit| visit.npcs)) {
+            let mask = WorldData::npc_option_mask(npc, WorldData::character_code(npc).unwrap());
+            assert!(mask & 1 << NPC_MENU_BIT_TALK_START != 0, "{}: {npc} does not talk", rule.code);
+        }
+        let sources = rule.collection.iter().flat_map(|collection| collection.sources).map(|source| source.0);
+        let hunted = rule.monsters.iter().map(|monster| monster.0).filter(|&id| id != 0);
+        for monster in sources.chain(hunted).chain(more.also.iter().map(|also| also.0)) {
+            assert!(appears(monster), "{}: {monster} does not appear", rule.code);
+        }
+    }
+    let mut game = Game::new(rules.0);
+    for id in ids {
+        let Some(offer) = supplier::offer(id) else {
+            play(&mut game, id, false);
+            continue;
+        };
+        game.join(id, offer.rule.race.unwrap());
+        game.talk(offer.vendors[0]);
+        // Several gifts of this seller are listed. This quest is one of them.
+        let listed = game.player::<QuestSession, _>(|session| match &session.dialogue.as_ref().unwrap().page {
+            DialoguePage::SelectQuest { ids, .. } => ids.contains(&id),
+            DialoguePage::Gift { quest, .. } => *quest == id,
+            _ => false,
+        });
+        assert!(listed, "{id}");
+    }
+}

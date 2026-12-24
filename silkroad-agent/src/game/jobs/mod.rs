@@ -9,7 +9,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use progress::{for_goods, Gain};
+pub(crate) use progress::{for_goods, for_quest, Gain};
 pub(crate) use robbery::BUYER_OF_STOLEN_GOODS;
 pub(crate) use store::load;
 
@@ -88,7 +88,7 @@ fn option_of(job: i16) -> u64 {
     }
 }
 
-fn job_type(job: i16) -> JobType {
+pub(crate) fn job_type(job: i16) -> JobType {
     match job {
         1 => JobType::Hunter,
         2 => JobType::Thief,
@@ -184,6 +184,16 @@ impl Default for Career {
 impl Career {
     pub(crate) fn level(&self) -> u8 {
         self.level
+    }
+
+    /// The outfit that the player is seen in.
+    pub(crate) fn worn(&self) -> Option<JobType> {
+        self.shown
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wear_for_test(&mut self, outfit: Option<JobType>) {
+        self.shown = outfit;
     }
 
     pub(crate) fn information(career: Option<&Self>, job: i16) -> JobInformation {

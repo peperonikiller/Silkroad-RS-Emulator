@@ -40,6 +40,14 @@ pub(crate) fn for_goods(career: &Career, units: u16, character_level: u8) -> Opt
     TABLES.get()?.grow(career, worth(career.level, units), character_level)
 }
 
+/// The career after a job quest. None if it stays the same.
+pub(crate) fn for_quest(
+    career: &Career, exp: u64, character_level: u8,
+) -> Option<silkroad_agent_persistence::QuestJobGain> {
+    let Gain { before, after } = TABLES.get()?.grow(career, exp, character_level)?;
+    Some(silkroad_agent_persistence::QuestJobGain { before, after })
+}
+
 impl Tables {
     /// The client has no way to show experience beyond a level that cannot be
     /// left, so it stops one point below.
