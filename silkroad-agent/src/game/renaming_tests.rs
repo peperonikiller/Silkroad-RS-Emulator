@@ -298,8 +298,8 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
          INSERT INTO characters VALUES(1,1,'Old'),(2,1,'Taken'),(3,2,'Elsewhere');
          CREATE UNIQUE INDEX ON characters(server_id,lower(charname));
          CREATE TEMP TABLE character_items(character_id int,slot smallint,item_obj_id int,amount smallint) ON COMMIT DROP;
-         CREATE TEMP TABLE personal_mail(recipient int,sender text) ON COMMIT DROP;
-         INSERT INTO personal_mail VALUES(2,'Old'),(3,'Old'),(1,'Taken');
+         CREATE TEMP TABLE personal_mail(recipient int,sender text,sender_id int) ON COMMIT DROP;
+         INSERT INTO personal_mail VALUES(2,'Old',1),(2,'Old',NULL),(2,'Old',3),(3,'Old',NULL),(1,'Taken',2);
          CREATE TEMP TABLE local_guild(id int,server_id int,name text) ON COMMIT DROP;
          INSERT INTO local_guild VALUES(1,1,'First'),(2,1,'Second');
          CREATE TEMP TABLE local_guild_spending(id int,guild_id int,name text) ON COMMIT DROP;
@@ -338,8 +338,8 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
     let left: i16 = sqlx::query_scalar("SELECT amount FROM character_items").fetch_one(&mut *tx).await?;
     assert_eq!(left, 1);
     let senders: Vec<String> =
-        sqlx::query_scalar("SELECT sender FROM personal_mail ORDER BY recipient").fetch_all(&mut *tx).await?;
-    assert_eq!(senders, ["Taken", "Elsewhere", "Old"]);
+        sqlx::query_scalar("SELECT sender FROM personal_mail ORDER BY recipient,sender_id NULLS LAST").fetch_all(&mut *tx).await?;
+    assert_eq!(senders, ["Taken", "Elsewhere", "Old", "Elsewhere", "Old"]);
     let spenders: Vec<String> =
         sqlx::query_scalar("SELECT name FROM local_guild_spending ORDER BY id").fetch_all(&mut *tx).await?;
     assert_eq!(spenders, ["Elsewhere", "Taken", "Old"]);

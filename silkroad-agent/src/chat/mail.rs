@@ -138,11 +138,13 @@ async fn execute(
                     failed_names.push(Rejected { name, error: 0xdc12 });
                     continue;
                 }
+                // This lock never waits for one that a trade or a block list
+                // holds, so the order of the names does not matter.
                 let target = sqlx::query_as::<_, (i32, String)>(
                     "SELECT r.id,s.charname FROM characters s JOIN characters r ON r.server_id=s.server_id
                   WHERE s.id=$1 AND lower(r.charname)=lower($2) AND r.deletion_end IS NULL
                   AND ($3 OR EXISTS (SELECT 1 FROM local_guild_member gm JOIN local_guild_member dest USING(guild_id)
-                      WHERE gm.character_id=s.id AND dest.character_id=r.id)) FOR UPDATE OF r",
+                      WHERE gm.character_id=s.id AND dest.character_id=r.id)) FOR KEY SHARE OF r",
                 )
                 .bind(actor)
                 .bind(&name)
@@ -154,10 +156,10 @@ async fn execute(
                     continue;
                 };
                 let Some((id, sent)) = sqlx::query_as::<_, (i64, i64)>(
-                    "INSERT INTO personal_mail(recipient,sender,subject,body,kind)
-                   SELECT $1,$2,$3,$4,$5 WHERE (SELECT count(*) FROM personal_mail WHERE recipient=$1)<$7
+                    "INSERT INTO personal_mail(recipient,sender,subject,body,kind,sender_id)
+                   SELECT $1,$2,$3,$4,$5,$6 WHERE (SELECT count(*) FROM personal_mail WHERE recipient=$1)<$7
                    AND (SELECT count(*) FROM personal_mail m WHERE m.recipient=$1 AND m.item_ref IS NULL
-                     AND m.sender IN (SELECT alt.charname FROM characters me
+                     AND m.sender_id IN (SELECT alt.id FROM characters me
                        JOIN characters alt ON alt.user_id=me.user_id AND alt.server_id=me.server_id WHERE me.id=$6))<$8
                    RETURNING id,extract(epoch from sent)::bigint",
                 )
@@ -441,7 +443,7 @@ mod queue_tests {
 async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let pool = PgPool::connect(&std::env::var("DATABASE_URL").unwrap()).await?;
     let mut tx = pool.begin().await?;
-    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7)").execute(&mut *tx).await?;
+    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false,sender_id int);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7)").execute(&mut *tx).await?;
     async fn execute(db: &mut PgConnection, actor: i32, cmd: Command) -> Result<Outcome, sqlx::Error> {
         let mut delivery = Vec::new();
         let result = self::execute(db, actor, cmd, &mut delivery, &HashSet::new()).await?;
@@ -544,6 +546,17 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
         }
     }
     assert_eq!(accepted, SENDER_LIMIT);
+    let result = self::execute(&mut tx, 4, send("Reader"), &mut vec![], &HashSet::new()).await?;
+    assert!(matches!(result, Outcome::Ok { .. }));
+    // The limit belongs to the account, whoever has the name now.
+    sqlx::raw_sql(
+        "DELETE FROM personal_mail WHERE sender_id=4; UPDATE characters SET charname='Renamed' WHERE id=1;
+         UPDATE characters SET charname='Sender' WHERE id=4",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let result = self::execute(&mut tx, 1, send("Reader"), &mut vec![], &HashSet::new()).await?;
+    assert!(matches!(result, Outcome::Fail { .. }));
     let result = self::execute(&mut tx, 4, send("Reader"), &mut vec![], &HashSet::new()).await?;
     assert!(matches!(result, Outcome::Ok { .. }));
     // Someone who blocks the sender looks like someone who does not exist.

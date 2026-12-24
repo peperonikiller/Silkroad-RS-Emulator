@@ -45,6 +45,11 @@ const SLOTS_PER_LEVEL: u8 = 30;
 const RENEW_EVERY: Duration = Duration::from_secs(60);
 const HOLD: &str = "UPDATE local_guild_storage SET holder = $2, held_until = now() + interval '5 minutes'
      WHERE guild_id = $1";
+/// A decided vote waits until neither the old nor the new master uses the
+/// storage. Neither may open it again or renew the lease until then.
+const AWAITED: &str = "EXISTS (SELECT 1 FROM local_guild_election e
+     JOIN local_guild_member m ON m.guild_id = e.guild_id AND m.character_id = $2
+     WHERE e.guild_id = $1 AND e.winner IS NOT NULL AND (m.grade = 3 OR e.winner = $2))";
 
 fn capacity(level: u8) -> u8 {
     level.clamp(FIRST_LEVEL, MAX_GUILD_LEVEL).saturating_sub(1) * SLOTS_PER_LEVEL
@@ -189,6 +194,14 @@ async fn try_open(db: &mut PgConnection, guild: i32, character: i32) -> Result<O
     if rights & CAN_STORE == 0 {
         return Ok(Opened::Refused(DENIED));
     }
+    let awaited: bool = sqlx::query_scalar(&format!("SELECT {AWAITED}"))
+        .bind(guild)
+        .bind(character)
+        .fetch_one(&mut *db)
+        .await?;
+    if awaited {
+        return Ok(Opened::Refused(BUSY));
+    }
     sqlx::query("INSERT INTO local_guild_storage (guild_id) VALUES ($1) ON CONFLICT (guild_id) DO NOTHING")
         .bind(guild)
         .execute(&mut *db)
@@ -229,13 +242,18 @@ fn release(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, a
 }
 
 async fn renew(pool: PgPool, guild: i32, holder: i32) -> bool {
-    let result = sqlx::query(&format!("{HOLD} AND holder = $2 AND held_until > now()"))
+    let renewed = async { prolong(&mut *pool.acquire().await?, guild, holder).await };
+    // Every transfer checks the lease. An outage alone does not close the room.
+    renewed.await.unwrap_or(true)
+}
+
+async fn prolong(db: &mut PgConnection, guild: i32, holder: i32) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query(&format!("{HOLD} AND holder = $2 AND held_until > now() AND NOT {AWAITED}"))
         .bind(guild)
         .bind(holder)
-        .execute(&pool)
-        .await;
-    // Every transfer checks the lease. An outage alone does not close the room.
-    result.map_or(true, |changed| changed.rows_affected() == 1)
+        .execute(db)
+        .await?;
+    Ok(changed.rows_affected() == 1)
 }
 
 struct Opening {

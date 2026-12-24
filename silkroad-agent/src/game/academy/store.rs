@@ -401,7 +401,7 @@ async fn join(
 ) -> Result<Result<(), u16>, sqlx::Error> {
     // The row lock waits for a deletion in progress.
     let present: Option<i32> =
-        sqlx::query_scalar("SELECT id FROM characters WHERE id=$1 AND deletion_end IS NULL FOR UPDATE")
+        sqlx::query_scalar("SELECT id FROM characters WHERE id=$1 AND deletion_end IS NULL FOR NO KEY UPDATE")
             .bind(candidate as i32)
             .fetch_optional(&mut *db)
             .await?;

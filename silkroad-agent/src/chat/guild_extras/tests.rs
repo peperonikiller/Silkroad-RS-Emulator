@@ -309,6 +309,7 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         include_str!("../../../../migrations/20261227000010_guild_storage.sql"),
         include_str!("../../../../migrations/20261227000011_guild_unions.sql"),
         include_str!("../../../../migrations/20261227000016_guild_history.sql"),
+        include_str!("../../../../migrations/20261227000018_guild_election_winner.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -405,9 +406,22 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(election::open(&mut tx, 1, 2).await?, Err(NO_ELECTION));
     sqlx::query("UPDATE local_guild_election SET started_at = now() - interval '8 days'").execute(&mut *tx).await?;
     assert!(election::open(&mut tx, 1, 2).await?.is_ok());
-    assert!(!election::crown(&mut tx, 1, 10).await?, "no member");
-    assert!(election::crown(&mut tx, 1, 1).await?, "stays master");
-    assert!(election::crown(&mut tx, 1, 2).await?);
+    use election::{crown, decided, Crowned};
+    assert_eq!(crown(&mut tx, 1, 10).await?, Crowned::Refused, "no member");
+    assert_eq!(crown(&mut tx, 1, 1).await?, Crowned::Done, "stays master");
+    // The old master holds the storage open. The result is kept for a restart.
+    sqlx::query("UPDATE local_guild_storage SET holder=1,held_until=now()+interval '1 minute'").execute(&mut *tx).await?;
+    assert_eq!(crown(&mut tx, 1, 2).await?, Crowned::Waiting);
+    let votes = decided(&mut tx).await?;
+    assert_eq!((votes.len(), votes[0].0, votes[0].1, votes[0].2.len()), (1, 1, 2, 3));
+    assert_eq!(refusal(&mut tx, 1, &ask(silkroad_protocol::local_guild::TRANSFER, "3"), true).await?, Some(super::guard::ELECTION));
+    // Asking for the deletion of the character does not help either.
+    sqlx::query("UPDATE characters SET deletion_end=now()+interval '7 days' WHERE id=1").execute(&mut *tx).await?;
+    sqlx::query("UPDATE local_guild_storage SET held_until=now()").execute(&mut *tx).await?;
+    assert_eq!(crown(&mut tx, 1, 2).await?, Crowned::Done);
+    assert_eq!(crown(&mut tx, 1, 2).await?, Crowned::Done, "safe to repeat");
+    assert!(decided(&mut tx).await?.is_empty());
+    sqlx::query("UPDATE characters SET deletion_end=NULL WHERE id=1").execute(&mut *tx).await?;
     let master: i32 =
         sqlx::query_scalar("SELECT character_id FROM local_guild_member WHERE guild_id = 1 AND grade = 3")
             .fetch_one(&mut *tx)

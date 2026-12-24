@@ -1,8 +1,9 @@
 //! The vote for a new guild master. It lives in memory, so a restart ends it
-//! without a result. Only the time of the last vote is stored.
+//! without a result. Stored are the time of the last vote and a winner who
+//! could not become master yet.
 use super::rules::*;
-use super::{guard, Visitors, Work};
-use crate::chat::guild::{command, Queue};
+use super::{Visitors, Work};
+use crate::chat::guild::Queue;
 use crate::comp::net::Client;
 use crate::comp::player::Player;
 use crate::ext::DbPool;
@@ -11,7 +12,7 @@ use crate::tasks::TaskCreator;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use silkroad_protocol::guild_events::*;
-use silkroad_protocol::local_guild::{GuildAck, GuildRequest, TRANSFER};
+use silkroad_protocol::local_guild::GuildAck;
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
@@ -23,6 +24,11 @@ pub(super) const DURATION: Duration = Duration::from_secs(10 * 60);
 const PAUSE_DAYS: i32 = 7;
 /// Local choice. The client shows whole minutes.
 const REMINDER: Duration = Duration::from_secs(60);
+/// Until the next attempt to store a decided result.
+const RETRY: Duration = Duration::from_secs(5);
+/// Local choice. An older result does not count any more, for example after
+/// the switch was off for a long time.
+const RESUME_DAYS: i32 = 1;
 /// The place of a candidate is one byte and `FF` means none.
 const MAX_SEATS: usize = 200;
 
@@ -37,8 +43,18 @@ pub(in crate::chat) struct Election {
     known: HashSet<Entity>,
     /// Clients that have the window with the candidates.
     joined: HashSet<Entity>,
-    /// The new master is being stored.
-    closing: Option<(u32, Receiver<bool>)>,
+    /// The vote is decided. It stays here until the new master is stored.
+    closing: Option<Closing>,
+}
+
+struct Closing {
+    member: u32,
+    state: Transfer,
+}
+
+enum Transfer {
+    Running(Receiver<Crowned>),
+    At(Duration),
 }
 
 impl Election {
@@ -127,6 +143,7 @@ type Opened = Result<Vec<u32>, u16>;
 pub(super) struct Openings {
     key: u32,
     waiting: Vec<(Entity, u32, Receiver<Opened>)>,
+    resume: Resume,
 }
 
 /// Stores the start and returns the candidates.
@@ -147,7 +164,7 @@ pub(super) async fn open(db: &mut PgConnection, guild: i32, actor: i32) -> Resul
     }
     let started = sqlx::query(
         "INSERT INTO local_guild_election (guild_id) VALUES ($1)
-         ON CONFLICT (guild_id) DO UPDATE SET started_at = now()
+         ON CONFLICT (guild_id) DO UPDATE SET started_at = now(), winner = NULL
          WHERE local_guild_election.started_at < now() - make_interval(days => $2)",
     )
     .bind(guild)
@@ -161,24 +178,126 @@ pub(super) async fn open(db: &mut PgConnection, guild: i32, actor: i32) -> Resul
     })
 }
 
-/// Makes the winner the master. The old one becomes a plain member, as after a
-/// transfer at the guild manager.
-pub(super) async fn crown(db: &mut PgConnection, guild: i32, winner: u32) -> Result<bool, sqlx::Error> {
+/// What became of a decided vote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Crowned {
+    Done,
+    /// The old or the new master still holds the guild storage open.
+    Waiting,
+    /// The winner has left or is being deleted.
+    Refused,
+}
+
+/// Makes the winner the master, or stores who won until that is possible. The
+/// old one becomes a plain member, as after a transfer at the guild manager.
+/// Asking to delete the old master's character does not stop it, which is why
+/// this does not use the guild command. Every result may be committed, and
+/// repeating the call is safe.
+pub(super) async fn crown(db: &mut PgConnection, guild: i32, winner: u32) -> Result<Crowned, sqlx::Error> {
     super::lock_guilds(db).await?;
-    let master: Option<i32> =
-        sqlx::query_scalar("SELECT character_id FROM local_guild_member WHERE guild_id = $1 AND grade = 3")
-            .bind(guild)
-            .fetch_optional(&mut *db)
-            .await?;
-    let Some(master) = master else { return Ok(false) };
-    if master as u32 == winner {
-        return Ok(true);
+    let winner = winner as i32;
+    let grade: Option<i16> = sqlx::query_scalar(
+        "SELECT m.grade FROM local_guild_member m JOIN characters c ON c.id = m.character_id
+         WHERE m.guild_id = $1 AND m.character_id = $2 AND c.deletion_end IS NULL",
+    )
+    .bind(guild)
+    .bind(winner)
+    .fetch_optional(&mut *db)
+    .await?;
+    let in_use: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM local_guild_storage s
+           JOIN local_guild_member m ON m.guild_id = s.guild_id AND m.character_id = s.holder
+           WHERE s.guild_id = $1 AND s.held_until > now() AND (m.grade = 3 OR m.character_id = $2))",
+    )
+    .bind(guild)
+    .bind(winner)
+    .fetch_one(&mut *db)
+    .await?;
+    let crowned = match grade {
+        None => Crowned::Refused,
+        Some(3) => Crowned::Done,
+        Some(_) if in_use => Crowned::Waiting,
+        Some(_) => {
+            for change in [
+                "DELETE FROM local_guild_invite WHERE sender IN
+                   (SELECT character_id FROM local_guild_member WHERE guild_id = $1 AND grade = 3 AND character_id <> $2)",
+                "UPDATE local_guild_member SET grade = 1, rights = 0 WHERE guild_id = $1 AND grade = 3 AND character_id <> $2",
+                "UPDATE local_guild_member SET grade = 3, rights = 31 WHERE guild_id = $1 AND character_id = $2",
+            ] {
+                sqlx::query(change).bind(guild).bind(winner).execute(&mut *db).await?;
+            }
+            Crowned::Done
+        },
+    };
+    sqlx::query("UPDATE local_guild_election SET winner = $2 WHERE guild_id = $1")
+        .bind(guild)
+        .bind((crowned == Crowned::Waiting).then_some(winner))
+        .execute(db)
+        .await?;
+    Ok(crowned)
+}
+
+/// A decided vote that a restart interrupted: guild, winner and members.
+type Decided = (i32, i32, Vec<i32>);
+
+pub(super) async fn decided(db: &mut PgConnection) -> Result<Vec<Decided>, sqlx::Error> {
+    sqlx::query("UPDATE local_guild_election SET winner = NULL WHERE winner IS NOT NULL AND started_at < now() - make_interval(days => $1)")
+        .bind(RESUME_DAYS)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_as(
+        "SELECT e.guild_id, e.winner, array_agg(m.character_id) FROM local_guild_election e
+         JOIN local_guild_member m ON m.guild_id = e.guild_id
+         WHERE e.winner IS NOT NULL GROUP BY e.guild_id, e.winner",
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Reads the decided votes once after the start.
+enum Resume {
+    At(Duration),
+    Reading(Receiver<Option<Vec<Decided>>>),
+    Finished,
+}
+
+impl Default for Resume {
+    fn default() -> Self {
+        Self::At(Duration::ZERO)
     }
-    let request = GuildRequest { op: TRANSFER, guild: guild as u32, argument: winner.to_string() };
-    if guard::refusal(db, master, &request, true).await?.is_some() {
-        return Ok(false);
+}
+
+impl Openings {
+    fn resume(&mut self, queue: &mut Queue, tasks: &TaskCreator, pool: &DbPool, now: Duration) {
+        let read = match &mut self.resume {
+            Resume::Finished => return,
+            Resume::At(time) if now < *time => return,
+            Resume::At(_) => {
+                let pool = (**pool).clone();
+                let read = async move { decided(&mut *pool.acquire().await?).await };
+                let result = tasks.create_task(async move { read.await.inspect_err(log).ok() });
+                self.resume = Resume::Reading(result);
+                return;
+            },
+            Resume::Reading(result) => match result.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Closed) => None,
+                Ok(read) => read,
+            },
+        };
+        let Some(votes) = read else {
+            self.resume = Resume::At(now + RETRY);
+            return;
+        };
+        self.resume = Resume::Finished;
+        for (guild, winner, members) in votes {
+            self.key += 1;
+            let mut election = Election::new(self.key, members.into_iter().map(|id| id as u32).collect(), now);
+            election.ends_at = now;
+            election.closing = Some(Closing { member: winner as u32, state: Transfer::At(now) });
+            queue.elections.entry(guild as u32).or_insert(election);
+        }
     }
-    Ok(command(db, master, TRANSFER, request.guild, &request.argument).await? == "Leadership transferred")
 }
 
 #[derive(SystemParam)]
@@ -275,6 +394,7 @@ pub(super) fn run(
             election.tell(&election.joined, &players, change);
         }
     }
+    openings.resume(&mut queue, &tasks, &pool, now);
     finish(&mut queue, &players, &tasks, &pool, now);
 }
 
@@ -326,21 +446,31 @@ fn finish(
     for (&guild, election) in &mut queue.elections {
         election.known.retain(|entity| players.contains(*entity));
         election.joined.retain(|entity| players.contains(*entity));
-        if let Some((member, result)) = &mut election.closing {
-            let verdict = match result.try_recv() {
-                Err(TryRecvError::Empty) => continue,
-                Ok(true) => Verdict::Elected { member: *member },
-                Ok(false) | Err(TryRecvError::Closed) => Verdict::Cancelled,
-            };
-            ended.insert(guild, verdict);
+        if let Some(Closing { member, state }) = &mut election.closing {
+            match state {
+                Transfer::At(time) if now < *time => {},
+                Transfer::At(_) => {
+                    let task = transfer((**pool).clone(), guild as i32, *member);
+                    *state = Transfer::Running(tasks.create_task(task));
+                },
+                Transfer::Running(result) => match result.try_recv() {
+                    Err(TryRecvError::Empty) => {},
+                    Ok(Crowned::Done) => {
+                        ended.insert(guild, Verdict::Elected { member: *member });
+                    },
+                    Ok(Crowned::Refused) => {
+                        ended.insert(guild, Verdict::Cancelled);
+                    },
+                    Ok(Crowned::Waiting) | Err(TryRecvError::Closed) => *state = Transfer::At(now + RETRY),
+                },
+            }
         } else if now >= election.ends_at {
             let Some(member) = election.winner() else {
                 ended.insert(guild, Verdict::Cancelled);
                 continue;
             };
-            let pool = (**pool).clone();
-            let crowned = async move { transfer(pool, guild as i32, member).await.inspect_err(log).unwrap_or(false) };
-            election.closing = Some((member, tasks.create_task(crowned)));
+            let task = transfer((**pool).clone(), guild as i32, member);
+            election.closing = Some(Closing { member, state: Transfer::Running(tasks.create_task(task)) });
         } else if now >= election.reminder {
             election.reminder = now + REMINDER;
             let remaining = ElectionChange::Remaining { key: election.key, remaining_ms: election.remaining_ms(now) };
@@ -364,17 +494,18 @@ async fn start(pool: sqlx::PgPool, guild: i32, actor: i32) -> Result<Opened, sql
     Ok(opened)
 }
 
-async fn transfer(pool: sqlx::PgPool, guild: i32, winner: u32) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *tx).await?;
-    let stored = crown(&mut tx, guild, winner).await?;
-    if stored {
+/// An error leaves open what is stored, so the caller has to try again.
+async fn transfer(pool: sqlx::PgPool, guild: i32, winner: u32) -> Crowned {
+    let attempt = async {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *tx).await?;
+        let crowned = crown(&mut tx, guild, winner).await?;
         tx.commit().await?;
-    }
-    Ok(stored)
+        Ok(crowned)
+    };
+    attempt.await.inspect_err(log).unwrap_or(Crowned::Waiting)
 }
 
-/// A failure counts as refused. The roster that follows shows what is stored.
 fn log(error: &sqlx::Error) {
     tracing::error!(%error, "Guild election was not stored");
 }

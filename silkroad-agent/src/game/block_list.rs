@@ -97,8 +97,10 @@ async fn add(pool: PgPool, character: i32, kind: i16, name: String) -> Result<St
 }
 
 async fn insert(db: &mut PgConnection, character: i32, kind: i16, name: &str) -> Result<Stored, sqlx::Error> {
-    // Lets one character add one name at a time, so the limit holds.
-    let owner = sqlx::query_scalar::<_, i32>("SELECT id FROM characters WHERE id=$1 FOR UPDATE")
+    // Lets one character add one name at a time, so the limit holds. `FOR
+    // UPDATE` would also stop the foreign keys of others, and two players who
+    // block each other would wait for each other.
+    let owner = sqlx::query_scalar::<_, i32>("SELECT id FROM characters WHERE id=$1 FOR NO KEY UPDATE")
         .bind(character)
         .fetch_optional(&mut *db)
         .await?;

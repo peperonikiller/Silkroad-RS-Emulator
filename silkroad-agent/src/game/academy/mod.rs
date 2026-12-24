@@ -89,11 +89,12 @@ struct Application {
 pub(crate) struct Academies {
     /// Every academy with a member who is online.
     groups: HashMap<u32, Group>,
-    /// IDs are never used again, so an older answer cannot bring one back.
+    /// IDs are never used again, so an older answer cannot bring one back. Kept
+    /// while such an answer or a client that was not told yet is left.
     closed: HashSet<u32>,
     /// Sessions whose own academy has been looked up.
     known: HashMap<Entity, u32>,
-    /// Why a character is no longer listed.
+    /// Why a character is no longer listed. Kept while a client still lists it.
     exits: HashMap<u32, Exit>,
     jobs: Vec<Job>,
     foundings: Vec<Founding>,
@@ -131,6 +132,16 @@ impl Academies {
                     || matches!(job.ask, Ask::Invite { candidate, .. } | Ask::Apply { candidate, .. } if candidate == player)
             })
             || self.foundings.iter().any(|job| job.player == player)
+    }
+
+    /// Without this both lists would grow for as long as the server runs.
+    fn forget(&mut self) {
+        let shown = &self.watch.shown;
+        self.exits.retain(|id, _| shown.values().any(|academy| academy.members.iter().any(|member| member.id == *id)));
+        // A discarded founding never brings a report.
+        if self.jobs.is_empty() && self.foundings.iter().all(|job| job.discarding) {
+            self.closed.retain(|id| shown.values().any(|academy| academy.academy == *id));
+        }
     }
 
     fn learn(&mut self, report: Report) {

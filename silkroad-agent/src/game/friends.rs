@@ -64,7 +64,7 @@ async fn run(pool: &PgPool, server: u16, owner: u32, op: &Op) -> Result<Outcome,
     let other = op.other().unwrap_or(owner) as i32;
     let people = sqlx::query_as::<_, (i32, String, i32)>(
         "SELECT id,charname,character_type FROM characters WHERE id IN ($1,$2)
-         AND deletion_end IS NULL AND server_id=$3 ORDER BY id FOR UPDATE",
+         AND deletion_end IS NULL AND server_id=$3 ORDER BY id FOR NO KEY UPDATE",
     )
     .bind(id)
     .bind(other)

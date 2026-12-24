@@ -144,18 +144,19 @@ pub enum Verdict {
     Cancelled,
 }
 
-/// Reader 00DCB1D0. Kind 1 is a fatal assertion there.
+/// Reader 00DCB1D0. It subtracts 1 before its jump table. Kinds 0 and 2 end in
+/// a fatal assertion.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x3908)]
 pub enum ElectionChange {
-    #[silkroad(value = 0)]
+    #[silkroad(value = 1)]
     Started { key: u32, kind: u8, remaining_ms: u32 },
-    #[silkroad(value = 2)]
+    #[silkroad(value = 3)]
     Ended { key: u32, verdict: Verdict },
     /// `votes` is the new count of `to`. The client compares it with its own.
-    #[silkroad(value = 3)]
-    Voted { key: u32, from: u8, to: u8, votes: u8 },
     #[silkroad(value = 4)]
+    Voted { key: u32, from: u8, to: u8, votes: u8 },
+    #[silkroad(value = 5)]
     Remaining { key: u32, remaining_ms: u32 },
 }
 
