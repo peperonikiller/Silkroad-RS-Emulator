@@ -188,6 +188,8 @@ pub struct TargetSuccessData {
     npc_data: Option<TargetNPCData>,
     standard_npc_menu: Option<StandardNpcTargetMenu>,
     gate_menu: Option<(u64, Option<u16>)>,
+    /// Menu options of a transport. They follow the health.
+    transport_menu: Option<u64>,
 }
 
 impl TargetSuccessData {
@@ -238,6 +240,15 @@ impl TargetSuccessData {
             });
         }
 
+        let transport_expected = kind == WireEntityKind::Other;
+        if self.transport_menu.is_some() != transport_expected {
+            return Err(SerializationError::ConditionalPresenceMismatch {
+                field: "transport_menu",
+                condition: transport_expected,
+                present: self.transport_menu.is_some(),
+            });
+        }
+
         Ok(())
     }
 
@@ -259,6 +270,7 @@ impl ByteSize for TargetSuccessData {
             + self.npc_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.standard_npc_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
+            + self.transport_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
     }
 }
 
@@ -306,7 +318,10 @@ impl Serialize for TargetSuccessData {
                     tax.write_to(writer, ctx)?;
                 }
             },
-            WireEntityKind::Other => {},
+            WireEntityKind::Other => self
+                .transport_menu
+                .expect("validated transport menu")
+                .write_to(writer, ctx)?,
         }
 
         Ok(())
@@ -345,6 +360,7 @@ impl Deserialize for TargetSuccessData {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         match kind {
             WireEntityKind::Monster => result.monster_data = Some(TargetMonsterData::read_from(reader, ctx)?),
@@ -357,7 +373,7 @@ impl Deserialize for TargetSuccessData {
                 let tax = if has_tax { Some(u16::read_from(reader, ctx)?) } else { None };
                 result.gate_menu = Some((menu, tax));
             },
-            WireEntityKind::Other => {},
+            WireEntityKind::Other => result.transport_menu = Some(u64::read_from(reader, ctx)?),
         }
         Ok(result)
     }
@@ -376,7 +392,9 @@ impl TargetEntityResult {
         TargetEntityResult::Failure { error }
     }
 
-    /// A pet or transport: only the health (00DC6520).
+    /// A transport: the health and 64 menu options, none of them set (00DC6520).
+    /// The monster's extra u32 is absent. The u16 at the end belongs to objects
+    /// of a fortress town, and no transport is one.
     pub fn success_transport(unique_id: u32, health: u32) -> Self {
         TargetEntityResult::Success(TargetSuccessData {
             unique_id,
@@ -385,6 +403,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: Some(0),
         })
     }
 
@@ -402,6 +421,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         })
     }
 
@@ -415,6 +435,7 @@ impl TargetEntityResult {
             }),
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         })
     }
 
@@ -434,6 +455,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: Some(StandardNpcTargetMenu::new(option_mask)),
             gate_menu: None,
+            transport_menu: None,
         })
     }
 
@@ -445,6 +467,7 @@ impl TargetEntityResult {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: Some((menu, tax)),
+            transport_menu: None,
         })
     }
 }
@@ -1128,11 +1151,20 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn a_selected_transport_is_answered_with_its_health_alone() {
+    fn a_selected_transport_is_answered_with_its_health_and_an_empty_menu() {
         let context = context_with(42, WireEntityKind::Other);
         let mut bytes = BytesMut::new();
-        TargetEntityResponse::new(TargetEntityResult::success_transport(42, 700)).write_to(&mut bytes, &context).unwrap();
-        assert_eq!(&bytes[..], &[1, 42, 0, 0, 0, 1, 188, 2, 0, 0]);
+        let reply = TargetEntityResult::success_transport(42, 700);
+        reply.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(&bytes[..], &[1, 42, 0, 0, 0, 1, 188, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(reply.byte_size(), bytes.len());
+
+        let mut rest = Cursor::new(&bytes);
+        let TargetEntityResult::Success(decoded) = TargetEntityResult::read_from(&mut rest, &context).unwrap() else {
+            panic!("expected successful target");
+        };
+        assert_eq!(rest.position(), bytes.len() as u64);
+        assert_eq!((decoded.health, decoded.transport_menu), (Some(700), Some(0)));
     }
 
     fn context_with(unique_id: u32, kind: WireEntityKind) -> SerdeContext {
@@ -1234,6 +1266,7 @@ mod tests {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -1270,6 +1303,7 @@ mod tests {
             }),
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -1377,6 +1411,7 @@ mod tests {
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
+            transport_menu: None,
         };
         let mut bytes = BytesMut::new();
 

@@ -39,7 +39,7 @@ Actions 4 to 8 are refused with 9009 without the outfit. With `job_progress = fa
 | 3015 player | update | With a job outfit three more u8 follow the name: job class, job tier and character level. The guild block is absent | Read. Class and tier go through the same setters as in 3013. The level is inferred: the client compares it with its own character level and shows it in the target window | 00A11850, 00A1187C, 00A118C4, 00A13970, 00A13B30, 00A0DE68, 00CE47C0, 00A0D2B0 |
 | 3541 | update | Form 1 is level u8 and experience u64. The experience counts from the last level. The client works out the gain itself. Form 2 is player u32, class u8 and tier u8. Form 3 says that a target trade failed. Only form 1 is sent | Read | 00DC9270 |
 | 3015 item | update | Trade goods and quest items carry the name of an owner as text, between the item and the world ID | Read. Quest items on the ground were sent without it before. They now have an empty name | 00D38280, 0075C1F0, 00AF3960 |
-| B045 | reply | For a transport only the health follows: world ID u32, 1, HP u32 | Read | 00DC6520 |
+| B045 | reply | For a transport: world ID u32, mask u8 = 1, HP u32, menu options u64 = 0. A monster has one more u32 after its HP. A last u16 follows only for objects of a fortress town. The client takes that town from column 56 of the character data and looks it up in `siegefortress.txt`. All 65 transport models have `xxx` there, so nothing follows | Read | 00DC6520, 0072D940 |
 | 3057 | update | Health of a transport for everybody who sees it | Read | 00DD4E00 |
 | B034 kind 17 | update | Goods that were loaded from the ground: transport u32, slot u8, item with its final count | Read for pets. That a transport takes it the same way is inferred | 0075C310 |
 

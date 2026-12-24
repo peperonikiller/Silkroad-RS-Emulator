@@ -648,13 +648,13 @@ pub(crate) fn is_trade_goods_ref(id: u32) -> bool {
 /// Items on the ground that carry the name of an owner before the world ID:
 /// trade goods (3.3.8, 0075C1F0) and quest items (3.3.9, 00AF3960).
 pub(crate) fn is_named_drop_ref(id: u32) -> bool {
-    use silkroad_definitions::type_id::ObjectConsumable;
+    use silkroad_definitions::type_id::TypeId;
     is_trade_goods_ref(id)
         || (cfg!(feature = "v657")
-            && matches!(
-                REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
-                Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Quest(_))))
-            ))
+            && REF_ID_TO_OBJ
+                .get()
+                .and_then(|objects| objects.get(&id))
+                .is_some_and(|object| matches!(object.type_id(), TypeId(3, 3, 9, _))))
 }
 
 /// Outfits that put their wearer into job mode (00A0D2B0): 1 for a hunter,
@@ -1242,6 +1242,7 @@ pub(crate) mod tests {
     pub(crate) const TEST_ATTACK_PET: u32 = 90_003;
     pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
     const TEST_QUEST_ITEM: u32 = 90_022;
+    const TEST_OTHER_QUEST_ITEM: u32 = 90_023;
     const TEST_EQUIPPED_GEAR: [u32; 8] = [10955, 12053, 12089, 14501, 12161, 12125, 12017, 12197];
 
     pub(crate) fn ensure_test_ref_ids() {
@@ -1289,10 +1290,10 @@ pub(crate) mod tests {
             TEST_TRADE_GOODS,
             ObjectType::from_type_id(&silkroad_definitions::type_id::TypeId(3, 3, 8, 1)).unwrap(),
         );
-        map.insert(
-            TEST_QUEST_ITEM,
-            ObjectType::from_type_id(&silkroad_definitions::type_id::TypeId(3, 3, 9, 1)).unwrap(),
-        );
+        for (id, kind) in [(TEST_QUEST_ITEM, 1), (TEST_OTHER_QUEST_ITEM, 7)] {
+            let ty = silkroad_definitions::type_id::TypeId(3, 3, 9, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
         for (id, kind) in TEST_OUTFITS {
             let ty = silkroad_definitions::type_id::TypeId(3, 1, 7, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
@@ -1314,7 +1315,7 @@ pub(crate) mod tests {
             item.write_to(&mut bytes, &ctx).unwrap();
             bytes.to_vec()
         };
-        for reference in [TEST_TRADE_GOODS, TEST_QUEST_ITEM] {
+        for reference in [TEST_TRADE_GOODS, TEST_QUEST_ITEM, TEST_OTHER_QUEST_ITEM] {
             let mut expected = reference.to_le_bytes().to_vec();
             expected.extend([2, 0, b'A', b'l', 77, 0, 0, 0]);
             // Region, three coordinates, heading, no owner, rarity.
