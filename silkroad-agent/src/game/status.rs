@@ -283,6 +283,7 @@ pub(crate) fn tick_status_and_buffs(
     lookup: Res<EntityLookup>,
     fighters: super::free_pvp::Fighters,
     travelling: Query<(), (With<Player>, With<Recovery>)>,
+    identities: Query<&GameEntity>,
     mut entity_died: MessageWriter<EntityDeath>,
     mut cmd: Commands,
     mut query: Query<
@@ -389,13 +390,11 @@ pub(crate) fn tick_status_and_buffs(
                         },
                     ));
                 }
-                let killer = if outcome.dot_source_uid != 0 {
-                    lookup
-                        .get_entity_for_id(outcome.dot_source_uid)
-                        .map(|killer_ent| EntityReference(killer_ent, GameEntity { unique_id: outcome.dot_source_uid, ref_id: 0 }))
-                } else {
-                    None
-                };
+                // The whole identity: quests compare it before they credit a kill.
+                let killer = (outcome.dot_source_uid != 0)
+                    .then(|| lookup.get_entity_for_id(outcome.dot_source_uid))
+                    .flatten()
+                    .and_then(|source| identities.get(source).ok().map(|actor| EntityReference(source, *actor)));
                 entity_died.write(EntityDeath {
                     died: EntityReference(entity, *game_entity),
                     killer,

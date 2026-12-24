@@ -139,6 +139,10 @@ pub(crate) fn inventory_size(quests: &[StoredQuest]) -> usize {
 #[path = "regional_quest_tests.rs"]
 mod regional_quest_tests;
 
+#[cfg(test)]
+#[path = "quest_credit_tests.rs"]
+mod quest_credit_tests;
+
 #[derive(Resource)]
 pub(crate) struct StarterQuests(Vec<StarterQuest>);
 
@@ -1335,6 +1339,16 @@ pub(crate) fn pickup(
     }
 }
 
+/// Champions, giants and party monsters do not count. A boss does: its own
+/// character row makes it one, so a quest that names it means the boss.
+fn counts_for_quests(monster: &Monster) -> bool {
+    !monster.rarity.is_party()
+        && matches!(
+            monster.rarity.kind(),
+            EntityRarityType::Normal | EntityRarityType::Unique | EntityRarityType::Unique2
+        )
+}
+
 pub(crate) fn credit_kills(
     mut deaths: MessageReader<EntityDeath>,
     monsters: Query<(&Monster, &GameEntity, &Position)>,
@@ -1351,11 +1365,7 @@ pub(crate) fn credit_kills(
         let Ok((player, actor, journal, mut session)) = players.get_mut(killer.0) else {
             continue;
         };
-        if *actor != killer.1
-            || *identity != death.died.1
-            || monster.rarity != EntityRarityType::Normal
-            || monster.rarity.is_party()
-        {
+        if *actor != killer.1 || *identity != death.died.1 || !counts_for_quests(monster) {
             continue;
         }
         for quest in rules.for_race(player.character.race) {
@@ -1628,8 +1638,7 @@ pub(crate) fn refresh_hunt_guidance(
                             let (monster, health, target, identity) = monsters.get(reference.0).ok()?;
                             (*identity == reference.1
                                 && !health.is_dead()
-                                && monster.rarity == EntityRarityType::Normal
-                                && !monster.rarity.is_party())
+                                && counts_for_quests(monster))
                             .then_some((identity.unique_id, position.distance_to(target)))
                         })
                         .min_by(|a, b| {
