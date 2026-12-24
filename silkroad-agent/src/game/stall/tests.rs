@@ -148,6 +148,36 @@ fn a_used_pet_scroll_is_never_offered_or_sold() {
 }
 
 #[test]
+fn trade_goods_belong_into_a_transport_only() {
+    let mut goods = definition("ITEM_ETC_TRADE_TEST", true).clone();
+    goods.common.type_id = TypeId(3, 3, 8, 1);
+    let goods: &'static RefItemData = Box::leak(Box::new(goods));
+    assert!(crate::game::companions::is_trade_goods(goods));
+    let mut bag = bag(&[]);
+    bag.set_item(slot(17), stack(goods, 1)).unwrap();
+    // Trades and consignment read an offer with the same function.
+    assert!(crate::game::exchange::OfferedItem::from_bag(&bag, 17).is_err());
+    assert_eq!(stall().add(&bag, 0, 17, 1, 70), Err(error::ITEM_LOCKED));
+}
+
+#[test]
+fn a_job_outfit_opens_no_stall_and_hides_the_name_of_a_buyer() {
+    let mut test = Fixture::new();
+    let (owner, peer) = test.join(1, &[(17, 1)], 0);
+    crate::game::jobs::dress_for_test(test.app.world_mut(), owner, 2);
+    test.send(owner, Command::Create(StallCreate { title: "a".into(), greeting: String::new() }));
+    let refused = std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| packet.into_packet::<StallCreateResponse>().ok())
+        .any(|answer| matches!(answer, StallCreateResponse::Failure { code: error::JOB_OUTFIT }));
+    assert!(refused && test.app.world().get::<StallBanner>(owner).is_none());
+    use bevy::ecs::system::RunSystemOnce;
+    let shown = move |live: world::Live| live.shown_name(owner);
+    assert_eq!(test.app.world_mut().run_system_once(shown).unwrap().as_deref(), Some("Al"));
+    test.app.world_mut().entity_mut(owner).remove::<crate::game::jobs::Career>();
+    assert_eq!(test.app.world_mut().run_system_once(shown).unwrap().as_deref(), Some("P1"));
+}
+
+#[test]
 fn nothing_changes_under_a_buyer() {
     let goods = bag(&[(17, 18)]);
     let mut stall = stall();

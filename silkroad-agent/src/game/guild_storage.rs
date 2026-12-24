@@ -14,6 +14,7 @@ use crate::comp::{GameEntity, Health};
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
 use crate::game::chest::{load_cells, AccountChest, LoadedAccountChest, Vault};
+use crate::game::jobs::{side_of, Career};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
 use crate::persistence::ProgressionWrites;
@@ -35,6 +36,8 @@ const DEAD: u16 = 0x4c07;
 const NOT_DONE: u16 = 0x4c1b;
 const DENIED: u16 = 0x4c1e;
 const LEVEL_TOO_LOW: u16 = 0x4c4a;
+/// "While assuming a Job, you cannot access the guild storage." (00CD9999)
+const JOB_OUTFIT: u16 = 0x4c5f;
 const TOO_FAR: u16 = 0x4c60;
 
 /// The client opens the storage from guild level 2 and shows pages of 30.
@@ -302,6 +305,7 @@ type Visitor = (
 );
 
 fn handle(
+    careers: Query<(), With<Career>>,
     mut input: Inputs,
     mut openings: ResMut<Openings>,
     mut saves: Saves,
@@ -321,12 +325,18 @@ fn handle(
         };
         let job = openings.0.swap_remove(i);
         let visitor = players.get(job.player).ok().filter(|(_, v)| v.1.character.id == job.character);
-        let Some((_, (client, ..))) = visitor else {
+        let Some((_, (client, _, _, _, _, bag, _))) = visitor else {
             // Left while the answer was on its way. The exit system saw no room.
             release(&mut saves.progression, &saves.tasks, &saves.pool, job.account, job.guild, job.character);
             continue;
         };
+        let visitor_dressed = side_of(bag).is_some();
         match opened {
+            // Dressed while the answer was on its way.
+            Opened::Room(_) if careers.contains(job.player) && visitor_dressed => {
+                release(&mut saves.progression, &saves.tasks, &saves.pool, job.account, job.guild, job.character);
+                client.send(StorageOpened::failure(JOB_OUTFIT));
+            },
             Opened::Room(mut room) => {
                 room.set_open_npc(lookup.get_entity_for_id(job.npc));
                 commands.entity(job.player).try_insert(GuildStorage {
@@ -363,6 +373,8 @@ fn handle(
             Some(DEAD)
         } else if !near {
             Some(TOO_FAR)
+        } else if careers.contains(event.player) && side_of(inventory).is_some() {
+            Some(JOB_OUTFIT)
         } else if guild.is_none() {
             Some(DENIED)
         } else {

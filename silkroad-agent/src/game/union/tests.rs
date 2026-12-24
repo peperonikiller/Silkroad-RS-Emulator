@@ -224,6 +224,9 @@ fn requests_name_the_reason_they_fail() {
     let unshared = UnionCreateRequest { target: 104, ..CREATE };
     assert_eq!(ask(&mut game, 0, unshared), [failure(reason::NOT_SHARED)]);
     let host = game.e(0);
+    super::super::jobs::dress_for_test(game.app.world_mut(), host, 2);
+    assert_eq!(ask(&mut game, 0, CREATE), [failure(reason::INVALID_USER)], "a thief and a player without outfit");
+    game.app.world_mut().entity_mut(host).remove::<super::super::jobs::Career>();
     game.app.world_mut().entity_mut(host).insert(bag(&[]));
     assert_eq!(ask(&mut game, 0, CREATE), [failure(reason::NO_TICKET)]);
     game.send(0, UnionInviteRequest { target: 102 });

@@ -15,7 +15,7 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{drop, EntityReference, GameEntity, Health, Mana};
 use rand::RngExt;
-use silkroad_definitions::rarity::EntityRarityType;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use crate::sync::{SynchronizationCollector, Update};
 use silkroad_protocol::combat::{ActionType, PerformActionUpdate, SkillRelease};
 use crate::event::{ DamageHitInstance, DamageReceiveEvent, SkillDefinition};
@@ -582,16 +582,7 @@ pub(crate) fn action(
 
                 // Read official Silkroad `mc` (Multi-Hit Count) from RefSkill params (e.g. SKILL_CH_SWORD_BASE_01 = 2 hits,
                 // SKILL_EU_AXE_BASE_01 = 2 hits, SKILL_EU_DAGGER_BASE_01 = 2 hits) so 2nd/3rd swings play sound & deal damage.
-                let hit_count = action
-                    .parameter
-                    .skill
-                    .params
-                    .iter()
-                    .find_map(|p| match *p {
-                        SkillParam::Chain { unknown, .. } if unknown > 1 => Some(unknown.min(8) as usize),
-                        _ => None,
-                    })
-                    .unwrap_or(1);
+                let hit_count = hit_count(action.parameter.skill);
                 if action.chain_depth == 0 && skill.mastery.is_some(){
                     if let Ok(mut player)=players.get_mut(entity){
                         player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
@@ -652,6 +643,7 @@ pub(crate) fn action(
                         });
                     }
                     cmd.write_message(DamageReceiveEvent {
+                        pet: None,
                         primary,
                         source: EntityReference(entity, *game_entity),
                         target: victim,
@@ -696,6 +688,14 @@ fn physical_and_magical_scaling(){
     assert_eq!(attack_profile(8,44),(true,44));
     assert_eq!(attack_profile(10,167),(true,167));
 }
+fn hit_count(skill: &silkroad_data::skilldata::RefSkillData) -> usize {
+    let hits = skill.params.iter().find_map(|p| match *p {
+        SkillParam::Chain { unknown, .. } if unknown > 1 => Some(unknown.min(8) as usize),
+        _ => None,
+    });
+    hits.unwrap_or(1)
+}
+
 struct ComputedHit {
     amount: u32,
     is_crit: bool,
@@ -703,6 +703,35 @@ struct ComputedHit {
     is_knockdown: bool,
     is_knockback: bool,
     threat_pct: u64,
+}
+
+/// The hits of an attack pet. It strikes like a common monster of its level.
+pub(crate) fn companion_hits(
+    pet: &GameEntity,
+    skill: &silkroad_data::skilldata::RefSkillData,
+    target: &GameEntity,
+    monster: &Monster,
+    status: Option<&ActiveStatusEffects>,
+) -> (Vec<DamageHitInstance>, u64) {
+    let strength = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+    let mut threat = 100;
+    let hits = (0..hit_count(skill))
+        .map(|_| {
+            let hit = compute_combat_damage(
+                pet, skill, None, Some(&strength), None, None, None, None,
+                target, Some(monster), None, None, None, None, status,
+            );
+            threat = hit.threat_pct;
+            DamageHitInstance {
+                amount: hit.amount,
+                is_crit: hit.is_crit,
+                is_blocked: hit.is_blocked,
+                is_knockdown: hit.is_knockdown,
+                is_knockback: hit.is_knockback,
+            }
+        })
+        .collect();
+    (hits, threat)
 }
 
 #[allow(clippy::too_many_arguments)]

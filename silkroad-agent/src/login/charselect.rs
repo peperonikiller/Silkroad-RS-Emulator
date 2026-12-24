@@ -9,6 +9,7 @@ use crate::comp::skill::Hotbar;
 use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Playing};
 use crate::game::companions::PetKeeper;
+use crate::game::jobs::Career;
 use crate::config::{ConfiguredMastery, GameConfig, MasteryConfig};
 use crate::ext::{CharacterPersistenceResource, DbPool, EntityIdPool, Navmesh};
 use crate::game::block_list::BlockList;
@@ -18,7 +19,7 @@ use crate::game::starter_gear::StarterGearResource;
 use crate::input::PlayerInputEvent;
 use crate::login::job_distribution::JobDistribution;
 use crate::event::ClientDisconnectedEvent;
-use crate::login::{jobs, names, CharacterJoining, CharacterSelect};
+use crate::login::{jobs, names, CharacterJoining, CharacterSelect, Loaded};
 use crate::population::{LoginQueue, ReservationError};
 use crate::server_plugin::ServerId;
 use crate::sync::LastSynchronizedEquipment;
@@ -46,7 +47,7 @@ use silkroad_protocol::inventory::{
     BagContent, InventoryItemData, RentInfo,
 };
 use silkroad_protocol::skill::{HotbarItem, MasteryData, SkillData};
-use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart, JobInformation};
+use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart};
 use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState};
 use silkroad_protocol::PackedSilkroadTime;
 use silkroad_starter_gear::{StarterGear, StarterGearSelectionError, StarterSelection};
@@ -280,6 +281,7 @@ pub(crate) fn handle_join(
         let pool = (*pool).clone();
         let use_blocks = settings.systems.block_list;
         let companions = settings.systems.companions;
+        let jobs = settings.systems.jobs;
         let receiver = progression.enqueue_join(&task_creator, owner.user_id, async move {
             let character = character_persistence.world_join(owner, &name).await?;
             let chest = match load_account_chest(&pool, owner.user_id).await {
@@ -300,7 +302,16 @@ pub(crate) fn handle_join(
             } else {
                 None
             };
-            Ok((character, chest, blocks, pets))
+            // Without its career the character plays on, but as if it had no job.
+            let career = if jobs {
+                crate::game::jobs::load(&pool, character.id)
+                    .await
+                    .inspect_err(|error| warn!(character_id = character.id, %error, "Failed to load the job"))
+                    .ok()
+            } else {
+                None
+            };
+            Ok(Loaded { character, chest, blocks, pets, career })
         });
         cmd.entity(entity).insert(CharacterJoining { name: pending_name, result: receiver });
     }
@@ -315,7 +326,7 @@ pub(crate) fn handle_character_join_received(
     navmesh: Res<Navmesh>,
 ) {
     for (entity, client, playing, mut joining) in query.iter_mut() {
-        let (mut loaded, loaded_chest, blocks, pets) = match joining.result.try_recv() {
+        let Loaded { character: mut loaded, chest: loaded_chest, blocks, pets, career } = match joining.result.try_recv() {
             Ok(Ok(data)) => data,
             Ok(Err(WorldJoinError::NotFound)) => {
                 client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
@@ -441,6 +452,7 @@ pub(crate) fn handle_character_join_received(
             &starter_quests,
             &blocks,
             pets.as_ref(),
+            career.as_ref(),
         );
         send_spawn_extras(client, game_entity.unique_id, &macro_session);
         let mut quest_session = QuestSession::default();
@@ -472,6 +484,9 @@ pub(crate) fn handle_character_join_received(
         }
         if let Some(pets) = pets {
             cmd.entity(entity).insert(pets);
+        }
+        if let Some(career) = career {
+            cmd.entity(entity).insert(career);
         }
     }
 }
@@ -659,6 +674,7 @@ pub(crate) fn send_spawn(
     starter_quests: &StarterQuests,
     blocks: &BlockList,
     pets: Option<&PetKeeper>,
+    career: Option<&Career>,
 ) -> Vec<silkroad_protocol::quest::QuestMapMarker> {
     client.send(CharacterSpawnStart);
 
@@ -757,11 +773,9 @@ pub(crate) fn send_spawn(
         position.as_standing(),
         entity_state,
         character_data.name.clone(),
-        JobInformation::empty(),
+        Career::information(career, user.job),
         0,
-        0,
-        false,
-        0,
+        None,
         0xFF,
         user.id as u32,
         user.permissions.can_open_console(),

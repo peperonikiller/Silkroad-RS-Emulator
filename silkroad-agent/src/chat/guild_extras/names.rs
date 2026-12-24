@@ -77,6 +77,7 @@ pub(super) fn refresh(
     mut plates: ResMut<Plates>,
     owners: Query<&Player>,
     models: Query<&GameEntity, Seen>,
+    sides: crate::game::jobs::Sides,
     viewers: Query<(Entity, &Client, &Visibility), Without<Recovery>>,
 ) {
     plates.enabled = true;
@@ -106,6 +107,10 @@ pub(super) fn refresh(
         }
     }
     for (entity, plate) in changed {
+        // A job outfit hides the guild. Without it the character appears anew.
+        if sides.dressed(entity) {
+            continue;
+        }
         let Ok(model) = models.get(entity) else { continue };
         for (viewer, client, view) in &viewers {
             // The client crashes on a character that it has not been shown.

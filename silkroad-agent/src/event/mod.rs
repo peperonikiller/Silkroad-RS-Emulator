@@ -43,6 +43,8 @@ pub(crate) struct DamageReceiveEvent {
     pub attack: SkillDefinition,
     pub hits: Vec<DamageHitInstance>,
     pub threat_pct: u64,
+    /// World ID of the pet that strikes for `source`. It is shown as the attacker.
+    pub pet: Option<u32>,
 }
 
 #[derive(Message)]

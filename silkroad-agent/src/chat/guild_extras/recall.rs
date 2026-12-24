@@ -172,6 +172,7 @@ type Member = (
     &'static mut GoalTracker,
     &'static mut AgentStateQueue,
     (Has<PendingReturnScroll>, Has<ReturnPointSave>, Has<Moving>, Has<PerformingSkill>, Has<Dead>),
+    Option<&'static crate::game::companions::PetKeeper>,
 );
 
 /// The rest is the same as for a return scroll: moving, casting or damage
@@ -198,7 +199,7 @@ pub(super) fn answers(
         if answer.accept != 1 {
             continue;
         }
-        let Ok((client, player, health, position, bag, status, mut goals, mut states, blocked)) = members.get_mut(entity)
+        let Ok((client, player, health, position, bag, status, mut goals, mut states, blocked, pets)) = members.get_mut(entity)
         else {
             continue;
         };
@@ -209,6 +210,8 @@ pub(super) fn answers(
             && !bag.busy()
             && !exchanges.busy(entity)
             && !status.is_action_blocked()
+            // The same rule as for a return scroll.
+            && !pets.is_some_and(crate::game::companions::PetKeeper::has_cargo)
             && blocked == (false, false, false, false, false)
             && started.insert(entity);
         if !free {

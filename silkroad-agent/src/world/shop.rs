@@ -81,7 +81,9 @@ mod tests {
             assert!(product.common.service);
             let kind = ObjectType::from_type_id(&product.common.type_id);
             assert!(
-                matches!(kind, Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Consumable(_)))),
+                matches!(kind, Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Consumable(_))))
+                    // Transport scrolls.
+                    || product.common.type_id == silkroad_definitions::TypeId(3, 2, 1, 4),
                 "invalid product {} at {key:?}",
                 product.common.id
             );
@@ -101,7 +103,7 @@ mod tests {
     fn merchant_catalog_preserves_slots_and_package_costs() {
         let catalog = catalog();
         // Eight guild managers sell the recall scroll besides the goods for gold and tokens.
-        assert_eq!(catalog.len(), 5728 + 8);
+        assert_eq!(catalog.len(), 5801 + 8);
         let scroll = &catalog[&(2021, 1, 0)];
         assert_eq!((scroll.item_id, scroll.gold, scroll.guild_points), (9267, 100_000, 1_000));
         assert!(scroll.tokens.is_empty());

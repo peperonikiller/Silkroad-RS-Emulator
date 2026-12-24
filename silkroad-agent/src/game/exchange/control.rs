@@ -17,6 +17,7 @@ const BUSY: u16 = 0x181E;
 const EXPIRED: u16 = 0x1826;
 const MISSING: u16 = 0x1827;
 const DECLINED: u16 = 0x1828;
+const OTHER_JOB: u16 = 0x189E;
 const ABORTED: u16 = 0x182B;
 const CANCELLED: u16 = 0x182C;
 
@@ -25,6 +26,7 @@ pub(super) struct Trader<'a> {
     pub account: i32,
     pub accepts: bool,
     pub blocked: bool,
+    pub side: Option<silkroad_protocol::world::JobType>,
     pub inventory: &'a Inventory,
     pub gold: u64,
 }
@@ -76,6 +78,10 @@ fn validate(view: &impl View, [a, b]: [Entity; 2]) -> Result<[Trader<'_>; 2], u1
     }
     if left.blocked || right.blocked {
         return Err(BUSY);
+    }
+    // Players in different outfits, or with only one of them in an outfit.
+    if left.side != right.side {
+        return Err(OTHER_JOB);
     }
     if !right.accepts {
         return Err(DECLINED);
@@ -293,6 +299,7 @@ mod tests {
                 account: if entity == a { 1 } else { self.account },
                 accepts: self.enabled,
                 blocked: self.blocked,
+                side: None,
                 inventory: &self.bag,
                 gold: 60,
             })

@@ -519,6 +519,12 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     app.world_mut().resource_mut::<Directory>().0.insert(one, (9, "Dusk".into()));
     app.update();
     assert_eq!(received::<GuildPlate>(&two_peer), [GuildPlate::new(1, 9, "Dusk".into(), "Ace".into(), 0)]);
+    // A job outfit hides the guild from everybody.
+    crate::game::jobs::dress_for_test(app.world_mut(), one, 2);
+    app.world_mut().resource_mut::<Directory>().0.insert(one, (9, "Dawn".into()));
+    app.update();
+    assert!(two_peer.sent().is_none());
+    app.world_mut().entity_mut(one).remove::<crate::game::jobs::Career>();
     app.world_mut().resource_mut::<Directory>().0.remove(&one);
     app.update();
     assert_eq!(received::<GuildPlateGone>(&two_peer), [GuildPlateGone { uid: 1 }]);

@@ -45,6 +45,7 @@ From the client text:
 
 - The ticket is taken when the other leader accepts, for a new union and for each further party. The players are linked after the database has stored it. If a party ends in that moment, the ticket is used up.
 - Only the host leader can invite. The three option bits are kept and shown, but have no effect.
+- Both leaders must be on the same job side, as inside a party. Otherwise the answer is the one for an invalid player.
 - An invitation ends after 30 seconds. The target must be in view.
 - Positions are sent once per second.
 - A dead leader cannot ask, accept or leave.

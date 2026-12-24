@@ -11,6 +11,7 @@ Switch: `target-support`. The key "Target support" (`UIIT_STT_ASSIST_TARGET`) se
 
 - The other player must be a visible player within the distance for selecting. The player who asks must be alive.
 - The target must be a living monster. The server then handles the request like an ordinary selection of that monster, with all its checks.
+- Pets and transports are never handed over, and asking about one does nothing. A monster that an attack pet fights can be handed over like any other.
 - Otherwise nothing happens and nothing is sent.
 
 ## Inferred

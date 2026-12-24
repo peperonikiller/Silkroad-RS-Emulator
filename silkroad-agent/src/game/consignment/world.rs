@@ -196,6 +196,7 @@ pub(super) fn serve(
     mut bags: Query<&mut PlayerInventory>,
     npcs: Query<(&GameEntity, &Position), With<NPC>>,
     exchanges: Res<Exchanges>,
+    careers: Query<(), With<crate::game::jobs::Career>>,
     mut store: Store,
     mut lists: MessageReader<PlayerInputEvent<ConsignmentList>>,
     mut requests: MessageReader<PlayerInputEvent<Command>>,
@@ -308,6 +309,8 @@ pub(super) fn serve(
         });
         if !near
             || bag.busy()
+            // "While assuming a Job, you cannot engage in consignment." (00D2E8D1)
+            || (careers.contains(player) && crate::game::jobs::side_of(&bag).is_some())
             || exchanges.busy(player)
             || trader.health.is_dead()
             || trader.leaving

@@ -258,6 +258,10 @@ fn a_change_needs_the_market_npc_and_a_free_bag() {
     test.app.world_mut().get_mut::<PlayerInventory>(test.player).unwrap().quest_pending = false;
     test.app.world_mut().get_mut::<Health>(test.player).unwrap().current_health = 0;
     assert!(refused(&mut test));
+    test.app.world_mut().get_mut::<Health>(test.player).unwrap().current_health = 100;
+    crate::game::jobs::dress_for_test(test.app.world_mut(), test.player, 3);
+    assert!(refused(&mut test), "a job outfit");
+    assert!(test.app.world().resource::<Pending>().writes.is_empty());
     for listings in [vec![], vec![1, 1], (0..11).collect()] {
         test.send(Command::Settle(ConsignmentSettle { listings }));
         assert!(matches!(test.next(), ConsignmentSettleResponse::Failure { .. }));

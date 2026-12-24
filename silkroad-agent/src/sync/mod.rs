@@ -179,7 +179,7 @@ impl SynchronizationCollector {
         self.sender.send(update).expect("The receiver should still be alive.");
     }
 
-    fn collect_updates(&mut self) -> Vec<Update> {
+    pub(crate) fn collect_updates(&mut self) -> Vec<Update> {
         self.receiver
             .lock()
             .expect("Should not be poisoned")

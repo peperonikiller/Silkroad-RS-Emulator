@@ -311,3 +311,21 @@ async fn one_lease_at_a_time() -> Result<(), sqlx::Error> {
     assert!(!permitted(&mut tx, 1, 2).await?, "the right was taken away");
     tx.rollback().await
 }
+
+#[test]
+fn a_job_outfit_keeps_the_storage_closed() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = member(&mut app);
+    ask(&mut app, player, StorageOpen { npc: MANAGER });
+    // Dressed while the database was still busy.
+    crate::game::jobs::dress_for_test(app.world_mut(), player, 2);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.world_mut().resource_mut::<Openings>().0[0].result = rx;
+    assert!(tx.send(room()).is_ok());
+    app.update();
+    assert_eq!(opened(&peer), StorageOpened::failure(JOB_OUTFIT));
+    ask(&mut app, player, StorageOpen { npc: MANAGER });
+    assert_eq!(opened(&peer), StorageOpened::failure(JOB_OUTFIT));
+    assert!(!is_open(&app, player) && app.world().resource::<Openings>().0.is_empty());
+}

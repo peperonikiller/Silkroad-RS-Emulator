@@ -83,6 +83,8 @@ pub mod error {
     pub const INVALID_HOST_STATE: u16 = 0x3C2B;
     pub const RIDING: u16 = 0x3C34;
     pub const NAME_NOT_ALLOWED: u16 = 0x3C38;
+    /// "Cannot open a stall under job status." (00CD732D)
+    pub const JOB_OUTFIT: u16 = 0x3C3B;
     pub const ITEM_LOCKED: u16 = 0x3C56;
 }
 

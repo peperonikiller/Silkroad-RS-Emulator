@@ -288,6 +288,45 @@ fn an_unreachable_database_changes_nothing() {
     assert_eq!((game.bag(), game.disconnected()), ((false, 2), false));
 }
 
+#[test]
+fn a_new_alias_costs_a_permit_and_is_shown_at_once() {
+    let mut game = game();
+    let player = game.player;
+    let permit = || bag(&[(20, ticket(3, Kind::Alias.permits()[0], 1))]);
+    game.app.world_mut().entity_mut(player).insert((permit(), Career::default()));
+    let no_alias = RenameResponse::failure(JOB_ALIAS, START, reason::NO_ALIAS);
+    game.send(JOB_ALIAS, START, None);
+    assert_eq!(game.answers(), [no_alias.clone()]);
+    crate::game::jobs::dress_for_test(game.app.world_mut(), player, 2);
+    game.send(JOB_ALIAS, START, None);
+    assert_eq!(game.answers(), [no_alias], "without a job the alias does not count");
+    game.app.world_mut().get_mut::<Player>(player).unwrap().user.job = 2;
+    for (kind, code) in [
+        (JOB_ALIAS, reason::OUTFIT_WORN),
+        (CHARACTER_NAME, reason::OUTFIT_WORN),
+        (GUILD_NAME, reason::GUILD_OUTFIT_WORN),
+    ] {
+        game.send(kind, START, None);
+        assert_eq!(game.answers(), [RenameResponse::failure(kind, START, code)]);
+    }
+    game.app.world_mut().entity_mut(player).insert(permit());
+    game.send(JOB_ALIAS, CHECK, Some("x"));
+    assert_eq!(game.answers(), [RenameResponse::failure(JOB_ALIAS, CHECK, reason::ALIAS_UNAVAILABLE)]);
+    game.send(JOB_ALIAS, CHECK, Some("Shade"));
+    game.settle(Outcome::Done);
+    assert_eq!(game.answers(), [RenameResponse::success(JOB_ALIAS, CHECK, "Shade")]);
+    game.send(JOB_ALIAS, CONFIRM, None);
+    game.settle(Outcome::Done);
+    let mut packets: Vec<_> = std::iter::from_fn(|| game.peer.sent()).collect();
+    assert_eq!(packets.pop().unwrap().into_packet::<JobResponse>().ok(), Some(JobResponse::alias("Shade".into())));
+    assert_eq!(
+        packets.pop().unwrap().into_packet::<RenameResponse>().ok(),
+        Some(RenameResponse::success(JOB_ALIAS, CONFIRM, ""))
+    );
+    assert_eq!(game.app.world().get::<Career>(player).unwrap().alias(), Some("Shade"));
+    assert_eq!((game.bag(), game.disconnected()), ((false, 0), false));
+}
+
 #[tokio::test]
 #[ignore = "requires SILKROAD_TEST_DATABASE_URL, uses temporary tables that are rolled back"]
 async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
@@ -309,6 +348,8 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
          INSERT INTO consignment_listings VALUES(1,true),(2,false);
          CREATE TEMP TABLE local_guild_storage(guild_id int,holder int,held_until timestamptz) ON COMMIT DROP;
          INSERT INTO local_guild_storage VALUES(1,1,now()+interval '1 minute');
+         CREATE TEMP TABLE character_jobs(character_id int primary key,server_id int,alias text) ON COMMIT DROP;
+         INSERT INTO character_jobs VALUES(2,1,'Shade');
          CREATE TEMP TABLE local_guild_member(guild_id int,character_id int,grade int) ON COMMIT DROP;
          INSERT INTO local_guild_member VALUES(1,1,3),(1,2,1);",
     )
@@ -334,6 +375,12 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
     assert_eq!(write(&mut tx, Kind::Character, 1, "tAKEN", permit()).await?, taken);
     assert_eq!(write(&mut tx, Kind::Character, 1, "Old", permit()).await?, taken);
     assert_eq!(refusal(&mut tx, Kind::Character, 1, "OLD").await?, None);
+    assert_eq!(refusal(&mut tx, Kind::Character, 1, "shade").await?, Some(reason::NAME_UNAVAILABLE), "an alias");
+    assert_eq!(refusal(&mut tx, Kind::Alias, 1, "").await?, Some(reason::NO_ALIAS));
+    assert_eq!(refusal(&mut tx, Kind::Alias, 2, "SHADE").await?, None);
+    for used in ["Shade", "old"] {
+        assert_eq!(refusal(&mut tx, Kind::Alias, 2, used).await?, Some(reason::ALIAS_UNAVAILABLE), "{used}");
+    }
     assert_eq!(write(&mut tx, Kind::Character, 1, "Elsewhere", permit()).await?, Outcome::Done);
     let left: i16 = sqlx::query_scalar("SELECT amount FROM character_items").fetch_one(&mut *tx).await?;
     assert_eq!(left, 1);

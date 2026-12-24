@@ -48,6 +48,9 @@ impl WorldData {
         let characters = load_character_map(media_pk2)?;
         let items = load_item_map(media_pk2)?;
         crate::game::alchemy::stones::load(media_pk2)?;
+        if let Err(error) = crate::game::jobs::load_tables(media_pk2) {
+            tracing::warn!(%error, "Job tables are missing. Nobody can be promoted.");
+        }
         crate::game::crafting::catalog::load(media_pk2, &items);
         crate::game::consignment::catalog::load(media_pk2);
         let mut shop_group = Vec::new();
@@ -236,7 +239,7 @@ mod tests {
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_POTION"), 0x0407);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_WAREHOUSE_M"), 0x0D);
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_ARMOR"), 0x07);
-        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_EVENT_KISAENG2"), 0xC_0000_0005);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_EVENT_KISAENG2"), 0x1C_0000_0005);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_SOLDIER_EAST1"), 0x05);
         assert_eq!(
             WorldData::compute_npc_option_mask(false, "NPC_KT_GACHA_MACHINE"),

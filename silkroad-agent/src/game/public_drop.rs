@@ -21,6 +21,8 @@ pub(crate) fn check(item: &Item) -> Result<(), InventoryOperationError> {
         || matches!(ObjectType::from_type_id(&reference.common.type_id), Some(ObjectType::Item(ObjectItem::Pet(_))))
         || crate::game::quest::is_quest_item(item)
         || crate::game::companions::is_used_scroll(item)
+        // They belong into a transport, and the ground spawn has one more field.
+        || crate::game::companions::is_trade_goods(reference)
         || !matches!(
             item.type_data,
             ItemTypeData::Equipment { .. } | ItemTypeData::Consumable { amount: 1.. }

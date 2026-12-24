@@ -1,6 +1,7 @@
 //! The pet in the world. It has no entity of its own: the owner's session
 //! drives it, and every player who sees the owner sees the pet.
-use super::pet::{may_be_carried, Pet, PetKeeper};
+use super::combat::Fight;
+use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
 use super::*;
 use crate::agent::component::Agent;
 use crate::agent::system::{may_pick_up, receive_pickup, PARTY_PICKUP_RANGE_SQUARED};
@@ -10,8 +11,7 @@ use crate::comp::inventory::PlayerInventory;
 use crate::comp::net::Client;
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
-use crate::comp::visibility::Visibility;
-use crate::comp::{EntityReference, GameEntity, Health};
+use crate::comp::{GameEntity, Health};
 use crate::ext::{DbPool, EntityIdPool};
 use crate::game::exchange::Exchanges;
 use crate::game::party::Parties;
@@ -24,15 +24,11 @@ use cgmath::{InnerSpace, Vector2};
 use silkroad_data::DataEntry;
 use silkroad_game_base::{GlobalPosition, Heading, ItemTypeData, SpawningState};
 use silkroad_protocol::inventory::{
-    InventoryItemData, InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData,
-    PetScrollState, RentInfo,
+    InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData, RentInfo,
 };
 use silkroad_protocol::mounts::{CompanionResponse, COMPANION_PICKUP};
-use silkroad_protocol::movement::{
-    EntityMovementState, MovementDestination, MovementSource, MovementType, PlayerMovementResponse,
-};
-use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
-use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState, InteractOptions};
+use silkroad_protocol::movement::{MovementDestination, MovementSource, PlayerMovementResponse};
+use silkroad_protocol::world::JobType;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -43,7 +39,7 @@ const REACH: f32 = 15.0;
 const FOLLOW_FROM: f32 = 50.0;
 const FOLLOW_TO: f32 = 20.0;
 const RETARGET: f32 = 30.0;
-const LOST: f32 = 700.0;
+pub(super) const LOST: f32 = 700.0;
 /// Local choice: a drop that cannot be reached in this time is given up.
 const PICKUP_TIME: Duration = Duration::from_secs(10);
 
@@ -56,46 +52,71 @@ const TRY_LATER: u16 = 0x1813;
 const CANNOT_BE_PICKED: u16 = 0x1839;
 const PET_BAG_FULL: u16 = 0x18b4;
 
-struct Job {
+pub(super) struct Job {
     drop: Entity,
     uid: u32,
     until: Duration,
 }
 
-struct Active {
-    pet: u64,
-    owner: GameEntity,
-    object: GameEntity,
-    position: Position,
-    destination: Option<GlobalPosition>,
-    speed: Agent,
-    hp: u32,
-    job: Option<Job>,
-    viewers: HashSet<Entity>,
+pub(super) struct Active {
+    pub pet: u64,
+    pub kind: Kind,
+    /// The outfit of the owner. Clients read the owner only at the first sight.
+    pub side: Option<JobType>,
+    pub owner: GameEntity,
+    pub object: GameEntity,
+    pub position: Position,
+    pub destination: Option<GlobalPosition>,
+    pub speed: Agent,
+    pub hp: u32,
+    pub job: Option<Job>,
+    pub viewers: HashSet<Entity>,
     /// The owner's client still has a window for this ID from before a reload.
-    stale: Option<u32>,
+    pub stale: Option<u32>,
     /// Not shown anywhere. Coming back needs a fresh ID.
-    hidden: bool,
+    pub hidden: bool,
     /// Play the summon effect for everybody who sees the first spawn.
-    fresh: bool,
-    ending: bool,
-    lost: bool,
+    pub fresh: bool,
+    pub ending: bool,
+    pub lost: bool,
     /// Summoned after its time ran out, only to hand over its bag.
-    farewell: bool,
+    pub farewell: bool,
+    pub fight: Fight,
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct Companions(HashMap<Entity, Active>);
+pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
-    pub(super) fn active(&self, owner: Entity) -> Option<u64> {
-        self.0.get(&owner).map(|active| active.pet)
+    pub(super) fn active(&self, owner: Entity, kind: Kind) -> Option<u64> {
+        self.0.get(&(owner, kind)).map(|active| active.pet)
     }
 
-    /// World ID and number of the pet that the owner's client can talk about.
-    pub(super) fn shown_to_owner(&self, owner: Entity) -> Option<(u32, u64)> {
-        let active = self.0.get(&owner).filter(|active| !active.ending && active.viewers.contains(&owner))?;
-        Some((active.object.unique_id, active.pet))
+    fn known(&self, owner: Entity) -> impl Iterator<Item = &Active> {
+        let known = move |active: &&Active| !active.ending && active.viewers.contains(&owner);
+        Kind::ALL.into_iter().filter_map(move |kind| self.0.get(&(owner, kind))).filter(known)
+    }
+
+    /// The pet behind a world ID that the owner's client can talk about.
+    pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.pet)
+    }
+
+    /// The world ID of a pet, if the owner's client knows it.
+    pub(super) fn shown_pet(&self, owner: Entity, pet: u64) -> Option<u32> {
+        self.known(owner).find(|active| active.pet == pet).map(|active| active.object.unique_id)
+    }
+
+    pub(super) fn get_mut(&mut self, owner: Entity, kind: Kind) -> Option<&mut Active> {
+        self.0.get_mut(&(owner, kind))
+    }
+
+    pub(super) fn of_kind(&mut self, kind: Kind) -> impl Iterator<Item = (&(Entity, Kind), &mut Active)> {
+        self.0.iter_mut().filter(move |((_, active), _)| *active == kind)
+    }
+
+    pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<GlobalPosition> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position.position())
     }
 
     pub(super) fn summon(
@@ -106,12 +127,14 @@ impl Companions {
         pet: &Pet,
         ids: &mut EntityIdPool,
     ) -> bool {
-        if self.0.contains_key(&owner) {
+        if self.0.contains_key(&(owner, pet.kind)) {
             return false;
         }
         let Some(unique_id) = ids.request_id() else { return false };
         let active = Active {
             pet: pet.id,
+            kind: pet.kind,
+            side: None,
             owner: entity,
             object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
             position,
@@ -126,21 +149,24 @@ impl Companions {
             ending: false,
             lost: false,
             farewell: pet.expired(),
+            fight: Fight::default(),
         };
-        self.0.insert(owner, active);
+        self.0.insert((owner, pet.kind), active);
         true
     }
 
-    pub(super) fn dismiss(&mut self, owner: Entity) {
-        if let Some(active) = self.0.get_mut(&owner) {
-            active.ending = true;
+    pub(super) fn dismiss(&mut self, owner: Entity, uid: u32) {
+        for kind in Kind::ALL {
+            if let Some(active) = self.0.get_mut(&(owner, kind)).filter(|active| active.object.unique_id == uid) {
+                active.ending = true;
+            }
         }
     }
 }
 
 impl Active {
     /// Set a new destination. Returns the message for everybody who sees it.
-    fn head_to(&mut self, target: GlobalPosition) -> PlayerMovementResponse {
+    pub(super) fn head_to(&mut self, target: GlobalPosition) -> PlayerMovementResponse {
         self.destination = Some(target);
         let (from, to) = (self.position.position().to_local(), target.to_local());
         PlayerMovementResponse::new(
@@ -180,26 +206,32 @@ impl Active {
         if flat(goal, owner.position()) <= limit {
             return None;
         }
-        let back = self.position.position().0 - owner.position().0;
-        Some(GlobalPosition(owner.position().0 + back.normalize_to(FOLLOW_TO)))
+        Some(beside(owner.position(), self.position.position(), FOLLOW_TO))
     }
 }
 
-fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
+/// A place at this distance from `goal` on the side of `from`.
+pub(super) fn beside(goal: GlobalPosition, from: GlobalPosition, distance: f32) -> GlobalPosition {
+    let back = from.0 - goal.0;
+    // Both can be the same place, and that has no side.
+    if back.magnitude2() < 1.0 { goal } else { GlobalPosition(goal.0 + back.normalize_to(distance)) }
+}
+
+pub(super) fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
     Vector2::new(a.0.x - b.0.x, a.0.z - b.0.z).magnitude()
 }
 
 #[derive(QueryData)]
 #[query_data(mutable)]
-pub(crate) struct Collector {
-    client: &'static Client,
-    entity: &'static GameEntity,
-    player: &'static Player,
-    health: &'static Health,
-    position: &'static Position,
-    inventory: &'static mut PlayerInventory,
-    gold: &'static mut GoldPouch,
-    keeper: Option<&'static mut PetKeeper>,
+pub(super) struct Collector {
+    pub(super) client: &'static Client,
+    pub(super) entity: &'static GameEntity,
+    pub(super) player: &'static Player,
+    pub(super) health: &'static Health,
+    pub(super) position: &'static Position,
+    pub(super) inventory: &'static mut PlayerInventory,
+    pub(super) gold: &'static mut GoldPouch,
+    pub(super) keeper: Option<&'static mut PetKeeper>,
 }
 
 pub(super) fn advance(
@@ -224,8 +256,9 @@ pub(super) fn advance(
         if uid == 0 {
             continue;
         }
-        let shown = companions.shown_to_owner(event.player).is_some_and(|(pet, _)| pet == vehicle);
-        let Some(active) = companions.0.get_mut(&event.player).filter(|_| shown) else {
+        let shown = companions.shown_to_owner(event.player, vehicle);
+        let pet = companions.0.get_mut(&(event.player, Kind::Pickup));
+        let Some(active) = pet.filter(|active| Some(active.pet) == shown) else {
             refuse(NOT_POSSIBLE);
             continue;
         };
@@ -252,7 +285,7 @@ pub(super) fn advance(
         active.job = Some(Job { drop: target, uid, until: time.elapsed() + PICKUP_TIME });
     }
 
-    for (&entity, active) in &mut companions.0 {
+    for (&(entity, _), active) in &mut companions.0 {
         if active.ending || active.hidden {
             continue;
         }
@@ -308,7 +341,7 @@ pub(super) fn advance(
                 }),
                 (Some(_), Err(_)) => {},
             }
-        } else {
+        } else if active.fight.prey.is_none() {
             target = active.follow(&owner_position);
         }
         if let Some(target) = target {
@@ -410,175 +443,4 @@ fn collect(
     drop.claimed = true;
     commands.entity(job.drop).despawn();
     Ok(())
-}
-
-type OwnerView<'a> =
-    (&'a Position, &'a GameEntity, &'a Player, &'a PlayerInventory, Option<&'a PetKeeper>, Has<Recovery>);
-
-/// Show, hide and remove pets. Loading players see nothing: the client builds
-/// its world first, and the pet follows once loading is finished.
-pub(super) fn replicate(
-    mut companions: ResMut<Companions>,
-    mut ids: ResMut<EntityIdPool>,
-    owners: Query<OwnerView>,
-    clients: Viewers,
-) {
-    companions.0.retain(|&entity, active| {
-        let owner = owners.get(entity).ok().filter(|(_, object, ..)| **object == active.owner);
-        let Some((position, _, player, inventory, keeper, recovering)) = owner else {
-            active.hide(&clients);
-            let _ = ids.return_id(active.object.unique_id);
-            return false;
-        };
-        let scroll = inventory
-            .items()
-            .find(|(_, item)| pet_id(item) == Some(active.pet))
-            .map(|(slot, _)| u8::from(slot));
-        let pet = keeper.and_then(|keeper| keeper.get(active.pet));
-        let (Some(pet), Some(scroll)) = (pet, scroll) else {
-            active.hide_from_owner(entity, &clients);
-            active.hide(&clients);
-            let _ = ids.return_id(active.object.unique_id);
-            return false;
-        };
-        if active.ending {
-            if let Some(client) = active.hide_from_owner(entity, &clients) {
-                client.send(PetScrollUpdate::new(scroll, &PetScrollState::Dismissed(pet.record())));
-            }
-            active.hide(&clients);
-            let _ = ids.return_id(active.object.unique_id);
-            return false;
-        }
-        if recovering || player.character.state != SpawningState::Finished {
-            if active.viewers.remove(&entity) {
-                active.stale = Some(active.object.unique_id);
-            }
-            active.hide(&clients);
-            return true;
-        }
-        if active.lost {
-            active.hide_from_owner(entity, &clients);
-            active.hide(&clients);
-        }
-        if active.hidden {
-            // Ask for the new ID first. The old one could come straight back.
-            let Some(unique_id) = ids.request_id() else { return true };
-            let _ = ids.return_id(active.object.unique_id);
-            active.object.unique_id = unique_id;
-            active.position = *position;
-            (active.hidden, active.lost) = (false, false);
-        }
-        let reference = EntityReference(entity, active.owner);
-        let mut visible = HashSet::new();
-        for (viewer, client, view, viewing) in &clients {
-            let sees = viewing.character.state == SpawningState::Finished
-                && (viewer == entity || view.entities_in_radius.contains(&reference));
-            if sees {
-                visible.insert(viewer);
-                if !active.viewers.contains(&viewer) {
-                    if viewer == entity {
-                        active.open_window(client, pet, scroll);
-                    }
-                    client.send(active.spawn(pet, player));
-                }
-            } else if active.viewers.contains(&viewer) {
-                client.send(EntityDespawn::new(active.object.unique_id));
-            }
-        }
-        if visible.contains(&entity) {
-            active.fresh = false;
-        }
-        active.viewers = visible;
-        true
-    });
-}
-
-type Viewers<'w, 's> =
-    Query<'w, 's, (Entity, &'static Client, &'static Visibility, &'static Player), Without<Recovery>>;
-
-impl Active {
-    fn hide(&mut self, clients: &Viewers) {
-        for viewer in self.viewers.drain() {
-            if let Ok((_, client, ..)) = clients.get(viewer) {
-                client.send(EntityDespawn::new(self.object.unique_id));
-            }
-        }
-        self.job = None;
-        self.destination = None;
-        self.hidden = true;
-    }
-
-    /// Close the pet window, then remove the model.
-    fn hide_from_owner<'c>(&mut self, owner: Entity, clients: &'c Viewers) -> Option<&'c Client> {
-        if !self.viewers.remove(&owner) {
-            return None;
-        }
-        let (_, client, ..) = clients.get(owner).ok()?;
-        let companion = self.object.unique_id;
-        client.send(CompanionUpdate { companion, change: CompanionChange::Removed });
-        client.send(EntityDespawn::new(companion));
-        Some(client)
-    }
-
-    fn open_window(&mut self, client: &Client, pet: &Pet, scroll_slot: u8) {
-        if let Some(companion) = self.stale.take() {
-            client.send(CompanionUpdate { companion, change: CompanionChange::Removed });
-        }
-        client.send(PetScrollUpdate::new(scroll_slot, &PetScrollState::Summoned(pet.record())));
-        let items = pet.bag.items().map(|(slot, item)| {
-            InventoryItemData::new(slot, RentInfo::Empty, crate::game::chest::build_item_content_data(item))
-        });
-        client.send(CompanionInfo {
-            companion: self.object.unique_id,
-            reference: self.object.ref_id,
-            hp: self.hp,
-            max_hp: self.hp,
-            settings: Some(pet.settings),
-            name: Some(pet.name.clone()),
-            inventory_size: pet.bag.size(),
-            items: Some(PetBagItems { items: items.collect() }),
-            unused: Some(0),
-            scroll_slot: Some(scroll_slot),
-        });
-    }
-
-    fn spawn(&self, pet: &Pet, owner: &Player) -> EntitySpawn {
-        let movement = match self.destination {
-            Some(target) => {
-                let local = target.to_local();
-                EntityMovementState::moving(
-                    MovementType::Running,
-                    local.0.id(),
-                    local.1.x.round().clamp(0.0, 1920.0) as u16,
-                    local.1.y.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16,
-                    local.1.z.round().clamp(0.0, 1920.0) as u16,
-                )
-            },
-            None => self.position.as_standing(),
-        };
-        EntitySpawn::new(EntityTypeSpawnData::AbilityPet {
-            ref_id: self.object.ref_id,
-            unique_id: self.object.unique_id,
-            position: self.position.as_protocol(),
-            movement,
-            entity_state: EntityState {
-                alive: AliveState::Alive,
-                unknown1: 0,
-                action_state: ActionState::None,
-                body_state: BodyState::None,
-                unknown2: 0,
-                walk_speed: self.speed.walking_speed,
-                run_speed: self.speed.running_speed,
-                berserk_speed: self.speed.berserk_speed,
-                active_buffs: vec![],
-            },
-            interaction_options: InteractOptions::None,
-            name: pet.name.clone(),
-            owner_name: owner.character.name.clone(),
-            // The appearance of a job is not shown for any player yet.
-            owner_job: 0,
-            owner: self.owner.unique_id,
-            spawn_event: u8::from(self.fresh),
-        })
-    }
 }

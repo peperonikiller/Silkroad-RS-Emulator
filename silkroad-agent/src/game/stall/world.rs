@@ -97,6 +97,7 @@ pub(super) struct Live<'w, 's> {
     clients: Query<'w, 's, &'static Client>,
     watchers: Query<'w, 's, (Entity, &'static Client, &'static Visibility), Without<Recovery>>,
     exchanges: Res<'w, Exchanges>,
+    careers: Query<'w, 's, &'static crate::game::jobs::Career>,
     #[cfg(feature = "riding-horses")]
     rides: Res<'w, crate::game::mounts::Rides>,
     commands: Commands<'w, 's>,
@@ -115,6 +116,20 @@ impl Live<'_, '_> {
         return self.rides.mounted(_player);
         #[cfg(not(feature = "riding-horses"))]
         false
+    }
+
+    fn outfit_worn(&self, player: Entity) -> bool {
+        self.careers.contains(player)
+            && self.bags.get(player).is_ok_and(|bag| crate::game::jobs::side_of(bag).is_some())
+    }
+
+    /// The name that others see. A job outfit hides the real one.
+    pub(super) fn shown_name(&self, player: Entity) -> Option<String> {
+        let alias = self.careers.get(player).ok().and_then(|career| career.alias());
+        match alias.filter(|_| self.outfit_worn(player)) {
+            Some(alias) => Some(alias.to_owned()),
+            None => self.peers.get(player).ok().map(|peer| peer.player.character.name.clone()),
+        }
     }
 
     /// Present, alive and not on the way out.
@@ -237,6 +252,9 @@ impl Stalls {
         let (title, greeting) = (title(&request.title)?, greeting(&request.greeting)?);
         if live.mounted(owner) {
             return Err(error::RIDING);
+        }
+        if live.outfit_worn(owner) {
+            return Err(error::JOB_OUTFIT);
         }
         let peer = live.free(owner)?;
         if peer.moving || peer.goal.is_some_and(GoalTracker::has_goal) || !is_town(peer.position.location().region()) {
@@ -380,7 +398,7 @@ impl Stalls {
                 async move { sale.commit(&pool).await },
             )
             .ok_or(error::BUSY)?;
-        let buyer_name = rows[1].player.character.name.clone();
+        let buyer_name = live.shown_name(buyer).unwrap_or_default();
         stall.selling_to = Some(buyer);
         live.hold(buyer, true);
         store.pending.0.push(Job { owner, buyer, buyer_name, slot, target, write, discarding: false });

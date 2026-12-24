@@ -38,6 +38,7 @@ use exp::LevelUpEvent;
 
 mod action;
 pub(crate) mod companions;
+pub(crate) mod jobs;
 pub(crate) mod alchemy;
 pub(crate) mod attendance;
 pub(crate) mod attack;
@@ -105,6 +106,7 @@ impl Plugin for GamePlugin {
         #[cfg(feature = "riding-horses")]
         mounts::install(app);
         companions::install(app);
+        jobs::install(app);
         prompts::install(app);
         block_list::install(app);
         union::install(app);

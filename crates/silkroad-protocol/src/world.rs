@@ -32,16 +32,15 @@ pub enum AliveState {
     Dead,
 }
 
+/// 1.696 has two jobs (00C0E3A7). Traders became hunters.
 #[derive(Clone, Eq, PartialEq, Copy, Serialize, ByteSize, Deserialize, Debug)]
 pub enum JobType {
     #[silkroad(value = 0)]
     None,
     #[silkroad(value = 1)]
-    Trader,
+    Hunter,
     #[silkroad(value = 2)]
     Thief,
-    #[silkroad(value = 3)]
-    Hunter,
 }
 
 #[derive(Clone, Eq, PartialEq, PartialOrd, Copy, Serialize, ByteSize, Deserialize, Debug)]

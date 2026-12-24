@@ -170,6 +170,7 @@ pub(super) fn tick(
                 }
                 for _ in 0..ticks {
                     out.write(DamageReceiveEvent {
+                        pet: None,
                         source: src,
                         target: dst,
                         primary: dst,
@@ -298,6 +299,7 @@ pub(super) fn auras(
                     amount.saturating_mul(100 - loss) / 100
                 };
                 out.write(DamageReceiveEvent {
+                    pet: None,
                     source: EntityReference(e, *id),
                     target,
                     primary: target,

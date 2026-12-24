@@ -2,7 +2,7 @@
 
 Switch: `renaming` under `[game.systems]`. Migration `20261227000017_mail_sender.sql` adds the character ID of the sender to letters.
 
-A player can change the name of their character, and a guild master the name of the guild. Both cost one permit. The Premium Service Manager in the towns (`NPC_CH_EVENT_KISAENG2`) shows both menu entries while the switch is on.
+A player can change the name of their character or their job alias, and a guild master the name of the guild. Each costs one permit. The alias also needs the switch `jobs`. The Premium Service Manager in the towns (`NPC_CH_EVENT_KISAENG2`) shows the menu entries while the switch is on.
 
 ## Messages
 
@@ -26,7 +26,11 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 | 1, 2, 8406 | No permit |
 | 8407 | Character name unavailable |
 | 8408 | Guild name unavailable |
+| 8409 | Not while the job outfit is worn |
+| 840A | Alias unavailable |
+| 840B | No job or no alias |
 | 8410, 8416 | In a party, in party matching or selling by consignment |
+| 8411 | No new guild name while the job outfit is worn |
 | 8412 | Only the guild master |
 
 ## Rules
@@ -36,6 +40,8 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - A player in a party, listed for party matching or with an open invitation cannot change the character name.
 - The same is true while the character has consignment listings. The transaction checks this again. A sold listing counts until its gold is collected.
 - Only the name from the last check can be confirmed, once. The NPC must be selected and close.
+- **Alias.** The character needs a job and an alias. The new alias follows the rules for a first alias and must differ from every other alias and character name on the server. A new character name must differ from every alias in the same way.
+- After a new alias the player stays in the game. The server sends the success and then `B533` with action 2, which sets the alias in the client (00DC89C0). Others see it when the outfit is put on.
 - If the result of the transaction is unknown, the bag stays locked and the player is disconnected.
 
 ## Where names are used
@@ -51,6 +57,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - After a character name change the server ends the session. No message is known that renames a character in a running client. The next login shows the new name everywhere.
 - A trade, an own or visited stall, the open guild storage and a vote for a new master in the own guild also stop a character name change. They use error 8410, whose text names only the party, party matching and consignment. After a crash the storage lease can stop it for up to five minutes.
 - A guild can be renamed during a vote.
+- The outfit also stops a new alias with 8409. The client text for it names the character name only.
 - Changing only upper and lower case of the own name is allowed.
 - If the database fails, the player sees the text for an unavailable name.
 - Requests from a dead player, from too far away or while the bag is being saved get no answer, because the client has no text for them.
@@ -60,8 +67,8 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - Friends who are online see the old name until their next login.
 - Academy members who are online see the old name until the academy list is sent again.
 - With `guild-extras` off, players nearby see the old guild name until the member leaves their view.
-- Kind 4, the job alias. The server has no aliases, so the NPC does not offer it and requests stay unanswered.
-- The errors for job suits, guild wars and fortresses, because the server has none of them yet.
+- A new character is not checked against aliases. It can take a name that somebody uses as an alias.
+- The errors for guild wars and fortresses, because the server has none of them yet.
 
 ## Test with the official client
 
@@ -72,3 +79,4 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 5. Answer a letter that the character sent before. It must arrive.
 6. Repeat with `ITEM_MALL_CHANGE_GUILD` as guild master with a second member online. Both guild windows must show the new name without a new login. With `guild-extras` on, a third player nearby must see it above both characters.
 7. Register an item for consignment and try the character name change. The client must refuse it. Take the item back and try again.
+8. With `jobs` on, give a hunter with an alias `ITEM_MALL_CHANGE_JOB_NAME`. Try it with the outfit on. The client must refuse. Take the outfit off, choose a new alias, and put the outfit on. Others must see the new alias.

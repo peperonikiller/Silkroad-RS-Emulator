@@ -6,7 +6,7 @@ use skrillax_stream::registry::PacketRegistryBuilder;
 
 pub const CHARACTER_NAME: u8 = 1;
 pub const GUILD_NAME: u8 = 2;
-/// The alias of a job. The server has none.
+/// The alias of a job (question at 0xdb7b92).
 pub const JOB_ALIAS: u8 = 4;
 
 /// Opens the window for the name.
@@ -19,12 +19,20 @@ pub const CONFIRM: u8 = 3;
 /// Menu entries of the NPC, as bits of its option mask.
 pub const NPC_MENU_BIT_CHARACTER_NAME: u8 = 34;
 pub const NPC_MENU_BIT_GUILD_NAME: u8 = 35;
-pub const NPC_MENU_MASK: u64 = 1 << NPC_MENU_BIT_CHARACTER_NAME | 1 << NPC_MENU_BIT_GUILD_NAME;
+pub const NPC_MENU_BIT_JOB_ALIAS: u8 = 36;
+pub const NPC_MENU_MASK: u64 = 1 << NPC_MENU_BIT_CHARACTER_NAME | 1 << NPC_MENU_BIT_GUILD_NAME | 1 << NPC_MENU_BIT_JOB_ALIAS;
 
 pub mod reason {
     pub const NO_PERMIT: u16 = 1;
     pub const NAME_UNAVAILABLE: u16 = 0x8407;
     pub const GUILD_NAME_UNAVAILABLE: u16 = 0x8408;
+    /// The name of a character cannot change under a job outfit. The client has
+    /// no text for an alias, so an alias uses this one too.
+    pub const OUTFIT_WORN: u16 = 0x8409;
+    pub const ALIAS_UNAVAILABLE: u16 = 0x840A;
+    pub const NO_ALIAS: u16 = 0x840B;
+    /// The name of a guild cannot change under a job outfit.
+    pub const GUILD_OUTFIT_WORN: u16 = 0x8411;
     /// In a party, listed for party matching or selling by consignment.
     pub const ENGAGED: u16 = 0x8410;
     pub const NOT_MASTER: u16 = 0x8412;

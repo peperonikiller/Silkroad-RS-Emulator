@@ -330,6 +330,7 @@ pub(super) fn requests(
     mut unions: ResMut<Unions>,
     mut parties: ResMut<Parties>,
     players: Query<PartyPeer>,
+    sides: super::jobs::Sides,
     bags: Query<&PlayerInventory>,
     prompts: Prompts,
     time: Res<Time<Real>>,
@@ -367,7 +368,7 @@ pub(super) fn requests(
                 .iter()
                 .find(|near| near.1.unique_id == target)
                 .and_then(|near| players.get(near.0).ok())
-                .filter(|guest| guest.ready() && host.ready() && guest.entity != sender)
+                .filter(|guest| guest.ready() && host.ready() && guest.entity != sender && sides.same(sender, guest.entity))
                 .ok_or(reason::INVALID_USER)?;
             let invite = unions.check(&parties, sender, guest.entity, options)?;
             let bag = bags.get(sender).map_err(|_| reason::INVALID_USER)?;

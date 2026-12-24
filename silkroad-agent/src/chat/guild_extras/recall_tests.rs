@@ -181,3 +181,20 @@ fn an_answer_is_checked_again_and_expires() {
         assert!(app.world().get::<PendingReturnScroll>(player).is_none());
     }
 }
+
+#[test]
+fn nobody_is_recalled_with_a_transport() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (one, _one_peer) = member(&mut app, 1, 5);
+    let (two, two_peer) = member(&mut app, 2, 5);
+    app.world_mut().entity_mut(two).insert(crate::game::companions::PetKeeper::leading_for_test());
+    ask(&mut app, one, request());
+    while two_peer.sent().is_some() {}
+    ask(&mut app, two, RecallAnswer { job: 1, sender: 1, accept: 1 });
+    assert!(matches!(
+        received::<RecallReply>(&two_peer)[..],
+        [RecallReply { result: GuildAck::Failure { error: NOT_RECALLED } }]
+    ));
+    assert!(app.world().get::<PendingReturnScroll>(two).is_none());
+}

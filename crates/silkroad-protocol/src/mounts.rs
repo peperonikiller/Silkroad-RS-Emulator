@@ -37,6 +37,9 @@ pub struct RidingRemoved {
     pub operation: u8,
 }
 
+/// 70C5 operations for attack pets (00AC7440).
+pub const COMPANION_ATTACK: u8 = 2;
+pub const COMPANION_FOLLOW: u8 = 9;
 /// 70C5 and B0C5 operation for collecting a drop.
 pub const COMPANION_PICKUP: u8 = 8;
 
@@ -53,8 +56,22 @@ pub struct CompanionRequest {
 impl CompanionRequest {
     /// The world ID of the drop to collect (sender 0075D5D0).
     pub fn pickup(&self) -> Option<u32> {
-        let item: [u8; 4] = self.payload.as_slice().try_into().ok()?;
-        (self.operation == COMPANION_PICKUP).then_some(u32::from_le_bytes(item))
+        self.target(COMPANION_PICKUP)
+    }
+
+    /// The world ID of the monster to attack (senders 00AC7440, 00DCF190 and 00880030).
+    pub fn attack(&self) -> Option<u32> {
+        self.target(COMPANION_ATTACK)
+    }
+
+    /// Stop and come back (sender 00AC7440).
+    pub fn follow(&self) -> bool {
+        self.operation == COMPANION_FOLLOW && self.payload.is_empty()
+    }
+
+    fn target(&self, operation: u8) -> Option<u32> {
+        let target: [u8; 4] = self.payload.as_slice().try_into().ok()?;
+        (self.operation == operation).then_some(u32::from_le_bytes(target))
     }
 
     pub fn movement(&self) -> Option<MovementTarget> {

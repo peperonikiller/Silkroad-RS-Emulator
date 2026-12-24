@@ -1,17 +1,20 @@
-//! Change the name of a character or a guild for a permit, at an NPC. The name
+//! Change the name of a character or a guild, or a job alias, for a permit, at an NPC. The name
 //! is checked when it is typed and again in the transaction that takes the
 //! permit and changes it.
 use super::exchange::Exchanges;
 use super::guild_storage::GuildStorage;
-use super::party::{Parties, PartyPeer, PartyPeerItem};
+use super::jobs::{side_of, Career};
+use super::party::Parties;
 use super::spend_item::Spend;
 use super::stall::Stalls;
 use super::target::{Target, MAX_TARGET_DISTANCE};
 use crate::chat::guild::{self, Directory, Queue};
 use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
 use crate::comp::npc::NPC;
+use crate::comp::player::Player;
 use crate::comp::pos::Position;
-use crate::comp::GameEntity;
+use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
@@ -19,17 +22,20 @@ use crate::input::PlayerInputEvent;
 use crate::login::names;
 use crate::persistence::{flush_inventory, ProgressionWrites, WriteOutcome};
 use crate::tasks::TaskCreator;
+use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use cgmath::MetricSpace;
 use silkroad_data::DataEntry;
+use silkroad_game_base::SpawningState;
+use silkroad_protocol::jobs::JobResponse;
 use silkroad_protocol::renaming::*;
 use sqlx::{PgConnection, PgPool};
 use std::collections::HashMap;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 /// Shared with the guild commands and the letters, which both read names.
-const LOCK: i64 = 781036721;
+pub(super) const LOCK: i64 = 781036721;
 /// The input field of the client.
 const NAME_LIMITS: std::ops::RangeInclusive<usize> = 2..=12;
 
@@ -37,6 +43,7 @@ const NAME_LIMITS: std::ops::RangeInclusive<usize> = 2..=12;
 enum Kind {
     Character,
     Guild,
+    Alias,
 }
 
 impl Kind {
@@ -44,6 +51,7 @@ impl Kind {
         match kind {
             CHARACTER_NAME => Some(Kind::Character),
             GUILD_NAME => Some(Kind::Guild),
+            JOB_ALIAS => Some(Kind::Alias),
             _ => None,
         }
     }
@@ -52,6 +60,7 @@ impl Kind {
         match self {
             Kind::Character => CHARACTER_NAME,
             Kind::Guild => GUILD_NAME,
+            Kind::Alias => JOB_ALIAS,
         }
     }
 
@@ -59,6 +68,9 @@ impl Kind {
         match self {
             Kind::Character => ["ITEM_MALL_CHANGE_NAME", "ITEM_EVENT_CHANGE_NAME", "ITEM_PRE_MALL_CHANGE_NAME"],
             Kind::Guild => ["ITEM_MALL_CHANGE_GUILD", "ITEM_EVENT_CHANGE_GUILD", "ITEM_PRE_MALL_CHANGE_GUILD"],
+            Kind::Alias => {
+                ["ITEM_MALL_CHANGE_JOB_NAME", "ITEM_EVENT_CHANGE_JOB_NAME", "ITEM_PRE_MALL_CHANGE_JOB_NAME"]
+            },
         }
     }
 
@@ -66,6 +78,7 @@ impl Kind {
         match self {
             Kind::Character => NPC_MENU_BIT_CHARACTER_NAME,
             Kind::Guild => NPC_MENU_BIT_GUILD_NAME,
+            Kind::Alias => NPC_MENU_BIT_JOB_ALIAS,
         }
     }
 
@@ -73,13 +86,21 @@ impl Kind {
         match self {
             Kind::Character => reason::NAME_UNAVAILABLE,
             Kind::Guild => reason::GUILD_NAME_UNAVAILABLE,
+            Kind::Alias => reason::ALIAS_UNAVAILABLE,
+        }
+    }
+
+    fn outfit_worn(self) -> u16 {
+        match self {
+            Kind::Guild => reason::GUILD_OUTFIT_WORN,
+            Kind::Character | Kind::Alias => reason::OUTFIT_WORN,
         }
     }
 
     fn accepts(self, name: &str) -> bool {
         NAME_LIMITS.contains(&name.len())
             && match self {
-                Kind::Character => names::check_new_name(name).is_ok(),
+                Kind::Character | Kind::Alias => names::check_new_name(name).is_ok(),
                 Kind::Guild => guild::valid_name(name),
             }
     }
@@ -148,6 +169,15 @@ async fn refusal(db: &mut PgConnection, kind: Kind, actor: u32, name: &str) -> R
             return Ok(Some(reason::ENGAGED));
         }
     }
+    if kind == Kind::Alias {
+        let used: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM character_jobs WHERE character_id=$1)")
+            .bind(actor as i32)
+            .fetch_one(&mut *db)
+            .await?;
+        if !used {
+            return Ok(Some(reason::NO_ALIAS));
+        }
+    }
     if name.is_empty() {
         return Ok(None);
     }
@@ -155,12 +185,21 @@ async fn refusal(db: &mut PgConnection, kind: Kind, actor: u32, name: &str) -> R
     let taken: bool = sqlx::query_scalar(match kind {
         Kind::Character => {
             "SELECT EXISTS(SELECT 1 FROM characters c JOIN characters me ON me.server_id=c.server_id
-              WHERE me.id=$1 AND lower(c.charname)=lower($2) AND (c.id<>me.id OR c.charname=$2))"
+              WHERE me.id=$1 AND lower(c.charname)=lower($2) AND (c.id<>me.id OR c.charname=$2))
+                 OR EXISTS(SELECT 1 FROM character_jobs j JOIN characters me ON me.server_id=j.server_id
+              WHERE me.id=$1 AND lower(j.alias)=lower($2) AND j.character_id<>me.id)"
         },
         Kind::Guild => {
             "SELECT EXISTS(SELECT 1 FROM local_guild g JOIN characters me ON me.server_id=g.server_id
               WHERE me.id=$1 AND lower(g.name)=lower($2) AND (g.name=$2 OR g.id<>
                 (SELECT guild_id FROM local_guild_member WHERE character_id=$1)))"
+        },
+        // Nobody may hide behind the name of another character.
+        Kind::Alias => {
+            "SELECT EXISTS(SELECT 1 FROM character_jobs j JOIN characters me ON me.server_id=j.server_id
+              WHERE me.id=$1 AND lower(j.alias)=lower($2) AND (j.character_id<>me.id OR j.alias=$2))
+                 OR EXISTS(SELECT 1 FROM characters c JOIN characters me ON me.server_id=c.server_id
+              WHERE me.id=$1 AND lower(c.charname)=lower($2) AND c.id<>me.id)"
         },
     })
     .bind(actor as i32)
@@ -225,6 +264,7 @@ async fn write(
         Kind::Guild => sqlx::query(
             "UPDATE local_guild SET name=$2 WHERE id=(SELECT guild_id FROM local_guild_member WHERE character_id=$1 AND grade=3)",
         ),
+        Kind::Alias => sqlx::query("UPDATE character_jobs SET alias=$2 WHERE character_id=$1"),
     }
     .bind(actor as i32)
     .bind(name)
@@ -286,13 +326,28 @@ impl Engagements<'_, '_> {
     }
 }
 
-type Bag = (&'static mut PlayerInventory, Option<&'static Target>);
+type Bag = (&'static mut PlayerInventory, Option<&'static Target>, Option<&'static mut Career>);
+
+/// Nothing in here may read the bag, which the systems change.
+#[derive(QueryData)]
+struct Owner {
+    client: &'static Client,
+    player: &'static Player,
+    health: &'static Health,
+    position: &'static Position,
+}
+
+impl OwnerItem<'_, '_> {
+    fn ready(&self) -> bool {
+        self.player.character.state == SpawningState::Finished && !self.health.is_dead()
+    }
+}
 
 fn requests(
     config: Res<GameConfig>,
     mut renames: ResMut<Renames>,
     engagements: Engagements,
-    players: Query<PartyPeer>,
+    players: Query<Owner>,
     mut bags: Query<Bag>,
     npcs: Query<(&GameEntity, &Position, &NPC)>,
     mut store: Store,
@@ -301,7 +356,7 @@ fn requests(
     renames.checked.retain(|player, _| players.contains(*player));
     for event in requests.read() {
         let input = &event.input;
-        let (Ok(peer), Ok((mut bag, target)), Some(kind)) =
+        let (Ok(peer), Ok((mut bag, target, career)), Some(kind)) =
             (players.get(event.player), bags.get_mut(event.player), Kind::of(input.kind))
         else {
             continue;
@@ -315,6 +370,7 @@ fn requests(
         if !config.systems.renaming
             || !nearby
             || !peer.ready()
+            || (kind == Kind::Alias && career.is_none())
             || renames.jobs.iter().any(|job| job.player == event.player)
         {
             continue;
@@ -326,6 +382,15 @@ fn requests(
             continue;
         }
         if bag.busy() {
+            continue;
+        }
+        let no_alias = kind == Kind::Alias
+            && (peer.player.user.job == 0 || career.is_none_or(|career| career.alias().is_none()));
+        let hindrance =
+            if no_alias { Some(reason::NO_ALIAS) } else { side_of(&bag).map(|_| kind.outfit_worn()) };
+        if let Some(reason) = hindrance {
+            renames.checked.remove(&event.player);
+            peer.client.send(RenameResponse::failure(input.kind, input.step, reason));
             continue;
         }
         let (character, account) = (peer.player.character.id, peer.player.user.id);
@@ -370,7 +435,7 @@ fn requests(
 fn settle(
     mut renames: ResMut<Renames>,
     mut guilds: ResMut<Directory>,
-    players: Query<PartyPeer>,
+    players: Query<Owner>,
     mut bags: Query<Bag>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
@@ -394,16 +459,17 @@ fn settle(
             guilds.reload(guild);
         }
         let peer = players.get(job.player).ok().filter(|peer| peer.player.character.id == job.character);
-        let (Some(peer), Ok((mut bag, _))) = (peer, bags.get_mut(job.player)) else { continue };
-        finish(job, outcome, &peer, &mut bag, &mut renames.checked, &mut disconnect);
+        let (Some(peer), Ok((mut bag, _, career))) = (peer, bags.get_mut(job.player)) else { continue };
+        finish(job, outcome, &peer, &mut bag, career, &mut renames.checked, &mut disconnect);
     }
 }
 
 fn finish(
     job: Job,
     outcome: Outcome,
-    peer: &PartyPeerItem,
+    peer: &OwnerItem,
     bag: &mut PlayerInventory,
+    career: Option<Mut<Career>>,
     checked: &mut HashMap<Entity, (Kind, String)>,
     disconnect: &mut MessageWriter<ClientDisconnectedEvent>,
 ) {
@@ -422,8 +488,15 @@ fn finish(
                 bag.quest_pending = false;
                 peer.client.send(packet);
                 peer.client.send(RenameResponse::success(kind, job.step, &job.name));
-                if job.kind == Kind::Guild {
-                    return;
+                match (job.kind, career) {
+                    (Kind::Guild, _) => return,
+                    (Kind::Alias, Some(mut career)) => {
+                        // The client takes a new alias only from this answer.
+                        career.rename(job.name.clone());
+                        peer.client.send(JobResponse::alias(job.name));
+                        return;
+                    },
+                    _ => {},
                 }
                 // No message that renames a character in a running client is
                 // known. The next login shows the new name everywhere.

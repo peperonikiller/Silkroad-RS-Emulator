@@ -109,7 +109,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -120,7 +120,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (pvp, stall))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall))) =
                 lookup.get(added)
             {
                 let spawn_motion = || {
@@ -183,7 +183,7 @@ pub(crate) fn player_visibility_update(
                         pos.as_protocol(),
                         spawn_motion(),
                         state,
-                        player.character.name.clone(),
+                        dress.alias().unwrap_or(&player.character.name).to_owned(),
                         PlayerKillState::None,
                         guild_name,
                         guild_information,

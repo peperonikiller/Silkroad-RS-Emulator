@@ -317,6 +317,7 @@ pub(crate) fn invitations(
     mut parties: ResMut<Parties>,
     time: Res<Time<Real>>,
     players: Query<PartyPeer>,
+    sides: super::jobs::Sides,
     mut creates: MessageReader<PlayerInputEvent<PartyCreateRequest>>,
     mut invites: MessageReader<PlayerInputEvent<PartyInviteRequest>>,
     mut answers: MessageReader<super::prompts::Reply>,
@@ -356,6 +357,7 @@ pub(crate) fn invitations(
             || parties.memberships.contains_key(&event.player)
             || !inviter.ready()
             || !joiner.ready()
+            || !sides.same(inviter.entity, joiner.entity)
         {
             reject(inviter.client, !pending.creates);
             if matches!(event.input, InvitationAnswer::Accept { answer: 1 }) {
@@ -405,6 +407,7 @@ pub(crate) fn invitations(
         if !inviter.ready()
             || recipient == sender
             || !target.ready()
+            || !sides.same(sender, recipient)
             || parties.memberships.contains_key(&recipient)
             || guilds.has_prompt(recipient)
             || revivals.has_prompt(recipient, clock.elapsed())
@@ -503,6 +506,7 @@ pub(crate) fn matching_joins(
     mut parties: ResMut<Parties>,
     time: Res<Time<Real>>,
     players: Query<PartyPeer>,
+    sides: super::jobs::Sides,
     mut applications: MessageReader<PlayerInputEvent<PartyMatchingApply>>,
     mut answers: MessageReader<PlayerInputEvent<PartyMatchingAnswer>>,
 ) {
@@ -538,6 +542,7 @@ pub(crate) fn matching_joins(
             continue;
         }
         if !applicant.ready() || !leader.ready()
+            || !sides.same(applicant.entity, leader.entity)
             || parties.matching_requests.contains_key(&leader_entity)
             || parties.matching_requests.values().any(|request| request.applicant == event.player)
         {
@@ -578,6 +583,7 @@ pub(crate) fn matching_joins(
         }
         if !applicant.ready()
             || !players.get(event.player).is_ok_and(|leader| leader.ready())
+            || !sides.same(event.player, applicant.entity)
             || eligible_match(&parties, request.listing, request.applicant, applicant.level.current_level()) != Some(event.player)
         {
             applicant.client.send(unavailable);

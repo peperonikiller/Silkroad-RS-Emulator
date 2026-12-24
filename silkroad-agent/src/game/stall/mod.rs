@@ -13,6 +13,7 @@ use silkroad_protocol::stall::*;
 use silkroad_protocol::{
     combat::PerformAction,
     inventory::StorageOpenRequest,
+    companions::PetReleaseRequest,
     mounts::{CompanionRequest, RideRequest},
     movement::{PlayerMovementRequest, StanceRequest, StopMovement},
     world::{BerserkRequest, GateTravel, NpcTalkRequest},
@@ -101,5 +102,6 @@ pub(crate) fn blocked_for_owner(opcode: u16) -> bool {
             | StorageOpenRequest::ID
             | RideRequest::ID
             | CompanionRequest::ID
+            | PetReleaseRequest::ID
     )
 }

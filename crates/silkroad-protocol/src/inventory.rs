@@ -66,6 +66,12 @@ pub enum InventoryOperationRequest {
     MovePetItem { pet: u32, source: u8, target: u8, amount: u16 },
     #[silkroad(value = 0x12)]
     DropPetItem { pet: u32, slot: u8 },
+    /// Trade goods go straight into a transport (008767A8, 00876FE0).
+    #[silkroad(value = 0x13)]
+    BuyCargo { pet: u32, tab: u8, slot: u8, amount: u16, npc_unique_id: u32 },
+    /// 00877E00.
+    #[silkroad(value = 0x14)]
+    SellCargo { pet: u32, slot: u8, amount: u16, npc_unique_id: u32 },
     /// 1.696 codec 008778C0. The bag position is absolute, the pet slot is not.
     #[silkroad(value = 0x1A)]
     WithdrawPetItem { pet: u32, pet_slot: u8, inventory_slot: u8 },
@@ -103,6 +109,8 @@ impl InventoryOperationRequest {
         match *self {
             Self::MovePetItem { pet, .. }
             | Self::DropPetItem { pet, .. }
+            | Self::BuyCargo { pet, .. }
+            | Self::SellCargo { pet, .. }
             | Self::WithdrawPetItem { pet, .. }
             | Self::DepositPetItem { pet, .. } => Some(pet),
             _ => None,
@@ -303,6 +311,21 @@ pub enum InventoryOperationResponseData {
     PetPickup { pet: u32, slot: u8, item: ItemInfo },
     #[silkroad(value = 0x12)]
     DropPetItem { pet: u32, slot: u8 },
+    /// Like `BuyItem`: `amount` is the final count of the one slot, and every
+    /// destination has a rent record (00DB0143, 01063120).
+    #[silkroad(value = 0x13)]
+    BuyCargo {
+        pet: u32,
+        tab: u8,
+        slot: u8,
+        amount: u16,
+        destinations: Vec<u8>,
+        #[silkroad(list_type = "calculated", calculate = "destinations.len()")]
+        rent_info: Vec<RentInfo>,
+    },
+    /// The client takes `amount` away and does not use the last byte here.
+    #[silkroad(value = 0x14)]
+    SellCargo { pet: u32, slot: u8, amount: u16, npc_unique_id: u32, buyback_slot: u8 },
     #[silkroad(value = 0x1A)]
     WithdrawPetItem { pet: u32, pet_slot: u8, inventory_slot: u8 },
     #[silkroad(value = 0x1B)]
@@ -388,19 +411,27 @@ pub enum PetScrollState {
     Summoned(PetScrollRecord),
     #[silkroad(value = 3)]
     Dismissed(PetScrollRecord),
+    /// Only a scroll in this state accepts a revival item.
+    #[silkroad(value = 4)]
+    Dead(PetScrollRecord),
 }
 
-/// The record of an ability pet. The client branches on the type of `model`:
-/// attack and fellow pets have a level byte instead of the remaining time.
-/// Those are not issued by the server, so they are not modelled.
+/// The record of a companion. The client branches on the type of `model`: a
+/// transport has nothing more, an attack or fellow pet shows its level and a
+/// pickup pet the time that is left.
 #[cfg(feature = "v657")]
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
 pub struct PetScrollRecord {
     pub model: u32,
-    pub name: String,
-    pub remaining_seconds: u32,
+    #[silkroad(when = "crate::spawn::is_named_companion_ref(model)")]
+    pub name: Option<String>,
+    #[silkroad(when = "crate::spawn::is_attack_pet_ref(model) || crate::spawn::is_fellow_ref(model)")]
+    pub level: Option<u8>,
+    #[silkroad(when = "crate::spawn::is_ability_pet_ref(model)")]
+    pub remaining_seconds: Option<u32>,
     /// Number of timed job entries that follow. The server has none.
-    pub timed_jobs: u8,
+    #[silkroad(when = "crate::spawn::is_named_companion_ref(model)")]
+    pub timed_jobs: Option<u8>,
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
@@ -413,6 +444,10 @@ pub struct ItemContentData {
     pub pet_state: Option<PetScrollState>,
     #[silkroad(when = "!crate::runtime::is_equipment_id(res_id) && !crate::spawn::is_pet_scroll_ref(res_id)")]
     pub expendable_data: Option<ExpendableItemContentData>,
+    // 01062665 reads the count, 0106267E the name of the owner.
+    #[cfg(feature = "v657")]
+    #[silkroad(when = "crate::spawn::is_trade_goods_ref(res_id)")]
+    pub trade_owner: Option<String>,
     // v1.696 item reader 0x10627A6..0x1062859 consumes a raw byte
     // after the u16 count for attribute and magic stones only.
     #[cfg(feature = "v657")]
@@ -429,6 +464,8 @@ impl ItemContentData {
             pet_state: None,
             expendable_data: None,
             #[cfg(feature = "v657")]
+            trade_owner: None,
+            #[cfg(feature = "v657")]
             stone_assimilation: None,
         }
     }
@@ -441,6 +478,8 @@ impl ItemContentData {
             #[cfg(feature = "v657")]
             pet_state: pet.then_some(PetScrollState::Unused),
             expendable_data: (!pet).then_some(expendable),
+            #[cfg(feature = "v657")]
+            trade_owner: crate::spawn::is_trade_goods_ref(res_id).then(String::new),
             #[cfg(feature = "v657")]
             stone_assimilation: crate::runtime::is_stone_id(res_id).then_some(0),
         }
@@ -555,10 +594,33 @@ pub enum InventoryOperationError {
     Unusable,
     #[silkroad(value = 0x1843)]
     InvalidStorageItem,
+    #[silkroad(value = 0x1846)]
+    OutfitWorn,
+    #[silkroad(value = 0x1870)]
+    OutfitPause,
+    #[silkroad(value = 0x189F)]
+    OutfitNeedsAlias,
+    #[silkroad(value = 0x18A0)]
+    OutfitInParty,
+    #[silkroad(value = 0x18A2)]
+    OutfitOnlyInTown,
+    #[silkroad(value = 0x18A3)]
+    OutfitNotAllowed,
     #[silkroad(value = 0x184A)]
     InsufficientCoins,
     #[silkroad(value = 0x18DC)]
     RequiresSpecialtyBag,
+    #[silkroad(value = 0x1850)]
+    NoTradeGoodsDealer,
+    /// The outfit stays on while a transport is out.
+    #[silkroad(value = 0x185A)]
+    OutfitWithTransport,
+    #[silkroad(value = 0x1861)]
+    NoTransport,
+    #[silkroad(value = 0x1865)]
+    TransportTooFar,
+    #[silkroad(value = 0x18B4)]
+    CompanionBagFull,
 }
 
 #[derive(Clone, Deserialize, Serialize, ByteSize, Packet, Debug)]
@@ -680,11 +742,19 @@ impl InventoryItemBindingData {
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+#[silkroad(after_deserialize = "note_job_outfit")]
 pub struct CharacterSpawnEquipmentItem {
     pub item_id: u32,
     // CICUser reads a plus byte only for equipment references. Ammo in the offhand is an ID alone.
     #[silkroad(when = "crate::runtime::is_equipment_id(item_id)")]
     pub upgrade_level: Option<u8>,
+}
+
+fn note_job_outfit(item: &CharacterSpawnEquipmentItem, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    if crate::spawn::is_job_outfit_ref(item.item_id) {
+        ctx.set(crate::community::OutfitSeen);
+    }
+    Ok(())
 }
 
 impl CharacterSpawnEquipmentItem {

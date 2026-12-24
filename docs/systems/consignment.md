@@ -41,6 +41,7 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 ## Rules
 
 - Registering, taking back, buying and settling need a consignment NPC (`33343`, `NPC_OPEN_MARKET_JUEL`) nearby, a living player and a free bag. Searching and the own list do not.
+- A player in a job outfit cannot register, take back, buy or settle. The client stops these players itself (00D2E8D1) and has no error number for it, so the server uses the general refusal of each request.
 - Goods follow the same rules as goods in a trade. Only a whole bag slot can be registered, because the client clears the whole slot.
 - A used pet scroll never leaves the bag. The pet's own bag belongs to that scroll.
 - A listing keeps the upgrade level, variance, magic options, advanced level, sockets and durability of the item.

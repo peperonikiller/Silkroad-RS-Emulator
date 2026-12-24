@@ -636,6 +636,8 @@ impl AccountChest {
         if !item.reference.can_store
             || crate::game::quest::is_quest_item(item)
             || crate::game::companions::is_used_scroll(item)
+            // They exist only in a transport.
+            || crate::game::companions::is_trade_goods(item.reference)
         {
             return Err(InventoryOperationError::InvalidStorageItem);
         }

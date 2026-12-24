@@ -68,7 +68,7 @@ When a deleted character is finally gone, its place is free. If it was the guard
 - 7483, the academy buff. The guide describes it, but the meaning of the wire values and how the stored time is spent are not established.
 - The rating in 7475 is read and not kept, because its effect is unknown.
 - The honour shop.
-- Error texts for job suits, because the server does not put anybody in one.
+- Error texts for job suits. The academy does not look at the outfit.
 
 ## Test with the official client
 

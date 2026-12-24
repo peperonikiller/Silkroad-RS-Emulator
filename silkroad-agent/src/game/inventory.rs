@@ -53,7 +53,7 @@ use silkroad_protocol::world::{
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "merchant.rs"]
-mod merchant;
+pub(in crate::game) mod merchant;
 
 #[path = "checkout.rs"]
 pub(crate) mod checkout;
@@ -109,6 +109,7 @@ pub(crate) fn handle_inventory_input(
     mut store: checkout::Store,
     mut commands: Commands,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    mut wardrobe: super::jobs::Wardrobe,
     treasury: crate::chat::guild_extras::Treasury,
 ) {
     // The bag and wallet stay locked until the player is gone, so the final save
@@ -281,6 +282,11 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 };
 
+                let town = crate::world::monster_data::is_town(position.location().region());
+                if let Err(error) = wardrobe.check(event.player, player, &inventory, town, source_slot, target_slot) {
+                    client.send(InventoryOperationResult::Failure(error));
+                    continue;
+                }
                 let bag_move = matches!((source_slot, target_slot), (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)));
                 if let Some(&item) = inventory.get_item_at(source_slot).filter(|i| bag_move && amount < i.stack_size()) {
                     let mut next = inventory.preview();
@@ -320,6 +326,7 @@ pub(crate) fn handle_inventory_input(
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
                     .and_then(|shop| {
+                        super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
                         merchant::trade(
                             &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
@@ -358,6 +365,8 @@ pub(crate) fn handle_inventory_input(
             },
             InventoryOperationRequest::MovePetItem { .. }
             | InventoryOperationRequest::DropPetItem { .. }
+            | InventoryOperationRequest::BuyCargo { .. }
+            | InventoryOperationRequest::SellCargo { .. }
             | InventoryOperationRequest::WithdrawPetItem { .. }
             | InventoryOperationRequest::DepositPetItem { .. } => {},
         }
@@ -689,7 +698,7 @@ pub(crate) fn handle_item_use_input(
             &GameEntity,
             &Leveled,
             &mut Player,
-            (Has<ReturnPointSave>,Has<PendingReturnScroll>),
+            (Has<ReturnPointSave>,Has<PendingReturnScroll>,Option<&super::companions::PetKeeper>),
             &mut PlayerInventory,
             (&mut Health, &mut Mana, &ActiveStatusEffects),
             &Agent,
@@ -726,7 +735,7 @@ pub(crate) fn handle_item_use_input(
             game_entity,
             level,
             mut player,
-            (pending_return_point,channeling),
+            (pending_return_point,channeling,keeper),
             mut inventory,
             (mut health, mut mana, status),
             agent,
@@ -764,6 +773,14 @@ pub(crate) fn handle_item_use_input(
         let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|it.reference) else{
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
+        if keeper.is_some_and(super::companions::PetKeeper::has_cargo)
+            && matches!(ObjectType::from_type_id(&reference.common.type_id),
+                Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(
+                    ObjectConsumableScroll::Return | ObjectConsumableScroll::Reverse)))))
+        {
+            client.send(ItemUseResponse::Failure { error_code: super::companions::NO_TELEPORT_WITH_TRANSPORT });
+            continue;
+        }
         let reverse_destination = if matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Reverse))))) {
             if pending_return_point || channeling || status.is_action_blocked() || raw_slot < 17
@@ -1200,6 +1217,7 @@ pub(crate) fn tick_pending_return_scrolls(
             Has<Moving>,
             Has<PerformingSkill>,
             Has<Dead>,
+            Option<&super::companions::PetKeeper>,
         ),
         Without<Recovery>,
     >,
@@ -1219,9 +1237,12 @@ pub(crate) fn tick_pending_return_scrolls(
         is_moving,
         is_casting,
         is_dead,
+        keeper,
     ) in &mut query
     {
-        let interrupted = is_moving || is_casting || is_dead || health.current_health < scroll.start_hp;
+        // A transport can come after the scroll was used.
+        let cargo = keeper.is_some_and(super::companions::PetKeeper::has_cargo);
+        let interrupted = cargo || is_moving || is_casting || is_dead || health.current_health < scroll.start_hp;
         if interrupted {
             collector.send_update(Update::update_all(
                 entity,
