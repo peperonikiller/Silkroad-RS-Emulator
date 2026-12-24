@@ -245,6 +245,7 @@ pub(super) fn grow(
             active.lost = true;
         }
         store::save(&mut writes, &tasks, &pool, owner.player, pet);
+        active.body.stored_as(pet.hp);
     }
 }
 

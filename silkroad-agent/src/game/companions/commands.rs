@@ -3,7 +3,7 @@
 use super::cargo::{self, Deal, TRADE_RANGE};
 use super::health::{self, Care};
 use super::pet::{may_be_carried, transfer, Kind, Pet, PetKeeper};
-use super::store::{self, Payment, PetWrite};
+use super::store::{self, Landed, Payment, PetWrite};
 use super::world::{flat, Companions};
 use super::*;
 use crate::comp::exp::Leveled;
@@ -81,6 +81,8 @@ pub(super) struct Change {
     pub character: u32,
     pub result: Ticket,
     pub outcome: Option<WriteOutcome>,
+    /// The same answer for the last save of a player who leaves.
+    pub landed: Landed,
     pub bag: Arc<[InventoryChange]>,
     pub pet: Pet,
     pub effect: Effect,
@@ -106,6 +108,7 @@ impl Store<'_> {
         let write = PetWrite::of(owner.player.character.id, &mut pet);
         let (pool, stored) = ((**self.pool).clone(), bag.clone());
         let account = owner.player.user.id;
+        let landed = Landed::default();
         let result = if let Effect::Trade { payment, .. } = &effect {
             let (payment, character) = (*payment, owner.player.character.id);
             let work = async move { store::commit(&pool, &write, &stored, Some(payment)).await };
@@ -115,7 +118,12 @@ impl Store<'_> {
             };
             Ticket::Wallet(write)
         } else {
-            let work = async move { store::commit(&pool, &write, &stored, None).await };
+            let landed = landed.clone();
+            let work = async move {
+                let outcome = store::commit(&pool, &write, &stored, None).await;
+                let _ = landed.set(outcome);
+                outcome
+            };
             Ticket::Bag(self.writes.enqueue(&self.tasks, account, work))
         };
         owner.inventory.quest_pending = true;
@@ -125,6 +133,7 @@ impl Store<'_> {
             character: owner.player.character.id,
             result,
             outcome: None,
+            landed,
             bag,
             pet,
             effect,
@@ -260,6 +269,10 @@ fn settle_one(
     }
     let state = change.pet.record();
     keeper.put(change.pet.clone());
+    let active = companions.get_mut(change.player, change.pet.kind).filter(|active| active.pet == change.pet.id);
+    if let Some(active) = active {
+        active.body.stored_as(change.pet.hp);
+    }
     match &change.effect {
         Effect::Summon { slot, type_id } => {
             let reply = if companions.summon(change.player, *owner.entity, *owner.position, &change.pet, ids) {

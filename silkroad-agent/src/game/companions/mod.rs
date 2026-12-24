@@ -75,6 +75,10 @@ pub(crate) fn install(app: &mut App) {
                 .before(super::inventory::handle_inventory_input)
                 .run_if(enabled),
         )
+        .add_systems(
+            Last,
+            health::depart.before(crate::net::despawn_disconnected).run_if(enabled).run_if(extras),
+        )
         // A kill counts in the frame of the last hit.
         .add_systems(Update, combat::grow.after(super::damage::handle_damage).run_if(enabled))
         .add_systems(

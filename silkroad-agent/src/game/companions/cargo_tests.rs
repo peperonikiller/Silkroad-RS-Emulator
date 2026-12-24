@@ -217,7 +217,7 @@ fn a_trade_is_applied_after_its_commit() {
                 let effect = Effect::Trade { payment: Payment { before: 50_000, after: gold }, reply };
                 let result = Ticket::Wallet(write);
                 let change =
-                    Change { player: owner, character: 1, result, outcome: None, bag: vec![].into(), pet, effect };
+                    Change { player: owner, character: 1, result, outcome: None, landed: Default::default(), bag: vec![].into(), pet, effect };
                 world.resource_mut::<Pending>().0.push(change);
             });
         });

@@ -9,7 +9,7 @@ use silkroad_data::DataEntry;
 use silkroad_game_base::{InventoryChange, Item};
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub(crate) struct StoredPet {
     id: i64,
@@ -260,15 +260,52 @@ pub(super) fn save(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &P
     });
 }
 
+/// What a change of a pet came to. Known before the next write of the account runs.
+pub(super) type Landed = Arc<OnceLock<WriteOutcome>>;
+
+/// The health to store. A kit that is still on its way decides which value is right.
+#[derive(Clone, Debug)]
+pub(super) struct LastHealth {
+    hp: u32,
+    /// The answer, and the health if the item was used up.
+    pending: Option<(Landed, u32)>,
+}
+
+impl From<u32> for LastHealth {
+    fn from(hp: u32) -> Self {
+        Self { hp, pending: None }
+    }
+}
+
+impl LastHealth {
+    pub fn after(hp: u32, landed: Landed, treated: u32) -> Self {
+        Self { hp, pending: Some((landed, treated)) }
+    }
+
+    /// Nothing to write if nobody knows whether the kit was used up. The
+    /// database then holds the kit and the old health, or the new health alone.
+    pub fn value(&self) -> Option<u32> {
+        let Some((landed, treated)) = &self.pending else { return Some(self.hp) };
+        match landed.get()? {
+            WriteOutcome::Stored => Some(*treated),
+            WriteOutcome::Rejected => Some(self.hp),
+            // A dead pet is dead in both cases.
+            WriteOutcome::Uncertain => (*treated == self.hp).then_some(self.hp),
+        }
+    }
+}
+
 /// Queue the health alone. It touches nothing that a pending change of the pet
 /// holds, so it may follow such a change at any time.
 pub(super) fn save_hp(
-    writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, pet: u64, hp: u32,
+    writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, pet: u64, hp: LastHealth,
 ) {
     let (character, pool) = (player.character.id as i32, pool.clone());
     writes.save(tasks, player.user.id, "pet health", move || {
-        let pool = pool.clone();
+        // Every earlier change of the pet has its outcome by now.
+        let (pool, hp) = (pool.clone(), hp.value());
         async move {
+            let Some(hp) = hp else { return Ok(()) };
             sqlx::query("UPDATE character_pets SET hp = $1 WHERE id = $2 AND character_id = $3")
                 .bind(hp.min(i32::MAX as u32) as i32)
                 .bind(pet as i64)

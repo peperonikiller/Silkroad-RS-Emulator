@@ -142,7 +142,8 @@ These need the switch `pet_extras`.
 - A cure ends freezing, frostbite, burn, shock, poison and zombie if the level of the state is not above the points of the item (36 or 68). If it would end nothing it is refused.
 - The item and the pet are one transaction. The bag stays locked until it is stored. The gain counts from the health at that moment. If the pet died meanwhile the kit is spent and the pet stays dead. The body waits for the answer.
 - If the database rejects the change nothing is spent. If its answer is lost, everything stays locked and the player is disconnected.
-- Health is stored on death, dismissal, teleport and logout, and during a fight at most every 5 seconds.
+- Health is stored on death, dismissal, teleport and logout, with the first wound of a healthy pet, and after that at most every 5 seconds. A crash can therefore lose the wounds of the last 5 seconds, but a hurt pet never comes back healthy and a dead one never alive.
+- While a kit is on its way nothing else writes the health. At a logout the last write waits for the answer: with the gain if the kit was stored, without it if the kit was rejected. If the answer is lost, the health in the database stays as it is, because it fits the bag there. A pet that died is stored as dead in every case.
 - Kits and revival items of fellow pets (`Param5` is 1) stay refused.
 
 ## Local choices
@@ -183,7 +184,7 @@ These need the switch `pet_extras`.
 | 70C7 | NPC u32, then u8 3. Button 1 of the companion status window (`IFCOSStatus`) sends it (00AD8670, 00AD7DA0). B0C7 is 1 and a u8 that the client ignores, or 2 and a u16 (00DD4B60). The client has texts for an NPC that heals, cures or buys a transport, but nothing ties one of them to this request. So neither the service nor its price is known |
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. REA finds no caller of the sender 00893BD0, so it is never sent |
 | 715F | Not a pet request, see below |
-| 758A, 758B, 7591 | Not pet requests either, see [item-extras](item-extras.md) |
+| 758A, 758B, 7591 | Not pet requests either, see [item-exchange](item-exchange.md) |
 | 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |
 | Robbery | Goods on the ground and attacks on a transport are not built |
 

@@ -2,9 +2,9 @@
 //! Items for its health, its states and its return from death.
 //! Runs only with the `pet_extras` switch. Without it no pet is ever hurt.
 use super::combat::{pause, SPARE_RANGE};
-use super::commands::Effect;
+use super::commands::{Change, Effect, Pending};
 use super::pet::{Kind, Pet, PetKeeper};
-use super::store;
+use super::store::{self, LastHealth};
 use super::world::{flat, Active, Collector, Companions};
 use super::*;
 use crate::agent::goal::GoalTracker;
@@ -14,6 +14,7 @@ use crate::comp::damage::DamageReceiver;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::monster::{Monster, RandomStroll};
 use crate::comp::net::Client;
+use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
@@ -77,8 +78,8 @@ pub(super) struct Body {
     /// States and health that the clients know.
     shown_states: u32,
     shown_hp: u32,
-    /// None if the database may hold another value.
-    stored: Option<u32>,
+    /// What the database holds once every queued write is done.
+    stored: u32,
     since_save: Duration,
     next_strike: Duration,
     died: Option<Duration>,
@@ -90,7 +91,7 @@ impl Body {
             status: ActiveStatusEffects::default(),
             shown_states: 0,
             shown_hp: hp,
-            stored: Some(hp),
+            stored: hp,
             since_save: Duration::ZERO,
             next_strike: Duration::ZERO,
             died: None,
@@ -103,6 +104,10 @@ impl Body {
 
     pub fn rooted(&self) -> bool {
         self.status.bad_status.is_movement_blocked()
+    }
+
+    pub fn stored_as(&mut self, hp: u32) {
+        self.stored = hp;
     }
 
     /// The window of the owner opens with this health and without states.
@@ -122,6 +127,11 @@ impl Body {
             .filter(|&(kind, &points)| level(kind).is_some_and(|level| i32::from(level) <= points))
             .map(|(kind, _)| kind)
             .collect()
+    }
+
+    #[cfg(test)]
+    pub fn stored(&self) -> u32 {
+        self.stored
     }
 
     #[cfg(test)]
@@ -217,9 +227,7 @@ impl Active {
         }
         match care {
             Care::Heal(gain) => {
-                let delta = self.body.status.bad_status.resolve_hp_potion_delta(gain);
-                self.hp = self.hp.saturating_add_signed(delta).min(full);
-                self.body.stored = None;
+                self.hp = self.healed(gain, full);
             },
             Care::Cure(points) => {
                 for state in self.body.curable(&points) {
@@ -228,6 +236,11 @@ impl Active {
             },
             Care::Revive(_) => {},
         }
+    }
+
+    /// A zombie state turns the gain into harm.
+    fn healed(&self, gain: u32, full: u32) -> u32 {
+        self.hp.saturating_add_signed(self.body.status.bad_status.resolve_hp_potion_delta(gain)).min(full)
     }
 
     fn tell(&self, clients: &Watchers, message: impl Fn() -> EntityBarsUpdate) {
@@ -331,18 +344,54 @@ impl AttackerItem<'_, '_> {
     }
 }
 
+/// What to store for a pet whose owner leaves, or None if it is stored already.
+pub(super) fn last_health(active: &Active, full: u32, pending: Option<&Change>) -> Option<LastHealth> {
+    let Some(change) = pending else { return (active.body.stored != active.hp).then(|| active.hp.into()) };
+    let treated = match change.effect {
+        // A body stays a body, whatever is on its way.
+        Effect::Care { care: Care::Heal(gain), .. } if active.hp > 0 => active.healed(gain, full),
+        _ => active.hp,
+    };
+    Some(LastHealth::after(active.hp, change.landed.clone(), treated))
+}
+
+/// Runs after everything else in the frame, because the owner is gone in the
+/// next one. No other system could store the health then.
+pub(super) fn depart(
+    mut leaving: MessageReader<ClientDisconnectedEvent>,
+    mut companions: ResMut<Companions>,
+    pending: Res<Pending>,
+    owners: Query<(&Player, &PetKeeper)>,
+    (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
+) {
+    for event in leaving.read() {
+        let (Some(active), Ok((player, keeper))) = (companions.get_mut(event.0, Kind::Attack), owners.get(event.0)) else {
+            continue;
+        };
+        let full = keeper.get(active.pet).map_or(active.hp, Pet::full_hp);
+        let mut waiting = pending.0.iter().filter(|change| change.player == event.0).peekable();
+        // The answer to a change was lost, so the database alone knows the health.
+        if waiting.peek().is_none() && keeper.locked && active.hp > 0 {
+            continue;
+        }
+        let change = waiting.find(|change| change.pet.id == active.pet);
+        if let Some(hp) = last_health(active, full, change) {
+            store::save_hp(&mut writes, &tasks, &pool, player, active.pet, hp);
+            active.body.stored = active.hp;
+        }
+    }
+}
+
 pub(super) fn suffer(
     mut companions: ResMut<Companions>,
     mut owners: Query<(Collector, Has<Recovery>)>,
     mut monsters: Query<Attacker, (With<Monster>, Without<Dead>)>,
     facing: Query<Entity, With<FacingPet>>,
     clients: Watchers,
-    mut leaving: MessageReader<ClientDisconnectedEvent>,
     (ids, time): (Res<ActionIdCounter>, Res<Time>),
     (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
     mut commands: Commands,
 ) {
-    let leaving: HashSet<Entity> = leaving.read().map(|event| event.0).collect();
     let now = time.elapsed();
     let mut turned = HashSet::new();
     for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
@@ -398,17 +447,18 @@ pub(super) fn suffer(
             }
         }
         active.body.since_save += time.delta();
-        if active.body.stored == Some(active.hp) {
+        if active.body.stored == active.hp {
             continue;
         }
-        let left = leaving.contains(&entity);
-        // A paid kit counts more than the last wounds before a logout.
-        if left && keeper.locked && active.hp > 0 {
+        // The health from before a paid kit must not replace the healed one.
+        if keeper.locked && active.hp > 0 {
             continue;
         }
-        if left || active.hp == 0 || active.ending || !present || active.body.since_save >= SAVE_PAUSE {
-            store::save_hp(&mut writes, &tasks, &pool, owner.player, active.pet, active.hp);
-            (active.body.stored, active.body.since_save) = (Some(active.hp), Duration::ZERO);
+        // The database must not call a wounded pet healthy, even after a crash.
+        let healthy = keeper.get(active.pet).is_some_and(|pet| active.body.stored >= pet.full_hp());
+        if healthy || active.hp == 0 || active.ending || !present || active.body.since_save >= SAVE_PAUSE {
+            store::save_hp(&mut writes, &tasks, &pool, owner.player, active.pet, active.hp.into());
+            (active.body.stored, active.body.since_save) = (active.hp, Duration::ZERO);
         }
     }
     for monster in turned.iter().filter(|&&monster| !facing.contains(monster)) {

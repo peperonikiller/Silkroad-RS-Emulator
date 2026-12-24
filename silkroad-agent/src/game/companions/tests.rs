@@ -338,6 +338,23 @@ async fn a_pet_and_its_bag_are_stored_together() {
     assert!(store::commit(&pool, &write, &[], pay(100, 40)).await == WriteOutcome::Stored);
     assert_eq!(load(&pool, 1).await.unwrap()[0].growth(), (77, 5000));
     assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), Some(0));
+    // A logout with a kit on its way. Both writes go through the real queue.
+    let tasks = TaskCreator::from(Arc::new(Runtime::new().unwrap()));
+    let mut writes = crate::persistence::ProgressionWrites::default();
+    let player = Player::for_test("tamer");
+    sqlx::query("UPDATE character_pets SET character_id = $1").bind(player.character.id as i32).execute(&pool).await.unwrap();
+    for (landed, hp) in [(WriteOutcome::Stored, 65), (WriteOutcome::Rejected, 25), (WriteOutcome::Uncertain, 25)] {
+        let cell = store::Landed::default();
+        let answer = cell.clone();
+        let _commit = writes.enqueue(&tasks, player.user.id, async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            answer.set(landed)
+        });
+        store::save_hp(&mut writes, &tasks, &pool, &player, pet.id, store::LastHealth::after(25, cell, 65));
+        writes.enqueue(&tasks, player.user.id, async {}).await.unwrap();
+        assert_eq!(load(&pool, player.character.id).await.unwrap()[0].hp(), Some(hp), "{landed:?}");
+    }
+    std::mem::forget(tasks);
     // A pet from before the column has none, and that is full health.
     sqlx::query("UPDATE character_pets SET hp = NULL").execute(&pool).await.unwrap();
     assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), None);
@@ -472,7 +489,7 @@ impl Game {
         let (answer, result) = tokio::sync::oneshot::channel();
         let character = world.get::<Player>(player).unwrap().character.id;
         let effect = Effect::Move(operation);
-        let change = Change { player, character, result: Ticket::Bag(result), outcome: None, bag: bag.into(), pet, effect };
+        let change = Change { player, character, result: Ticket::Bag(result), outcome: None, landed: Default::default(), bag: bag.into(), pet, effect };
         world.resource_mut::<Pending>().0.push(change);
         world.get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
         world.get_mut::<PetKeeper>(player).unwrap().locked = true;
@@ -653,7 +670,7 @@ fn a_dropped_item_appears_only_after_the_commit_even_without_its_owner() {
         assert!(pet.bag.get(0).is_none());
         let (answer, result) = tokio::sync::oneshot::channel();
         let result = Ticket::Bag(result);
-        let change = Change { player: owner, character: 1, result, outcome: None, bag: bag.into(), pet, effect };
+        let change = Change { player: owner, character: 1, result, outcome: None, landed: Default::default(), bag: bag.into(), pet, effect };
         game.app.world_mut().resource_mut::<Pending>().0.push(change);
         game.app.world_mut().entity_mut(owner).despawn();
         game.app.update();
