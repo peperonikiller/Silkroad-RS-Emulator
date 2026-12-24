@@ -107,7 +107,7 @@ fn survival_events_match_the_client() {
     let party = SurvivalResult::Party { result: 0, rounds: [2, 1], coins: None, tally };
     assert_eq!(sized(&Event::Result(party)), [0x0c, 0, 0, 2, 1, 0, 3, 0, 1, 0, 2, 0]);
     let coins = Some(Coins { rows: vec![CoinRow { item: 41310, amount: 4 }] });
-    let solo = SurvivalResult::Solo { rank: 2, coins, winner: 1, tally };
+    let solo = SurvivalResult::Solo { result: 2, coins, rank: 1, tally };
     assert_eq!(sized(&Event::Result(solo)), [0x0c, 1, 2, 1, 1, 0x5e, 0xa1, 0, 0, 4, 1, 3, 0, 1, 0, 2, 0]);
     assert_eq!(sized(&Event::Fallen { entity: 9, name: "ab".into(), rank: None }), [0x0e, 9, 0, 0, 0, 2, 0, b'a', b'b']);
     let own = Event::Fallen { entity: 9, name: "ab".into(), rank: Some(4) };

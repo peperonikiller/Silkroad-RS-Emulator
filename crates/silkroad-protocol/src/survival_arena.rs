@@ -58,6 +58,7 @@ pub enum CancelResult {
 
 /// Texts of category 0x28 (table 00CE0144).
 pub mod codes {
+    pub const LEVEL: u16 = 0xc403;
     pub const SITUATION: u16 = 0xc404;
     pub const NOT_OPEN: u16 = 0xc405;
     pub const NEED_LEADER: u16 = 0xc407;
@@ -156,16 +157,18 @@ pub enum SurvivalResult {
     Party {
         /// 0 won, 1 draw, 2 lost.
         result: u8,
+        /// Rounds won by red and by blue.
         rounds: [u8; 2],
         coins: Option<Coins>,
         tally: Tally,
     },
     #[silkroad(value = 1)]
     Solo {
-        rank: u8,
+        /// 0 won, 1 draw, 2 lost (00E2DC50).
+        result: u8,
         coins: Option<Coins>,
-        /// 0 keeps the rank that the client learned from the own death.
-        winner: u8,
+        /// 0 shows the place that the client learned from the own death.
+        rank: u8,
         tally: Tally,
     },
 }
