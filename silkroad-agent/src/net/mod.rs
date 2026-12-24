@@ -42,6 +42,9 @@ impl Plugin for NetworkPlugin {
             #[cfg(feature = "player-exchange")]
             let packets = silkroad_protocol::exchange::register_agent_packets(packets);
             let packets = silkroad_protocol::companions::register_agent_packets(packets);
+            let packets = silkroad_protocol::free_pvp::register_agent_packets(packets);
+            let packets = silkroad_protocol::withdrawal::register_agent_packets(packets);
+            let packets = silkroad_protocol::crafting::register_agent_packets(packets);
             #[cfg(feature = "riding-horses")]
             let packets = silkroad_protocol::mounts::register_agent_packets(packets);
             let packets = silkroad_protocol::stall::register_agent_packets(packets);

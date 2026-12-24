@@ -12,7 +12,7 @@ use crate::comp::status::ActiveStatusEffects;
 use crate::comp::GameEntity;
 use crate::config::GameConfig;
 use crate::ext::Navmesh;
-use crate::game::attack::{hostile_action_allowed, Attack};
+use crate::game::attack::{Attack};
 use crate::game::recovery::Recovery;
 use crate::game::macro_settings::MacroSession;
 use crate::input::PlayerInputEvent;
@@ -197,18 +197,18 @@ pub(crate) fn apply_goal(
             Option<&RandomStroll>,
             Option<&MacroSession>,
             Option<&Client>,
-            Has<Player>,
             Option<&ActiveStatusEffects>,
         ),
         Without<Dead>,
     >,
     target_query: Query<(&Position, Option<&Dead>, Has<Monster>, Has<Player>), Without<Recovery>>,
     identities: Query<&GameEntity>,
+    fighters: crate::game::free_pvp::Fighters,
     mut requests: MessageWriter<PlayerInputEvent<PerformAction>>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
 ) {
-    for (entity, game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, macro_session, client, is_player, status) in query.iter_mut() {
+    for (entity, game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, macro_session, client, status) in query.iter_mut() {
         // Hold the goal while stunned. A rooted agent may still act in place.
         if goal.has_goal() && status.is_some_and(ActiveStatusEffects::is_action_blocked) {
             continue;
@@ -224,7 +224,7 @@ pub(crate) fn apply_goal(
                 {
                     continue;
                 }
-                let Ok((target_pos, dead, target_monster, target_player)) = target_query.get(args.target) else {
+                let Ok((target_pos, dead, target_monster, _)) = target_query.get(args.target) else {
                     if let Some(client) = client.filter(|_| goal.should_notify()) {
                         client.reject_action(PerformActionError::InvalidTarget);
                     }
@@ -234,7 +234,7 @@ pub(crate) fn apply_goal(
 
                 let zone_allows = !(stroll.is_some() || target_monster)
                     || (!is_town(position.location().region()) && !is_town(target_pos.location().region()));
-                if dead.is_some() || !zone_allows || !hostile_action_allowed(is_player, target_player) {
+                if dead.is_some() || !zone_allows || !fighters.allowed(entity, args.target) {
                     if inventory.is_some() {
                         tracing::info!(source = game_entity.unique_id, dead = dead.is_some(), zone_allows, "attack cancelled");
                     }
@@ -437,9 +437,9 @@ pub(crate) fn apply_goal(
                 }
             },
             AgentGoal::Casting(args) => {
-                let target = target_query.get(args.target).ok().filter(|(target_pos, dead, monster, _)| {
+                let target = target_query.get(args.target).ok().filter(|(target_pos, dead, monster, player)| {
                     dead.is_none()
-                        && *monster
+                        && (*monster || *player && fighters.allowed(entity, args.target))
                         && !is_town(position.location().region())
                         && !is_town(target_pos.location().region())
                 });

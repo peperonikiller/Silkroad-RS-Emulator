@@ -36,7 +36,7 @@ impl Preferences {
         self.accepts_trades == Some(true)
     }
 
-    fn set_trades(&mut self, preference: TradesAllowedResponse) {
+    pub(crate) fn set_trades(&mut self, preference: TradesAllowedResponse) {
         self.accepts_trades = Some(matches!(preference, TradesAllowedResponse::Allowed));
     }
 

@@ -1,0 +1,140 @@
+use super::*;
+use crate::game::status::tests::dummy_skill;
+use silkroad_data::itemdata::RefItemData;
+use silkroad_data::skilldata::{LearnedSkill, SkillType};
+use silkroad_game_base::{Inventory, ItemTypeData};
+use std::num::{NonZeroU16, NonZeroU8};
+
+fn skill(ref_id: u32, group: u32, level: u8, sp: u32, mastery_level: u8) -> RefSkillData {
+    let mut skill = dummy_skill(SkillType::Action, vec![]);
+    (skill.ref_id, skill.group, skill.level, skill.sp) = (ref_id, group, level, sp);
+    skill.mastery = NonZeroU16::new(257);
+    skill.mastery_level = NonZeroU8::new(mastery_level);
+    skill
+}
+
+/// Group 10 has three ranks. 104 is a later stage of the third. Group 20 needs rank 2 of it.
+fn skills() -> Vec<RefSkillData> {
+    let mut follower = skill(201, 20, 1, 7, 9);
+    follower.required_skills = vec![LearnedSkill { group: 10, level: 2 }];
+    vec![skill(101, 10, 1, 1, 1), skill(102, 10, 2, 20, 5), skill(103, 10, 3, 300, 8), skill(104, 10, 3, 300, 8), follower]
+}
+
+fn plan(book: &[(u32, u8)], id: u32, keep: u8, running: &[u32]) -> Plan {
+    let data = skills();
+    plan_skill(&SkillBook::new(book), 1000, id, keep, running, |id| id == 104, || data.iter())
+}
+
+#[test]
+fn a_skill_gives_back_the_points_of_every_removed_rank() {
+    let (progress, reply, potions) = plan(&[(10, 3)], 103, 1, &[]).unwrap();
+    assert_eq!(progress, Progress::Skill { group: 10, from: 3, to: 1, refund: 320, sp: 1320 });
+    // The remaining rank is named.
+    assert_eq!((reply, potions), (Reply::Skill { skill: 101 }, 2));
+    let (progress, reply, potions) = plan(&[(10, 3)], 103, 0, &[]).unwrap();
+    assert_eq!(progress, Progress::Skill { group: 10, from: 3, to: 0, refund: 321, sp: 1321 });
+    // The rank that was known means that nothing remains.
+    assert_eq!((reply, potions), (Reply::Skill { skill: 103 }, 3));
+}
+
+#[test]
+fn a_skill_withdrawal_is_refused_when_it_is_not_the_current_rank_or_is_needed() {
+    assert_eq!(plan(&[(10, 2)], 103, 0, &[]), Err(codes::NOT_LEARNED));
+    assert_eq!(plan(&[(10, 3)], 102, 0, &[]), Err(codes::NOT_LEARNED));
+    assert_eq!(plan(&[], 101, 0, &[]), Err(codes::NOT_LEARNED));
+    assert_eq!(plan(&[(10, 3)], 999, 0, &[]), Err(codes::NOT_LEARNED));
+    assert_eq!(plan(&[(10, 3)], 103, 3, &[]), Err(codes::INVALID_LEVEL));
+    assert_eq!(plan(&[(10, 3)], 103, 255, &[]), Err(codes::INVALID_LEVEL));
+    assert_eq!(plan(&[(10, 3), (20, 1)], 103, 1, &[]), Err(codes::REQUIRED_BY_ANOTHER_SKILL));
+    assert!(plan(&[(10, 3), (20, 1)], 103, 2, &[]).is_ok());
+    assert_eq!(plan(&[(10, 3)], 103, 2, &[102]), Err(codes::UNKNOWN), "its effect is running");
+}
+
+#[test]
+fn a_mastery_gives_back_what_its_levels_cost_and_keeps_what_skills_need() {
+    let data = skills();
+    let price = |level: u8| (level > 0).then_some(u32::from(level) * 10);
+    let ask = |book: &[(u32, u8)], known: u8, keep: u8| {
+        let masteries = MasteryKnowledge::new(&[(257, known)]);
+        plan_mastery(&SkillBook::new(book), &masteries, 5, 257, keep, price, || data.iter())
+    };
+    // Level 0 to 1 is free, 1 to 2 costs 10, 2 to 3 costs 20.
+    let (progress, reply, potions) = ask(&[], 3, 0).unwrap();
+    assert_eq!(progress, Progress::Mastery { mastery: 257, to: 0, refund: 30, sp: 35 });
+    assert_eq!((reply, potions), (Reply::Mastery { mastery: 257, level: 0 }, 3));
+    assert_eq!(ask(&[(10, 2)], 9, 4), Err(codes::REQUIRED_BY_ANOTHER_SKILL));
+    assert_eq!(ask(&[(10, 2)], 9, 5).unwrap().2, 4);
+    assert_eq!(ask(&[], 3, 3), Err(codes::INVALID_LEVEL));
+    assert_eq!(ask(&[], 0, 0), Err(codes::NOT_LEARNED));
+}
+
+#[test]
+fn a_refund_that_does_not_fit_is_refused() {
+    let data = skills();
+    let result = plan_skill(&SkillBook::new(&[(10, 3)]), i32::MAX as u32, 103, 2, &[], |_| false, || data.iter());
+    assert_eq!(result, Err(codes::UNKNOWN));
+}
+
+fn potion(id: u32, kind: u8) -> &'static RefItemData {
+    let mut row = vec!["0".to_owned(); 160];
+    for (column, value) in [(0, 1), (1, id), (9, 3), (10, 3), (11, 13), (12, kind.into()), (57, 50), (58, 2)] {
+        row[column] = value.to_string();
+    }
+    row[2] = "ITEM_TEST".into();
+    Box::leak(Box::new(row.join("\t").parse().unwrap()))
+}
+
+fn put(bag: &mut Inventory, raw: u8, reference: &'static RefItemData, amount: u16) {
+    let slot = bag.slot_from_raw(raw).unwrap();
+    let type_data = ItemTypeData::Consumable { amount };
+    bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3] })
+        .unwrap();
+}
+
+#[test]
+fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
+    let mut bag = PlayerInventory::for_test(40);
+    put(&mut bag, 20, potion(3828, 0), 2);
+    put(&mut bag, 18, potion(3828, 0), 1);
+    put(&mut bag, 19, potion(24440, 0), 50);
+    let amount = |draft: &Draft, raw| {
+        draft.inventory.get_item_at(draft.inventory.slot_from_raw(raw).unwrap()).map(Item::stack_size)
+    };
+    let mut draft = Draft::new(&bag, GoldPouch::new(0));
+    take_potions(&mut draft, 3828, 2).unwrap();
+    assert_eq!([18, 19, 20].map(|raw| amount(&draft, raw)), [None, Some(50), Some(1)]);
+    assert_eq!(draft.debits.len(), 2);
+    let mut draft = Draft::new(&bag, GoldPouch::new(0));
+    assert_eq!(take_potions(&mut draft, 3828, 4), Err(codes::NOT_ENOUGH_POTIONS));
+    // The client may name anything. Another item never counts as a potion.
+    put(&mut bag, 21, potion(77, 0), 9);
+    put(&mut bag, 22, potion(41619, 1), 9);
+    for id in [77, 41619] {
+        let mut draft = Draft::new(&bag, GoldPouch::new(0));
+        assert_eq!(take_potions(&mut draft, id, 1), Err(codes::NOT_ENOUGH_POTIONS));
+    }
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_player_skills_can_be_taken_back_completely() {
+    let data = crate::world::packed_test_skills();
+    let later = crate::agent::chain::follow_ups(data.iter());
+    let mut highest = std::collections::HashMap::<u32, &RefSkillData>::new();
+    for skill in data.iter().filter(|s| learnable(s) && s.sp > 0 && matches!(s.mastery.unwrap().get(), 257..=259 | 276 | 277 | 513..=518)) {
+        let best = highest.entry(skill.group).or_insert(skill);
+        if skill.level > best.level {
+            *best = skill;
+        }
+    }
+    assert!(highest.len() > 100);
+    let refused: Vec<_> = highest
+        .values()
+        .filter(|top| {
+            let book = SkillBook::new(&[(top.group, top.level)]);
+            plan_skill(&book, 0, top.ref_id, 0, &[], |id| later.contains(&id), || data.iter()).is_err()
+        })
+        .map(|top| (top.ref_id, top.id.as_str(), top.level))
+        .collect();
+    assert_eq!(refused, [], "{} of {}", refused.len(), highest.len());
+}

@@ -30,7 +30,7 @@ use crate::world::monster_data::is_town;
 use bevy::prelude::*;
 use cgmath::{Array, Deg, InnerSpace, Quaternion, Rotation3, Vector2, Vector3, Zero};
 use silkroad_data::skilldata::SkillParam;
-use crate::game::attack::{check_hands, hostile_action_allowed, Cost};
+use crate::game::attack::{check_hands, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
     calc_phy_str_balance, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
@@ -317,6 +317,7 @@ pub(crate) fn action(
         Without<Dead>,
     >,
     visibility: Query<&crate::comp::visibility::Visibility>,
+    fighters: crate::game::free_pvp::Fighters,
     nav: Res<Navmesh>,
     target_query: Query<
         (
@@ -404,7 +405,7 @@ pub(crate) fn action(
             cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
             continue;
         };
-        if !hostile_action_allowed(players.contains(entity), players.contains(target)) {
+        if !fighters.allowed(entity, target) {
             if let Some(client) = client {
                 client.reject_action(PerformActionError::InvalidTarget);
             }
@@ -599,11 +600,12 @@ pub(crate) fn action(
                 let instance = action.pending_release.take().unwrap_or_else(|| attack_instance_counter.next());
                 let primary = EntityReference(target,*target_entity);
                 let mut victims = Vec::new();
-                if client.is_some() && target_monster {
+                if client.is_some() && (target_monster || fighters.is_player(target)) {
                     if let (Some(area),Ok(visible)) = (super::area::Area::from_params(&skill.params), visibility.get(entity)) {
                         for reference in &visible.entities_in_radius {
                             if reference.0 == target || reference.0 == entity { continue; }
-                            let Ok((identity,pos,Some(_),..)) = target_query.get(reference.0) else { continue; };
+                            let Ok((identity,pos,mob,..)) = target_query.get(reference.0) else { continue; };
+                            if mob.is_none() && !fighters.splash_allowed(entity, reference.0) { continue; }
                             if *identity != reference.1 || is_town(pos.location().region()) { continue; }
                             if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
                                 if nav.clear_segment(position.location(),pos.location(), |_| true) {

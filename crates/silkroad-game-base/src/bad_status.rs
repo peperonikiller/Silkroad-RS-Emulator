@@ -117,6 +117,15 @@ impl BadStatusState {
         had
     }
 
+    /// Stops the damage over time of these sources. The effect itself runs out as usual.
+    pub fn stop_damage_from(&mut self, blocked: impl Fn(u32) -> bool) {
+        for entry in self.active.values_mut().filter(|entry| entry.tick_damage > 0) {
+            if blocked(entry.source_unique_id) {
+                entry.tick_damage = 0;
+            }
+        }
+    }
+
     pub fn has(&self, kind: BadStatusType) -> bool {
         self.active.contains_key(&kind)
     }

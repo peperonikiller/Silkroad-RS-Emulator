@@ -1,6 +1,6 @@
 //! Native 1.696 alchemy. Build the entire operation on an inventory preview.
 //! Only the checkout worker can replace a player's bag or emit success.
-mod processing;
+pub(in crate::game) mod processing;
 mod reinforce;
 pub(crate) mod sockets;
 pub(crate) mod stones;

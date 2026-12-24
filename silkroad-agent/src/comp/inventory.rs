@@ -182,7 +182,12 @@ pub(crate) fn item_from_stored(item: &CharacterWorldItem) -> Option<Item> {
 
 impl PlayerInventory {
     pub(crate) fn busy(&self) -> bool {
-        self.quest_pending || self.exchange_held || self.market_held
+        self.quest_pending || self.promised()
+    }
+
+    /// A trade, a stall or a purchase holds the bag, not just a save.
+    pub(crate) fn promised(&self) -> bool {
+        self.exchange_held || self.market_held
     }
 
     /// Drain the tracked changes as the present content of each touched slot.

@@ -258,6 +258,11 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::companions::PetDismissRequest,
             silkroad_protocol::companions::PetRenameRequest,
             silkroad_protocol::companions::PetSettingsRequest,
+            silkroad_protocol::free_pvp::FreePvpRequest,
+            silkroad_protocol::withdrawal::WithdrawSkillRequest,
+            silkroad_protocol::withdrawal::WithdrawMasteryRequest,
+            silkroad_protocol::crafting::LearnRecipeRequest,
+            silkroad_protocol::crafting::CraftRequest,
             Rotation
         ]
     );

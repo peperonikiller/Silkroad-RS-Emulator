@@ -109,7 +109,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            Option<&crate::game::stall::StallBanner>,
+            (Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -120,7 +120,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, stall)) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (pvp, stall))) =
                 lookup.get(added)
             {
                 let spawn_motion = || {
@@ -172,7 +172,7 @@ pub(crate) fn player_visibility_update(
                         entity.ref_id,
                         player.character.scale,
                         0,
-                        PvpCape::None,
+                        pvp.map_or(PvpCape::None, |pvp| pvp.cape()),
                         player.character.beginner_mark,
                         inventory_opt.map(|inv| inv.size() as u8).unwrap_or(0),
                         items,

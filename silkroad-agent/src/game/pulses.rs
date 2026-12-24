@@ -116,6 +116,7 @@ pub(super) fn tick(
         ),
         (Without<Dead>, Without<super::recovery::Recovery>),
     >,
+    fighters: super::free_pvp::Fighters,
     mut out: MessageWriter<DamageReceiveEvent>,
 ) {
     let now = time.elapsed();
@@ -164,7 +165,7 @@ pub(super) fn tick(
             },
             Effect::Hit(src, dst, hit, threat_pct, instance) => {
                 let ticks = due(now, &mut p.next, p.step, &mut p.left);
-                if !mob || src.1 != source_id || dst.1 != *id || town || is_town(to.location().region()) {
+                if !(mob || player && fighters.allowed(source, target)) || src.1 != source_id || dst.1 != *id || town || is_town(to.location().region()) {
                     return false;
                 }
                 for _ in 0..ticks {
@@ -222,7 +223,11 @@ pub(super) fn auras(
         ),
         (With<Player>, Without<Dead>, Without<super::recovery::Recovery>),
     >,
-    mobs: Query<(&GameEntity, &Position, &Health), (With<Monster>, Without<Dead>)>,
+    victims: Query<
+        (&GameEntity, &Position, &Health, Has<Monster>),
+        (Or<(With<Monster>, With<Player>)>, Without<Dead>, Without<super::recovery::Recovery>),
+    >,
+    fighters: super::free_pvp::Fighters,
     mut index: Local<Option<HashMap<u32, &'static RefSkillData>>>,
     time: Res<Time>,
     nav: Res<crate::ext::Navmesh>,
@@ -269,9 +274,12 @@ pub(super) fn auras(
             }
             let mut targets = Vec::new();
             for &target in &view.entities_in_radius {
-                let Ok((mid, to, life)) = mobs.get(target.0) else {
+                let Ok((mid, to, life, mob)) = victims.get(target.0) else {
                     continue;
                 };
+                if !mob && !fighters.splash_allowed(e, target.0) {
+                    continue;
+                }
                 let d = pos.distance_to(to);
                 if *mid == target.1
                     && !life.is_dead()
