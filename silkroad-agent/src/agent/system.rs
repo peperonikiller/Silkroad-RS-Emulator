@@ -215,6 +215,14 @@ pub(crate) fn pickup(
                 continue;
             }
 
+            if crate::game::companions::is_trade_goods(drop.item.reference) {
+                // Only a transport carries goods. It answers in the next frame.
+                cmd.entity(entity).try_insert(crate::game::companions::raid::GoodsWanted(pickup.parameter.target));
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
+                continue;
+            }
             if crate::game::quest::is_quest_item(&drop.item) {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
                 continue;
@@ -1179,6 +1187,7 @@ fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
             type_data: ItemTypeData::Gold { amount: 1 },
         },
         quest_id: None,
+        trader: None,
         claimed: false,
     };
     assert!(may_pick_up(&drop, killer, &id(7, 1907), 70, &keeps));

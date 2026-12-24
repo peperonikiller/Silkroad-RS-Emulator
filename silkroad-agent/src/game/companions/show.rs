@@ -45,6 +45,8 @@ pub(super) fn replicate(
         let transport = kind == Kind::Transport;
         // Nobody leads a transport without the outfit.
         active.ending |= transport && dress.side().is_none();
+        // A destroyed transport never comes back into view.
+        active.ending |= active.hp == 0 && active.hidden;
         if let Some(keeper) = keeper.as_deref_mut().filter(|_| transport) {
             keeper.leading = !active.ending && scroll.is_some();
         }
@@ -163,7 +165,7 @@ impl Active {
             items: (size != 0).then(|| PetBagItems { items: items.collect() }),
             source: named.then_some(PetSource { owner, slot: scroll_slot }),
             cargo_owner: (!named).then_some(owner),
-            ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.hp, self.hp)
+            ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.hp, self.full_hp)
         });
     }
 

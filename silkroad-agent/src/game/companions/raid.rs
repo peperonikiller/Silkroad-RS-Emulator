@@ -1,0 +1,213 @@
+//! Transports in the job robbery. A shown transport gets an entity that can be
+//! hit. When it is destroyed, its goods fall to the ground, and whoever has a
+//! transport of their own may take them. Goods are always in exactly one stored
+//! bag or in one drop, and a drop appears only after its bag was stored empty.
+//! See docs/systems/jobs.md.
+use super::cargo::TRADE_RANGE;
+use super::commands::{Effect, Owner, OwnerItem, Store};
+use super::pet::Kind;
+use super::world::{flat, Companions};
+use super::*;
+use crate::agent::state::AgentStateQueue;
+use crate::comp::damage::DamageReceiver;
+use crate::comp::drop::Drop;
+use crate::comp::exp::Leveled;
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::{GameEntity, Health};
+use crate::game::drop::SpawnDrop;
+use crate::game::exchange::Exchanges;
+use crate::world::monster_data::is_town;
+use silkroad_game_base::{GlobalLocation, Vector2Ext};
+use silkroad_protocol::inventory::{InventoryOperationError as Error, InventoryOperationResult};
+use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarsUpdate};
+use std::collections::HashSet;
+use std::time::Duration;
+
+/// Local choice: nobody can save the goods by sending the transport away in a
+/// fight.
+const PINNED: Duration = Duration::from_secs(20);
+/// After a write that was rolled back.
+const RETRY: Duration = Duration::from_secs(2);
+/// Local choice: how far the goods scatter.
+const SCATTER: f32 = 40.0;
+
+#[derive(Default)]
+pub(super) struct Raid {
+    /// Until this time the transport cannot be sent away.
+    pub pinned: Option<Duration>,
+    retry: Option<Duration>,
+}
+
+/// The body of a transport. It only takes hits: `Active` stays the owner of
+/// everything else, and `show::replicate` alone tells clients about it.
+#[derive(Component)]
+pub(crate) struct Cart {
+    pub owner: Entity,
+    /// The transport or its owner is in a town.
+    pub in_town: bool,
+}
+
+/// A player who picked up trade goods, until the next frame.
+#[derive(Component)]
+pub(crate) struct GoodsWanted(pub Entity);
+
+type Body<'a> = (Entity, &'a GameEntity, &'a mut Cart, &'a mut Position, &'a Health, &'a mut ActiveStatusEffects);
+
+/// Give every shown transport a body and read what hit it.
+pub(super) fn carts(
+    mut companions: ResMut<Companions>,
+    mut bodies: Query<Body>,
+    owners: Query<&Position, (With<Player>, Without<Cart>)>,
+    clients: Query<&Client>,
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    let mut alive = HashSet::new();
+    for (entity, object, mut cart, mut position, health, mut status) in &mut bodies {
+        let active = companions.get_mut(cart.owner, Kind::Transport);
+        let active = active.filter(|active| active.object == *object && !active.hidden && !active.ending && active.hp > 0);
+        let Some(active) = active else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        if active.hp != health.current_health {
+            active.hp = health.current_health;
+            active.raid.pinned = Some(time.elapsed() + PINNED);
+            let bar = EntityBarsUpdate::hp(object.unique_id, EntityBarUpdateSource::Damage, active.hp);
+            for client in active.viewers.iter().filter_map(|&viewer| clients.get(viewer).ok()) {
+                client.send(bar.clone());
+            }
+        }
+        if active.hp == 0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        *position = active.position;
+        cart.in_town = in_town(&active.position, owners.get(cart.owner).ok());
+        // No poison, stun or fear: nobody could see it on a transport.
+        *status.bypass_change_detection() = ActiveStatusEffects::default();
+        alive.insert(cart.owner);
+    }
+    for (&(owner, _), active) in companions.of_kind(Kind::Transport) {
+        active.raid.pinned = active.raid.pinned.filter(|&until| time.elapsed() < until);
+        if alive.contains(&owner) || active.hidden || active.ending || active.hp == 0 || active.viewers.is_empty() {
+            continue;
+        }
+        let health = Health { current_health: active.hp, max_health: active.full_hp, change: None };
+        commands.spawn((
+            Cart { owner, in_town: in_town(&active.position, owners.get(owner).ok()) },
+            active.object,
+            active.position,
+            health,
+            Leveled::new(active.level, active.level),
+            AgentStateQueue::default(),
+            DamageReceiver::default(),
+            ActiveStatusEffects::default(),
+        ));
+    }
+}
+
+fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
+    let town = |position: &Position| is_town(position.location().region());
+    town(cart) || owner.is_none_or(town)
+}
+
+/// A destroyed transport loses everything it carries, and leaves. Its scroll
+/// stays. If the owner logs out before the loss is stored, nothing was lost.
+pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>, mut store: Store, time: Res<Time>) {
+    for (&(entity, _), active) in companions.of_kind(Kind::Transport) {
+        if active.hp > 0 || active.ending || active.raid.retry.is_some_and(|retry| time.elapsed() < retry) {
+            continue;
+        }
+        let Ok(mut owner) = owners.get_mut(entity) else { continue };
+        // Another change of these goods is on its way, such as a sale.
+        if owner.inventory.busy() {
+            continue;
+        }
+        let Some(keeper) = owner.keeper.as_ref().filter(|keeper| !keeper.locked) else { continue };
+        let Some(mut pet) = keeper.get(active.pet).cloned() else { continue };
+        let goods: Vec<(u8, Item)> = pet.bag.items().map(|(slot, item)| (slot, *item)).collect();
+        if goods.is_empty() {
+            active.ending = true;
+            continue;
+        }
+        for (slot, _) in &goods {
+            pet.bag.set(*slot, None);
+        }
+        let trader = owner.shown_name().to_owned();
+        let place = active.position.location();
+        let spoils = goods.into_iter().map(|(_, item)| SpawnDrop {
+            fallback_y: active.position.position().y,
+            trader: Some(trader.clone()),
+            ..SpawnDrop::new(item, GlobalLocation(place.0.random_in_radius(SCATTER)), None)
+        });
+        let spoils = spoils.collect();
+        active.raid.retry = Some(time.elapsed() + RETRY);
+        store.submit(entity, &mut owner, vec![], pet, Effect::Raid { spoils });
+    }
+}
+
+/// Load goods from the ground into the transport of whoever picked them up.
+pub(super) fn haul(
+    wanted: Query<(Entity, &GoodsWanted)>,
+    companions: Res<Companions>,
+    exchanges: Res<Exchanges>,
+    mut owners: Query<Owner>,
+    mut ground: Query<(&mut Drop, &Position)>,
+    mut store: Store,
+    mut commands: Commands,
+) {
+    for (player, &GoodsWanted(target)) in &wanted {
+        commands.entity(player).remove::<GoodsWanted>();
+        let Ok(mut owner) = owners.get_mut(player) else { continue };
+        let result = load(player, target, &owner, &companions, &exchanges, &mut ground);
+        match result {
+            Ok((pet, stacks)) => {
+                store.submit(player, &mut owner, vec![], pet, Effect::Haul { drop: Some(target), stacks });
+            },
+            Err(error) => owner.client.send(InventoryOperationResult::Failure(error)),
+        }
+    }
+}
+
+/// Claims the drop if everything fits.
+fn load(
+    player: Entity,
+    target: Entity,
+    owner: &OwnerItem,
+    companions: &Companions,
+    exchanges: &Exchanges,
+    ground: &mut Query<(&mut Drop, &Position)>,
+) -> Result<(super::pet::Pet, Vec<(u8, Item)>), Error> {
+    if !owner.may_change(exchanges.busy(player)) {
+        return Err(Error::Busy);
+    }
+    owner.side().ok_or(Error::NoTransport)?;
+    let (id, place) = companions.usable_transport(player).ok_or(Error::NoTransport)?;
+    let (mut drop, position) = ground.get_mut(target).map_err(|_| Error::CannotBePicked)?;
+    if drop.claimed || !is_trade_goods(drop.item.reference) {
+        return Err(Error::CannotBePicked);
+    }
+    if flat(place, position.position()) > TRADE_RANGE {
+        return Err(Error::TransportTooFar);
+    }
+    let mut pet = owner.keeper.as_ref().and_then(|keeper| keeper.get(id)).cloned().ok_or(Error::NoTransport)?;
+    let stacks = pet.bag.add(drop.item).ok_or(Error::CompanionBagFull)?;
+    drop.claimed = true;
+    Ok((pet, stacks))
+}
+
+/// The answer to a claimed drop is known. It goes back to the ground only if
+/// the database certainly did not store it.
+pub(super) fn release(drop: Option<Entity>, keep: bool, ground: &mut Query<&mut Drop>, commands: &mut Commands) {
+    let Some(entity) = drop else { return };
+    let Ok(mut drop) = ground.get_mut(entity) else { return };
+    if keep {
+        drop.claimed = false;
+    } else {
+        commands.entity(entity).despawn();
+    }
+}

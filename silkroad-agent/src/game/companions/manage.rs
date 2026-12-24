@@ -1,0 +1,102 @@
+//! Dismissing, naming and setting up a pet.
+use super::commands::Owner;
+use super::pet::Kind;
+use super::store;
+use super::world::Companions;
+use super::*;
+use crate::ext::DbPool;
+use crate::persistence::ProgressionWrites;
+use crate::tasks::TaskCreator;
+
+/// Local choice: the client shows longer names, but nothing needs them.
+const LONGEST_NAME: usize = 12;
+
+pub(super) fn valid_name(name: &str) -> bool {
+    (1..=LONGEST_NAME).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+pub(super) fn pet_requests(
+    mut dismissals: MessageReader<PlayerInputEvent<DismissPet>>,
+    mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
+    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
+    mut names: MessageReader<PlayerInputEvent<PetRenameRequest>>,
+    mut settings: MessageReader<PlayerInputEvent<PetSettingsRequest>>,
+    mut owners: Query<Owner>,
+    mut companions: ResMut<Companions>,
+    mut writes: ResMut<ProgressionWrites>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+) {
+    // The client sends one request for transports and one for all other pets.
+    let dismissals = dismissals.read().map(|event| (event.player, event.input.unique_id, false));
+    let releases = releases.read().map(|event| (event.player, event.input.pet, true));
+    for (player, uid, transport) in dismissals.chain(releases) {
+        // The riding system answers for its horses.
+        #[cfg(feature = "riding-horses")]
+        if transport && rides.has_vehicle(player, uid) {
+            continue;
+        }
+        let Ok(owner) = owners.get_mut(player) else { continue };
+        let pet = companions
+            .shown_to_owner(player, uid)
+            .and_then(|id| owner.keeper.as_ref()?.get(id))
+            .filter(|pet| (pet.kind == Kind::Transport) == transport);
+        let error = if pet.is_none() {
+            Some(INVALID_ITEM)
+        } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked) || companions.pinned(player, uid) {
+            Some(BUSY)
+        } else {
+            None
+        };
+        if let Some(reason) = error {
+            if transport {
+                owner.client.send(PetReleaseResponse::Failure { reason });
+            } else {
+                owner.client.send(DismissPetResult::Failure { reason });
+            }
+            continue;
+        }
+        if transport {
+            owner.client.send(PetReleaseResponse::Success);
+        } else {
+            owner.client.send(DismissPetResult::Success);
+        }
+        companions.dismiss(player, uid);
+    }
+    for event in names.read() {
+        let Ok(mut owner) = owners.get_mut(event.player) else { continue };
+        let shown = companions.shown_to_owner(event.player, event.input.pet);
+        let pet = owner.keeper.as_deref_mut().filter(|keeper| !keeper.locked);
+        let pet = pet.zip(shown).and_then(|(keeper, id)| keeper.get_mut(id));
+        let Some(pet) = pet.filter(|pet| pet.kind != Kind::Transport).filter(|_| valid_name(&event.input.name)) else {
+            let reason = if valid_name(&event.input.name) { INVALID_ITEM } else { NAME_NOT_ALLOWED };
+            owner.client.send(PetRenameResponse::Failure { reason });
+            continue;
+        };
+        if pet.name != event.input.name {
+            pet.name = event.input.name.clone();
+            store::save(&mut writes, &tasks, &pool, owner.player, pet);
+        }
+        owner.client.send(PetRenameResponse::Success);
+        owner.client.send(CompanionUpdate {
+            companion: event.input.pet,
+            change: CompanionChange::Renamed(event.input.name.clone()),
+        });
+    }
+    for event in settings.read() {
+        let Ok(mut owner) = owners.get_mut(event.player) else { continue };
+        let PetSettingsRequest { pet: uid, kind, settings } = event.input;
+        let shown = companions.shown_to_owner(event.player, uid);
+        let pet = owner.keeper.as_deref_mut().filter(|keeper| !keeper.locked);
+        let pet = pet.zip(shown).and_then(|(keeper, id)| keeper.get_mut(id));
+        let Some(pet) = pet.filter(|pet| matches!((pet.kind, kind), (Kind::Pickup, PICKUP_SETTINGS) | (Kind::Attack, COMMAND_SETTINGS))) else {
+            owner.client.send(PetSettingsResponse::Failure { reason: INVALID_ITEM });
+            continue;
+        };
+        if pet.settings != settings {
+            pet.settings = settings;
+            store::save(&mut writes, &tasks, &pool, owner.player, pet);
+        }
+        owner.client.send(PetSettingsResponse::Success { pet: uid, kind, settings });
+    }
+}

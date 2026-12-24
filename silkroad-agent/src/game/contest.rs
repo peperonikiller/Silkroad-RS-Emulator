@@ -48,6 +48,18 @@ impl Contests {
         self.0.retain(|side| side.kind != kind);
     }
 
+    /// The side in a contest, if this player is in it.
+    pub(crate) fn side(&self, kind: ContestKind, id: u64) -> Option<u64> {
+        self.0.iter().find(|side| (side.kind, side.id) == (kind, id)).map(|side| side.side)
+    }
+
+    /// Opponents in a contest of this kind. For what belongs to a player, but
+    /// takes part in one kind of contest only.
+    pub(crate) fn opposes_in(&self, kind: ContestKind, other: &Self) -> bool {
+        let of = |contests: &Self| Self(contests.0.iter().filter(|side| side.kind == kind).copied().collect());
+        of(self).opposes(&of(other))
+    }
+
     pub(crate) fn opposes(&self, other: &Self) -> bool {
         self.0
             .iter()

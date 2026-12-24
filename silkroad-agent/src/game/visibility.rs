@@ -11,6 +11,7 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::{Invisible, Visibility};
 use crate::comp::{EntityReference, GameEntity};
+use crate::game::companions::raid::Cart;
 use crate::game::player_activity::PlayerActivity;
 use bevy::prelude::*;
 use cgmath::num_traits::Pow;
@@ -38,7 +39,7 @@ static EMPTY_VEC: Vec<(Entity, &Position, &GameEntity)> = vec![];
 pub(crate) fn visibility_update(
     activity: Res<PlayerActivity>,
     mut query: Query<(Entity, &GameEntity, &mut Visibility, &Position), Without<Recovery>>,
-    lookup: Query<(Entity, &Position, &GameEntity), (Without<Invisible>, Without<Recovery>)>,
+    lookup: Query<(Entity, &Position, &GameEntity), (Without<Invisible>, Without<Recovery>, Without<Cart>)>,
 ) {
     let grouped = lookup.iter().fold(
         BTreeMap::new(),
@@ -306,7 +307,8 @@ fn spawndata_from_item(
                 .map(|owner| owner.1.unique_id)
                 .filter(|id| *id != for_player.unique_id),
             0,
-        ),
+        )
+        .with_owner_name(drop.trader.as_deref().unwrap_or_default()),
         ItemTypeData::Gold { amount } => EntityTypeSpawnData::gold(
             entity.ref_id,
             amount,
