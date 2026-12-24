@@ -19,6 +19,7 @@ pub(in crate::game) enum Receipt {
         reply: Box<crate::game::alchemy::Reply>,
         reveal_at: Duration,
     },
+    Spirit(ItemUseResponse),
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
@@ -44,6 +45,7 @@ impl Receipt {
     fn send(self, client: &Client) {
         match self {
             Self::Alchemy { reply, .. } => reply.send(client),
+            Self::Spirit(used) => client.send(used),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
                 client.send(InventoryOperationResult::Success(reply));
@@ -70,7 +72,7 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Hammer { .. } => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
+            Self::Spirit(_) | Self::Hammer { .. } => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
         }
     }
 }

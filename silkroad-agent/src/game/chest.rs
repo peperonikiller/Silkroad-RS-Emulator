@@ -16,7 +16,7 @@ use silkroad_definitions::type_id::{ObjectItem, ObjectType};
 use silkroad_game_base::{Item, ItemTypeData, MainInventorySlot, SpawningState};
 use silkroad_protocol::inventory::{
     EquipmentItemContentData, ExpendableItemContentData, InventoryItemBindingData, InventoryItemData,
-    InventoryOperationError, ItemContentData, RentInfo, StorageDataChunk, StorageDataPayload, StorageOpenBegin,
+    InventoryOperationError, ItemContentData, StorageDataChunk, StorageDataPayload, StorageOpenBegin,
     StorageOpenEnd, StorageOpenRequest, StorageOpenResponse,
 };
 use silkroad_protocol::world::{NpcTalkResponse, NPC_MENU_BIT_STORAGE, NPC_OPTION_STORAGE};
@@ -777,7 +777,7 @@ impl AccountChest {
         let items = self
             .items
             .iter()
-            .map(|(&slot, item)| InventoryItemData::new(slot, RentInfo::Empty, build_item_content_data(item)))
+            .map(|(&slot, item)| InventoryItemData::new(slot, super::devil::rent(item), build_item_content_data(item)))
             .collect();
         StorageDataPayload {
             capacity: self.capacity,
@@ -809,7 +809,7 @@ pub(crate) fn build_item_content_data(item: &Item) -> ItemContentData {
             item.reference.ref_id(),
             EquipmentItemContentData::new(
                 upgrade_level,
-                item.variance.unwrap_or_default(),
+                super::devil::wire_variance(item),
                 item.durability(),
                 item.magic_options().iter().map(|&packed| silkroad_protocol::inventory::InventoryItemMagicData { packed }).collect(),
                 InventoryItemBindingData::sockets(&item.sockets),
