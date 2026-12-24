@@ -141,16 +141,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(mode) = fixture.as_deref() {
         let highest = spawn.max_level.max(spawn.level);
         let repair_fee = |base| silkroad_data::itemdata::npc_repair_fee(highest, base);
+        let gear = |slot| {
+            let i = inventory.iter().find(|i| i.slot == slot).unwrap();
+            let d = i.content_data.equipment_data.as_ref().unwrap();
+            (i.content_data.res_id, d.plus_level, d.variance, d.durability)
+        };
         let slots = |slot| inventory.iter().find(|i| i.slot == slot)
             .and_then(|i| i.content_data.equipment_data.as_ref()).map(|e| (e.plus_level, e.durability));
         println!("3013 gold={} weapon={:?} bag={:?}", spawn.gold, slots(6), slots(17));
         match mode {
-            "broken-weapon" | "fixed-weapon" => {
-                let broken = mode == "broken-weapon";
-                assert_eq!(inventory.len(), 2);
-                assert_eq!(spawn.gold, if broken { 99938 } else { 99938 - repair_fee(490) });
-                assert_eq!(slots(6), Some((3, if broken { 0 } else { 47 })));
+            "broken-weapon" | "broken-poor" | "fixed-weapon" => {
+                let fixed = mode == "fixed-weapon";
+                let expected_gold = match mode {
+                    "broken-poor" => {
+                        assert_eq!(repair_fee(490), 490, "broken-poor needs a paid-tier character");
+                        489
+                    }
+                    "fixed-weapon" => 99938 - repair_fee(490),
+                    _ => 99938,
+                };
+                assert_eq!((spawn.gold, inventory.len()), (expected_gold, 2));
+                assert_eq!(gear(6), (10775, 3, 0, if fixed { 47 } else { 0 }));
                 assert_eq!(slots(17), Some((2, 66)));
+                assert_eq!(gear(17).0, 10739);
             }
             "store-gear" | "retrieve-gear" | "retrieved-gear" => {
                 assert_eq!(slots(6), Some((3, 47)));
@@ -168,11 +181,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "six-sales" | "restored-rolls" | "repaired-rolls" => {
-                let gear = |slot| {
-                    let i = inventory.iter().find(|i| i.slot == slot).unwrap();
-                    let d = i.content_data.equipment_data.as_ref().unwrap();
-                    (i.content_data.res_id, d.plus_level, d.variance, d.durability)
-                };
                 let full = mode == "repaired-rolls";
                 assert_eq!(gear(6), (10775, 3, 95, if full { 70 } else { 63 }));
                 if mode == "six-sales" {
@@ -281,7 +289,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }).await.expect("world entry and required Constantinople NPCs");
     println!("PASS world entry and NPCs visible");
 
-    if matches!(fixture.as_deref(), Some("broken-weapon" | "fixed-weapon")) {
+    if matches!(fixture.as_deref(), Some("broken-weapon" | "broken-poor" | "fixed-weapon")) {
         let fixed = fixture.as_deref() == Some("fixed-weapon");
         assert_eq!(initial_attack, Some(if fixed { 42 } else { 7 }));
         println!("PASS 303D login maximum physical attack {}", initial_attack.unwrap());
@@ -398,6 +406,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(target.standard_npc_menu().unwrap().option_mask, 0x4000_0017);
         writer.write_packet(NpcTalkRequest { unique_id, option: NPC_SHOP_OPTION }).await?;
         assert!(matches!(receive::<NpcTalkResponse>(&mut reader).await, NpcTalkResponse::Success { .. }));
+        if fixture.as_deref() == Some("broken-poor") {
+            writer.write_packet(request(Some(6))).await?;
+            assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await,
+                ItemRepairResponse::Failure { error_code: 0x180f }));
+            println!("PASS broken sword repair rejected one gold short. Repeat after reconnect to check state.");
+            return Ok(());
+        }
         if fixture.as_deref() == Some("broken-weapon") {
             writer.write_packet(request(Some(6))).await?;
             let update = receive::<ItemDurabilityUpdate>(&mut reader).await;
@@ -405,7 +420,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Success));
             let stats = receive::<CharacterStatsMessage>(&mut reader).await;
             assert_eq!(stats.phys_attack_max, 42);
-            println!("PASS broken weapon repair restores 47 durability and 42 maximum physical attack");
+            // Replay the same request. The fixed-weapon login checks the total debit.
+            writer.write_packet(request(Some(6))).await?;
+            assert!(matches!(receive::<ItemRepairResponse>(&mut reader).await, ItemRepairResponse::Success));
+            println!("PASS restored 47 durability and 42 maximum physical attack, replay acknowledged");
             return Ok(());
         }
         if fixture.as_deref() == Some("six-sales") {
