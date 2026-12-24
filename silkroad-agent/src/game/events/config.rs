@@ -1,5 +1,5 @@
 //! `[game.events]`: when each event runs and what it gives. See
-//! docs/systems/balloon-event.md, christmas-socks.md and prize-draw.md.
+//! docs/systems/balloon-event.md and prize-draw.md.
 use super::rewards::{check_stack, Reward, Rewards};
 use super::schedule::Schedule;
 use serde::Deserialize;
@@ -17,7 +17,6 @@ const MAX_OFFERS: usize = 50;
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct EventsConfig {
     pub(crate) balloon: BalloonConfig,
-    pub(crate) christmas_socks: SocksConfig,
     pub(crate) prize_draw: PrizeDrawConfig,
 }
 
@@ -59,22 +58,6 @@ impl Default for BalloonConfig {
                 level(Reward::gold(40_000, 0.4), &with(potions(hp5, mp5, 20, 0.2), scrolls(3, 0.2))),
             ],
         }
-    }
-}
-
-/// Closed until the owner enters dates and gifts.
-#[derive(Deserialize, Clone, Debug)]
-#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
-pub(crate) struct SocksConfig {
-    pub(crate) schedule: Schedule,
-    /// Gifts per character and day.
-    pub(crate) daily_limit: u32,
-    pub(crate) rewards: Rewards,
-}
-
-impl Default for SocksConfig {
-    fn default() -> Self {
-        Self { schedule: Schedule::default(), daily_limit: 5, rewards: Rewards::default() }
     }
 }
 
@@ -122,7 +105,6 @@ impl EventsConfig {
     /// Every wrong entry stops the start of the agent, also while the event is off.
     pub(crate) fn check(&self, items: &DataMap<RefItemData>) -> Result<(), String> {
         self.balloon.check(items).map_err(|error| format!("game.events.balloon: {error}"))?;
-        self.christmas_socks.check(items).map_err(|error| format!("game.events.christmas-socks: {error}"))?;
         self.prize_draw.check(items).map_err(|error| format!("game.events.prize-draw: {error}"))
     }
 }
@@ -155,17 +137,6 @@ impl BalloonConfig {
 
     pub(crate) fn planned(&self) -> bool {
         !self.schedule.is_empty() && self.rewards.iter().any(|rewards| !rewards.is_empty())
-    }
-}
-
-impl SocksConfig {
-    fn check(&self, items: &DataMap<RefItemData>) -> Result<(), String> {
-        check_limit(self.daily_limit)?;
-        self.rewards.check(items).map_err(|error| format!("rewards: {error}"))
-    }
-
-    pub(crate) fn planned(&self) -> bool {
-        !self.schedule.is_empty() && !self.rewards.is_empty()
     }
 }
 
@@ -243,6 +214,7 @@ impl OfferConfig {
 mod tests {
     use super::*;
     use crate::game::spend_item::ticket;
+    use silkroad_data::DataEntry;
 
     fn load(text: &str) -> Result<EventsConfig, String> {
         config::Config::builder()
@@ -271,10 +243,9 @@ mod tests {
         let events = load("").unwrap();
         assert!(events.check(&items()).is_ok(), "{:?}", events.check(&items()));
         assert!(events.balloon.planned());
-        assert!(!events.christmas_socks.planned() && !events.prize_draw.planned());
-        // Dates without gifts, or gifts without dates, open nothing.
-        assert!(!load("christmas-socks.schedule = [{ from = \"10:00\", to = \"20:00\" }]").unwrap().christmas_socks.planned());
-        assert!(!load("christmas-socks.rewards = [{ gold = 5 }]").unwrap().christmas_socks.planned());
+        assert!(!events.prize_draw.planned());
+        // Dates without offers open nothing.
+        assert!(!load("prize-draw.schedule = [{ from = \"10:00\", to = \"20:00\" }]").unwrap().prize_draw.planned());
         assert!(!load("balloon.schedule = []").unwrap().balloon.planned());
     }
 
@@ -289,8 +260,30 @@ mod tests {
             .map(|line| format!("{}\n", line.replace("game.events.", "")))
             .collect();
         let events = load(&text).unwrap_or_else(|error| panic!("{error}\n{text}"));
-        assert!(events.balloon.planned() && events.christmas_socks.planned() && events.prize_draw.planned());
+        assert!(events.balloon.planned() && events.prize_draw.planned());
         events.check(&items()).unwrap();
+    }
+
+    /// Covers every list of the template, also those of the arenas.
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn packed_media_has_every_default_reward_and_none_is_rare() {
+        let items = crate::world::packed_test_items();
+        EventsConfig::default().check(items).unwrap();
+        let template = include_str!("../../../../config-templates/agent_server.toml");
+        let defaults = format!("{:?}", EventsConfig::default());
+        let codes: HashSet<&str> = [template, &defaults]
+            .into_iter()
+            .flat_map(|text| text.split('"'))
+            .filter(|word| word.starts_with("ITEM_"))
+            .collect();
+        assert!(codes.len() >= 8, "{codes:?}");
+        for code in codes {
+            let item = items.iter().find(|item| item.code() == code).unwrap_or_else(|| panic!("{code} does not exist"));
+            let kind = item.common.type_id;
+            assert_eq!((kind.0, kind.1), (3, 3), "{code} is not a consumable");
+            assert_eq!(item.rarity, silkroad_data::itemdata::RefItemRarity::General, "{code}");
+        }
     }
 
     #[test]
@@ -300,8 +293,7 @@ mod tests {
             "balloon.chances = [0.5]",
             "balloon.chances = [0.5, 0.5, 0.5, 0.5, 1.5]",
             "balloon.rewards = [[{ gold = 5 }]]",
-            "christmas-socks.rewards = [{ item = \"NOTHING\" }]",
-            "christmas-socks.daily-limit = 5000",
+            "balloon.daily-limit = 5000",
         ] {
             assert!(load(wrong).unwrap().check(&items()).is_err(), "{wrong}");
         }

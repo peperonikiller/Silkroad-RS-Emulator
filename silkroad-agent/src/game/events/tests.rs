@@ -1,6 +1,6 @@
 use super::balloon::{step, Balloon, Step};
 use super::claims::Claim;
-use super::config::{EventsConfig, SocksConfig};
+use super::config::EventsConfig;
 use super::doors::{host, Doors};
 use super::rewards::{Items, Reward, Rewards};
 use super::schedule::Schedule;
@@ -9,7 +9,6 @@ use super::*;
 use crate::comp::exp::Leveled;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
-use crate::comp::npc::{NpcMenu, NPC};
 use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity};
 use crate::config::SystemsConfig;
@@ -29,7 +28,7 @@ use skrillax_server::{Connection, DetachedPeer};
 use silkroad_protocol::world::{NpcTalkRequest, NPC_OPTION_TALK_START};
 
 const RAINBOW: u32 = 38358;
-const SOCK: u32 = 3657;
+const TOKEN: u32 = 3657;
 
 pub(super) fn items() -> Items {
     let single = |id, code: &str| {
@@ -43,7 +42,7 @@ pub(super) fn items() -> Items {
         single(38360, "ITEM_ETC_E101216_BALLOON_UFO"),
         single(38361, "ITEM_ETC_E101216_BALLOON_POTION"),
         single(38362, "ITEM_ETC_E101216_BALLOON_UNICORN"),
-        ticket(SOCK, socks::SOCKS, 1).reference.clone(),
+        ticket(TOKEN, "TOKEN", 1).reference.clone(),
         ticket(8, "POTION", 1).reference.clone(),
     ])))
 }
@@ -131,22 +130,6 @@ fn the_manager_gives_one_balloon_if_there_is_room() {
     assert!(balloon::hand_out(&mut draft, items(), gift(), &mut rand::rng()).is_none());
 }
 
-#[test]
-fn socks_are_exchanged_one_by_one() {
-    let settings = SocksConfig { rewards: Rewards::new(vec![Reward::item("POTION", 2, 1.0)]), ..Default::default() };
-    let sock = |amount| ticket(SOCK, socks::SOCKS, amount);
-    let give = |live: &PlayerInventory| {
-        let mut draft = Draft::new(live, GoldPouch::new(0));
-        socks::plan(&settings, &mut draft, today("socks"), items(), &mut rand::rng()).map(|()| held(&draft))
-    };
-    assert_eq!(give(&bag(&[(20, sock(3))])), Ok(vec![(17, 8, 2), (20, SOCK, 2)]));
-    assert_eq!(give(&bag(&[(20, sock(1))])).unwrap().len(), 1);
-    assert_eq!(give(&bag(&[(20, ticket(8, "POTION", 1))])), Err(SocksError::NoSocks));
-    assert_eq!(give(&full(sock(2))), Err(SocksError::BagFull));
-    // The last sock leaves room for the gift.
-    assert_eq!(give(&full(sock(1))).unwrap()[0], (17, 8, 2));
-}
-
 fn offers(chance: f64) -> EventsConfig {
     let text = format!(
         "prize-draw.schedule = [{{ from = \"00:00\", to = \"24:00\" }}]
@@ -157,7 +140,7 @@ fn offers(chance: f64) -> EventsConfig {
          daily-limit = 3
          costs = [{{ item = \"POTION\", amount = 3 }}, {{ item = \"{}\", amount = 1 }}]
          prize = {{ item = \"ITEM_ETC_E101216_BALLOON_UFO\", chance = {chance:?} }}",
-        socks::SOCKS
+        "TOKEN"
     );
     let source = ::config::File::from_str(&text, ::config::FileFormat::Toml);
     ::config::Config::builder().add_source(source).build().unwrap().try_deserialize().unwrap()
@@ -165,7 +148,7 @@ fn offers(chance: f64) -> EventsConfig {
 
 #[test]
 fn an_entry_takes_all_costs_and_gives_the_prize_only_to_a_winner() {
-    let live = bag(&[(20, ticket(8, "POTION", 2)), (25, ticket(8, "POTION", 2)), (30, ticket(SOCK, socks::SOCKS, 1))]);
+    let live = bag(&[(20, ticket(8, "POTION", 2)), (25, ticket(8, "POTION", 2)), (30, ticket(TOKEN, "TOKEN", 1))]);
     let enter = |live: &PlayerInventory, chance, level| {
         let events = offers(chance);
         let mut draft = Draft::new(live, GoldPouch::new(0));
@@ -176,10 +159,10 @@ fn an_entry_takes_all_costs_and_gives_the_prize_only_to_a_winner() {
     assert_eq!(enter(&live, 1e-300, 20), Ok((false, vec![(25, 8, 1)])));
     assert_eq!(enter(&live, 1.0, 9), Err(PrizeResult::NotAllowed));
     assert_eq!(enter(&live, 1.0, 21), Err(PrizeResult::NotAllowed));
-    let few = bag(&[(20, ticket(8, "POTION", 2)), (30, ticket(SOCK, socks::SOCKS, 1))]);
+    let few = bag(&[(20, ticket(8, "POTION", 2)), (30, ticket(TOKEN, "TOKEN", 1))]);
     assert_eq!(enter(&few, 1.0, 10), Err(PrizeResult::NotAllowed));
     let mut stacks: Vec<_> = (19..45).map(|slot| (slot, ticket(9, "OTHER", 10))).collect();
-    stacks.extend([(17, ticket(8, "POTION", 10)), (18, ticket(SOCK, socks::SOCKS, 5))]);
+    stacks.extend([(17, ticket(8, "POTION", 10)), (18, ticket(TOKEN, "TOKEN", 5))]);
     // The refusal comes before the roll, so it does not depend on the result.
     assert_eq!(enter(&bag(&stacks), 1e-300, 10), Err(PrizeResult::BagFull));
 }
@@ -189,19 +172,16 @@ fn a_closed_event_has_no_door_and_no_flag() {
     let mut settings = GameConfig::default();
     let morning = at("2026-12-23 10:05");
     let doors = Doors::at(&settings, morning);
-    assert!(doors.balloon.is_some() && doors.socks.is_none() && doors.draw.is_none());
+    assert!(doors.balloon.is_some() && doors.draw.is_none());
     assert!(Doors::at(&settings, at("2026-12-23 10:10")).balloon.is_none());
     assert_eq!(client_flags(&settings), 4);
     assert_eq!(doors.topic(Host::CarnivalManager), Some(Topic::Balloon));
     assert_eq!(doors.topic(Host::SoOk), None);
 
     settings.events.prize_draw = offers(0.5).prize_draw;
-    settings.events.christmas_socks.schedule = Schedule::daily("00:00", "24:00");
     let doors = Doors::at(&settings, morning);
-    assert!(doors.draw.is_some() && doors.socks.is_none(), "the socks have no gifts yet");
+    assert!(doors.draw.is_some());
     assert_eq!(client_flags(&settings), 0x44);
-    settings.events.christmas_socks.rewards = Rewards::new(vec![Reward::gold(5, 1.0)]);
-    assert!(Doors::at(&settings, morning).socks.is_some());
 
     settings.systems = SystemsConfig::NONE;
     assert_eq!(Doors::at(&settings, morning), Doors::default());
@@ -246,11 +226,10 @@ impl Fair {
             .add_message::<PlayerInputEvent<QuestDialogueSelection>>()
             .add_message::<PlayerInputEvent<ItemUseRequest>>()
             .add_message::<PlayerInputEvent<BalloonRequest>>()
-            .add_message::<PlayerInputEvent<GiveSocks>>()
             .add_message::<PlayerInputEvent<EnterPrizeDraw>>()
             .add_systems(
                 Update,
-                (talk::open, talk::choose, balloon::announce, balloon::summon, balloon::press, balloon::settle, socks::give, draw::enter)
+                (talk::open, talk::choose, balloon::announce, balloon::summon, balloon::press, balloon::settle, draw::enter)
                     .chain(),
             )
             .add_systems(PostUpdate, balloon::show);
@@ -302,6 +281,7 @@ fn got<T: Clone + 'static>(peer: &DetachedPeer) -> Vec<T> {
 fn certain() -> GameConfig {
     let mut settings = GameConfig::default();
     settings.events.balloon.chances = vec![1.0; 5];
+    settings.events.balloon.rewards = vec![Rewards::new(vec![Reward::gold(5, 1.0)]); 6];
     settings
 }
 
@@ -338,6 +318,41 @@ fn the_balloon_grows_and_the_players_around_see_it() {
     // Without a balloon the buttons do nothing.
     fair.send(owner, BalloonRequest::Tack);
     assert!(!fair.busy(owner));
+}
+
+#[test]
+fn the_top_level_closes_the_window_and_gives_one_gift() {
+    let mut fair = Fair::new(Host::CarnivalManager, certain());
+    let stack = |amount| ticket(38359, "ITEM_ETC_E101216_BALLOON_TREASUREBOX", amount);
+    let (owner, peer) = fair.join(5, &[(20, stack(3))]);
+    let (viewer, other) = fair.join(6, &[]);
+    let seen = EntityReference(owner, GameEntity { ref_id: 1907, unique_id: 5 });
+    fair.app.world_mut().get_mut::<Visibility>(viewer).unwrap().entities_in_radius.insert(seen);
+    fair.summon(owner);
+    let answer = got::<ItemUseResponse>(&peer);
+    assert!(matches!(answer[..], [ItemUseResponse::Success { slot: 20, remaining_amount: 3, .. }]), "{answer:?}");
+    for _ in 0..5 {
+        fair.send(owner, BalloonRequest::Pump);
+    }
+    assert!(fair.busy(owner), "the gift is being stored");
+    let levels: Vec<_> = got::<BalloonLevel>(&other).iter().map(|update| update.level).collect();
+    assert_eq!(levels, [2, 3, 4, 5, 0], "the others lose the model");
+    assert_eq!(got::<BalloonReply>(&peer).len(), 4, "level 6 waits for the commit");
+    fair.send(owner, BalloonRequest::Tack);
+    assert_eq!(got::<BalloonReply>(&peer), []);
+    assert!(fair.app.world().get::<Balloon>(owner).is_none());
+
+    // What the commit sends: the level and the points, then the end.
+    let top = BalloonReply::Pump(PumpResult::Grown { level: 6, points: Some(10) });
+    let client = fair.app.world().get::<Client>(owner).unwrap();
+    Reply::Settled(top).send(client);
+    assert_eq!(got::<BalloonReply>(&peer), [top, BalloonReply::Tack(TackResult::Done)]);
+    let done = BalloonReply::Tack(TackResult::Done);
+    Reply::Settled(done).send(client);
+    assert_eq!(got::<BalloonReply>(&peer), [done], "a tack closes the window by itself");
+    let burst = BalloonReply::Pump(PumpResult::Failed(PumpError::Burst { level: 3 }));
+    Reply::Settled(burst).send(client);
+    assert_eq!(got::<BalloonReply>(&peer), [burst]);
 }
 
 #[test]
@@ -439,11 +454,9 @@ fn a_conversation_belongs_to_the_open_event_and_its_npc() {
 }
 
 #[test]
-fn socks_and_entries_are_refused_away_from_so_ok_or_while_closed() {
+fn entries_are_refused_away_from_so_ok_or_while_closed() {
     let mut fair = Fair::new(Host::SoOk, GameConfig::default());
-    let (player, peer) = fair.join(5, &[(20, ticket(SOCK, socks::SOCKS, 1))]);
-    fair.send(player, GiveSocks);
-    assert_eq!(got::<GiveSocksReply>(&peer), [GiveSocksReply::Failure(SocksError::NoSocks)]);
+    let (player, peer) = fair.join(5, &[(20, ticket(TOKEN, "TOKEN", 1))]);
     let entry = EnterPrizeDraw { offer: 4, button: String::new() };
     fair.send(player, entry.clone());
     assert_eq!(got::<PrizeDrawReply>(&peer), [PrizeDrawReply { offer: 4, result: PrizeResult::NotAllowed }]);
@@ -466,18 +479,16 @@ fn socks_and_entries_are_refused_away_from_so_ok_or_while_closed() {
 }
 
 #[test]
-fn the_socks_entry_of_the_menu_follows_the_event() {
+fn the_host_talks_about_the_event_only_while_it_is_open() {
     let mut settings = GameConfig::default();
-    settings.events.christmas_socks.schedule = Schedule::daily("00:00", "24:00");
-    settings.events.christmas_socks.rewards = Rewards::new(vec![Reward::gold(5, 1.0)]);
+    settings.events.prize_draw = offers(0.5).prize_draw;
     let mut app = App::new();
     app.init_resource::<Time<Real>>().init_resource::<Doors>().insert_resource(settings).add_systems(Update, doors::watch);
-    let npc = app.world_mut().spawn((Host::SoOk, NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 5, travel: None })).id();
-    let mask = |app: &App| app.world().get::<NPC>(npc).unwrap().option_mask;
+    let npc = app.world_mut().spawn(Host::SoOk).id();
     app.update();
-    assert_eq!(mask(&app), 5 | 1 << 0x15);
-    app.world_mut().resource_mut::<GameConfig>().systems.christmas_socks = false;
+    assert!(app.world().get::<HoldsEvent>(npc).is_some());
+    app.world_mut().resource_mut::<GameConfig>().systems.prize_draw = false;
     app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_secs(2));
     app.update();
-    assert_eq!(mask(&app), 5);
+    assert!(app.world().get::<HoldsEvent>(npc).is_none());
 }

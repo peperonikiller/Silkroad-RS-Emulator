@@ -55,10 +55,10 @@ data-location = "./Silkroad"
 
 # Events. All values are optional. Times are the local time of this computer.
 # The balloon event runs without this section, ten minutes in every hour. The
-# other two stay closed until both a schedule and gifts are set. A wrong item
+# prize draw stays closed until both a schedule and offers are set. A wrong item
 # code, amount or chance stops the start. The chances of one list may add up to
-# less than 1. The rest gives nothing. See docs/systems/balloon-event.md,
-# christmas-socks.md and prize-draw.md.
+# less than 1. The rest gives nothing. See docs/systems/balloon-event.md and
+# prize-draw.md.
 # [game.events]
 # [game.events.balloon]
 # schedule = [{ every-minutes = 60, for-minutes = 10 }]
@@ -73,13 +73,6 @@ data-location = "./Silkroad"
 #     [{ gold = 20000 }],
 #     [{ item = "ITEM_ETC_SCROLL_RETURN_01", amount = 3 }],
 # ]
-# [game.events.christmas-socks]
-# schedule = [{ first-date = "2026-12-18", last-date = "2027-01-02" }]
-# daily-limit = 5
-# rewards = [
-#     { gold = 5000, chance = 0.6 },
-#     { item = "ITEM_ETC_HP_POTION_04", amount = 10, chance = 0.4 },
-# ]
 # [game.events.prize-draw]
 # schedule = [{ days = ["saturday", "sunday"], from = "18:00", to = "22:00" }]
 # [[game.events.prize-draw.offers]]
@@ -90,6 +83,7 @@ data-location = "./Silkroad"
 # costs = [{ item = "ITEM_ETC_HP_POTION_03", amount = 20 }]
 # prize = { item = "ITEM_ETC_HP_POTION_05", amount = 20, chance = 0.2 }
 # End of the events example.
+
 # Fortresses without an owner go to these guilds when the agent starts. A
 # fortress that has an owner keeps it. See docs/systems/fortress-war.md.
 # [game.fortress.owners]
@@ -132,7 +126,6 @@ data-location = "./Silkroad"
 # guild-crests = false
 # mercenaries = false
 # balloon-event = false
-# christmas-socks = false
 # prize-draw = false
 # egypt-temple = false
 # capture-the-flag = false

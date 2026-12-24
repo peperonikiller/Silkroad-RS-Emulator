@@ -8,14 +8,13 @@ use crate::world::WorldData;
 use bevy::prelude::*;
 use chrono::NaiveDateTime;
 use silkroad_data::DataEntry;
-use silkroad_protocol::christmas::NPC_MENU_BIT_SOCKS;
 use std::time::Duration;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Host {
     /// NPC_CH_EVENT_CLOWN_BALLOON
     CarnivalManager,
-    /// NPC_CH_EVENT_KISAENG1. The texts of the socks and of the prize draw name her.
+    /// NPC_CH_EVENT_KISAENG1. The texts of the prize draw name her.
     SoOk,
 }
 
@@ -26,17 +25,15 @@ pub(crate) struct HoldsEvent(pub(super) Topic);
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Doors {
     pub(super) balloon: Option<Opening>,
-    pub(super) socks: Option<Opening>,
     pub(super) draw: Option<Opening>,
 }
 
 impl Doors {
     pub(super) fn at(settings: &GameConfig, now: NaiveDateTime) -> Self {
         let (systems, events) = (&settings.systems, &settings.events);
-        let (balloon, socks, draw) = (&events.balloon, &events.christmas_socks, &events.prize_draw);
+        let (balloon, draw) = (&events.balloon, &events.prize_draw);
         Self {
             balloon: (systems.balloon_event && balloon.planned()).then(|| balloon.schedule.current(now)).flatten(),
-            socks: (systems.christmas_socks && socks.planned()).then(|| socks.schedule.current(now)).flatten(),
             draw: (systems.prize_draw && draw.planned()).then(|| draw.schedule.current(now)).flatten(),
         }
     }
@@ -72,7 +69,7 @@ pub(super) fn watch(
     time: Res<Time<Real>>,
     mut doors: ResMut<Doors>,
     mut next: Local<Duration>,
-    mut npcs: Query<(Entity, &Host, &mut NPC, Option<&HoldsEvent>)>,
+    npcs: Query<(Entity, &Host, Option<&HoldsEvent>)>,
     mut cmd: Commands,
 ) {
     if time.elapsed() >= *next {
@@ -80,19 +77,13 @@ pub(super) fn watch(
         let now = Doors::at(&settings, schedule::now());
         doors.set_if_neq(now);
     }
-    for (entity, host, mut npc, held) in &mut npcs {
+    for (entity, host, held) in &npcs {
         let topic = doors.topic(*host);
         if held.map(|held| held.0) != topic {
             match topic {
                 Some(topic) => cmd.entity(entity).insert(HoldsEvent(topic)),
                 None => cmd.entity(entity).remove::<HoldsEvent>(),
             };
-        }
-        let bit = 1u64 << NPC_MENU_BIT_SOCKS;
-        let shown = npc.option_mask & bit != 0;
-        let wanted = *host == Host::SoOk && doors.socks.is_some();
-        if shown != wanted {
-            npc.option_mask ^= bit;
         }
     }
 }

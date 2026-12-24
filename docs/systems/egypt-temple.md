@@ -1,6 +1,6 @@
 # Egypt temple points
 
-Switch: `egypt_temple` under `[game.systems]`. Nothing is built behind it. `74DF` and `74E0` are not handled, and the server never sets the NPC menu bit `3C` that leads to them.
+Switch: `egypt-temple` under `[game.systems]`. Nothing is built behind it. `74DF` and `74E0` are not handled, and the server never sets the NPC menu bit `3C` that leads to them.
 
 ## Messages
 
@@ -20,7 +20,7 @@ The layouts are complete. The meaning is not: the client shows the points of two
 - When a period starts and ends, and what the two times announce.
 - What points buy or allow. No request that spends them was found.
 
-Sending zeros would show a contest that nobody can take part in. The requests therefore stay unhandled. The owner has to decide first whether job unions may fight there at all, because fights between players are only allowed as free PvP.
+Sending zeros would show a contest that nobody can take part in. The requests therefore stay unhandled. The owner has to decide first whether job unions may fight there at all.
 
 ## Test with the official client
 

@@ -1,5 +1,5 @@
 //! Events with a time table and rewards from `[game.events]`. See
-//! docs/systems/balloon-event.md, christmas-socks.md and prize-draw.md.
+//! docs/systems/balloon-event.md and prize-draw.md.
 //! Every gift is one checkout transaction: what the player gives, what the
 //! player gets, and the count of the day.
 use crate::agent::state::PerformingSkill;
@@ -19,8 +19,7 @@ use cgmath::MetricSpace;
 use claims::Claims;
 use doors::Host;
 use silkroad_game_base::{MainInventorySlot, SpawningState};
-use silkroad_protocol::balloon::{self as balloon_wire, BalloonReply, BalloonRequest};
-use silkroad_protocol::christmas::{GiveSocks, GiveSocksReply, SocksError};
+use silkroad_protocol::balloon::{self as balloon_wire, BalloonReply, BalloonRequest, PumpResult, TackResult};
 use silkroad_protocol::inventory::InventoryOperationResult;
 use silkroad_protocol::prize_draw::{self as draw_wire, EnterPrizeDraw, PrizeDrawReply, PrizeResult, PrizeTableRequest};
 
@@ -34,7 +33,6 @@ mod draw;
 pub(crate) mod rewards;
 #[allow(dead_code)]
 pub(crate) mod schedule;
-mod socks;
 mod talk;
 #[cfg(test)]
 mod tests;
@@ -45,15 +43,13 @@ pub(crate) use doors::HoldsEvent;
 pub(super) fn install(app: &mut App) {
     let any = |settings: Res<GameConfig>| {
         let systems = &settings.systems;
-        systems.balloon_event || systems.christmas_socks || systems.prize_draw
+        systems.balloon_event || systems.prize_draw
     };
     let balloon = |settings: Res<GameConfig>| settings.systems.balloon_event;
-    let socks = |settings: Res<GameConfig>| settings.systems.christmas_socks;
     let draw = |settings: Res<GameConfig>| settings.systems.prize_draw;
     app.init_resource::<doors::Doors>()
         .init_resource::<balloon::Scores>()
         .add_message::<PlayerInputEvent<BalloonRequest>>()
-        .add_message::<PlayerInputEvent<GiveSocks>>()
         .add_message::<PlayerInputEvent<PrizeTableRequest>>()
         .add_message::<PlayerInputEvent<EnterPrizeDraw>>()
         .add_systems(
@@ -61,7 +57,6 @@ pub(super) fn install(app: &mut App) {
             (
                 (doors::label, doors::watch, claims::load, talk::open, talk::choose).chain().run_if(any),
                 (balloon::announce, balloon::summon, balloon::press, balloon::settle).chain().run_if(balloon),
-                socks::give.run_if(socks),
                 (draw::list, draw::enter).chain().run_if(draw),
             )
                 .chain()
@@ -101,7 +96,6 @@ pub(in crate::game) enum Reply {
     /// The Carnival Manager says this line.
     Balloon { line: &'static str },
     Settled(BalloonReply),
-    Socks,
     Draw { offer: u32, won: bool },
 }
 
@@ -109,8 +103,14 @@ impl Reply {
     pub(in crate::game) fn send(self, client: &Client) {
         match self {
             Self::Balloon { line } => talk::say(client, line),
-            Self::Settled(reply) => client.send(reply),
-            Self::Socks => client.send(GiveSocksReply::Success),
+            Self::Settled(reply) => {
+                client.send(reply);
+                // Level 6 alone leaves the window and the model of the client
+                // as they are (00DFAF10). The reply to a tack removes both.
+                if matches!(reply, BalloonReply::Pump(PumpResult::Grown { .. })) {
+                    client.send(BalloonReply::Tack(TackResult::Done));
+                }
+            },
             Self::Draw { offer, won } => {
                 client.send(PrizeDrawReply { offer, result: if won { PrizeResult::Won } else { PrizeResult::Lost } })
             },
@@ -124,7 +124,6 @@ impl Reply {
             Self::Balloon { .. } => talk::say(client, talk::BAG_FULL),
             Self::Settled(BalloonReply::Pump(_)) => client.send(balloon::PUMP_FAILED),
             Self::Settled(BalloonReply::Tack(_)) => client.send(balloon::TACK_FAILED),
-            Self::Socks => client.send(GiveSocksReply::Failure(SocksError::BagFull)),
             Self::Draw { offer, .. } => client.send(PrizeDrawReply { offer: *offer, result: PrizeResult::NotAllowed }),
         }
     }
