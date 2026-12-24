@@ -12,6 +12,7 @@ use crate::comp::net::Client;
 use crate::comp::npc::NPC;
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{GameEntity, Health};
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::{DbPool, EntityIdPool};
@@ -143,6 +144,7 @@ pub(crate) struct Owner {
     shop: (Option<&'static Target>, Option<&'static OpenShop>),
     keeper: Option<&'static mut PetKeeper>,
     recovering: Has<Recovery>,
+    status: Option<&'static ActiveStatusEffects>,
 }
 
 impl OwnerItem<'_, '_> {
@@ -415,6 +417,9 @@ fn plan_use(
     let kind = Kind::of_scroll(reference).ok_or(INVALID_ITEM)?;
     if item.stack_size() != 1 || !request.extra.is_empty() {
         return Err(INVALID_ITEM);
+    }
+    if owner.status.is_some_and(ActiveStatusEffects::is_action_blocked) {
+        return Err(BUSY);
     }
     if kind == Kind::Transport {
         may_lead(owner, reference)?;

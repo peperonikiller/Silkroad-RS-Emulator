@@ -25,7 +25,7 @@ The [roadmap](ROADMAP.md#current-progress) tracks open live checks for repairs, 
 | Login, roster and world entry | [Gateway](silkroad-gateway/src), [agent login](silkroad-agent/src/login), [login notes](docs/official-login-and-movement.md) |
 | Packet layouts and pending requests | [Shared protocol](crates/silkroad-protocol), [request review](docs/official-request-review.md), [triage](docs/official-request-triage.md) |
 | Equipment | [Slot checks and test scenarios](docs/equipment-moves.md) |
-| Trading and companions | [Exchange settlement](docs/player-trading.md), [riding and dismount](docs/riding-horses.md), [Monkey and Grey Wolf test plan](docs/companion-pets.md) |
+| Trading and companions | [Exchange settlement](docs/player-trading.md), [riding and dismount](docs/riding-horses.md), [pets and transports](docs/systems/companions.md) |
 | Alchemy | [1.696 requests, rates, item storage and verification](docs/alchemy.md) |
 | Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |

@@ -13,7 +13,7 @@ Static inspection of the Windows iSRO 1.696 executable identified the following 
 | `0x00DB3C61`, `0x00DB3D5E` | Notice color `0xFFFFAEC3`, on-screen notification and a chat entry with localized `UIIT_MSG_NOTIFY` prefix |
 | `0x00BE1DA0` | Display timer of 7,000 ms |
 
-After the opcode the payload is one source byte `07`, a little-endian unsigned 16-bit UTF-8 byte count and that many bytes. For example, `Aé` encodes as `07 03 00 41 C3 A9`. Keep the existing UTF-16 encoding for ordinary chat. The console's 240-byte limit is a local display and validation choice.
+After the opcode the payload is one source byte `07`, a little-endian unsigned 16-bit UTF-8 byte count and that many bytes. For example, `Aé` encodes as `07 03 00 41 C3 A9`. Ordinary chat uses the same UTF-8 form after its sender: every source except the NPC lines goes through the same reader at `0x00A0BB40`, and the server writes one form for all of them. The console's 240-byte limit is a local display and validation choice.
 
 ## Verification
 

@@ -375,11 +375,6 @@ pub(crate) fn collect_movement_update(
     }
 }
 
-#[cfg(feature = "riding-horses")]
-pub(crate) fn companion_move(entity: &GameEntity, from: LocalPosition, to: LocalPosition) -> PlayerMovementResponse {
-    create_movement_packet(entity, MovementUpdate::StartMove(from, to))
-}
-
 fn create_movement_packet(entity: &GameEntity, update: MovementUpdate) -> PlayerMovementResponse {
     match update {
         MovementUpdate::StartMove(current, target) => PlayerMovementResponse::new(

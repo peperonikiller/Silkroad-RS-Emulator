@@ -213,8 +213,8 @@ fn commands(
             continue;
         };
         let CompanionRequest { vehicle, operation, .. } = request.input;
-        // Only pets collect drops. The companion system answers those.
-        if operation == COMPANION_PICKUP {
+        // The companion system answers the orders for pets.
+        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP) {
             continue;
         }
         let target = request

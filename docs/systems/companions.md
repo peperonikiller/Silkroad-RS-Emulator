@@ -4,6 +4,12 @@ Switch: `companions` under `[game.systems]`. Migrations: `20261227000003_compani
 
 A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience and need food. Fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
 
+## With the switch off
+
+Pet scrolls are refused and no pet request gets an answer. A used scroll still cannot be dropped, sold or traded. Its pet and bag wait in the database.
+
+Horses do not depend on this switch. `game/mounts.rs` answers for them and for their movement. It never answers an order for a pet.
+
 Nothing here has been tried with the official client yet.
 
 ## Messages
@@ -15,7 +21,7 @@ Nothing here has been tried with the official client yet.
 | 704C | request | Pet scroll: slot u8, type u32. Time extension adds the slot of the scroll, u8 | Read | 00885220 |
 | B04C | reply | Existing reply. A count of 1 keeps the scroll | Read | existing |
 | 3040 | update | Kind 0, slot u8, flags u16 `8200`, seconds u32, state u8 (2 summoned, 3 dismissed), then model u32, name, seconds u32 and a job count u8 | Read | 00DC34C0 |
-| 30C8 | update | Pet u32, model u32, HP u32, max HP u32, settings u32, name, bag size u8, bag, u32, scroll slot u8 | Read. The late u32 is stored by the client with no use found. We send 0 | 00DD4840, 00AD2FE0 |
+| 30C8 | update | Pet u32, model u32, HP u32, max HP u32, settings u32, name, bag size u8, bag, u32, scroll slot u8 | Read. The late u32 is stored by the client with no use found. We send the owner | 00DD4840, 00AD2FE0 |
 | 30C9 | update | Pet u32, kind u8. 1 closes the window. 5 is followed by the new name | Read | 00DD3CD0 |
 | 3015 | update | Existing spawn. A pet has name, owner name, owner job u8, owner u32 and an event u8. Event 1 plays the summon effect | Read | spawn codec tests |
 | 7116 / B116 | request, reply | Dismiss a pickup or attack pet: pet u32. Reply 1, or 2 and reason u16 | Read | 00D3CD70, 00DD3C10 |
@@ -50,7 +56,7 @@ Attack pets add these:
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
 | 3015 | update | An attack pet has name, owner name, owner job u8, a state u8, owner u32 and the event u8. We send state 0 | Read | 00754C80, spawn codec tests |
-| 30C8 | update | After max HP: experience u64, level u8, hunger u32. Then settings, name, bag size u8 and u32 | Read | 00754ED0, 00754F9C |
+| 30C8 | update | After max HP: experience u64, level u8, hunger u32. Then settings, name, bag size u8, u32 and scroll slot u8. The slot must be at least 17 | Read | 00754ED0, 00754F9C, 00754CF0, 00755255 |
 | 30C9 kind 3 | update | Pet u32, 3, gain i64, source u32. The client adds it and raises the level itself. A gain of zero stops the client, so it is never sent | Read | 00755440, 00754660 |
 | 30C9 kind 4 | update | Pet u32, 4, hunger u32. 10000 is full and 0 is starving | Read. The meaning follows from the food check | 00755860, 00885220 |
 | 30C9 kind 7 | update | Pet u32, 7, model u32. The table of the client starts at kind 1 | Read | 00DD45E0, 00D8E9F0 |
@@ -66,7 +72,8 @@ Attack pets add these:
 - A scroll gets a random number on its first use. The number is saved in the item's variance column, and the pet and its bag are saved under that number.
 - A used scroll cannot be dropped, sold, stored or traded. This also holds while the switch is off. Mail and gift storage only hand out new items. **Every new system that moves items out of a bag must call `companions::is_used_scroll`.**
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
-- A player has one pet in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
+- A player whose status blocks actions, for example a stunned one, cannot summon.
+- A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
 - A pet cannot be hurt, so it cannot die. If its owner dies it stays, but all bag and pickup requests are refused until the owner is alive.
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
@@ -92,7 +99,8 @@ Attack pets add these:
 ## Rules for attack pets
 
 - The scroll names a model of level 1. Every level is the next model of the same family, up to 140, with its own HP and skill. A new level therefore shows the pet again with a new world ID.
-- The pet attacks only monsters, also when its owner fights in free PvP. It hunts near the owner, in sight of the owner, outside towns. The owner must be alive. Every hit also passes `hostile_action_allowed`, with the owner as the attacker.
+- The pet attacks only monsters, also when its owner fights in free PvP. It hunts near the owner, in sight of the owner, outside towns. The owner must be alive. Every hit also passes `hostile_action_allowed`, with the owner as the attacker. In addition the damage code drops any hit of a pet on a player.
+- A hit applies no states and no knockdown.
 - A hit uses the damage code of a common monster of the pet's level, with the pet's own skill and pause. The imbue, the weapon and the current action of the owner are not touched.
 - Damage and threat belong to the owner, so kills, drops, quests and experience count as if the owner had struck.
 - The pet earns its own experience for its part of the damage. The owner loses nothing by it.

@@ -1,6 +1,6 @@
 //! Pickup pets: summon from the scroll, their own bag, collecting drops and
 //! their lifetime. Transports: their cargo and the trade in goods.
-//! See docs/systems/companions.md.
+//! Runs only with the `companions` switch. See docs/systems/companions.md.
 mod cargo;
 mod combat;
 mod commands;
@@ -11,6 +11,8 @@ mod store;
 mod cargo_tests;
 #[cfg(test)]
 mod combat_tests;
+#[cfg(test)]
+mod switch_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
 mod world;

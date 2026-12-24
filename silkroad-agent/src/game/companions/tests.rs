@@ -343,8 +343,27 @@ pub(super) struct Game {
 }
 
 impl Game {
-    /// Real commits fail: the pool points at a closed port.
+    /// The systems in their order, without the switch.
     pub(super) fn new() -> Self {
+        let mut game = Self::bare();
+        game.app
+            .add_systems(
+                Update,
+                (
+                    commands::settle,
+                    commands::use_items,
+                    commands::bag_operations,
+                    commands::pet_requests,
+                    world::advance,
+                )
+                    .chain(),
+            )
+            .add_systems(PostUpdate, show::replicate);
+        game
+    }
+
+    /// No systems. Real commits fail: the pool points at a closed port.
+    pub(super) fn bare() -> Self {
         let runtime = Arc::new(Runtime::new().unwrap());
         let _guard = runtime.enter();
         let pool = sqlx::postgres::PgPoolOptions::new()
@@ -372,19 +391,7 @@ impl Game {
             .add_message::<PlayerInputEvent<DismissPet>>()
             .add_message::<PlayerInputEvent<PetReleaseRequest>>()
             .add_message::<PlayerInputEvent<PetRenameRequest>>()
-            .add_message::<PlayerInputEvent<PetSettingsRequest>>()
-            .add_systems(
-                Update,
-                (
-                    commands::settle,
-                    commands::use_items,
-                    commands::bag_operations,
-                    commands::pet_requests,
-                    world::advance,
-                )
-                    .chain(),
-            )
-            .add_systems(PostUpdate, show::replicate);
+            .add_message::<PlayerInputEvent<PetSettingsRequest>>();
         Self { app, runtime }
     }
 

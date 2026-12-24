@@ -725,8 +725,9 @@ pub(crate) fn companion_hits(
                 amount: hit.amount,
                 is_crit: hit.is_crit,
                 is_blocked: hit.is_blocked,
-                is_knockdown: hit.is_knockdown,
-                is_knockback: hit.is_knockback,
+                // Hits of pets apply no states, so none may be shown.
+                is_knockdown: false,
+                is_knockback: false,
             }
         })
         .collect();

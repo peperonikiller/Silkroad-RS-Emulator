@@ -8,8 +8,6 @@ pub mod component;
 pub mod goal;
 pub mod state;
 pub(crate) mod system;
-#[cfg(feature = "riding-horses")]
-pub(crate) use system::receive_pickup;
 pub(crate) mod chain;
 mod area;
 #[cfg(test)]
