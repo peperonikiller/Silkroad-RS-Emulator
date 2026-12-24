@@ -10,7 +10,7 @@ const OPEN_WORLD: u32 = 1;
 
 #[derive(Default)]
 pub(super) struct Watch {
-    shown: HashMap<Entity, AcademySnapshot>,
+    pub(super) shown: HashMap<Entity, AcademySnapshot>,
     /// Joined just now, which has its own message.
     entered: HashSet<Entity>,
     next_move: Duration,
@@ -135,6 +135,7 @@ fn changes(
 }
 
 pub(super) fn publish(mut academies: ResMut<Academies>, players: Query<PartyPeer>, time: Res<Time<Real>>) {
+    academies.forget();
     if academies.groups.is_empty() && academies.watch.shown.is_empty() {
         return;
     }
