@@ -34,6 +34,13 @@ mod system;
 pub(crate) use equipment::LastSynchronizedEquipment;
 pub(crate) use system::synchronize_updates;
 
+#[cfg(test)]
+pub(crate) fn install_movement_sync(app: &mut App) {
+    app.add_systems(PostUpdate, (
+        collect_movement_transitions, collect_movement_starts, collect_movement_update, synchronize_updates,
+    ).chain()).reset::<Position>();
+}
+
 pub(crate) struct Update {
     source: Entity,
     change_self: Option<SelfUpdate>,
