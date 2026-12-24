@@ -143,7 +143,8 @@ pub enum BattleArenaNotice {
     #[silkroad(value = 0x40)]
     PointsGained { points: u32 },
     #[silkroad(value = 0x41)]
-    Score { first: u32, second: u32, rows: Vec<RankRow> },
+    /// Blue comes first (00E41930): the first number stands beside the tiger.
+    Score { blue: u32, red: u32, rows: Vec<RankRow> },
     /// Restores timer and windows after the client loaded again.
     #[silkroad(value = 0xf0)]
     State { total_ms: u32, elapsed_ms: u32, kind: ArenaType, team: u8 },

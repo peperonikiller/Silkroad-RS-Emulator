@@ -79,11 +79,11 @@ fn a_battle_runs_from_the_call_to_the_way_home() {
     let points = BattleArenaEvent::Notice(BattleArenaNotice::PointsGained { points: 6 });
     assert!(gained.contains(&Act::Battle(play.players[0], points)));
     let score = gained.iter().find_map(|act| match act {
-        Act::Battle(_, BattleArenaEvent::Notice(BattleArenaNotice::Score { first, second, rows })) => Some((*first, *second, rows.clone())),
+        Act::Battle(_, BattleArenaEvent::Notice(BattleArenaNotice::Score { blue, red, rows })) => Some((*blue, *red, rows.clone())),
         _ => None,
     });
-    let (first, second, rows) = score.unwrap();
-    assert_eq!((first, second, rows[0].team, rows[0].score), (6, 0, 1, 6));
+    let (blue, red, rows) = score.unwrap();
+    assert_eq!((blue, red, rows[0].team, rows[0].score), (0, 6, 1, 6));
     // The dead player comes back once and can be killed again.
     assert!(play.kill(1, 0).is_empty(), "one death counts once");
     assert_eq!(count(&play.wait(REVIVAL).1, |act| matches!(act, Act::Restart { .. })), 1);
@@ -209,6 +209,22 @@ fn a_death_before_the_fight_costs_nothing() {
     assert_eq!(count(&play.kill(1, 0), |act| matches!(act, Act::Restart { .. })), 1);
     play.wait(WAITING);
     assert!(play.wait(Duration::ZERO).1.is_empty() && play.game.is_fighting());
+}
+
+#[test]
+fn a_death_during_the_call_does_not_count_in_the_match() {
+    for game in [RANDOM, Game::Party(0), Game::Solo(0)] {
+        let sizes = if game.is_solo() { [2, 0] } else { [1, 1] };
+        let mut play = Play::called(game, sizes);
+        assert!(play.kill(1, 0).is_empty());
+        // Revived in town before the teleport.
+        play.wait(CALL);
+        play.load();
+        play.wait(WAITING);
+        let (running, acts) = play.wait(Duration::ZERO);
+        assert!(running && play.game.is_fighting() && acts.is_empty(), "{game:?}");
+        assert!(play.game.members.iter().all(|member| member.alive));
+    }
 }
 
 #[test]

@@ -82,6 +82,12 @@ fn find_missing_maps(mut arena: ResMut<Arena>, navmesh: Res<Navmesh>) {
 }
 
 impl Arena {
+    /// Players on the waiting list of this survival match.
+    fn waiting_for(&self, kind: u8, matching: u8) -> u8 {
+        let units = self.units.iter().filter(|unit| unit.game.wire() == Some((kind, matching)));
+        units.map(|unit| unit.members.len()).sum::<usize>().min(u8::MAX.into()) as u8
+    }
+
     /// The registration or match of a player. Nobody has more than one.
     fn game_of(&self, player: Entity) -> Option<Game> {
         let waiting = self.units.iter().find(|unit| unit.members.contains(&player)).map(|unit| unit.game);
@@ -99,7 +105,10 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             Update,
             (
-                (desk::open_and_close, desk::battle, desk::survival, desk::rankings, world::run, records::settle)
+                (
+                    desk::open_and_close, desk::recheck_parties, desk::battle, desk::survival, desk::rankings,
+                    world::run, records::start, records::settle,
+                )
                     .chain()
                     .run_if(running),
                 world::travel,
@@ -149,11 +158,12 @@ impl Menus<'_, '_> {
                 if systems.survival_arena {
                     menu.option_mask |= 1 << NPC_MENU_BIT_SURVIVAL_ARENA;
                 }
+                let taking_part = game.is_some_and(|game| game.wire().is_some());
                 // The client reads this block for the NPC even without the bit.
                 let entries = [PARTY, SOLO].map(|kind| SurvivalMenuEntry {
                     kind,
                     open: open.filter(|(open, _)| *open == kind).map(|(_, closes)| SurvivalMenuOpen {
-                        state: 1,
+                        state: taking_part.into(),
                         closes: Some(closes.num_seconds_from_midnight()),
                     }),
                     first_season: 0,

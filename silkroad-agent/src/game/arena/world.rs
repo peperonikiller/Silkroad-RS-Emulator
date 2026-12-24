@@ -1,6 +1,7 @@
 //! Carries out what a match decides: teleports, sides, messages and results.
 use super::matches::{Act, Match, Member, Outcome};
 use super::teams::Game;
+use super::config::CLAIM;
 use super::{desk, maps, records, Arena};
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -13,10 +14,12 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::{ClientDisconnectedEvent, EntityDeath};
-use crate::ext::{DbPool, Navmesh};
+use crate::ext::Navmesh;
 use crate::game::companions::PetKeeper;
 use crate::game::contest::{ContestKind, Contests, Side, CONTESTS_OPEN};
+use crate::game::events::claims::Claim;
 use crate::game::exchange::Exchanges;
+use crate::game::events::schedule;
 use crate::game::free_pvp::FreePvp;
 use crate::game::jobs::side_of;
 use crate::game::logout::Logout;
@@ -25,8 +28,6 @@ use crate::game::mounts::Rides;
 use crate::game::recovery::{player_return_point, start_teleport, Recovery, ReturnPointSave};
 use crate::game::revival::{Restore, RevivalEffect};
 use crate::game::stall::StallBanner;
-use crate::persistence::ProgressionWrites;
-use crate::tasks::TaskCreator;
 use crate::world::monster_data::is_town;
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
@@ -50,6 +51,16 @@ pub(crate) struct Contestant {
     /// Where the player stood when the match began.
     back: Position,
     trip: Option<Trip>,
+    /// On the way back. Until the client has arrived, a lost connection must
+    /// still not save the arena.
+    returning: bool,
+}
+
+#[cfg(test)]
+impl Contestant {
+    pub(crate) fn for_test(back: Position) -> Self {
+        Self { back, trip: None, returning: false }
+    }
 }
 
 /// What keeps a player out of an arena.
@@ -134,33 +145,21 @@ impl Guests<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct Storage<'w> {
-    tasks: Res<'w, TaskCreator>,
-    pool: Res<'w, DbPool>,
-    writes: ResMut<'w, ProgressionWrites>,
-    results: ResMut<'w, records::Results>,
-}
-
-impl Storage<'_> {
-    fn finish(&mut self, game: Game, member: &Member, outcome: Outcome, quit: bool, settings: &GameConfig) {
-        let list = if outcome == Outcome::Win { &settings.arena.win_rewards } else { &settings.arena.other_rewards };
-        let entry = records::Entry {
-            account: member.account,
-            character: member.character as i32,
-            game: game.wire(),
-            outcome,
-            rewards: if quit { Vec::new() } else { records::items(list) },
-            daily_limit: settings.arena.daily_rewards.into(),
-            day: chrono::Local::now().date_naive(),
-        };
-        if entry.changes_nothing() {
-            return;
-        }
-        let work = records::store((**self.pool).clone(), entry);
-        let result = self.writes.enqueue(&self.tasks, member.account, work);
-        self.results.stored.push((member.player, result));
-    }
+/// Whoever leaves early gets nothing.
+fn entry(game: Game, member: &Member, outcome: Outcome, quit: bool, settings: &GameConfig) -> Option<records::Entry> {
+    let config = &settings.arena;
+    let list = if outcome == Outcome::Win { &config.win_rewards } else { &config.other_rewards };
+    let reward = (!quit && config.daily_rewards > 0).then(|| list.draw(&mut rand::rng())).flatten();
+    let prize = reward
+        .and_then(records::Prize::of)
+        .map(|prize| (prize, Claim::daily(CLAIM, config.daily_rewards, schedule::now())));
+    (game.wire().is_some() || prize.is_some()).then(|| records::Entry {
+        account: member.account,
+        character: member.character,
+        game: game.wire(),
+        outcome,
+        prize,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -174,7 +173,7 @@ pub(super) fn run(
     mut contestants: Query<&mut Contestant>,
     mut contests: Query<&mut Contests>,
     mut deaths: MessageReader<EntityDeath>,
-    mut storage: Storage,
+    mut results: ResMut<records::Results>,
     mut commands: Commands,
 ) {
     let arena = &mut *arena;
@@ -188,7 +187,7 @@ pub(super) fn run(
         }
     }
     let mut over = Vec::new();
-    perform(None, acts, &settings, &navmesh, &guests, &clients, &mut contestants, &mut storage, &mut commands);
+    perform(None, acts, &settings, &navmesh, &guests, &clients, &mut contestants, &mut results, &mut commands);
     for current in &mut arena.matches {
         let mut acts = Vec::new();
         for (player, loaded) in current.members.iter().map(|member| (member.player, member.loaded)).collect::<Vec<_>>() {
@@ -214,7 +213,7 @@ pub(super) fn run(
             over.push(current.id);
         }
         perform(
-            Some(current), acts, &settings, &navmesh, &guests, &clients, &mut contestants, &mut storage, &mut commands,
+            Some(current), acts, &settings, &navmesh, &guests, &clients, &mut contestants, &mut results, &mut commands,
         );
         let fighting = CONTESTS_OPEN && current.is_fighting() && !over.contains(&current.id);
         for member in &current.members {
@@ -245,7 +244,7 @@ fn perform(
     guests: &Guests,
     clients: &Query<&Client>,
     contestants: &mut Query<&mut Contestant>,
-    storage: &mut Storage,
+    results: &mut records::Results,
     commands: &mut Commands,
 ) {
     let restore = |player: Entity, trip: Trip, contestants: &mut Query<&mut Contestant>| {
@@ -264,7 +263,7 @@ fn perform(
                         let Ok(guest) = guests.players.get(player) else { continue };
                         let start = current.game.map(current.size).start(team, place, navmesh);
                         let trip = Some(Trip::Start(start));
-                        commands.entity(player).insert(Contestant { back: *guest.position, trip });
+                        commands.entity(player).insert(Contestant { back: *guest.position, trip, returning: false });
                     },
                     Err(_) => {
                         current.drop_out(player, &mut Vec::new());
@@ -290,10 +289,10 @@ fn perform(
             },
             Act::Finished { member, outcome, rounds, place, quit } => {
                 let Some(current) = current.as_deref() else { continue };
-                storage.finish(current.game, &member, outcome, quit, settings);
+                results.waiting.extend(entry(current.game, &member, outcome, quit, settings).map(|e| (member.player, e)));
                 if current.game.wire().is_some() && !quit {
                     let result = records::Shown { solo: current.game.is_solo(), outcome, rounds, place };
-                    storage.results.shown.push((member.player, result));
+                    results.shown.push((member.player, result));
                 }
             },
         }
@@ -306,7 +305,7 @@ fn send(clients: &Query<&Client>, player: Entity, send: impl Fn(&Client)) {
     }
 }
 
-fn call_off(clients: &Query<&Client>, player: Entity, game: Game) {
+pub(super) fn call_off(clients: &Query<&Client>, player: Entity, game: Game) {
     send(clients, player, |client| match (game, game.wire()) {
         (Game::Battle(kind), _) => {
             client.send(BattleArenaEvent::Notice(BattleArenaNotice::EntryFailed { kind }));
@@ -343,8 +342,12 @@ pub(super) fn travel(
             Some(mut contestant) => match contestant.trip.take() {
                 Some(Trip::Start(start)) => start,
                 Some(Trip::Home) => {
-                    commands.entity(entity).remove::<Contestant>();
+                    contestant.returning = true;
                     contestant.back
+                },
+                None if contestant.returning => {
+                    commands.entity(entity).remove::<Contestant>();
+                    continue;
                 },
                 None => continue,
             },
