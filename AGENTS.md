@@ -2,6 +2,8 @@
 
 ## Read first
 
+** Do not make PR's unless they have been tested against this server and database. **
+
 Before planning or changing code, read [ROADMAP.md](ROADMAP.md) and check the [shared progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) when connected. For unassigned work, choose the highest-priority open feature and check for concurrent work in the [agent notes](Notes/README.md) of both repositories. Follow the owner's explicit assignment when one is given. Include the roadmap priority and verification stage in the handoff.
 
 ## Order of work
