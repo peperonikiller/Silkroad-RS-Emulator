@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
-pub(in crate::game) fn definition(code: &str, tradeable: bool) -> &'static RefItemData {
+pub(crate) fn definition(code: &str, tradeable: bool) -> &'static RefItemData {
     Box::leak(Box::new(RefItemData {
         common: RefCommon {
             service: true,
@@ -60,7 +60,7 @@ pub(in crate::game) fn definition(code: &str, tradeable: bool) -> &'static RefIt
     }))
 }
 
-pub(in crate::game) fn stack(reference: &'static RefItemData, amount: u16) -> Item {
+pub(crate) fn stack(reference: &'static RefItemData, amount: u16) -> Item {
     Item {
         magic: [0; 11],
         advanced: 0,

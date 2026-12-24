@@ -47,3 +47,5 @@ data-location = "./Silkroad"
 # renaming = true
 # block-list = true
 # events = true
+# item-links = true
+# target-support = true
