@@ -33,6 +33,18 @@ The packed move test uses a level 110 character with Warrior 12 and Rogue 13. Tr
 
 The hand combinations follow the existing starter gear rules. Sword and blade accept a Chinese shield. One-handed sword, warlock staff and cleric rod accept a European shield. Bow and crossbow take arrows and bolts respectively. Garment and robe currently exclude the other two apparel families in their respective regions. The light and heavy families may mix. Confirm the exact combinations in live play.
 
+### Mixed apparel after breakage
+
+The server counts a broken piece for clothing compatibility until it leaves its slot. It gives no defense while broken. This is a server rule awaiting live comparison.
+
+Use a disposable level 40 Chinese male character with 40 STR and 40 INT. Use +3 items with zero variance.
+
+1. Equip Armor chest 3637. Record both defenses, then equip Protector legs 3641. Both values should increase.
+2. At zero leg durability, expect chest-only defense. Try exchanging the chest with Garment 3643 in each direction. Expect `1832` and unchanged items. Restoring full leg durability should restore both defenses.
+3. With the legs broken again, move them to an empty bag slot. Equipping them should fail with `1837`. The garment can now replace the chest. Reconnect and check that the garment is worn and the broken legs and original chest are in the bag.
+
+The packed test `broken_protector_loses_defense_but_still_occupies_the_leg_slot` sets durability directly. It does not simulate combat wear, merchant payment or reconnect.
+
 ### Changing weapons with a shield or ammunition
 
 REA located the inventory slot assertions near `014A5BC8`. In the read-only 1.696 Ghidra review, `00881020` sends a single `7034/00` request. On success `008780B0` reads the primary source, destination and 16-bit quantity. The reply continues with a one-byte count at `00876120`. Each supplementary inventory move has an operation byte of zero, two absolute slot bytes and a 16-bit quantity. The writer at `00878600` agrees. The receiver at `00D97E60` applies the primary move first, then calls `00D986B0` for the additional rows.
