@@ -33,7 +33,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `7586` | Opens an information or survey page | empty | `00AA3630`, `00F57120` | `B586`: 1, text | Web pages. Nothing waits for it |
 | `759D` | Confirms a monster transformation | empty | message box, `00D49700` | no handler found | Transformation event |
 | `7602` | Selects a title, or links titles in chat | u8 1, u32 title; or u8 2, chat kind, text recipient (kind 2), u8 count, u32 each | title window `00F63CB0`, chat `00A74140` | `B602`: 1, u32 object, u32 title; or 2, u8 1, u8 count, u32 each | Titles |
-| `766C` | Asks for a guild or alliance crest | u8 kind, u32 ID | crest file missing, `009C2970` | `B66C`: u8 1, u8, u32, 256 bytes, text | Guild crest, with `347F` |
+| `766C` | Asks for a guild or alliance crest | u8 kind, u32 ID | crest file missing, `009C2970` | `B66C`: u8 1, u8, u32, 256 bytes, text | Guild crest, see [guild-crests.md](guild-crests.md) |
 | `7679` | Asks for the table of a seasonal event | empty | click on an NPC while event flag 40 is set, `0087EF60` | `B679` | Seasonal event. The server never sets the flag |
 | `7680` | Exchanges or opens a special item | u8 kind, u8 bag position; three u8 from the exchange window | item use `00885220`, `00EC0260` | `B680`: u8 result, u8 kind, then u32 item or u16 code | Item exchange. The rewards are not in the client |
 

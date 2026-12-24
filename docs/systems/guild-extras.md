@@ -93,6 +93,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - **Alliances.** Both masters stand near each other. The first guild leads. Only its master can invite and expel. If the leading guild leaves, or one guild would remain, the alliance ends. An allied guild cannot be disbanded.
 
 - **Live changes.** A change also reaches the online members of allied guilds, because their alliance page shows the level, the master and the size of each guild. If reading the guild fails, the server tries again after five seconds.
+- **After a teleport.** The character data that the client gets then clears its guild window (`009F7AF3`, `0070E790`). The server sends the roster again as soon as the client has loaded.
 - **Names.** Every player in view sees the guild name and the title. Joining, leaving, a new title and a new alliance change it at once. The server sent the name in the wrong field before, so no name was visible. While the switch is off the name stays in the wrong field, because the Rust client reads it there. The switch is on by default, so the Rust client shows the title of the member in place of the guild name until it reads the name before the ID.
   A job outfit hides guild and title from everybody. While it is worn no `30FF` or `3100` is sent for that player.
 - **History.** The client text is "[name] has spent [n] GP for [kind]", so the list shows spending only and no gifts. The server records raising the level (kind `5`) and buying an item (kind `6`). The row is part of the same transaction. Spending from before this version is not listed.
@@ -110,7 +111,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - Only the master can buy and use the recall scroll. The item data does not say who can.
 - The list of spent points shows the newest 50 rows first.
 - The reuse delay of the recall scroll is kept in memory like that of other items. It ends when the player logs out.
-- The other goods for guild points are not sold. They serve guild mercenaries and the fortress war.
+- Besides the recall scroll the guild managers sell the crest items, see [guild-crests.md](guild-crests.md). The other goods for guild points are not sold. They serve guild mercenaries and the fortress war.
 - Raising the level uses up the points. The client only shows that they are required.
 - Storage has 30 slots at level 2 and 30 more for each level, up to 120. The client says that "30 slots" are added but not when.
 - Guild storage has no deposit fee.
@@ -125,10 +126,9 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | ID | Purpose | What is missing |
 | --- | --- | --- |
 | `70F6` | Older way to give points | The writer `00D3E120` has no caller in this client. `7258` replaced it |
-| `70FF` | Fortress roles | Needs the fortress war |
-| `7110`, `7112`, `7113`, `7114` | Guild war | The layouts are known, but a war only has a purpose with fights between guilds. PvP stays limited to free PvP |
-| `7259` | Reset of mercenary abilities | There are no guild mercenaries |
-| `347F`, `74F8` | Guild crest | The client uploads the picture to a separate file server and loads it from there. That needs such a host and its address |
+| `7259` | Abilities of guild soldiers | There are no guild soldiers, see [mercenaries.md](mercenaries.md) |
+
+Other guild systems have pages of their own: [guild wars](guild-wars.md), [roles](guild-roles.md) and [crests](guild-crests.md).
 
 ## Known gaps
 
