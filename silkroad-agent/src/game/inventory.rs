@@ -495,6 +495,19 @@ pub(crate) fn handle_buyback_input(
     }
 }
 
+fn reject_repair(client: &Client, error_code: u16) {
+    use silkroad_protocol::chat::{ChatSource, ChatUpdate};
+
+    client.send(ItemRepairResponse::Failure { error_code });
+    // iSRO 1.696 silently dismisses an unaffordable repair. Notify only the requester.
+    if error_code == 0x180f {
+        client.send(ChatUpdate::new(
+            ChatSource::Notice,
+            "Not enough gold to repair your equipment.".into(),
+        ));
+    }
+}
+
 pub(crate) fn handle_repair_input(
     mut query: Query<(&Client, &Player, &mut PlayerInventory, &GoldPouch, &Leveled, &Position, ShopContext<'_>)>,
     mut reader: MessageReader<PlayerInputEvent<ItemRepairRequest>>,
@@ -529,7 +542,7 @@ pub(crate) fn handle_repair_input(
             }
             Err(error_code) => {
                 tracing::info!(?event.input, error_code, "NPC repair rejected");
-                client.send(ItemRepairResponse::Failure { error_code });
+                reject_repair(client, error_code);
             }
         }
     }
