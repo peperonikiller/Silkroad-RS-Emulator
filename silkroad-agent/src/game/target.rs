@@ -143,7 +143,7 @@ pub(crate) fn player_update_target(
                     continue;
                 }
                 if let Some(health) = health.filter(|_| cart) {
-                    // 00DC6520 reads the same as for a monster, without its last field.
+                    // 00DC6520 reads the health and the menu options, without the monster's extra u32.
                     let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
                     client.send(TargetEntityResponse::new(result));
                     cmd.entity(entity).try_insert(Target(target_entity));
@@ -172,13 +172,9 @@ pub(crate) fn player_update_target(
                         tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
                         let shop = model.map_or(0, |model| model.ref_id);
                         let tax = fortresses.as_ref().map_or(0, |fortresses| i16::from(fortresses.rate_at(shop)));
-                        let result = match npc.menu {
-                            NpcMenu::Special => TargetEntityResult::success_npc(target.unique_id),
-                            NpcMenu::Standard | NpcMenu::Shop => {
-                                let menu = arenas.menu(entity, target_entity, mask);
-                                TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax)
-                            },
-                        };
+                        let menu = arenas.menu(entity, target_entity, mask);
+                        let result =
+                            TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax);
                         client.send(TargetEntityResponse::new(result));
                         ClientWindows::dialogue_shown(&mut cmd, entity);
                     },

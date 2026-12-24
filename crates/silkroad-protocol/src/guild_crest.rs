@@ -12,8 +12,8 @@ pub const ALLIANCE_CREST: u8 = 2;
 #[packet(opcode = 0x766c)]
 pub struct CrestRequest {
     pub kind: u8,
-    /// The guild or the alliance, by kind.
-    pub id: u32,
+    /// The guild, also for the crest of its alliance (009C2C1A, 009C2D9D).
+    pub guild: u32,
 }
 
 /// Reader 00DC7F70. It reads nothing after any other first byte.

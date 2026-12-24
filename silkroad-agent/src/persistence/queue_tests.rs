@@ -172,6 +172,10 @@ fn a_lost_save_ends_the_session_and_then_frees_the_account() {
     assert_eq!(ended, [failing]);
     let refused = app.world_mut().resource_mut::<ProgressionWrites>().enqueue_join(&tasks, 1, async {});
     assert!(runtime.block_on(refused).is_err(), "no rejoin while the old session is still there");
+    // The refusal arrives a moment before its queue entry is finished.
+    while !app.world().resource::<ProgressionWrites>().accounts[&1].finished() {
+        std::thread::yield_now();
+    }
     app.world_mut().despawn(failing);
     app.update();
     let join = app.world_mut().resource_mut::<ProgressionWrites>().enqueue_join(&tasks, 1, async { 5 });

@@ -22,12 +22,19 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 - `[game.fortress.owners]` names the first owner of `jangan`, `hotan`, `constantinople` and `bandit` by guild. It counts only for a fortress without an owner, once at the start. A guild owns one fortress at most.
 - A disbanded guild loses its fortress. The tax income stays for the next owner. The rate and the introduction do not.
 - The gates in the field lead inside only for the owning guild and its allies without a job outfit. The gates inside lead out for everybody.
-- `705D` brings a member of the owning guild to the first gate inside. It is refused while dead, with a job outfit, with a loaded transport, with a locked bag, and in the cooldown. A player with an open stall cannot send it.
+- A reverse scroll never leads into a fortress, also not to a party member inside, and no point can be saved there. The scroll does not know guilds, and what the client expects for members is not known. A guild recall starts only in a town, so it cannot lead inside either.
+- `705D` brings a member of the owning guild to the first gate inside. It is refused while dead, with a job outfit, with a loaded transport, with a locked bag, while stunned or otherwise unable to act, during a battle or survival arena match, and in the cooldown. A player with an open stall cannot send it.
 - A purchase at a taxed shop costs the tax on top, and a sale pays the tax less. The owning guild and its allies pay nothing. The tax is stored in the transaction of the trade.
+- The tax is rounded down for one package or one sold piece and then multiplied by the count. The windows of the client do the same for a purchase (`00D65320`, `00D68150`) and a sale (`00CA5490`).
 - Buying back an item costs its full price without the tax that was taken at the sale. Otherwise selling and buying back would create tax income out of nothing.
 - Only the guild master can use the tax window and the introduction, and only at the manager inside the fortress. Each change checks the owner and the rank again in its transaction.
 - The levy moves the gold from the fortress to the master in one transaction. The bag stays locked until the result is known. After a lost answer the player has to log in again.
 - Guild and alliance changes in other systems are noticed within ten seconds.
+- A new rate reaches an open shop. `385F` kind 7 stores the rate for the open shop of that fortress (`00DE828B`) and draws its page again (`00D307A0`). An open window for the amount or the confirmation was not seen to change. It can show the old price until it is opened again, and the server takes the new one.
+
+## Open owner decision
+
+When a guild disbands, its unlevied tax income stays in the fortress and the next owner can take it. Recommendation: clear the income when a new guild claims the fortress. The behavior stays as it is until the owner decides.
 
 ## Local choices
 
@@ -36,7 +43,6 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 - Returning has a cooldown of five minutes.
 - The tax period is always open.
 - Only the smith, armor, potion and accessory shops of Jangan, Hotan and Constantinople collect taxes. Dealers of trade goods, ferries, gates and repairs are not taxed. The client is told a rate of 0 there. The Bandit fortress therefore has no income yet.
-- The tax counts on the price of the whole purchase. How the client rounds a stack is not known, so its window can differ by a few gold.
 - Crest revisions are 0, as in the guild messages.
 
 Everything here was read from the official 1.696 client. `u8`, `u16`, `u32` and `u64` are little endian. `ansi` is a u16 byte count and that many bytes. `utf16` is a u16 count of characters and two bytes for each. Order and size of every field below are certain unless the row says something else. The meaning of a field comes from the text or window that uses it.
@@ -134,7 +140,7 @@ An entry in the NPC menu is a bit in `B045`. Read at `00D20DE0` and `00D2F7E0`.
 
 ### Tax in B045
 
-`00DC6520` reads a standard NPC in this order: u64 menu, u16 only with bit `1D`, u8, two u16 only with bit `1F`, a list only for the survival arena manager (`00DC707F`), u8 only for the 16 specialty traders `NPC_*_COMMERCE1` and `2` (`00D98E70`), and for an NPC with a fortress in its reference data (column 56) u16 tax rate. For all other NPCs the client leaves the tax unread. `00D1E3F0` adds `price * rate / 100` to a purchase and takes it from a sale, in single precision and rounded down. Members of the owning guild and its allies pay no positive rate. A negative rate counts for them too.
+`00DC6520` reads a standard NPC in this order: u64 menu, u16 only with bit `1D`, u8, two u16 only with bit `1F`, a list only for the survival arena manager (`00DC707F`), u8 only for the 16 specialty traders `NPC_*_COMMERCE1` and `2` (`00D98E70`), and for an NPC with a fortress in its reference data (column 56) u16 tax rate. Gate pulleys and dungeon stones (type 1.2.2.1 to 1.2.2.3) are the same class and are read the same way (`00D35640`). Their columns 56 are empty. For all other NPCs the client leaves the tax unread. A teleporter or gate has no byte before its menu. Five of them have one more block there: `STORE_TOMB_GATE_IN`, the two desert gates, `INS_TEMPLE_SETH_TELEPORT` and `STORE_RC_TAHOMET_GATE`. The server never spawns these five. `00D1E3F0` adds `price * rate / 100` to a purchase and takes it from a sale, in single precision and rounded down. Members of the owning guild and its allies pay no positive rate. A negative rate counts for them too.
 
 ### Codes
 
@@ -171,13 +177,16 @@ The next step is the war itself. Registration was left out, because a fee for a 
 
 ## Test with the official client
 
+Before anything else, click an ordinary teleporter in a town. `B045` for teleporters and gates had a 0 byte too many in front of the menu, already on `main`. The client reads that byte only for characters (`00DC6520`). The menu must show its normal entries. The Rust client reads `B045` through the shared crate and needs the same server revision.
+
 1. Apply the migration. Put the name of a guild under `[game.fortress.owners]` as `jangan` and start the agent.
 2. Log in as a member. The fortress window should name the guild and its master, and the other three should have no owner.
 3. Use the command to return to the fortress. After the loading screen, use it again. The client should show that it is too early.
 4. Leave through a gate inside and enter again in the field. A player of another guild must be refused with a text.
 5. As the master, talk to the manager and set the rate to 10 percent. Everybody online should see the news.
-6. As a stranger, buy a potion in Jangan. Compare the gold with the price in the window. Sell something and buy it back.
+6. As a stranger, buy a potion in Jangan. Compare the gold with the price in the window. Buy ten at once and compare again. Sell something and buy it back.
 7. As a member, buy the same potion. It must cost the plain price.
 8. As the master, open the tax window, take a part of the income and log in again. Gold and income must fit.
 9. Try employment, schedule, blessing and cave. Each must show a text and close normally.
-10. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
+10. Click a gate pulley in a fortress. A window without a function must open and close normally.
+11. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.

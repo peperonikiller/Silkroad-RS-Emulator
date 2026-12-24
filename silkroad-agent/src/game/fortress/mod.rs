@@ -11,11 +11,13 @@ use crate::comp::net::Client;
 use crate::comp::npc::NPC;
 use crate::comp::player::{PendingReturnScroll, Player};
 use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::{DbPool, Navmesh};
+use crate::game::arena::Contestant;
 use crate::game::companions::PetKeeper;
 use crate::game::jobs::side_of;
 use crate::game::recovery::{gate_position, start_scroll_teleport, Recovery, ReturnPointSave};
@@ -162,10 +164,12 @@ pub(crate) struct Taxes<'w> {
 
 impl Taxes<'_> {
     /// Takes the tax for a trade that already changed `gold` from `before`.
+    /// The client rounds the tax of one piece and multiplies it by the count.
     pub(crate) fn collect(
         &self,
         player: Entity,
         shop: u32,
+        pieces: u16,
         before: u64,
         gold: &mut GoldPouch,
     ) -> Result<Option<Tax>, InventoryOperationError> {
@@ -179,7 +183,10 @@ impl Taxes<'_> {
         if guild.is_some_and(|guild| holding.admits(guild.0)) {
             return Ok(None);
         }
-        let amount = tax_on(gold.amount().abs_diff(before), holding.rate);
+        let amount = {
+            let pieces = u64::from(pieces.max(1));
+            tax_on(gold.amount().abs_diff(before) / pieces, holding.rate) * pieces
+        };
         if amount == 0 {
             return Ok(None);
         }
@@ -501,7 +508,15 @@ type Traveller = (
     &'static mut GoalTracker,
     &'static mut AgentStateQueue,
     Option<&'static PetKeeper>,
+    &'static ActiveStatusEffects,
+    Has<Contestant>,
 );
+
+/// A match brings its players back itself, and a stunned player cannot use a
+/// return scroll either.
+fn held(contestant: bool, status: &ActiveStatusEffects) -> bool {
+    contestant || status.is_action_blocked()
+}
 
 fn return_home(
     mut requests: MessageReader<PlayerInputEvent<FortressReturn>>,
@@ -517,7 +532,7 @@ fn return_home(
     let now = time.elapsed();
     work.returned.retain(|_, at| now < *at + RETURN_COOLDOWN);
     for event in requests.read() {
-        let Ok((client, mut player, health, bag, mut visibility, mut goals, mut queue, keeper)) =
+        let Ok((client, mut player, health, bag, mut visibility, mut goals, mut queue, keeper, status, contestant)) =
             players.get_mut(event.player)
         else {
             continue;
@@ -529,6 +544,7 @@ fn return_home(
         let checked = if player.character.state != SpawningState::Finished
             || health.is_dead()
             || bag.busy()
+            || held(contestant, status)
             || keeper.is_some_and(PetKeeper::has_cargo)
         {
             Err(codes::RETURN_NOT_ALLOWED)

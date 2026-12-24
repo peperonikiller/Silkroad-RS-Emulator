@@ -117,7 +117,8 @@ pub(crate) fn spawn_npcs(
                     let menu = if has_shop { NpcMenu::Shop } else { NpcMenu::Standard };
                     (menu, mask)
                 },
-                _ => (NpcMenu::Special, 0),
+                // Pulleys and dungeon stones have no function yet, only a way out.
+                _ => (NpcMenu::Special, 1 << silkroad_protocol::world::NPC_MENU_BIT_TALK_END),
             };
             let key = npc_spawn_key(spawn.npc_id, spawn.region, spawn.x, spawn.y, spawn.z);
             let heading = headings.get(&key).copied().unwrap_or_default();

@@ -336,8 +336,8 @@ pub(crate) fn handle_inventory_input(
                     ),
                 }
             },
-            InventoryOperationRequest::BuyItem { npc_unique_id, .. }
-            | InventoryOperationRequest::SellItem { npc_unique_id, .. } => {
+            InventoryOperationRequest::BuyItem { npc_unique_id, amount, .. }
+            | InventoryOperationRequest::SellItem { npc_unique_id, amount, .. } => {
                 let mut draft = checkout::Draft::new(&inventory, *gold);
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
@@ -349,7 +349,7 @@ pub(crate) fn handle_inventory_input(
                             &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
                         )
                         .and_then(|reply| {
-                            draft.tax = treasury.taxes.collect(event.player, shop, before, &mut draft.gold)?;
+                            draft.tax = treasury.taxes.collect(event.player, shop, amount, before, &mut draft.gold)?;
                             Ok(reply)
                         })
                     });
