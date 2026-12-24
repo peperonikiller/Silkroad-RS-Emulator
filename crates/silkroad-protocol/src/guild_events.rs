@@ -23,6 +23,10 @@ pub struct GuildPlate {
 }
 
 impl GuildPlate {
+    pub fn role(&self) -> u8 {
+        self.siege
+    }
+
     pub fn new(uid: u32, guild: u32, name: String, title: String, alliance: u32) -> Self {
         Self { uid, guild, name, title, emblem: 0, alliance, alliance_emblem: 0, siege: 0, friendly: 1 }
     }

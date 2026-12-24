@@ -561,6 +561,28 @@ fn a_name_follows_the_guild_of_a_visible_character() {
 }
 
 #[test]
+fn local_guild_subscriber_gets_own_plate_on_subscribe_and_change_only() {
+    use crate::comp::visibility::Visibility;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (one, peer) = master(&mut app, 1, 9, 0.0);
+    app.world_mut().entity_mut(one).insert(Visibility::with_radius(500.0));
+    let person = sheet::Person { name: "P1".into(), contribution: 0, title: "Ace".into(), role: 2 };
+    let sheet = sheet::Sheet { guild: 9, people: [(1, person)].into(), ..default() };
+    app.world_mut().resource_mut::<Queue>().remember_sheet(one, sheet);
+    app.update();
+    assert!(received::<GuildPlate>(&peer).is_empty());
+    app.world_mut().resource_mut::<Queue>().subscribe_local(one);
+    app.update();
+    assert_eq!(received::<GuildPlate>(&peer), [GuildPlate::new(1, 9, "Dawn".into(), "Ace".into(), 0).with_role(2)]);
+    app.update();
+    assert!(received::<GuildPlate>(&peer).is_empty());
+    app.world_mut().resource_mut::<Directory>().0.remove(&one);
+    app.update();
+    assert_eq!(received::<GuildPlateGone>(&peer), [GuildPlateGone { uid: 1 }]);
+}
+
+#[test]
 fn the_history_needs_a_member_at_the_manager() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);

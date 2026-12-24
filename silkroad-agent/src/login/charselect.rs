@@ -664,6 +664,12 @@ fn mastery_data_for_spawn(
         .collect()
 }
 
+// The 1.696 spawn packet has a one-byte count. Preserve every quest by
+// streaming the rest as ordinary 0x30D6 updates after CharacterSpawnEnd.
+fn spawn_marker_batches<T>(markers: &[T]) -> (&[T], &[T]) {
+    markers.split_at(markers.len().min(usize::from(u8::MAX)))
+}
+
 pub(crate) fn send_spawn(
     client: &Client,
     entity: &GameEntity,
@@ -809,14 +815,18 @@ pub(crate) fn send_spawn(
         spawn.unknown_20 = 0x0001_0000 | u32::from(world);
     }
     [spawn.blocked_mail, spawn.blocked_whispers, spawn.blocked_party_matching] = blocks.names();
-    spawn.quest_markers = starter_quests.markers(
+    let markers = starter_quests.markers(
         character_data.race, character_data.level, journal, position.as_protocol().region,
     );
     spawn.attendance_events = crate::game::attendance::active_events(now.date_naive());
-    let markers = spawn.quest_markers.clone();
+    let (snapshot, additional) = spawn_marker_batches(&markers);
+    spawn.quest_markers = snapshot.to_vec();
     client.send(spawn);
 
     client.send(CharacterSpawnEnd);
+    for &marker in additional {
+        client.send(marker);
+    }
     markers
 }
 
@@ -927,6 +937,17 @@ pub(crate) enum CharacterCreationError {
 mod tests {
     use super::*;
     use std::num::NonZeroU8;
+
+    #[test]
+    fn spawn_marker_count_fits_one_byte_without_losing_quest_updates() {
+        for count in [0, 254, 255, 256, 275, 706] {
+            let markers: Vec<_> = (0..count).collect();
+            let (snapshot, additional) = spawn_marker_batches(&markers);
+            assert_eq!(snapshot.len(), count.min(255));
+            assert_eq!(additional.len(), count.saturating_sub(255));
+            assert!(snapshot.iter().chain(additional).eq(markers.iter()));
+        }
+    }
 
     #[test]
     fn wrong_tokens_are_limited_per_connection_and_address() {
