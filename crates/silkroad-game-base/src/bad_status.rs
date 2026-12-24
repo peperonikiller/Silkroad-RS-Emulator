@@ -117,13 +117,13 @@ impl BadStatusState {
         had
     }
 
-    /// Stops the damage over time of these sources. The effect itself runs out as usual.
-    pub fn stop_damage_from(&mut self, blocked: impl Fn(u32) -> bool) {
-        for entry in self.active.values_mut().filter(|entry| entry.tick_damage > 0) {
-            if blocked(entry.source_unique_id) {
-                entry.tick_damage = 0;
-            }
-        }
+    /// Ends every effect of these sources. The caller sends the new bitmask.
+    pub fn end_from(&mut self, ended: impl Fn(u32) -> bool) {
+        self.active.retain(|_, entry| !ended(entry.source_unique_id));
+    }
+
+    pub fn has_source(&self, source_unique_id: u32) -> bool {
+        self.active.values().any(|entry| entry.source_unique_id == source_unique_id)
     }
 
     pub fn has(&self, kind: BadStatusType) -> bool {
@@ -259,6 +259,19 @@ mod tests {
         assert_eq!(t2.dot_damage, 40);
         assert!(t2.mask_changed);
         assert_eq!(bs.bitmask_u32(), 0);
+    }
+
+    #[test]
+    fn the_effects_of_one_source_end_together() {
+        let mut bs = BadStatusState::default();
+        for (kind, damage, source) in
+            [(BadStatusType::Stun, 0, 1), (BadStatusType::Burn, 9, 1), (BadStatusType::Bind, 0, 2)]
+        {
+            bs.apply(kind, 10_000, damage, 1, source);
+        }
+        bs.end_from(|source| source == 1);
+        assert_eq!(bs.bitmask_u32(), BadStatusType::Bind.bit());
+        assert_eq!((bs.has_source(1), bs.has_source(2), bs.is_action_blocked()), (false, true, false));
     }
 
     #[test]

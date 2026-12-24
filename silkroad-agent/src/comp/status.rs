@@ -29,8 +29,8 @@ pub(crate) struct ActiveStatusEffects {
     pub buffs: Vec<ActiveSkillBuff>,
     pub passives: Vec<ActiveSkillBuff>,
     pub last_sent_bad_status_mask: u32,
-    /// Players whose debuffs landed under the free PvP rule. Their damage over
-    /// time must stop with the fight, also after they logged out.
+    /// Players whose debuffs landed under the free PvP rule. Everything
+    /// they caused must end with the fight, also after they logged out.
     pub player_sources: Vec<u32>,
 }
 
