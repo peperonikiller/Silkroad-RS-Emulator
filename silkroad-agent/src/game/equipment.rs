@@ -627,4 +627,61 @@ mod tests {
         move_player_item(&mut eu, wearer, slot(19), slot(1), 1).unwrap();
         rejected(&mut eu, wearer, 1, 20, Error::DifferentSex);
     }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn paired_ring_upgrades_survive_swaps_and_shield_removal() {
+        let items = crate::world::packed_test_items();
+        let who = Wearer::from_model(73, Race::European, "CHAR_EU_MAN_TEST", None);
+        let mut inv = PlayerInventory::for_test(49);
+        for (pos, id, upgrade_level) in [(6, 10775, 3), (18, 10738, 0), (19, 14501, 1), (20, 14501, 2)] {
+            let item = Item {
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
+                reference: items.find_id(id).unwrap(),
+                type_data: ItemTypeData::Equipment { upgrade_level, durability: None },
+                variance: Some(0),
+            };
+            inv.put_item_at(slot(pos), item).unwrap();
+        }
+        let points = StatPoints::new(Stats::new_preallocated(73, 73), 0);
+        let compute = |inv: &PlayerInventory| compute_player_combat_stats(73, &points, Some(inv), None, None);
+        let rings = |inv: &PlayerInventory| [11, 12].map(|s| inv.get_item_at(slot(s)).unwrap().upgrade_level());
+        let swap = |inv: &mut Inventory, a, b| move_player_item(inv, who, slot(a), slot(b), 1).unwrap();
+        let base = compute(&inv);
+        swap(&mut inv, 19, 11);
+        let one = compute(&inv);
+        swap(&mut inv, 20, 12);
+        let both = compute(&inv);
+        assert!(one.phy_abs > base.phy_abs && both.phy_abs > one.phy_abs);
+        assert!(one.mag_abs > base.mag_abs && both.mag_abs > one.mag_abs);
+        assert_eq!(rings(&inv), [1, 2]);
+        // The official client replaces the occupied right ring from the bag.
+        swap(&mut inv, 11, 19);
+        swap(&mut inv, 19, 12);
+        assert_eq!(inv.get_item_at(slot(19)).unwrap().upgrade_level(), 2);
+        swap(&mut inv, 19, 11);
+        assert_eq!(rings(&inv), [2, 1]);
+        rejected(&mut inv, who, 19, 11, Error::InvalidTarget);
+
+        swap(&mut inv, 18, 7);
+        let shield = compute(&inv);
+        assert!(shield.block_ratio > base.block_ratio);
+        assert!(shield.phy_def > both.phy_def && shield.mag_def > both.mag_def);
+        // Rust also supports swapping directly between the two worn slots.
+        swap(&mut inv, 12, 11);
+        assert_eq!(rings(&inv), [1, 2]);
+        swap(&mut inv, 11, 12);
+        assert_eq!(rings(&inv), [2, 1]);
+        swap(&mut inv, 7, 18);
+        let after = compute(&inv);
+        assert_eq!(rings(&inv), [2, 1]);
+        assert_eq!((after.phy_abs, after.mag_abs), (both.phy_abs, both.mag_abs));
+        assert_eq!(after.block_ratio, base.block_ratio);
+        assert_eq!((after.phy_def, after.mag_def), (both.phy_def, both.mag_def));
+        assert!(inv.get_item_at(slot(7)).is_none());
+        rejected(&mut inv, who, 7, 18, Error::InvalidTarget);
+        assert_eq!(inv.get_item_at(slot(18)).unwrap().reference.common.ref_id, 10738);
+    }
 }
