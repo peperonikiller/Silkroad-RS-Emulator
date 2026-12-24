@@ -13,6 +13,7 @@ use crate::sync::SynchronizationCollector;
 use crate::world::{packed_test_items, WorldData};
 use super::commands::Pending;
 use crate::persistence::WriteOutcome;
+use silkroad_game_base::InventoryChange;
 use silkroad_protocol::inventory::ItemUseResponse;
 use silkroad_protocol::mounts::{CompanionResponse, COMPANION_FOLLOW, COMPANION_PICKUP};
 use silkroad_protocol::movement::PlayerMovementRequest;
@@ -20,6 +21,8 @@ use skrillax_server::DetachedPeer;
 
 const MONKEY: u32 = 7489;
 const WOLF: u32 = 7488;
+/// A number in the variance column that never belonged to a pet.
+const STRAY: u64 = 77;
 
 #[derive(Default, Debug, PartialEq)]
 struct Answers {
@@ -50,7 +53,7 @@ fn scroll(id: u32) -> Item {
     Item { reference, variance: None, ..item(1, reference.common.type_id, 1) }
 }
 
-/// A player with an unused Monkey and Wolf scroll in 17 and 18.
+/// A player with an unused Monkey and Wolf scroll in 17 and 18. The first has a stray variance.
 fn all_systems(companions: bool) -> (Game, Entity, DetachedPeer) {
     let mut game = Game::bare();
     let mut config = GameConfig { max_level: 100, ..GameConfig::default() };
@@ -69,7 +72,7 @@ fn all_systems(companions: bool) -> (Game, Entity, DetachedPeer) {
     #[cfg(feature = "riding-horses")]
     crate::game::mounts::install(&mut game.app);
     game.app.add_systems(Update, crate::game::inventory::handle_item_use_input);
-    let (owner, peer) = game.join(1, &[(17, scroll(MONKEY)), (18, scroll(WOLF))]);
+    let (owner, peer) = game.join(1, &[(17, Item { variance: Some(STRAY), ..scroll(MONKEY) }), (18, scroll(WOLF))]);
     game.app.world_mut().entity_mut(owner).insert((
         PetKeeper::new([]),
         (Mana::with_max(100), ActiveStatusEffects::default(), Agent::default(), SP::new(0)),
@@ -97,6 +100,10 @@ fn one_system_answers_for_the_scrolls_of_the_client_data() {
             // There is no database here, so the test says that the pet is stored.
             let (answer, result) = tokio::sync::oneshot::channel();
             let mut pending = game.app.world_mut().resource_mut::<Pending>();
+            let id = pending.0[0].pet.id;
+            assert!(id != STRAY && pending.0[0].pet.bag.items().next().is_none());
+            let new = |change: &InventoryChange| matches!(change, InventoryChange::AddItem { item, .. } if item.variance == Some(id));
+            assert!(pending.0[0].bag.len() == 1 && new(&pending.0[0].bag[0]));
             pending.0[0].result = super::commands::Ticket::Bag(result);
             answer.send(WriteOutcome::Stored).unwrap();
             game.app.update();

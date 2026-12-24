@@ -482,7 +482,8 @@ pub(crate) fn handle_character_join_received(
         if dead {
             cmd.entity(entity).insert(Dead);
         }
-        if let Some(pets) = pets {
+        if let Some(mut pets) = pets {
+            pets.working = career.is_some() && playing.0.job != 0;
             cmd.entity(entity).insert(pets);
         }
         if let Some(career) = career {

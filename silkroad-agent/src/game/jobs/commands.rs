@@ -7,6 +7,7 @@ use crate::comp::pos::Position;
 use crate::comp::Health;
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
+use crate::game::companions::{is_trade_goods, PetKeeper};
 use crate::game::exchange::Exchanges;
 use crate::game::recovery::Recovery;
 use crate::game::target::MAX_TARGET_DISTANCE;
@@ -45,6 +46,7 @@ pub(crate) struct Worker {
     gold: &'static mut GoldPouch,
     bag: &'static mut PlayerInventory,
     recovering: Has<Recovery>,
+    pets: Option<&'static PetKeeper>,
 }
 
 #[derive(SystemParam)]
@@ -207,6 +209,10 @@ fn plan(worker: &WorkerItem, options: u64, request: &JobRequest) -> Result<Write
             if dressed {
                 return Err(JobError::OutfitWorn);
             }
+            // The client counts one alias for each job. A new one costs a permit.
+            if career.alias.is_some() {
+                return Err(JobError::InvalidOperation);
+            }
             // Local choice: the same rules as for character names.
             if check_new_name(alias).is_err() {
                 return Err(JobError::AliasNotAllowed);
@@ -217,11 +223,21 @@ fn plan(worker: &WorkerItem, options: u64, request: &JobRequest) -> Result<Write
             if dressed {
                 return Err(JobError::LeaveWithOutfit);
             }
+            // Without a job nobody could sell these goods.
+            if worker.pets.is_some_and(PetKeeper::leads_transport) {
+                return Err(JobError::TransportOut);
+            }
+            if worker.pets.is_some_and(PetKeeper::has_cargo) {
+                return Err(JobError::TradeUnfinished);
+            }
             if worker.gold.amount() < LEAVE_FEE {
                 return Err(JobError::NotEnoughGold);
             }
             let outfits = WorldData::items().iter().filter(|item| is_job_gear(item)).map(|item| item.common.ref_id as i32);
-            Ok(Write::Leave { fee: LEAVE_FEE, outfits: outfits.collect() })
+            // While transports are off nobody can sell, so goods do not count.
+            let goods = WorldData::items().iter().filter(|item| worker.pets.is_some() && is_trade_goods(item));
+            let goods = goods.map(|item| item.common.ref_id as i32).collect();
+            Ok(Write::Leave { fee: LEAVE_FEE, outfits: outfits.collect(), goods })
         },
         JobRequest::Promote { .. } => {
             let tables = TABLES.get().ok_or(JobError::InvalidOperation)?;

@@ -36,7 +36,7 @@ pub(super) struct Actor {
 
 #[derive(Clone)]
 pub(super) enum Write {
-    Leave { fee: u64, outfits: Arc<[i32]> },
+    Leave { fee: u64, outfits: Arc<[i32]>, goods: Arc<[i32]> },
     Alias(String),
     Promote { level: u8, from: u8, to: u8, fee: u64, bag: Arc<[InventoryChange]> },
 }
@@ -105,17 +105,20 @@ async fn apply(tx: &mut Transaction<'_, Postgres>, actor: Actor, write: &Write) 
             if used {
                 return Ok(Outcome::Refused(JobError::AliasTaken));
             }
-            sqlx::query(
+            let first = sqlx::query(
                 "INSERT INTO character_jobs (character_id, server_id, alias) VALUES ($1, $2, $3)
-                 ON CONFLICT (character_id) DO UPDATE SET alias = EXCLUDED.alias",
+                 ON CONFLICT (character_id) DO NOTHING",
             )
             .bind(actor.character as i32)
             .bind(server)
             .bind(alias)
             .execute(&mut **tx)
             .await?;
+            if first.rows_affected() != 1 {
+                return Ok(Outcome::Reload);
+            }
         },
-        Write::Leave { fee, outfits } => {
+        Write::Leave { fee, outfits, goods } => {
             let worn: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM character_items i JOIN characters c ON c.id = i.character_id
                  WHERE c.user_id = $1 AND c.server_id = $2 AND i.slot = $3 AND i.item_obj_id = ANY($4))",
@@ -128,6 +131,21 @@ async fn apply(tx: &mut Transaction<'_, Postgres>, actor: Actor, write: &Write) 
             .await?;
             if worn {
                 return Ok(Outcome::Refused(JobError::LeaveWithOutfit));
+            }
+            if !goods.is_empty() {
+                let loaded: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM character_pet_items i JOIN character_pets p ON p.id = i.pet_id
+                     JOIN characters c ON c.id = p.character_id
+                     WHERE c.user_id = $1 AND c.server_id = $2 AND i.item_obj_id = ANY($3))",
+                )
+                .bind(actor.account)
+                .bind(server)
+                .bind(&goods[..])
+                .fetch_one(&mut **tx)
+                .await?;
+                if loaded {
+                    return Ok(Outcome::Refused(JobError::TradeUnfinished));
+                }
             }
             if !pay(tx, actor, *fee).await? {
                 return Ok(Outcome::Reload);

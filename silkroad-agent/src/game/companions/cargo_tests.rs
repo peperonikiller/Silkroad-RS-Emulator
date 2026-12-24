@@ -189,6 +189,9 @@ fn stored_cargo_blocks_teleports_even_without_the_transport() {
     let keeper = PetKeeper::new([loaded]);
     assert!(keeper.has_cargo() && !keeper.leads_transport());
     assert!(!PetKeeper::new([cart(3)]).has_cargo());
+    let mut keeper = keeper;
+    keeper.working = false;
+    assert!(!keeper.has_cargo(), "nobody is held by goods that no job can sell");
 }
 
 /// Bag, wallet and answer follow the commit, and an unknown one keeps the hold.

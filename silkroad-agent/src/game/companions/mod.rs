@@ -39,6 +39,8 @@ const TRANSPORT_OUT: u16 = 0x185c;
 const TRANSPORT_NOT_USABLE: u16 = 0x1871;
 const NOT_HUNGRY: u16 = 0x18b3;
 const JOB_LEVEL_TOO_LOW: u16 = 0x188f;
+/// Only for the reply to a new name, which has its own error list.
+const NAME_NOT_ALLOWED: u16 = 0x440e;
 /// Shown when somebody with a transport tries to teleport.
 pub(crate) const NO_TELEPORT_WITH_TRANSPORT: u16 = 0x185e;
 
@@ -59,13 +61,14 @@ pub(crate) fn install(app: &mut App) {
                 commands::bag_operations,
                 commands::pet_requests,
                 world::advance,
-                combat::fight,
-                combat::grow,
+                combat::fight.before(super::damage::handle_damage),
             )
                 .chain()
                 .before(super::inventory::handle_inventory_input)
                 .run_if(enabled),
         )
+        // A kill counts in the frame of the last hit.
+        .add_systems(Update, combat::grow.after(super::damage::handle_damage).run_if(enabled))
         .add_systems(
             PostUpdate,
             show::replicate

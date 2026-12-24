@@ -757,6 +757,22 @@ fn is_portal_ref(id: u32) -> bool {
 /// 30B8 sets the same value at +0x539.
 const STALL_FLAG: u8 = 3;
 
+/// What others see of a player in a job outfit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct JobMarks {
+    /// Title in the job (setter 00A13970, the same as for the own `job_class`).
+    pub class: u8,
+    /// Rank inside the class (setter 00A13B30, the same as for `job_tier`).
+    pub tier: u8,
+    /// The character level. 00A0DE68 compares it with the own one, and the
+    /// target window shows it (00CE47C0).
+    pub level: u8,
+}
+
+fn wears_job_outfit(equipment: &[CharacterSpawnEquipmentItem]) -> bool {
+    equipment.iter().any(|item| is_job_outfit_ref(item.item_id))
+}
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 4)]
 pub enum EntityTypeSpawnData {
@@ -808,6 +824,9 @@ pub enum EntityTypeSpawnData {
         movement: EntityMovementState,
         entity_state: EntityState,
         name: String,
+        /// Only with a job outfit, whatever job the player has (00A1182B to 00A118C4).
+        #[silkroad(when = "wears_job_outfit(&equipment)")]
+        job: Option<JobMarks>,
         pk_state: PlayerKillState,
         unknown_33e: u8,
         unknown_8a6: u8,
@@ -977,7 +996,8 @@ impl EntityTypeSpawnData {
         mut guild_title: String,
         mut guild: GuildInformation,
     ) -> Self {
-        guild.hidden = equipment.iter().any(|item| is_job_outfit_ref(item.item_id));
+        guild.hidden = wears_job_outfit(&equipment);
+        let job = guild.hidden.then(JobMarks::default);
         // The client still reads this field, but the outfit hides the guild.
         if guild.hidden {
             guild_title.clear();
@@ -999,6 +1019,7 @@ impl EntityTypeSpawnData {
             movement,
             entity_state,
             name,
+            job,
             pk_state,
             unknown_33e: 0,
             unknown_8a6: 0,
@@ -1014,6 +1035,14 @@ impl EntityTypeSpawnData {
             unknown_8fa: 0,
             unknown_8f9: 0,
         }
+    }
+
+    /// The level of the character. Only sent for a player in a job outfit.
+    pub fn with_level(mut self, level: u8) -> Self {
+        if let EntityTypeSpawnData::Character { job: Some(job), .. } = &mut self {
+            job.level = level;
+        }
+        self
     }
 
     /// Shows the stall of a player to somebody who arrives later.
@@ -1287,6 +1316,7 @@ pub(crate) mod tests {
                 "Alias".into(), PlayerKillState::None, String::new(),
                 GuildInformation::new(7, "Guild".into(), 0, 0, 0, 0),
             )
+            .with_level(63)
         };
         let context = SerdeContext::default();
         let write = |data: &EntityTypeSpawnData| {
@@ -1298,16 +1328,21 @@ pub(crate) mod tests {
         let plain = write(&spawn(None)).len();
         const OUTFIT: usize = 5;
         const GUILD: usize = 4 + 2 + 5 + 14;
+        const MARKS: usize = 3;
         for (id, kind) in TEST_OUTFITS {
             let hidden = matches!(kind, 2 | 3 | 7);
             assert_eq!(job_outfit(&silkroad_definitions::type_id::TypeId(3, 1, 7, kind)).is_some(), hidden);
             let bytes = write(&spawn(Some(id)));
-            assert_eq!(bytes.len(), plain + OUTFIT - if hidden { GUILD } else { 0 }, "type {kind}");
+            assert_eq!(bytes.len(), if hidden { plain + OUTFIT + MARKS - GUILD } else { plain + OUTFIT }, "type {kind}");
+            let name = bytes.windows(7).position(|part| part == b"\x05\0Alias").unwrap() + 7;
+            // Class, tier and level. Then the three bytes that every player has.
+            assert_eq!(bytes[name..].starts_with(&[0, 0, 63, 0xff, 0, 0]), hidden, "type {kind}");
             let mut cursor = std::io::Cursor::new(bytes.as_ref());
-            let EntityTypeSpawnData::Character { guild, .. } =
+            let EntityTypeSpawnData::Character { guild, job, .. } =
                 EntityTypeSpawnData::read_from(&mut cursor, &context).unwrap() else { panic!("Expected character") };
             assert_eq!(cursor.position() as usize, bytes.len());
             assert_eq!((guild.hidden, guild.id), (hidden, if hidden { 0 } else { 7 }));
+            assert_eq!(job, hidden.then_some(JobMarks { class: 0, tier: 0, level: 63 }));
         }
         // An outfit must not hide the guild of the next character.
         let bytes = write(&spawn(None));

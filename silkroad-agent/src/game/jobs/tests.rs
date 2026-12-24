@@ -7,7 +7,7 @@ use crate::comp::npc::{NpcMenu, NPC};
 use crate::comp::{EntityReference, GameEntity, Health};
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
-use crate::game::companions::tests::{item, main_bag, place};
+use crate::game::companions::{tests::{item, main_bag, place}, PetKeeper};
 use crate::game::exchange::Exchanges;
 use crate::login::job_distribution::JobDistribution;
 use crate::persistence::{HeldForReload, ProgressionWrites, VitalWrites};
@@ -226,6 +226,8 @@ fn refused_requests_change_nothing_and_name_the_reason() {
         assert!(game.app.world().resource::<Pending>().0.is_empty());
         assert!(!game.get::<PlayerInventory>(player).busy());
     };
+    expect(&mut game, alias("New"), JobError::InvalidOperation);
+    game.app.world_mut().entity_mut(player).insert(career(None));
     for name in ["", "a b", "Al@", "TwelveLetters", "Имя"] {
         expect(&mut game, alias(name), JobError::AliasNotAllowed);
     }
@@ -239,6 +241,12 @@ fn refused_requests_change_nothing_and_name_the_reason() {
     ] {
         expect(&mut game, request, JobError::InvalidOperation);
     }
+    for (goods, error) in [(false, JobError::TransportOut), (true, JobError::TradeUnfinished)] {
+        let keeper = if goods { PetKeeper::loaded_for_test() } else { PetKeeper::leading_for_test() };
+        game.app.world_mut().entity_mut(player).insert(keeper);
+        expect(&mut game, leave(), error);
+    }
+    game.app.world_mut().entity_mut(player).remove::<PetKeeper>();
     *game.app.world_mut().get_mut::<GoldPouch>(player).unwrap() = GoldPouch::new(LEAVE_FEE - 1);
     expect(&mut game, leave(), JobError::NotEnoughGold);
     game.app.world_mut().entity_mut(player).insert(main_bag(&[(8, outfit(3))]));
@@ -257,6 +265,7 @@ fn refused_requests_change_nothing_and_name_the_reason() {
 fn a_repeated_request_waits_for_the_first_and_a_failed_store_changes_nothing() {
     let mut game = Game::new();
     let (player, peer) = game.join(1, &[]);
+    game.app.world_mut().entity_mut(player).insert(career(None));
     game.ask(player, alias("New"));
     assert!(replies(&peer).is_empty(), "no answer before the store");
     assert!(game.get::<PlayerInventory>(player).busy());
@@ -277,7 +286,7 @@ fn stored_changes_reach_the_player_after_loading() {
     let (player, peer) = game.join(1, &[]);
     game.answered(player, alias("New"), Write::Alias("New".into()), Outcome::Stored);
     assert_eq!(replies(&peer), [JobResponse::alias("New".into())]);
-    let write = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([]) };
+    let write = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([]), goods: Arc::new([]) };
     game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
     game.answered(player, leave(), write, Outcome::Stored);
     assert!(replies(&peer).is_empty() && game.get::<PlayerInventory>(player).busy());
@@ -296,7 +305,7 @@ fn stored_changes_reach_the_player_after_loading() {
 fn a_lost_answer_keeps_the_wallet_held_and_ends_the_session() {
     let mut game = Game::new();
     let (player, peer) = game.join(1, &[]);
-    let write = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([]) };
+    let write = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([]), goods: Arc::new([]) };
     game.answered(player, leave(), write, Outcome::Reload);
     assert!(replies(&peer).is_empty());
     assert!(game.app.world().get::<HeldForReload>(player).is_some());
@@ -362,6 +371,8 @@ async fn alias_promotion_and_leaving_are_stored_as_one_step() {
          INSERT INTO characters (id, user_id, server_id, charname, character_type, scale, gold)
          VALUES (1, 1, 1, 'One', 1907, 34, 20000000), (2, 1, 1, 'Two', 1907, 34, 0), (3, 2, 1, 'Three', 1907, 34, 0);
          INSERT INTO user_servers (user_id, server_id, job) VALUES (1, 1, 1), (2, 1, 2);
+         CREATE TEMP TABLE character_pets (LIKE public.character_pets INCLUDING ALL);
+         CREATE TEMP TABLE character_pet_items (LIKE public.character_pet_items INCLUDING ALL);
          {}",
         migration.replace("CREATE TABLE", "CREATE TEMP TABLE")
     );
@@ -370,6 +381,7 @@ async fn alias_promotion_and_leaving_are_stored_as_one_step() {
     let three = Actor { account: 2, character: 3, job: 2, gold: 0 };
     let named = |name: &str| Write::Alias(name.into());
     assert_eq!(store::commit(&pool, one, &named("Shadow")).await, Outcome::Stored);
+    assert_eq!(store::commit(&pool, one, &named("Second")).await, Outcome::Reload, "there is one already");
     assert_eq!(store::commit(&pool, three, &named("SHADOW")).await, Outcome::Refused(JobError::AliasTaken));
     assert_eq!(store::commit(&pool, three, &named("two")).await, Outcome::Refused(JobError::AliasTaken));
     assert_eq!(store::commit(&pool, Actor { job: 1, ..three }, &named("Ok")).await, Outcome::Reload);
@@ -385,9 +397,19 @@ async fn alias_promotion_and_leaving_are_stored_as_one_step() {
         .execute(&pool)
         .await
         .unwrap();
-    let leave = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([63]) };
+    let leave = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([63]), goods: Arc::new([43102]) };
     assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Refused(JobError::LeaveWithOutfit));
     sqlx::query("DELETE FROM character_items").execute(&pool).await.unwrap();
+    // It also left goods in a transport.
+    sqlx::raw_sql(
+        "INSERT INTO character_pets (id, character_id, scroll_ref, model_ref, expires_at) VALUES (5, 2, 43087, 1, 0);
+         INSERT INTO character_pet_items (pet_id, slot, item_obj_id) VALUES (5, 0, 43102)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Refused(JobError::TradeUnfinished));
+    sqlx::query("DELETE FROM character_pet_items").execute(&pool).await.unwrap();
     assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Stored);
     let state: (i64, i16) =
         sqlx::query_as("SELECT c.gold, s.job FROM characters c JOIN user_servers s ON s.user_id = c.user_id WHERE c.id = 1")

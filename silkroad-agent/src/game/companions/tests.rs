@@ -757,10 +757,25 @@ fn a_pet_leaves_when_its_time_is_over_and_returns_only_to_hand_over_items() {
 }
 
 #[test]
-fn a_scroll_without_its_pet_is_never_used_as_a_new_one() {
+fn a_stray_number_is_no_pet_but_a_stored_or_unknown_one_stays_locked() {
+    let keeper = PetKeeper::new([pet()]);
+    assert_eq!(keeper.of_scroll(&scroll()).map(|pet| pet.map(|pet| pet.id)), Ok(Some(PET)));
+    for stray in [
+        Item { variance: None, ..scroll() },
+        Item { variance: Some(PET + 1), ..scroll() },
+        // The number of a pet that belongs to another scroll.
+        Item { variance: Some(PET), ..item(15, TypeId(3, 2, 1, 2), 1) },
+    ] {
+        assert!(matches!(keeper.of_scroll(&stray), Ok(None)));
+        assert!(keeper.resting_scroll(&stray).is_none());
+    }
+
     let mut game = Game::new();
     let (owner, peer) = game.join(1, &[(17, scroll())]);
-    game.app.world_mut().entity_mut(owner).insert(PetKeeper::new([]));
+    let mut keeper = PetKeeper::new([]);
+    keeper.unreadable.insert(PET);
+    assert!(keeper.of_scroll(&scroll()).is_err());
+    game.app.world_mut().entity_mut(owner).insert(keeper);
     game.use_scroll(owner);
     assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
     game.app.world_mut().entity_mut(owner).remove::<PetKeeper>();

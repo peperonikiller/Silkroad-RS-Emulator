@@ -4,7 +4,7 @@ use super::tests::*;
 use super::world::Companions;
 use super::*;
 use crate::agent::goal::GoalTracker;
-use crate::agent::state::AgentStateQueue;
+use crate::agent::state::{run_transitions, AgentStateQueue, Dead, StateTransitionEvent};
 use crate::comp::damage::DamageReceiver;
 use crate::comp::monster::Monster;
 use crate::comp::status::ActiveStatusEffects;
@@ -78,9 +78,12 @@ impl Game {
             .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
             .add_message::<DamageReceiveEvent>()
             .add_message::<EntityDeath>()
+            .add_message::<StateTransitionEvent>()
             .add_systems(
                 Update,
-                (combat::fight, combat::grow, crate::game::damage::handle_damage).chain().after(world::advance),
+                (run_transitions, combat::fight, crate::game::damage::handle_damage, combat::grow)
+                    .chain()
+                    .after(world::advance),
             );
         let mut config = GameConfig { max_level: 100, ..GameConfig::default() };
         config.drop.experience = 1.0;
@@ -204,6 +207,26 @@ fn an_attack_pet_shows_its_growth_and_refuses_wrong_targets() {
     assert_eq!(refused(&peer), [0x3006], "a starving pet does not fight");
 }
 
+/// `run_transitions` marks the monster before the next look at the damage list.
+#[test]
+fn the_part_of_a_kill_is_kept_until_the_monster_is_gone() {
+    let mut game = Game::arena();
+    let (owner, _peer, _) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, wolf(1), i64::MAX), place(1000.0));
+    let prey = game.prey(owner, 9001, 1, place(1050.0), 0);
+    let dealt = |game: &mut Game| {
+        let mut companions = game.app.world_mut().resource_mut::<Companions>();
+        companions.get_mut(owner, Kind::Attack).unwrap().fight.dealt.clone()
+    };
+    let mut companions = game.app.world_mut().resource_mut::<Companions>();
+    companions.get_mut(owner, Kind::Attack).unwrap().fight.dealt.insert(prey.0, 60);
+    game.app.world_mut().entity_mut(prey.0).insert(Dead);
+    game.wait(10);
+    assert_eq!(dealt(&mut game).get(&prey.0), Some(&60));
+    game.app.world_mut().despawn(prey.0);
+    game.wait(10);
+    assert!(dealt(&mut game).is_empty(), "a monster that vanished counts for nothing");
+}
+
 #[test]
 fn hunger_grows_and_food_is_one_change_with_the_bag() {
     let mut game = Game::arena();
@@ -280,7 +303,7 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
     let mut game = Game::arena();
     game.app.insert_resource(nav);
     let model = WorldData::characters().find_code("COS_P_WOLF_001").unwrap();
-    let (owner, peer, uid) = game.tamer(Pet::new(WOLF, 7488, Kind::Attack, model, i64::MAX), home);
+    let (owner, peer, uid) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, model, i64::MAX), home);
     let monster = WorldData::characters().iter().find(|c| c.common.id == "MOB_CH_MANGNYANG").unwrap();
     let prey = game.prey(owner, 9001, monster.ref_id(), field, 60);
     sent(&peer);
@@ -313,7 +336,8 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
         .iter()
         .map(|change| if let CompanionChange::Experience { amount, source: 9001 } = change { *amount } else { 0 })
         .sum();
-    assert!(gained > 0);
+    // One kill gives one gain.
+    assert!(gained > 0 && game.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Attack).unwrap().fight.dealt.is_empty());
     let pet = game.keeper(owner).get(WOLF).unwrap();
     let level_1 = WorldData::levels().get_exp_for_level(1).unwrap();
     let total = pet.experience + if pet.model.level > 1 { level_1 } else { 0 };
