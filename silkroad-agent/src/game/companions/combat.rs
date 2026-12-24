@@ -26,7 +26,6 @@ use silkroad_data::skilldata::RefSkillData;
 use silkroad_data::DataEntry;
 use silkroad_game_base::{AttackSkill, SpawningState};
 use silkroad_protocol::mounts::CompanionResponse;
-use std::collections::HashMap;
 use std::time::Duration;
 
 /// Local choice: a monster this far from the owner is out of reach.
@@ -47,8 +46,6 @@ const TOO_FAR: u16 = 0x3007;
 pub(super) struct Fight {
     pub prey: Option<EntityReference>,
     next_hit: Duration,
-    /// Damage dealt to monsters that are alive or whose death is not counted yet.
-    pub(super) dealt: HashMap<Entity, u64>,
     /// Experience and its source that wait until the pet may change.
     earned: Vec<(u64, u32)>,
     /// Time since the last step of hunger.
@@ -62,7 +59,6 @@ pub(super) fn fight(
     mut companions: ResMut<Companions>,
     owners: Query<(Collector, &Visibility), Without<Recovery>>,
     monsters: Query<Prey, (With<Monster>, Without<Dead>)>,
-    known: Query<(), With<Monster>>,
     clients: Query<&Client, Without<Recovery>>,
     (lookup, nav, ids, time): (Res<EntityLookup>, Res<Navmesh>, Res<ActionIdCounter>, Res<Time>),
     mut damage: MessageWriter<DamageReceiveEvent>,
@@ -110,7 +106,6 @@ pub(super) fn fight(
     }
 
     for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
-        active.fight.dealt.retain(|&monster, _| known.contains(monster));
         let Some(prey) = active.fight.prey else { continue };
         let Ok((owner, view)) = owners.get(entity) else {
             active.fight.prey = None;
@@ -126,7 +121,7 @@ pub(super) fn fight(
                 && !is_town(active.position.location().region())
                 && flat(position.position(), place.position()) <= LOST
         });
-        let Some((object, position, health, monster, status)) = target.filter(|_| {
+        let Some((object, position, _, monster, status)) = target.filter(|_| {
             !active.ending && !hungry && !owner.health.is_dead() && !is_town(place.location().region())
         }) else {
             active.fight.prey = None;
@@ -159,8 +154,6 @@ pub(super) fn fight(
         }
         active.fight.next_hit = time.elapsed() + pause(skill);
         let (hits, threat_pct) = companion_hits(&active.object, skill, object, monster, status);
-        let total: u64 = hits.iter().map(|hit| u64::from(hit.amount)).sum();
-        *active.fight.dealt.entry(prey.0).or_default() += total.min(u64::from(health.current_health));
         damage.write(DamageReceiveEvent {
             primary: prey,
             source: EntityReference(entity, active.owner),
@@ -183,23 +176,41 @@ fn pause(skill: &RefSkillData) -> Duration {
     Duration::from_millis(swing.max(wait).max(SHORTEST_PAUSE))
 }
 
-/// Experience for monsters that the pet helped to kill, and its hunger.
+/// Experience from the owner and pet together, and hunger.
 pub(super) fn grow(
     mut deaths: MessageReader<EntityDeath>,
     mut companions: ResMut<Companions>,
     mut owners: Query<Collector, Without<Recovery>>,
-    receivers: Query<&DamageReceiver>,
+    receivers: Query<(&DamageReceiver, &Position), With<Monster>>,
     (settings, time): (Res<GameConfig>, Res<Time>),
     (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
 ) {
     for death in deaths.read() {
-        let total = receivers.get(death.died.0).map_or(0, DamageReceiver::total_damage);
+        let Ok((damage, position)) = receivers.get(death.died.0) else { continue };
+        let total = damage.total_damage();
+        if total == 0 {
+            continue;
+        }
+        let Some(monster) = WorldData::characters().find_id(death.died.1.ref_id) else { continue };
         for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
-            let Some(dealt) = active.fight.dealt.remove(&death.died.0).filter(|&dealt| dealt > 0) else { continue };
-            let pet = owners.get(entity).ok().and_then(|owner| owner.keeper?.get(active.pet).map(|pet| pet.model.level));
-            let monster = WorldData::characters().find_id(death.died.1.ref_id);
-            let (Some(level), Some(monster)) = (pet, monster) else { continue };
-            let share = dealt as f32 / total.max(dealt) as f32;
+            // handle_damage credits actual HP removed by either attacker to
+            // the owner. Counting predicted pet hits again would double pay.
+            let dealt = damage.total_damage_of(active.owner.unique_id);
+            if dealt == 0 || active.hidden || active.ending || !active.viewers.contains(&entity) {
+                continue;
+            }
+            let Ok(owner) = owners.get(entity) else { continue };
+            if owner.health.is_dead() || owner.player.character.state != SpawningState::Finished
+                || flat(position.position(), owner.position.position()) > LOST
+            {
+                continue;
+            }
+            let Some(pet) = owner.keeper.and_then(|keeper| keeper.get(active.pet)) else { continue };
+            if pet.hunger == 0 {
+                continue;
+            }
+            let level = pet.model.level;
+            let share = dealt as f32 / total as f32;
             let rate = settings.drop.experience;
             let (experience, _) = calculate_exp_and_sp(monster, level, level, 1.0, share, 1.0, rate, rate);
             active.fight.earned.push((experience, death.died.1.unique_id));
