@@ -1,0 +1,130 @@
+//! The guild name above other characters. The spawn message carries it for a
+//! character that comes into view. This keeps characters in view up to date.
+use super::super::guild::{Directory, Queue};
+use crate::comp::net::Client;
+use crate::comp::player::Player;
+use crate::comp::visibility::{Invisible, Visibility};
+use crate::comp::GameEntity;
+use crate::game::recovery::Recovery;
+use bevy::prelude::*;
+use silkroad_protocol::community::GuildInformation;
+use silkroad_protocol::guild_events::{GuildPlate, GuildPlateGone};
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Plate {
+    guild: u32,
+    pub(crate) name: String,
+    title: String,
+    /// The client keeps one object per guild, so 0 would also clear the
+    /// alliance in the guild window of an ally.
+    alliance: u32,
+}
+
+impl Plate {
+    /// The tail of the spawn message. Its text is the title. The guild name has
+    /// a field of its own in front of it.
+    pub(crate) fn information(&self) -> GuildInformation {
+        GuildInformation::new(self.guild, self.title.clone(), 0, self.alliance, 0, 0)
+    }
+}
+
+/// What the clients were told. Stays empty while the switch is off.
+#[derive(Resource, Default)]
+pub(crate) struct Plates {
+    pub(super) shown: HashMap<Entity, Plate>,
+    enabled: bool,
+}
+
+impl Plates {
+    /// The two guild fields of a spawn message. Reader 00A114E0 takes the guild
+    /// name first and the title after the ID. While the switch is off this stays
+    /// as it was, with the name in place of the title, because the Rust client
+    /// shows guild names from there.
+    pub(crate) fn spawn_fields(&self, entity: Entity, guild: Option<&(u32, String)>) -> (String, GuildInformation) {
+        if let Some(plate) = self.shown.get(&entity) {
+            return (plate.name.clone(), plate.information());
+        }
+        match guild {
+            Some((id, name)) if self.enabled => (name.clone(), GuildInformation::new(*id, String::new(), 0, 0, 0, 0)),
+            Some((id, name)) => (String::new(), GuildInformation::new(*id, name.clone(), 0, 0, 0, 0)),
+            None => (String::new(), GuildInformation::default()),
+        }
+    }
+}
+
+#[test]
+fn spawn_messages_only_change_when_the_switch_is_on() {
+    let entity = Entity::from_raw_u32(1).unwrap();
+    let guild = (7, "Guild".to_owned());
+    let mut plates = Plates::default();
+    let old = GuildInformation::new(7, "Guild".into(), 0, 0, 0, 0);
+    assert_eq!(plates.spawn_fields(entity, Some(&guild)), (String::new(), old));
+    plates.enabled = true;
+    let untitled = GuildInformation::new(7, String::new(), 0, 0, 0, 0);
+    assert_eq!(plates.spawn_fields(entity, Some(&guild)), ("Guild".to_owned(), untitled));
+    let plate = Plate { guild: 7, name: "Guild".into(), title: "Scout".into(), alliance: 3 };
+    plates.shown.insert(entity, plate.clone());
+    assert_eq!(plates.spawn_fields(entity, Some(&guild)), ("Guild".to_owned(), plate.information()));
+    assert_eq!(plates.spawn_fields(entity, None).0, "Guild");
+}
+
+type Seen = (Without<Invisible>, Without<Recovery>);
+
+pub(super) fn refresh(
+    directory: Res<Directory>,
+    queue: Res<Queue>,
+    mut plates: ResMut<Plates>,
+    owners: Query<&Player>,
+    models: Query<&GameEntity, Seen>,
+    viewers: Query<(Entity, &Client, &Visibility), Without<Recovery>>,
+) {
+    plates.enabled = true;
+    let mut changed = Vec::new();
+    plates.shown.retain(|entity, _| {
+        let member = directory.0.contains_key(entity);
+        if !member {
+            changed.push((*entity, None));
+        }
+        member
+    });
+    for (&entity, (guild, name)) in &directory.0 {
+        let Ok(player) = owners.get(entity) else { continue };
+        if name.is_empty() {
+            continue;
+        }
+        let sheet = queue.sheet(entity).filter(|sheet| sheet.guild == *guild);
+        let title = sheet.and_then(|sheet| sheet.people.get(&player.character.id)).map_or("", |person| &person.title);
+        let alliance = sheet.and_then(|sheet| sheet.alliance.as_ref()).map_or(0, |alliance| alliance.id);
+        let same = plates.shown.get(&entity).is_some_and(|plate| {
+            plate.guild == *guild && plate.name == *name && plate.title == title && plate.alliance == alliance
+        });
+        if !same {
+            let plate = Plate { guild: *guild, name: name.clone(), title: title.into(), alliance };
+            plates.shown.insert(entity, plate.clone());
+            changed.push((entity, Some(plate)));
+        }
+    }
+    for (entity, plate) in changed {
+        let Ok(model) = models.get(entity) else { continue };
+        for (viewer, client, view) in &viewers {
+            // The client crashes on a character that it has not been shown.
+            // One that was added in this frame still gets its spawn message.
+            let shown = view.entities_in_radius.iter().any(|other| other.0 == entity)
+                && !view.added_entities.iter().any(|other| other.0 == entity);
+            if viewer == entity || !shown {
+                continue;
+            }
+            match &plate {
+                Some(plate) => client.send(GuildPlate::new(
+                    model.unique_id,
+                    plate.guild,
+                    plate.name.clone(),
+                    plate.title.clone(),
+                    plate.alliance,
+                )),
+                None => client.send(GuildPlateGone { uid: model.unique_id }),
+            }
+        }
+    }
+}

@@ -7,6 +7,7 @@ use sqlx::PgConnection;
 pub(in crate::chat) const STORAGE_IN_USE: &str = "Guild storage is in use";
 pub(in crate::chat) const STORAGE_FILLED: &str = "Empty the guild storage first";
 pub(in crate::chat) const ALLIED: &str = "Leave the alliance first";
+pub(in crate::chat) const ELECTION: &str = "A new master is being elected";
 
 /// Whether the command would take the storage away from the member using it.
 fn touches(op: u8, actor: i32, argument: &str, holder: i32, name: &str) -> bool {

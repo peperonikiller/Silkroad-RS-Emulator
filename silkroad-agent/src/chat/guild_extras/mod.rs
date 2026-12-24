@@ -1,13 +1,21 @@
-//! Guild notice, points, level, member titles and alliances. The switch is
+//! Guild notice, points, level, member titles, alliances, names above
+//! characters, history, the vote for a new master and the recall scroll. The switch is
 //! `guild-extras`. While it is off the requests are ignored without a reply.
 //!
 //! A request becomes one transaction in the save queue of its account. Clients
 //! learn the result from `guild::handle`, which reads the guild again.
+pub(super) mod election;
 pub(super) mod guard;
+mod history;
+mod names;
+mod recall;
 mod rules;
 pub(super) mod sheet;
 mod store;
 
+pub(crate) use history::{spend, Bill, Spent, Treasury};
+pub(crate) use names::Plates;
+pub(crate) use recall::claims_item_use;
 pub(crate) use store::lock_guilds;
 
 use super::guild::{Directory, Queue};
@@ -34,7 +42,9 @@ use bevy::prelude::*;
 use cgmath::MetricSpace;
 use rules::*;
 use silkroad_game_base::SpawningState;
+use silkroad_protocol::guild_events::*;
 use silkroad_protocol::guild_extras::*;
+use silkroad_protocol::inventory::ItemUseRequest;
 use silkroad_protocol::local_guild::{GuildAck, CREATE_MASK};
 use silkroad_protocol::party::{InvitationAnswer, PartyInvitation};
 use std::time::Duration;
@@ -50,6 +60,16 @@ pub(crate) fn enabled(config: Res<GameConfig>) -> bool {
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Work>()
+        .init_resource::<Plates>()
+        .init_resource::<Spent>()
+        .init_resource::<election::Openings>()
+        .init_resource::<recall::Calls>()
+        .add_message::<PlayerInputEvent<HistoryRequest>>()
+        .add_message::<PlayerInputEvent<ElectionRequest>>()
+        .add_message::<PlayerInputEvent<BallotRequest>>()
+        .add_message::<PlayerInputEvent<VoteRequest>>()
+        .add_message::<PlayerInputEvent<RecallAnswer>>()
+        .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<PlayerInputEvent<NoticeRequest>>()
         .add_message::<PlayerInputEvent<TitleRequest>>()
         .add_message::<PlayerInputEvent<ContributeRequest>>()
@@ -57,7 +77,24 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<AllianceInvite>>()
         .add_message::<PlayerInputEvent<AllianceLeave>>()
         .add_message::<PlayerInputEvent<AllianceExpel>>()
-        .add_systems(Update, (settle, requests, alliances).chain().before(super::guild::handle).run_if(enabled));
+        .add_systems(
+            Update,
+            (settle, requests, alliances, history::announce_spent, history::show, election::run)
+                .chain()
+                .before(super::guild::handle)
+                .run_if(enabled),
+        )
+        .add_systems(
+            Update,
+            names::refresh
+                .after(super::guild::handle)
+                .after(crate::game::visibility::visibility_update)
+                .run_if(enabled),
+        )
+        .add_systems(
+            Update,
+            (recall::use_scroll, recall::offer, recall::answers).chain().after(super::guild::handle).run_if(enabled),
+        );
 }
 
 /// An alliance prompt on the screen of a guild master.
@@ -272,6 +309,46 @@ struct Inputs<'w, 's> {
     expulsions: MessageReader<'w, 's, PlayerInputEvent<AllianceExpel>>,
 }
 
+type Npc = (&'static GameEntity, &'static Position, &'static NPC);
+
+/// The player selected this guild manager and stands near.
+fn at_manager(target: Option<&Target>, position: &Position, npcs: &Query<Npc, Without<Player>>, uid: u32) -> bool {
+    target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(npc, place, manager)| {
+        npc.unique_id == uid
+            && manager.option_mask & CREATE_MASK != 0
+            && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+    })
+}
+
+type Visitor = (&'static Player, &'static Health, &'static Position, Option<&'static Target>);
+
+/// The checks of requests that neither take gold nor items.
+#[derive(SystemParam)]
+struct Visitors<'w, 's> {
+    players: Query<'w, 's, Visitor>,
+    npcs: Query<'w, 's, Npc, Without<Player>>,
+    directory: Res<'w, Directory>,
+    time: Res<'w, Time>,
+}
+
+impl Visitors<'_, '_> {
+    /// The account, the character and the guild.
+    fn check(&self, entity: Entity, npc: Option<u32>) -> Result<(i32, u32, u32), u16> {
+        let (player, health, position, target) = self.players.get(entity).map_err(|_| BUSY)?;
+        if player.character.state != SpawningState::Finished {
+            return Err(BUSY);
+        }
+        if health.is_dead() {
+            return Err(DEAD);
+        }
+        if npc.is_some_and(|uid| !at_manager(target, position, &self.npcs, uid)) {
+            return Err(TOO_FAR);
+        }
+        let guild = self.directory.0.get(&entity).ok_or(DENIED)?.0;
+        Ok((player.user.id, player.character.id, guild))
+    }
+}
+
 type Applicant = (
     &'static Client,
     &'static Player,
@@ -289,7 +366,7 @@ fn requests(
     mut saves: Saves,
     directory: Res<Directory>,
     mut players: Query<Applicant>,
-    npcs: Query<(&GameEntity, &Position, &NPC), Without<Player>>,
+    npcs: Query<Npc, Without<Player>>,
     time: Res<Time>,
 ) {
     let mut asked: Vec<(Entity, Request, Result<Change, u16>, Option<u32>)> = Vec::new();
@@ -330,18 +407,11 @@ fn requests(
         let Ok((client, player, health, position, target, mut sp, gold, mut inventory)) = players.get_mut(entity) else {
             continue;
         };
-        let near = |uid: u32| {
-            target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(npc, place, manager)| {
-                npc.unique_id == uid
-                    && manager.option_mask & CREATE_MASK != 0
-                    && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
-            })
-        };
         let refusal = if player.character.state != SpawningState::Finished || work.busy(entity) || inventory.busy() {
             Some(BUSY)
         } else if health.is_dead() {
             Some(DEAD)
-        } else if npc.is_some_and(|uid| !near(uid)) {
+        } else if npc.is_some_and(|uid| !at_manager(target, position, &npcs, uid)) {
             Some(TOO_FAR)
         } else if !directory.0.contains_key(&entity) {
             Some(DENIED)

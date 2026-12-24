@@ -3,6 +3,7 @@ pub mod attendance;
 pub mod auth;
 pub mod character;
 pub mod chat;
+pub mod guild_events;
 pub mod guild_extras;
 #[cfg(test)]
 mod codec_test;

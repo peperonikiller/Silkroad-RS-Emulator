@@ -8,6 +8,7 @@ use silkroad_protocol::chat::ChatPacketRegistryExt;
 use silkroad_protocol::combat::CombatPacketRegistryExt;
 use silkroad_protocol::community::CommunityPacketRegistryExt;
 use silkroad_protocol::gm::GmPacketRegistryExt;
+use silkroad_protocol::guild_events::GuildEventsRegistryExt;
 use silkroad_protocol::guild_extras::GuildExtrasRegistryExt;
 use silkroad_protocol::inventory::InventoryPacketRegistryExt;
 use silkroad_protocol::item_chest::ItemChestPacketRegistryExt;
@@ -82,6 +83,7 @@ impl Plugin for NetworkPlugin {
                     .register::<silkroad_protocol::local_guild::GuildCreated>()
                     .register::<silkroad_protocol::local_guild::GuildState>()
                     .register_guild_extras_packets()
+                    .register_guild_event_packets()
                     .register_combat_packets()
                     .register_community_packets()
                     .register_gm_packets()

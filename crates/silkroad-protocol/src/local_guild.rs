@@ -131,7 +131,8 @@ pub struct GuildRoster {
     pub flags: u8,
     #[silkroad(size = 1)]
     pub members: Vec<GuildRow>,
-    pub alliances: u8,
+    #[silkroad(size = 1)]
+    pub votes: Vec<crate::guild_events::OpenVote>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, ByteSize)]
 pub struct GuildRow {
