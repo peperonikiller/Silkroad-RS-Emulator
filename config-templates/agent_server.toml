@@ -42,8 +42,8 @@ data-location = "./Silkroad"
 
 # Battle arena and survival arena. These are the defaults, by the clock of this
 # machine. See docs/systems/battle-arena.md and docs/systems/survival-arena.md.
-# daily-rewards counts the finished matches a day that bring a character a
-# reward. One entry of a list is drawn each time. Items go to the item chest,
+# daily-rewards counts the finished matches a day that bring a reward, for all
+# characters of an account together. One entry of a list is drawn each time. Items go to the item chest,
 # gold to the purse. A wrong code, amount or chance stops the start.
 # [game.arena]
 # schedule = [{ from = "19:00", to = "22:00" }]

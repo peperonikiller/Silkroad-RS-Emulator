@@ -335,6 +335,7 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
         include_str!("../../../../migrations/20261219000001_local_guild.sql"),
         include_str!("../../../../migrations/20261227000011_guild_unions.sql"),
         include_str!("../../../../migrations/20261229000026_fortress.sql"),
+        include_str!("../../../../migrations/20261229000028_owner_rules.sql").split("-- Taxes that").nth(1).map(|sql| sql.split_once('\n').unwrap().1).unwrap(),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -363,9 +364,11 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
     assert!(store::load(&mut tx, 2).await?.is_empty(), "another server");
 
     for amount in [30, 12] {
-        Tax { server: 1, fortress: 1, amount }.write(&mut tx).await?;
+        Tax { server: 1, fortress: 1, guild: 1, amount }.write(&mut tx).await?;
     }
-    Tax { server: 1, fortress: 3, amount: 99 }.write(&mut tx).await?;
+    // Another owner, and a fortress without one.
+    Tax { server: 1, fortress: 1, guild: 2, amount: 99 }.write(&mut tx).await?;
+    Tax { server: 1, fortress: 3, guild: 1, amount: 99 }.write(&mut tx).await?;
     let denied = Settled::Refused(codes::NOT_MASTER);
     assert_eq!(store::apply(&mut tx, 1, 1, 2, &Order::Look).await?, denied);
     assert_eq!(store::apply(&mut tx, 1, 1, 10, &Order::Look).await?, denied);
@@ -386,13 +389,19 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
     let read = store::apply(&mut tx, 1, 1, 1, &Order::Introduction(None)).await?;
     assert_eq!(read, Settled::Introduction("Hi".into()));
 
-    // The next owner starts without a rate and a text, but keeps the income.
+    // The next owner starts without a rate, a text and the taxes of the guild that
+    // is gone, whether they were counted or not. A late trade pays nobody.
+    let late = Tax { server: 1, fortress: 1, guild: 1, amount: 7 };
+    late.write(&mut tx).await?;
     sqlx::query("DELETE FROM local_guild WHERE id = 1").execute(&mut *tx).await?;
     assert!(store::load(&mut tx, 1).await?.is_empty());
+    late.write(&mut tx).await?;
     store::claim(&mut tx, 1, &owners("Two")).await?;
+    late.write(&mut tx).await?;
     let owned = store::load(&mut tx, 1).await?;
     assert_eq!((owned[&1].guild, owned[&1].rate, owned[&1].introduction.as_str()), (2, 0, ""));
-    assert_eq!(store::apply(&mut tx, 1, 1, 10, &Order::Look).await?, taxes(2));
+    assert_eq!(store::apply(&mut tx, 1, 1, 10, &Order::Look).await?, taxes(0));
+    Tax { server: 1, fortress: 1, guild: 2, amount: 3 }.write(&mut tx).await?;
     assert_eq!(store::apply(&mut tx, 1, 1, 10, &levy(1, 5)).await?, Settled::Unknown, "the wallet changed");
     tx.rollback().await
 }

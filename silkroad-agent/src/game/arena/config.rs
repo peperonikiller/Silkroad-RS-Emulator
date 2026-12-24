@@ -6,7 +6,7 @@ use serde::Deserialize;
 use silkroad_data::itemdata::RefItemData;
 use silkroad_data::DataMap;
 
-/// The daily limit counts under this name in `character_event_claims`.
+/// The daily limit counts under this name in `account_event_claims`.
 pub(super) const CLAIM: &str = "arena";
 
 #[derive(Clone, Debug, Deserialize)]
@@ -15,7 +15,7 @@ pub(crate) struct ArenaConfig {
     /// When both arenas are open. No window keeps them closed.
     pub schedule: Schedule,
     pub min_level: u8,
-    /// Finished matches a day that bring a character a reward.
+    /// Finished matches a day that bring the characters of one account a reward.
     pub daily_rewards: u32,
     /// One entry is drawn after each match.
     pub win_rewards: Rewards,

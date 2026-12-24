@@ -63,10 +63,10 @@ On equipped and intact gear the combat path uses the effective level, STR, INT, 
 Point `DATABASE_URL` and `SILKROAD_TEST_DATABASE_URL` at the same **disposable** migrated database. Set `SILKROAD_MEDIA_PK2` to a private local copy of 1.696 Media. Run from the repository root.
 
 ```powershell
-cargo check --locked --workspace --all-targets --features player-exchange,riding-horses
-cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-game-base -p silkroad-data -p silkroad-agent-persistence --lib --bins --features player-exchange,riding-horses
-cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-game-base --lib --bins --features player-exchange,riding-horses -- alchemy game::inventory:: game::exchange:: --include-ignored --nocapture --test-threads=1
-cargo build --locked -p silkroad-agent --bin silkroad-agent --example alchemy_probe --features player-exchange,riding-horses
+cargo check --locked --workspace --all-targets
+cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-game-base -p silkroad-data -p silkroad-agent-persistence --lib --bins
+cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-game-base --lib --bins -- alchemy game::inventory:: game::exchange:: --include-ignored --nocapture --test-threads=1
+cargo build --locked -p silkroad-agent --bin silkroad-agent --example alchemy_probe
 ```
 
 The [loopback probe](../silkroad-agent/examples/alchemy_probe.rs) uses a disposable account named `alchtest`, character `AlchTest`, server 1 and region 26959. It consumes the test materials and can destroy equipment. On a fresh, otherwise empty migrated database, seed the rows below. The password field is a dummy value for local agent-only reservations. The fixture bypasses the gateway login screen.

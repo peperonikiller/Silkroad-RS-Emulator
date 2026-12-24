@@ -11,7 +11,7 @@ pub(super) struct Stored {
     pub names: [String; 2],
     pub victory: u8,
     pub points: [u32; 2],
-    pub left: Option<u64>,
+    pub left: u64,
 }
 
 pub(super) async fn open(pool: PgPool) -> Result<Vec<Stored>, sqlx::Error> {
@@ -20,10 +20,10 @@ pub(super) async fn open(pool: PgPool) -> Result<Vec<Stored>, sqlx::Error> {
 }
 
 pub(super) async fn read_open(db: &mut PgConnection) -> Result<Vec<Stored>, sqlx::Error> {
-    type Row = (i32, i32, i32, String, String, i16, i32, i32, Option<i64>);
+    type Row = (i32, i32, i32, String, String, i16, i32, i32, i64);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT w.id, w.guild_a, w.guild_b, a.name::text, b.name::text, w.victory, w.points_a, w.points_b,
-           CASE WHEN w.ends_at IS NOT NULL THEN greatest(ceil(extract(epoch FROM w.ends_at - now())), 0)::bigint END
+           greatest(ceil(extract(epoch FROM w.ends_at - now())), 0)::bigint
          FROM local_guild_war w JOIN local_guild a ON a.id = w.guild_a JOIN local_guild b ON b.id = w.guild_b
          WHERE w.ended_at IS NULL ORDER BY w.id",
     )
@@ -37,7 +37,7 @@ pub(super) async fn read_open(db: &mut PgConnection) -> Result<Vec<Stored>, sqlx
             names: [first, second],
             victory: victory as u8,
             points: [points_a as u32, points_b as u32],
-            left: left.map(|left| left as u64),
+            left: left as u64,
         })
         .collect())
 }
@@ -48,8 +48,7 @@ pub(super) struct Agreement {
     pub guilds: [u32; 2],
     pub masters: [u32; 2],
     pub victory: u8,
-    /// `None` for a war without an end.
-    pub seconds: Option<u32>,
+    pub seconds: u32,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -119,7 +118,7 @@ pub(super) async fn try_begin(db: &mut PgConnection, agreement: Agreement) -> Re
     .bind(a)
     .bind(b)
     .bind(i16::from(agreement.victory))
-    .bind(agreement.seconds.map(|seconds| seconds as i32))
+    .bind(agreement.seconds as i32)
     .fetch_one(db)
     .await?;
     Ok(Ok(id as u32))

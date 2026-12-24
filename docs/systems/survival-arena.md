@@ -66,7 +66,7 @@ The sizes and the number of winners are texts of the client. The places come fro
 - Leaving is a loss and is counted.
 - Every game counts in the ranking of its kind. The order is wins, then draws, then fewer losses. The window gets the best 50 characters of the realm and the own place.
 
-The server needs the migrations `20261229000017_event_claims` and `20261229000021_survival_records`.
+The server needs the migrations `20261229000017_event_claims`, `20261229000021_survival_records` and `20261229000028_owner_rules`.
 
 ## Local choices
 

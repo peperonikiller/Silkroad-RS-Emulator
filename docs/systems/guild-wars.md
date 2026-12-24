@@ -1,6 +1,6 @@
 # Guild wars
 
-Switch: `guild-wars` under `[game.systems]`, on by default. It needs the switch `guild-extras` to show the other members of a guild. While it is off, its requests are ignored without a reply and nobody fights. Migration `20261229000013_guild_war.sql`.
+Switch: `guild-wars` under `[game.systems]`, on by default. It needs the switch `guild-extras` to show the other members of a guild. While it is off, its requests are ignored without a reply and nobody fights. Migrations `20261229000013_guild_war.sql` and `20261229000028_owner_rules.sql`.
 
 One guild master declares a war, the master of the other guild agrees, and then the members of both guilds may fight each other. Not tested with the official client or against a database yet.
 
@@ -30,7 +30,7 @@ One guild master declares a war, the master of the other guild agrees, and then 
 
 `7111` does not exist in this client. The answer to a declaration is the shared `3080` answer.
 
-**War block** (`006F8280`): u32 war, u32 remaining seconds, u8 victory, u32 gold, u32 first guild, u32 second guild, u32 points of the first, u32 points of the second. `7FFFFFFF` seconds is a war without an end (`00EAF5C8`).
+**War block** (`006F8280`): u32 war, u32 remaining seconds, u8 victory, u32 gold, u32 first guild, u32 second guild, u32 points of the first, u32 points of the second. `7FFFFFFF` seconds is a war without an end (`00EAF5C8`). The server does not send it.
 
 **Period** (`00C3B4D0`, `00C3B5D0`): days in bits 10 to 14, hours in bits 15 to 19, minutes in bits 20 to 25. `7FFFFFFF` means unlimited.
 
@@ -47,6 +47,7 @@ A new roster removes every war from the client (`0070E790`), and `3109` asserts 
 - **Fights.** While the war runs, the members of the two guilds can hurt each other outside towns without free PvP. All of this goes through `hostile_action_allowed`. Nobody loses items or EXP. A member in a job outfit does not take part, because the outfit hides the guild.
 - **Score.** A kill gives points to the guild of the killer. All members with a roster see it. The score is written to the database in the background.
 - **End.** A war ends when a guild reaches the agreed points, when the time is over, or one minute after a master gives up. The higher score wins when the time is over. Whoever gives up loses.
+- **30 days at the most.** The owner decided this. The client also offers an unlimited war and up to 30 days, 23 hours and 50 minutes. The server shortens both to 30 days and tells both masters in a notice when the question opens. The guild window shows the remaining time. The end is stored with the war, so it also holds after a restart and for the time the server was off. A war that ran out meanwhile is closed at the start, before anybody can fight.
 - A guild at war cannot be disbanded (`4C46`) or renamed (`8413`).
 - The war goes on when the master changes or leaves the world. It belongs to the guild. If a guild disappears because all its characters were deleted, the other guild wins within a minute.
 - Members who were offline get the war with the roster at their next login. The result of a war that ended meanwhile is not shown to them.
@@ -72,10 +73,6 @@ A new roster removes every war from the client (`0070E790`), and `3109` asserts 
 - A draw has the winner 0. The client then tells both guilds that they lost, because it has no text for a draw.
 - Giving up is not stored. After a restart in that minute the war goes on and the master can give up again.
 
-## Open decision of the owner
-
-- **Wars without an end.** The client offers an unlimited war, also without a limit of points. It runs on for as long as both masters stay away, because only they can give up. The server allows this for now. Recommendation: end every war after at most 30 days, with the higher score as the winner.
-
 ## Unknown
 
 - What the peace proposal of `7112` did on the original server. The client has no question for the other master, so the server ends the war without asking.
@@ -95,3 +92,4 @@ Use a copy of the database and two guilds.
 6. Try to disband and to rename the guild, and to form an alliance with the other guild.
 7. Wait until the time is over. Both guilds must see the result, and attacks must stop.
 8. Start another war and give up. Ask for the compensation at the guild manager.
+9. Declare an unlimited war. Both masters must see the notice about 30 days, and the guild window must show 30 days.

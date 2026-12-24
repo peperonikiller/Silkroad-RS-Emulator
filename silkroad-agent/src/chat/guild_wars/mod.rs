@@ -25,7 +25,7 @@ use silkroad_protocol::guild_war::*;
 use silkroad_protocol::local_guild::{GuildAck, GuildChange};
 use silkroad_protocol::party::{InvitationAnswer, PartyInvitation};
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use store::{Agreement, Begun, Score, Stored};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
@@ -45,6 +45,9 @@ const MAX_POINTS: u32 = 1_000_000_000;
 const RETRY: Duration = Duration::from_secs(5);
 /// How often the server looks whether both guilds still exist.
 const INSPECTION: Duration = Duration::from_secs(60);
+/// Rule of the owner. The client also offers a war without an end.
+const LONGEST: u32 = 30 * 24 * 60 * 60;
+const LONGEST_NOTICE: &str = "This guild war ends after 30 days at the latest.";
 const NO_STAKE: &str = "Guild wars have no gold at stake here. Enter 0 as compensation.";
 
 /// A question on the screen of a guild master.
@@ -63,7 +66,10 @@ struct War {
     names: [String; 2],
     victory: u8,
     points: [u32; 2],
-    ends_at: Option<Duration>,
+    ends_at: Duration,
+    /// The same end by the clock of this machine. The game time stands still
+    /// while the machine sleeps and falls behind in long frames.
+    deadline: SystemTime,
     /// Set during the last minute, with the winner if a master gave up.
     closing: Option<(Duration, Option<u32>)>,
     /// The winner, 0 for a draw. Stays here until it is stored.
@@ -74,8 +80,9 @@ struct War {
 impl War {
     fn new(stored: Stored, now: Duration) -> Self {
         let Stored { id, guilds, names, victory, points, left } = stored;
-        let ends_at = left.map(|left| now + Duration::from_secs(left));
-        War { id, guilds, names, victory, points, ends_at, closing: None, over: None, unsaved: false }
+        let ends_at = now + Duration::from_secs(left);
+        let deadline = SystemTime::now() + Duration::from_secs(left);
+        War { id, guilds, names, victory, points, ends_at, deadline, closing: None, over: None, unsaved: false }
     }
 
     fn side(&self, guild: u32) -> Option<usize> {
@@ -93,16 +100,24 @@ impl War {
     fn entry(&self, side: usize, now: Duration) -> WarEntry {
         // 0 seconds would look like a war that is over.
         let left = |end: Duration| (end.saturating_sub(now).as_secs() as u32).max(1);
-        let ends_at = self.closing.map(|closing| closing.0).or(self.ends_at);
+        let ends_at = self.closing.map_or(self.ends_at, |closing| closing.0);
         let war = WarDefinition {
             id: self.id,
-            remaining_secs: ends_at.map_or(UNLIMITED, left),
+            remaining_secs: left(ends_at),
             victory: self.victory,
             gold: 0,
             guilds: self.guilds,
             points: self.points,
         };
         WarEntry { war, enemy: self.names[1 - side].clone() }
+    }
+
+    /// Brings the end forward if the game time fell behind by a second or more.
+    fn catch_up(&mut self, now: Duration, clock: SystemTime) {
+        let end = now + self.deadline.duration_since(clock).unwrap_or_default();
+        if end + Duration::from_secs(1) <= self.ends_at {
+            self.ends_at = end;
+        }
     }
 
     fn end(&mut self, winner: u32) {
@@ -180,6 +195,12 @@ impl Wars {
             None
         }
     }
+}
+
+/// Seconds of a war, and whether the limit made it shorter than the terms say.
+fn lasting(period: u32) -> (u32, bool) {
+    let asked = period_seconds(period).unwrap_or(u32::MAX);
+    (asked.min(LONGEST), asked > LONGEST)
 }
 
 fn enabled(config: Res<GameConfig>) -> bool {
@@ -262,7 +283,7 @@ fn settle(
             Begun::Stored(id) => {
                 tracing::info!(id, guilds = ?agreement.guilds, "Guild war started");
                 let Agreement { guilds, victory, seconds, .. } = agreement;
-                let left = seconds.map(u64::from);
+                let left = seconds.into();
                 if !wars.open.iter().any(|war| war.id == id) {
                     wars.open.push(War::new(Stored { id, guilds, names, victory, points: [0; 2], left }, now));
                 }
@@ -364,7 +385,7 @@ fn answers(
             send(&clients, offer.asker, Some(error));
             continue;
         }
-        let seconds = period_seconds(offer.terms.period);
+        let seconds = lasting(offer.terms.period).0;
         let masters = [asker, other];
         let agreement = Agreement { guilds: offer.guilds, masters, victory: offer.terms.victory, seconds };
         let names = [offer.asker, reply.player].map(|player| directory.0[&player].1.clone());
@@ -400,8 +421,8 @@ fn declare(
         let checked = (|| {
             let (account, _, guild) = visitors.check(event.player, None)?;
             leads(&directory, &queue, event.player).ok_or(DENIED)?;
-            let lasting = terms.period == UNLIMITED || period_seconds(terms.period).is_some_and(|seconds| seconds > 0);
-            if terms.kind != 0 || !lasting || usize::from(terms.victory) >= VICTORY_POINTS.len() || terms.gold != 0 {
+            let valid = terms.period == UNLIMITED || period_seconds(terms.period).is_some_and(|seconds| seconds > 0);
+            if terms.kind != 0 || !valid || usize::from(terms.victory) >= VICTORY_POINTS.len() || terms.gold != 0 {
                 return Err(NOT_DONE);
             }
             let named = |(_, own): &(&Entity, &(u32, String))| own.1.eq_ignore_ascii_case(name);
@@ -444,6 +465,11 @@ fn declare(
         let own = directory.0[&event.player].1.clone();
         client.send(PartyInvitation::War { uid: model.unique_id, guild: own, terms: *terms });
         send(&clients, event.player, None);
+        if lasting(terms.period).1 {
+            for client in clients.iter_many([event.player, master]) {
+                client.send(ChatUpdate::new(ChatSource::Notice, LONGEST_NOTICE.into()));
+            }
+        }
         let name = directory.0[&master].1.clone();
         let expires_at = now + PROMPT_TIMEOUT;
         wars.asked.push((master, Offer { asker: event.player, guilds, name, terms: *terms, expires_at }));
@@ -474,7 +500,7 @@ fn surrender(
             if war.closing.is_some() {
                 return Err(BUSY);
             }
-            let end = war.ends_at.map_or(now + CLOSING, |end| end.min(now + CLOSING));
+            let end = war.ends_at.min(now + CLOSING);
             war.closing = Some((end, Some(war.guilds[1 - side])));
             Ok(war.id)
         })();
@@ -570,11 +596,15 @@ fn kills(
 fn clock(mut wars: ResMut<Wars>, clients: Query<&Client>, time: Res<Time>) {
     let now = time.elapsed();
     let Wars { open, known, .. } = &mut *wars;
+    let clock = SystemTime::now();
     for war in open.iter_mut().filter(|war| war.over.is_none()) {
+        war.catch_up(now, clock);
         match war.closing {
             Some((end, winner)) if now >= end => war.end(winner.unwrap_or_else(|| war.leader())),
-            None if war.ends_at.is_some_and(|end| end <= now + CLOSING) => {
-                war.closing = war.ends_at.map(|end| (end, None));
+            // The time ran out while the server was off.
+            None if war.ends_at <= now => war.end(war.leader()),
+            None if war.ends_at <= now + CLOSING => {
+                war.closing = Some((war.ends_at, None));
                 let id = war.id;
                 tell(known, id, &clients, |_| Some(GuildChange::WarClosing { war: id }));
             },

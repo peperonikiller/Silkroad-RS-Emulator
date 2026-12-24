@@ -4,7 +4,7 @@ Each page here covers one system: its requests and replies, where the layout com
 
 The agent needs the migrations of all systems, whatever the switches say. If one is missing it names the file and stops. Apply them with `cargo run --locked -p silkroad-migrate`.
 
-Two cargo features are separate and off in a plain build. Without `riding-horses` there are no horses. Pets and transports work. Without `player-exchange` players cannot trade items with each other.
+Trading between players (`player-exchange`) and riding horses (`riding-horses`) are cargo features and on in a normal build. `--no-default-features` builds an agent without both. Pets and transports work either way. To leave out only one, add `--features` with the name of the other.
 
 ## Pages
 

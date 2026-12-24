@@ -2,7 +2,7 @@
 
 Switch: `fortress-war` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply, the fortress gates do not appear and nobody pays taxes.
 
-Built: the list of fortresses and owners, the gates, returning to the own fortress, and the taxes with the manager inside. The war is not built, so a fortress gets its owner from the configuration. It needs the migration `20261229000026_fortress.sql`. It has not been tested with the official client or against a database yet.
+Built: the list of fortresses and owners, the gates, returning to the own fortress, and the taxes with the manager inside. The war is not built, so a fortress gets its owner from the configuration. It needs the migrations `20261229000026_fortress.sql` and `20261229000028_owner_rules.sql`. It has not been tested with the official client or against a database yet.
 
 ## What works
 
@@ -20,7 +20,7 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 ## Rules
 
 - `[game.fortress.owners]` names the first owner of `jangan`, `hotan`, `constantinople` and `bandit` by guild. It counts only for a fortress without an owner, once at the start. A guild owns one fortress at most.
-- A disbanded guild loses its fortress. The tax income stays for the next owner. The rate and the introduction do not.
+- A disbanded guild loses its fortress. Taxes that it did not collect are cleared in the same transaction, as the owner decided. A trade that is being stored at that moment is cleared too or pays nobody. The next owner also starts without a rate and an introduction.
 - The gates in the field lead inside only for the owning guild and its allies without a job outfit. The gates inside lead out for everybody.
 - A reverse scroll never leads into a fortress, also not to a party member inside, and no point can be saved there. The scroll does not know guilds, and what the client expects for members is not known. A guild recall starts only in a town, so it cannot lead inside either.
 - `705D` brings a member of the owning guild to the first gate inside. It is refused while dead, with a job outfit, with a loaded transport, with a locked bag, while stunned or otherwise unable to act, during a battle or survival arena match, and in the cooldown. A player with an open stall cannot send it.
@@ -31,10 +31,6 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 - The levy moves the gold from the fortress to the master in one transaction. The bag stays locked until the result is known. After a lost answer the player has to log in again.
 - Guild and alliance changes in other systems are noticed within ten seconds.
 - A new rate reaches an open shop. `385F` kind 7 stores the rate for the open shop of that fortress (`00DE828B`) and draws its page again (`00D307A0`). An open window for the amount or the confirmation was not seen to change. It can show the old price until it is opened again, and the server takes the new one.
-
-## Open owner decision
-
-When a guild disbands, its unlevied tax income stays in the fortress and the next owner can take it. Recommendation: clear the income when a new guild claims the fortress. The behavior stays as it is until the owner decides.
 
 ## Local choices
 
@@ -179,7 +175,7 @@ The next step is the war itself. Registration was left out, because a fee for a 
 
 Before anything else, click an ordinary teleporter in a town. `B045` for teleporters and gates had a 0 byte too many in front of the menu, already on `main`. The client reads that byte only for characters (`00DC6520`). The menu must show its normal entries. The Rust client reads `B045` through the shared crate and needs the same server revision.
 
-1. Apply the migration. Put the name of a guild under `[game.fortress.owners]` as `jangan` and start the agent.
+1. Apply the migrations. Put the name of a guild under `[game.fortress.owners]` as `jangan` and start the agent.
 2. Log in as a member. The fortress window should name the guild and its master, and the other three should have no owner.
 3. Use the command to return to the fortress. After the loading screen, use it again. The client should show that it is too early.
 4. Leave through a gate inside and enter again in the field. A player of another guild must be refused with a text.

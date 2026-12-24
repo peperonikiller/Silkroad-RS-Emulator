@@ -1,6 +1,6 @@
 # Riding horses in the 1.696 agent
 
-Roadmap priority 3. The agent's `riding-horses` feature is off by default. Use an isolated shard for tests. The Rust client's main branch includes [vehicle rendering and controls](https://github.com/peperonikiller/Silkroad-Rust-Client#riding-horses).
+Roadmap priority 3. The agent's `riding-horses` feature is on by default. `--no-default-features` builds an agent without it. Use an isolated shard for tests. The Rust client's main branch includes [vehicle rendering and controls](https://github.com/peperonikiller/Silkroad-Rust-Client#riding-horses).
 
 ## Evidence
 
@@ -29,7 +29,7 @@ The 1.696 stable sells Ironclad at zero-based slot 3 on its first tab. A level 1
 
 ## Verification
 
-Run `cargo test --locked -p silkroad-protocol mounts` and `cargo test --locked -p silkroad-agent --features riding-horses --bins`. With the local Media path set in `SILKROAD_MEDIA_PK2`, add `riding_scroll_consumption -- --ignored` to the latter command for the pack test. It checks under-level use, one scroll consumed, duplicate use, foreign commands, model, HP and speed. The isolated agent has also passed startup and shutdown with both trading and mounts enabled.
+Run `cargo test --locked -p silkroad-protocol mounts` and `cargo test --locked -p silkroad-agent --bins`. With the local Media path set in `SILKROAD_MEDIA_PK2`, add `riding_scroll_consumption -- --ignored` to the latter command for the pack test. It checks under-level use, one scroll consumed, duplicate use, foreign commands, model, HP and speed. The isolated agent has also passed startup and shutdown with both trading and mounts enabled.
 
 ### Official 1.696 playtest
 

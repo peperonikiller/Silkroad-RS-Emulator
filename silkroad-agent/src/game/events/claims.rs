@@ -11,6 +11,19 @@ use chrono::{NaiveDateTime, NaiveTime};
 use std::collections::HashMap;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+/// Adds one use, or changes no row at the limit. The row lock of the conflict
+/// makes writers of the same owner wait for each other.
+macro_rules! count_use {
+    ($table:literal, $owner:literal) => {
+        concat!(
+            "INSERT INTO ", $table, " AS stored(", $owner, ", event, period, uses) VALUES ($1, $2, $3, 1)
+             ON CONFLICT(", $owner, ", event) DO UPDATE
+             SET uses = CASE WHEN stored.period = EXCLUDED.period THEN stored.uses + 1 ELSE 1 END, period = EXCLUDED.period
+             WHERE stored.period < EXCLUDED.period OR (stored.period = EXCLUDED.period AND stored.uses < $4)"
+        )
+    };
+}
+
 /// One use of an event that allows `limit` of them in a period.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Claim {
@@ -32,13 +45,17 @@ impl Claim {
     /// False when the limit is reached, or when the stored period is a later one
     /// because the clock was set back. The caller rolls back then.
     pub(crate) async fn write(&self, tx: &mut sqlx::PgConnection, character: i32) -> Result<bool, sqlx::Error> {
-        let counted = sqlx::query(
-            "INSERT INTO character_event_claims AS stored(character_id, event, period, uses) VALUES ($1, $2, $3, 1)
-             ON CONFLICT(character_id, event) DO UPDATE
-             SET uses = CASE WHEN stored.period = EXCLUDED.period THEN stored.uses + 1 ELSE 1 END, period = EXCLUDED.period
-             WHERE stored.period < EXCLUDED.period OR (stored.period = EXCLUDED.period AND stored.uses < $4)",
-        )
-        .bind(character)
+        self.count(tx, count_use!("character_event_claims", "character_id"), character).await
+    }
+
+    /// Like `write`, with one count for all characters of the account.
+    pub(crate) async fn write_for_account(&self, tx: &mut sqlx::PgConnection, account: i32) -> Result<bool, sqlx::Error> {
+        self.count(tx, count_use!("account_event_claims", "user_id"), account).await
+    }
+
+    async fn count(&self, tx: &mut sqlx::PgConnection, sql: &'static str, owner: i32) -> Result<bool, sqlx::Error> {
+        let counted = sqlx::query(sql)
+        .bind(owner)
         .bind(&self.event)
         .bind(self.period)
         .bind(self.limit as i32)
@@ -174,5 +191,44 @@ mod tests {
         // The clock was set back.
         assert!(!today.write(&mut tx, 1).await?);
         tx.rollback().await
+    }
+
+    #[test]
+    fn a_character_and_an_account_count_in_their_own_table() {
+        let (character, account) = (count_use!("character_event_claims", "character_id"), count_use!("account_event_claims", "user_id"));
+        assert!(character.starts_with("INSERT INTO character_event_claims AS stored(character_id, event, period, uses) VALUES"));
+        let same = account.replace("account_event_claims", "character_event_claims").replace("user_id", "character_id");
+        assert_eq!(same, character);
+    }
+
+    /// Two characters of one account finish at the same moment.
+    #[tokio::test]
+    #[ignore = "requires SILKROAD_TEST_DATABASE_URL, creates and drops its own schema"]
+    async fn an_account_never_gets_more_than_its_limit() -> Result<(), Box<dyn std::error::Error>> {
+        let admin = sqlx::PgPool::connect(&std::env::var("SILKROAD_TEST_DATABASE_URL")?).await?;
+        let schema = format!("claims_test_{}", std::process::id());
+        sqlx::raw_sql(&format!("CREATE SCHEMA {schema}")).execute(&admin).await?;
+        let options = admin.connect_options().as_ref().clone().options([("search_path", schema.as_str())]);
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(8).connect_with(options).await?;
+        let sql = include_str!("../../../../migrations/20261229000028_owner_rules.sql").split("INSERT").next().unwrap();
+        sqlx::raw_sql(&format!("CREATE TABLE users (id integer PRIMARY KEY); INSERT INTO users VALUES (7); {sql}")).execute(&pool).await?;
+        let mut finished = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let (pool, claim) = (pool.clone(), Claim::daily("arena", 5, at("2026-12-23 20:00")));
+            finished.spawn(async move {
+                let mut tx = pool.begin().await?;
+                let counted = claim.write_for_account(&mut tx, 7).await?;
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                tx.commit().await.map(|()| counted)
+            });
+        }
+        let mut rewarded = 0;
+        while let Some(counted) = finished.join_next().await {
+            rewarded += i32::from(counted??);
+        }
+        pool.close().await;
+        sqlx::raw_sql(&format!("DROP SCHEMA {schema} CASCADE")).execute(&admin).await?;
+        assert_eq!(rewarded, 5);
+        Ok(())
     }
 }
