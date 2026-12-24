@@ -10,7 +10,8 @@ use silkroad_protocol::character::{
     CharacterJoinRequest, CharacterJoinResponse, CharacterListRequest, CharacterListResponse, CharacterStatsMessage,
     FinishLoading, MacroStatus, UnknownPacket, UnknownPacket2,
 };
-use silkroad_protocol::chat::{ChatMessage, TextCharacterInitialization};
+use silkroad_protocol::chat::ChatMessage;
+use silkroad_protocol::crafting::KnownRecipes;
 use silkroad_protocol::combat::{PerformAction, PerformActionResponse, PerformActionUpdate, ReceiveExperience};
 use silkroad_protocol::community::FriendListInfo;
 use silkroad_protocol::gm::GmCommand;
@@ -186,7 +187,7 @@ pub(crate) fn display_packet(packet: DynamicPacket) {
             AbandonQuestResult,
             QuestNotice,
             EntityUpdateState,
-            TextCharacterInitialization,
+            KnownRecipes,
             FriendListInfo,
             TargetEntityResponse,
             PerformActionResponse,
