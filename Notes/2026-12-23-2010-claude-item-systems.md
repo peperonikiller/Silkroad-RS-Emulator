@@ -15,10 +15,14 @@ Claude · Handoff · Official-client gaps, code complete stage. Adds three syste
 - [Crafting](../docs/systems/crafting.md), switch `crafting`
 - The checkout transaction can now carry a skill, mastery or recipe change. Periodic and final saves leave skill points and masteries out while such a transaction runs
 
+- Recipe scrolls teach the 24 Ultra Smith recipes. Crafting now has the slots of the client window: one for each degree of element, not two different elements
+- Guild point contribution takes the skill points in one transaction. The live balance changes after the commit, and saves leave the points out until the result is known
+- Pets and NPCs cannot be hurt by players. Crafting stops when a stall or a purchase holds the bag
+
 ## Verification
 
-- Agent tests: 290 passed, 64 ignored. Protocol tests with `v657`: all passed. `cargo check` with all targets passed.
-- With `SILKROAD_MEDIA_PK2`, run one at a time: `full_schedule`, `packed_media_teaches_the_26_npc_recipes` and `packed_player_skills_can_be_taken_back_completely` passed.
+- Agent tests: 396 passed, 70 ignored. Protocol tests with `v657`, persistence and data tests: all passed. `cargo check --all-targets` passed with and without the two cargo features.
+- With `SILKROAD_MEDIA_PK2`, run one at a time: `full_schedule`, `packed_media_teaches_26_recipes_at_npcs_and_24_with_scrolls` and `packed_player_skills_can_be_taken_back_completely` passed.
 
 No official-client or Rust-client test ran. No database test ran.
 

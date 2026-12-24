@@ -66,7 +66,7 @@ pub(crate) mod logout;
 pub(crate) mod loot;
 pub(crate) mod magic_pop;
 pub(crate) mod macro_settings;
-mod mastery;
+pub(crate) mod mastery;
 mod movement;
 #[cfg(feature = "riding-horses")]
 pub(crate) mod mounts;

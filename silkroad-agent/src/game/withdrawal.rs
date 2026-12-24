@@ -17,7 +17,7 @@ use crate::game::chest::build_item_content_data;
 use crate::game::companions::is_used_scroll;
 use crate::game::inventory::checkout::{self, Draft, Progress, Receipt};
 use crate::input::PlayerInputEvent;
-use crate::persistence::{flush_skills, PersistenceCollection, ProgressHold};
+use crate::persistence::{flush_points, flush_skills, PersistenceCollection, ProgressHold};
 use crate::world::WorldData;
 use bevy::prelude::*;
 use silkroad_data::skilldata::RefSkillData;
@@ -117,8 +117,7 @@ fn handle(
         else {
             continue;
         };
-        // A contribution already took its points from the balance. If the guild
-        // refuses it they come back, and a balance planned now would lack them.
+        // A contribution of this frame has no hold yet.
         let contributing = guild.as_ref().is_some_and(|work| work.busy(entity));
         if contributing || returning || casting || held || bag.busy() || health.is_dead() || player.character.state != SpawningState::Finished {
             ask.refuse(client, codes::UNKNOWN);
@@ -149,6 +148,7 @@ fn handle(
         });
         match ready {
             Ok(reply) => {
+                flush_points(&mut store.progression, &store.tasks, &store.pool, player, sp, Some(masteries));
                 flush_skills(&mut store.progression, &store.tasks, &store.pool, player, &mut skills, &mut unsaved);
                 store.submit(entity, player, &mut bag, draft, Receipt::Withdrawal(reply), client);
                 if bag.busy() {

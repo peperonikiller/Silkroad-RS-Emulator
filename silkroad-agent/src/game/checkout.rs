@@ -500,7 +500,8 @@ pub(crate) fn finish(
         }
         if let Ok((mut bag, mut wallet, client, player, mut parts, chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
-            if draft.progress.is_some() {
+            // A recipe has no hold. The one that is there belongs to another transaction.
+            if draft.progress.as_ref().is_some_and(Progress::moves_points) {
                 cmd.entity(entity).try_remove::<crate::persistence::ProgressHold>();
             }
             if matches!(receipt, Receipt::Crafting(crate::game::crafting::Reply::Crafted { .. })) && !matches!(result, Outcome::Saved) {

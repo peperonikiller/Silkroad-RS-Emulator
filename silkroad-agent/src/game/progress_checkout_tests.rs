@@ -86,6 +86,12 @@ fn progress_changes_only_after_the_commit_and_keeps_later_gains() {
 }
 
 #[test]
+fn a_learned_recipe_leaves_the_hold_of_a_contribution_alone() {
+    let (app, player) = run(Progress::Recipe { recipe: 5 }, Outcome::Saved);
+    assert_eq!(state(&app, player), (400, 1030, vec![(10, 3)], Some(9), true));
+}
+
+#[test]
 #[ignore = "requires SILKROAD_TEST_DATABASE_URL, temporary tables only"]
 fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Error> {
     Runtime::new().unwrap().block_on(async {

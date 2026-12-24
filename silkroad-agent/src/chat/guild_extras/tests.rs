@@ -88,6 +88,10 @@ fn points(app: &App, player: Entity) -> u32 {
     app.world().get::<SP>(player).unwrap().current()
 }
 
+fn held(app: &App, player: Entity) -> bool {
+    app.world().entity(player).contains::<ProgressHold>()
+}
+
 fn gold(app: &App, player: Entity) -> u64 {
     app.world().get::<GoldPouch>(player).unwrap().amount()
 }
@@ -134,7 +138,7 @@ fn while_the_switch_is_off_requests_are_ignored() {
 }
 
 #[test]
-fn a_contribution_takes_the_points_at_once_and_returns_them_when_refused() {
+fn a_contribution_holds_the_points_and_a_refused_one_costs_nothing() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);
     let (player, peer) = master(&mut app, 1, 9, 0.0);
@@ -144,13 +148,13 @@ fn a_contribution_takes_the_points_at_once_and_returns_them_when_refused() {
     }
     assert!(idle(&app));
     ask(&mut app, player, ContributeRequest { amount: 60 });
-    assert_eq!(points(&app, player), 40);
+    // The balance stays complete, but no save writes it and nothing else can spend it.
+    assert_eq!((points(&app, player), held(&app, player)), (100, true));
     // A second one while the first is open cannot start.
     ask(&mut app, player, ContributeRequest { amount: 40 });
     assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: BUSY }]);
-    // The database cannot be reached, so nothing was stored.
-    run_until(&mut app, idle);
-    assert_eq!(points(&app, player), 100);
+    answer(&mut app, Some(Settled::Refused(NOT_DONE)));
+    assert_eq!((points(&app, player), held(&app, player)), (100, false));
     assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: NOT_DONE }]);
     assert_eq!(disconnects(&app), 0);
 }
@@ -177,9 +181,9 @@ fn contributing_and_withdrawing_skills_exclude_each_other() {
     // Without the guard this would look up the skill, which the test has no data for.
     ask(&mut app, player, withdraw);
     assert_eq!(received::<WithdrawSkillReply>(&peer).len(), 1);
-    assert_eq!(points(&app, player), 40);
+    assert_eq!((points(&app, player), held(&app, player)), (100, true));
     answer(&mut app, Some(Settled::Refused(NOT_DONE)));
-    assert_eq!(points(&app, player), 100, "the refused points came back once");
+    assert_eq!((points(&app, player), held(&app, player)), (100, false));
     // The other way round the bag is locked until the withdrawal is stored.
     app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(5));
     app.world_mut().get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
@@ -190,18 +194,23 @@ fn contributing_and_withdrawing_skills_exclude_each_other() {
 }
 
 #[test]
-fn a_stored_contribution_is_acknowledged_and_an_unknown_one_is_never_returned() {
+fn a_stored_contribution_is_paid_once_and_an_unknown_one_keeps_the_hold() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);
     let (player, peer) = master(&mut app, 1, 9, 0.0);
     ask(&mut app, player, ContributeRequest { amount: 60 });
+    // Points gained meanwhile stay.
+    app.world_mut().get_mut::<SP>(player).unwrap().gain(7);
     answer(&mut app, Some(Settled::Saved(vec![9])));
     assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Success { amount: 60 }]);
-    assert_eq!((points(&app, player), disconnects(&app)), (40, 0));
+    assert_eq!((points(&app, player), disconnects(&app), held(&app, player)), (47, 0, false));
     app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(5));
     ask(&mut app, player, ContributeRequest { amount: 10 });
     answer(&mut app, None);
-    assert_eq!((points(&app, player), disconnects(&app)), (30, 1));
+    // The last save must not write a balance. The next login reads the stored one.
+    assert_eq!((points(&app, player), disconnects(&app), held(&app, player)), (47, 1, true));
+    ask(&mut app, player, ContributeRequest { amount: 10 });
+    assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Failure { error: BUSY }]);
     assert!(received::<ContributeReply>(&peer).is_empty());
 }
 

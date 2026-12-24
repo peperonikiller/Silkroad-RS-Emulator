@@ -43,12 +43,22 @@ The team matters. The client only lets you attack a player when both have a team
 - The loser loses no items, no EXP and no durability. The winner gets no loot, EXP, quest credit, berserk points or unique kill.
 - The team stays after death and after a teleport. It is off after a new login.
 - Monsters behave as before.
+- Players can only hurt monsters and allowed opponents. Pets and NPCs cannot be hurt. Target support never hands over a player.
+
+## With other systems
+
+- A stall stands in a town, so its owner is safe there. Leaving the place or dying closes it.
+- An open trade or a pickup pet gives no protection outside a town. Otherwise it would be a way out of a fight.
+- Death ends a trade and closes a stall and the guild storage. The bags are free again at once, or after a save that is already running. A trade or a purchase that is being stored still completes. New consignment requests of a dead player are refused.
+- A player with a team may answer a guild recall. As with a return scroll, moving, casting or damage breaks it off, so it does not help while someone attacks. The scroll itself only works in a town, and the team stays after the teleport.
+- Guild and party members on different teams can attack each other directly. Area effects spare the party, but not the guild.
 
 ## Local choices
 
 - The countdown takes 10 seconds in both directions. The client shows any number the server sends.
 - After a cancelled countdown the next request waits one second.
 - Area effects spare the party. The client has no party rule for free PvP.
+- The rules for trades, pets, recalls and guild members above. The client has the texts "You cannot trade during the battle." (6099) and "You cannot use the stall during the battle." (6091), but none that protects a trading player.
 - Weapons and armour do not wear in a fight between players.
 
 ## Unknown

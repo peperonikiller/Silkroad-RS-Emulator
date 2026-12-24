@@ -20,6 +20,10 @@ pub(super) type ProgressParts = (
 );
 
 impl Progress {
+    pub(super) fn moves_points(&self) -> bool {
+        !matches!(self, Self::Recipe { .. })
+    }
+
     /// False when the stored state is not the one that the change was planned for.
     pub(super) async fn write(
         &self,
