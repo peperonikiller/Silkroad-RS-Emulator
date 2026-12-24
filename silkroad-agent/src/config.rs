@@ -130,15 +130,11 @@ pub(crate) struct SystemsConfig {
     pub(crate) guild_wars: bool,
     pub(crate) guild_roles: bool,
     pub(crate) guild_crests: bool,
-    pub(crate) mercenaries: bool,
     pub(crate) balloon_event: bool,
     pub(crate) prize_draw: bool,
-    pub(crate) egypt_temple: bool,
-    pub(crate) capture_the_flag: bool,
     pub(crate) survival_arena: bool,
     pub(crate) battle_arena: bool,
     pub(crate) battlefield_of_infinity: bool,
-    pub(crate) vicious_shadows: bool,
     pub(crate) dungeon_calls: bool,
     pub(crate) fortress_war: bool,
 }
@@ -171,15 +167,11 @@ impl SystemsConfig {
             guild_wars: on,
             guild_roles: on,
             guild_crests: on,
-            mercenaries: on,
             balloon_event: on,
             prize_draw: on,
-            egypt_temple: on,
-            capture_the_flag: on,
             survival_arena: on,
             battle_arena: on,
             battlefield_of_infinity: on,
-            vicious_shadows: on,
             dungeon_calls: on,
             fortress_war: on,
         }
@@ -372,7 +364,7 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (36, 0) } else { (0, 36) });
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (32, 0) } else { (0, 32) });
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);

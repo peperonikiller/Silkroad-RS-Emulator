@@ -1,6 +1,6 @@
 # Guild mercenaries
 
-Not built. The request `7259` is ignored without a reply. The switch `mercenaries` has no effect.
+Not built. The request `7259` is ignored without a reply.
 
 The client can improve guild soldiers for gold and guild points. The soldiers themselves come from summon scrolls, which this server cannot use yet. An improvement would take the price and give nothing.
 

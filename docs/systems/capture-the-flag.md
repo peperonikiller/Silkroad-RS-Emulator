@@ -1,6 +1,6 @@
 # Capture the flag
 
-Not built. The switch `capture-the-flag` has no effect and can be removed. The request `74B2` is ignored, the flag byte in `B045` stays 0 and no NPC menu shows the entry.
+Not built. The request `74B2` is ignored, the flag byte in `B045` stays 0 and no NPC menu shows the entry.
 
 Fights between the two teams are allowed by the owner. What is missing is the place: the client data has no positions for the start of each team, the flag, the poles, the doors, the keys or the monsters. The names of these objects exist, their places do not. Without a flag to carry and a pole to reach there is no game. The flag rule of the [battle arena](battle-arena.md) is closed for the same reason.
 

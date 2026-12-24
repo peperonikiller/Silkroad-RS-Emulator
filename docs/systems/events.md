@@ -1,6 +1,6 @@
 # Events
 
-This page lists the event systems. Each has its own page with the messages, rules, configuration and a test for the official client. All switches are under `[game.systems]` and on by default. None of these systems has passed a test with the official client yet.
+This page lists the event systems. Each has its own page with the messages, rules, configuration and a test for the official client. The switches are under `[game.systems]` and on by default. None of these systems has passed a test with the official client yet.
 
 | System | Switch | State without any configuration | What the owner enters first |
 | --- | --- | --- | --- |
@@ -9,8 +9,8 @@ This page lists the event systems. Each has its own page with the messages, rule
 | [Battle arena](battle-arena.md) | `battle-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |
 | [Survival arena](survival-arena.md) | `survival-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |
 | [Fortress war](fortress-war.md) | `fortress-war` | Gates, return and taxes work for a fortress with an owner. No fortress has one. The war is not built | Owners under `[game.fortress.owners]` |
-| [Capture the flag](capture-the-flag.md) | `capture-the-flag`, no effect | Not built. The data has no places for teams, flag and poles | Places of these objects |
-| [Egypt temple](egypt-temple.md) | `egypt-temple`, no effect | Not built. The data has no rules for points | Rules for earning and spending points |
+| [Capture the flag](capture-the-flag.md) | none | Not built. The data has no places for teams, flag and poles | Places of these objects |
+| [Egypt temple](egypt-temple.md) | none | Not built. The data has no rules for points | Rules for earning and spending points |
 | [Battlefield of Infinity](battlefield-of-infinity.md) | `battlefield-of-infinity` | Closed. The game data does not say which monsters come, when, or what they reward | The fights under `[game.dungeons]` |
 | [Dungeon copies and party calls](dungeon-calls.md) | `dungeon-calls` | Works, but the only dungeon behind it is the Battlefield of Infinity | The same |
 | [Dungeon of Vicious Shadows](vicious-shadows.md) | none | Not built. Only the messages are known | Stages, monsters and rewards |

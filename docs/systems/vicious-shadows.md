@@ -1,6 +1,6 @@
 # Dungeon of Vicious Shadows
 
-Switch: `vicious-shadows` under `[game.systems]`. It exists and has no effect. The messages are known and tested in `silkroad-protocol`. The server does not handle them, and no NPC offers the dungeon.
+Not built, so there is no switch. The messages are known and tested in `silkroad-protocol`. The server does not handle them, and no NPC offers the dungeon.
 
 ## Messages
 
@@ -34,4 +34,4 @@ The copies of a map from [dungeon calls](dungeon-calls.md) can carry this dungeo
 
 ## Test with the official client
 
-Nothing can be tested. NPC 42398 must look the same with the switch on or off.
+Nothing can be tested. NPC 42398 offers no dungeon entry.

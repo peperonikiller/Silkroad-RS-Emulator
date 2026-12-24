@@ -1,6 +1,6 @@
 # Egypt temple points
 
-Switch: `egypt-temple` under `[game.systems]`. Nothing is built behind it. `74DF` and `74E0` are not handled, and the server never sets the NPC menu bit `3C` that leads to them.
+Not built, so there is no switch. `74DF` and `74E0` are not handled, and the server never sets the NPC menu bit `3C` that leads to them.
 
 ## Messages
 
