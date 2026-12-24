@@ -627,14 +627,24 @@ fn is_gold_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+/// Every scroll that keeps a companion (006E7F90): attack, pickup, fellow and
+/// transport.
 pub(crate) fn is_pet_scroll_ref(id: u32) -> bool {
-    use silkroad_definitions::type_id::{ObjectSummon, ObjectSummonScroll};
+    use silkroad_definitions::type_id::ObjectSummon;
     cfg!(feature = "v657")
         && matches!(
             REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
-            Some(ObjectType::Item(ObjectItem::Summon(ObjectSummon::Scroll(
-                ObjectSummonScroll::Attack | ObjectSummonScroll::Ability
-            ))))
+            Some(ObjectType::Item(ObjectItem::Summon(ObjectSummon::Scroll(_))))
+        )
+}
+
+/// Trade goods (type 3.3.8) carry the name of their owner after the count.
+pub(crate) fn is_trade_goods_ref(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectConsumable;
+    cfg!(feature = "v657")
+        && matches!(
+            REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Trade(_))))
         )
 }
 
@@ -684,19 +694,38 @@ fn is_monster_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
-fn is_riding_vehicle_ref(id: u32) -> bool {
+fn is_companion_ref(id: u32, wanted: &[silkroad_definitions::type_id::ObjectPet]) -> bool {
     matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
-        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
-            silkroad_definitions::type_id::ObjectPet::Vehicle
-        )))))
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(kind)))) if wanted.contains(kind))
+}
+
+pub(crate) fn is_riding_vehicle_ref(id: u32) -> bool {
+    is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::Vehicle])
+}
+
+/// A transport for trade goods (type 1.2.3.2).
+fn is_transport_ref(id: u32) -> bool {
+    is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::TradeVehicle])
+}
+
+/// An attack pet (type 1.2.3.3).
+pub(crate) fn is_attack_pet_ref(id: u32) -> bool {
+    is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::AttackPet])
 }
 
 /// A pickup pet (type 1.2.3.4).
 pub(crate) fn is_ability_pet_ref(id: u32) -> bool {
-    matches!(REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
-        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
-            silkroad_definitions::type_id::ObjectPet::AbilityPet
-        )))))
+    is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::AbilityPet])
+}
+
+/// A fellow pet (type 1.2.3.9).
+pub(crate) fn is_fellow_ref(id: u32) -> bool {
+    is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::AttackVehiclePet])
+}
+
+/// Companions with a name of their own (00754C80).
+pub(crate) fn is_named_companion_ref(id: u32) -> bool {
+    is_attack_pet_ref(id) || is_ability_pet_ref(id) || is_fellow_ref(id)
 }
 
 fn is_npc_ref(id: u32) -> bool {
@@ -819,6 +848,40 @@ pub enum EntityTypeSpawnData {
         owner: u32,
         spawn_event: u8,
     },
+    // CICCos subtype 2 has no name of its own. `state` goes to 009E1A50, the
+    // same setter that takes the free PvP state of a character.
+    #[silkroad(when = "is_transport_ref(tag)")]
+    Transport {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        owner_name: String,
+        owner_job: u8,
+        state: u8,
+        owner: u32,
+        spawn_event: u8,
+    },
+    // CICCos subtype 3.
+    #[silkroad(when = "is_attack_pet_ref(tag)")]
+    AttackPet {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        name: String,
+        owner_name: String,
+        owner_job: u8,
+        state: u8,
+        owner: u32,
+        spawn_event: u8,
+    },
     #[silkroad(when = "is_npc_ref(tag)")]
     NPC {
         #[silkroad(tag)]
@@ -882,6 +945,8 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::NPC { ref_id, unique_id, .. }
             | EntityTypeSpawnData::RidingHorse { ref_id, unique_id, .. }
             | EntityTypeSpawnData::AbilityPet { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Transport { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::AttackPet { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),
@@ -1111,6 +1176,9 @@ pub(crate) mod tests {
     }
 
     pub(crate) const TEST_ABILITY_PET: u32 = 90_004;
+    pub(crate) const TEST_TRANSPORT: u32 = 90_002;
+    pub(crate) const TEST_ATTACK_PET: u32 = 90_003;
+    pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
 
     pub(crate) fn ensure_test_ref_ids() {
         let mut map = HashMap::new();
@@ -1139,13 +1207,17 @@ pub(crate) mod tests {
             80_001,
             ObjectType::Item(ObjectItem::Trade(silkroad_definitions::type_id::ObjectItemTrade::HunterWeapon)),
         );
-        for (id, kind) in [(7488, 1), (7489, 2)] {
+        for (id, kind) in [(7488, 1), (7489, 2), (43087, 4)] {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
+        for (id, kind) in [(2191, 1), (TEST_TRANSPORT, 2), (TEST_ATTACK_PET, 3), (TEST_ABILITY_PET, 4)] {
+            let ty = silkroad_definitions::type_id::TypeId(1, 2, 3, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
         map.insert(
-            TEST_ABILITY_PET,
-            ObjectType::from_type_id(&silkroad_definitions::type_id::TypeId(1, 2, 3, 4)).unwrap(),
+            TEST_TRADE_GOODS,
+            ObjectType::from_type_id(&silkroad_definitions::type_id::TypeId(3, 3, 8, 1)).unwrap(),
         );
         for (id, kind) in TEST_OUTFITS {
             let ty = silkroad_definitions::type_id::TypeId(3, 1, 7, kind);
@@ -1258,7 +1330,7 @@ pub(crate) mod tests {
         let next = ItemContentData::read_from(&mut input, &context).unwrap();
         assert_eq!(next.expendable_data.unwrap().stack_size, 300);
         assert!(input.is_empty());
-        wire[4] = 2;
+        wire[4] = 5;
         assert!(ItemContentData::read_from(&mut &wire[..], &context).is_err());
     }
 

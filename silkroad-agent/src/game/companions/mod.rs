@@ -1,9 +1,12 @@
 //! Pickup pets: summon from the scroll, their own bag, collecting drops and
-//! their lifetime. Attack pets, fellow pets and transports are not handled.
+//! their lifetime. Transports: their cargo and the trade in goods.
 //! See docs/systems/companions.md.
+mod cargo;
 mod commands;
 mod pet;
 mod store;
+#[cfg(test)]
+mod cargo_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
 mod world;
@@ -13,6 +16,7 @@ pub(crate) use store::load;
 
 use crate::config::GameConfig;
 use crate::input::PlayerInputEvent;
+use pet::Kind;
 use crate::sync::SynchronizationStage;
 use bevy::prelude::*;
 use silkroad_data::itemdata::RefItemData;
@@ -25,6 +29,11 @@ use silkroad_protocol::mounts::CompanionRequest;
 const INVALID_ITEM: u16 = 0x1803;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 const BUSY: u16 = 0x181e;
+const TRANSPORT_OUT: u16 = 0x185c;
+const TRANSPORT_NOT_USABLE: u16 = 0x1871;
+const JOB_LEVEL_TOO_LOW: u16 = 0x188f;
+/// Shown when somebody with a transport tries to teleport.
+pub(crate) const NO_TELEPORT_WITH_TRANSPORT: u16 = 0x185e;
 
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.companions;
@@ -66,6 +75,13 @@ fn is_companion_scroll(reference: &RefItemData) -> bool {
     matches!(reference.common.type_id, TypeId(3, 2, 1, _))
 }
 
+pub(crate) fn is_trade_goods(reference: &RefItemData) -> bool {
+    matches!(reference.common.type_id, TypeId(3, 3, 8, _))
+}
+
+pub(crate) use cargo::may_buy;
+
+#[cfg(test)]
 fn is_pickup_pet_scroll(reference: &RefItemData) -> bool {
     reference.common.type_id == TypeId(3, 2, 1, 2)
 }
@@ -90,7 +106,7 @@ pub(crate) fn is_used_scroll(item: &Item) -> bool {
 /// Whether this system answers the item use instead of the general handler.
 pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool {
     item_in_bag(bag, request.slot)
-        .is_some_and(|(_, item)| is_pickup_pet_scroll(item.reference) || is_time_extension(item.reference))
+        .is_some_and(|(_, item)| Kind::of_scroll(item.reference).is_some() || is_time_extension(item.reference))
 }
 
 fn item_in_bag(bag: &Inventory, raw: u8) -> Option<(MainInventorySlot, Item)> {

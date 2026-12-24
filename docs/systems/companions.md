@@ -1,8 +1,8 @@
-# Pickup pets
+# Companions: pickup pets and transports
 
 Switch: `companions` under `[game.systems]`. Migration: `20261227000003_companions.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
 
-A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. Attack pets, fellow pets and transports with cargo are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
+A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets and fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
 
 Nothing here has been tried with the official client yet.
 
@@ -31,6 +31,19 @@ The client stops on a B0C5 reason that it does not list. The server sends only 1
 
 The failure form of B0C5 always contains the vehicle ID. The riding code left it out when the reason was zero. That short reply is fixed here.
 
+Transports add these:
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| 3015 | update | A transport has owner name, owner job u8, a state u8, owner u32 and the event u8. We send state 0 | Read | 00754C80, spawn codec tests |
+| 30C8 | update | Pet u32, model u32, HP u32, max HP u32, bag size u8, bag, u32. No settings, name or scroll slot | Read | 00DD4840 |
+| 7034 `13` | request | Buy goods: pet u32, tab u8, shop slot u8, count u16, NPC u32 | Read | 00DAC660 |
+| B034 `13` | reply | Pet u32, tab u8, shop slot u8, count u16, number of slots u8, the slots, then one rent record for each slot | Read. The client writes the count into the slot, so it is the final count | 01063120 |
+| 7034 `14` | request | Sell goods: pet u32, slot u8, count u16, NPC u32 | Read | 00DAC660 |
+| B034 `14` | reply | The request and one u8, the place in the buyback list | Read. The client uses the last byte only for ordinary sales. We send 0 | 00DAC660, 00D9C7A0 |
+
+Goods in an item record carry the name of the player who bought them. We send the name of the owner.
+
 ## Rules
 
 - A scroll gets a random number on its first use. The number is saved in the item's variance column, and the pet and its bag are saved under that number.
@@ -44,6 +57,18 @@ The failure form of B0C5 always contains the vehicle ID. The riding code left it
 - A pet's time starts at the first summon and runs in real time. The pet leaves when it ends. If its bag still holds items it can be summoned again, but only to take them out.
 - If the pets of a character cannot be loaded, the character still joins and every used scroll is refused. A scroll is never treated as new because its pet is missing.
 
+## Rules for transports
+
+- The scrolls 43087 to 43101 and the goods 43102 to 43126 are in the shop lists of the trade merchants. Older transport scrolls of another item type stay unhandled.
+- A player needs the outfit of a hunter or thief. A thief cannot summon in a town. The level on a scroll is a job level (requirement type 6, used by these scrolls only). The donkey, the lizard and the behemoth have none. Nothing raises the job level yet, so the others cannot be used.
+- One transport at a time. It walks behind its owner. Riding it is refused.
+- Goods exist only in a transport. The merchant must sell goods to buy any. The price comes from the shop list of the server, the outfit is checked again, and goods, wallet and answer belong to one transaction.
+- Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged.
+- The outfit cannot be changed while a transport is out. If it is gone for another reason, the transport leaves.
+- Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. A return after death is allowed, and the transport follows.
+- Goods are never lost. On death the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
+- A transport cannot be hurt. Robbing it needs player fights, which are allowed only through free PvP.
+
 ## Local choices
 
 | Rule | Value |
@@ -55,6 +80,10 @@ The failure form of B0C5 always contains the vehicle ID. The riding code left it
 | Pickup | The drop is within 500 units of the pet and the owner. 500 is the client's own search range. The pet gives up after 10 seconds |
 | Path | A straight line. Pets do not avoid walls |
 | Party share of an item to its owner | Into the pet's bag |
+| Lifetime of a transport | None. The scroll data says 4320 minutes, and no message tells the client about it |
+| Distance in a goods trade | The transport within 200 units of its owner |
+| Price of goods | 10000 to buy and 5000 to sell, everywhere. Both come from the item data. A trade therefore only costs gold until price rules exist |
+| Count in one purchase | One stack, into one slot |
 
 ## Not built
 
@@ -67,7 +96,8 @@ The failure form of B0C5 always contains the vehicle ID. The riding code left it
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. The service is unknown |
 | 715F | Two u32, then a kind u8 with more data. Neither the kinds nor the reply are understood |
 | Attack pets | The 30C8 form is read. The 30C9 forms for experience (3) and hunger (4), feeding, revival and pet attacks are not |
-| Transports | Cargo operations of 7034 and the trade rules are not built. They depend on [jobs](jobs.md) |
+| 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |
+| Robbery | Goods on the ground and attacks on a transport are not built |
 
 An expired scroll with an empty bag cannot be thrown away. It takes a slot until its time is extended.
 
@@ -83,3 +113,12 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 6. Teleport with the pet out. Log out with items in it, log in and summon it.
 7. Try to sell, drop, store and trade the used scroll. All must fail.
 8. Use the time extension on the scroll while the pet is out and while it is away.
+
+For transports, turn on `jobs` too:
+
+1. Buy a donkey scroll from a trade merchant. Check that the client shows it correctly before a new login. This is the least certain step.
+2. Wear a hunter outfit and use the scroll. The transport appears and follows. A second player sees the alias.
+3. Buy 5 goods, then 10 of the same kind. The slot shows 15 and the gold is right. Split the stack.
+4. Try a return scroll, a gate and taking off the outfit. All must fail.
+5. Dismiss the transport and try the return scroll again. It must still fail.
+6. Walk to another trade merchant, summon and sell. Log in again and compare goods and gold.

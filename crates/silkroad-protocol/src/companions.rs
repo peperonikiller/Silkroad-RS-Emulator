@@ -2,7 +2,7 @@
 //! next to it. See docs/systems/companions.md for what is still missing.
 use crate::inventory::{InventoryItemData, PetScrollRecord, PetScrollState};
 use crate::mounts::{CompanionRequest, CompanionResponse};
-use crate::spawn::is_ability_pet_ref;
+use crate::spawn::{is_ability_pet_ref, is_attack_pet_ref, is_named_companion_ref, is_riding_vehicle_ref};
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, Serialize};
 
@@ -18,19 +18,31 @@ pub struct CompanionInfo {
     pub reference: u32,
     pub hp: u32,
     pub max_hp: u32,
-    #[silkroad(when = "is_ability_pet_ref(reference)")]
+    #[silkroad(when = "is_attack_pet_ref(reference)")]
+    pub growth: Option<PetGrowth>,
+    #[silkroad(when = "is_named_companion_ref(reference)")]
     pub settings: Option<u32>,
-    #[silkroad(when = "is_ability_pet_ref(reference)")]
+    #[silkroad(when = "is_named_companion_ref(reference)")]
     pub name: Option<String>,
     pub inventory_size: u8,
     #[silkroad(when = "inventory_size != 0")]
     pub items: Option<PetBagItems>,
     /// Read and dropped by the client. Absent for ridden vehicles.
-    #[silkroad(when = "is_ability_pet_ref(reference)")]
+    #[silkroad(when = "!is_riding_vehicle_ref(reference)")]
     pub unused: Option<u32>,
     /// Absolute bag position of the scroll that the pet came from.
     #[silkroad(when = "is_ability_pet_ref(reference)")]
     pub scroll_slot: Option<u8>,
+}
+
+/// Only attack pets have these (00754F9C).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct PetGrowth {
+    /// Since the last level.
+    pub experience: u64,
+    pub level: u8,
+    /// 10000 is full. Other companions always count as full.
+    pub hunger: u32,
 }
 
 /// A count byte and that many items.
@@ -46,6 +58,7 @@ impl CompanionInfo {
             reference,
             hp,
             max_hp,
+            growth: None,
             settings: None,
             name: None,
             inventory_size: 0,
@@ -56,8 +69,7 @@ impl CompanionInfo {
     }
 }
 
-/// 00DD3CD0. The other operations are experience, hunger and vehicle changes
-/// whose readers are virtual and have not been followed.
+/// 00DD3CD0. Operations 2, 8 and 9 are not sent. Operation 6 stops the client.
 #[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x30C9)]
 pub struct CompanionUpdate {
@@ -70,8 +82,19 @@ pub enum CompanionChange {
     /// Ignored by the client when it does not know the companion.
     #[silkroad(value = 1)]
     Removed,
+    /// Attack pets only (00755440). The client adds the amount to the pet and
+    /// raises its level by itself. It stops on an amount of zero. `source` is
+    /// the monster over which the gain appears, or zero.
+    #[silkroad(value = 3)]
+    Experience { amount: i64, source: u32 },
+    /// Attack pets only (00755860).
+    #[silkroad(value = 4)]
+    Hunger(u32),
     #[silkroad(value = 5)]
     Renamed(String),
+    /// A grown pet has another model (00DD4278).
+    #[silkroad(value = 7)]
+    Model(u32),
 }
 
 /// Put a pet away (sender 00D3CD70).
@@ -129,14 +152,15 @@ pub enum PetSettingsResponse {
 }
 
 /// 3040 changes single fields of one bag item (00DC34C0). `flags` names the
-/// fields that follow. Only the pair for a pet scroll is modelled.
+/// fields that follow. Only the two for a pet scroll are modelled.
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x3040)]
 pub struct PetScrollUpdate {
     kind: u8,
     pub slot: u8,
     flags: u16,
-    pub remaining_seconds: u32,
+    #[silkroad(when = "flags & 0x0200 != 0")]
+    pub remaining_seconds: Option<u32>,
     pub state: u8,
 }
 
@@ -145,24 +169,30 @@ impl PetScrollUpdate {
     const SCROLL_STATE: u16 = 0x8000;
 
     pub fn new(slot: u8, state: &PetScrollState) -> Self {
-        let (state, remaining_seconds) = match state {
-            PetScrollState::Unused => (1, 0),
-            PetScrollState::Summoned(record) => (2, record.remaining_seconds),
-            PetScrollState::Dismissed(record) => (3, record.remaining_seconds),
+        let (state, record) = match state {
+            PetScrollState::Unused => (1, None),
+            PetScrollState::Summoned(record) => (2, Some(record)),
+            PetScrollState::Dismissed(record) => (3, Some(record)),
+            PetScrollState::Dead(record) => (4, Some(record)),
         };
-        Self {
-            kind: 0,
-            slot,
-            flags: Self::REMAINING_TIME | Self::SCROLL_STATE,
-            remaining_seconds,
-            state,
-        }
+        let remaining_seconds = record.and_then(|record| record.remaining_seconds);
+        let time = if remaining_seconds.is_some() { Self::REMAINING_TIME } else { 0 };
+        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, remaining_seconds, state }
     }
 }
 
 impl PetScrollRecord {
-    pub fn new(model: u32, name: String, remaining_seconds: u32) -> Self {
-        Self { model, name, remaining_seconds, timed_jobs: 0 }
+    /// `level` and `remaining_seconds` are only sent for the kinds that have them.
+    pub fn new(model: u32, name: String, level: u8, remaining_seconds: u32) -> Self {
+        let named = is_named_companion_ref(model);
+        let timed = is_ability_pet_ref(model);
+        Self {
+            model,
+            name: named.then_some(name),
+            level: (named && !timed).then_some(level),
+            remaining_seconds: timed.then_some(remaining_seconds),
+            timed_jobs: named.then_some(0),
+        }
     }
 }
 
@@ -188,7 +218,7 @@ mod tests {
     use super::*;
     use skrillax_serde::SerdeContext;
     use crate::inventory::*;
-    use crate::spawn::tests::{ensure_test_ref_ids, TEST_ABILITY_PET};
+    use crate::spawn::tests::*;
 
     const PET: u32 = 0x01020304;
     const MODEL: [u8; 4] = TEST_ABILITY_PET.to_le_bytes();
@@ -264,6 +294,7 @@ mod tests {
                 reference: TEST_ABILITY_PET,
                 hp: 109,
                 max_hp: 109,
+                growth: None,
                 settings: Some(0x80),
                 name: Some("Bo".into()),
                 inventory_size: 140,
@@ -292,7 +323,7 @@ mod tests {
         let mut scroll = potion(1);
         scroll.res_id = 7489;
         scroll.expendable_data = None;
-        let record = PetScrollRecord::new(TEST_ABILITY_PET, "Bo".into(), 0x0102);
+        let record = PetScrollRecord::new(TEST_ABILITY_PET, "Bo".into(), 1, 0x0102);
         scroll.pet_state = Some(PetScrollState::Dismissed(record.clone()));
         let mut wire = vec![0x41, 0x1d, 0, 0, 3];
         wire.extend(MODEL);
@@ -303,6 +334,83 @@ mod tests {
             PetScrollUpdate::new(17, &PetScrollState::Summoned(record)),
             &[0, 17, 0x00, 0x82, 2, 1, 0, 0, 2],
         );
+    }
+
+    /// 01062B3D to 01062D98: the record depends on the kind of the companion.
+    #[test]
+    fn scrolls_of_transports_and_attack_pets_have_their_own_record() {
+        ensure_test_ref_ids();
+        let mut cart = potion(1);
+        cart.res_id = 43087;
+        cart.expendable_data = None;
+        cart.pet_state = Some(PetScrollState::Unused);
+        exact(cart.clone(), &[0x4f, 0xa8, 0, 0, 1]);
+        cart.pet_state = Some(PetScrollState::Summoned(PetScrollRecord::new(TEST_TRANSPORT, "x".into(), 1, 9)));
+        exact(cart, &[0x4f, 0xa8, 0, 0, 2, 0x92, 0x5f, 1, 0]);
+        let state = PetScrollState::Dismissed(PetScrollRecord::new(TEST_TRANSPORT, String::new(), 1, 9));
+        exact(PetScrollUpdate::new(17, &state), &[0, 17, 0x00, 0x80, 3]);
+        let mut flute = potion(1);
+        flute.res_id = 7488;
+        flute.expendable_data = None;
+        flute.pet_state = Some(PetScrollState::Dead(PetScrollRecord::new(TEST_ATTACK_PET, "Bo".into(), 7, 9)));
+        exact(flute, &[0x40, 0x1d, 0, 0, 4, 0x93, 0x5f, 1, 0, 2, 0, b'B', b'o', 7, 0]);
+    }
+
+    #[test]
+    fn trade_goods_name_their_owner() {
+        ensure_test_ref_ids();
+        let mut goods = ItemContentData::new_expendable(TEST_TRADE_GOODS, ExpendableItemContentData::new(40));
+        exact(goods.clone(), &[0xa5, 0x5f, 1, 0, 40, 0, 0, 0]);
+        goods.trade_owner = Some("Me".into());
+        exact(goods, &[0xa5, 0x5f, 1, 0, 40, 0, 2, 0, b'M', b'e']);
+    }
+
+    #[test]
+    fn cargo_trades_match_00876fe0_and_00877e00() {
+        use InventoryOperationRequest as Q;
+        use InventoryOperationResponseData as R;
+        exact(
+            Q::BuyCargo { pet: PET, tab: 1, slot: 2, amount: 40, npc_unique_id: 9 },
+            &[0x13, 4, 3, 2, 1, 1, 2, 40, 0, 9, 0, 0, 0],
+        );
+        exact(
+            R::BuyCargo { pet: PET, tab: 1, slot: 2, amount: 40, destinations: vec![5], rent_info: vec![RentInfo::Empty] },
+            &[0x13, 4, 3, 2, 1, 1, 2, 40, 0, 1, 5, 0, 0, 0, 0],
+        );
+        exact(
+            Q::SellCargo { pet: PET, slot: 5, amount: 40, npc_unique_id: 9 },
+            &[0x14, 4, 3, 2, 1, 5, 40, 0, 9, 0, 0, 0],
+        );
+        exact(
+            R::SellCargo { pet: PET, slot: 5, amount: 40, npc_unique_id: 9, buyback_slot: 0 },
+            &[0x14, 4, 3, 2, 1, 5, 40, 0, 9, 0, 0, 0, 0],
+        );
+    }
+
+    #[test]
+    fn transports_and_attack_pets_open_their_own_window() {
+        ensure_test_ref_ids();
+        let mut info = CompanionInfo::vehicle(PET, TEST_TRANSPORT, 5, 6);
+        info.inventory_size = 32;
+        info.items = Some(PetBagItems { items: vec![] });
+        info.unused = Some(0);
+        exact(info, &[4, 3, 2, 1, 0x92, 0x5f, 1, 0, 5, 0, 0, 0, 6, 0, 0, 0, 32, 0, 0, 0, 0, 0]);
+        let mut info = CompanionInfo::vehicle(PET, TEST_ATTACK_PET, 5, 6);
+        info.growth = Some(PetGrowth { experience: 8, level: 7, hunger: 10000 });
+        info.settings = Some(1);
+        info.name = Some("Bo".into());
+        info.unused = Some(0);
+        exact(info, &[
+            4, 3, 2, 1, 0x93, 0x5f, 1, 0, 5, 0, 0, 0, 6, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 7, 0x10, 0x27, 0, 0, 1, 0, 0,
+            0, 2, 0, b'B', b'o', 0, 0, 0, 0, 0,
+        ]);
+        let update = |change| CompanionUpdate { companion: PET, change };
+        exact(
+            update(CompanionChange::Experience { amount: -2, source: 9 }),
+            &[4, 3, 2, 1, 3, 0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 9, 0, 0, 0],
+        );
+        exact(update(CompanionChange::Hunger(9)), &[4, 3, 2, 1, 4, 9, 0, 0, 0]);
+        exact(update(CompanionChange::Model(9)), &[4, 3, 2, 1, 7, 9, 0, 0, 0]);
     }
 
     #[test]
@@ -362,7 +470,7 @@ mod tests {
             unique_id: PET,
             position,
             movement,
-            entity_state,
+            entity_state: entity_state.clone(),
             interaction_options: InteractOptions::None,
             name: "Bo".into(),
             owner_name: "Me".into(),
@@ -371,6 +479,50 @@ mod tests {
             spawn_event: 1,
         });
         let mut bytes = bytes::BytesMut::new();
+        spawn.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &wire[..]);
+
+        // A transport has no name, but one more byte before its owner.
+        let mut wire = TEST_TRANSPORT.to_le_bytes().to_vec();
+        wire.extend([4, 3, 2, 1]);
+        wire.extend_from_slice(&middle);
+        wire.extend([0, 2, 0, b'M', b'e', 1, 0, 8, 0, 0, 0, 0]);
+        let spawn = EntitySpawn::new(EntityTypeSpawnData::Transport {
+            ref_id: TEST_TRANSPORT,
+            unique_id: PET,
+            position,
+            movement,
+            entity_state: entity_state.clone(),
+            interaction_options: InteractOptions::None,
+            owner_name: "Me".into(),
+            owner_job: 1,
+            state: 0,
+            owner: 8,
+            spawn_event: 0,
+        });
+        bytes.clear();
+        spawn.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &wire[..]);
+
+        let mut wire = TEST_ATTACK_PET.to_le_bytes().to_vec();
+        wire.extend([4, 3, 2, 1]);
+        wire.extend_from_slice(&middle);
+        wire.extend([0, 2, 0, b'B', b'o', 2, 0, b'M', b'e', 1, 0, 8, 0, 0, 0, 0]);
+        let spawn = EntitySpawn::new(EntityTypeSpawnData::AttackPet {
+            ref_id: TEST_ATTACK_PET,
+            unique_id: PET,
+            position,
+            movement,
+            entity_state,
+            interaction_options: InteractOptions::None,
+            name: "Bo".into(),
+            owner_name: "Me".into(),
+            owner_job: 1,
+            state: 0,
+            owner: 8,
+            spawn_event: 0,
+        });
+        bytes.clear();
         spawn.write_to(&mut bytes, &ctx).unwrap();
         assert_eq!(&bytes[..], &wire[..]);
     }

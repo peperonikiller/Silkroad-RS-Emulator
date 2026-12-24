@@ -32,7 +32,7 @@ fn slot(raw: u8) -> MainInventorySlot {
     PlayerInventory::for_test(60).slot_from_raw(raw).unwrap()
 }
 
-const SCENE: Scene = Scene { town: true, party: false, riding: false, now: Duration::from_secs(5000) };
+const SCENE: Scene = Scene { town: true, party: false, riding: false, transport: false, now: Duration::from_secs(5000) };
 
 fn career(alias: Option<&str>) -> Career {
     Career { alias: alias.map(Into::into), ..Career::default() }

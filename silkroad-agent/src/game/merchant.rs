@@ -6,7 +6,7 @@ use silkroad_data::itemdata::RefItemData;
 use silkroad_protocol::inventory::{ExpendableItemContentData, InventoryOperationError as Error, ItemContentData};
 use silkroad_protocol::world::NPC_MENU_BIT_SHOP;
 
-pub(super) fn shop_id(
+pub(in crate::game) fn shop_id(
     lookup: &EntityLookup,
     npcs: &Query<(&Position, &NPC, &GameEntity)>,
     player: &Position,
@@ -68,6 +68,10 @@ impl Purchase {
             Some(ObjectType::Item(ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Trade(_))) if quantity == 1 => ItemTypeData::Equipment {
                 durability: None,
                 upgrade_level: offer.upgrade,
+            },
+            // An unused transport scroll. `companions::may_buy` lets it through.
+            Some(ObjectType::Item(ObjectItem::Summon(_))) if quantity == 1 && offer.upgrade == 0 => {
+                ItemTypeData::Consumable { amount: 1 }
             },
             Some(ObjectType::Item(ObjectItem::Consumable(_))) if quantity <= reference.max_stack_size => {
                 ItemTypeData::Consumable { amount: quantity }

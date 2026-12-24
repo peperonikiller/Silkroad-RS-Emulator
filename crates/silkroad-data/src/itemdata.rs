@@ -400,7 +400,11 @@ impl FromStr for RefItemData {
         Ok(Self {
             common,
             price: elements.get(26).ok_or(ParseError::MissingColumn(26))?.parse()?,
-            npc_sell_price: if elements.get(16) == Some(&"1") && elements.get(17) == Some(&"1") {
+            // Trade goods cannot be exchanged, but merchants take them.
+            npc_sell_price: if (elements.get(16) == Some(&"1")
+                || matches!(type_id, silkroad_definitions::TypeId(3, 3, 8, _)))
+                && elements.get(17) == Some(&"1")
+            {
                 elements.get(31).and_then(|v| v.parse::<u64>().ok()).filter(|&p| p != 0)
             } else {
                 None
@@ -422,8 +426,8 @@ impl FromStr for RefItemData {
             ],
             linked_skill: elements
                 .get(119)
-                // Pickup pet scrolls name their companion model here instead.
-                .filter(|value| value.starts_with("SKILL_") || value.starts_with("COS_P_"))
+                // Pet and transport scrolls name their companion model here instead.
+                .filter(|value| ["SKILL_", "COS_P_", "CART_COS_"].iter().any(|start| value.starts_with(start)))
                 .map(|value| (*value).to_owned()),
             extra_params: [126, 128, 130, 132].map(|i| {
                 elements.get(i).and_then(|v| v.parse().ok()).unwrap_or(0)

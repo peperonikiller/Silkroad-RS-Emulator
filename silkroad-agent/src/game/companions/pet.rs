@@ -1,14 +1,41 @@
-use super::{is_companion_scroll, pet_id, unix_now};
+use super::{is_companion_scroll, is_trade_goods, pet_id, unix_now};
 use bevy::prelude::Component;
 use silkroad_data::characterdata::RefCharacterData;
+use silkroad_data::itemdata::RefItemData;
 use silkroad_data::DataEntry;
+use silkroad_definitions::type_id::TypeId;
 use silkroad_game_base::{Item, ItemTypeData};
 use silkroad_protocol::companions::PET_BAG_PAGE;
 use silkroad_protocol::inventory::{InventoryOperationError as Error, PetScrollRecord, PetScrollState};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// The pet window has five pages.
+/// The pet window has five pages. Transports have up to 177 slots in the data.
 const MAX_PET_BAG: u32 = PET_BAG_PAGE as u32 * 5;
+const MAX_CARGO: u32 = 250;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Kind {
+    Pickup,
+    Transport,
+}
+
+impl Kind {
+    pub fn of_model(model: &RefCharacterData) -> Option<Self> {
+        match model.common.type_id {
+            TypeId(1, 2, 3, 2) => Some(Self::Transport),
+            TypeId(1, 2, 3, 4) => Some(Self::Pickup),
+            _ => None,
+        }
+    }
+
+    pub fn of_scroll(reference: &RefItemData) -> Option<Self> {
+        match reference.common.type_id {
+            TypeId(3, 2, 1, 2) => Some(Self::Pickup),
+            TypeId(3, 2, 1, 4) => Some(Self::Transport),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct PetBag {
@@ -145,7 +172,8 @@ pub(super) fn transfer(source: Item, target: Option<Item>, amount: u16) -> Resul
 /// Quest items stay where the quest log counts them. A scroll in a pet bag
 /// could hold the pet that carries it.
 pub(super) fn may_be_carried(item: &Item) -> Result<(), Error> {
-    if crate::game::quest::is_quest_item(item) || is_companion_scroll(item.reference) {
+    if crate::game::quest::is_quest_item(item) || is_companion_scroll(item.reference) || is_trade_goods(item.reference)
+    {
         return Err(Error::CannotBeStored);
     }
     Ok(())
@@ -155,6 +183,7 @@ pub(super) fn may_be_carried(item: &Item) -> Result<(), Error> {
 pub(crate) struct Pet {
     pub id: u64,
     pub scroll_ref: u32,
+    pub kind: Kind,
     pub model: &'static RefCharacterData,
     pub name: String,
     /// Opaque to the server: the options of the client's pickup window.
@@ -164,31 +193,33 @@ pub(crate) struct Pet {
 }
 
 impl Pet {
-    pub fn new(id: u64, scroll_ref: u32, model: &'static RefCharacterData, expires_at: i64) -> Self {
+    pub fn new(id: u64, scroll_ref: u32, kind: Kind, model: &'static RefCharacterData, expires_at: i64) -> Self {
+        let largest = if kind == Kind::Transport { MAX_CARGO } else { MAX_PET_BAG };
         Self {
             id,
             scroll_ref,
+            kind,
             model,
             name: String::new(),
             settings: 0,
             expires_at,
-            bag: PetBag::new(bag_size(model)),
+            bag: PetBag::new(bag_size(model, largest)),
         }
     }
 
     pub fn expired(&self) -> bool {
-        self.expires_at <= unix_now()
+        self.kind == Kind::Pickup && self.expires_at <= unix_now()
     }
 
     pub fn record(&self) -> PetScrollRecord {
         let left = (self.expires_at - unix_now()).clamp(0, i64::from(i32::MAX));
-        PetScrollRecord::new(self.model.ref_id(), self.name.clone(), left as u32)
+        PetScrollRecord::new(self.model.ref_id(), self.name.clone(), self.model.level, left as u32)
     }
 }
 
 /// Column 61 of characterdata holds the bag size of a companion.
-fn bag_size(model: &RefCharacterData) -> u8 {
-    model.pickup_range.map_or(0, |size| u32::from(size.get()).min(MAX_PET_BAG) as u8)
+fn bag_size(model: &RefCharacterData, largest: u32) -> u8 {
+    model.pickup_range.map_or(0, |size| u32::from(size.get()).min(largest) as u8)
 }
 
 /// The pets of the scrolls in one player's bag.
@@ -197,11 +228,13 @@ pub(crate) struct PetKeeper {
     pets: HashMap<u64, Pet>,
     /// A change of a pet and possibly the main bag is on its way to the database.
     pub(super) locked: bool,
+    /// A transport walks behind its owner.
+    pub(super) leading: bool,
 }
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false }
+        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {
@@ -214,6 +247,15 @@ impl PetKeeper {
 
     pub(super) fn put(&mut self, pet: Pet) {
         self.pets.insert(pet.id, pet);
+    }
+
+    pub(crate) fn leads_transport(&self) -> bool {
+        self.leading
+    }
+
+    /// Goods must travel by foot. Putting the transport away does not help.
+    pub(crate) fn has_cargo(&self) -> bool {
+        self.leading || self.pets.values().any(|pet| pet.kind == Kind::Transport && pet.bag.items().next().is_some())
     }
 
     /// How a scroll looks in a bag snapshot. Pets are never in the world at

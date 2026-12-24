@@ -1,4 +1,4 @@
-use super::commands::{extended, plan_operation, valid_name, Change, Effect, Pending};
+use super::commands::{extended, plan_operation, valid_name, Change, Effect, Pending, Ticket};
 use super::pet::{may_be_carried, transfer, Pet, PetBag};
 use super::world::Companions;
 use super::*;
@@ -36,9 +36,9 @@ use std::time::Duration;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot::Sender;
 
-const PET: u64 = 77;
+pub(super) const PET: u64 = 77;
 
-fn common(ref_id: u32, type_id: TypeId) -> RefCommon {
+pub(super) fn common(ref_id: u32, type_id: TypeId) -> RefCommon {
     RefCommon {
         service: true,
         ref_id,
@@ -98,7 +98,7 @@ fn scroll() -> Item {
     Item { variance: Some(PET), ..item(14, TypeId(3, 2, 1, 2), 1) }
 }
 
-fn model() -> &'static RefCharacterData {
+pub(super) fn model() -> &'static RefCharacterData {
     Box::leak(Box::new(RefCharacterData {
         common: common(900, TypeId(1, 2, 3, 4)),
         rarity: EntityRarityType::Normal.into(),
@@ -120,14 +120,14 @@ fn model() -> &'static RefCharacterData {
 }
 
 fn pet() -> Pet {
-    Pet::new(PET, 14, model(), unix_now() + 3600)
+    Pet::new(PET, 14, Kind::Pickup, model(), unix_now() + 3600)
 }
 
 pub(in crate::game) fn place(x: f32) -> Position {
     Position::new(GlobalPosition(cgmath::Vector3::new(x, 0.0, 1000.0)), Heading::from(0u16))
 }
 
-fn bag_slot(bag: &Inventory, raw: u8) -> MainInventorySlot {
+pub(super) fn bag_slot(bag: &Inventory, raw: u8) -> MainInventorySlot {
     bag.slot_from_raw(raw).unwrap()
 }
 
@@ -308,29 +308,29 @@ async fn a_pet_and_its_bag_are_stored_together() {
     let bag = [silkroad_game_base::InventoryChange::AddItem { slot, item: scroll() }];
     let count = "SELECT count(*) FROM character_items WHERE character_id = $1 AND slot = 17";
     let write = store::PetWrite::of(1, &mut pet);
-    assert!(store::commit(&pool, &write, &bag).await == WriteOutcome::Stored);
+    assert!(store::commit(&pool, &write, &bag, None).await == WriteOutcome::Stored);
     let rows = load(&pool, 1).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].stacks(), [(3, 12, 7)]);
     // Another character cannot take the pet over, and gets no item either.
     let write = store::PetWrite::of(2, &mut pet);
-    assert!(store::commit(&pool, &write, &bag).await == WriteOutcome::Rejected);
+    assert!(store::commit(&pool, &write, &bag, None).await == WriteOutcome::Rejected);
     assert_eq!(sqlx::query_scalar::<_, i64>(count).bind(2).fetch_one(&pool).await.unwrap(), 0);
     assert_eq!(sqlx::query_scalar::<_, i64>(count).bind(1).fetch_one(&pool).await.unwrap(), 1);
     pet.bag.set(3, None);
     let write = store::PetWrite::of(1, &mut pet);
-    assert!(store::commit(&pool, &write, &[]).await == WriteOutcome::Stored);
+    assert!(store::commit(&pool, &write, &[], None).await == WriteOutcome::Stored);
     assert!(load(&pool, 1).await.unwrap()[0].stacks().is_empty());
 }
 
-struct Game {
-    app: App,
-    runtime: Arc<Runtime>,
+pub(super) struct Game {
+    pub(super) app: App,
+    pub(super) runtime: Arc<Runtime>,
 }
 
 impl Game {
     /// Real commits fail: the pool points at a closed port.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let runtime = Arc::new(Runtime::new().unwrap());
         let _guard = runtime.enter();
         let pool = sqlx::postgres::PgPoolOptions::new()
@@ -371,7 +371,7 @@ impl Game {
         Self { app, runtime }
     }
 
-    fn join(&mut self, id: u32, items: &[(u8, Item)]) -> (Entity, DetachedPeer) {
+    pub(super) fn join(&mut self, id: u32, items: &[(u8, Item)]) -> (Entity, DetachedPeer) {
         let (connection, peer) = Connection::detached();
         let mut player = Player::for_test(&format!("Player{id}"));
         player.user.id = id as i32;
@@ -398,7 +398,7 @@ impl Game {
         (entity, peer)
     }
 
-    fn send<T: Send + Sync + 'static>(&mut self, player: Entity, input: T) {
+    pub(super) fn send<T: Send + Sync + 'static>(&mut self, player: Entity, input: T) {
         self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
         self.app.update();
     }
@@ -409,14 +409,14 @@ impl Game {
     }
 
     fn shown(&self, player: Entity) -> Option<u32> {
-        self.app.world().resource::<Companions>().shown_to_owner(player).map(|(uid, _)| uid)
+        self.app.world().resource::<Companions>().shown_pet(player, PET)
     }
 
-    fn keeper(&self, player: Entity) -> &PetKeeper {
+    pub(super) fn keeper(&self, player: Entity) -> &PetKeeper {
         self.app.world().get(player).unwrap()
     }
 
-    fn drop_item(&mut self, uid: u32, x: f32, item: Item, owner: Option<EntityReference>) -> Entity {
+    pub(super) fn drop_item(&mut self, uid: u32, x: f32, item: Item, owner: Option<EntityReference>) -> Entity {
         let drop = Drop { owner, owner_character: None, shared_party: None, item, quest_id: None, claimed: false };
         let entity = self.app.world_mut().spawn((drop, place(x))).id();
         self.app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
@@ -440,7 +440,7 @@ impl Game {
         let (answer, result) = tokio::sync::oneshot::channel();
         let character = world.get::<Player>(player).unwrap().character.id;
         let effect = Effect::Move(operation);
-        let change = Change { player, character, result, outcome: None, bag: bag.into(), pet, effect };
+        let change = Change { player, character, result: Ticket::Bag(result), outcome: None, bag: bag.into(), pet, effect };
         world.resource_mut::<Pending>().0.push(change);
         world.get_mut::<PlayerInventory>(player).unwrap().quest_pending = true;
         world.get_mut::<PetKeeper>(player).unwrap().locked = true;
@@ -448,7 +448,7 @@ impl Game {
     }
 }
 
-enum Sent {
+pub(super) enum Sent {
     Window(CompanionInfo),
     Closed(u32),
     Spawn(u32),
@@ -459,7 +459,7 @@ enum Sent {
     Other,
 }
 
-fn sent(peer: &DetachedPeer) -> Vec<Sent> {
+pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
     std::iter::from_fn(|| peer.sent())
         .map(|packet| {
             let packet = match packet.into_packet::<CompanionInfo>() {
@@ -554,7 +554,7 @@ fn others_see_the_pet_and_a_loading_owner_gets_it_back_with_a_new_number() {
     sent(&viewer_peer);
     game.app.update();
     assert!(matches!(sent(&viewer_peer)[..], []) || game.shown(owner).is_none());
-    assert_eq!(game.app.world().resource::<Companions>().active(owner), None);
+    assert_eq!(game.app.world().resource::<Companions>().active(owner, Kind::Pickup), None);
 }
 
 #[test]
@@ -620,6 +620,7 @@ fn a_dropped_item_appears_only_after_the_commit_even_without_its_owner() {
         let (bag, pet, effect) = plan_operation(&bag, place(1000.0), pet, operation).unwrap();
         assert!(pet.bag.get(0).is_none());
         let (answer, result) = tokio::sync::oneshot::channel();
+        let result = Ticket::Bag(result);
         let change = Change { player: owner, character: 1, result, outcome: None, bag: bag.into(), pet, effect };
         game.app.world_mut().resource_mut::<Pending>().0.push(change);
         game.app.world_mut().entity_mut(owner).despawn();

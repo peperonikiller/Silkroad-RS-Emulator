@@ -163,6 +163,10 @@ impl Default for Career {
 }
 
 impl Career {
+    pub(crate) fn level(&self) -> u8 {
+        self.level
+    }
+
     pub(crate) fn information(career: Option<&Self>, job: i16) -> JobInformation {
         let Some(career) = career.filter(|_| job_type(job) != JobType::None) else { return JobInformation::empty() };
         JobInformation {
@@ -192,6 +196,9 @@ impl Career {
         }
         if scene.party {
             return Err(Error::OutfitInParty);
+        }
+        if scene.transport {
+            return Err(Error::OutfitWithTransport);
         }
         if scene.riding {
             return Err(Error::Busy);
@@ -223,6 +230,7 @@ struct Scene {
     town: bool,
     party: bool,
     riding: bool,
+    transport: bool,
     now: Duration,
 }
 
@@ -233,10 +241,17 @@ pub(crate) struct Wardrobe<'w, 's> {
     parties: Res<'w, Parties>,
     #[cfg(feature = "riding-horses")]
     rides: Res<'w, super::mounts::Rides>,
+    keepers: Query<'w, 's, &'static super::companions::PetKeeper>,
+    settings: Res<'w, crate::config::GameConfig>,
     time: Res<'w, Time<Real>>,
 }
 
 impl Wardrobe<'_, '_> {
+    /// Whether transports and their goods can be bought.
+    pub(crate) fn companions(&self) -> bool {
+        self.settings.systems.companions
+    }
+
     pub(crate) fn check(
         &mut self, entity: Entity, player: &Player, bag: &Inventory, town: bool,
         source: MainInventorySlot, target: MainInventorySlot,
@@ -246,7 +261,8 @@ impl Wardrobe<'_, '_> {
         let riding = self.rides.mounted(entity);
         #[cfg(not(feature = "riding-horses"))]
         let riding = false;
-        let scene = Scene { town, party: self.parties.members(entity).is_some(), riding, now: self.time.elapsed() };
+        let transport = self.keepers.get(entity).is_ok_and(super::companions::PetKeeper::leads_transport);
+        let scene = Scene { town, party: self.parties.members(entity).is_some(), riding, transport, now: self.time.elapsed() };
         career.may_dress(player.user.job, bag, source, target, scene)?;
         if source == OUTFIT && side_of(bag).is_some() {
             career.undressed = Some(scene.now);

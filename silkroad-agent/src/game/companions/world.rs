@@ -1,6 +1,6 @@
 //! The pet in the world. It has no entity of its own: the owner's session
 //! drives it, and every player who sees the owner sees the pet.
-use super::pet::{may_be_carried, Pet, PetKeeper};
+use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
 use super::*;
 use crate::agent::component::Agent;
 use crate::agent::system::{may_pick_up, receive_pickup, PARTY_PICKUP_RANGE_SQUARED};
@@ -14,6 +14,7 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity, Health};
 use crate::ext::{DbPool, EntityIdPool};
 use crate::game::exchange::Exchanges;
+use crate::game::jobs::Dress;
 use crate::game::party::Parties;
 use crate::game::recovery::Recovery;
 use crate::persistence::{ProgressionWrites, VitalWrites};
@@ -32,7 +33,7 @@ use silkroad_protocol::movement::{
     EntityMovementState, MovementDestination, MovementSource, MovementType, PlayerMovementResponse,
 };
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
-use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState, InteractOptions};
+use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState, InteractOptions, JobType};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -64,6 +65,9 @@ struct Job {
 
 struct Active {
     pet: u64,
+    kind: Kind,
+    /// The outfit of the owner. Clients read the owner only at the first sight.
+    side: Option<JobType>,
     owner: GameEntity,
     object: GameEntity,
     position: Position,
@@ -85,17 +89,30 @@ struct Active {
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct Companions(HashMap<Entity, Active>);
+pub(crate) struct Companions(HashMap<(Entity, Kind), Active>);
 
 impl Companions {
-    pub(super) fn active(&self, owner: Entity) -> Option<u64> {
-        self.0.get(&owner).map(|active| active.pet)
+    pub(super) fn active(&self, owner: Entity, kind: Kind) -> Option<u64> {
+        self.0.get(&(owner, kind)).map(|active| active.pet)
     }
 
-    /// World ID and number of the pet that the owner's client can talk about.
-    pub(super) fn shown_to_owner(&self, owner: Entity) -> Option<(u32, u64)> {
-        let active = self.0.get(&owner).filter(|active| !active.ending && active.viewers.contains(&owner))?;
-        Some((active.object.unique_id, active.pet))
+    fn known(&self, owner: Entity) -> impl Iterator<Item = &Active> {
+        let known = move |active: &&Active| !active.ending && active.viewers.contains(&owner);
+        [Kind::Pickup, Kind::Transport].into_iter().filter_map(move |kind| self.0.get(&(owner, kind))).filter(known)
+    }
+
+    /// The pet behind a world ID that the owner's client can talk about.
+    pub(super) fn shown_to_owner(&self, owner: Entity, uid: u32) -> Option<u64> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.pet)
+    }
+
+    /// The world ID of a pet, if the owner's client knows it.
+    pub(super) fn shown_pet(&self, owner: Entity, pet: u64) -> Option<u32> {
+        self.known(owner).find(|active| active.pet == pet).map(|active| active.object.unique_id)
+    }
+
+    pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<GlobalPosition> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position.position())
     }
 
     pub(super) fn summon(
@@ -106,12 +123,14 @@ impl Companions {
         pet: &Pet,
         ids: &mut EntityIdPool,
     ) -> bool {
-        if self.0.contains_key(&owner) {
+        if self.0.contains_key(&(owner, pet.kind)) {
             return false;
         }
         let Some(unique_id) = ids.request_id() else { return false };
         let active = Active {
             pet: pet.id,
+            kind: pet.kind,
+            side: None,
             owner: entity,
             object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
             position,
@@ -127,13 +146,15 @@ impl Companions {
             lost: false,
             farewell: pet.expired(),
         };
-        self.0.insert(owner, active);
+        self.0.insert((owner, pet.kind), active);
         true
     }
 
-    pub(super) fn dismiss(&mut self, owner: Entity) {
-        if let Some(active) = self.0.get_mut(&owner) {
-            active.ending = true;
+    pub(super) fn dismiss(&mut self, owner: Entity, uid: u32) {
+        for kind in [Kind::Pickup, Kind::Transport] {
+            if let Some(active) = self.0.get_mut(&(owner, kind)).filter(|active| active.object.unique_id == uid) {
+                active.ending = true;
+            }
         }
     }
 }
@@ -185,7 +206,7 @@ impl Active {
     }
 }
 
-fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
+pub(super) fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
     Vector2::new(a.0.x - b.0.x, a.0.z - b.0.z).magnitude()
 }
 
@@ -224,8 +245,9 @@ pub(super) fn advance(
         if uid == 0 {
             continue;
         }
-        let shown = companions.shown_to_owner(event.player).is_some_and(|(pet, _)| pet == vehicle);
-        let Some(active) = companions.0.get_mut(&event.player).filter(|_| shown) else {
+        let shown = companions.shown_to_owner(event.player, vehicle);
+        let pet = companions.0.get_mut(&(event.player, Kind::Pickup));
+        let Some(active) = pet.filter(|active| Some(active.pet) == shown) else {
             refuse(NOT_POSSIBLE);
             continue;
         };
@@ -252,7 +274,7 @@ pub(super) fn advance(
         active.job = Some(Job { drop: target, uid, until: time.elapsed() + PICKUP_TIME });
     }
 
-    for (&entity, active) in &mut companions.0 {
+    for (&(entity, _), active) in &mut companions.0 {
         if active.ending || active.hidden {
             continue;
         }
@@ -412,20 +434,21 @@ fn collect(
     Ok(())
 }
 
-type OwnerView<'a> =
-    (&'a Position, &'a GameEntity, &'a Player, &'a PlayerInventory, Option<&'a PetKeeper>, Has<Recovery>);
+type OwnerView<'a> = (
+    &'a Position, &'a GameEntity, &'a Player, &'a PlayerInventory, Option<&'a mut PetKeeper>, Has<Recovery>, Dress,
+);
 
 /// Show, hide and remove pets. Loading players see nothing: the client builds
 /// its world first, and the pet follows once loading is finished.
 pub(super) fn replicate(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
-    owners: Query<OwnerView>,
+    mut owners: Query<OwnerView>,
     clients: Viewers,
 ) {
-    companions.0.retain(|&entity, active| {
-        let owner = owners.get(entity).ok().filter(|(_, object, ..)| **object == active.owner);
-        let Some((position, _, player, inventory, keeper, recovering)) = owner else {
+    companions.0.retain(|&(entity, kind), active| {
+        let owner = owners.get_mut(entity).ok().filter(|(_, object, ..)| **object == active.owner);
+        let Some((position, _, player, inventory, mut keeper, recovering, dress)) = owner else {
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
             return false;
@@ -434,7 +457,13 @@ pub(super) fn replicate(
             .items()
             .find(|(_, item)| pet_id(item) == Some(active.pet))
             .map(|(slot, _)| u8::from(slot));
-        let pet = keeper.and_then(|keeper| keeper.get(active.pet));
+        let transport = kind == Kind::Transport;
+        // Nobody leads a transport without the outfit.
+        active.ending |= transport && dress.side().is_none();
+        if let Some(keeper) = keeper.as_deref_mut().filter(|_| transport) {
+            keeper.leading = !active.ending && scroll.is_some();
+        }
+        let pet = keeper.as_deref().and_then(|keeper| keeper.get(active.pet));
         let (Some(pet), Some(scroll)) = (pet, scroll) else {
             active.hide_from_owner(entity, &clients);
             active.hide(&clients);
@@ -455,6 +484,10 @@ pub(super) fn replicate(
             }
             active.hide(&clients);
             return true;
+        }
+        if active.side != dress.side() {
+            active.side = dress.side();
+            active.lost |= !active.viewers.is_empty();
         }
         if active.lost {
             active.hide_from_owner(entity, &clients);
@@ -477,9 +510,9 @@ pub(super) fn replicate(
                 visible.insert(viewer);
                 if !active.viewers.contains(&viewer) {
                     if viewer == entity {
-                        active.open_window(client, pet, scroll);
+                        active.open_window(client, pet, player, scroll);
                     }
-                    client.send(active.spawn(pet, player));
+                    client.send(active.spawn(pet, dress.alias().unwrap_or(&player.character.name)));
                 }
             } else if active.viewers.contains(&viewer) {
                 client.send(EntityDespawn::new(active.object.unique_id));
@@ -520,29 +553,35 @@ impl Active {
         Some(client)
     }
 
-    fn open_window(&mut self, client: &Client, pet: &Pet, scroll_slot: u8) {
+    fn open_window(&mut self, client: &Client, pet: &Pet, owner: &Player, scroll_slot: u8) {
         if let Some(companion) = self.stale.take() {
             client.send(CompanionUpdate { companion, change: CompanionChange::Removed });
         }
         client.send(PetScrollUpdate::new(scroll_slot, &PetScrollState::Summoned(pet.record())));
         let items = pet.bag.items().map(|(slot, item)| {
-            InventoryItemData::new(slot, RentInfo::Empty, crate::game::chest::build_item_content_data(item))
+            let mut content = crate::game::chest::build_item_content_data(item);
+            if let Some(name) = &mut content.trade_owner {
+                name.clone_from(&owner.character.name);
+            }
+            InventoryItemData::new(slot, RentInfo::Empty, content)
         });
+        let named = pet.kind == Kind::Pickup;
         client.send(CompanionInfo {
             companion: self.object.unique_id,
             reference: self.object.ref_id,
             hp: self.hp,
             max_hp: self.hp,
-            settings: Some(pet.settings),
-            name: Some(pet.name.clone()),
+            growth: None,
+            settings: named.then_some(pet.settings),
+            name: named.then(|| pet.name.clone()),
             inventory_size: pet.bag.size(),
             items: Some(PetBagItems { items: items.collect() }),
             unused: Some(0),
-            scroll_slot: Some(scroll_slot),
+            scroll_slot: named.then_some(scroll_slot),
         });
     }
 
-    fn spawn(&self, pet: &Pet, owner: &Player) -> EntitySpawn {
+    fn spawn(&self, pet: &Pet, owner_name: &str) -> EntitySpawn {
         let movement = match self.destination {
             Some(target) => {
                 let local = target.to_local();
@@ -556,29 +595,33 @@ impl Active {
             },
             None => self.position.as_standing(),
         };
-        EntitySpawn::new(EntityTypeSpawnData::AbilityPet {
-            ref_id: self.object.ref_id,
-            unique_id: self.object.unique_id,
-            position: self.position.as_protocol(),
-            movement,
-            entity_state: EntityState {
-                alive: AliveState::Alive,
-                unknown1: 0,
-                action_state: ActionState::None,
-                body_state: BodyState::None,
-                unknown2: 0,
-                walk_speed: self.speed.walking_speed,
-                run_speed: self.speed.running_speed,
-                berserk_speed: self.speed.berserk_speed,
-                active_buffs: vec![],
+        let entity_state = EntityState {
+            alive: AliveState::Alive,
+            unknown1: 0,
+            action_state: ActionState::None,
+            body_state: BodyState::None,
+            unknown2: 0,
+            walk_speed: self.speed.walking_speed,
+            run_speed: self.speed.running_speed,
+            berserk_speed: self.speed.berserk_speed,
+            active_buffs: vec![],
+        };
+        let GameEntity { ref_id, unique_id } = self.object;
+        let position = self.position.as_protocol();
+        let interaction_options = InteractOptions::None;
+        let owner_name = owner_name.to_owned();
+        let owner_job = self.side.map_or(0, |side| side as u8);
+        let owner = self.owner.unique_id;
+        let spawn_event = u8::from(self.fresh);
+        EntitySpawn::new(match self.kind {
+            Kind::Pickup => EntityTypeSpawnData::AbilityPet {
+                ref_id, unique_id, position, movement, entity_state, interaction_options,
+                name: pet.name.clone(), owner_name, owner_job, owner, spawn_event,
             },
-            interaction_options: InteractOptions::None,
-            name: pet.name.clone(),
-            owner_name: owner.character.name.clone(),
-            // The appearance of a job is not shown for any player yet.
-            owner_job: 0,
-            owner: self.owner.unique_id,
-            spawn_event: u8::from(self.fresh),
+            Kind::Transport => EntityTypeSpawnData::Transport {
+                ref_id, unique_id, position, movement, entity_state, interaction_options,
+                owner_name, owner_job, state: 0, owner, spawn_event,
+            },
         })
     }
 }

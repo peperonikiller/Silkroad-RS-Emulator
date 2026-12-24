@@ -228,7 +228,7 @@ pub(crate) fn begin_gate_travel(
     mut requests: MessageReader<PlayerInputEvent<GateTravel>>,
     mut players: Query<(
         &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &PlayerInventory, &mut Visibility, Option<&Target>,
-        &mut GoalTracker, &mut AgentStateQueue,
+        &mut GoalTracker, &mut AgentStateQueue, Option<&super::companions::PetKeeper>,
     ), (Without<Recovery>, Without<ReturnPointSave>)>,
     gates: Query<(&Position, Option<&ReturnGate>, Option<&crate::comp::npc::NPC>)>,
     lookup: Res<EntityLookup>,
@@ -238,7 +238,7 @@ pub(crate) fn begin_gate_travel(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Ok((client, mut player, position, health, level, gold, inventory, mut visibility, target, mut goals, mut queue)) =
+        let Ok((client, mut player, position, health, level, gold, inventory, mut visibility, target, mut goals, mut queue, keeper)) =
             players.get_mut(request.player)
         else {
             continue;
@@ -249,7 +249,7 @@ pub(crate) fn begin_gate_travel(
 
         // A successful request sets Loading in this same system. Exchange
         // admission requires Finished, so the fare cannot overlap a trade.
-        if inventory.busy() {
+        if inventory.busy() || keeper.is_some_and(super::companions::PetKeeper::has_cargo) {
             client.send(GateTravelResult::Failure { code: 0x1C1C });
             continue;
         }

@@ -1,4 +1,4 @@
-use super::pet::{Pet, PetKeeper};
+use super::pet::{Kind, Pet, PetKeeper};
 use crate::comp::inventory::{apply_inventory_tx, item_from_stored};
 use crate::comp::player::Player;
 use crate::persistence::{retry_rolled_back, ProgressionWrites, WriteOutcome};
@@ -86,7 +86,8 @@ impl PetKeeper {
 
 fn restore(row: StoredPet) -> Option<Pet> {
     let model = WorldData::characters().find_id(row.model_ref as u32)?;
-    let mut pet = Pet::new(row.id as u64, row.scroll_ref as u32, model, row.expires_at);
+    let kind = Kind::of_model(model)?;
+    let mut pet = Pet::new(row.id as u64, row.scroll_ref as u32, kind, model, row.expires_at);
     pet.name = row.name;
     pet.settings = row.settings as u32;
     for item in &row.items {
@@ -178,10 +179,32 @@ impl PetWrite {
     }
 }
 
-/// Store a pet and the main bag slots of the same action together.
-pub(super) async fn commit(pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange]) -> WriteOutcome {
+/// The wallet before and after a trade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Payment {
+    pub before: u64,
+    pub after: u64,
+}
+
+/// Store a pet, the main bag slots and the wallet of the same action together.
+pub(super) async fn commit(
+    pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange], payment: Option<Payment>,
+) -> WriteOutcome {
     let result = retry_rolled_back(|| async {
         let mut tx = pool.begin().await?;
+        if let Some(Payment { before, after }) = payment {
+            let paid = sqlx::query("UPDATE characters SET gold = $1 WHERE id = $2 AND gold = $3")
+                .bind(after as i64)
+                .bind(pet.character as i32)
+                .bind(before as i64)
+                .execute(&mut *tx)
+                .await?;
+            // The stored wallet is not the one that the price was checked with.
+            if paid.rows_affected() != 1 {
+                tx.rollback().await?;
+                return Ok(WriteOutcome::Uncertain);
+            }
+        }
         pet.apply(&mut tx).await?;
         apply_inventory_tx(&mut tx, pet.character, bag, None).await?;
         // Nothing before the commit can have lasted. Only its answer can be lost.
