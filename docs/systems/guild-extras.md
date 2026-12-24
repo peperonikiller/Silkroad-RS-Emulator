@@ -2,7 +2,7 @@
 
 Switch: `guild-extras` under `[game.systems]`. While it is off, the requests on this page are ignored without a reply and rosters look as before.
 
-It adds the guild notice, guild points, guild levels, member titles, guild storage and alliances. It has not been tested with the official client or against a database yet.
+It adds the guild notice, guild points, guild levels, member titles, guild storage, alliances, guild names above characters, the history of spent points, the vote for a new master and the recall scroll. It has not been tested with the official client or against a database yet.
 
 ## Messages
 
@@ -42,7 +42,25 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `3102` | Push | u32 alliance, u32 crest, u32 leading guild, u8 count, then u32 guild, text name, u8 level, text master, u32 model, u8 members | Read | `007116F0` |
 | `38F5` kind `5` | Push | u8 mask. `04` u8 level, `08` u32 points, `10` wide text title and notice | Read. Other bits are not sent | `00EB5B70` |
 | `38F5` kind `6` | Push | u32 member, u8 mask. `02` u8 logged off, `08` u32 contribution | Read. Other bits are not sent | `00EB6400` |
-| `3101` | Push | The roster now carries level, points, title and notice. The last byte of a member is the "logged off" flag | Read | `00712190` |
+| `3101` | Push | The roster now carries level, points, title and notice. The last byte of a member is the "logged off" flag. The roster ends with u8 count and, for each open vote, u32 key, u8 kind, u32 milliseconds | Read | `00712190`, `00721230` |
+| `30FF` | Push | u32 unique ID, u32 guild, text guild name, text title, u32 crest, u32 alliance, u32 alliance crest, u8 fortress role, u8 friendly | Read. An empty name is a fatal error in the client | `00DB69E0` |
+| `3100` | Push | u32 unique ID | Read | `00DC64E0` |
+| Spawn of a character | Push | The guild name stands before the guild ID. The text after the ID is the title of the member | Read | `00A114E0` |
+| `7501` | Request | u32 NPC | Read | `00D40340` |
+| `B501` | Reply | `1`, u8 count, then u64 Unix seconds, text name, u32 points, u8 kind. Or `2` and u16 error | Read. The kinds come from the text table built in `00EB2CB0` | `00DBC6D0` |
+| `7105` | Request | u32 NPC | Read | `00D40160` |
+| `B105` | Reply | `1`, or `2` and u16 error | Read | `00DBC320` |
+| `7106` | Request | u32 key of the vote | Read | `00D49E70` |
+| `B106` | Reply | `1`, u32 key, u32 milliseconds, u8 count, then u32 member, u8 votes. Or `2` and u16 error | Read. Any error except `5008` is a fatal error in the client | `00DCB110` |
+| `7107` | Request | u32 NPC, u32 key, u8 place in the list of `B106` | Read | `00D49F20` |
+| `B107` | Reply | `1`, or `2` and u16 error `5008` | Read | `00DCB0B0` |
+| `3908` kind `0` | Push | u32 key, u8 `0` for a master vote, u32 milliseconds. A vote started | Read | `00DCB1D0` |
+| `3908` kind `2` | Push | u32 key, then `1` and u32 new master, or `2` for cancelled | Read | `00DCB1D0` |
+| `3908` kind `3` | Push | u32 key, u8 old place or `FF`, u8 new place, u8 votes of the new place | Read. The client checks the number of votes | `00DCB1D0` |
+| `3908` kind `4` | Push | u32 key, u32 milliseconds that remain | Read | `00DCB1D0` |
+| `7030` | Push | u32 number of the recall, u32 sender, u32 seconds of the progress bar | Read. Neither number may be 0 | `00DE4D20` |
+| `7031` | Request | the two numbers of `7030`, u8 `1` for yes | Read | `00D404A0` |
+| `B031` | Reply | `1`, or `2` and u16 error | Read | `00DE4C00` |
 
 ## Rules
 
@@ -68,8 +86,23 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - These two protections also apply while the switch is off.
 - **Alliances.** Both masters stand near each other. The first guild leads. Only its master can invite and expel. If the leading guild leaves, or one guild would remain, the alliance ends. An allied guild cannot be disbanded.
 
+- **Live changes.** A change also reaches the online members of allied guilds, because their alliance page shows the level, the master and the size of each guild. If reading the guild fails, the server tries again after five seconds.
+- **Names.** Every player in view sees the guild name and the title. Joining, leaving, a new title and a new alliance change it at once. The server sent the name in the wrong field before, so no name was visible. While the switch is off the name stays in the wrong field, because the Rust client reads it there. The Rust client must read the guild name before the ID (`src/peers.rs`) before the switch is turned on for its players.
+- **History.** The client text is "[name] has spent [n] GP for [kind]", so the list shows spending only and no gifts. The server records raising the level (kind `5`) and buying an item (kind `6`). The row is part of the same transaction. Spending from before this version is not listed.
+- **Vote for a new master.** A member starts it at the guild manager. It takes 10 minutes, which is in the question that the client shows. Everybody who is in the guild at the start is a candidate and can vote once, also after logging in later. A vote can be changed. During the vote nobody can join, leave, be expelled or change rank or rights. The client has texts for leaving (`4C38`) and expelling (`4C39`). If the members change anyway, for example because a character was deleted, the vote is cancelled. The result is told only after it was stored. The old master becomes a plain member with no rights, as after a transfer.
+- **Recall scroll.** Item `9267` costs 100,000 gold and 1,000 guild points at the guild manager. Gold, points, item and the history row are one transaction. The item table gives a reuse delay of one hour, 30 seconds of waiting and guild level 5. It works only in a town, for which the client has a text (`1903`). Every online member is asked once. Who agrees is moved to the place where the master used the scroll. Moving, fighting or damage breaks it off, as with a return scroll.
+
 ## Local choices
 
+- A guild can start one vote in 7 days. The client has a text for "not in this period" but no number.
+- The winner needs more than half of all members, not only of those who voted. Otherwise the vote is cancelled. The client gives no number.
+- Any member can start a vote, and there must be at least two members. The client text says that members who were offline for three days cannot vote. The server does not apply that.
+- If the guild storage is in use by the old or the new master when the vote ends, the result cannot be stored and the vote is cancelled.
+- A vote is kept in memory. A restart ends it without a result, and the 7 days still count.
+- Only the master can buy and use the recall scroll. The item data does not say who can.
+- The list of spent points shows the newest 50 rows first.
+- The reuse delay of the recall scroll is kept in memory like that of other items. It ends when the player logs out.
+- The other goods for guild points are not sold. They serve guild mercenaries and the fortress war.
 - Raising the level uses up the points. The client only shows that they are required.
 - Storage has 30 slots at level 2 and 30 more for each level, up to 120. The client says that "30 slots" are added but not when.
 - Guild storage has no deposit fee.
@@ -83,20 +116,19 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | ID | Purpose | What is missing |
 | --- | --- | --- |
 | `70F6` | Older way to give points | The writer `00D3E120` has no caller in this client. `7258` replaced it |
-| `7031`, `7030` | Recall of members | The meaning of the numbers and the item or skill that starts it |
-| `7105`, `7106`, `7107`, `3908` | Vote for a new master | `3908` was read only in part. The end of a vote and its duration are unknown |
 | `70FF` | Fortress roles | Needs the fortress war |
 | `7110`, `7112`, `7113`, `7114` | Guild war | The layouts are known, but a war only has a purpose with fights between guilds. PvP stays limited to free PvP |
-| `7501` | History of guild points | The meaning of the kind byte in each row of `B501` |
 | `7259` | Reset of mercenary abilities | There are no guild mercenaries |
 | `347F`, `74F8` | Guild crest | The client uploads the picture to a separate file server and loads it from there. That needs such a host and its address |
 | Union chat | Right `10000000h` | Not part of the requests on this page |
 
 ## Known gaps
 
-- A member sees changes in allied guilds, such as a new level or member count, only after the next full roster.
 - An allied guild that gains a level receives a new roster instead of the short level message, because the alliance list contains the level.
-- The guild name above other characters is still not sent.
+- While a vote runs, a change of the alliance reaches the members who follow the vote only at the end. A new roster would replace the vote on their screen.
+- `3100` takes the guild away from a character in view. Whether the client also hides the old title at once was not seen in the code.
+- If a purchase fails because the guild has too few points, the client shows the general "busy" text.
+- If a recall is broken off, the progress bar of the client may still run to its end. No message to stop it was found.
 
 ## Test with the official client
 
@@ -111,3 +143,8 @@ Use a copy of the database. Turn the switch on and restart the agent.
 7. Try to disband the guild with an item in the storage.
 8. Form an alliance with a second guild. Decline once and let the prompt expire once. Then accept, look at the alliance page, leave it and expel a guild.
 9. Watch the member list while members log in and out.
+10. Stand next to a member of another guild and a player without a guild. All must see the guild name and the title. Invite the player, change a title, expel the player. The names must change without a new login.
+11. Raise the level of an allied guild and look at the alliance page of the other guild.
+12. Look at the history at the guild manager after raising the level and after buying a recall scroll.
+13. Start a vote with three members. Let one log in only after the start. Vote, change a vote and wait 10 minutes. Try to leave during the vote. Try a second vote afterwards.
+14. At guild level 5, use the recall scroll outside a town, then in a town. Let one member agree, one decline and one agree and walk away.

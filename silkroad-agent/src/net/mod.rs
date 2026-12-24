@@ -8,6 +8,7 @@ use silkroad_protocol::chat::ChatPacketRegistryExt;
 use silkroad_protocol::combat::CombatPacketRegistryExt;
 use silkroad_protocol::community::CommunityPacketRegistryExt;
 use silkroad_protocol::gm::GmPacketRegistryExt;
+use silkroad_protocol::guild_events::GuildEventsRegistryExt;
 use silkroad_protocol::guild_extras::GuildExtrasRegistryExt;
 use silkroad_protocol::inventory::InventoryPacketRegistryExt;
 use silkroad_protocol::item_chest::ItemChestPacketRegistryExt;
@@ -46,6 +47,11 @@ impl Plugin for NetworkPlugin {
             let packets = silkroad_protocol::crafting::register_agent_packets(packets);
             #[cfg(feature = "riding-horses")]
             let packets = silkroad_protocol::mounts::register_agent_packets(packets);
+            let packets = silkroad_protocol::stall::register_agent_packets(packets);
+            let packets = silkroad_protocol::item_link::register_agent_packets(packets);
+            let packets = silkroad_protocol::party_guide::register_agent_packets(packets);
+            let packets = silkroad_protocol::target_support::register_agent_packets(packets);
+            let packets = silkroad_protocol::consignment::register_agent_packets(packets);
             Server::new_with_context_initializer(
                 self.server,
                 packets
@@ -83,6 +89,7 @@ impl Plugin for NetworkPlugin {
                     .register::<silkroad_protocol::local_guild::GuildCreated>()
                     .register::<silkroad_protocol::local_guild::GuildState>()
                     .register_guild_extras_packets()
+                    .register_guild_event_packets()
                     .register_combat_packets()
                     .register_community_packets()
                     .register_gm_packets()

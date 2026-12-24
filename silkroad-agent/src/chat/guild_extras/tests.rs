@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::runtime::Runtime;
 
-const MANAGER: u32 = 77;
+pub(super) const MANAGER: u32 = 77;
 
 /// The pool points at a closed port, so every real query fails.
-fn app(runtime: &Arc<Runtime>, on: bool) -> App {
+pub(super) fn app(runtime: &Arc<Runtime>, on: bool) -> App {
     let _guard = runtime.enter();
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(200))
@@ -38,12 +38,12 @@ fn app(runtime: &Arc<Runtime>, on: bool) -> App {
     app
 }
 
-fn place(x: f32) -> Position {
+pub(super) fn place(x: f32) -> Position {
     Position::new(GlobalPosition(cgmath::Vector3::new(x, 0.0, 2000.0)), Heading(0.0))
 }
 
 /// A guild master with 100 skill points who selected the guild manager.
-fn master(app: &mut App, id: u32, guild: u32, x: f32) -> (Entity, DetachedPeer) {
+pub(super) fn master(app: &mut App, id: u32, guild: u32, x: f32) -> (Entity, DetachedPeer) {
     let npc = NPC { raw_heading: 0, menu: NpcMenu::Special, option_mask: CREATE_MASK, travel: None };
     let manager = app.world_mut().spawn((GameEntity { unique_id: MANAGER, ref_id: 2021 }, place(x), npc)).id();
     let name = format!("P{id}");
@@ -65,12 +65,12 @@ fn master(app: &mut App, id: u32, guild: u32, x: f32) -> (Entity, DetachedPeer) 
     (entity, peer)
 }
 
-fn ask<T: Send + Sync + 'static>(app: &mut App, player: Entity, input: T) {
+pub(super) fn ask<T: Send + Sync + 'static>(app: &mut App, player: Entity, input: T) {
     app.world_mut().write_message(PlayerInputEvent::new(player, input));
     app.update();
 }
 
-fn run_until(app: &mut App, done: impl Fn(&App) -> bool) {
+pub(super) fn run_until(app: &mut App, done: impl Fn(&App) -> bool) {
     let started = Instant::now();
     while !done(app) {
         assert!(started.elapsed() < Duration::from_secs(20), "never settled");
@@ -123,6 +123,12 @@ fn while_the_switch_is_off_requests_are_ignored() {
     ask(&mut app, player, NoticeRequest { title: "a".into(), text: "b".into() });
     ask(&mut app, player, LevelUpRequest { npc: MANAGER });
     ask(&mut app, player, AllianceInvite { target: 1 });
+    ask(&mut app, player, HistoryRequest { npc: MANAGER });
+    ask(&mut app, player, ElectionRequest { npc: MANAGER });
+    ask(&mut app, player, BallotRequest { key: 1 });
+    ask(&mut app, player, VoteRequest { npc: MANAGER, key: 1, candidate: 0 });
+    ask(&mut app, player, RecallAnswer { job: 1, sender: 1, accept: 1 });
+    assert!(app.world().resource::<Plates>().shown.is_empty());
     assert!(peer.sent().is_none() && idle(&app));
     assert_eq!(points(&app, player), 100);
 }
@@ -302,6 +308,7 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         include_str!("../../../../migrations/20261227000009_guild_extras.sql"),
         include_str!("../../../../migrations/20261227000010_guild_storage.sql"),
         include_str!("../../../../migrations/20261227000011_guild_unions.sql"),
+        include_str!("../../../../migrations/20261227000016_guild_history.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -325,6 +332,18 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(try_raise(&mut tx, 1, 1, 1, 4_999_999).await?, Raised::Reload);
     assert_eq!(try_raise(&mut tx, 1, 1, 1, 5_000_000).await?, Raised::Saved { cost: 3_000_000 });
     assert_eq!(try_raise(&mut tx, 1, 1, 1, 2_000_000).await?, Raised::Refused(FEW_POINTS));
+    // Only the raise is in the list, and only members can read it.
+    let spent = history::read(&mut tx, 1, 2).await?;
+    assert_eq!(spent.len(), 1);
+    assert_eq!((spent[0].name.as_str(), spent[0].points, spent[0].kind), ("Player1", 5_400, SPENT_ON_LEVEL));
+    assert!(spent[0].time > 1_700_000_000);
+    assert!(history::read(&mut tx, 1, 10).await?.is_empty());
+    let bill = |points| Bill { guild: 1, points };
+    assert!(!spend(&mut tx, bill(100), 2).await?, "not the master");
+    assert!(!spend(&mut tx, bill(101), 1).await?, "too few points");
+    assert!(spend(&mut tx, bill(60), 1).await?);
+    assert_eq!(history::read(&mut tx, 1, 2).await?[0].kind, SPENT_ON_ITEM);
+    sqlx::query("UPDATE local_guild SET points = 100 WHERE id = 1").execute(&mut *tx).await?;
     let sheets = sheet::load(&mut tx, &[1]).await?;
     assert_eq!((sheets[&1].level, sheets[&1].points, sheets[&1].notice.text.as_str()), (2, 100, "가"));
     let stored: (i32, i32, i64) = sqlx::query_as(
@@ -351,6 +370,9 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(apply(&mut tx, 20, 3, &ally(10, 2)).await?, Err(TARGET_ALLIED));
     assert_eq!(apply(&mut tx, 1, 1, &ally(20, 3)).await?, Ok(vec![1, 2, 3]));
     assert_eq!(apply(&mut tx, 10, 2, &Change::ExpelAlly { guild: 3 }).await?, Err(DENIED));
+    let mut allies = sheet::with_allies(&mut tx, vec![2]).await?;
+    allies.sort_unstable();
+    assert_eq!(allies, [1, 2, 3]);
     let sheets = sheet::load(&mut tx, &[2]).await?;
     let info = sheets[&2].alliance.as_ref().unwrap();
     assert_eq!((info.leader, info.guilds.len(), info.guilds[0].master.as_str()), (1, 3, "Player1"));
@@ -376,6 +398,22 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(refusal(&mut tx, 3, &ask(LEAVE, ""), false).await?, None);
     assert_eq!(refusal(&mut tx, 1, &ask(DISBAND, ""), false).await?, Some(STORAGE_FILLED));
 
+    // A vote needs a member, two people and a pause since the last one.
+    assert_eq!(election::open(&mut tx, 1, 10).await?, Err(DENIED));
+    assert_eq!(election::open(&mut tx, 2, 10).await?, Err(NOT_DONE), "alone");
+    assert_eq!(election::open(&mut tx, 1, 2).await?, Ok(vec![1, 3, 2]));
+    assert_eq!(election::open(&mut tx, 1, 2).await?, Err(NO_ELECTION));
+    sqlx::query("UPDATE local_guild_election SET started_at = now() - interval '8 days'").execute(&mut *tx).await?;
+    assert!(election::open(&mut tx, 1, 2).await?.is_ok());
+    assert!(!election::crown(&mut tx, 1, 10).await?, "no member");
+    assert!(election::crown(&mut tx, 1, 1).await?, "stays master");
+    assert!(election::crown(&mut tx, 1, 2).await?);
+    let master: i32 =
+        sqlx::query_scalar("SELECT character_id FROM local_guild_member WHERE guild_id = 1 AND grade = 3")
+            .fetch_one(&mut *tx)
+            .await?;
+    assert_eq!(master, 2);
+
     // Level 1 holds 15 members.
     sqlx::raw_sql(
         "UPDATE local_guild SET level=1; INSERT INTO local_guild_member SELECT n,1,1,0 FROM generate_series(21,32) n;",
@@ -385,4 +423,82 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(refusal(&mut tx, 33, &ask(ACCEPT, ""), true).await?, Some("Guild is full"));
     assert_eq!(refusal(&mut tx, 33, &ask(ACCEPT, ""), false).await?, None);
     tx.rollback().await
+}
+
+#[test]
+fn a_name_follows_the_guild_of_a_visible_character() {
+    use crate::comp::visibility::Visibility;
+    use crate::comp::EntityReference;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (one, one_peer) = master(&mut app, 1, 9, 0.0);
+    let (two, two_peer) = join(&mut app, 2, "P2");
+    let (three, three_peer) = join(&mut app, 3, "P3");
+    let seen = EntityReference(one, GameEntity { unique_id: 1, ref_id: 1907 });
+    for (entity, new) in [(two, false), (three, true)] {
+        let mut view = Visibility::with_radius(500.0);
+        view.entities_in_radius.insert(seen);
+        if new {
+            view.added_entities.push(seen);
+        }
+        app.world_mut().entity_mut(entity).insert(view);
+    }
+    app.update();
+    let plate = |title: &str| GuildPlate::new(1, 9, "Dawn".into(), title.into(), 0);
+    assert_eq!(received::<GuildPlate>(&two_peer), [plate("")]);
+    // The spawn message of this client is still to come and has the name.
+    assert!(three_peer.sent().is_none());
+    let information = app.world().resource::<Plates>().shown[&one].information();
+    assert_eq!((information.id, information.name.as_str()), (9, ""));
+    app.update();
+    assert!(two_peer.sent().is_none(), "nothing changed");
+
+    let person = sheet::Person { name: "P1".into(), contribution: 0, title: "Ace".into() };
+    let sheet = sheet::Sheet { guild: 9, people: [(1, person)].into(), ..default() };
+    app.world_mut().resource_mut::<Queue>().remember_sheet(one, sheet);
+    app.update();
+    assert_eq!(received::<GuildPlate>(&two_peer), [plate("Ace")]);
+    app.world_mut().resource_mut::<Directory>().0.remove(&one);
+    app.update();
+    assert_eq!(received::<GuildPlateGone>(&two_peer), [GuildPlateGone { uid: 1 }]);
+    assert!(std::iter::from_fn(|| one_peer.sent()).all(|packet| !matches!(packet.opcode(), 0x30ff | 0x3100)));
+}
+
+#[test]
+fn the_history_needs_a_member_at_the_manager() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = master(&mut app, 1, 9, 0.0);
+    let error = |peer: &DetachedPeer| match &received::<HistoryReply>(peer)[..] {
+        [HistoryReply::Failure { error }] => *error,
+        other => panic!("{other:?}"),
+    };
+    ask(&mut app, player, HistoryRequest { npc: MANAGER + 1 });
+    assert_eq!(error(&peer), TOO_FAR);
+    ask(&mut app, player, HistoryRequest { npc: MANAGER });
+    ask(&mut app, player, HistoryRequest { npc: MANAGER });
+    assert_eq!(error(&peer), BUSY, "one at a time");
+    // The database cannot be reached.
+    let started = Instant::now();
+    let reply = loop {
+        app.update();
+        if let Some(reply) = received::<HistoryReply>(&peer).pop() {
+            break reply;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(reply, HistoryReply::Failure { error: NOT_DONE });
+    app.world_mut().resource_mut::<Directory>().0.clear();
+    ask(&mut app, player, HistoryRequest { npc: MANAGER });
+    assert_eq!(error(&peer), DENIED);
+}
+
+#[test]
+fn guild_points_need_a_guild_and_a_price_that_fits() {
+    let charge = |guild, points, amount| history::charge(guild, points, amount).map_err(drop);
+    assert_eq!(charge(Some(9), 1_000, 2), Ok(Some(Bill { guild: 9, points: 2_000 })));
+    assert_eq!(charge(None, 0, 1), Ok(None), "ordinary goods");
+    assert_eq!(charge(None, 1_000, 1), Err(()), "no guild, or the switch is off");
+    assert_eq!(charge(Some(9), 1_000_000, 60_000), Err(()));
 }

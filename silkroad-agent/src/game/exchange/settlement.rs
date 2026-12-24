@@ -1,7 +1,7 @@
 //! Prepare both inventories on disposable copies. The commit stage alone may
 //! expose the new balances and bags to gameplay.
-mod storage;
-pub(super) use storage::CommitError;
+pub(in crate::game) mod storage;
+pub(in crate::game) use storage::CommitError;
 
 use super::{Error, OfferedItem, Settlement};
 use bevy::prelude::Entity;
@@ -16,7 +16,8 @@ pub(crate) struct Participant<'a> {
     pub inventory: &'a Inventory,
 }
 
-struct Snapshot {
+/// What a transaction expects to find before it changes anything.
+pub(in crate::game) struct Snapshot {
     account: i32,
     character: i32,
     gold: i64,
@@ -73,19 +74,20 @@ impl OfferedItem {
             },
             _ => false,
         };
-        if !reference.common.service || !reference.standard_exchange_flags || !allowed {
+        // A used pet scroll owns the pet's bag and stays with its character.
+        if crate::game::companions::is_used_scroll(item) || !reference.common.service || !reference.standard_exchange_flags || !allowed {
             return Err(Error::Untradeable);
         }
         Ok(Self::snapshot(slot, item))
     }
 
-    fn raw(&self) -> u8 {
+    pub(in crate::game) fn raw(&self) -> u8 {
         MainInventorySlot::Bag(self.slot).as_raw()
     }
 }
 
 impl Participant<'_> {
-    fn snapshot(&self) -> Result<Snapshot, Error> {
+    pub(in crate::game) fn snapshot(&self) -> Result<Snapshot, Error> {
         let mut bag: Vec<_> = self
             .inventory
             .items()

@@ -138,7 +138,7 @@ fn the_roster_carries_the_notice_and_alliances_follow_it() {
         emblem: 0,
         flags: 0,
         members: vec![],
-        alliances: 0,
+        votes: vec![],
     };
     let head = b"\x09\0\0\0\x04\0Dawn\x02\x07\0\0\0";
     let tail = [0u8; 7];

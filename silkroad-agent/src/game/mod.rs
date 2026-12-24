@@ -44,6 +44,7 @@ pub(crate) mod attack;
 pub(crate) mod chest;
 pub(crate) mod combat_stats;
 mod damage;
+pub(crate) mod consignment;
 mod daylight;
 mod friends;
 pub(crate) mod guild_storage;
@@ -69,6 +70,7 @@ mod movement;
 #[cfg(feature = "riding-horses")]
 pub(crate) mod mounts;
 pub(crate) mod party;
+mod party_guide;
 pub(crate) mod revival;
 pub(crate) mod prompts;
 pub(crate) mod exchange;
@@ -81,11 +83,13 @@ pub(crate) mod recovery;
 mod scroll;
 mod spawn;
 pub(crate) mod starter_gear;
+pub(crate) mod stall;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
+mod target_support;
 mod unique;
-mod visibility;
+pub(crate) mod visibility;
 
 pub(crate) struct GamePlugin;
 
@@ -101,6 +105,10 @@ impl Plugin for GamePlugin {
         free_pvp::install(app);
         withdrawal::install(app);
         crafting::install(app);
+        stall::install(app);
+        consignment::install(app);
+        party_guide::install(app);
+        target_support::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

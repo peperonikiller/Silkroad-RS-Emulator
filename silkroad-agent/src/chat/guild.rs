@@ -17,13 +17,15 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
-use super::guild_extras::{guard, sheet::{self, Person, Sheet}};
+use super::guild_extras::{election::{self, Election}, guard, sheet::{self, Person, Sheet}};
 
 type States = HashMap<i32, (GuildState, Vec<GuildRow>, Sheet)>;
 /// Not a request. Tells the clients of some guilds what changed.
 const SYNC: u8 = u8::MAX;
 // Same as party invitations.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Before a failed `SYNC` runs again.
+const SYNC_RETRY: Duration = Duration::from_secs(5);
 
 struct Prompt {
     guild: u32,
@@ -68,6 +70,8 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
                 guard::STORAGE_IN_USE => 0x4c48,
                 guard::STORAGE_FILLED => 0x4c1b,
                 guard::ALLIED => 0x4c20,
+                guard::ELECTION if op == LEAVE => 0x4c38,
+                guard::ELECTION if op == REMOVE => 0x4c39,
                 _ => 0x4c06,
             },
         },
@@ -109,6 +113,10 @@ pub(super) struct Queue {
     sheets: HashMap<Entity, Sheet>,
     presence: sheet::Presence,
     stale: std::collections::BTreeSet<i32>,
+    // The guilds that the active `SYNC` reads.
+    syncing: Vec<i32>,
+    retry_at: Duration,
+    pub(super) elections: HashMap<u32, Election>,
 }
 
 impl Default for Queue {
@@ -126,6 +134,9 @@ impl Default for Queue {
             sheets: default(),
             presence: default(),
             stale: default(),
+            syncing: Vec::new(),
+            retry_at: Duration::ZERO,
+            elections: default(),
         }
     }
 }
@@ -138,6 +149,20 @@ impl Queue {
     /// Reads these guilds again and tells their online members what changed.
     pub(super) fn sync(&mut self, guilds: Vec<i32>) {
         self.stale.extend(guilds);
+    }
+
+    /// What the client of this member was sent last.
+    pub(super) fn sheet(&self, player: Entity) -> Option<&Sheet> {
+        self.sheets.get(&player)
+    }
+
+    pub(super) fn is_local(&self, player: Entity) -> bool {
+        self.local.contains(&player)
+    }
+
+    #[cfg(test)]
+    pub(super) fn remember_sheet(&mut self, player: Entity, sheet: Sheet) {
+        self.sheets.insert(player, sheet);
     }
 
     #[cfg(test)]
@@ -202,7 +227,7 @@ pub(super) struct Wallets<'w, 's> {
     disconnect: MessageWriter<'w, ClientDisconnectedEvent>,
 }
 
-async fn command(
+pub(super) async fn command(
     db: &mut PgConnection,
     actor: i32,
     op: u8,
@@ -264,6 +289,7 @@ async fn apply(
 /// The state of the online members after a change that was stored elsewhere.
 async fn reread(pool: sqlx::PgPool, guilds: Vec<i32>, online: Vec<i32>) -> Result<States, sqlx::Error> {
     let mut db = pool.acquire().await?;
+    let guilds = sheet::with_allies(&mut db, guilds).await?;
     let ids = audience(&mut db, &guilds, &online).await?;
     load(&mut db, ids, true).await
 }
@@ -296,6 +322,10 @@ async fn execute(
             None => command(db, actor, req.op, req.guild, &req.argument).await?,
         };
         guilds.extend(guilds_of(db, actor).await?);
+    }
+    if extras {
+        // The alliance page shows the level, the master and the size of each guild.
+        guilds = sheet::with_allies(db, guilds).await?;
     }
     ids.extend(audience(db, &guilds, &online).await?);
     let mut states = load(db, ids, extras).await?;
@@ -793,6 +823,17 @@ pub(super) fn handle(
                 return;
             },
             Ok(Ok(mut states)) => {
+                let changed: std::collections::BTreeSet<u32> = states
+                    .values()
+                    .filter(|(state, ..)| state.grade > 0)
+                    .filter(|(state, _, sheet)| {
+                        q.elections.get(&state.guild).is_some_and(|vote| !vote.same_people(sheet.people.keys()))
+                    })
+                    .map(|(state, ..)| state.guild)
+                    .collect();
+                for guild in changed {
+                    election::cancel(&mut q, guild, &players);
+                }
                 let queue = &mut *q;
                 for (&entity, prev) in &mut queue.last {
                     let Ok((client, p)) = players.get(entity) else { continue };
@@ -816,6 +857,14 @@ pub(super) fn handle(
                                 }
                             }
                         }
+                        if entity != actor
+                            && queue.elections.get(&state.guild).is_some_and(|vote| vote.knows(entity))
+                            && (state != *prev || sheet.needs_roster(queue.sheets.get(&entity)))
+                        {
+                            // A new roster would replace the vote on the screen.
+                            // The guild is read again when the vote ends.
+                            continue;
+                        }
                         let known = queue.sheets.insert(entity, sheet.clone());
                         if entity != actor && state == *prev && !sheet.needs_roster(known.as_ref()) {
                             if let Some(known) = known.filter(|_| !queue.local.contains(&entity)) {
@@ -833,7 +882,9 @@ pub(super) fn handle(
                                         m.status = u8::from(!online);
                                     }
                                 }
-                                sheet.send_roster(&state, members, client);
+                                let vote = queue.elections.get_mut(&state.guild);
+                                let votes = vote.map(|vote| vote.introduce(entity, now)).into_iter().collect();
+                                sheet.send_roster(&state, members, votes, client);
                             }
                         }
                         state.status.clear();
@@ -843,6 +894,14 @@ pub(super) fn handle(
             },
             err => {
                 tracing::error!(?err, "Guild request failed");
+                if q.active_op == SYNC {
+                    let guilds = std::mem::take(&mut q.syncing);
+                    q.stale.extend(guilds);
+                    q.retry_at = now + SYNC_RETRY;
+                } else if extras && q.active_op != REFRESH {
+                    // A lost acknowledgement can hide a change that was stored.
+                    q.stale.extend(directory.0.get(&actor).map(|guild| guild.0 as i32));
+                }
                 if let Ok((client, _)) = players.get(actor) {
                     if !q.local.contains(&actor) {
                         acknowledge(client, q.active_op, "");
@@ -892,13 +951,30 @@ pub(super) fn handle(
     }
     let online = || players.iter().map(|(_, p)| p.character.id as i32).collect();
     // Take turns, so that neither kind of work can hold up the other.
-    if !q.stale.is_empty() && (q.active_op != SYNC || q.jobs.is_empty()) {
-        let guilds = std::mem::take(&mut q.stale).into_iter().collect();
+    if !q.stale.is_empty() && now >= q.retry_at && (q.active_op != SYNC || q.jobs.is_empty()) {
+        let guilds: Vec<i32> = std::mem::take(&mut q.stale).into_iter().collect();
+        q.syncing.clone_from(&guilds);
         q.active_op = SYNC;
         q.active = Some((Entity::PLACEHOLDER, tasks.create_task(reread((**pool).clone(), guilds, online()))));
         return;
     }
-    if let Some((actor, req)) = q.jobs.pop_front() {
+    if let Some((actor, mut req)) = q.jobs.pop_front() {
+        if q.elections.contains_key(&req.guild) && !matches!(req.op, REFRESH | DECLINE) {
+            // The candidates stay the same until the vote ends.
+            if req.op == ACCEPT {
+                req.op = DECLINE;
+            } else {
+                let Ok((client, _)) = players.get(actor) else { return };
+                if q.local.contains(&actor) {
+                    let mut state = q.last.get(&actor).cloned().unwrap_or_default();
+                    state.status = guard::ELECTION.into();
+                    client.send(state);
+                } else {
+                    acknowledge(client, req.op, guard::ELECTION);
+                }
+                return;
+            }
+        }
         q.active_op = req.op;
         let Ok((_, p)) = players.get(actor) else { return };
         let id = p.character.id as i32;

@@ -355,6 +355,8 @@ impl InventoryOperationResponseData {
 pub enum ConsignmentErrorCode {
     #[silkroad(value = 0x700D)]
     NotEnoughGold,
+    #[silkroad(value = 0x701B)]
+    ListUnavailable,
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
@@ -715,7 +717,8 @@ pub struct ConsignmentItem {
     pub price: u64,
     pub deposit: u64,
     pub fee: u64,
-    pub end_date: u32,
+    /// Seconds since 1970. 00E0300D reads eight bytes.
+    pub end_date: i64,
 }
 
 impl ConsignmentItem {
@@ -727,7 +730,7 @@ impl ConsignmentItem {
         price: u64,
         deposit: u64,
         fee: u64,
-        end_date: u32,
+        end_date: i64,
     ) -> Self {
         ConsignmentItem {
             personal_id,

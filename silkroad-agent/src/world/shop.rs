@@ -9,7 +9,12 @@ pub(crate) struct ShopOffer {
     pub tokens: Vec<(u32, u64)>,
     pub units: u16,
     pub upgrade: u8,
+    pub guild_points: u32,
 }
+
+/// The guild recall scroll. The other goods for guild points serve guild
+/// mercenaries and the fortress war, which do not exist here.
+const GUILD_GOODS: [&str; 1] = ["9267"];
 
 pub(super) type Catalog = HashMap<(u32, u8, u8), ShopOffer>;
 
@@ -18,7 +23,9 @@ pub(super) fn catalog() -> Catalog {
     for line in include_str!("../../data/npc-shops-1696.tsv").lines().skip(1) {
         let cols = line.split('\t').collect::<Vec<_>>();
         assert_eq!(cols.len(), 10, "malformed NPC shop row: {line}");
-        if cols[6] == "-1" {
+        // The price policy of these goods asks for gold and guild points.
+        let guild_points = cols[9].strip_prefix("-1:").filter(|_| GUILD_GOODS.contains(&cols[3]));
+        if cols[6] == "-1" && guild_points.is_none() {
             // Unsupported currencies and item encodings are never gold purchases.
             continue;
         }
@@ -31,15 +38,16 @@ pub(super) fn catalog() -> Catalog {
             tokens: Vec::new(),
             units: cols[7].parse().unwrap(),
             upgrade: cols[8].parse().unwrap(),
+            guild_points: guild_points.map_or(0, |points| points.parse().unwrap()),
         };
         let cost = cols[4].parse::<u64>().unwrap();
-        let currency = cols[6].parse::<u32>().unwrap();
+        let currency = if guild_points.is_some() { 0 } else { cols[6].parse::<u32>().unwrap() };
         if currency == 0 {
             offer.gold = cost;
         } else {
             offer.tokens.push((currency, cost));
         }
-        if cols[9] != "-" {
+        if cols[9] != "-" && guild_points.is_none() {
             for extra in cols[9].split(',') {
                 let (id, value) = extra.split_once(':').unwrap();
                 offer.tokens.push((id.parse().unwrap(), value.parse().unwrap()));
@@ -65,6 +73,9 @@ mod tests {
         use silkroad_definitions::type_id::{ObjectItem, ObjectType};
         let items = crate::world::packed_test_items();
         let catalog = catalog();
+        let scroll = items.find_id(9267).unwrap();
+        assert!(scroll.common.type_id == silkroad_definitions::TypeId(3, 3, 12, 3));
+        assert_eq!(scroll.params[..3], [3_600_000, 30_000, 5]);
         for (key, offer) in &catalog {
             let product = items.find_id(offer.item_id).unwrap();
             assert!(product.common.service);
@@ -89,7 +100,12 @@ mod tests {
     #[test]
     fn merchant_catalog_preserves_slots_and_package_costs() {
         let catalog = catalog();
-        assert_eq!(catalog.len(), 5728);
+        // Eight guild managers sell the recall scroll besides the goods for gold and tokens.
+        assert_eq!(catalog.len(), 5728 + 8);
+        let scroll = &catalog[&(2021, 1, 0)];
+        assert_eq!((scroll.item_id, scroll.gold, scroll.guild_points), (9267, 100_000, 1_000));
+        assert!(scroll.tokens.is_empty());
+        assert!(!catalog.contains_key(&(2021, 1, 1)), "mercenary goods stay out");
         for (tab, first) in [(2, 38417), (3, 38423), (4, 38429), (5, 38498)] {
             assert_eq!(catalog[&(2009, tab, 0)].item_id, first);
             assert!((0..24).all(|slot| catalog.contains_key(&(2009, tab, slot))));

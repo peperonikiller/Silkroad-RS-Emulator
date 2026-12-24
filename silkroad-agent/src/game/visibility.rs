@@ -90,7 +90,8 @@ pub(crate) fn visibility_update(
 }
 
 pub(crate) fn player_visibility_update(
-    guilds:Res<crate::chat::guild::Directory>,
+    plates: Res<crate::chat::guild_extras::Plates>,
+    guilds: Res<crate::chat::guild::Directory>,
     mut query: Query<(&Client, &GameEntity, &mut Visibility), Without<Recovery>>,
     lookup: Query<
         (
@@ -108,7 +109,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            Option<&crate::game::free_pvp::FreePvp>,
+            (Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -119,7 +120,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, pvp)) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (pvp, stall))) =
                 lookup.get(added)
             {
                 let spawn_motion = || {
@@ -166,6 +167,7 @@ pub(crate) fn player_visibility_update(
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let (guild_name, guild_information) = plates.spawn_fields(added, guilds.0.get(&added));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::character(
                         entity.ref_id,
                         player.character.scale,
@@ -183,9 +185,9 @@ pub(crate) fn player_visibility_update(
                         state,
                         player.character.name.clone(),
                         PlayerKillState::None,
-                        String::new(),
-                        guilds.0.get(&added).map(|(id,name)| GuildInformation::new(*id,name.clone(),0,0,0,0)).unwrap_or_default(),
-                    )));
+                        guild_name,
+                        guild_information,
+                    ).with_stall(stall.map(|banner| banner.0.clone()))));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::monster(
