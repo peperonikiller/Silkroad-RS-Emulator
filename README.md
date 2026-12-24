@@ -8,6 +8,10 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 
 **Development priority** — get each interaction working with the official client, verify the result on the server, then bring the Rust client up to the same behavior. Read [AGENTS.md](AGENTS.md) before contributing. The F10 Item Mall is reserved for the final phase.
 
+## Academy and Honor
+
+[Local Academy testing](docs/academy.md) covers enrollment, graduation, Honor and the checks still needed with iSRO 1.696. Apply migration `20261228000003_academy_rewards.sql` before agent startup. Use paired builds on a disposable database for the optional rewards and panel.
+
 ## Current status
 
 The [local server console](tools/smc/README.md#local-windows-server) shows service health, sessions, pending logins and world rates. Open [localhost:17888](http://localhost:17888/) directly on the server PC to save settings, restart an idle game agent, send notices or manage offline characters. Search for items by name, code or ID and preview their icons before giving them to a player. Run migrations through `20261227000001_local_console.sql` first. This mode trusts users of that PC. Update the agent and Rust client together for companion packets and iSRO 1.696 notices.

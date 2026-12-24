@@ -1006,6 +1006,7 @@ fn compute_combat_damage(
         amount
     };
 
+    let amount = crate::game::academy::honor::damage(amount, attacker_status, target_status);
     let is_knockdown = kd_chance > 0 && rng.random_range(0u8..100) < kd_chance.min(100);
     let is_knockback = !is_knockdown && kb_chance > 0 && rng.random_range(0u8..100) < kb_chance.min(100);
 

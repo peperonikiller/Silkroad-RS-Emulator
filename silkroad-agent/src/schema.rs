@@ -26,6 +26,9 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261227000016_guild_history", "local_guild_election", "guild_id"),
     ("20261227000017_mail_sender", "personal_mail", "sender_id"),
     ("20261227000018_guild_election_winner", "local_guild_election", "winner"),
+    ("20261228000003_academy_rewards", "local_academy_member", "entry_level"),
+    ("20261228000003_academy_rewards", "local_academy_graduation", "pending_xp"),
+    ("20261228000003_academy_rewards", "local_academy_honor", "points"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -60,7 +63,7 @@ mod tests {
             .filter(|path| path.extension().is_some_and(|extension| extension == "sql"))
             .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
             // Later migrations belong to other work and need no entry here.
-            .filter(|name| ("20261227000002".."20261227000019").contains(&name.as_str()))
+            .filter(|name| ("20261227000002".."20261227000019").contains(&name.as_str()) || name == "20261228000003_academy_rewards")
             .collect();
         files.sort();
         // Nothing is there, so every file is named, once and in its order.

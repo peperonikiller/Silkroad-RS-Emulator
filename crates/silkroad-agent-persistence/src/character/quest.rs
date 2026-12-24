@@ -100,6 +100,7 @@ pub struct SavedProgression {
     /// settled rewards so that a crash cannot keep one without the other.
     pub stats: Option<SavedStats>,
     pub settled_quests: Vec<u32>,
+    pub academy_xp_applied: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -392,6 +393,12 @@ pub(super) async fn save_progression(
             .bind(stats.strength as i16)
             .bind(stats.intelligence as i16)
             .bind(stats.points as i16)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if progress.academy_xp_applied {
+        sqlx::query("UPDATE local_academy_graduation SET pending_xp=0 WHERE apprentice=$1 AND pending_xp>0")
+            .bind(character_id)
             .execute(&mut *tx)
             .await?;
     }

@@ -23,6 +23,9 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tokio::sync::oneshot::Receiver;
 
+mod graduation;
+pub(crate) mod honor;
+mod panel;
 mod matching;
 mod publish;
 mod requests;
@@ -212,7 +215,15 @@ fn look_up(
 }
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Academies>()
+    let local = std::env::var("SILKROAD_LOCAL_ACADEMY").as_deref() == Ok("1");
+    if local && std::env::var("SILKROAD_LOCAL_HONOR_TEST").as_deref() == Ok("1") {
+        app.add_systems(Update, honor::sync.after(requests::settle));
+    }
+    app.add_message::<PlayerInputEvent<PanelQuery>>()
+        .add_message::<graduation::GraduationXp>()
+        .add_systems(Update, graduation::grant_xp.after(requests::settle))
+        .add_systems(Last, panel::serve.before(crate::net::despawn_disconnected))
+        .init_resource::<Academies>()
         .add_message::<PlayerInputEvent<MentorPageRequest>>()
         .add_message::<PlayerInputEvent<AcademyFound>>()
         .add_message::<PlayerInputEvent<AcademyDisband>>()

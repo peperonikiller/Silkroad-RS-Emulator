@@ -257,6 +257,7 @@ fn a_reward_settled_at_login_awards_the_same_points_as_a_live_level_up() {
 
 fn loaded_character() -> WorldJoinCharacter {
     WorldJoinCharacter {
+        academy_xp: 0,
         id: 11,
         name: "Fixture".into(),
         race: silkroad_agent_persistence::CharacterRace::Chinese,

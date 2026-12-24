@@ -461,6 +461,7 @@ impl ProgressItem<'_, '_> {
                 intelligence: points.stats().intelligence(),
                 points: points.remaining_points(),
             }),
+            academy_xp_applied: self.quests.is_some_and(|journal| journal.academy_xp_applied),
             settled_quests: self.quests.map_or_else(Vec::new, QuestJournal::settled_rewards),
         }
     }
