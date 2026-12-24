@@ -59,6 +59,9 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `3908` kind `4` | Push | u32 key, u8 old place or `FF`, u8 new place, u8 votes of the new place | Read. The client checks the number of votes | `00DCB1D0` |
 | `3908` kind `5` | Push | u32 key, u32 milliseconds that remain | Read | `00DCB1D0` |
 | `7030` | Push | u32 number of the recall, u32 sender, u32 seconds of the progress bar | Read. Neither number may be 0 | `00DE4D20` |
+| `7025` kind `11` | Request | As every chat line. The text starts with `-guild): ` | Read | `00A758AF` |
+| `B025` | Reply | `1`, or `2` and u16 error, then u8 kind and u8 index. `200B` not allied, `200E` no right | Read | `00D99CB0` |
+| `3026` kind `11` | Push | text sender, UTF-8 text | Read | `00D9A3D0` |
 | `7031` | Request | the two numbers of `7030`, u8 `1` for yes | Read | `00D404A0` |
 | `B031` | Reply | `1`, or `2` and u16 error | Read | `00DE4C00` |
 
@@ -66,6 +69,8 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 
 - Each request is one database transaction behind the lock that all guild commands use. It reads rank, rights, level and points again.
 - Rights are the check boxes of the client: `1` invite, `2` expel, `4` titles, `8` storage, `16` notice. The client tests `1`, `2`, `4` and `16` in `00EB7920`. That `8` means storage follows from the order of the boxes.
+- **Alliance chat.** A line that starts with `%` goes to all online members of all allied guilds. The writer needs the right `4`. The same box gives titles. The client has one box for both: it is in the column "Name", and `00EA8950` counts the members who have it as "union chatting people" out of 12 (`00EA97D0`). A change that would give it to more than 12 members, the master included, is refused with `4C4B`. A guild that already has more keeps them.
+- The client prints `sender(Union` and then the text, so the text itself carries the guild name. The server writes this name again. Nobody can speak for another guild, and a client that sends the bare text also works.
 - After a stored change the server reads the guild again and sends each online member only what differs from the last state that client received.
 - **Points.** The client asks "Will you exchange SP into GP", so the source is skill points, one to one. The points leave the player and reach the guild in one transaction. The live balance changes only after the commit, so a refusal needs no refund. Until the result is known, no save writes the skill points or masteries of the player, and learning, skill withdrawal and a second contribution are refused. If the commit is not confirmed, the player is disconnected without writing a balance. The next login shows what the database stored. Skill points gained in that short time are lost in this case, and also when the player logs out before the result arrives.
 - **Level.** The master raises the level at the guild manager. The client tables at `0146A8B8` and `0146A8C8` give the cost.
@@ -113,6 +118,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - A title has at most 12 letters or digits. A notice title has at most 64 units. The notice has at most 1,023, which is the size of the client window.
 - Too few skill points are refused with the general text `4C1B`. The client has no text for that case. The same text answers disbanding with a filled storage.
 - One account can send 5 requests in a row and then one per second.
+- The clean-up, the length, the rate and the item links of the alliance chat are those of every other channel. The block list has no effect, as in the guild chat.
 
 ## Left unhandled
 
@@ -123,10 +129,10 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `7110`, `7112`, `7113`, `7114` | Guild war | The layouts are known, but a war only has a purpose with fights between guilds. PvP stays limited to free PvP |
 | `7259` | Reset of mercenary abilities | There are no guild mercenaries |
 | `347F`, `74F8` | Guild crest | The client uploads the picture to a separate file server and loads it from there. That needs such a host and its address |
-| Union chat | Right `10000000h` | Not part of the requests on this page |
 
 ## Known gaps
 
+- `00EB7920` also tests the right `10000000h`, which opens the page with the rights. No box sets it and the server never sends it. The page opens for every member anyway.
 - An allied guild that gains a level receives a new roster instead of the short level message, because the alliance list contains the level.
 - While a vote runs, a change of the alliance reaches the members who follow the vote only at the end. A new roster would replace the vote on their screen.
 - `3100` takes the guild away from a character in view. Whether the client also hides the old title at once was not seen in the code.
@@ -151,3 +157,4 @@ Use a copy of the database. Turn the switch on and restart the agent.
 12. Look at the history at the guild manager after raising the level and after buying a recall scroll.
 13. Start a vote with three members. Let one log in only after the start. Vote, change a vote and wait 10 minutes. Try to leave during the vote. Try a second vote afterwards. Repeat it with the master in the guild storage when the vote ends. The storage must close within about a minute, and then the winner must become master. Check what the vote window shows in between.
 14. At guild level 5, use the recall scroll outside a town, then in a town. Let one member agree, one decline and one agree and walk away.
+15. Form an alliance. Give the right in the column "Name" to one member. Write `%hello` with the master, with this member and with one who has no right. Both guilds must see the first two lines with the right guild name. The third writer must read that the authority is missing. Write it once without an alliance.

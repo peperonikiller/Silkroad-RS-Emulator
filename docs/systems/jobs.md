@@ -74,7 +74,8 @@ Nothing changed. Hunters and thieves cannot attack each other because of their j
 - **Twenty seconds after a fight.** The client has a message for it (`1848`). The server does not record when a fight ended.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0.
 - A new alias costs a permit, see [renaming](renaming.md).
-- The party window and private messages still use the real name.
+- The party window and every chat channel still use the real name.
+- An alias with letters outside ASCII gets no answer, because the client sends it in its own code page.
 
 ## Test with the official client
 

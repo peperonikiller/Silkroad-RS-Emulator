@@ -22,7 +22,7 @@ Any new way to move items out of a bag must refuse `companions::is_used_scroll` 
 
 ## Verification
 
-VERIFY
+After the last merge: agent 432 passed, 0 failed, 75 ignored. Protocol with `v657` 160 passed. The full schedule, the riding test, the tests with the local game data and the checks with and without the cargo features pass.
 
 No database was available, so the ignored database tests did not run. Neither client was tested.
 

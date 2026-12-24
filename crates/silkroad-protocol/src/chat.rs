@@ -27,8 +27,9 @@ pub enum ChatTarget {
     Academy,
     #[silkroad(value = 7)]
     Notice,
-    /// The client can write this kind like party chat (00880870). When it does
-    /// so is unknown. It must be readable, or the player is disconnected.
+    /// A line that starts with `^` (00A72B52). The client asks for a party first
+    /// and shows it as "Party", like kind 4. Who should read it is unknown. It
+    /// must be readable, or the player is disconnected.
     #[silkroad(value = 18)]
     Unidentified,
 }
@@ -116,6 +117,12 @@ pub enum ChatErrorCode {
     WhisperMuted,
     #[silkroad(value = 0x2008)]
     InvalidCommand,
+    /// "Cannot use the Ally Chat because the selected guild is not your ally."
+    #[silkroad(value = 0x200b)]
+    NotAllied,
+    /// "You do not have union chatting authority, so you cannot chat."
+    #[silkroad(value = 0x200e)]
+    NoUnionChatRight,
 }
 
 #[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
@@ -288,6 +295,19 @@ mod tests {
             },
             &[2, 7, 1, 0, 2, 0, b'B', b'o', 2, 0, b'h', b'i'],
         );
+    }
+
+    /// 00D9A3D0 reads both kinds as sender and text, 00D99CB0 the codes.
+    #[test]
+    fn alliance_and_academy_lines_carry_the_sender_name() {
+        for (kind, source) in [(11, ChatSource::union("Bo".into())), (16, ChatSource::academy("Bo".into()))] {
+            let expected = [kind, 2, 0, b'B', b'o', 2, 0, b'h', b'i'];
+            crate::codec_test::exact(0x3026, ChatUpdate::new(source, "hi".into()), &expected);
+        }
+        for (code, low) in [(ChatErrorCode::NotAllied, 0x0b), (ChatErrorCode::NoUnionChatRight, 0x0e)] {
+            let reply = ChatMessageResponse::new(ChatMessageResult::error(code), ChatTarget::Union, 7);
+            crate::codec_test::exact(0xb025, reply, &[2, low, 0x20, 11, 7]);
+        }
     }
 
     /// The length counts bytes, also for text outside ASCII.

@@ -8,6 +8,11 @@ use skrillax_serde::*;
 /// Member rights beyond `CAN_INVITE` and `CAN_REMOVE`. The order is that of the
 /// check boxes in `ifguildgrantpowerslot.txt`. 00EB7920 tests 1, 2, 4 and 16.
 pub const CAN_TITLE: i32 = 4;
+/// The same box. 00EA8DD0 sets bit 4 for its third box and counts the members
+/// with that bit (00EA8950) as "union chatting people" (00EA97D0).
+pub const CAN_UNION_CHAT: i32 = CAN_TITLE;
+/// 00EA97D0 shows this as the most members with [`CAN_UNION_CHAT`], the master included.
+pub const UNION_CHAT_LIMIT: usize = 12;
 pub const CAN_STORE: i32 = 8;
 pub const CAN_NOTICE: i32 = 16;
 

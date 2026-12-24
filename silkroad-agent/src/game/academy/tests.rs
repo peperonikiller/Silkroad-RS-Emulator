@@ -108,7 +108,7 @@ fn game(levels: [u8; 6]) -> Game {
     Game { app, people, _runtime: runtime }
 }
 
-fn group(revision: i32, seats: &[(u32, AcademyRole)]) -> Group {
+pub(super) fn group(revision: i32, seats: &[(u32, AcademyRole)]) -> Group {
     Group {
         id: 7,
         revision,

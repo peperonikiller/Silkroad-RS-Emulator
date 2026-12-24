@@ -60,13 +60,14 @@ When a deleted character is finally gone, its place is free. If it was the guard
 - An invitation or application ends after 30 seconds. A guardian answers one application at a time.
 - A listing is only shown while its guardian is online. Ten rows per page.
 - Positions are sent every 2 seconds.
+- Academy chat: a line that starts with `&` (chat kind 16, written by 00A728C0, read by 00D9A3D0 as sender and UTF-8 text). It goes to all online members. No rank is needed, because the client only checks that the writer is in an academy (0070F550). Clean-up, length, rate and item links are those of every other channel, and the block list has no effect, as in the guild chat. Without an academy the writer gets the failure code 3.
 
 ## Not handled
 
 - 7478, the ranking, and the honour points and grades. The guide names some values, but not the evaluation points that order the list. The grade is always 0.
 - 7483, the academy buff. The guide describes it, but the meaning of the wire values and how the stored time is spent are not established.
 - The rating in 7475 is read and not kept, because its effect is unknown.
-- The honour shop and the academy chat.
+- The honour shop.
 - Error texts for job suits. The academy does not look at the outfit.
 
 ## Test with the official client
@@ -78,3 +79,4 @@ When a deleted character is finally gone, its place is free. If it was the guard
 5. Publish a listing for apprentices. Apply with a third character, accept, then delete the listing.
 6. Try to leave, to ban and to disband. Each must be refused with the text for its waiting time.
 7. Restart the server. The academy must be unchanged.
+8. Write `&hello` with the guardian and with an apprentice. All members must see it, and nobody else.
