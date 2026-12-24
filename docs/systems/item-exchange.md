@@ -1,0 +1,91 @@
+# Item coupons at Gori
+
+Switch: `item-extras` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply and the NPC menu looks as before.
+
+A player trades a coupon for an item at Magic POP Guide Gori (`NPC_CH_GACHA_OPERATOR`). It needs no migration. It has not been tested with the official client or against a database yet. The second half of this page describes the gemstone window (`758A`, `758B`), which is not built.
+
+## Messages
+
+"Read" means that the layout was read completely from the client function at the given address. All numbers are little endian. Slots are raw bag slots, so the first bag slot is 17.
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| `B045` | Reply | NPC menu bit `29` shows "Exchange items." | Read | `00D1B782` |
+| none | none | The client opens window `10A` by itself. No request tells the server | Read | `00EC5930` |
+| `7591` | Request | u32 group, u8 slot of the coupon. A coupon with a choice adds a u32 item | Read | `00EC5BDE` |
+| `B591` | Reply | `1`, u8 slot, u16 coupons left | Read | `00EC4740` |
+| `B591` | Reply | `2`, u16 error. The texts are those of `B034` (`00CD6ED0`) | Read | `00EC4740` |
+
+`B591` only changes the coupon. The new item comes first, in a `B034`.
+
+## Data
+
+Both tables are in `server_dep/silkroad/textdata` of `Media.pk2`. The client loads them at `0090C750`.
+
+| Table | Columns |
+| --- | --- |
+| `refgift_exchangecoupon.txt` | in use, group, coupon item, mode. Mode 2 draws an item, mode 3 lets the player choose, mode 1 has one coupon and no items |
+| `refgift_exchangeitem.txt` | group, item, amount (always 1), choice flag, percent, kind, properties |
+
+The column names are inferred from the values and from how the client uses them. The percents of every drawn group add up to 100.
+
+## Rules
+
+- The player must be alive, loaded and free, and an NPC with this menu entry must be within 500 units. The request does not name the NPC.
+- The coupon must be in the bag, belong to the named group and be in use. A choice must name an item of that group.
+- One request uses one coupon. The coupon and the new item are one transaction. The bag stays locked until it is stored, and the player sees nothing before that.
+- The new item needs room beside the coupon, even if it is the last one. The client empties the slot of the coupon after the item has arrived.
+- For a drawn item there must be room for every possible result. So a full bag never says what the result would have been.
+- There is no fee and no daily limit. The client and the tables have neither.
+
+| Group | Result | State |
+| --- | --- | --- |
+| 1 to 8 | Elixirs, 50 percent each | Works |
+| 9 to 12, 14 to 17 | Magic and attribute stones | Works |
+| 23 | Enhancers | Works |
+| 24 | Avatar dresses | Works |
+| 37 | Weapons of degree 9 with +7 (`<O:7>`) | Works |
+| 19 to 22, 25 to 28 | Equipment of degree 12, kind 1 | Refused. The meaning of kind 1 is not known. It may stand for other stats or blue options |
+| 39, 40 | Dragon flags with `<M:strv,1,9><M:intv,1,9>` | Refused. It is not known which of the numbers is the option and which its value |
+| 13, 18, 38 | No items in the table | Refused, as in the client |
+
+## Local choices
+
+| Rule | Value |
+| --- | --- |
+| Stats of new equipment | The lowest, as for equipment from a merchant |
+| Assimilation of new stones | Rolled as for every new stone |
+| Error for a wrong request | `183E` |
+
+## Gemstone window, not built
+
+Window `109` (`NIFEquipTranslationWnd`) opens by itself from NPC menu bit `33` (`00D2B060`, `00E7C640`).
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| `758A` | Request | u32 NPC, u8 slot of the gemstone `40082` (`ITEM_ETC_CHARGE_GOLD`) | Read | `00E7CB1E` |
+| `B58A` | Reply | `1`, or another value and a u16 error | Read | `00E7D010` |
+| `758B` | Request | u32 NPC, u8 slot, u32 wanted item | Read | `00E7C9BE` |
+| `B58B` | Reply | `1` and a u8 that is probably the slot, or another value and a u16 error | Layout read, meaning inferred | `00E7D060` |
+
+`758A` appraises a gemstone for gold. `758B` turns a weapon or armour piece into another kind of the same series. The client gives this much for `758B`: the fee is 15 percent of the price in the item data (`00E7B5B0`, factor at `014B9894`), the item must have no plus and be of degree 15 at most, and the possible targets follow from the item code (`004E9B2A` to `004EA129`).
+
+Missing for `758A`:
+
+- How much gold a gemstone gives, and with which chances. The client only has five verdict texts (`UIIT_STT_TC_APPRAISAL_*`).
+- When the appraisal closes for the day and how often a player may use it. The client only has the text for "closed".
+
+Missing for `758B`:
+
+- What the new item keeps: stats, durability, blue options and sockets.
+
+Missing for both: which NPC has menu bit `33`.
+
+## Test with the official client
+
+1. Give a test character an elixir coupon (group 1 to 8) and a weapon coupon (group 37). Leave two bag slots free.
+2. Talk to Gori and choose "Exchange items.". The window must open.
+3. Put in the elixir coupon and confirm. One elixir appears and one coupon is gone.
+4. Put in the weapon coupon, choose a weapon and confirm. It must have +7.
+5. Fill the bag and try again. The client must say that the bag is full, and the coupon stays.
+6. Log in again and compare the bag.

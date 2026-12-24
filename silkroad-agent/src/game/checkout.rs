@@ -38,6 +38,7 @@ pub(in crate::game) enum Receipt {
     },
     Withdrawal(crate::game::withdrawal::Reply),
     Crafting(crate::game::crafting::Reply),
+    ItemExchange(silkroad_protocol::item_exchange::ItemExchangeReply),
 }
 
 impl Receipt {
@@ -56,6 +57,7 @@ impl Receipt {
             Self::Alchemy { reply, .. } => reply.send(client),
             Self::Withdrawal(reply) => reply.send(client),
             Self::Crafting(reply) => reply.send(client),
+            Self::ItemExchange(reply) => client.send(reply),
             Self::Spirit(used) => client.send(used),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
@@ -82,6 +84,7 @@ impl Receipt {
             Self::Alchemy { reply, .. } => reply.reject(client),
             Self::Withdrawal(reply) => reply.reject(client),
             Self::Crafting(reply) => reply.reject(client),
+            Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),

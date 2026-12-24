@@ -203,9 +203,9 @@ fn announce(
     }
 }
 
-type Occupied = (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<Recovery>);
+pub(in crate::game) type Occupied = (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<Recovery>);
 
-fn free(player: &Player, health: &Health, (returning, casting, travelling): (bool, bool, bool)) -> bool {
+pub(in crate::game) fn free(player: &Player, health: &Health, (returning, casting, travelling): (bool, bool, bool)) -> bool {
     player.character.state == SpawningState::Finished && !health.is_dead() && !returning && !casting && !travelling
 }
 
