@@ -94,7 +94,12 @@ pub enum BlockReason {
     #[silkroad(value = 2)]
     AccountInspection,
     #[silkroad(value = 1)]
-    Punishment { reason: String, end: ExpandedSilkroadTime },
+    Punishment {
+        /// Reader 00585E00 takes UTF-16 here (00586212, 005B1870).
+        #[cfg_attr(feature = "v657", silkroad(size = 2))]
+        reason: String,
+        end: ExpandedSilkroadTime,
+    },
 }
 
 impl BlockReason {
@@ -633,6 +638,19 @@ mod tests {
             bytes.as_ref(),
             &[2, 9, 0, b'1', b'2', b'7', b'.', b'0', b'.', b'0', b'.', b'1', 0xbd, 0x32]
         );
+    }
+
+    #[cfg(feature = "v657")]
+    #[test]
+    fn the_reason_for_a_blocked_account_is_wide_text() {
+        use chrono::TimeZone;
+        let end = chrono::Utc.with_ymd_and_hms(2099, 12, 31, 23, 59, 59).unwrap().try_into().unwrap();
+        let reason = BlockReason::punishment("No".into(), end);
+        let response = LoginResponse::error(SecurityError::Blocked { reason });
+        let mut bytes = skrillax_serde::__internal::bytes::BytesMut::new();
+        response.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+        assert_eq!(&bytes[..9], &[2, 2, 1, 2, 0, b'N', 0, b'o', 0]);
+        assert_eq!(bytes.len(), 9 + 16, "six u16 and one u32 follow");
     }
 
     #[test]

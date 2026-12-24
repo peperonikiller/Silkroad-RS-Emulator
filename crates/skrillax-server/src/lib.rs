@@ -1,4 +1,5 @@
 use kanal::{bounded, unbounded, AsyncReceiver, AsyncSender, ReceiveError, Receiver, SendError, Sender};
+use skrillax_packet::PacketError;
 use skrillax_stream::handshake::ActiveSecuritySetup;
 use skrillax_stream::packet::SerdeContext;
 use skrillax_stream::registry::PacketRegistry;
@@ -267,6 +268,7 @@ impl Connection {
         let last_length = frame_length.clone();
         reader.on_after_read(move |frame, _| last_length.store(frame.data().len(), Ordering::Relaxed));
         let mut unknown = LogLimit::default();
+        let mut unreadable = LogLimit::default();
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => {
@@ -293,6 +295,16 @@ impl Connection {
                             if let Some(suppressed) = unknown.permit(std::time::Instant::now()) {
                                 let length = frame_length.load(Ordering::Relaxed);
                                 warn!(opcode = %format_args!("{opcode:#06x}"), length, suppressed, "Encountered unknown opcode.");
+                            }
+                            continue;
+                        },
+                        // The frame is complete and already removed, so the next packet is
+                        // intact. A name with letters outside ASCII arrives in the code page
+                        // of the client and ends here. That must not end the session.
+                        Err(InStreamError::PacketError(PacketError::SerializationError(error))) => {
+                            if let Some(suppressed) = unreadable.permit(std::time::Instant::now()) {
+                                let length = frame_length.load(Ordering::Relaxed);
+                                warn!(%error, length, suppressed, "Ignored a packet that could not be read.");
                             }
                             continue;
                         },

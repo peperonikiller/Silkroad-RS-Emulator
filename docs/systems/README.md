@@ -10,7 +10,7 @@ A system that passes with the official client can be turned on by default in a l
 - **Inferred:** the size is certain and the meaning comes from nearby code, text or game data.
 - **Unknown:** listed as unknown. The server does not send or accept a guess.
 
-A short reply is dangerous. When the official client reads past the end of a message it logs an assertion, keeps the old value of the field and continues (`006D85C0`, `005A4F60`). It then works with wrong data and can crash, for example on a missing object. A reply must contain every field its handler reads. A request that the server cannot decode closes the player's connection.
+A short reply is dangerous. When the official client reads past the end of a message it logs an assertion, keeps the old value of the field and continues (`006D85C0`, `005A4F60`). It then works with wrong data and can crash, for example on a missing object. A reply must contain every field its handler reads. The server skips a request that it cannot decode and logs a warning, so the player gets no answer to it.
 
 ## When a character is deleted
 
