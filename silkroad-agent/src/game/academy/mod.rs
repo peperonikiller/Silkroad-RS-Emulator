@@ -115,6 +115,18 @@ impl Academies {
         self.groups.values().find(|group| group.seat(character).is_some())
     }
 
+    /// Everybody in the academy of this character, also who is offline.
+    pub(crate) fn classmates(&self, character: u32) -> Option<Vec<u32>> {
+        Some(self.of(character)?.seats.iter().map(|seat| seat.character).collect())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn admit_for_test(&mut self, characters: &[u32]) {
+        let seats: Vec<_> = characters.iter().map(|&id| (id, silkroad_protocol::academy::AcademyRole::Assistant)).collect();
+        let group = tests::group(1, &seats);
+        self.groups.insert(group.id, group);
+    }
+
     /// The academy that this character leads.
     fn led_by(&self, character: u32) -> Result<&Group, u16> {
         let group = self.of(character).ok_or(reason::NOT_A_MEMBER)?;
