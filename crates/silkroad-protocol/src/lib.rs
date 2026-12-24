@@ -11,6 +11,7 @@ pub mod community;
 pub mod companions;
 pub mod gm;
 pub mod exchange;
+pub mod free_pvp;
 pub mod inventory;
 pub mod item_chest;
 pub mod magic_pop;

@@ -1,0 +1,68 @@
+# Free PvP
+
+Switch: `free-pvp` under `[game.systems]`. While it is off, the request is ignored without a reply and no player can hurt another.
+
+It lets players choose a team and fight players of other teams outside towns. It has not been tested with the official client yet.
+
+## Messages
+
+"Read" means that the layout was read completely from the client function at the given address. All numbers are little endian.
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| `7516` | Request | u8 team. `0` leaves | Read | `00D3FA30` |
+| `B516` | Reply and push | `1`, u32 unique ID, u8 team, or `2` and u16 error | Read | `00DE2920` |
+| `3041` | Push | u32 unique ID, u8 kind `2`, u8 action `1`, u8 seconds | Read | `00DB6ED0` |
+| `3042` | Push | u32 unique ID, u8 kind `2` | Read | `00DB72D0` |
+
+The cape byte in a character's spawn data shows the team to players who arrive later.
+
+Errors: `8006` cannot start, `8008` cannot leave, `800A` cannot change the team.
+
+## Teams
+
+The Action window has a free PvP panel with five buttons (`00E8B270` to `00E8BE30`) and one to leave (`00E8AF00`). No item is needed.
+
+| Team | Cape |
+| --- | --- |
+| 1 | Red |
+| 2 | Black, called gray in the server |
+| 3 | Blue |
+| 4 | White |
+| 5 | Yellow |
+
+The team matters. The client only lets you attack a player when both have a team and the teams differ, or when both are yellow (`00A0D860`). The server uses the same rule.
+
+## Rules
+
+- A player can hurt another only if both have a team, the teams allow it and neither stands in a town. The server checks this in `hostile_action_allowed`.
+- The check runs at the request, on the way to the target, at each swing, for area hits, repeated pulses, auras and summoned hawks, and again when damage is applied. A hit that is under way is lost when the target reaches a town or leaves free PvP.
+- Damage over time from a player ends when the two may no longer fight. Damage over time from monsters goes on.
+- A change takes effect after a countdown. Until then the old state counts, so nobody can leave a fight at once. Another request during the countdown cancels it. Death and teleports cancel it too.
+- Party members can attack each other directly if their teams allow it. Area effects spare the party.
+- The loser loses no items, no EXP and no durability. The winner gets no loot, EXP, quest credit, berserk points or unique kill.
+- The team stays after death and after a teleport. It is off after a new login.
+- Monsters behave as before.
+
+## Local choices
+
+- The countdown takes 10 seconds in both directions. The client shows any number the server sends.
+- After a cancelled countdown the next request waits one second.
+- Area effects spare the party. The client has no party rule for free PvP.
+- Weapons and armour do not wear in a fight between players.
+
+## Unknown
+
+- The original countdown length and whether the original server refuses a change during combat.
+- A player who arrives during a countdown does not see it. The spawn data has a byte for it, which the server leaves at 0.
+- The server has no reflected damage. If it is added, it must pass the same check.
+
+## Test with the official client
+
+1. Turn the switch on and restart the agent. Take players A, B and C outside a town.
+2. A chooses red. A, B and C see the countdown and then the red cape.
+3. B chooses blue. A and B can attack each other. C cannot attack either.
+4. A walks into a town while B attacks. The damage stops, also from poison and burns.
+5. A dies. The bag, the EXP and the durability stay the same. A comes back and still wears the cape.
+6. C logs in again near A and sees the cape. A logs in again and wears none.
+7. A chooses red twice in a row. The countdown stops.

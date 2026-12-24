@@ -394,6 +394,7 @@ pub(crate) struct RecoveringPlayer {
     quest_session: &'static mut QuestSession,
     macro_session: &'static mut MacroSession,
     pets: Option<&'static super::companions::PetKeeper>,
+    pvp: &'static super::free_pvp::FreePvp,
 }
 
 // A death in the same tick as the teleport request can still reach this point
@@ -486,6 +487,7 @@ pub(crate) fn finish_reset(
             &character,
             &player.player.user,
             player.player.preferences.guide_flags,
+            player.pvp.team(),
             player.inventory,
             &player.position,
             &player.agent,
