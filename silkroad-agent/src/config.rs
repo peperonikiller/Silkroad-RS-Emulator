@@ -71,6 +71,9 @@ pub(crate) struct GameConfig {
     /// Systems that have not passed a test with the official client yet.
     #[serde(default)]
     pub(crate) systems: SystemsConfig,
+    /// The fights in the dungeons. Without them every dungeon is closed.
+    #[serde(default)]
+    pub(crate) dungeons: crate::game::instance::DungeonConfig,
     #[serde(default)]
     pub(crate) events: crate::game::events::config::EventsConfig,
     #[serde(default)]

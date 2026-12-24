@@ -15,6 +15,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `7461`, `7462`, `7463` | Stall network: search, close, buy | see [stalls](stalls.md) | stall network window, `00D48AC0`, `00D48BA0`, `00D48990` | `B461`, `B462`, `B463` | read. See [stalls](stalls.md) |
 | `7602` | Wears a title, or links titles in chat | u8 1, u32 title; or u8 2, chat kind, text recipient (kind 2), u8 count, u32 each | title window `00F63CB0`, `00F63DB0`, chat `00A74140` | `B602` | read. See [titles](titles.md) |
 | `7539` | Party location pin | u16 region, three f32 | world map, `00F98A96` | `B539`, others get `3540` | read. See [party guide](party-guide.md) |
+| `7519`, `751D` | Party members for a dungeon call, and leaving a dungeon | u32 NPC | NPC menu entries 3D and 3E, `00D48EF0`, `00D491B0` | `B519`, `B51D` | read. See [dungeon calls](dungeon-calls.md) |
 | `74D3` | Battle arena, register or cancel | u8 2 to cancel; or u8 1, u8 type, u8 rule and member IDs | NPC menu entry 3A, `00D2E32F`, `00E40350` | `34D2` | read. See [battle arena](battle-arena.md) |
 
 ## Belongs to a missing system
@@ -29,8 +30,6 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `74B2` | Capture the flag, register or cancel | empty | NPC menu entry 38, `00D2E18E` | `34B1`. See [capture the flag](capture-the-flag.md) | Flag event |
 | `74DF` | List of temple points | u8 0, u32 NPC; or u8 1 | temple NPC, `00D47CD0` | `B4DF`: u8, two groups of nine u8, u32, u32; or 1, u8 | See [Egypt temple](egypt-temple.md) |
 | `74E0` | Refreshes temple points | empty | temple window, `00D47C30` | `B4E0`: four u32 | See [Egypt temple](egypt-temple.md) |
-| `7519` | Summons party members | u32 NPC | NPC menu entry 3D, `00D48EF0` | `B519`: 1, u8 count, rows of u32, u8, u8, u16; or u16 code | Party summon, with `751A` and `751C` |
-| `751D` | Leaves a dungeon | u32 NPC | NPC menu entry 3E, `00D491B0` | `B51D`: 1; or u16 code | Dungeons |
 | `7581` | Locks or unlocks an item | u8 bag position | item lock tool, `00885220` | `B581`: u16 1, u8 position; or u16 2, u16 code | Item lock, with `7580` and `7583` |
 | `7586` | Opens an information or survey page | empty | `00AA3630`, `00F57120` | `B586`: 1, text | Web pages. Nothing waits for it |
 | `759D` | Confirms a monster transformation | empty | message box, `00D49700` | no handler found | Transformation event |

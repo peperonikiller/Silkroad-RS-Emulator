@@ -129,6 +129,7 @@ pub(super) fn tick(
         }
         let source_id = *sid;
         let town = is_town(from.location().region());
+        let from_copy = from.copy_number();
         let Ok((id, mut hp, mut mp, to, player, mob, status)) = q.get_mut(target) else {
             return false;
         };
@@ -165,7 +166,7 @@ pub(super) fn tick(
             },
             Effect::Hit(src, dst, hit, threat_pct, instance) => {
                 let ticks = due(now, &mut p.next, p.step, &mut p.left);
-                if !(mob || player && fighters.allowed(source, target)) || src.1 != source_id || dst.1 != *id || town || is_town(to.location().region()) {
+                if from_copy != to.copy_number() || !(mob || player && fighters.allowed(source, target)) || src.1 != source_id || dst.1 != *id || town || is_town(to.location().region()) {
                     return false;
                 }
                 for _ in 0..ticks {

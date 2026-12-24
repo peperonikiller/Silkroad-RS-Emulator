@@ -31,7 +31,6 @@ use crate::persistence::{HeldForReload, ProgressionWrites, VitalWrites, WriteOut
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_data::DataEntry;
 use silkroad_data::skilldata::SkillParam;
 use silkroad_definitions::rarity::EntityRarityType;
@@ -131,7 +130,7 @@ pub(crate) fn handle_inventory_input(
         false
     });
     gold_drops.finish(|position, amount| {
-        let mut spawn = SpawnDrop::new(loot.gold_item(amount), position.location(), None);
+        let mut spawn = SpawnDrop::new(loot.gold_item(amount), &position, None);
         spawn.fallback_y = position.as_protocol().pos_y;
         item_spawn.write(spawn);
     }, |request, outcome, hold| {
@@ -201,7 +200,7 @@ pub(crate) fn handle_inventory_input(
                     && requested.is_none_or(|id| lookup.get_entity_for_id(id) == Some(opened))
                     && npcs.get(opened).is_ok_and(|(npc_pos, npc, _)| {
                         (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) != 0
-                            && npc_pos.position().distance2(position.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ
+                            && npc_pos.gap_to(position) < MAX_SHOP_INTERACTION_DISTANCE_SQ
                     })
             })
         };
@@ -882,6 +881,8 @@ pub(crate) fn handle_item_use_input(
             let result = if channeling || pending_return_point || goals.has_goal() || status.is_action_blocked()
                 || type_id != event.input.type_id || raw_slot != event.input.slot {
                 Err(INVALID_ITEM)
+            } else if position.copy_number() != 0 {
+                Err(super::companions::NO_VEHICLE_IN_DUNGEON)
             } else {
                 inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM).and_then(|slot|
                     rides.summon(event.player, *game_entity, &mut inventory, slot, level.current_level(),
@@ -1129,7 +1130,7 @@ pub(crate) fn handle_item_use_input(
                                 rarity: EntityRarityType::Normal.into(),
                             },
                             health: Health::new(hp),
-                            position: Position::new(flower_pos, spawn_pos.rotation()),
+                            position: spawn_pos.beside(flower_pos, spawn_pos.rotation()),
                             entity: GameEntity {
                                 unique_id: flower_unique_id,
                                 ref_id: structure_ref_id,

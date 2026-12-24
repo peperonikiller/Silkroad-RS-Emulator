@@ -734,6 +734,9 @@ pub enum GameNotification {
     UniqueSpawned { ref_id: u32 },
     #[silkroad(value = 0xc06)]
     UniqueKilled { ref_id: u32, player: String },
+    /// "After %d minute, instance dungeon will vanish." (00D9E880)
+    #[silkroad(value = 0xc1a)]
+    DungeonCloses { minutes: u8 },
 }
 
 impl GameNotification {

@@ -19,13 +19,18 @@ pub(crate) struct VitalSnapshot {
 }
 
 impl VitalSnapshot {
+    #[cfg(test)]
+    pub(crate) fn place_for_test(&self) -> GlobalPosition {
+        self.position
+    }
+
     pub(super) fn skip_balance(&mut self) {
         self.gold = None;
     }
 
     pub(crate) fn new(position: &Position, health: &Health, mana: &Mana, gold: &GoldPouch) -> Self {
         Self {
-            position: position.position(),
+            position: position.saved(),
             heading: position.rotation(),
             hp: health.current_health,
             mp: mana.current_mana,

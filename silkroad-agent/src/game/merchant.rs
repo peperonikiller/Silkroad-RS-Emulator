@@ -18,7 +18,7 @@ pub(in crate::game) fn shop_id(
     let (position, npc, entity) = npcs.get(id).ok()?;
     (npc.menu == NpcMenu::Shop
         && npc.option_mask & (1u64 << NPC_MENU_BIT_SHOP) != 0
-        && position.position().distance2(player.position().0) < MAX_SHOP_INTERACTION_DISTANCE_SQ)
+        && position.gap_to(player) < MAX_SHOP_INTERACTION_DISTANCE_SQ)
         .then_some(entity.ref_id)
 }
 

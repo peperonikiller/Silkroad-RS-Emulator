@@ -48,7 +48,10 @@ pub(crate) fn do_spawn_mobs(
                 rarity: effective_rarity,
             },
             health: Health::new(character_def.hp),
-            position: Position::new(position, Heading(rng.random_range(0.0..360.0))),
+            position: {
+                let heading = Heading(rng.random_range(0.0..360.0));
+                event.beside.map_or(Position::new(position, heading), |near| near.beside(position, heading))
+            },
             entity: GameEntity {
                 unique_id,
                 ref_id: event.ref_id,

@@ -15,7 +15,6 @@ use crate::game::inventory::checkout::{self, Draft, Receipt};
 use crate::game::target::MAX_TARGET_DISTANCE;
 use crate::input::PlayerInputEvent;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use pk2_sync::sync::Pk2;
 use silkroad_data::FileError;
 use silkroad_definitions::TypeId;
@@ -178,7 +177,7 @@ fn grant(
         // The request names no NPC, and the dialogue may be closed by now.
         let at_smith = npcs.iter().any(|(place, npc)| {
             npc.option_mask & (1 << NPC_MENU_BIT_AVATAR_MAGIC) != 0
-                && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+                && place.gap_to(position) < MAX_TARGET_DISTANCE
         });
         let planned = match CATALOG.get() {
             Some(catalog) if at_smith && !bag.busy() && free(player, health, occupied) => {

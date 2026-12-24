@@ -1,0 +1,266 @@
+//! Copies of a map in iSRO 1.696: calling the party into a dungeon, the
+//! Battlefield of Infinity and the Dungeon of Vicious Shadows.
+//! Every layout names the client function that writes or reads it.
+//! A string is a byte string with a u16 length.
+use skrillax_packet::Packet;
+use skrillax_serde::*;
+
+/// NPC menu bits of B045 (00D16A90): bit, then the menu entry that it adds.
+pub mod menu {
+    /// Entry 3D, "Summon Party member".
+    pub const CALL_PARTY: u8 = 0x26;
+    /// Entry 3E, "Exit Dungeon".
+    pub const LEAVE: u8 = 0x28;
+    /// Entry 51 opens the choice of a battlefield, which ends in an ordinary 705A.
+    pub const BATTLEFIELDS: u8 = 0x34;
+    /// Entry 53, "Begin battle".
+    pub const BEGIN_BATTLE: u8 = 0x35;
+}
+
+/// Writer 00D48EF0. Asks for the window with the party members.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x7519)]
+pub struct CallListRequest {
+    pub npc: u32,
+}
+
+/// The client aborts on any other state.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum CallState {
+    #[silkroad(value = 1)]
+    Inside,
+    /// The only state that enables the button.
+    #[silkroad(value = 2)]
+    Possible,
+    #[silkroad(value = 3)]
+    Impossible,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub struct CallRow {
+    /// Unique ID as in the party list.
+    pub member: u32,
+    pub state: CallState,
+    pub entries_left: u8,
+    pub minutes_left: u16,
+}
+
+/// Reader 00E0B0D0.
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb519)]
+pub enum CallListReply {
+    #[silkroad(value = 1)]
+    Rows(#[silkroad(size = 1)] Vec<CallRow>),
+    #[silkroad(value = 2)]
+    Failure { code: u16 },
+}
+
+/// Writer 00D48FA0.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x751a)]
+pub struct CallRequest {
+    pub member: u32,
+}
+
+/// Reader 00E054B0.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb51a)]
+pub enum CallReply {
+    #[silkroad(value = 1)]
+    Sent,
+    #[silkroad(value = 2)]
+    Failure { code: u16 },
+}
+
+/// Reader 00E05510. Same opcode as the request, sent by the server without a
+/// question before it. The box closes itself after 20 seconds.
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x751a)]
+pub struct CallQuestion {
+    /// Comes back in the answer.
+    pub call: u32,
+    /// Read and kept, but no use of these two was found.
+    pub unknown: [u32; 2],
+    pub leader: String,
+}
+
+/// Writer 00D3C2F0, called by the box 00F59130.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x751c)]
+pub struct CallAnswer {
+    pub call: u32,
+    /// Probably the ID of the sender. Do not rely on it.
+    pub unknown: u32,
+    pub accepted: u8,
+}
+
+/// Reader 00DF8620. Other first bytes read nothing.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb51c)]
+pub enum CallAnswerReply {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { code: u16 },
+}
+
+/// Writer 00D491B0.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x751d)]
+pub struct LeaveDungeonRequest {
+    pub npc: u32,
+}
+
+/// Reader 00E0DE00.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb51d)]
+pub enum LeaveDungeonReply {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { code: u16 },
+}
+
+/// Battlefield of Infinity. Writers 00D2EC4F and 00866CB9. No writer of 2 was found.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x7588)]
+pub enum BattlefieldRequest {
+    #[silkroad(value = 1)]
+    Begin,
+    #[silkroad(value = 3)]
+    Return { npc: u32 },
+}
+
+/// Reader 00E0A760.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb588)]
+pub struct BattlefieldReply {
+    /// First byte of the request.
+    pub kind: u8,
+    pub result: BattlefieldResult,
+}
+
+impl BattlefieldReply {
+    pub const BEGIN: u8 = 1;
+    pub const RETURN: u8 = 3;
+
+    pub fn success(kind: u8) -> Self {
+        Self { kind, result: BattlefieldResult::Success }
+    }
+
+    pub fn failure(kind: u8, code: u16) -> Self {
+        Self { kind, result: BattlefieldResult::Failure { code } }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum BattlefieldResult {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure { code: u16 },
+}
+
+/// Dungeon of Vicious Shadows. Writers 00D2F365, 00D2F403 and 00866E6D.
+/// The server does not handle it yet, see docs/systems/vicious-shadows.md.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x766a)]
+pub enum ShadowsRequest {
+    #[silkroad(value = 1)]
+    Start,
+    /// Reference ID of the sealing stone, not its unique ID.
+    #[silkroad(value = 2)]
+    Release { stone: u32 },
+    #[silkroad(value = 3)]
+    Leave,
+}
+
+/// Reader 00E05DE0.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb66a)]
+pub struct ShadowsReply {
+    pub kind: u8,
+    pub result: BattlefieldResult,
+}
+
+/// Reader 00E05E70. Kind 14 (a string and a u32) is left out, because the text
+/// that the client builds from it was not followed to the end.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x366a)]
+pub enum ShadowsNotice {
+    #[silkroad(value = 0x11)]
+    State { seconds: u32, running: u8, max_releases: u8, released: u8 },
+    #[silkroad(value = 0x12)]
+    StartsIn { minutes: u32 },
+    #[silkroad(value = 0x13)]
+    Started,
+    #[silkroad(value = 0x15)]
+    ClosesInSeconds { seconds: u32 },
+    #[silkroad(value = 0x16)]
+    ClosesIn { minutes: u32 },
+    #[silkroad(value = 0x17)]
+    Closed,
+}
+
+/// Texts of 00CD6ED0. The category belongs to the message that carries the code.
+pub mod codes {
+    /// Category 21 (B51A).
+    pub mod call {
+        pub const BUSY: u16 = 0x1c0b;
+        pub const FULL: u16 = 0x1c25;
+        pub const LEVEL: u16 = 0x1c2c;
+        pub const JOB_OUTFIT: u16 = 0x1c2e;
+        pub const RIDING: u16 = 0x1c30;
+        pub const DEAD: u16 = 0x1c36;
+        pub const NOT_IN_TOWN: u16 = 0x1c37;
+        /// "The summoning request is currently pending."
+        pub const PENDING: u16 = 0x1c3a;
+    }
+
+    /// Category 0D (B05A, B519 and B51C).
+    pub mod enter {
+        pub const BUSY: u16 = 0x1c0b;
+        /// "Unable to create instance dungeon now. Try later."
+        pub const UNAVAILABLE: u16 = 0x1c29;
+        pub const FULL: u16 = 0x1c25;
+        pub const LEVEL: u16 = 0x1c2c;
+        pub const RIDING: u16 = 0x1c30;
+        /// "Only party leader has this option."
+        pub const NOT_LEADER: u16 = 0x1c34;
+        /// "You already belong to another instance dungeon and cannot enter."
+        pub const ELSEWHERE: u16 = 0x1c35;
+        pub const DEAD: u16 = 0x1c36;
+        /// "You cannot re-enter a dungeon. If you have Entry Remaining count left, ..."
+        pub const NO_ENTRY_LEFT: u16 = 0x1c3c;
+        /// "... you must enable EXP Share and Auto Item Share."
+        pub const PARTY_MUST_SHARE: u16 = 0x1c3d;
+        /// "Cannot enter the dungeon in the party status."
+        pub const PARTY_NOT_ALLOWED: u16 = 0x1c42;
+        /// "It is a completed dungeon."
+        pub const OVER: u16 = 0x1c45;
+    }
+
+    /// Category 27 (B588).
+    pub mod battlefield {
+        pub const NOT_LEADER: u16 = 0xbc08;
+        pub const ALREADY_STARTED: u16 = 0xbc0c;
+        pub const NOBODY_INSIDE: u16 = 0xbc0e;
+    }
+}
+
+pub fn register_agent_packets(
+    builder: skrillax_stream::registry::PacketRegistryBuilder,
+) -> skrillax_stream::registry::PacketRegistryBuilder {
+    builder
+        .register_incoming::<CallListRequest>()
+        .register_incoming::<CallRequest>()
+        .register_incoming::<CallAnswer>()
+        .register_incoming::<LeaveDungeonRequest>()
+        .register_incoming::<BattlefieldRequest>()
+        .register_outgoing::<CallListReply>()
+        .register_outgoing::<CallReply>()
+        .register_outgoing::<CallQuestion>()
+        .register_outgoing::<CallAnswerReply>()
+        .register_outgoing::<LeaveDungeonReply>()
+        .register_outgoing::<BattlefieldReply>()
+}

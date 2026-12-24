@@ -5,7 +5,7 @@ use super::combat::{pause, SPARE_RANGE};
 use super::commands::Effect;
 use super::pet::{Kind, Pet, PetKeeper};
 use super::store;
-use super::world::{flat, Active, Collector, Companions};
+use super::world::{apart, Active, Collector, Companions};
 use super::*;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::{AgentState, AgentStateQueue, Dead, Idle, Moving, Transition};
@@ -327,7 +327,7 @@ impl AttackerItem<'_, '_> {
             && dealt.saturating_mul(2) > self.receiver.total_damage_of(active.owner.unique_id)
             && !is_town(self.position.location().region())
             && !is_town(active.position.location().region())
-            && reach.is_some_and(|reach| flat(self.position.position(), active.position.position()) <= reach)
+            && reach.is_some_and(|reach| apart(self.position, &active.position) <= reach)
     }
 }
 

@@ -36,6 +36,8 @@ ARENA_FLAG = 1
 ARENA_SCORE = 1
 ARENA_OCCUPY = 1
 ARENA_JOB_WAR = 1
+# Battlefield of Infinity. Without it all eight battlefields stay closed.
+MUHAN = 1
 SURVIVAL_DESERT = 1
 SURVIVAL_PALACE = 1
 EVENT_GHOST = 0

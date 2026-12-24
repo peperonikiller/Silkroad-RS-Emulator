@@ -66,6 +66,7 @@ mod join;
 pub(crate) mod contest;
 pub(crate) mod avatar_options;
 pub(crate) mod crafting;
+pub(crate) mod instance;
 pub(crate) mod item_lock;
 pub(crate) mod fortress;
 pub(crate) mod free_pvp;
@@ -124,6 +125,7 @@ impl Plugin for GamePlugin {
         free_pvp::install(app);
         withdrawal::install(app);
         crafting::install(app);
+        instance::install(app);
         events::install(app);
         avatar_options::install(app);
         item_lock::install(app);

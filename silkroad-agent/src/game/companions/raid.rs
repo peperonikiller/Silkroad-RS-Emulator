@@ -6,7 +6,7 @@
 use super::cargo::TRADE_RANGE;
 use super::commands::{Effect, Owner, OwnerItem, Store};
 use super::pet::Kind;
-use super::world::{flat, Companions};
+use super::world::{apart, Companions};
 use super::*;
 use crate::agent::state::AgentStateQueue;
 use crate::comp::damage::DamageReceiver;
@@ -20,7 +20,7 @@ use crate::comp::{GameEntity, Health};
 use crate::game::drop::SpawnDrop;
 use crate::game::exchange::Exchanges;
 use crate::world::monster_data::is_town;
-use silkroad_game_base::{GlobalLocation, Vector2Ext};
+use silkroad_game_base::{GlobalPosition, Vector2Ext};
 use silkroad_protocol::inventory::{InventoryOperationError as Error, InventoryOperationResult};
 use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarsUpdate};
 use std::collections::HashSet;
@@ -48,7 +48,8 @@ pub(super) struct Raid {
 #[derive(Component)]
 pub(crate) struct Cart {
     pub owner: Entity,
-    /// The transport or its owner is in a town.
+    /// The transport or its owner is in a town or in a copy of a map, where
+    /// nobody robs.
     pub in_town: bool,
 }
 
@@ -119,8 +120,13 @@ pub(super) fn carts(
     }
 }
 
-fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
-    let town = |position: &Position| is_town(position.location().region());
+fn scattered(place: &Position) -> Position {
+    let spot = place.location().0.random_in_radius(SCATTER).with_height(place.position().y);
+    place.beside(GlobalPosition(spot), place.rotation())
+}
+
+pub(crate) fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
+    let town = |position: &Position| position.copy_number() != 0 || is_town(position.location().region());
     town(cart) || owner.is_none_or(town)
 }
 
@@ -147,11 +153,11 @@ pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>,
             pet.bag.set(*slot, None);
         }
         let trader = owner.shown_name().to_owned();
-        let place = active.position.location();
+        let place = active.position;
         let spoils = goods.into_iter().map(|(_, item)| SpawnDrop {
             fallback_y: active.position.position().y,
             trader: Some(trader.clone()),
-            ..SpawnDrop::new(item, GlobalLocation(place.0.random_in_radius(SCATTER)), None)
+            ..SpawnDrop::new(item, &scattered(&place), None)
         });
         let spoils = spoils.collect();
         active.raid.retry = Some(time.elapsed() + RETRY);
@@ -200,7 +206,7 @@ fn load(
     if drop.claimed || !is_trade_goods(drop.item.reference) {
         return Err(Error::CannotBePicked);
     }
-    if flat(place, position.position()) > TRADE_RANGE {
+    if apart(&place, position) > TRADE_RANGE {
         return Err(Error::TransportTooFar);
     }
     let mut pet = owner.keeper.as_ref().and_then(|keeper| keeper.get(id)).cloned().ok_or(Error::NoTransport)?;

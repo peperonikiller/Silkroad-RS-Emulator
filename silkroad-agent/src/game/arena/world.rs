@@ -52,6 +52,13 @@ pub(crate) struct Contestant {
     trip: Option<Trip>,
 }
 
+#[cfg(test)]
+impl Contestant {
+    pub(crate) fn for_test(back: Position) -> Self {
+        Self { back, trip: None }
+    }
+}
+
 /// What keeps a player out of an arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Obstacle {
@@ -120,7 +127,7 @@ impl Guests<'_, '_> {
             (guest.bag.is_some_and(|bag| bag.busy()), Obstacle::Trading),
             (guest.scroll || guest.logout || guest.pvp.team() != 0, Obstacle::Situation),
             // Nobody is pulled out of a hunt by the leader of the party.
-            (!is_town(guest.position.location().region()), Obstacle::Situation),
+            (!is_town(guest.position.location().region()) || guest.position.copy_number() != 0, Obstacle::Situation),
         ];
         checks.into_iter().find(|(blocked, _)| *blocked).map_or(Ok(level), |(_, obstacle)| Err(obstacle))
     }

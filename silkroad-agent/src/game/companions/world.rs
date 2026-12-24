@@ -115,9 +115,9 @@ impl Companions {
     }
 
     /// The transport that a player leads, if it can still carry something.
-    pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, GlobalPosition)> {
+    pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
         let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && active.hp > 0);
-        known.next().map(|active| (active.pet, active.position.position()))
+        known.next().map(|active| (active.pet, active.position))
     }
 
     /// Hit a short time ago, so it cannot be sent away.
@@ -150,8 +150,8 @@ impl Companions {
         self.0.iter_mut().filter(move |((_, active), _)| *active == kind)
     }
 
-    pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<GlobalPosition> {
-        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position.position())
+    pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<Position> {
+        self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position)
     }
 
     pub(super) fn summon(
@@ -257,6 +257,11 @@ pub(super) fn beside(goal: GlobalPosition, from: GlobalPosition, distance: f32) 
     if back.magnitude2() < 1.0 { goal } else { GlobalPosition(goal.0 + back.normalize_to(distance)) }
 }
 
+/// The distance on the ground, infinite between copies of a map.
+pub(super) fn apart(a: &Position, b: &Position) -> f32 {
+    a.distance_to(b).sqrt()
+}
+
 pub(super) fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
     Vector2::new(a.0.x - b.0.x, a.0.z - b.0.z).magnitude()
 }
@@ -315,8 +320,8 @@ pub(super) fn advance(
             continue;
         };
         let near = drops.get(target).is_ok_and(|(_, position)| {
-            flat(position.position(), active.position.position()) <= PICKUP_RANGE
-                && flat(position.position(), owner.position.position()) <= PICKUP_RANGE
+            apart(position, &active.position) <= PICKUP_RANGE
+                && apart(position, owner.position) <= PICKUP_RANGE
         });
         if !near {
             refuse(GONE);
@@ -342,14 +347,15 @@ pub(super) fn advance(
             continue;
         }
         let owner_position = *owner.position;
-        if flat(active.position.position(), owner_position.position()) > LOST {
+        if apart(&active.position, &owner_position) > LOST {
             active.lost = true;
         }
         active.step(time.delta_secs());
 
         let mut target = None;
         if let Some(job) = active.job.take() {
-            let place = drops.get(job.drop).ok().map(|(_, position)| position.position());
+            let place = drops.get(job.drop).ok().filter(|(_, position)| apart(position, &active.position).is_finite())
+                .map(|(_, position)| position.position());
             let result = match place {
                 None => Some(Err(GONE)),
                 Some(_) if owner.health.is_dead() || time.elapsed() >= job.until => Some(Err(NOT_POSSIBLE)),

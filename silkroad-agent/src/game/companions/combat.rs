@@ -2,7 +2,7 @@
 //! owner names, earns experience and gets hungry. `health` is about what it suffers.
 use super::pet::{Kind, Pet, FULL_HUNGER};
 use super::store;
-use super::world::{beside, flat, Collector, Companions, LOST};
+use super::world::{apart, beside, flat, Collector, Companions, LOST};
 use super::*;
 use crate::agent::state::Dead;
 use crate::agent::system::companion_hits;
@@ -100,7 +100,7 @@ pub(super) fn fight(
         let refused = match prey {
             None => Some(WRONG_TARGET),
             _ if active.hp == 0 || hungry || owner.health.is_dead() || is_town(owner.position.location().region()) => Some(WRONG_TARGET),
-            Some((_, place)) if flat(place.position(), owner.position.position()) > FIGHT_RANGE => Some(TOO_FAR),
+            Some((_, place)) if apart(place, owner.position) > FIGHT_RANGE => Some(TOO_FAR),
             _ => None,
         };
         match refused {
@@ -124,7 +124,7 @@ pub(super) fn fight(
                 && view.entities_in_radius.contains(&prey)
                 && !is_town(position.location().region())
                 && !is_town(active.position.location().region())
-                && flat(position.position(), place.position()) <= LOST
+                && apart(position, place) <= LOST
         });
         let Some((object, position, health, monster, status)) = target.filter(|_| {
             !active.ending && !hungry && !owner.health.is_dead() && !is_town(place.location().region())
@@ -140,7 +140,7 @@ pub(super) fn fight(
             continue;
         };
         let reach = AttackSkill::get_range_for_attack(skill, None) + SPARE_RANGE;
-        let near = flat(position.position(), active.position.position()) <= reach;
+        let near = apart(position, &active.position) <= reach;
         if !near || !nav.clear_segment(active.position.location(), position.location(), |_| true) {
             if near {
                 // It stands behind something.

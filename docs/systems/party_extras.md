@@ -58,7 +58,6 @@ From the client text:
 
 ## Not handled
 
-- 751A asks to bring a party member into an instance dungeon. The member gets a question with three numbers and a text, and answers it with 751C. The layouts are known (00D48FA0, 00D3C2F0). The server has no instance dungeons, so both requests stay unanswered.
 - The effect of the option bits 1, 2 and 8.
 - Chat kind 18, a line that starts with `^`. The client checks that the writer is in a party (007101A0, the same check as for `#`), shows the line as "Party" in another colour, and reads sender and UTF-8 text. It may be the chat of the union party, but nothing in the client says so: it does not ask for a union, and no text names the channel. The writer gets a failure. Watching two parties of a union on an official server would settle it.
 - The Rust client does not know the union types of 3864. It logs and skips such a message, and it shows no prompt for a union invitation, so its players cannot answer one.

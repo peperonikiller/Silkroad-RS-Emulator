@@ -39,13 +39,19 @@ impl Points {
     }
 
     pub(crate) fn recall(&mut self, pos: Position) {
-        self.slots[3] = Some(pos);
-        self.dirty[3] = true;
+        self.remember(3, pos);
     }
 
     pub(crate) fn death(&mut self, pos: Position) {
-        self.slots[4] = Some(pos);
-        self.dirty[4] = true;
+        self.remember(4, pos);
+    }
+
+    /// Nobody returns into a copy of a map, it may be gone by then.
+    fn remember(&mut self, slot: usize, pos: Position) {
+        if pos.copy_number() == 0 {
+            self.slots[slot] = Some(pos);
+            self.dirty[slot] = true;
+        }
     }
 
     pub(crate) fn destination(&self, target: ReverseTarget) -> Option<Position> {
@@ -79,7 +85,7 @@ fn encode(index: u8, pos: Position) -> ReversePoint {
 
 pub(crate) fn allowed(pos: &Position, navmesh: &Navmesh) -> bool {
     let region = pos.position().region();
-    !closed(region) && navmesh.mesh_ref_for(region).is_some()
+    pos.copy_number() == 0 && !closed(region) && navmesh.mesh_ref_for(region).is_some()
 }
 
 /// A fortress is entered through its gates or with the return of its own guild.

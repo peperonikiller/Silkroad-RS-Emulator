@@ -25,7 +25,6 @@ use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
 use catalog::{catalog, Recipe, RECIPE_SCROLL};
-use cgmath::MetricSpace;
 use rand::{Rng, RngExt};
 use silkroad_data::itemdata::RefItemData;
 use silkroad_data::{DataEntry, DataMap};
@@ -240,7 +239,7 @@ fn learn(
             .and_then(|npc| npcs.get(npc).ok())
             .filter(|(_, place, npc)| {
                 npc.option_mask & (1 << NPC_MENU_BIT_RECIPES) != 0
-                    && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+                    && place.gap_to(position) < MAX_TARGET_DISTANCE
             })
             .and_then(|(entity, ..)| WorldData::characters().find_id(entity.ref_id));
         let planned = match (npc, known, catalog()) {

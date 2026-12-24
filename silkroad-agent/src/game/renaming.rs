@@ -25,7 +25,6 @@ use crate::tasks::TaskCreator;
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_data::DataEntry;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::jobs::JobResponse;
@@ -364,7 +363,7 @@ fn requests(
         let nearby = target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(object, place, npc)| {
             object.unique_id == input.npc
                 && npc.option_mask & (1 << kind.menu_bit()) != 0
-                && place.position().distance2(peer.position.position().0) < MAX_TARGET_DISTANCE
+                && place.gap_to(&peer.position) < MAX_TARGET_DISTANCE
         });
         // The client has no text for these.
         if !config.systems.renaming

@@ -11,7 +11,9 @@ This page lists the event systems. Each has its own page with the messages, rule
 | [Fortress war](fortress-war.md) | `fortress-war` | Gates, return and taxes work for a fortress with an owner. No fortress has one. The war is not built | Owners under `[game.fortress.owners]` |
 | [Capture the flag](capture-the-flag.md) | `capture-the-flag`, no effect | Not built. The data has no places for teams, flag and poles | Places of these objects |
 | [Egypt temple](egypt-temple.md) | `egypt-temple`, no effect | Not built. The data has no rules for points | Rules for earning and spending points |
-| Dungeons, below | `vicious-shadows`, `battlefield-of-infinity`, no effect | Not built | See below |
+| [Battlefield of Infinity](battlefield-of-infinity.md) | `battlefield-of-infinity` | Closed. The game data does not say which monsters come, when, or what they reward | The fights under `[game.dungeons]` |
+| [Dungeon copies and party calls](dungeon-calls.md) | `dungeon-calls` | Works, but the only dungeon behind it is the Battlefield of Infinity | The same |
+| [Dungeon of Vicious Shadows](vicious-shadows.md) | none | Not built. Only the messages are known | Stages, monsters and rewards |
 | Christmas socks, below | none | Not built. The owner has not decided yet | See below |
 
 The switch `events` has no effect.
@@ -27,15 +29,6 @@ A player would give Event So-Ok (`NPC_CH_EVENT_KISAENG1`) a red sock and get a g
 | `B0ED` | Reply | `1`, or `2` and u16: 3 no socks, 4 no room in the bag | `00DC6290` |
 
 The greeting names So-Ok (`00D17AD0`). The item is `ITEM_ETC_E041225_RED_SOCKS` (3657). The game data has no drop, shop or quest that gives it, and no list of gifts. The owner would have to choose the dates, the source of the socks and the gifts.
-
-## Not built: dungeons
-
-| ID | System | Request | Reply | Client address |
-| --- | --- | --- | --- | --- |
-| `766A` | Dungeon of Vicious Shadows | u8, sometimes u32 | `B66A`: u8 kind, then many shapes, not read completely | `00D2F367`, `00866E6D`, `00E05DE0` |
-| `7588` | Battlefield of Infinity | u8, u32 NPC | `B588`: u8, u8, and a u16 code if the second is 2 | `00D2EC51`, `00866CB9`, `00E0A760` |
-
-The client has the texts and windows. The server would need separate copies of a map for each group. The owner would have to supply the monsters and their order, time limits, entry limits and rewards. The menu bits stay unset.
 
 ## Rules for all events
 

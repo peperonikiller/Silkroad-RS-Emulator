@@ -17,7 +17,6 @@ use crate::input::PlayerInputEvent;
 use crate::tasks::TaskCreator;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use chrono::{Duration as Span, NaiveDateTime};
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::battle_arena::{
@@ -142,7 +141,7 @@ impl Desk<'_, '_> {
     fn at_manager(&self, player: Entity, manager: u32) -> bool {
         self.positions.get(player).is_ok_and(|here| {
             self.npcs.iter().any(|(npc, there)| {
-                npc.ref_id == manager && here.position().distance2(there.position().0) < MAX_TARGET_DISTANCE
+                npc.ref_id == manager && here.gap_to(there) < MAX_TARGET_DISTANCE
             })
         })
     }

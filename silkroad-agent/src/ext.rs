@@ -167,6 +167,35 @@ fn enters_unknown_region(from: GlobalLocation, to: GlobalLocation, known: impl F
 }
 
 #[cfg(test)]
+impl Navmesh {
+    /// One region of flat, open ground at height 0.
+    pub(crate) fn flat_for_test(region: Region) -> Self {
+        struct Files(Region);
+        impl silkroad_navmesh::FileLoader for Files {
+            fn load_file(&self, path: &str) -> std::io::Result<Vec<u8>> {
+                if path.ends_with(".ifo") {
+                    return Ok(b"JMXVOBJI1000\n0".to_vec());
+                }
+                if path.ends_with(".mfo") {
+                    let mut file = b"JMXVMFO 1000".to_vec();
+                    file.extend([0; 12 + 8192]);
+                    file[24 + usize::from(self.0.id() >> 3)] = 128 >> (self.0.id() % 8);
+                    return Ok(file);
+                }
+                let mut file = b"JMXVNVM 1000".to_vec();
+                // No objects, one cell over the whole region, no walls.
+                file.extend(0u16.to_le_bytes());
+                file.extend([1u32, 0].map(u32::to_le_bytes).concat());
+                file.extend([0f32, 0., 1920., 1920.].map(f32::to_le_bytes).concat());
+                file.extend([0; 1 + 4 + 4 + 96 * 96 * 8 + 97 * 97 * 4]);
+                Ok(file)
+            }
+        }
+        silkroad_navmesh::builder::NavmeshBuilder::build_from(&Files(region)).unwrap().into()
+    }
+}
+
+#[cfg(test)]
 #[test]
 fn movement_stops_at_regions_without_a_navmesh() {
     let at = |x: f32, y: f32| GlobalLocation(Vector2::new(x * 1920.0, y * 1920.0));

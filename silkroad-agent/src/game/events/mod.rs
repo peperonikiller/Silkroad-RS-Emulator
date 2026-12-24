@@ -15,7 +15,6 @@ use crate::game::target::{open_npc_shop, player_update_target, Target, MAX_TARGE
 use crate::input::PlayerInputEvent;
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use claims::Claims;
 use doors::Host;
 use silkroad_game_base::{MainInventorySlot, SpawningState};
@@ -155,7 +154,7 @@ impl GuestItem<'_, '_> {
     }
 
     fn reaches(&self, place: &Position) -> bool {
-        place.position().distance2(self.position.position().0) < MAX_TARGET_DISTANCE
+        place.gap_to(self.position) < MAX_TARGET_DISTANCE
     }
 }
 

@@ -10,7 +10,6 @@ use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_data::DataEntry;
 use silkroad_definitions::type_id::{ObjectItem, ObjectType};
 use silkroad_game_base::{Item, ItemTypeData, MainInventorySlot, SpawningState};
@@ -885,7 +884,7 @@ pub(crate) fn is_valid_storage_npc(
     if (npc.option_mask & (1u64 << NPC_MENU_BIT_STORAGE)) == 0 {
         return None;
     }
-    if npc_pos.position().distance2(player_pos.position().0) >= MAX_TARGET_DISTANCE {
+    if npc_pos.gap_to(player_pos) >= MAX_TARGET_DISTANCE {
         return None;
     }
     Some(npc_entity)

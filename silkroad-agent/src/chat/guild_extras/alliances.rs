@@ -13,7 +13,6 @@ use crate::input::PlayerInputEvent;
 use crate::world::EntityLookup;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::guild_extras::AllianceInvite;
 use silkroad_protocol::party::{InvitationAnswer, PartyInvitation};
@@ -87,7 +86,7 @@ pub(super) fn alliances(
     let near = |a: Entity, b: Entity| {
         matches!((players.get(a), players.get(b)), (Ok(a), Ok(b))
             if [&a, &b].iter().all(|p| p.1.character.state == SpawningState::Finished && !p.4.is_dead())
-                && a.3.position().distance2(b.3.position().0) < MAX_TARGET_DISTANCE)
+                && a.3.gap_to(b.3) < MAX_TARGET_DISTANCE)
     };
     for reply in answers.read().filter(|reply| reply.owner == Owner::Guild) {
         let Some(offer) = directory.2.remove(&reply.player) else { continue };

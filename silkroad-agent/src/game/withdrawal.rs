@@ -24,7 +24,6 @@ use crate::input::PlayerInputEvent;
 use crate::persistence::{flush_progress, flush_skills, PersistenceCollection, Progress as SavedProgress, ProgressHold};
 use crate::world::WorldData;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_definitions::TypeId;
 use silkroad_game_base::{Item, MainInventorySlot, SpawningState};
@@ -190,7 +189,7 @@ fn handle(
                 let at_merchant = position.is_some_and(|here| {
                     npcs.iter().any(|(place, npc)| {
                         npc.option_mask & (1 << NPC_MENU_BIT_WITHDRAW_SKILL) != 0
-                            && place.position().distance2(here.position().0) < MAX_TARGET_DISTANCE
+                            && place.gap_to(here) < MAX_TARGET_DISTANCE
                     })
                 });
                 let level = level.filter(|_| at_merchant).ok_or(codes::UNKNOWN)?.current_level();

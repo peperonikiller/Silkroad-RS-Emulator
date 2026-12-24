@@ -28,7 +28,6 @@ use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::fortress::*;
 use silkroad_protocol::inventory::InventoryOperationError;
@@ -443,7 +442,7 @@ fn requests(
         let at_manager = target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(model, place, npc)| {
             model.unique_id == event.input.npc
                 && npc.option_mask & (1 << NPC_MENU_BIT_MANAGER) != 0
-                && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+                && place.gap_to(position) < MAX_TARGET_DISTANCE
         });
         let inside = catalog::at(position.location().region()).map(|fortress| fortress.id);
         let guild = directory.0.get(&event.player).map(|guild| guild.0);

@@ -40,7 +40,6 @@ use crate::persistence::{flush_progress, Progress, BalanceWrite, ProgressHold, P
 use crate::tasks::TaskCreator;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use cgmath::MetricSpace;
 use rules::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::guild_events::*;
@@ -313,7 +312,7 @@ fn at_manager(target: Option<&Target>, position: &Position, npcs: &Query<Npc, Wi
     target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(npc, place, manager)| {
         npc.unique_id == uid
             && manager.option_mask & CREATE_MASK != 0
-            && place.position().distance2(position.position().0) < MAX_TARGET_DISTANCE
+            && place.gap_to(position) < MAX_TARGET_DISTANCE
     })
 }
 
