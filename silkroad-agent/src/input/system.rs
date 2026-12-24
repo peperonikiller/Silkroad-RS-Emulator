@@ -205,6 +205,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::companions::PetDismissRequest,
             silkroad_protocol::companions::PetRenameRequest,
             silkroad_protocol::companions::PetSettingsRequest,
+            silkroad_protocol::jobs::JobRequest,
             Rotation
         ]
     );

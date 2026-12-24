@@ -48,6 +48,9 @@ impl WorldData {
         let characters = load_character_map(media_pk2)?;
         let items = load_item_map(media_pk2)?;
         crate::game::alchemy::stones::load(media_pk2)?;
+        if let Err(error) = crate::game::jobs::load_tables(media_pk2) {
+            tracing::warn!(%error, "Job tables are missing. Nobody can be promoted.");
+        }
         let mut shop_group = Vec::new();
         media_pk2
             .open_file("/server_dep/silkroad/textdata/refshopgroup.txt")

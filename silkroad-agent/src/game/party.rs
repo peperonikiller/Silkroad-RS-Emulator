@@ -191,6 +191,7 @@ pub(crate) struct PartyPeer {
     position: &'static Position,
     masteries: &'static MasteryKnowledge,
     visibility: &'static Visibility,
+    dress: super::jobs::Dress,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -315,6 +316,7 @@ pub(crate) fn invitations(
             || parties.memberships.contains_key(&event.player)
             || !inviter.ready()
             || !joiner.ready()
+            || inviter.dress.side() != joiner.dress.side()
         {
             reject(inviter.client, !pending.creates);
             if matches!(event.input, InvitationAnswer::Accept { answer: 1 }) {
@@ -364,6 +366,7 @@ pub(crate) fn invitations(
         if !inviter.ready()
             || recipient == sender
             || !target.ready()
+            || inviter.dress.side() != target.dress.side()
             || parties.memberships.contains_key(&recipient)
             || guilds.has_prompt(recipient)
             || revivals.has_prompt(recipient, clock.elapsed())
@@ -493,6 +496,7 @@ pub(crate) fn matching_joins(
             continue;
         };
         if !applicant.ready() || !leader.ready()
+            || applicant.dress.side() != leader.dress.side()
             || parties.matching_requests.contains_key(&leader_entity)
             || parties.matching_requests.values().any(|request| request.applicant == event.player)
         {
@@ -532,7 +536,7 @@ pub(crate) fn matching_joins(
             continue;
         }
         if !applicant.ready()
-            || !players.get(event.player).is_ok_and(|leader| leader.ready())
+            || !players.get(event.player).is_ok_and(|leader| leader.ready() && leader.dress.side() == applicant.dress.side())
             || eligible_match(&parties, request.listing, request.applicant, applicant.level.current_level()) != Some(event.player)
         {
             applicant.client.send(unavailable);

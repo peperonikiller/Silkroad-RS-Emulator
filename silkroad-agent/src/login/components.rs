@@ -1,16 +1,24 @@
 use crate::game::chest::LoadedAccountChest;
 use crate::game::companions::PetKeeper;
+use crate::game::jobs::Career;
 use bevy::prelude::*;
 use silkroad_agent_persistence::{
     CharacterReadError, CharacterWriteError, ListedCharacter, WorldJoinCharacter, WorldJoinError,
 };
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+pub(crate) struct Loaded {
+    pub(crate) character: WorldJoinCharacter,
+    pub(crate) chest: LoadedAccountChest,
+    pub(crate) pets: Option<PetKeeper>,
+    pub(crate) career: Option<Career>,
+}
+
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(crate) struct CharacterJoining {
     pub(crate) name: String,
-    pub(crate) result: Receiver<Result<(WorldJoinCharacter, LoadedAccountChest, Option<PetKeeper>), WorldJoinError>>,
+    pub(crate) result: Receiver<Result<Loaded, WorldJoinError>>,
 }
 
 /// State of one client on the character selection.

@@ -58,6 +58,7 @@ pub(super) struct Peer {
     recovery: Has<Recovery>,
     shopping: Has<OpenShop>,
     returning: Has<PendingReturnScroll>,
+    career: Option<&'static crate::game::jobs::Career>,
 }
 
 #[derive(SystemParam)]
@@ -95,6 +96,7 @@ impl View for Live<'_, '_> {
                 || self.parties.has_prompt(entity)
                 || self.guilds.has_prompt(entity)
                 || self.revivals.has_prompt(entity, self.clock.elapsed()),
+            side: row.career.and_then(|_| crate::game::jobs::side_of(inventory)),
             inventory,
             gold: row.gold.amount(),
         })

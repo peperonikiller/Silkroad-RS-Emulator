@@ -5,7 +5,7 @@ mod commands;
 mod pet;
 mod store;
 #[cfg(test)]
-mod tests;
+pub(in crate::game) mod tests;
 mod world;
 
 pub(crate) use pet::PetKeeper;

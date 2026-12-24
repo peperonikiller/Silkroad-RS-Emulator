@@ -514,6 +514,18 @@ pub enum InventoryOperationError {
     Unusable,
     #[silkroad(value = 0x1843)]
     InvalidStorageItem,
+    #[silkroad(value = 0x1846)]
+    OutfitWorn,
+    #[silkroad(value = 0x1870)]
+    OutfitPause,
+    #[silkroad(value = 0x189F)]
+    OutfitNeedsAlias,
+    #[silkroad(value = 0x18A0)]
+    OutfitInParty,
+    #[silkroad(value = 0x18A2)]
+    OutfitOnlyInTown,
+    #[silkroad(value = 0x18A3)]
+    OutfitNotAllowed,
     #[silkroad(value = 0x184A)]
     InsufficientCoins,
     #[silkroad(value = 0x18DC)]
@@ -639,11 +651,19 @@ impl InventoryItemBindingData {
 }
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+#[silkroad(after_deserialize = "note_job_outfit")]
 pub struct CharacterSpawnEquipmentItem {
     pub item_id: u32,
     // CICUser reads a plus byte only for equipment references. Ammo in the offhand is an ID alone.
     #[silkroad(when = "crate::runtime::is_equipment_id(item_id)")]
     pub upgrade_level: Option<u8>,
+}
+
+fn note_job_outfit(item: &CharacterSpawnEquipmentItem, ctx: &SerdeContext) -> Result<(), SerializationError> {
+    if crate::spawn::is_job_outfit_ref(item.item_id) {
+        ctx.set(crate::community::OutfitSeen);
+    }
+    Ok(())
 }
 
 impl CharacterSpawnEquipmentItem {

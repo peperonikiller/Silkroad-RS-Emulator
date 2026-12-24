@@ -49,7 +49,7 @@ fn common(ref_id: u32, type_id: TypeId) -> RefCommon {
     }
 }
 
-fn item(ref_id: u32, type_id: TypeId, amount: u16) -> Item {
+pub(in crate::game) fn item(ref_id: u32, type_id: TypeId, amount: u16) -> Item {
     let reference = RefItemData {
         common: common(ref_id, type_id),
         price: 100,
@@ -123,7 +123,7 @@ fn pet() -> Pet {
     Pet::new(PET, 14, model(), unix_now() + 3600)
 }
 
-fn place(x: f32) -> Position {
+pub(in crate::game) fn place(x: f32) -> Position {
     Position::new(GlobalPosition(cgmath::Vector3::new(x, 0.0, 1000.0)), Heading::from(0u16))
 }
 
@@ -131,7 +131,7 @@ fn bag_slot(bag: &Inventory, raw: u8) -> MainInventorySlot {
     bag.slot_from_raw(raw).unwrap()
 }
 
-fn main_bag(items: &[(u8, Item)]) -> PlayerInventory {
+pub(in crate::game) fn main_bag(items: &[(u8, Item)]) -> PlayerInventory {
     let mut bag = PlayerInventory::for_test(60);
     for &(raw, item) in items {
         let slot = bag_slot(&bag, raw);

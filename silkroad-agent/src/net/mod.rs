@@ -40,6 +40,7 @@ impl Plugin for NetworkPlugin {
             #[cfg(feature = "player-exchange")]
             let packets = silkroad_protocol::exchange::register_agent_packets(packets);
             let packets = silkroad_protocol::companions::register_agent_packets(packets);
+            let packets = silkroad_protocol::jobs::register_agent_packets(packets);
             #[cfg(feature = "riding-horses")]
             let packets = silkroad_protocol::mounts::register_agent_packets(packets);
             Server::new_with_context_initializer(

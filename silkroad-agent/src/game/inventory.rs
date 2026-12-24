@@ -107,6 +107,7 @@ pub(crate) fn handle_inventory_input(
     mut store: checkout::Store,
     mut commands: Commands,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    mut wardrobe: super::jobs::Wardrobe,
 ) {
     // The bag and wallet stay locked until the player is gone, so the final save
     // cannot overwrite what the database really has.
@@ -253,6 +254,11 @@ pub(crate) fn handle_inventory_input(
                     continue;
                 };
 
+                let town = crate::world::monster_data::is_town(position.location().region());
+                if let Err(error) = wardrobe.check(event.player, player, &inventory, town, source_slot, target_slot) {
+                    client.send(InventoryOperationResult::Failure(error));
+                    continue;
+                }
                 let bag_move = matches!((source_slot, target_slot), (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)));
                 if let Some(&item) = inventory.get_item_at(source_slot).filter(|i| bag_move && amount < i.stack_size()) {
                     let mut next = inventory.preview();
