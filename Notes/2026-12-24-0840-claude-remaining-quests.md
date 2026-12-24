@@ -1,8 +1,8 @@
 # Remaining quests up to level 110
 
-Claude · In progress · Assigned by the owner. The server offers 706 of the 996 quests up to level 110, 222 more than before. Two kill credit faults are fixed.
+Claude · Handoff · Assigned by the owner. The server offers 706 of the 996 quests up to level 110, 222 more than before. Two kill credit faults are fixed.
 
-**Branch and pull request:** `feature/remaining-quests`, draft pull request, link follows
+**Branch and pull request:** `feature/remaining-quests`, [pull request 37](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/37)
 
 **Matching work in the other repository:** none, server only. No packet type changed.
 
