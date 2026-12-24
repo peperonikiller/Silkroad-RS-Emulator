@@ -5,7 +5,7 @@
 //! See docs/systems/jobs.md.
 use super::cargo::TRADE_RANGE;
 use super::commands::{Effect, Owner, OwnerItem, Store};
-use super::pet::Kind;
+use super::pet::{Kind, Pet};
 use super::world::{apart, Companions};
 use super::*;
 use crate::agent::state::AgentStateQueue;
@@ -34,13 +34,31 @@ const RETRY: Duration = Duration::from_secs(2);
 /// Local choice: how far the goods scatter.
 const SCATTER: f32 = 40.0;
 
-#[derive(Default)]
 pub(super) struct Raid {
+    /// Only transports use these three. An attack pet has its health in `Pet`.
+    pub hp: u32,
+    full_hp: u32,
+    level: u8,
     /// Until this time the transport cannot be sent away.
     pub pinned: Option<Duration>,
     retry: Option<Duration>,
     /// The health that its body had last.
     seen: u32,
+}
+
+impl Raid {
+    pub fn new(pet: &Pet) -> Self {
+        let full_hp = pet.full_hp();
+        Self { hp: full_hp, full_hp, level: pet.model.level, pinned: None, retry: None, seen: 0 }
+    }
+
+    /// The kit is paid. The transport was hurt meanwhile, so the gain counts
+    /// from its present health. A wreck stays one.
+    pub fn mend(&mut self, gain: u32) {
+        if self.hp > 0 {
+            self.hp = self.hp.saturating_add(gain).min(self.full_hp);
+        }
+    }
 }
 
 /// The body of a transport. It only takes hits: `Active` stays the owner of
@@ -71,26 +89,26 @@ pub(super) fn carts(
     let mut alive = HashSet::new();
     for (entity, object, mut cart, mut position, mut health, mut status) in &mut bodies {
         let active = companions.get_mut(cart.owner, Kind::Transport);
-        let active = active.filter(|active| active.object == *object && !active.hidden && !active.ending && active.hp > 0);
+        let active = active.filter(|active| active.object == *object && !active.hidden && !active.ending && active.raid.hp > 0);
         let Some(active) = active else {
             commands.entity(entity).despawn();
             continue;
         };
-        // Hits arrive in `Health`, kits in `Active`. A hit that brings it down wins.
+        // Hits arrive in `Health`, kits in `Raid`. A hit that brings it down wins.
         let hit = active.raid.seen.saturating_sub(health.current_health);
         if hit > 0 {
-            active.hp = if health.current_health == 0 { 0 } else { active.hp.saturating_sub(hit) };
+            active.raid.hp = if health.current_health == 0 { 0 } else { active.raid.hp.saturating_sub(hit) };
             active.raid.pinned = Some(time.elapsed() + PINNED);
         }
-        if active.hp != active.raid.seen {
+        if active.raid.hp != active.raid.seen {
             let source = if hit > 0 { EntityBarUpdateSource::Damage } else { EntityBarUpdateSource::Potion };
-            (active.raid.seen, health.current_health) = (active.hp, active.hp);
-            let bar = EntityBarsUpdate::hp(object.unique_id, source, active.hp);
+            (active.raid.seen, health.current_health) = (active.raid.hp, active.raid.hp);
+            let bar = EntityBarsUpdate::hp(object.unique_id, source, active.raid.hp);
             for client in active.viewers.iter().filter_map(|&viewer| clients.get(viewer).ok()) {
                 client.send(bar.clone());
             }
         }
-        if active.hp == 0 {
+        if active.raid.hp == 0 {
             commands.entity(entity).despawn();
             continue;
         }
@@ -102,17 +120,17 @@ pub(super) fn carts(
     }
     for (&(owner, _), active) in companions.of_kind(Kind::Transport) {
         active.raid.pinned = active.raid.pinned.filter(|&until| time.elapsed() < until);
-        if alive.contains(&owner) || active.hidden || active.ending || active.hp == 0 || active.viewers.is_empty() {
+        if alive.contains(&owner) || active.hidden || active.ending || active.raid.hp == 0 || active.viewers.is_empty() {
             continue;
         }
-        active.raid.seen = active.hp;
-        let health = Health { current_health: active.hp, max_health: active.full_hp, change: None };
+        active.raid.seen = active.raid.hp;
+        let health = Health { current_health: active.raid.hp, max_health: active.raid.full_hp, change: None };
         commands.spawn((
             Cart { owner, in_town: in_town(&active.position, owners.get(owner).ok()) },
             active.object,
             active.position,
             health,
-            Leveled::new(active.level, active.level),
+            Leveled::new(active.raid.level, active.raid.level),
             AgentStateQueue::default(),
             DamageReceiver::default(),
             ActiveStatusEffects::default(),
@@ -134,7 +152,7 @@ pub(crate) fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
 /// stays. If the owner logs out before the loss is stored, nothing was lost.
 pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>, mut store: Store, time: Res<Time>) {
     for (&(entity, _), active) in companions.of_kind(Kind::Transport) {
-        if active.hp > 0 || active.ending || active.raid.retry.is_some_and(|retry| time.elapsed() < retry) {
+        if active.raid.hp > 0 || active.ending || active.raid.retry.is_some_and(|retry| time.elapsed() < retry) {
             continue;
         }
         let Ok(mut owner) = owners.get_mut(entity) else { continue };
@@ -196,7 +214,7 @@ fn load(
     companions: &Companions,
     exchanges: &Exchanges,
     ground: &mut Query<(&mut Drop, &Position)>,
-) -> Result<(super::pet::Pet, Vec<(u8, Item)>), Error> {
+) -> Result<(Pet, Vec<(u8, Item)>), Error> {
     if !owner.may_change(exchanges.busy(player)) {
         return Err(Error::Busy);
     }

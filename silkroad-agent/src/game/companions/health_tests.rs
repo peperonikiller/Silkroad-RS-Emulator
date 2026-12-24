@@ -1,20 +1,17 @@
-use super::combat_tests::{command, open_ground, wolf, wolf_scroll, WOLF};
+use super::combat_tests::{wolf, wolf_scroll, WOLF};
 use super::commands::{Pending, Ticket};
-use super::health::{is_care, CORPSE_TIME};
 use super::pet::{Kind, Pet};
 use super::tests::*;
 use super::world::{Active, Companions};
 use super::*;
-use crate::agent::goal::{AgentGoal, GoalTracker};
-use crate::agent::state::Idle;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::player::Player;
 use crate::event::ClientDisconnectedEvent;
-use crate::persistence::WriteOutcome;
+use crate::persistence::{ProgressionWrites, WriteOutcome};
+use crate::tasks::TaskCreator;
 use crate::world::WorldData;
-use silkroad_data::DataEntry;
+use std::time::Duration;
 use silkroad_game_base::{BadStatusType, SpawningState};
-use silkroad_protocol::combat::PerformActionUpdate;
 use silkroad_protocol::inventory::{ItemUseResponse, PetScrollState};
 use silkroad_protocol::world::{AliveState, EntityBarUpdates, EntityBarsUpdate, EntityUpdateState, UpdatedState};
 use skrillax_server::DetachedPeer;
@@ -25,7 +22,7 @@ const GRASS: TypeId = TypeId(3, 3, 1, 6);
 const PILL: TypeId = TypeId(3, 3, 2, 7);
 
 /// Params and extra params as the item data has them.
-fn remedy(ref_id: u32, type_id: TypeId, params: [isize; 4], extra: [isize; 4]) -> Item {
+pub(super) fn remedy(ref_id: u32, type_id: TypeId, params: [isize; 4], extra: [isize; 4]) -> Item {
     let mut item = item(ref_id, type_id, 5);
     let reference = RefItemData { params, extra_params: extra, ..item.reference.clone() };
     item.reference = Box::leak(Box::new(reference));
@@ -48,10 +45,28 @@ fn healer(hp: u32) -> (Game, Entity, DetachedPeer, u32) {
         bag.put_item_at(slot, item).unwrap();
     }
     bag.take_final_slots();
-    active(&mut game, owner).hp = hp;
+    set_hp(&mut game, owner, hp);
     game.wait(10);
     seen(&peer);
     (game, owner, peer, uid)
+}
+
+fn set_hp(game: &mut Game, owner: Entity, hp: u32) {
+    game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap().get_mut(WOLF).unwrap().hp = hp;
+}
+
+fn hp(game: &Game, owner: Entity) -> u32 {
+    game.keeper(owner).get(WOLF).unwrap().hp
+}
+
+/// Whether anything of this account waits for the database. The pool of the
+/// tests reaches none, so a queued pet stays in front of everything later.
+fn queued(game: &mut Game, owner: Entity) -> bool {
+    let account = game.app.world().get::<Player>(owner).unwrap().user.id;
+    let last = game.app.world_mut().resource_scope(|world, mut writes: Mut<ProgressionWrites>| {
+        writes.enqueue(world.resource::<TaskCreator>(), account, async {})
+    });
+    game.runtime.block_on(async { tokio::time::timeout(Duration::from_millis(150), last).await.is_err() })
 }
 
 fn active(game: &mut Game, owner: Entity) -> &mut Active {
@@ -84,7 +99,6 @@ enum Seen {
     Died(u32),
     Scroll(u8),
     Closed,
-    Struck,
 }
 
 fn seen(peer: &DetachedPeer) -> Vec<Seen> {
@@ -111,34 +125,75 @@ fn seen(peer: &DetachedPeer) -> Vec<Seen> {
             if matches!(update.change, CompanionChange::Removed) {
                 all.push(Seen::Closed);
             }
-        } else if packet.as_packet::<PerformActionUpdate>().is_some() {
-            all.push(Seen::Struck);
         }
     }
     all
 }
 
 #[test]
-fn a_kit_heals_from_the_health_at_the_commit() {
+fn nothing_hurts_a_pet_while_its_kit_is_on_its_way() {
     let (mut game, owner, peer, uid) = healer(40);
+    active(&mut game, owner).body.status().apply(BadStatusType::Burn, 60_000, 5, 1, 1);
     game.send(owner, kit(uid));
     let answer = hold(&mut game);
     let pending = &game.app.world().resource::<Pending>().0[0];
     assert_eq!((pending.pet.hp, pending.bag.len()), (80, 1), "30 points and 10 percent");
-    assert!(seen(&peer).is_empty(), "nothing changes before the commit");
     // The second click of the same moment meets the lock.
     game.send(owner, kit(uid));
-    assert_eq!(seen(&peer), [Seen::Used(Err(BUSY))]);
-    active(&mut game, owner).hp = 25;
-    game.wait(10);
-    assert_eq!(seen(&peer), [Seen::Hp(25)]);
+    game.wait(5_000);
+    assert_eq!(seen(&peer), [Seen::Used(Err(BUSY))], "nothing changes before the commit");
+    assert_eq!(hp(&game, owner), 40);
     answer.send(WriteOutcome::Stored).unwrap();
-    game.wait(10);
-    assert_eq!(seen(&peer), [Seen::Used(Ok(4)), Seen::Hp(65)]);
     game.wait(0);
-    assert_eq!(game.keeper(owner).get(WOLF).unwrap().hp, 65);
-    game.send(owner, kit(uid));
-    assert_eq!(seen(&peer), [Seen::Used(Err(0x185b))], "it needs a pause");
+    assert_eq!(seen(&peer)[..2], [Seen::Used(Ok(4)), Seen::Hp(80)]);
+    game.wait(5_000);
+    assert!(hp(&game, owner) < 80, "then the fire goes on");
+}
+
+/// Every wound is on its way to the database in the frame that dealt it, so a
+/// logout or a crash of the owner's session has nothing left to store.
+#[test]
+fn wounds_and_death_are_queued_before_the_owner_can_leave() {
+    let (mut game, owner, _peer, _) = healer(40);
+    assert!(!queued(&mut game, owner), "nothing happened yet");
+    for left in [40, 1] {
+        let (mut game, owner, _peer, _) = healer(left);
+        active(&mut game, owner).body.status().apply(BadStatusType::Burn, 60_000, 5, 1, 1);
+        // The owner leaves in the last moment of the same frame.
+        let leave = move |mut events: MessageWriter<ClientDisconnectedEvent>| {
+            events.write(ClientDisconnectedEvent(owner));
+        };
+        game.app.add_systems(PostUpdate, leave);
+        game.wait(5_000);
+        assert!(hp(&game, owner) < left);
+        assert_eq!(hp(&game, owner) == 0, left == 1);
+        assert!(queued(&mut game, owner));
+    }
+}
+
+/// The client copies the flags of the item into the low four bits.
+#[test]
+fn flagged_words_are_accepted_and_repeated() {
+    let (mut game, owner, peer, uid) = healer(40);
+    let states = active(&mut game, owner).body.status();
+    states.apply(BadStatusType::Burn, 60_000, 0, 1, 1);
+    for mut request in [kit(uid), uses(22, PILL, &uid.to_le_bytes())] {
+        let mut other = request.clone();
+        other.type_id[3] ^= 1;
+        game.send(owner, other);
+        request.type_id[0] |= 0x0d;
+        let word = request.type_id;
+        game.send(owner, request);
+        hold(&mut game).send(WriteOutcome::Stored).unwrap();
+        game.app.update();
+        let mut answers = Vec::new();
+        while let Some(packet) = peer.sent() {
+            if let Some(reply) = packet.as_packet::<ItemUseResponse>() {
+                answers.push(if let ItemUseResponse::Success { type_id, .. } = reply { Some(*type_id) } else { None });
+            }
+        }
+        assert_eq!(answers, [None, Some(word)]);
+    }
 }
 
 #[test]
@@ -149,7 +204,7 @@ fn a_rejected_or_unknown_commit_heals_nothing() {
         hold(&mut game).send(outcome).unwrap();
         game.wait(10);
         let rejected = outcome == WriteOutcome::Rejected;
-        assert_eq!(active(&mut game, owner).hp, 40);
+        assert_eq!(hp(&game, owner), 40);
         assert_eq!(seen(&peer), if rejected { vec![Seen::Used(Err(BUSY))] } else { vec![] });
         assert_eq!(game.keeper(owner).locked, !rejected);
         let bag = game.app.world().get::<PlayerInventory>(owner).unwrap();
@@ -165,13 +220,13 @@ fn wrong_uses_of_a_kit_cost_nothing() {
     let (mut game, owner, peer, uid) = healer(100);
     let (stranger, other) = game.join(2, &[(20, remedy(31, KIT, [30, 10, -1, -1], [-1; 4]))]);
     let refused = [
-        (kit(uid), 0x187a),
+        (kit(uid), INVALID_ITEM),
         (kit(uid + 1), INVALID_ITEM),
         (uses(20, KIT, &[]), INVALID_ITEM),
         (uses(20, KIT, &[1, 2, 3, 4, 5]), INVALID_ITEM),
         (uses(20, PILL, &uid.to_le_bytes()), INVALID_ITEM),
-        (uses(22, PILL, &uid.to_le_bytes()), 0x187a),
-        (uses(21, GRASS, &[17]), 0x187a),
+        (uses(22, PILL, &uid.to_le_bytes()), INVALID_ITEM),
+        (uses(21, GRASS, &[17]), INVALID_ITEM),
         (uses(21, GRASS, &[20]), INVALID_ITEM),
         (uses(21, GRASS, &uid.to_le_bytes()), INVALID_ITEM),
     ];
@@ -182,11 +237,13 @@ fn wrong_uses_of_a_kit_cost_nothing() {
     game.send(stranger, kit(uid));
     assert!(seen(&other).contains(&Seen::Used(Err(INVALID_ITEM))), "the pet of somebody else");
     assert!(game.app.world().resource::<Pending>().0.is_empty());
-    // A kit for fellow pets belongs to nobody, and without the switch none does.
+    // A kit for fellow pets belongs to nobody. Only cures need the switch.
     let bag = game.app.world().get::<PlayerInventory>(owner).unwrap();
     let fellow = uses(23, KIT, &uid.to_le_bytes());
     assert!(claims_item_use(bag, &kit(uid), true) && !claims_item_use(bag, &fellow, true));
-    assert!(!claims_item_use(bag, &kit(uid), false));
+    let pill = uses(22, PILL, &uid.to_le_bytes());
+    assert!(claims_item_use(bag, &kit(uid), false) && claims_item_use(bag, &pill, true));
+    assert!(!claims_item_use(bag, &pill, false));
     assert!(claims_item_use(bag, &uses(17, TypeId(3, 2, 1, 1), &[]), false));
 }
 
@@ -205,73 +262,46 @@ fn a_pill_ends_only_the_states_it_is_strong_enough_for() {
     hold(&mut game).send(WriteOutcome::Stored).unwrap();
     game.wait(10);
     assert_eq!(seen(&peer), [Seen::Used(Ok(4)), Seen::States(left)]);
-    game.wait(2_000);
-    seen(&peer);
     game.send(owner, pill());
-    assert_eq!(seen(&peer), [Seen::Used(Err(0x187a))]);
+    assert_eq!(seen(&peer), [Seen::Used(Err(INVALID_ITEM))]);
     // As for players, a zombie takes harm from a kit.
     active(&mut game, owner).body.status().apply(BadStatusType::Zombie, 60_000, 0, 1, 1);
     game.send(owner, kit(uid));
     hold(&mut game).send(WriteOutcome::Stored).unwrap();
     game.wait(0);
-    assert_eq!(active(&mut game, owner).hp, 10);
+    assert_eq!(hp(&game, owner), 10);
+    // The next one kills it, in the same way as a hit.
+    game.wait(0);
+    seen(&peer);
+    game.send(owner, kit(uid));
+    hold(&mut game).send(WriteOutcome::Stored).unwrap();
+    game.wait(0);
+    let all = seen(&peer);
+    assert_eq!(all[..2], [Seen::Used(Ok(3)), Seen::Hp(0)]);
+    assert!(all.contains(&Seen::Died(uid)) && all.ends_with(&[Seen::Closed, Seen::Scroll(4)]), "{all:?}");
 }
 
 #[test]
-fn a_dead_pet_stays_in_its_scroll_until_it_is_revived() {
-    let (mut game, owner, peer, uid) = healer(60);
+fn a_pet_that_burns_to_death_goes_to_its_scroll_and_can_be_revived() {
+    let (mut game, owner, peer, uid) = healer(1);
     let summon = || uses(17, TypeId(3, 2, 1, 1), &[]);
-    game.prey(owner, 9001, 1, place(1050.0), 10);
-    active(&mut game, owner).hp = 0;
-    game.wait(10);
-    assert_eq!(seen(&peer), [Seen::Hp(0), Seen::Died(uid)]);
-    game.wait(10);
-    assert!(seen(&peer).is_empty(), "it dies once");
-    game.send(owner, command(uid, COMPANION_ATTACK, Some(9001)));
-    assert!(!game.fighting(owner));
-    game.send(owner, kit(uid));
-    assert_eq!(seen(&peer), [Seen::Used(Err(0x187a))]);
-    game.send(owner, uses(21, GRASS, &[17]));
-    assert_eq!(seen(&peer), [Seen::Used(Err(0x187a))], "the body is still there");
-
-    game.wait(CORPSE_TIME.as_millis() as u64);
-    assert_eq!(seen(&peer), [Seen::Closed, Seen::Scroll(4)]);
+    active(&mut game, owner).body.status().apply(BadStatusType::Burn, 60_000, 5, 1, 1);
+    game.wait(5_000);
+    let all = seen(&peer);
+    assert_eq!(all.iter().filter(|message| **message == Seen::Died(uid)).count(), 1, "it dies once");
+    assert!(all.ends_with(&[Seen::Hp(0), Seen::Died(uid), Seen::Closed, Seen::Scroll(4)]), "{all:?}");
     assert_eq!(game.wolf(owner), None);
     let state = game.keeper(owner).resting_scroll(&wolf_scroll());
     assert!(matches!(state, Some(PetScrollState::Dead(_))), "also after the next login");
     game.send(owner, summon());
-    assert_eq!(seen(&peer), [Seen::Used(Err(0x18a4))]);
-
-    game.send(owner, uses(21, GRASS, &[17]));
-    let answer = hold(&mut game);
-    game.send(owner, uses(21, GRASS, &[17]));
-    game.send(owner, summon());
-    assert_eq!(seen(&peer), [Seen::Used(Err(BUSY)), Seen::Used(Err(BUSY))]);
-    answer.send(WriteOutcome::Stored).unwrap();
-    game.wait(2_000);
-    assert_eq!(seen(&peer), [Seen::Used(Ok(4)), Seen::Scroll(3)]);
-    game.send(owner, uses(21, GRASS, &[17]));
-    assert_eq!(seen(&peer), [Seen::Used(Err(0x187a))], "it lives");
-    game.send(owner, summon());
-    assert!(game.wolf(owner).is_some());
-    assert_eq!(active(&mut game, owner).hp, 100);
-}
-
-#[test]
-fn death_during_a_commit_wins_over_the_kit() {
-    let (mut game, owner, peer, uid) = healer(40);
     game.send(owner, kit(uid));
-    let answer = hold(&mut game);
-    active(&mut game, owner).hp = 0;
-    game.wait(CORPSE_TIME.as_millis() as u64 * 2);
-    game.wait(CORPSE_TIME.as_millis() as u64 * 2);
-    assert!(game.wolf(owner).is_some(), "the body waits for the answer");
-    seen(&peer);
-    answer.send(WriteOutcome::Stored).unwrap();
+    assert_eq!(seen(&peer), [Seen::Used(Err(PET_IS_DEAD)), Seen::Used(Err(INVALID_ITEM))]);
+    game.send(owner, uses(21, GRASS, &[17]));
+    hold(&mut game).send(WriteOutcome::Stored).unwrap();
     game.wait(10);
-    game.wait(10);
-    assert_eq!(seen(&peer), [Seen::Used(Ok(4)), Seen::Closed, Seen::Scroll(4)]);
-    assert!(game.keeper(owner).get(WOLF).unwrap().is_dead());
+    assert_eq!(seen(&peer), [Seen::Used(Ok(4)), Seen::Scroll(3)]);
+    game.send(owner, summon());
+    assert_eq!((game.wolf(owner).is_some(), hp(&game, owner)), (true, 100));
 }
 
 #[test]
@@ -294,53 +324,21 @@ fn a_teleport_keeps_the_health_and_ends_the_states() {
     let all = seen(&peer);
     // The new window opens with the healed value, so no change follows.
     assert_eq!(all, [Seen::Used(Ok(4)), Seen::Closed, Seen::Scroll(2)]);
-    assert_eq!(active(&mut game, owner).hp, 80);
+    assert_eq!(hp(&game, owner), 80);
     // The owner leaves: the world forgets the pet.
     game.app.world_mut().entity_mut(owner).despawn();
     game.wait(10);
     assert_eq!(game.app.world().resource::<Companions>().active(owner, Kind::Attack), None);
 }
 
-/// The monster of the client data turns to the pet that hurts it, and kills it.
 #[test]
-#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
-fn a_monster_of_the_client_data_kills_a_weak_pet() {
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn items_of_the_client_data_care_for_pets() {
     let media =
         pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
     WorldData::load_data_from(&media).unwrap();
-    let cares = WorldData::items().iter().filter(|item| is_care(item)).count();
-    println!("{cares} items care for pets");
-    assert!(cares >= 11);
-
-    let (nav, home, field) = open_ground(10.0);
-    let mut game = Game::arena();
-    game.app.insert_resource(nav);
-    let model = WorldData::characters().find_code("COS_P_WOLF_001").unwrap();
-    let (owner, peer, uid) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, model, i64::MAX), home);
-    let monster = WorldData::characters().iter().find(|c| c.common.id == "MOB_CH_MANGNYANG").unwrap();
-    // It has far more health than the pet can take.
-    let prey = game.prey(owner, 9001, monster.ref_id(), field, 1_000_000);
-    let mut goal = GoalTracker::default();
-    goal.switch_goal(AgentGoal::attacking(owner));
-    game.app.world_mut().entity_mut(prey.0).insert((goal, Idle));
-    game.wait(100);
-    assert!(game.app.world().get::<FacingPet>(prey.0).is_none(), "the pet did nothing yet");
-    let full = active(&mut game, owner).hp;
-    seen(&peer);
-    game.send(owner, command(uid, COMPANION_ATTACK, Some(9001)));
-    let (mut struck, mut faced) = (0, false);
-    for _ in 0..6_000 {
-        game.wait(100);
-        faced |= game.app.world().get::<FacingPet>(prey.0).is_some();
-        struck += seen(&peer).iter().filter(|message| **message == Seen::Struck).count();
-        if active(&mut game, owner).hp == 0 {
-            break;
-        }
-    }
-    println!("{struck} attacks for {full} HP");
-    assert!(faced && struck > 0 && active(&mut game, owner).hp == 0);
-    game.wait(10);
-    game.wait(10);
-    assert!(game.app.world().get::<FacingPet>(prey.0).is_none(), "it goes on with its goal");
-    assert!(game.app.world().get::<GoalTracker>(prey.0).unwrap().is_attacking());
+    let count = |care: fn(&RefItemData) -> bool| WorldData::items().iter().filter(|item| care(item)).count();
+    let (supplies, cures) = (count(is_pet_supply), count(is_cure));
+    println!("{supplies} supplies, {cures} cures");
+    assert!(supplies >= 5 && cures >= 2);
 }

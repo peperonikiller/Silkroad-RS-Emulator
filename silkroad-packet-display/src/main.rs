@@ -356,6 +356,7 @@ fn main() -> Result<()> {
         .register::<GatewayNoticeResponse>()
         .register::<PingServerResponse>()
         .register::<ShardListResponse>()
+        .register_incoming::<silkroad_protocol::crafting::KnownRecipes>()
         .register_passive_handshake()
         .register_auth_packets()
         .register_character_packets()

@@ -483,7 +483,14 @@ pub(crate) fn handle_action(
                             queue.clear();
                             queue.push(Transition::force(AgentState::Idle));
                         }
-                        positions.get_mut(event.player).unwrap().move_to(dest);
+                        let mut position = positions.get_mut(event.player).unwrap();
+                        // Phantom and Shadow animate from the previous position
+                        // to the validated B070 point. Other teleports still snap.
+                        if skill.id.starts_with("SKILL_CH_LIGHTNING_GYEONGGONG_") {
+                            position.dash_to(dest);
+                        } else {
+                            position.move_to(dest);
+                        }
                         let local = dest.to_local();
                         result = ActionType::Teleport { destination: SkillPoint {
                             region: local.0.id(), x: local.1.x.round() as i32,

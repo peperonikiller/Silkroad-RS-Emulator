@@ -60,7 +60,7 @@ Without enough gold the reply is `7804`.
 | `7619` | `14`, `00` and u32 item, sent by a click on an icon of kind `15`. It ends a look change item for the berserk state. The same three values appear in `30BF`, state `14`: u8 on, u32 item, and u32 seconds left if on (`00DDA3E0`) | The items that start this look. The server does not support them, so nothing can be ended |
 | `7680` | Opens a random box or exchanges equipment. u8 kind and u8 slot (`00885220`): kind 1 Silkroad Box, 2 limited equipment box, 3 ruin equipment box, 7 recipe box, 8 avatar box. Kind 5 is another type. Kind 4 is the Equipment Exchange Ticket for equipment of degree 16 or higher, with two slots (`00EC0260`). `B680` is u8 result, u8 kind, then u32 item, or u16 error (`00DCAB70`) | The possible results and their chances. They are not in the client. The boxes come from the Item Mall or events |
 | Chat kind 18 | A party line that starts with `^`, see [party_extras.md](party_extras.md) | Who receives it. The writer gets a failure |
-| `758A`, `758B`, `7591` | A u32 and an item slot, in windows `109` and `10A`. The replies are `1` with small values, or an error | What the exchange costs and gives. They do not belong to pets. `758A` and `758B` are sent by `NIFEquipTranslationWnd` (`00E7CB1E`, `00E7C9BE`), a window that converts equipment for gold. `7591` is sent by `NIFItemTranslationWnd` (`00EC5BDE`), an item exchange window with a time limit. Both names come from source paths in the client |
+| `758A`, `758B`, `7591` | See [item-exchange](item-exchange.md) | `7591` works there. For `758A` and `758B` the page lists the missing values |
 
 ## Test with the official client
 

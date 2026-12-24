@@ -30,6 +30,7 @@ pub mod free_pvp;
 pub mod withdrawal;
 pub mod inventory;
 pub mod item_chest;
+pub mod item_exchange;
 pub mod item_link;
 pub mod jobs;
 pub mod magic_pop;

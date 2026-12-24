@@ -26,7 +26,7 @@ const STRAY: u64 = 77;
 
 #[derive(Default, Debug, PartialEq)]
 struct Answers {
-    used: Vec<bool>,
+    used: Vec<Option<(u8, u16, [u8; 4])>>,
     dismissed: Vec<bool>,
     commands: Vec<u8>,
     windows: Vec<u32>,
@@ -36,7 +36,10 @@ fn answers(peer: &DetachedPeer) -> Answers {
     let mut all = Answers::default();
     while let Some(packet) = peer.sent() {
         if let Some(reply) = packet.as_packet::<ItemUseResponse>() {
-            all.used.push(matches!(reply, ItemUseResponse::Success { .. }));
+            all.used.push(match *reply {
+                ItemUseResponse::Success { slot, remaining_amount, type_id } => Some((slot, remaining_amount, type_id)),
+                ItemUseResponse::Failure { .. } => None,
+            });
         } else if let Some(reply) = packet.as_packet::<DismissPetResult>() {
             all.dismissed.push(matches!(reply, DismissPetResult::Success));
         } else if let Some(CompanionResponse::Failure { operation, .. }) = packet.as_packet::<CompanionResponse>() {
@@ -90,11 +93,18 @@ fn one_system_answers_for_the_scrolls_of_the_client_data() {
     for companions in [false, true] {
         let (mut game, owner, peer) = all_systems(companions);
         let mut shown = Vec::new();
-        for (slot, kind) in [(17, 2), (18, 1)] {
-            let type_id = TypeId(3, 2, 1, kind).to_packed_le_bytes();
+        if companions {
+            // Flags are metadata, but the subtype must still match the scroll.
+            game.send(owner, ItemUseRequest { slot: 17, type_id: [0x31, 8, 1, 1], extra: vec![] });
+            assert_eq!(answers(&peer).used, [None]);
+            assert!(game.app.world().resource::<Pending>().0.is_empty());
+        }
+        // The official client copies item flags into the low nibble. Summon
+        // the wolf first, then the cash pickup scroll while it is out.
+        for (slot, type_id) in [(18, [0x30, 8, 1, 1]), (17, [0x31, 8, 1, 2])] {
             game.send(owner, ItemUseRequest { slot, type_id, extra: vec![] });
             if !companions {
-                assert_eq!(answers(&peer), Answers { used: vec![false], ..Answers::default() });
+                assert_eq!(answers(&peer), Answers { used: vec![None], ..Answers::default() });
                 continue;
             }
             // There is no database here, so the test says that the pet is stored.
@@ -109,10 +119,11 @@ fn one_system_answers_for_the_scrolls_of_the_client_data() {
             game.app.update();
             game.app.update();
             let all = answers(&peer);
-            assert_eq!((&all.used[..], all.windows.len()), (&[true][..], 1), "slot {slot}");
+            assert_eq!(all.used, [Some((slot, 1, type_id))]);
+            assert_eq!(all.windows.len(), 1, "slot {slot}");
             shown.extend(all.windows);
         }
-        let wolf = shown.last().copied().unwrap_or(3_000_000);
+        let wolf = shown.first().copied().unwrap_or(3_000_000);
         for (operation, payload) in [(COMPANION_ATTACK, vec![1, 0, 0, 0]), (COMPANION_PICKUP, vec![1, 0, 0, 0])] {
             game.send(owner, CompanionRequest { vehicle: wolf, operation, payload });
             assert_eq!(answers(&peer).commands, if companions { vec![operation] } else { vec![] });

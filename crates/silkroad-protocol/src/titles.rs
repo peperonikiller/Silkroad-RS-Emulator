@@ -115,11 +115,8 @@ pub enum AchievementUpdate {
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
-    builder
-        .register_incoming::<TitleRequest>()
-        .register_outgoing::<TitleResponse>()
-        .register_outgoing::<TitleUpdate>()
-        .register_outgoing::<AchievementUpdate>()
+    // The replies are registered with the login packets, which send them first.
+    builder.register_incoming::<TitleRequest>()
 }
 
 #[cfg(test)]
@@ -157,6 +154,22 @@ mod tests {
             TitleUpdate::List { titles: OwnedTitles { titles: vec![lasting, timed] } },
             &[4, 2, 0, 0, 0, 5, 0, 0, 0, 0, 6, 0, 0, 0, 1, 2, 1, 0, 0],
         );
+    }
+
+    /// The login sent these under other names before titles existed.
+    #[test]
+    fn the_login_keeps_its_bytes() {
+        use crate::{auth::UnknownLargePacket, character::{UnknownPacket, UnknownPacket2}};
+        fn bytes(value: &impl Serialize) -> bytes::BytesMut {
+            let mut out = bytes::BytesMut::new();
+            value.write_to(&mut out, &skrillax_serde::SerdeContext::default()).unwrap();
+            out
+        }
+        let list = UnknownLargePacket::known();
+        assert_eq!(bytes(&list), bytes(&AchievementUpdate::from(list.clone())));
+        let none = TitleUpdate::List { titles: OwnedTitles::default() };
+        assert_eq!(bytes(&UnknownPacket::new()), bytes(&none));
+        assert_eq!(bytes(&UnknownPacket2::new(7)), bytes(&TitleResponse::Worn { unique_id: 7, title: 0 }));
     }
 
     #[test]

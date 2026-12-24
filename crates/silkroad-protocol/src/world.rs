@@ -872,6 +872,10 @@ pub enum EntityBarUpdateSource {
     LevelUp,
 }
 
+/// The client reads a level only for these state bits (009E0C60). Bits 0 to 5,
+/// 12 and 23 have none. One byte too many would shift every level after it.
+pub const STATES_WITH_LEVEL: u32 = 0x017F_EFC0;
+
 // Maybe this should be a bitflag?
 #[derive(Serialize, ByteSize, Deserialize, Clone, Debug)]
 pub enum EntityBarUpdates {
@@ -886,7 +890,8 @@ pub enum EntityBarUpdates {
     #[silkroad(value = 4)]
     Status {
         effects: u32,
-        #[silkroad(list_type = "calculated", calculate = "effects.count_ones()")]
+        /// Only for the bits of `STATES_WITH_LEVEL`. Use `EntityBarUpdates::status`.
+        #[silkroad(list_type = "calculated", calculate = "(effects & STATES_WITH_LEVEL).count_ones()")]
         levels: Vec<u8>,
     },
     #[silkroad(value = 5)]
@@ -899,6 +904,15 @@ pub struct EntityBarsUpdate {
     pub unique_id: u32,
     pub source: EntityBarUpdateSource,
     pub updates: EntityBarUpdates,
+}
+
+impl EntityBarUpdates {
+    /// `levels` holds one level for every set bit, from the lowest bit up.
+    pub fn status(effects: u32, levels: &[u8]) -> Self {
+        let bits = (0..u32::BITS).map(|bit| 1 << bit).filter(|bit| effects & bit != 0);
+        let shown = bits.zip(levels).filter(|(bit, _)| STATES_WITH_LEVEL & bit != 0);
+        Self::Status { effects, levels: shown.map(|(_, &level)| level).collect() }
+    }
 }
 
 impl EntityBarsUpdate {

@@ -305,7 +305,7 @@ async fn a_pet_and_its_bag_are_stored_together() {
         migration.replace("CREATE TABLE", "CREATE TEMP TABLE"),
         // Temporary tables come before stored ones of the same name.
         include_str!("../../../../migrations/20261227000006_pet_growth.sql"),
-        include_str!("../../../../migrations/20261229000004_pet_health.sql"),
+        include_str!("../../../../migrations/20261227000019_pet_health.sql"),
     );
     sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
     let mut pet = pet();
@@ -331,8 +331,8 @@ async fn a_pet_and_its_bag_are_stored_together() {
 
     // Growth and a payment. A wallet that differs stops everything.
     let gold = "SELECT gold FROM characters WHERE id = 1";
-    assert_eq!(load(&pool, 1).await.unwrap()[0].hp(), Some(100));
-    (pet.experience, pet.hunger, pet.hp) = (77, 5000, 0);
+    pet.hp = 0;
+    (pet.experience, pet.hunger) = (77, 5000);
     let write = store::PetWrite::of(1, &mut pet);
     let pay = |before, after| Some(store::Payment { before, after });
     assert!(store::commit(&pool, &write, &[], pay(99, 1), None).await == WriteOutcome::Uncertain);
@@ -730,6 +730,17 @@ fn a_pet_brings_drops_that_its_owner_may_take() {
     let pet = game.shown(owner).unwrap();
     sent(&peer);
     let request = |uid| collect(pet, uid);
+    let viewer = game.app.world().get::<GameEntity>(owner).unwrap();
+    let account = game.app.world().get::<Player>(owner).unwrap();
+    let parties = game.app.world().resource::<Parties>();
+    let mut pile = Drop { owner: None, owner_character: None, shared_party: None, item: potions(3), quest_id: None, trader: None, claimed: false };
+    let wire = |pile: &Drop| crate::game::visibility::drop_owner(pile, owner, viewer, account, parties);
+    assert_eq!(wire(&pile), None);
+    pile.owner = Some(EntityReference(stranger, object));
+    assert_eq!(wire(&pile), Some(u32::MAX));
+    pile.owner = Some(EntityReference(owner, *viewer));
+    assert_eq!(wire(&pile), Some(account.user.id as u32));
+    assert_ne!(wire(&pile), Some(viewer.unique_id));
 
     let free = game.drop_item(9001, 1200.0, potions(3), None);
     game.send(owner, request(9001));

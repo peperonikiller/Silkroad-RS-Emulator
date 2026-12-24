@@ -3,7 +3,6 @@ use super::claims::Claim;
 use super::config::EventsConfig;
 use super::doors::{host, Doors};
 use super::rewards::{Items, Reward, Rewards};
-use super::schedule::Schedule;
 use super::talk::Topic;
 use super::*;
 use crate::comp::exp::Leveled;

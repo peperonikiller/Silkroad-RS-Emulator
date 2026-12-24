@@ -26,7 +26,7 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261227000016_guild_history", "local_guild_election", "guild_id"),
     ("20261227000017_mail_sender", "personal_mail", "sender_id"),
     ("20261227000018_guild_election_winner", "local_guild_election", "winner"),
-    ("20261229000004_pet_health", "character_pets", "hp"),
+    ("20261227000019_pet_health", "character_pets", "hp"),
     ("20261229000007_item_lock", "character_items", "locked"),
     ("20261229000010_titles", "character_titles", "title_id"),
     ("20261229000010_titles", "character_worn_title", "title_id"),
@@ -76,7 +76,7 @@ mod tests {
             .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
             // Later migrations belong to other work and need no entry here.
             .filter(|name| {
-                ("20261227000002".."20261227000019").contains(&name.as_str())
+                ("20261227000002".."20261227000020").contains(&name.as_str())
                     || ("20261229000001".."20261229000030").contains(&name.as_str())
             })
             .collect();

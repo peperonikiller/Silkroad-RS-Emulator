@@ -1,14 +1,14 @@
 # Companions: pickup pets, transports and attack pets
 
-Switch: `companions` under `[game.systems]`, on by default. Migrations: `20261227000003_companions.sql`, `20261227000006_pet_growth.sql` and `20261229000004_pet_health.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
+Switch: `companions` under `[game.systems]`, on by default. Migrations: `20261227000003_companions.sql`, `20261227000006_pet_growth.sql` and `20261227000019_pet_health.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
 
-A second switch, `pet_extras`, holds everything about the health of attack pets: monsters that hurt them, states, death, kits, cures and revival. It has no effect without `companions`.
+Health, death, food, HP kits and revival of attack pets belong to `companions`. A second switch, `pet_extras`, adds the states that a monster's hit can leave on a pet, the cures for them, and kits for transports. It has no effect without `companions`.
 
-A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience and need food. Fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
+A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience, eat, take damage and can be revived. Fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
 
 ## With the switch off
 
-With `pet_extras` off no monster hurts a pet, and kits, cures and revival items are refused as before. A pet that died earlier stays dead until the switch is on again, because only the item can bring it back.
+With `pet_extras` off a hit leaves no state on a pet. Cures and kits for transports are refused.
 
 With `companions` off:
 
@@ -16,7 +16,7 @@ Pet scrolls are refused and no pet request gets an answer. A used scroll still c
 
 Horses do not depend on this switch. `game/mounts.rs` answers for them and for their movement. It never answers an order for a pet.
 
-Nothing here has been tried with the official client yet.
+Live 1.696 sessions on the local server created the Grey Wolf and Monkey and saved changes to wolf hunger and XP. Isolated tests cover owner kills with and without a direct pet hit.
 
 ## Messages
 
@@ -24,9 +24,9 @@ Nothing here has been tried with the official client yet.
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
-| 704C | request | Pet scroll: slot u8, type u32. Time extension adds the slot of the scroll, u8 | Read | 00885220 |
+| 704C | request | Pet scroll: slot u8, packed item word u32. The low nibble holds flags. Compare the four type fields and echo the entire word. Time extension adds the slot of the scroll, u8 | Read | 00885220 |
 | B04C | reply | Existing reply. A count of 1 keeps the scroll | Read | existing |
-| 3040 | update | Kind 0, slot u8, flags u16 `8200`, seconds u32, state u8 (1 unused, 2 summoned, 3 dismissed). Flag `0200` announces the seconds and `8000` the state. A pet without a time sends `8000` only | Read | 00DC34C0 |
+| 3040 | update | Kind 0, slot u8, flags u16 `8200`, seconds u32, state u8 (1 unused, 2 summoned, 3 dismissed, 4 dead). Flag `0200` announces the seconds and `8000` the state. A pet without a time sends `8000` only | Read | 00DC34C0 |
 | 30C8 | update | Pet u32, model u32, HP u32, max HP u32, settings u32, name, bag size u8, bag, u32, scroll slot u8 | Read. The late u32 is stored by the client with no use found. We send the owner | 00DD4840, 00AD2FE0 |
 | 30C9 | update | Pet u32, kind u8. 1 closes the window. 5 is followed by the new name | Read | 00DD3CD0 |
 | 3015 | update | Existing spawn. A pet has name, owner name, owner job u8, owner u32 and an event u8. Event 1 plays the summon effect | Read | spawn codec tests |
@@ -73,17 +73,22 @@ Attack pets add these:
 | B0C5 operation 2 | reply | 2, 2, reason u16, pet u32. The reason is a skill error. Success needs no answer | Read | 00D998C0 |
 | B070 | update | The existing attack message with the pet as attacker | Read. The client treats its own pet as an attacker there | 00DCF190 |
 | 7420 kind 1 | request, reply | Command settings of the pet. The client itself uses bit 0 to attack along with its owner | Read | 00AC7440, 00DD48B0 |
-| 704C | request | Food: slot u8, type u32, pet u32 | Read | 00885220 |
+| 704C | request | Food or HP recovery, slot u8, type u32, pet u32. Revival uses the dead scroll slot u8 instead of the pet ID | Read | 00885220 |
+| B070, 3057, 30BF | update | Monster hit, current pet HP, then death at zero HP. The owner receives 30C9 removal and the 3040 dead state | Local sequence using existing messages | See combat and world codecs |
 
-Kits, cures, death and revival add these:
+## Automatic pickup in 1.696
+
+The client selects the drop. Its 3013 reader saves the account ID (009F6770 and 009F4FD0). The drop reader keeps the owner ID (00D38280), which the filter compares with the local account (0075BA40). For a reserved pile the server sends the eligible viewer their own ID and everyone else a reserved sentinel. Public piles have no owner. The server checks eligibility again on collection.
+
+00754F9C reads auto pickup (0x80) and public pickup (0x40). New pickup pets start with auto pickup on. Existing masks survive the update. 0075D060 chooses a nearby eligible drop using the category exclusions and 0075D5D0 sends operation 8. Use 7420 kind 2 to change options. Check B420 before showing them as saved.
+
+More about kits, cures and states:
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
 | 704C | request | HP kit (item type 3.3.1.4) or cure (3.3.2.7): slot u8, type u32, pet u32. The client names the selected companion for a kit and the attack pet for a cure, or else the transport | Read | 00885220 |
-| 704C | request | Revival (3.3.1.6): slot u8, type u32, slot of the scroll u8. The client sends it only for a scroll in state 4 | Read | 00885220 |
-| B04C | reply | The existing reply. `187A` cannot be used now, `185B` too soon, `18A4` the pet of the scroll is dead | Read. Which of them the original server uses in each case is inferred from the texts | 00CDE110 |
-| 3057 | update | Entity u32, source u16, mask u8. Bit 1: HP u32. Bit 4: states u32 and one level u8 for each. The reader also updates the window of a companion | Read | 00DD4E00 |
-| B070 | update | The existing attack message, from the monster to the pet | Layout known. That the client plays it well with a pet as the target is inferred | existing |
+| B04C | reply | The existing reply. `187A` cannot be used now, `18A4` the pet of the scroll is dead | Read. Which of them the original server uses in each case is inferred from the texts | 00CDE110 |
+| 3057 | update | Entity u32, source u16, mask u8. Bit 1: HP u32. Bit 4: states u32, then one level u8 for each set bit of `017FEFC0` (`009E0C60`). Bits 0 to 5, 12 and 23 have no level. The reader also updates the window of a companion | Read | 00DD4E00 |
 | 30BF | update | Entity u32, 0, 2. The pet is dead | Read. It works for every known entity | 00DDA3E0 |
 | 3040 | update | State 4, dead | Read | 00DC34C0 |
 
@@ -94,7 +99,7 @@ Kits, cures, death and revival add these:
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
 - A player whose status blocks actions, for example a stunned one, cannot summon.
 - A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
-- Pickup pets cannot be hurt. If the owner of a pet dies it stays, but all bag and pickup requests are refused until the owner is alive.
+- If a pet owner dies, the pet stays. Bag and pickup requests are refused until the owner is alive. Pickup pets cannot be hurt.
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
 - Pickup follows the same rules as by hand: owner, party share, quest item and room. A party share of the pet's owner goes into the pet. The share of another member goes into that member's own bag. Gold goes to the owner.
@@ -116,7 +121,7 @@ Kits, cures, death and revival add these:
 - Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
 - Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are lost only with a destroyed transport. On the death of the owner the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
 - Only the robbery between jobs can hurt a transport, see [jobs](jobs.md). With `job_robbery = false` nothing can. Then thieves trade at the normal merchants.
-- A kit heals a transport that was hit. At full health it is refused with `187A`. States never stay on a transport, so there is nothing to cure. It starts with full health each time it is called.
+- With `pet_extras` on a kit heals a transport that was hit. At full health it is refused with `187A`. States never stay on a transport, so there is nothing to cure. It starts with full health each time it is called.
 
 ## Rules for attack pets
 
@@ -125,26 +130,20 @@ Kits, cures, death and revival add these:
 - A hit applies no states and no knockdown.
 - A hit uses the damage code of a common monster of the pet's level, with the pet's own skill and pause. The imbue, the weapon and the current action of the owner are not touched.
 - Damage and threat belong to the owner, so kills, drops, quests and experience count as if the owner had struck.
-- The pet earns its own experience for its part of the damage. The owner loses nothing by it.
+- A fed, summoned attack pet earns XP from nearby monster kills even when its owner lands every hit. The server counts actual HP removed by the owner and pet together once, using the existing damage record. Damage by other players reduces that share. The owner keeps their usual reward.
 - Experience and hunger wait while another change of the pet is being stored.
 - A starving pet does not fight. The client blocks this too.
+- Local combat rule. After a fed attack pet hits a monster, an ordinary direct swing aimed at the owner can hit that pet instead while both remain engaged and in range. Damage uses the pet model. Area attacks, PvP and a disengaged pet do not redirect the hit. This does not give the pet an independent monster threat list.
+- Food 7553 restores 10 percentage points below 99% satiety. Pet HP potions 2143 and 2144 heal up to the maximum. A supply and its pet change commit together. Fellow supplies (`Param5` is 1) stay refused.
+- A legacy null HP value loads at full health. Zero HP persists through reconnects and blocks summoning. Use revival item 7552 or 10387 on the dead attack scroll with no other attack pet out. Local rules restore full HP, keep XP and hunger and leave the pet dismissed. Summon it again to continue.
+- The health of an attack pet is one value, `character_pets.hp`. Every wound is queued for the database in the frame that dealt it. While a supply is on its way nothing can hurt the pet. So a logout or a lost session in any moment leaves the right health.
+- Every cause of death takes the same way: the pet leaves the world at once and its scroll shows it as dead.
 
-## Rules for health, death and revival
+With `pet_extras` on, these are added:
 
-These need the switch `pet_extras`.
-
-- Only the monster that an attack pet fights can hurt it. Players and their pets never can, so nothing here goes around `hostile_action_allowed`.
-- The monster turns to the pet while all of this is true: its target is the owner, the pet did more than half of the damage that counts for the owner, and the pet stands within the monster's own reach. Otherwise it fights as always. While it faces the pet it does not hit the owner.
-- A hit uses the damage code of the monster against a common monster of the pet's level. The skill of the monster can put states on the pet. Burn and poison hurt it, a stunned pet does nothing, a bound one does not walk.
-- States end with death, dismissal, teleport and logout.
-- A pet at 0 HP is dead. Everybody sees it fall. After 5 seconds it is gone and its scroll is in state 4. It loses no experience, no level and no hunger. It gets nothing for a monster that it had not finished.
-- A dead pet cannot be summoned. The revival item returns it to its scroll with full health, and then it can be summoned.
-- A kit gives its points and its percent of the full health. It is refused at full health and for a dead pet. As for players, a zombie state turns it into harm.
+- The skill of the monster can put states on the pet. Burn and poison hurt it, a stunned pet does nothing, a bound one does not walk. The states stand still while a supply is on its way. They end with death, dismissal, teleport and logout.
+- A zombie state turns an HP kit into harm, as for players. This can kill the pet.
 - A cure ends freezing, frostbite, burn, shock, poison and zombie if the level of the state is not above the points of the item (36 or 68). If it would end nothing it is refused.
-- The item and the pet are one transaction. The bag stays locked until it is stored. The gain counts from the health at that moment. If the pet died meanwhile the kit is spent and the pet stays dead. The body waits for the answer.
-- If the database rejects the change nothing is spent. If its answer is lost, everything stays locked and the player is disconnected.
-- Health is stored on death, dismissal, teleport and logout, and during a fight at most every 5 seconds.
-- Kits and revival items of fellow pets (`Param5` is 1) stay refused.
 
 ## Local choices
 
@@ -161,15 +160,12 @@ These need the switch `pet_extras`.
 | Distance in a goods trade | The transport within 200 units of its owner |
 | Reach of an attack pet | It accepts a target within 500 units of its owner and gives up at 700 |
 | Pause between hits | The longest of swing, cooldown and delay in the skill data, at least 1 second |
-| Experience of a pet | The player formula at the level of the pet, for its part of the damage, without the bonus for strong monsters |
+| Experience of a pet | The player formula at pet level using the combined damage share, without the rarity bonus. The living owner must be within 700 world units. |
 | Highest level of a pet | The `max-level` of the server |
 | Hunger | 20 of 10000 every minute while the pet is out. Food gives its value as percent of a full stomach |
-| When a monster turns to a pet | More than half of the owner's damage came from the pet. The original rule is not known |
 | Strength of a revived pet | Full health. The item data has no numbers |
 | Recovery without items | None. Only kits and a new level restore health |
 | Cost of a death | The revival item only. The client has a text for lost pet experience, but no amount |
-| Body of a dead pet | 5 seconds |
-| Pause between two items of one kind | 1 second |
 | Strength of a cure | It ends states up to a level equal to its points |
 | Dismissal during a fight | Allowed. The client has a text (`18A7`) that the original may have refused it |
 | Price of goods | 10000 to buy and 5000 to sell, everywhere. Both come from the item data. A trade therefore only costs gold until price rules exist |
@@ -184,7 +180,7 @@ These need the switch `pet_extras`.
 | 70C7 | NPC u32, then u8 3. Button 1 of the companion status window (`IFCOSStatus`) sends it (00AD8670, 00AD7DA0). B0C7 is 1 and a u8 that the client ignores, or 2 and a u16 (00DD4B60). The client has texts for an NPC that heals, cures or buys a transport, but nothing ties one of them to this request. So neither the service nor its price is known |
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. REA finds no caller of the sender 00893BD0, so it is never sent |
 | 715F | Not a pet request, see below |
-| 758A, 758B, 7591 | Not pet requests either, see [item-extras](item-extras.md) |
+| 758A, 758B, 7591 | Not pet requests either, see [item-exchange](item-exchange.md) |
 | 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |
 
 ### 715F
@@ -214,7 +210,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 ## Test with the official client
 
 1. Apply the migration and restart the agent. Give a character a pickup pet scroll, a time extension and some potions.
-2. Use the scroll. The pet appears, follows, and its window opens. A second player sees it too.
+2. With the Grey Wolf out, use the Monkey scroll (7489). Its 1.696 data has the cash flag, unlike the wolf flute (7488). Both should remain visible. Check the pickup window and have a second player confirm both spawns.
 3. Name the pet. Change the pickup options and close the window. Dismiss, summon again and check both.
 4. Move a stack into the pet, split it there, take it back and drop one item from the pet.
 5. Kill monsters alone and in a party with item sharing. Check items, gold and a drop that belongs to someone else.
@@ -234,17 +230,9 @@ For transports the switch `jobs` must be on too, which is the default:
 For attack pets:
 
 1. Use the flute at level 5 or higher. The window shows level 1, no experience and a full stomach.
-2. Select a monster and order an attack. Check the animation, the damage numbers and that the monster fights the owner.
-3. Kill it with the pet. The experience of owner and pet both grow. Go on until the pet reaches level 2. It disappears and comes back with the new level.
+2. Select a monster and order an attack. Check the attack and damage numbers, then let the monster retaliate against the engaged wolf. Compare both health bars.
+3. Kill a nearby monster before the wolf can attack. Check the pet XP bar, then repeat with a wolf attack. On level-up check the new model and remaining XP. After relogging, summon again to verify persistence.
 4. Order the pet back during a fight. Order an attack on another player and in a town. Both must fail.
-5. Wait some minutes, feed it, then log in again and compare level, experience and hunger.
-
-For health, death and revival, with an attack pet of a low level, some kits (2143), a cure (9226) and Grass of life (7552):
-
-1. Let the pet attack a monster of its level alone. The monster turns to it. Check the animation, the numbers and the health bar in the pet window.
-2. Use a kit at full health, then after a hit. The first fails with a text, the second heals. Compare the count in the bag.
-3. Fight a monster that burns or poisons. Check the icon in the pet window, then use the cure.
-4. Order an attack on a strong monster and let the pet die. It falls, disappears after 5 seconds, and the scroll shows it as dead. This is the least certain step.
-5. Use the scroll. It must fail. Log in again and try once more.
-6. Use Grass of life on the scroll, then summon the pet. Its health is full and its level and experience are the same.
-7. Teleport and log out with a wounded pet. The health must stay.
+5. Below 99% satiety, feed it. Heal a wounded wolf. Reconnect and compare HP, level, experience, hunger and supply counts.
+6. Let an engaged monster kill the wolf. Check the player is alive and the scroll stays dead after reconnect. Confirm summoning fails. Use a revival item on that scroll, check one item was spent, summon and reconnect. A second revival on the living pet must leave the stack unchanged.
+7. With `pet_extras` on, fight a monster that burns or poisons. Check the icon in the pet window, then use a cure (9226).

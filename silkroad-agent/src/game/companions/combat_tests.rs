@@ -4,7 +4,7 @@ use super::tests::*;
 use super::world::Companions;
 use super::*;
 use crate::agent::goal::GoalTracker;
-use crate::agent::state::{run_transitions, AgentStateQueue, Dead, StateTransitionEvent};
+use crate::agent::state::{run_transitions, AgentStateQueue, StateTransitionEvent};
 use crate::comp::damage::DamageReceiver;
 use crate::comp::monster::Monster;
 use crate::comp::status::ActiveStatusEffects;
@@ -207,26 +207,6 @@ fn an_attack_pet_shows_its_growth_and_refuses_wrong_targets() {
     assert_eq!(refused(&peer), [0x3006], "a starving pet does not fight");
 }
 
-/// `run_transitions` marks the monster before the next look at the damage list.
-#[test]
-fn the_part_of_a_kill_is_kept_until_the_monster_is_gone() {
-    let mut game = Game::arena();
-    let (owner, _peer, _) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, wolf(1), i64::MAX), place(1000.0));
-    let prey = game.prey(owner, 9001, 1, place(1050.0), 0);
-    let dealt = |game: &mut Game| {
-        let mut companions = game.app.world_mut().resource_mut::<Companions>();
-        companions.get_mut(owner, Kind::Attack).unwrap().fight.dealt.clone()
-    };
-    let mut companions = game.app.world_mut().resource_mut::<Companions>();
-    companions.get_mut(owner, Kind::Attack).unwrap().fight.dealt.insert(prey.0, 60);
-    game.app.world_mut().entity_mut(prey.0).insert(Dead);
-    game.wait(10);
-    assert_eq!(dealt(&mut game).get(&prey.0), Some(&60));
-    game.app.world_mut().despawn(prey.0);
-    game.wait(10);
-    assert!(dealt(&mut game).is_empty(), "a monster that vanished counts for nothing");
-}
-
 #[test]
 fn hunger_grows_and_food_is_one_change_with_the_bag() {
     let mut game = Game::arena();
@@ -342,7 +322,7 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
         .map(|change| if let CompanionChange::Experience { amount, source: 9001 } = change { *amount } else { 0 })
         .sum();
     // One kill gives one gain.
-    assert!(gained > 0 && game.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Attack).unwrap().fight.dealt.is_empty());
+    assert!(gained > 0);
     let pet = game.keeper(owner).get(WOLF).unwrap();
     let level_1 = WorldData::levels().get_exp_for_level(1).unwrap();
     let total = pet.experience + if pet.model.level > 1 { level_1 } else { 0 };
@@ -350,4 +330,104 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
     assert_eq!(total, gained as u64);
     assert!(game.wolf(owner).is_some());
     assert_eq!(game.wolf(owner) != Some(uid), pet.model.level > 1, "a new level is a new model");
+
+    // A real monster swing, with the wolf on its last hit point. The character
+    // must never be marked dead or lose health along with its companion.
+    let uid = game.wolf(owner).unwrap();
+    let opponent = game.prey(owner, 9002, monster.ref_id(), home, 100_000);
+    game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap().get_mut(WOLF).unwrap().hp = 1;
+    let owner_entity = *game.app.world().get::<GameEntity>(owner).unwrap();
+    let target = EntityReference(owner, owner_entity);
+    let skill = crate::game::attack::Attack::find_attack_for_monster(opponent.1).unwrap();
+    let mut companions = game.app.world_mut().resource_mut::<Companions>();
+    let active = companions.get_mut(owner, Kind::Attack).unwrap();
+    active.position = home;
+    active.destination = None;
+    active.fight.prey = Some(opponent);
+    active.fight.engaged = Some(opponent);
+    sent(&peer);
+    for instance in 1..=10 {
+        game.app.world_mut().write_message(DamageReceiveEvent {
+            source: opponent, target, primary: target, threat_pct: 100,
+            attack: crate::event::SkillDefinition {
+                origin: crate::event::DamageOrigin::Direct, skill, instance, prepared: false,
+            },
+            hits: vec![crate::event::DamageHitInstance {
+                amount: 1000, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false,
+            }],
+        });
+        game.wait(10);
+        if game.wolf(owner).is_none() { break; }
+    }
+    assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, 100);
+    assert!(game.wolf(owner).is_none());
+    assert_eq!(game.keeper(owner).get(WOLF).unwrap().hp, 0);
+    assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Closed(id) if *id == uid)));
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn owner_damage_credits_only_the_nearby_summoned_attack_pet_once() {
+    let media =
+        pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let model = WorldData::characters().find_code("COS_P_WOLF_001").unwrap();
+    let monster = WorldData::characters().find_code("MOB_CH_MANGNYANG").unwrap();
+    let mut game = Game::arena();
+    let (owner, peer, _) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, model, i64::MAX), place(1000.0));
+    sent(&peer);
+    // The owner kills before the wolf can swing. Another player contributed half.
+    for (uid, x, contribution) in [(9001, 1050.0, 30), (9002, 1050.0, 0), (9003, 1800.0, 60)] {
+        let died = game.prey(owner, uid, monster.ref_id(), place(x), 0);
+        let mut damage = game.app.world_mut().get_mut::<DamageReceiver>(died.0).unwrap();
+        damage.record_damage(5001, contribution);
+        damage.record_damage(5002, 60 - contribution);
+        game.app.world_mut().write_message(EntityDeath { died, killer: None });
+    }
+    game.wait(10);
+    game.wait(10);
+    let expected = crate::game::exp::calculate_exp_and_sp(monster, 1, 1, 1.0, 0.5, 1.0, 1.0, 1.0).0;
+    let gains: Vec<_> = changes(&peer).into_iter().filter_map(|change| match change {
+        CompanionChange::Experience { amount, source } => Some((amount, source)),
+        _ => None,
+    }).collect();
+    assert_eq!(gains, [(expected as i64, 9001)]);
+    let pet = game.keeper(owner).get(WOLF).unwrap();
+    assert!(pet.experience > 0 || pet.model.level > 1);
+}
+
+#[test]
+fn revival_is_atomic_and_only_targets_a_dead_owned_attack_scroll() {
+    use crate::persistence::WriteOutcome;
+    let mut game = Game::arena();
+    let mut wolf = Pet::new(WOLF, 20, Kind::Attack, wolf(3), i64::MAX);
+    wolf.hp = 0;
+    wolf.hunger = 6800;
+    wolf.experience = 511;
+    let revival = TypeId(3, 3, 1, 6);
+    let (owner, peer) = game.join(1, &[(17, wolf_scroll()), (18, item(7552, revival, 2))]);
+    game.app.world_mut().entity_mut(owner).insert(PetKeeper::new([wolf]));
+    let summon = || ItemUseRequest { slot: 17, type_id: TypeId(3, 2, 1, 1).to_packed_le_bytes(), extra: vec![] };
+    let revive = |extra| ItemUseRequest { slot: 18, type_id: revival.to_packed_le_bytes(), extra };
+    for request in [summon(), revive(vec![]), revive(vec![19]), revive(vec![17, 0])] {
+        game.send(owner, request);
+        assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
+    }
+    for outcome in [WriteOutcome::Rejected, WriteOutcome::Stored] {
+        game.send(owner, revive(vec![17]));
+        assert_eq!(game.keeper(owner).get(WOLF).unwrap().hp, 0);
+        let mut pending = game.app.world_mut().resource_mut::<Pending>();
+        assert_eq!(pending.0.len(), 1);
+        assert_eq!(pending.0[0].bag.len(), 1);
+        pending.0[0].outcome = Some(outcome);
+        game.wait(0);
+    }
+    let pet = game.keeper(owner).get(WOLF).unwrap();
+    assert_eq!((pet.hp, pet.experience, pet.hunger), (100, 511, 6800));
+    assert!(game.wolf(owner).is_none());
+    sent(&peer);
+    game.send(owner, revive(vec![17]));
+    assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
+    game.send(owner, summon());
+    assert!(game.wolf(owner).is_some());
 }

@@ -37,11 +37,11 @@ use silkroad_data::masterydata::RefMasteryData;
 use silkroad_data::DataEntry;
 use silkroad_definitions::type_id::{ObjectEntity, ObjectRace, ObjectType};
 use silkroad_game_base::{Character, Heading, LocalLocation, LocalPosition, Race};
+use silkroad_protocol::titles::{AchievementUpdate, OwnedTitles, TitleResponse, TitleUpdate};
 use silkroad_protocol::auth::{AuthRequest, AuthResponse, AuthResult, AuthResultError, UnknownLargePacket};
 use silkroad_protocol::character::{
     CharacterJoinRequest, CharacterJoinResponse, CharacterListAction, CharacterListContent, CharacterListError,
     CharacterListRequest, CharacterListRequestAction, CharacterListResponse, CharacterListResult,
-    UnknownPacket, UnknownPacket2,
 };
 use silkroad_protocol::inventory::{
     BagContent, InventoryItemData,
@@ -818,9 +818,9 @@ pub(crate) fn send_spawn(
 
 pub(crate) fn send_spawn_extras(client: &Client, unique_id: u32, macro_session: &MacroSession) {
     client.send(macro_session.projection());
-    client.send(UnknownLargePacket::known());
-    client.send(UnknownPacket::new());
-    client.send(UnknownPacket2::new(unique_id));
+    client.send(AchievementUpdate::from(UnknownLargePacket::known()));
+    client.send(TitleUpdate::List { titles: OwnedTitles::default() });
+    client.send(TitleResponse::Worn { unique_id, title: 0 });
 }
 
 pub(crate) fn create_character_from(

@@ -277,6 +277,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::dungeon::CallAnswer,
             silkroad_protocol::dungeon::LeaveDungeonRequest,
             silkroad_protocol::dungeon::BattlefieldRequest,
+            silkroad_protocol::item_exchange::ItemExchangeRequest,
             silkroad_protocol::balloon::BalloonRequest,
             silkroad_protocol::prize_draw::PrizeTableRequest,
             silkroad_protocol::prize_draw::EnterPrizeDraw,
