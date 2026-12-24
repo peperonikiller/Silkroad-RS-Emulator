@@ -138,7 +138,7 @@ async fn handle_node_connection(
         }
     }
 
-    state.unregister_node(&node_id).await;
+    state.unregister_connection(&tx).await;
     write_task.abort();
     Ok(())
 }

@@ -12,8 +12,8 @@ use crate::comp::player::Player;
 use crate::management::ShutdownRequest;
 use bevy::prelude::*;
 use serde::Deserialize;
-use silkroad_cluster_proto::config::TrafficFilterConfig;
-use silkroad_cluster_proto::transport::{client_handshake, read_frame, write_frame};
+use silkroad_cluster_proto::config::{check_secret, TrafficFilterConfig};
+use silkroad_cluster_proto::transport::{client_handshake, read_frame, write_frame, ClusterTransportError};
 use silkroad_cluster_proto::{resolve_route, ClusterFrame, NodeKind, NodeMetrics, RouteEntry};
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use std::collections::{HashMap, VecDeque};
@@ -21,6 +21,7 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tracing::{info, warn};
 
@@ -106,16 +107,12 @@ impl AgentClusterRouter {
 struct ShardTomlHint {
     #[serde(default = "default_shard_addr")]
     cluster_listen_addr: String,
-    #[serde(default = "default_cluster_secret")]
+    #[serde(default)]
     cluster_secret: String,
 }
 
 fn default_shard_addr() -> String {
     "127.0.0.1:15890".to_string()
-}
-
-fn default_cluster_secret() -> String {
-    "CHANGE_ME_CLUSTER_SECRET".to_string()
 }
 
 #[derive(Debug, Clone)]
@@ -126,33 +123,38 @@ pub struct ClusterBridgeConfig {
 }
 
 impl ClusterBridgeConfig {
-    pub fn load_default(server_id: u16) -> Self {
-        let mut shard_addr = default_shard_addr();
-        let mut cluster_secret = default_cluster_secret();
-        if let Ok(cfg) = config::Config::builder()
+    /// Reads the shard link settings. Without a private cluster secret the agent
+    /// must not start: anyone on the shard address could shut it down.
+    pub fn load(server_id: u16) -> Result<Self, String> {
+        // The underlying error can quote the secret, so it is not repeated.
+        let file = config::Config::builder()
             .add_source(config::File::with_name("configs/cluster/shard").required(false))
             .build()
-        {
-            if let Ok(parsed) = cfg.try_deserialize::<ShardTomlHint>() {
-                shard_addr = parsed.cluster_listen_addr;
-                cluster_secret = parsed.cluster_secret;
-            }
-        }
-        if let Ok(addr) = std::env::var("SR_SHARD_ADDR") {
-            if !addr.trim().is_empty() {
-                shard_addr = addr;
-            }
-        }
-        if let Ok(sec) = std::env::var("SR_CLUSTER_SECRET") {
-            if !sec.trim().is_empty() {
-                cluster_secret = sec;
-            }
-        }
-        Self {
-            shard_addr,
+            .and_then(|file| file.try_deserialize::<ShardTomlHint>())
+            .map_err(|_| "Invalid cluster settings in configs/cluster/shard.toml".to_string())?;
+        Self::from_sources(
+            server_id,
+            file,
+            std::env::var("SR_SHARD_ADDR").ok(),
+            std::env::var("SR_CLUSTER_SECRET").ok(),
+        )
+    }
+
+    fn from_sources(
+        server_id: u16,
+        file: ShardTomlHint,
+        shard_addr: Option<String>,
+        cluster_secret: Option<String>,
+    ) -> Result<Self, String> {
+        let given = |value: Option<String>| value.filter(|value| !value.trim().is_empty());
+        let cluster_secret = given(cluster_secret).unwrap_or(file.cluster_secret);
+        check_secret("cluster_secret", &cluster_secret)
+            .map_err(|error| format!("{error}. The agent reads configs/cluster/shard.toml or SR_CLUSTER_SECRET"))?;
+        Ok(Self {
+            shard_addr: given(shard_addr).unwrap_or(file.cluster_listen_addr),
             cluster_secret,
             node_id: format!("agent-{server_id}"),
-        }
+        })
     }
 }
 
@@ -233,64 +235,12 @@ impl AgentClusterBridge {
                                     continue;
                                 }
 
-                                let mut hb = tokio::time::interval(Duration::from_secs(1));
-                                hb.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                                loop {
-                                    if shutdown.requested() {
-                                        return;
-                                    }
-                                    tokio::select! {
-                                        _ = hb.tick() => {
-                                            let frame = ClusterFrame::Heartbeat {
-                                                node_id: cfg.node_id.clone(),
-                                                metrics: NodeMetrics {
-                                                    online_players: bridge.online_players.load(Ordering::Relaxed),
-                                                    active_monsters: bridge.active_monsters.load(Ordering::Relaxed),
-                                                    ..Default::default()
-                                                },
-                                            };
-                                            if write_frame(&mut stream, &frame).await.is_err() {
-                                                break;
-                                            }
-                                        }
-                                        res = read_frame(&mut stream) => {
-                                            match res {
-                                                Ok(ClusterFrame::RoutingTableSync { inspection_mode, routes }) => {
-                                                    info!(routes = routes.len(), inspection_mode, "Cluster routing table updated");
-                                                    if let Ok(mut router) = bridge.router.lock() {
-                                                        router.apply_routing_sync(inspection_mode, routes);
-                                                    }
-                                                }
-                                                Ok(ClusterFrame::SetInspectionMode { enabled }) => {
-                                                    info!(enabled, "Cluster inspection mode updated via SMC");
-                                                    if let Ok(mut router) = bridge.router.lock() {
-                                                        router.set_inspection_mode(enabled);
-                                                    }
-                                                }
-                                                Ok(ClusterFrame::GlobalNotice { message }) => {
-                                                    if let Some(text) = notice_text(&message) {
-                                                        if let Ok(mut q) = bridge.pending_notices.lock() {
-                                                            if q.len() < 32 {
-                                                                q.push_back(text.to_owned());
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                Ok(ClusterFrame::GracefulShutdown { reason }) => {
-                                                    warn!(reason = %reason, "Graceful shutdown requested by silkroad-shard / SMC");
-                                                    shutdown.request();
-                                                    return;
-                                                }
-                                                Ok(_) => {}
-                                                Err(e) => {
-                                                    warn!(error = %e, "Disconnected from silkroad-shard; will reconnect");
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                let end = bridge.run_shard_session(stream, &cfg.node_id, &shutdown).await;
                                 bridge.connected.store(false, Ordering::Release);
+                                match end {
+                                    Ok(()) => return,
+                                    Err(e) => warn!(error = %e, "Disconnected from silkroad-shard; will reconnect"),
+                                }
                             }
                             Err(e) => {
                                 warn!(error = %e, "silkroad-shard cluster handshake failed");
@@ -310,6 +260,75 @@ impl AgentClusterBridge {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
         });
+    }
+
+    /// Serves one registered shard connection. Returns `Ok` when the agent is
+    /// shutting down and an error when the connection was lost.
+    async fn run_shard_session<S: AsyncRead + AsyncWrite>(
+        &self,
+        stream: S,
+        node_id: &str,
+        shutdown: &ShutdownRequest,
+    ) -> Result<(), ClusterTransportError> {
+        let (mut reader, mut writer) = tokio::io::split(stream);
+        let heartbeats = async {
+            let mut hb = tokio::time::interval(Duration::from_secs(1));
+            hb.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                hb.tick().await;
+                if shutdown.requested() {
+                    return Ok(());
+                }
+                let frame = ClusterFrame::Heartbeat {
+                    node_id: node_id.to_string(),
+                    metrics: NodeMetrics {
+                        online_players: self.online_players.load(Ordering::Relaxed),
+                        active_monsters: self.active_monsters.load(Ordering::Relaxed),
+                        ..Default::default()
+                    },
+                };
+                write_frame(&mut writer, &frame).await?;
+            }
+        };
+        let frames = async {
+            loop {
+                match read_frame(&mut reader).await? {
+                    ClusterFrame::RoutingTableSync { inspection_mode, routes } => {
+                        info!(routes = routes.len(), inspection_mode, "Cluster routing table updated");
+                        if let Ok(mut router) = self.router.lock() {
+                            router.apply_routing_sync(inspection_mode, routes);
+                        }
+                    },
+                    ClusterFrame::SetInspectionMode { enabled } => {
+                        info!(enabled, "Cluster inspection mode updated via SMC");
+                        if let Ok(mut router) = self.router.lock() {
+                            router.set_inspection_mode(enabled);
+                        }
+                    },
+                    ClusterFrame::GlobalNotice { message } => {
+                        if let Some(text) = notice_text(&message) {
+                            if let Ok(mut q) = self.pending_notices.lock() {
+                                if q.len() < 32 {
+                                    q.push_back(text.to_owned());
+                                }
+                            }
+                        }
+                    },
+                    ClusterFrame::GracefulShutdown { reason } => {
+                        warn!(reason = %reason, "Graceful shutdown requested by silkroad-shard / SMC");
+                        shutdown.request();
+                        return Ok(());
+                    },
+                    _ => {},
+                }
+            }
+        };
+        // `read_frame` loses the bytes it already read when it is dropped. Each
+        // side is one future, so a heartbeat never interrupts a partial frame.
+        tokio::select! {
+            end = heartbeats => end,
+            end = frames => end,
+        }
     }
 }
 
@@ -357,6 +376,44 @@ pub(crate) fn sync_cluster_metrics_and_notices(
 mod tests {
     use super::*;
     use silkroad_cluster_proto::RegionAssignment;
+    use tokio::io::AsyncWriteExt;
+
+    #[tokio::test]
+    async fn heartbeats_do_not_interrupt_a_partial_frame() {
+        let (agent, shard) = tokio::io::duplex(4096);
+        let (mut from_agent, mut to_agent) = tokio::io::split(shard);
+        let bridge = AgentClusterBridge::default();
+        let notices = bridge.pending_notices.clone();
+        let session = tokio::spawn(async move {
+            bridge.run_shard_session(agent, "agent-1", &ShutdownRequest::default()).await
+        });
+        let mut wire = Vec::new();
+        write_frame(&mut wire, &ClusterFrame::GlobalNotice { message: "hello".into() }).await.unwrap();
+        to_agent.write_all(&wire[..7]).await.unwrap();
+        // The first heartbeat is immediate. The later ones used to drop the read.
+        for _ in 0..3 {
+            assert!(matches!(read_frame(&mut from_agent).await.unwrap(), ClusterFrame::Heartbeat { .. }));
+        }
+        to_agent.write_all(&wire[7..]).await.unwrap();
+        write_frame(&mut to_agent, &ClusterFrame::GracefulShutdown { reason: "test".into() }).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), session).await.unwrap().unwrap().unwrap();
+        assert_eq!(notices.lock().unwrap().pop_front().as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn agent_needs_a_private_cluster_secret() {
+        let file = |secret: &str| ShardTomlHint {
+            cluster_listen_addr: default_shard_addr(),
+            cluster_secret: secret.into(),
+        };
+        for bad in ["", "CHANGE_ME_CLUSTER_SECRET", "__CLUSTER_SECRET__"] {
+            assert!(ClusterBridgeConfig::from_sources(1, file(bad), None, None).is_err());
+        }
+        let from_file = ClusterBridgeConfig::from_sources(1, file("a1b2c3"), None, Some(" ".into())).unwrap();
+        assert_eq!(from_file.cluster_secret, "a1b2c3");
+        let from_env = ClusterBridgeConfig::from_sources(1, file(""), None, Some("d4e5f6".into())).unwrap();
+        assert_eq!(from_env.cluster_secret, "d4e5f6");
+    }
 
     #[test]
     fn traffic_filter_blocks_flood_packets() {

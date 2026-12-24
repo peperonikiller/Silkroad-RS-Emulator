@@ -512,10 +512,10 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
             &Mana::with_max(100),
             &GoldPouch::new(21),
         );
-        app.world_mut()
-            .resource_mut::<VitalWrites>()
-            .enqueue(&tasks, &pool, 11, stale);
-        let pending_save = app.world_mut().resource_mut::<VitalWrites>().take_pending(11).unwrap();
+        app.world_mut().resource_scope(|world, mut vitals: Mut<VitalWrites>| {
+            let mut writes = world.resource_mut::<ProgressionWrites>();
+            vitals.enqueue(&mut writes, &tasks, &pool, 1, 11, stale);
+        });
         // A queued reconnect must read the complete buyback, even if the original session vanished.
         app.world_mut().despawn(e);
         let db = pool.clone();
@@ -532,7 +532,6 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
                 .unwrap()
             });
         assert_eq!(snapshot.await.unwrap(), (0, None, 7, 42));
-        pending_save.await.unwrap();
         assert_eq!(
             sqlx::query_as::<_, (i64, i32)>("SELECT gold,current_hp FROM characters")
                 .fetch_one(&pool)

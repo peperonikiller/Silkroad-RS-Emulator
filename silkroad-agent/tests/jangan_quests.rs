@@ -1,5 +1,6 @@
 use silkroad_agent_persistence::{
     CharacterOwner, CharacterPersistence, QuestState, QuestTransition as T, QuestWriteResult as R, SavedProgression,
+    SavedStats,
 };
 #[tokio::test]
 #[ignore = "isolated local PostgreSQL progression test"]
@@ -14,7 +15,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
         })
         .connect(&std::env::var("DATABASE_URL")?)
         .await?;
-    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,user_id int,server_id int,deletion_end timestamp,level smallint,max_level smallint,exp bigint,sp_exp int,sp int);
+    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,user_id int,server_id int,deletion_end timestamp,level smallint,max_level smallint,exp bigint,sp_exp int,sp int,strength smallint,intelligence smallint,stat_points smallint);
  INSERT INTO characters (id,user_id,server_id) VALUES (1,1,1);
  CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',primary key(character_id,quest_id))").execute(&db).await?;
     let repo = CharacterPersistence::new(db.clone());
@@ -87,6 +88,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
                 exp,
                 sp_exp: 0,
                 sp,
+                stats: Some(SavedStats { strength: 27, intelligence: 27, points: 21 }),
                 settled_quests: vec![id],
             },
         )
@@ -100,6 +102,12 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
             .fetch_one(&db)
             .await?,
         (12156, 16)
+    );
+    assert_eq!(
+        sqlx::query_as::<_, (i16, i16, i16)>("SELECT strength,intelligence,stat_points FROM characters WHERE id=1")
+            .fetch_one(&db)
+            .await?,
+        (27, 27, 21)
     );
     Ok(())
 }
@@ -118,7 +126,7 @@ async fn hotan_expansion_fee_is_atomic() -> Result<(), Box<dyn std::error::Error
         .connect(&std::env::var("DATABASE_URL")?)
         .await?;
     sqlx::raw_sql(
-        "CREATE TEMP TABLE characters(id int primary key, user_id int, server_id int, deletion_end timestamp, gold int);
+        "CREATE TEMP TABLE characters(id int primary key, user_id int, server_id int, deletion_end timestamp, gold bigint);
          CREATE TEMP TABLE character_quests(character_id int, quest_id int, state smallint,
             reward_pending boolean default false, objective_counts smallint[] default '{}',
             PRIMARY KEY(character_id,quest_id));
@@ -134,7 +142,7 @@ async fn hotan_expansion_fee_is_atomic() -> Result<(), Box<dyn std::error::Error
         T::CompletePaid { balance, price: 10_000 },
         vec![QuestInventorySlot { slot: 62, before: Some((10134, count)), after: None }],
     );
-    let state = || sqlx::query_as::<_, (i32, i16, i64)>(
+    let state = || sqlx::query_as::<_, (i64, i16, i64)>(
         "SELECT gold, state, (SELECT count(*) FROM character_items)
          FROM characters JOIN character_quests ON character_id = id WHERE id=1 AND quest_id=222",
     ).fetch_one(&db);
@@ -150,10 +158,14 @@ async fn hotan_expansion_fee_is_atomic() -> Result<(), Box<dyn std::error::Error
     let owner = || CharacterOwner { user_id: 1, server_id: 1 };
     assert!(matches!(repo.transition_quest(owner(),1,424,T::AcceptDelivery,vec![]).await?,R::Saved(_)));
     let award=|balance|repo.transition_quest(owner(),1,424,T::CompleteReward{balance,gold:2340},vec![]);
-    assert!(matches!(award(i32::MAX as u64).await?,R::Rejected));
+    assert!(matches!(award(i64::MAX as u64).await?,R::Rejected));
     assert!(matches!(award(5000).await?,R::Saved(row) if row.reward_pending));
     assert!(matches!(award(7340).await?,R::Rejected));
-    assert_eq!(sqlx::query_scalar::<_,i32>("SELECT gold FROM characters WHERE id=1").fetch_one(&db).await?,7340);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT gold FROM characters WHERE id=1").fetch_one(&db).await?,7340);
+    // Wallets above the old 32-bit limit can still settle a turn-in.
+    sqlx::query("UPDATE character_quests SET state=2,reward_pending=false WHERE quest_id=424").execute(&db).await?;
+    assert!(matches!(award(i32::MAX as u64).await?,R::Saved(_)));
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT gold FROM characters WHERE id=1").fetch_one(&db).await?,2_147_485_987);
     Ok(())
 }
 

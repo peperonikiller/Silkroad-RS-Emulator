@@ -42,6 +42,11 @@ impl ShopTransition {
 }
 
 impl Target {
+    #[cfg(test)]
+    pub(crate) fn for_test(entity: Entity) -> Self {
+        Target(entity)
+    }
+
     pub fn entity(&self) -> Entity {
         self.0
     }

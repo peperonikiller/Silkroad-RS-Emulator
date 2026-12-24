@@ -24,8 +24,17 @@ pub(crate) struct Timers {
     skills: HashMap<u32, Duration>,
     pub items: HashMap<u32, Duration>,
     next: Duration,
+    /// End of the current swing. Moving or switching targets may cut the
+    /// animation short, but the next attack still waits for this.
+    swing_until: Duration,
 }
 impl Timers {
+    pub fn swing(&mut self, recovery: Duration, now: Duration) {
+        self.swing_until = now + recovery;
+    }
+    pub fn swing_remaining(&self, now: Duration) -> Option<Duration> {
+        self.swing_until.checked_sub(now).filter(|left| !left.is_zero())
+    }
     pub fn blocked(&self, group: u32, now: Duration) -> bool {
         self.next > now || self.skills.get(&group).is_some_and(|end| *end > now)
     }
@@ -75,14 +84,15 @@ pub(crate) fn update(
         let id = player.character.id as i32;
         let n = i16::from(player.character.berserk_points);
         let db = (**pool).clone();
-        let _ = writes.enqueue(&tasks, player.user.id, async move {
-            if let Err(err) = sqlx::query("UPDATE characters SET berserk_points=$1 WHERE id=$2")
-                .bind(n)
-                .bind(id)
-                .execute(&db)
-                .await
-            {
-                tracing::error!(?err, id, "Saving Berserk points failed");
+        writes.save(&tasks, player.user.id, "berserk points", move || {
+            let db = db.clone();
+            async move {
+                sqlx::query("UPDATE characters SET berserk_points=$1 WHERE id=$2")
+                    .bind(n)
+                    .bind(id)
+                    .execute(&db)
+                    .await
+                    .map(drop)
             }
         });
     };
@@ -162,6 +172,16 @@ pub(crate) fn update(
             EntityUpdateState::body(ge.unique_id, BodyState::Berserk { enhanced: false }),
         ));
     }
+}
+#[test]
+fn swing_recovery_ends_exactly_on_time_and_does_not_block_support_casts() {
+    let ms = Duration::from_millis;
+    let mut t = Timers::default();
+    assert_eq!(t.swing_remaining(ms(0)), None);
+    t.swing(ms(400), ms(100));
+    assert_eq!(t.swing_remaining(ms(150)), Some(ms(350)));
+    assert!(!t.blocked(218, ms(150)));
+    assert_eq!(t.swing_remaining(ms(500)), None);
 }
 #[test]
 fn charge_and_reuse() {

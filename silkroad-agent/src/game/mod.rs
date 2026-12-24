@@ -2,7 +2,6 @@ use crate::agent::AgentSet;
 use crate::chat::ChatPlugin;
 
 use crate::comp::mastery::MasteryKnowledge;
-use crate::comp::player::StatPoints;
 use crate::comp::skill::{Hotbar, SkillBook};
 use crate::event::{DamageReceiveEvent, EntityDeath, PlayerLevelUp, SpawnMonster, UniqueKilledEvent};
 use crate::ext::ActionIdCounter;
@@ -211,6 +210,7 @@ impl Plugin for GamePlugin {
                         .after(reset_health_mana_on_level)
                         .before(visibility_update),
                     handle_monster_death.after(handle_damage),
+                    unique::record_unique_kills.after(handle_damage),
                     distribute_experience.after(handle_damage),
                     loot::generate_loot.after(handle_damage),
                     receive_experience.after(distribute_experience),
@@ -240,7 +240,6 @@ impl Plugin for GamePlugin {
                     party::refresh,
                 ),
             )
-            .track_change_component::<StatPoints>()
             .track_change_component::<MasteryKnowledge>()
 
             .track_component::<SkillBook>()

@@ -8,6 +8,8 @@ mod comp;
 mod config;
 mod event;
 mod ext;
+#[cfg(test)]
+mod full_schedule;
 mod game;
 mod input;
 mod login;
@@ -53,6 +55,10 @@ use tracing::info;
 fn main() {
     let configuration = get_config();
     let server_id = configuration.server_id;
+    let cluster_cfg = cluster_router::ClusterBridgeConfig::load(server_id).unwrap_or_else(|error| {
+        eprintln!("{error}");
+        std::process::exit(1);
+    });
     let external_addr = match &configuration.external_address {
         Some(addr) => SocketAddr::from_str(addr),
         None => format!("127.0.0.1:{}", configuration.listen_port).parse(),
@@ -105,7 +111,6 @@ fn main() {
     let character_persistence = CharacterPersistence::new(db_pool.clone());
 
     let cluster_bridge = cluster_router::AgentClusterBridge::default();
-    let cluster_cfg = cluster_router::ClusterBridgeConfig::load_default(server_id);
     cluster_bridge.spawn_shard_link(&runtime, cluster_cfg, external_addr, shutdown.clone());
 
     info!("Listening for clients");
@@ -161,7 +166,11 @@ fn main() {
         world,
     ));
     skrillax_server::management::report_managed_ready();
-    app.run();
+    let lost_saves = app.world().resource::<persistence::ProgressionWrites>().lost_sessions();
+    let exit = app.run();
     web.abort();
-    runtime.block_on(tasks.drain());
+    let save_limit = Duration::from_secs(configuration.game.shutdown_save_timeout);
+    if !management::finish_saves(&runtime, &tasks, &lost_saves, save_limit) || exit.is_error() {
+        std::process::exit(1);
+    }
 }

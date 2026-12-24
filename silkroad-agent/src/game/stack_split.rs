@@ -1,5 +1,6 @@
 //! Split only after the source and new slot have been committed together.
 use super::*;
+use crate::persistence::WriteOutcome;
 use silkroad_agent_persistence::storage_slot;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
@@ -11,10 +12,10 @@ pub(super) struct Split {
 }
 
 impl Split {
-    pub(super) async fn commit(self, pool: &sqlx::PgPool, character: u32, item: Item) -> bool {
+    pub(super) async fn commit(self, pool: &sqlx::PgPool, character: u32, item: Item) -> WriteOutcome {
         let total = item.stack_size();
         if self.amount == 0 || self.amount >= total || total > i16::MAX as u16 {
-            return false;
+            return WriteOutcome::Rejected;
         }
         // One statement. A stale source produces no rows, and a conflict on
         // the new slot rolls back the decrement without replacing anything.
@@ -37,13 +38,7 @@ impl Split {
         .bind(i16::from(storage_slot(self.target)))
         .execute(pool)
         .await;
-        match result {
-            Ok(row) => row.rows_affected() == 1,
-            Err(error) => {
-                tracing::error!(%error, character, "Could not split inventory stack");
-                false
-            }
-        }
+        WriteOutcome::of(result.map(|row| row.rows_affected()), character, "stack split")
     }
 }
 
@@ -51,23 +46,40 @@ pub(crate) struct Pending {
     pub(super) player: Entity,
     pub(super) character: u32,
     split: Split,
-    result: Receiver<Option<Inventory>>,
+    next: Option<Inventory>,
+    result: Receiver<WriteOutcome>,
 }
 
 impl Pending {
-    pub(super) fn new(player: Entity, character: u32, split: Split, result: Receiver<Option<Inventory>>) -> Self {
-        Self { player, character, split, result }
+    pub(super) fn new(
+        player: Entity, character: u32, split: Split, next: Inventory, result: Receiver<WriteOutcome>,
+    ) -> Self {
+        Self { player, character, split, next: Some(next), result }
     }
 
-    pub(super) fn poll(&mut self) -> Option<Option<Inventory>> {
+    pub(super) fn poll(&mut self) -> Option<WriteOutcome> {
         match self.result.try_recv() {
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Closed) => Some(None),
-            Ok(value) => Some(value),
+            result => Some(result.unwrap_or(WriteOutcome::Uncertain)),
         }
     }
 
-    pub(super) fn reply(&self) -> InventoryOperationResponseData {
+    /// Unlock the bag with the settled content. Returns nothing and keeps it
+    /// locked if only a reload can tell what is stored.
+    pub(super) fn settle(&mut self, inventory: &mut PlayerInventory, outcome: WriteOutcome) -> Option<InventoryOperationResult> {
+        let reply = match outcome {
+            WriteOutcome::Stored => {
+                inventory.apply_quest_inventory(self.next.take()?);
+                InventoryOperationResult::Success(self.reply())
+            },
+            WriteOutcome::Rejected => InventoryOperationResult::Failure(InventoryOperationError::Busy),
+            WriteOutcome::Uncertain => return None,
+        };
+        inventory.quest_pending = false;
+        Some(reply)
+    }
+
+    fn reply(&self) -> InventoryOperationResponseData {
         InventoryOperationResponseData::move_item(self.split.source, self.split.target, self.split.amount)
     }
 }

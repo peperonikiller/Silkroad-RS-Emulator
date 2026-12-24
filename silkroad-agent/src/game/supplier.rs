@@ -1,4 +1,5 @@
 use super::*;
+use silkroad_data::itemdata::RefItemData;
 use silkroad_definitions::type_id::{ObjectItem, ObjectType};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -44,14 +45,20 @@ fn equipment(id: u32) -> Option<Item> {
     {
         return None;
     }
-    Some(Item {
+    Some(new_piece(reference))
+}
+
+fn new_piece(reference: &'static RefItemData) -> Item {
+    Item {
         magic: [0; 11],
         advanced: 0,
         sockets: [-1; 3],
         reference,
         type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
-        variance: Some(0),
-    })
+        // The quest transaction stores NULL. A different value here makes the
+        // next inventory checkout see a diverged bag and disconnect the player.
+        variance: None,
+    }
 }
 
 impl Offer {
@@ -84,6 +91,14 @@ pub(super) fn plan(inventory: &Inventory, gift: &Gift) -> Option<InventoryPlan> 
         next.add_item(equipment(id)?)?;
     }
     Some(InventoryPlan::new(inventory, next, None))
+}
+
+#[test]
+fn new_gear_matches_the_row_written_by_the_quest_transaction() {
+    let item = new_piece(Box::leak(Box::new(crate::game::loot::fake_gold_item(1))));
+    // apply_inventory writes upgrade_level 0 and variance NULL, and leaves durability at NULL.
+    assert_eq!((item.variance, item.type_data.durability(), item.upgrade_level()), (None, None, 0));
+    assert!(item.saved_magic().is_empty() && item.advanced == 0 && item.sockets == [-1; 3]);
 }
 
 #[test]

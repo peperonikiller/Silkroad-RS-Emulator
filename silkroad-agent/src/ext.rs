@@ -4,6 +4,7 @@ use derive_more::{Deref, DerefMut, From};
 use id_pool::IdPool;
 use silkroad_agent_persistence::{CharacterPersistence, UserPersistence};
 use silkroad_data::npc_pos::NpcPosition;
+use silkroad_definitions::Region;
 use silkroad_game_base::{GlobalLocation, LocalLocation};
 use silkroad_navmesh::GlobalNavmesh;
 use skrillax_server::Server;
@@ -51,6 +52,12 @@ impl Navmesh {
         let local = location.to_local();
         self.0
             .resolve_height(local.0, local.1.x, local.1.y, Some(reference_y))
+    }
+
+    /// Whether a step ends in a region that has no navmesh. Movement within or
+    /// out of such a region stays possible, so nobody who starts there is stuck.
+    pub fn leaves_navmesh(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
+        enters_unknown_region(from, to, |region| self.0.mesh_ref_for(region).is_some())
     }
 
     pub fn clear_segment(
@@ -149,6 +156,29 @@ impl Navmesh {
     pub fn height_for<T: Into<LocalLocation>>(&self, location: T) -> Option<f32> {
         let local = location.into();
         self.height_for_location(local)
+    }
+}
+
+fn enters_unknown_region(from: GlobalLocation, to: GlobalLocation, known: impl Fn(Region) -> bool) -> bool {
+    let target = to.region();
+    // Coordinates below zero or past the last region would saturate into it.
+    let inside = |v: f32| (0.0..256.0 * 1920.0).contains(&v);
+    !inside(to.0.x) || !inside(to.0.y) || (target != from.region() && !known(target))
+}
+
+#[cfg(test)]
+#[test]
+fn movement_stops_at_regions_without_a_navmesh() {
+    let at = |x: f32, y: f32| GlobalLocation(Vector2::new(x * 1920.0, y * 1920.0));
+    let known = |region: Region| region == Region::from_xy(1, 1);
+    assert!(!enters_unknown_region(at(1.2, 1.2), at(1.9, 1.9), known));
+    assert!(enters_unknown_region(at(1.2, 1.2), at(0.99, 1.2), known));
+    assert!(enters_unknown_region(at(1.2, 1.2), at(1.2, 2.01), known));
+    assert!(!enters_unknown_region(at(5.2, 5.2), at(5.3, 5.2), known), "can move where it stands");
+    assert!(!enters_unknown_region(at(0.9, 1.2), at(1.1, 1.2), known), "can leave");
+    let everywhere = |_| true;
+    for outside in [at(-0.01, 5.0), at(5.0, -0.01), at(256.0, 5.0), at(5.0, 256.0), at(f32::NAN, 5.0)] {
+        assert!(enters_unknown_region(at(0.1, 5.0), outside, everywhere));
     }
 }
 

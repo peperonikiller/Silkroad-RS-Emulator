@@ -27,11 +27,10 @@ use crate::game::recovery::Recovery;
 use crate::input::PlayerInputEvent;
 use crate::world::WorldData;
 use crate::world::monster_data::is_town;
-use bevy::ecs::query::QueryEntityError;
 use bevy::prelude::*;
 use cgmath::{Array, Deg, InnerSpace, Quaternion, Rotation3, Vector2, Vector3, Zero};
 use silkroad_data::skilldata::SkillParam;
-use crate::game::attack::{check_hands, Cost};
+use crate::game::attack::{check_hands, hostile_action_allowed, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
     calc_phy_str_balance, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
@@ -45,7 +44,7 @@ use silkroad_protocol::inventory::{
 use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest, Rotation};
 use std::ops::Deref;
 use std::time::Duration;
-use tracing::{debug, error};
+use tracing::debug;
 
 const EPSYLON: f32 = 1.0;
 const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
@@ -113,6 +112,9 @@ pub(crate) fn movement_input(
                 }
                 let local_position = position.position().to_local();
                 let target_loc = LocalLocation(region.into(), Vector2::new(x.into(), z.into()));
+                if navmesh.leaves_navmesh(position.location(), target_loc.to_global()) {
+                    continue;
+                }
                 let client_y = f32::from(y);
                 // Preserve client vertical coordinates on bridges, stairs, city walls, and elevated meshes
                 // where the terrain-only heightmap reports the ground below the object.
@@ -159,8 +161,8 @@ pub(crate) fn movement_input(
 }
 
 pub(crate) fn pickup(
-    mut query: Query<(Entity, &Client, &mut PickingUp)>,
-    mut players: Query<(&Player, &Client, &Position, &Health, &mut PlayerInventory, &mut GoldPouch)>,
+    mut query: Query<(Entity, &Client, &mut PickingUp, Option<&mut GoalTracker>)>,
+    mut players: Query<(&Player, &Client, &Position, &Health, &mut PlayerInventory, &mut GoldPouch, &GameEntity)>,
     time: Res<Time>,
     mut target_query: Query<(&mut drop::Drop, &Position)>,
     mut parties: ResMut<Parties>,
@@ -172,7 +174,7 @@ pub(crate) fn pickup(
     mut cmd: Commands,
 ) {
     let delta = time.delta();
-    for (entity, client, mut pickup) in query.iter_mut() {
+    for (entity, client, mut pickup, goal) in query.iter_mut() {
         if let Some(cooldown) = pickup.cooldown.as_mut() {
             if cooldown.tick(delta).just_finished() {
                 client.send(PerformActionResponse::Stop(PerformActionError::Completed));
@@ -181,26 +183,35 @@ pub(crate) fn pickup(
         } else {
             let (mut drop, position) = match target_query.get_mut(pickup.parameter.target) {
                 Ok(drop) => drop,
-                Err(QueryEntityError::NotSpawned(_)) => {
-                    client.reject_action(PerformActionError::InvalidTarget);
-                    cmd.entity(entity).remove::<PickingUp>();
-                    continue;
-                },
                 Err(e) => {
-                    error!("Could not load target pickup item: {:?}", e);
+                    // Clients choose the target, so anything other than a drop is a
+                    // bad request. Clear the goal or it would retry every tick.
+                    debug!("Pickup target is not a drop: {:?}", e);
+                    client.reject_action(PerformActionError::InvalidTarget);
+                    if let Some(mut goal) = goal {
+                        goal.reset();
+                    }
                     cmd.entity(entity).remove::<PickingUp>();
                     continue;
                 },
             };
 
             pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
-            let Ok((player, _, _, _, mut inventory, mut gold)) = players.get_mut(entity) else { continue };
+            let Ok((player, _, _, _, mut inventory, mut gold, identity)) = players.get_mut(entity) else { continue };
             if drop.claimed || inventory.busy() {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                 continue;
             }
             if drop.quest_id.is_some() {
                 quest_pickups.write(QuestPickup { player: entity, drop: pickup.parameter.target });
+                continue;
+            }
+            if !may_pick_up(&drop, entity, identity, player.character.id, &parties) {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::LockedByOthers));
+                // The owner keeps it until it despawns, so do not retry.
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
                 continue;
             }
 
@@ -228,7 +239,7 @@ pub(crate) fn pickup(
                     continue;
                 }
                 parties.assign_shared_item(party, |member| {
-                    let Ok((player, recipient, recipient_position, health, mut inventory, _)) = players.get_mut(member)
+                    let Ok((player, recipient, recipient_position, health, mut inventory, _, _)) = players.get_mut(member)
                     else { return false };
                     player.character.state == SpawningState::Finished
                         && !health.is_dead()
@@ -248,6 +259,16 @@ pub(crate) fn pickup(
             client.send(PerformActionResponse::Stop(PerformActionError::Completed));
         }
     }
+}
+
+/// Matches the owner UID in the drop's spawn packet. Party shares have no
+/// personal owner. The party check covers them while that party exists.
+/// Gold always has an owner, but item sharing lets the killer's party take it.
+fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity, character: u32, parties: &Parties) -> bool {
+    let Some(owner) = drop.owner else { return true };
+    drop.owned_by(player, character)
+        || (matches!(drop.item.type_data, ItemTypeData::Gold { .. })
+            && parties.loot_party(entity).is_some_and(|party| parties.loot_party(owner.0) == Some(party)))
 }
 
 pub(crate) fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
@@ -336,7 +357,8 @@ pub(crate) fn action(
             if let Some(client) = client {
                 client.send(PerformActionResponse::Stop(PerformActionError::Completed));
             }
-            if let Some(goal) = goal_tracker.as_deref_mut() {
+            // A monster without a goal gives up and walks home to heal.
+            if let Some(goal) = goal_tracker.as_deref_mut().filter(|_| health.is_dead() || players.contains(entity)) {
                 goal.reset();
             }
             cmd.entity(entity).try_remove::<PerformingSkill>();
@@ -382,6 +404,16 @@ pub(crate) fn action(
             cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
             continue;
         };
+        if !hostile_action_allowed(players.contains(entity), players.contains(target)) {
+            if let Some(client) = client {
+                client.reject_action(PerformActionError::InvalidTarget);
+            }
+            if let Some(goal) = goal_tracker.as_deref_mut() {
+                goal.reset();
+            }
+            cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+            continue;
+        }
         let target_monster = target_monster_opt.is_some();
         let skill = action.parameter.skill;
         let prepared = client.is_some() && skill.mastery.is_some()
@@ -404,6 +436,13 @@ pub(crate) fn action(
                 cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
                 break;
             };
+
+            if next == SkillProgressState::Casting {
+                if let Some(left) = players.get(entity).ok().and_then(|p| p.timers.swing_remaining(time.elapsed())) {
+                    action.timer = Timer::new(left, TimerMode::Once);
+                    break;
+                }
+            }
 
             let inventory = inventories.get(entity).ok();
             if matches!(next, SkillProgressState::Casting | SkillProgressState::Execution) {
@@ -629,6 +668,9 @@ pub(crate) fn action(
                     skill.ref_id, skill.next_in_chain.is_some(), cast_ms.saturating_add(step_ms),
                 );
                 action.timer = Timer::new(Duration::from_millis(exec_ms), TimerMode::Once);
+                if let Ok(mut player) = players.get_mut(entity) {
+                    player.timers.swing(Duration::from_millis(exec_ms), time.elapsed());
+                }
                 break;
             }
 
@@ -926,7 +968,8 @@ pub(crate) fn movement(
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<
-        (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Option<&Health>, Option<&mut GoalTracker>),
+        (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Option<&Health>, Option<&mut GoalTracker>,
+            Option<&ActiveStatusEffects>, Has<Player>),
         Without<Dead>,
     >,
     time: Res<Time>,
@@ -935,9 +978,22 @@ pub(crate) fn movement(
     mut transitions: MessageWriter<StateTransitionEvent>,
 ) {
     let delta = time.delta_secs();
-    for (entity, mut pos, agent, mut movement, speed_state, monster, health, goal) in query.iter_mut() {
+    for (entity, mut pos, agent, mut movement, speed_state, monster, health, goal, status, is_player) in query.iter_mut() {
         if health.is_some_and(Health::is_dead) {
             cmd.entity(entity).try_remove::<Moving>();
+            continue;
+        }
+        if status.is_some_and(ActiveStatusEffects::is_movement_blocked) {
+            // Monsters resume their goal afterwards. Players have to click again.
+            if let Some(mut goal) = goal.filter(|goal| is_player && goal.can_stop_movement()) {
+                goal.reset();
+            }
+            transitions.write(StateTransitionEvent {
+                entity,
+                from: AgentState::Moving(movement.parameter),
+                to: AgentState::Idle,
+            });
+            cmd.entity(entity).remove::<Moving>().try_insert(Idle);
             continue;
         }
         let speed = agent.get_speed_value(*speed_state.deref());
@@ -979,7 +1035,8 @@ pub(crate) fn movement(
             },
         };
 
-        let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id());
+        let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
+            || navmesh.leaves_navmesh(pos.location(), next_location);
         if !blocked && monster {
             if let Some(height) = navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region())) {
                 pos.step(next_location.with_y(height), heading);
@@ -1064,4 +1121,45 @@ pub(crate) fn turning(
         };
         pos.rotate(Heading::from(event.input.heading));
     }
+}
+
+#[test]
+fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
+    use crate::comp::drop::Drop;
+    let [killer, mate, other, back] = [1, 2, 3, 4].map(|index| Entity::from_raw_u32(index).unwrap());
+    let shares = Parties::for_test(&[killer, mate], 2);
+    let keeps = Parties::for_test(&[killer, mate], 0);
+    let id = |unique_id, ref_id| GameEntity { unique_id, ref_id };
+    let reference = Box::leak(Box::new(crate::game::loot::fake_gold_item(1)));
+    let mut drop = Drop {
+        // A damage over time kill knows the killer's UID but not the model.
+        owner: Some(EntityReference(killer, id(7, 0))),
+        owner_character: Some(70),
+        shared_party: None,
+        item: Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            reference,
+            variance: None,
+            type_data: ItemTypeData::Gold { amount: 1 },
+        },
+        quest_id: None,
+        claimed: false,
+    };
+    assert!(may_pick_up(&drop, killer, &id(7, 1907), 70, &keeps));
+    assert!(!may_pick_up(&drop, mate, &id(8, 1907), 80, &keeps));
+    // Party mates may take the gold only while both are in an item sharing party.
+    assert!(may_pick_up(&drop, mate, &id(8, 1907), 80, &shares));
+    assert!(!may_pick_up(&drop, other, &id(9, 1907), 90, &shares));
+    // After a reconnect the killer has a new entity and UID. The old UID may be reused.
+    assert!(may_pick_up(&drop, back, &id(12, 1907), 70, &keeps));
+    assert!(!may_pick_up(&drop, other, &id(7, 1907), 90, &keeps));
+    // Other owned items stay personal, even in that party.
+    drop.item.type_data = ItemTypeData::Consumable { amount: 1 };
+    assert!(!may_pick_up(&drop, mate, &id(8, 1907), 80, &shares));
+    drop.owner_character = None;
+    assert!(may_pick_up(&drop, killer, &id(7, 1907), 70, &keeps));
+    drop.owner = None;
+    assert!(may_pick_up(&drop, mate, &id(8, 1907), 80, &keeps));
 }

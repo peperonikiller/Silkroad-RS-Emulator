@@ -43,6 +43,7 @@ impl Client {
         login_provider: Arc<LoginProvider>,
         agent_servers: AgentServerManager,
     ) -> Result<()> {
+        let source = connection.remote_address().ip();
         let mut last_credentials = None;
         let mut first_ping = None;
         loop {
@@ -102,7 +103,7 @@ impl Client {
                             shard: login.shard_id,
                         };
 
-                        match login_provider.try_login(&login.username, &login.password).await {
+                        match login_provider.try_login(source, &login.username, &login.password).await {
                             LoginResult::Success(id) => {
                                 Self::try_reserve_spot(&connection, &agent_servers, id as u32, &creds).await?
                             },
@@ -111,11 +112,14 @@ impl Client {
                                 last_credentials = Some(creds);
                                 connection.send(PasscodeRequiredResponse::passcode_required())?;
                             },
-                            LoginResult::InvalidCredentials => {
+                            LoginResult::InvalidCredentials { max_attempts, current_attempts } => {
                                 connection.send(LoginResponse::error(SecurityError::InvalidCredentials {
-                                    max_attempts: 5,
-                                    current_attempts: 1,
+                                    max_attempts,
+                                    current_attempts,
                                 }))?;
+                            },
+                            LoginResult::Unavailable => {
+                                connection.send(LoginResponse::error(SecurityError::Inspection))?;
                             },
                             LoginResult::Blocked => {
                                 let response = LoginResponse::error(SecurityError::Blocked {
@@ -132,8 +136,8 @@ impl Client {
                         if let Some(previous) = previous {
                             let decoded_passcode =
                                 match PasscodeDecoder::get().decode_passcode(input.inner_size, &input.data) {
-                                    Ok(passcode) => passcode,
-                                    Err(_) => {
+                                    Some(passcode) => passcode,
+                                    None => {
                                         // Maybe this should return a more fitting response code?
                                         // Or should the client just be ditched?
                                         connection.send(SecurityCodeResponse::new(PasscodeAccountStatus::Ok, 2, 1))?;
@@ -142,7 +146,7 @@ impl Client {
                                 };
 
                             let result = login_provider
-                                .try_login_passcode(&previous.username, &previous.password, &decoded_passcode)
+                                .try_login_passcode(source, &previous.username, &previous.password, &decoded_passcode)
                                 .await;
 
                             match result {
@@ -154,8 +158,11 @@ impl Client {
                                 LoginResult::MissingPasscode => {
                                     error!("Player entered passcode but we somehow didn't use it.");
                                 },
-                                LoginResult::InvalidCredentials => {
+                                LoginResult::InvalidCredentials { .. } => {
                                     connection.send(PasscodeRequiredResponse::passcode_invalid())?;
+                                },
+                                LoginResult::Unavailable => {
+                                    connection.send(LoginResponse::error(SecurityError::Inspection))?;
                                 },
                                 LoginResult::Blocked => {
                                     connection.send(PasscodeRequiredResponse::passcode_blocked())?;

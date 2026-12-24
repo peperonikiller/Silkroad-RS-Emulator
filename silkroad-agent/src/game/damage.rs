@@ -8,6 +8,7 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{Despawn, GameEntity, Health, Mana};
 use crate::event::{DamageReceiveEvent, EntityDeath};
+use crate::game::attack::hostile_action_allowed;
 use crate::game::recovery::Recovery;
 use crate::game::status::roll_and_apply_debuffs;
 use crate::sync::{SynchronizationCollector, Update};
@@ -89,14 +90,15 @@ pub(crate) fn handle_damage(
             *id == damage_event.primary.1 && !hp.is_dead()
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
-        let (attacker_entity, attacker_has_client, attacker_targeting_this, attacker_imbue) = {
-            let Ok((_, _, _, _, attacker_status, attacker, _, _, _, attacker_client, _, attacker_skill)) =
+        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue) = {
+            let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill)) =
                 entities.get(damage_event.source.0)
             else {
                 continue;
             };
             (
                 *attacker,
+                attacker_player.is_some(),
                 attacker_client.is_some(),
                 attacker_skill.is_some_and(|s| s.parameter.target.is_entity(damage_event.target.0)),
                 attacker_status.active_imbue().cloned(),
@@ -122,6 +124,10 @@ pub(crate) fn handle_damage(
         };
 
         if attacker_entity != damage_event.source.1 || *target != damage_event.target.1 {
+            continue;
+        }
+        // Last line of defence for area effects, pulses and summons.
+        if !hostile_action_allowed(attacker_is_player, target_player.is_some()) {
             continue;
         }
 
@@ -235,7 +241,9 @@ pub(crate) fn handle_damage(
                 }
             }
         }
-        receiver.record_damage_with_threat(attacker_entity.unique_id, total_applied, damage_event.threat_pct);
+        // Only HP that was actually lost counts. Overkill would inflate the last hitter's EXP share.
+        let removed = hp_before.saturating_sub(health.current_health);
+        receiver.record_damage_with_threat(attacker_entity.unique_id, u64::from(removed), damage_event.threat_pct);
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets
         if !indirect && any_non_blocked && !health.is_dead() {
@@ -348,7 +356,6 @@ pub(crate) fn handle_damage(
             controller.push(Transition::force(AgentState::Dead));
         }
         // Bard damage transfer only credits actual HP loss, excluding overkill and shields.
-        let removed = hp_before.saturating_sub(health.current_health);
         if removed > 0 && damage_event.attack.skill.directed_damage().is_some() {
             let params=&damage_event.attack.skill.params;
             use silkroad_data::skilldata::SkillParam;
@@ -432,5 +439,133 @@ pub(crate) fn attack_player(
 pub(crate) fn handle_monster_death(query: Query<Entity, (Added<Dead>, With<Monster>)>, mut cmd: Commands) {
     for entity in query.iter() {
         cmd.entity(entity).try_insert(Despawn::despawn_after_seconds(5));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::goal::{AgentGoal, GoalTracker};
+    use crate::comp::EntityReference;
+    use crate::event::{DamageHitInstance, SkillDefinition};
+    use crate::game::status::tests::dummy_skill;
+    use silkroad_data::skilldata::SkillType;
+    use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+    use silkroad_game_base::{GlobalPosition, Heading};
+
+    fn spawn(app: &mut App, uid: u32, hp: u32) -> EntityReference {
+        let id = GameEntity { unique_id: uid, ref_id: uid };
+        let position = Position::new(GlobalPosition(cgmath::Vector3::new(10_000., 0., 10_000.)), Heading(0.));
+        let entity = app
+            .world_mut()
+            .spawn((id, position, Health::new(hp), AgentStateQueue::default(), DamageReceiver::default(),
+                ActiveStatusEffects::default(), GoalTracker::default()))
+            .id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+        EntityReference(entity, id)
+    }
+
+    fn player(app: &mut App, uid: u32) -> EntityReference {
+        let reference = spawn(app, uid, 100);
+        app.world_mut().entity_mut(reference.0).insert(Player::for_test("player"));
+        reference
+    }
+
+    fn mob(app: &mut App, uid: u32, hp: u32) -> EntityReference {
+        let reference = spawn(app, uid, hp);
+        let mut stroll = RandomStroll::new(
+            silkroad_game_base::GlobalLocation(cgmath::Vector2::new(10_000., 10_000.)), 500., 1..2);
+        stroll.leash = 500.;
+        app.world_mut().entity_mut(reference.0).insert((
+            Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) },
+            stroll,
+        ));
+        reference
+    }
+
+    fn hit(app: &mut App, source: EntityReference, target: EntityReference, amounts: &[u32]) {
+        let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![])));
+        app.world_mut().write_message(DamageReceiveEvent {
+            primary: target,
+            source,
+            target,
+            attack: SkillDefinition { secondary_effect: false, skill, instance: source.1.unique_id, prepared: false },
+            hits: amounts
+                .iter()
+                .map(|&amount| DamageHitInstance {
+                    amount,
+                    is_crit: false,
+                    is_blocked: false,
+                    is_knockdown: false,
+                    is_knockback: false,
+                })
+                .collect(),
+            threat_pct: 100,
+        });
+    }
+
+    fn arena() -> App {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<EntityLookup>()
+            .init_resource::<SynchronizationCollector>()
+            .init_resource::<crate::game::pulses::Pulses>()
+            .add_message::<DamageReceiveEvent>()
+            .add_message::<EntityDeath>()
+            .add_systems(Update, (handle_damage, attack_player).chain());
+        app
+    }
+
+    fn hp(app: &App, target: EntityReference) -> u32 {
+        app.world().get::<Health>(target.0).unwrap().current_health
+    }
+
+    #[test]
+    fn players_cannot_damage_players_while_monsters_still_can() {
+        let mut app = arena();
+        let [a, b] = [1, 2].map(|uid| player(&mut app, uid));
+        let m = mob(&mut app, 3, 100);
+        hit(&mut app, a, b, &[40]);
+        app.update();
+        assert_eq!(hp(&app, b), 100);
+        assert_eq!(app.world().get::<DamageReceiver>(b.0).unwrap().all_attackers().count(), 0);
+        hit(&mut app, m, b, &[40]);
+        hit(&mut app, a, m, &[40]);
+        app.update();
+        assert_eq!((hp(&app, b), hp(&app, m)), (60, 60));
+    }
+
+    #[test]
+    fn overkill_does_not_inflate_the_share_of_the_last_hitter() {
+        let mut app = arena();
+        let [a, b] = [1, 2].map(|uid| player(&mut app, uid));
+        let m = mob(&mut app, 3, 100);
+        hit(&mut app, a, m, &[90]);
+        hit(&mut app, b, m, &[5_000, 5_000]);
+        hit(&mut app, a, m, &[5_000]);
+        app.update();
+        let receiver = app.world().get::<DamageReceiver>(m.0).unwrap();
+        assert_eq!((receiver.total_damage_of(1), receiver.total_damage_of(2)), (90, 10));
+        assert_eq!(app.world_mut().resource_mut::<Messages<EntityDeath>>().drain().count(), 1);
+    }
+
+    #[test]
+    fn a_pure_debuff_draws_aggro_without_damage_or_experience() {
+        let mut app = arena();
+        let caster = player(&mut app, 1);
+        let m = mob(&mut app, 3, 100);
+        let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![])));
+        app.world_mut().write_message(crate::game::action::debuff_threat(caster, m, skill, 9));
+        app.update();
+        assert_eq!(hp(&app, m), 100);
+        assert_eq!(app.world().get::<GoalTracker>(m.0).unwrap().attack_target(), Some(caster.0));
+        assert_eq!(app.world().get::<DamageReceiver>(m.0).unwrap().total_damage(), 0);
+        // An aggro switch leaves an engaged monster on the stronger attacker.
+        app.world_mut().get_mut::<GoalTracker>(m.0).unwrap().switch_goal(AgentGoal::none());
+        let other = player(&mut app, 2);
+        hit(&mut app, other, m, &[50]);
+        app.world_mut().write_message(crate::game::action::debuff_threat(caster, m, skill, 10));
+        app.update();
+        assert_eq!(app.world().get::<GoalTracker>(m.0).unwrap().attack_target(), Some(other.0));
     }
 }

@@ -1,6 +1,7 @@
 use config::{ConfigError, FileFormat};
 use log::LevelFilter;
 use serde::Deserialize;
+use silkroad_cluster_proto::config::{LoginControlConfig, SecondaryPasswordConfig};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions, PgPool};
 use std::fmt::Debug;
@@ -59,6 +60,12 @@ pub(crate) struct GatewayServerConfig {
     pub(crate) news_cache_duration: Option<u64>,
     pub(crate) agent_healthcheck_interval: Option<u64>,
     pub(crate) farms: Option<Vec<String>>,
+    /// Limits wrong passwords. See `LoginLimits`.
+    #[serde(default)]
+    pub(crate) login_control: LoginControlConfig,
+    /// Limits wrong secondary passcodes.
+    #[serde(default)]
+    pub(crate) passcode_control: SecondaryPasswordConfig,
 }
 
 impl GatewayServerConfig {

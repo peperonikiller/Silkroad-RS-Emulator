@@ -79,6 +79,48 @@ impl Player {
     }
 }
 
+#[cfg(test)]
+impl Player {
+    pub(crate) fn for_test(name: &str) -> Self {
+        Player {
+            preferences: crate::game::social::Preferences::new(0),
+            timers: default(),
+            user: ServerUser {
+                id: 1,
+                username: name.into(),
+                permissions: default(),
+                job: 0,
+                premium_type: 0,
+                premium_end: None,
+            },
+            character: Character {
+                id: 1,
+                name: name.into(),
+                race: Race::Chinese,
+                scale: 0,
+                level: 1,
+                max_level: 1,
+                exp: 0,
+                sp: 0,
+                sp_exp: 0,
+                stats: Stats::new_preallocated(20, 20),
+                stat_points: 0,
+                current_hp: 100,
+                current_mp: 100,
+                berserk_points: 0,
+                gold: 0,
+                beginner_mark: false,
+                gm: false,
+                state: SpawningState::Finished,
+                masteries: vec![],
+                skills: vec![],
+            },
+            return_teleport_id: None,
+            reverse: default(),
+        }
+    }
+}
+
 #[derive(Component, Default)]
 pub(crate) struct Buffed {
     pub(crate) speed_drug: Option<SpeedDrugBuff>,

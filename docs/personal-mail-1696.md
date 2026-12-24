@@ -20,7 +20,7 @@ The local 32-bit sro_client.exe had SHA-256 52118aaf075877851483d400b6b2905943e4
 | 5 | empty | 16-bit total, byte flag, byte count, headers |
 | 6 | 16-bit count, IDs | 16-bit total, 16-bit count, ID and presence byte pairs |
 
-Local choices include a 30-message inbox, 40 UTF-16 units for subjects and 512 for bodies. Mail stays until deleted. Timestamp units, expiry, unread indicator behavior, list flag semantics and error text still require live official-client verification. ## Guild mail
+Local choices include a 30-message inbox, 40 UTF-16 units for subjects and 512 for bodies. One account can have at most 10 undeleted messages in an inbox (rejected like a full inbox) and can send a burst of five, then one every ten seconds. Subjects and names cannot contain line breaks. Requests are served in turn per player. Mail stays until deleted. Timestamp units, expiry, unread indicator behavior, list flag semantics and error text still require live official-client verification. ## Guild mail
 
 In Community > Mail, choose Guild mail and enter comma-separated character names. The agent accepts kind 2 for named members of the sender's guild. It normalizes duplicate names and checks current membership in the same transaction as delivery. It does not implicitly broadcast. The Rust input currently holds 56 UTF-16 units for guild names combined. Failed recipients remain in the draft after partial success. Kind 3 (union) is unsupported.
 

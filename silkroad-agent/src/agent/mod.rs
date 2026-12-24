@@ -10,8 +10,10 @@ pub mod state;
 mod system;
 #[cfg(feature = "riding-horses")]
 pub(crate) use system::receive_pickup;
-mod chain;
+pub(crate) mod chain;
 mod area;
+#[cfg(test)]
+mod tests;
 
 pub(crate) struct AgentPlugin;
 

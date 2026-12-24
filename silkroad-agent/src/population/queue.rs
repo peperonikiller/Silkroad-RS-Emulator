@@ -2,7 +2,9 @@ use crate::population::capacity::{CapacityController, PlayingToken, QueueToken};
 use bevy::prelude::*;
 use rand::{rng, RngExt};
 use silkroad_agent_persistence::ServerUser;
+use std::collections::HashMap;
 use std::ops::Add;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -13,21 +15,48 @@ const MAX_TOKEN_TRIES: u8 = 10;
 pub enum ReservationError {
     #[error("There are no more spots available")]
     NoSpotsAvailable,
-    #[error("The user already holds a reservation")]
-    AlreadyHasReservation,
+    #[error("The user is still playing")]
+    AlreadyPlaying,
     #[error("Couldn't find a unique session token")]
     AllTokensTaken,
     #[error("The given token does not exist")]
     NoSuchToken,
 }
 
-struct Reservation<T: PartialEq> {
+struct Reservation<T> {
     token: u32,
     content: T,
     timeout: Instant,
     // We simply keep this such that it will only be dropped when the reservation is over.
     // We don't _really_ need it otherwise.
     spot_token: QueueToken,
+}
+
+/// Sessions by account. The flag asks the game loop to close that session.
+type Sessions = Arc<Mutex<HashMap<i32, Arc<AtomicBool>>>>;
+
+/// Held by the one session of an account until its connection is gone.
+pub struct SessionToken {
+    user_id: i32,
+    replaced: Arc<AtomicBool>,
+    sessions: Sessions,
+    spot: Option<PlayingToken>,
+}
+
+impl SessionToken {
+    pub(crate) fn is_replaced(&self) -> bool {
+        self.replaced.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for SessionToken {
+    fn drop(&mut self) {
+        // Free the spot first, so a waiting sign-in finds it when the account is free.
+        self.spot.take();
+        if let Ok(mut sessions) = self.sessions.lock() {
+            sessions.remove(&self.user_id);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -40,6 +69,7 @@ struct QueueState {
 pub struct LoginQueue {
     capacity: CapacityController,
     state: Arc<Mutex<QueueState>>,
+    sessions: Sessions,
     reservation_valid_time: u64,
 }
 
@@ -48,10 +78,17 @@ impl LoginQueue {
         LoginQueue {
             capacity,
             state: Arc::default(),
+            sessions: Arc::default(),
             reservation_valid_time,
         }
     }
 
+    /// Reserves the only spot of this account.
+    ///
+    /// The caller has checked the password, so the newest sign-in wins. An unused
+    /// reservation is replaced at once. A running session is asked to close, and
+    /// [`ReservationError::AlreadyPlaying`] is returned until it is gone. That way a
+    /// player whose connection was lost is not locked out by the old session.
     pub(crate) fn reserve_spot(&self, content: ServerUser) -> Result<(u32, Duration), ReservationError> {
         let mut state = self.state.lock().expect("Reservation mutex should not be poisoned");
         if state.draining {
@@ -60,11 +97,18 @@ impl LoginQueue {
         let reservations = &mut state.reservations;
         Self::cleanup_registrations(reservations);
 
-        if reservations.iter().any(|reservation| reservation.content == content) {
-            return Err(ReservationError::AlreadyHasReservation);
+        let sessions = self.sessions.lock().expect("Session mutex should not be poisoned");
+        if let Some(replaced) = sessions.get(&content.id) {
+            replaced.store(true, Ordering::Release);
+            return Err(ReservationError::AlreadyPlaying);
         }
+        drop(sessions);
 
-        let queue_token = self.capacity.add_queue();
+        let previous = reservations.iter().position(|reservation| reservation.content.id == content.id);
+        let queue_token = match previous {
+            Some(index) => Some(reservations.remove(index).spot_token),
+            None => self.capacity.add_queue(),
+        };
         let queue_token = match queue_token {
             Some(token) => token,
             None => return Err(ReservationError::NoSpotsAvailable),
@@ -95,16 +139,35 @@ impl LoginQueue {
         Ok((id, Duration::from_secs(self.reservation_valid_time - 1)))
     }
 
-    pub(crate) fn hand_in_reservation(&self, token: u32) -> Result<(PlayingToken, ServerUser), ReservationError> {
+    /// Starts the session of a reservation. The token alone is not enough, the
+    /// client also has to name the account it belongs to.
+    pub(crate) fn hand_in_reservation(
+        &self,
+        token: u32,
+        username: &str,
+    ) -> Result<(SessionToken, ServerUser), ReservationError> {
         let mut state = self.state.lock().expect("Reservation mutex should not be poisoned");
         let reservations = &mut state.reservations;
         Self::cleanup_registrations(reservations);
 
-        match reservations.iter().position(|reservation| reservation.token == token) {
+        match reservations.iter().position(|reservation| {
+            reservation.token == token && reservation.content.username.eq_ignore_ascii_case(username)
+        }) {
             Some(index) => {
                 let reservation = reservations.remove(index);
-                let play_token = self.capacity.start_playing(reservation.spot_token);
-                Ok((play_token, reservation.content))
+                let user_id = reservation.content.id;
+                let replaced = Arc::new(AtomicBool::new(false));
+                self.sessions
+                    .lock()
+                    .expect("Session mutex should not be poisoned")
+                    .insert(user_id, replaced.clone());
+                let session = SessionToken {
+                    user_id,
+                    replaced,
+                    sessions: self.sessions.clone(),
+                    spot: Some(self.capacity.start_playing(reservation.spot_token)),
+                };
+                Ok((session, reservation.content))
             },
             _ => Err(ReservationError::NoSuchToken),
         }
@@ -127,5 +190,85 @@ impl LoginQueue {
     fn cleanup_registrations(reservations: &mut Vec<Reservation<ServerUser>>) {
         let now = Instant::now();
         reservations.retain(|reservation| reservation.timeout > now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(id: i32, username: &str) -> ServerUser {
+        ServerUser {
+            id,
+            username: username.into(),
+            permissions: Default::default(),
+            job: 0,
+            premium_type: 0,
+            premium_end: None,
+        }
+    }
+
+    fn queue(capacity: u16) -> LoginQueue {
+        LoginQueue::new(CapacityController::new(capacity), 30)
+    }
+
+    #[test]
+    fn one_account_never_uses_more_than_one_spot() {
+        let queue = queue(2);
+        let mut last = 0;
+        for _ in 0..10 {
+            last = queue.reserve_spot(user(1, "one")).unwrap().0;
+        }
+        assert_eq!(queue.status(), (true, 0, 1));
+        let (session, _) = queue.hand_in_reservation(last, "one").unwrap();
+        for _ in 0..10 {
+            assert!(matches!(
+                queue.reserve_spot(user(1, "one")),
+                Err(ReservationError::AlreadyPlaying)
+            ));
+        }
+        assert_eq!(queue.status(), (true, 1, 0));
+        assert!(queue.reserve_spot(user(2, "two")).is_ok());
+        drop(session);
+        assert_eq!(queue.status(), (true, 0, 1));
+    }
+
+    #[test]
+    fn only_the_newest_reservation_is_valid() {
+        let queue = queue(1);
+        let (old, _) = queue.reserve_spot(user(1, "one")).unwrap();
+        let (new, _) = queue.reserve_spot(user(1, "one")).unwrap();
+        if old != new {
+            assert!(queue.hand_in_reservation(old, "one").is_err());
+        }
+        assert!(queue.hand_in_reservation(new, "one").is_ok());
+    }
+
+    #[test]
+    fn signing_in_again_replaces_the_running_session() {
+        let queue = queue(1);
+        let (token, _) = queue.reserve_spot(user(1, "one")).unwrap();
+        let (session, _) = queue.hand_in_reservation(token, "one").unwrap();
+        assert!(!session.is_replaced());
+        assert!(queue.reserve_spot(user(1, "one")).is_err());
+        assert!(session.is_replaced());
+        drop(session);
+        let (token, _) = queue.reserve_spot(user(1, "one")).unwrap();
+        let (session, _) = queue.hand_in_reservation(token, "one").unwrap();
+        assert!(!session.is_replaced());
+    }
+
+    #[test]
+    fn a_token_belongs_to_its_account() {
+        let queue = queue(1);
+        let (token, _) = queue.reserve_spot(user(1, "Player")).unwrap();
+        for wrong in ["", "other", "Player2"] {
+            assert!(matches!(
+                queue.hand_in_reservation(token, wrong),
+                Err(ReservationError::NoSuchToken)
+            ));
+        }
+        // A wrong guess leaves the reservation usable for its owner.
+        assert!(queue.hand_in_reservation(token, "Player").is_ok());
     }
 }

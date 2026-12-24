@@ -25,7 +25,8 @@ use crate::game::recovery::{
     optional_teleport_to_id, player_return_point, start_scroll_teleport, Recovery, ReturnPointSave,
 };
 use crate::input::PlayerInputEvent;
-use crate::persistence::{ProgressionWrites, VitalWrites};
+use crate::event::ClientDisconnectedEvent;
+use crate::persistence::{HeldForReload, ProgressionWrites, VitalWrites, WriteOutcome};
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
@@ -103,49 +104,53 @@ pub(crate) fn handle_inventory_input(
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
     mut store: checkout::Store,
+    mut commands: Commands,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
+    // The bag and wallet stay locked until the player is gone, so the final save
+    // cannot overwrite what the database really has.
+    let mut reload = |player: Entity, character_id: u32| {
+        tracing::warn!(character_id, "Inventory write was not acknowledged. Reload required.");
+        disconnect.write(ClientDisconnectedEvent(player));
+    };
     splits.retain_mut(|split| {
-        let Some(result) = split.poll() else { return true };
+        let Some(outcome) = split.poll() else { return true };
         if let Ok((client, player, _, _, _, mut inventory, ..)) = query.get_mut(split.player) {
             if player.character.id == split.character {
-                inventory.quest_pending = false;
-                if let Some(next) = result {
-                    inventory.apply_quest_inventory(next);
-                    client.send(InventoryOperationResult::Success(split.reply()));
-                } else {
-                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                match split.settle(&mut inventory, outcome) {
+                    Some(reply) => client.send(reply),
+                    None => reload(split.player, split.character),
                 }
             }
         }
         false
     });
-    gold_drops.finish(&mut store.vitals, |position, amount| {
+    gold_drops.finish(|position, amount| {
         let mut spawn = SpawnDrop::new(loot.gold_item(amount), position.location(), None);
         spawn.fallback_y = position.as_protocol().pos_y;
         item_spawn.write(spawn);
-    }, |request, paid| {
+    }, |request, outcome, hold| {
         let Ok((client, player, _, _, _, mut inventory, mut gold, ..)) = query.get_mut(request.player) else { return };
         if player.character.id != request.character || player.user.id != request.account { return }
+        if outcome == WriteOutcome::Uncertain {
+            commands.entity(request.player).try_insert(HeldForReload(hold));
+            reload(request.player, request.character);
+            return;
+        }
         inventory.quest_pending = false;
-        if paid {
+        if outcome == WriteOutcome::Stored {
             gold.spend(request.amount);
             client.send(InventoryOperationResult::Success(InventoryOperationResponseData::dropgold(request.amount)));
         } else {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
         }
     });
-    drops.finish(&mut item_spawn, |entity, character, slot, committed| {
+    drops.finish(&mut item_spawn, |entity, character, slot, outcome| {
         let Ok((client, player, _, _, _, mut inventory, ..)) = query.get_mut(entity) else { return };
         if player.character.id != character { return }
-        inventory.quest_pending = false;
-        if committed {
-            // The slot is locked from validation through the DELETE. Do not queue another removal.
-            let mut next = inventory.preview();
-            next.remove_from_slot(slot);
-            inventory.apply_quest_inventory(next);
-            client.send(InventoryOperationResult::Success(InventoryOperationResponseData::DropItem { slot: slot.into() }));
-        } else {
-            client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+        match public_drop::settle(&mut inventory, slot, outcome) {
+            Some(reply) => client.send(reply),
+            None => reload(entity, character),
         }
     });
     for event in reader.read() {
@@ -256,9 +261,9 @@ pub(crate) fn handle_inventory_input(
                     let character = player.character.id;
                     let split = stack_split::Split { source, target, amount };
                     let result = store.progression.enqueue(&store.tasks, player.user.id, async move {
-                        split.commit(&db, character, item).await.then_some(next)
+                        split.commit(&db, character, item).await
                     });
-                    splits.push(stack_split::Pending::new(event.player, character, split, result));
+                    splits.push(stack_split::Pending::new(event.player, character, split, next, result));
                     continue;
                 }
                 let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
@@ -926,7 +931,7 @@ pub(crate) fn handle_item_use_input(
                     expires_at_unix_ms,
                     base_run_speed,
                 });
-                persist_speed_drug(&store.tasks, &store.pool, player.character.id, skill_id, bonus_percent, duration_ms, expires_at_unix_ms);
+                persist_speed_drug(&mut store.progression, &store.tasks, &store.pool, &player, skill_id, bonus_percent, duration_ms, expires_at_unix_ms);
                 collector.send_update(Update::update_all(
                     event.player,
                     TimedItemBuffAdded {
@@ -1093,18 +1098,22 @@ pub(crate) fn handle_item_use_input(
     }
 }
 
+// Ordered with the other saves so that a rejoin reads the latest buff. Losing a
+// buff is no reason to end the session, so an error is only logged.
 pub(crate) fn persist_speed_drug(
+    writes: &mut ProgressionWrites,
     tasks: &TaskCreator,
     pool: &DbPool,
-    character_id: u32,
+    player: &Player,
     skill_id: u32,
     bonus_percent: u32,
     duration_ms: u32,
     expires_at_unix_ms: i64,
 ) {
     let db = (**pool).clone();
-    let _ = tasks.create_task(async move {
-        let _ = sqlx::query(
+    let character_id = player.character.id;
+    let _ = writes.enqueue(tasks, player.user.id, async move {
+        let result = sqlx::query(
             "INSERT INTO public.character_active_buffs \
              (character_id, skill_id, bonus_percent, duration_ms, expires_at_ms) \
              VALUES ($1, $2, $3, $4, $5) \
@@ -1119,16 +1128,28 @@ pub(crate) fn persist_speed_drug(
         .bind(expires_at_unix_ms)
         .execute(&db)
         .await;
+        if let Err(error) = result {
+            tracing::error!(%error, character_id, "Could not save the speed drug");
+        }
     });
 }
 
-pub(crate) fn clear_persisted_speed_drug(tasks: &TaskCreator, pool: &DbPool, character_id: u32) {
+pub(crate) fn clear_persisted_speed_drug(
+    writes: &mut ProgressionWrites,
+    tasks: &TaskCreator,
+    pool: &DbPool,
+    player: &Player,
+) {
     let db = (**pool).clone();
-    let _ = tasks.create_task(async move {
-        let _ = sqlx::query("DELETE FROM public.character_active_buffs WHERE character_id = $1")
+    let character_id = player.character.id;
+    let _ = writes.enqueue(tasks, player.user.id, async move {
+        let result = sqlx::query("DELETE FROM public.character_active_buffs WHERE character_id = $1")
             .bind(character_id as i32)
             .execute(&db)
             .await;
+        if let Err(error) = result {
+            tracing::error!(%error, character_id, "Could not remove the saved speed drug");
+        }
     });
 }
 
@@ -1220,6 +1241,7 @@ pub(crate) fn expire_speed_drugs(
     collector: Res<SynchronizationCollector>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
+    mut writes: ResMut<ProgressionWrites>,
     time: Res<Time>,
 ) {
     for (entity, player, mut buffs) in &mut players {
@@ -1228,7 +1250,7 @@ pub(crate) fn expire_speed_drugs(
                 entity,
                 SingleBuffRemoved { count: 1, token: buff.token },
             ));
-            clear_persisted_speed_drug(&tasks, &pool, player.character.id);
+            clear_persisted_speed_drug(&mut writes, &tasks, &pool, player);
         }
     }
 }
@@ -1475,6 +1497,43 @@ mod item_use_tests {
         Ok(())
     }
 
+    #[test]
+    fn splits_and_drops_unlock_the_bag_only_when_the_result_is_known() {
+        let (preview, from) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
+        let item = Item { type_data: ItemTypeData::Consumable { amount: 10 }, ..*preview.get_item_at(from).unwrap() };
+        for outcome in [WriteOutcome::Stored, WriteOutcome::Rejected, WriteOutcome::Uncertain] {
+            let bag = || {
+                let mut bag = PlayerInventory::for_test(49);
+                bag.put_item_at(from, item).unwrap();
+                bag.take_final_slots();
+                bag.quest_pending = true;
+                bag
+            };
+            let known = outcome != WriteOutcome::Uncertain;
+            let stored = outcome == WriteOutcome::Stored;
+
+            let mut inv = bag();
+            let to = inv.slot_from_raw(19).unwrap();
+            let mut next = inv.preview();
+            next.move_item(from, to, 3).unwrap();
+            let (_, result) = tokio::sync::oneshot::channel();
+            let split = stack_split::Split { source: 17, target: 19, amount: 3 };
+            let mut pending = stack_split::Pending::new(Entity::PLACEHOLDER, 1, split, next, result);
+            assert_eq!(pending.poll(), Some(WriteOutcome::Uncertain), "a lost reply is not a failure");
+            let reply = pending.settle(&mut inv, outcome);
+            assert_eq!((reply.is_some(), inv.busy()), (known, !known));
+            assert_eq!(matches!(reply, Some(InventoryOperationResult::Success(_))), stored);
+            assert_eq!(inv.get_item_at(to).map(Item::stack_size), stored.then_some(3));
+            assert!(inv.take_final_slots().is_empty(), "nothing is saved a second time");
+
+            let mut inv = bag();
+            let reply = public_drop::settle(&mut inv, from, outcome);
+            assert_eq!((reply.is_some(), inv.busy()), (known, !known));
+            assert_eq!(inv.get_item_at(from).is_none(), stored);
+            assert!(inv.take_final_slots().is_empty());
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires local Postgres, uses temporary tables only"]
     async fn stack_split_database_rejects_stale_source_and_occupied_target() -> Result<(), sqlx::Error> {
@@ -1499,12 +1558,12 @@ mod item_use_tests {
             "SELECT slot, item_obj_id, amount, variance FROM pg_temp.character_items ORDER BY slot").fetch_all(&pool);
         let split = stack_split::Split { source: 17, target: 19, amount: 3 };
         let occupied = stack_split::Split { target: 18, ..split };
-        assert!(!occupied.commit(&pool, 1, item).await);
-        assert!(!split.commit(&pool, 1, Item { variance: None, ..item }).await);
+        assert_eq!(occupied.commit(&pool, 1, item).await, WriteOutcome::Rejected);
+        assert_eq!(split.commit(&pool, 1, Item { variance: None, ..item }).await, WriteOutcome::Rejected);
         assert_eq!(state().await?, [(17, 1, 10, 42), (18, 5, 1, 0)]);
-        assert!(split.commit(&pool, 1, item).await);
+        assert_eq!(split.commit(&pool, 1, item).await, WriteOutcome::Stored);
         let stale = stack_split::Split { target: 20, ..split };
-        assert!(!stale.commit(&pool, 1, item).await);
+        assert_eq!(stale.commit(&pool, 1, item).await, WriteOutcome::Rejected);
         assert_eq!(state().await?, [(17, 1, 7, 42), (18, 5, 1, 0), (19, 1, 3, 42)]);
         Ok(())
     }
@@ -1527,9 +1586,9 @@ mod item_use_tests {
         bag.add_pickup(item).unwrap().for_each(drop);
         save_inventory(&pool, 1, &bag.changes(), None).await?;
         let stale = Item { type_data: ItemTypeData::Consumable { amount: 1 }, ..item };
-        assert!(!public_drop::commit(&pool, 1, raw, stale).await);
-        assert!(public_drop::commit(&pool, 1, raw, item).await);
-        assert!(!public_drop::commit(&pool, 1, raw, item).await);
+        assert_eq!(public_drop::commit(&pool, 1, raw, stale).await, WriteOutcome::Rejected);
+        assert_eq!(public_drop::commit(&pool, 1, raw, item).await, WriteOutcome::Stored);
+        assert_eq!(public_drop::commit(&pool, 1, raw, item).await, WriteOutcome::Rejected);
         let mut recipient = Inventory::new(49);
         recipient.add_pickup(item).unwrap().for_each(drop);
         save_inventory(&pool, 2, &recipient.changes(), None).await?;

@@ -1,6 +1,7 @@
 use crate::agent::state::Dead;
 use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::net::Client;
+use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
@@ -14,7 +15,7 @@ use rand::prelude::IndexedRandom;
 use rand::{RngExt, rng};
 use silkroad_data::DataEntry;
 use silkroad_definitions::rarity::EntityRarityType;
-use silkroad_game_base::{GlobalLocation, LocalPosition};
+use silkroad_game_base::{GlobalLocation, LocalPosition, SpawningState};
 use silkroad_protocol::world::GameNotification;
 use std::collections::{BTreeMap, HashSet};
 use std::ops::RangeInclusive;
@@ -242,22 +243,52 @@ pub(crate) fn unique_minion_waves(
     }
 }
 
-pub(crate) fn unique_spawned(query: Query<(&GameEntity, &Monster), Added<Monster>>, notify: Query<&Client>) {
+/// Connections on character select or still loading are not in the world yet.
+fn announce(players: &Query<(&Client, &Player)>, notice: GameNotification) {
+    for (client, _) in players.iter().filter(|(_, player)| player.character.state == SpawningState::Finished) {
+        client.send(notice.clone());
+    }
+}
+
+pub(crate) fn unique_spawned(
+    query: Query<(&GameEntity, &Monster), Added<Monster>>,
+    notify: Query<(&Client, &Player)>,
+) {
     for (entity, _) in query
         .iter()
         .filter(|(_, monster)| monster.rarity == EntityRarityType::Unique)
     {
-        notify
-            .iter()
-            .for_each(|client| client.send(GameNotification::uniquespawned(entity.ref_id)));
+        announce(&notify, GameNotification::uniquespawned(entity.ref_id));
     }
 }
 
-pub(crate) fn unique_killed(mut events: MessageReader<UniqueKilledEvent>, notify: Query<&Client>) {
-    for kill in events.read() {
-        notify.iter().for_each(|client| {
-            client.send(GameNotification::uniquekilled(kill.unique.ref_id, kill.player.clone()));
+/// Each death is reported once, by the hit or the damage tick that caused it.
+/// Announce the same uniques whose spawn was announced.
+pub(super) fn record_unique_kills(
+    mut deaths: MessageReader<EntityDeath>,
+    monsters: Query<&Monster>,
+    players: Query<&Player>,
+    mut kills: MessageWriter<UniqueKilledEvent>,
+) {
+    for death in deaths.read() {
+        if !monsters.get(death.died.0).is_ok_and(|monster| monster.rarity == EntityRarityType::Unique) {
+            continue;
+        }
+        // The notice needs a name. The killer may have logged out before a damage tick landed.
+        let Some(player) = death.killer.and_then(|killer| players.get(killer.0).ok()) else {
+            debug!(unique = death.died.1.ref_id, "Unique died without a present player as killer");
+            continue;
+        };
+        kills.write(UniqueKilledEvent {
+            player: player.character.name.clone(),
+            unique: death.died.1,
         });
+    }
+}
+
+pub(crate) fn unique_killed(mut events: MessageReader<UniqueKilledEvent>, notify: Query<(&Client, &Player)>) {
+    for kill in events.read() {
+        announce(&notify, GameNotification::uniquekilled(kill.unique.ref_id, kill.player.clone()));
     }
 }
 
@@ -385,4 +416,57 @@ fn configured_interval(config: &GameConfig, id: u32) -> Option<RangeInclusive<u6
         return None;
     }
     Some((*range.start() as u64 * 60)..=(*range.end() as u64 * 60))
+}
+
+#[test]
+fn a_unique_kill_is_reported_once_with_the_killers_name() {
+    use crate::comp::EntityReference;
+    let mut app = App::new();
+    app.add_message::<EntityDeath>()
+        .add_message::<UniqueKilledEvent>()
+        .add_systems(Update, record_unique_kills);
+    let killer = app.world_mut().spawn(Player::for_test("Slayer")).id();
+    let fall = |app: &mut App, rarity, killer: Option<Entity>| {
+        let id = GameEntity { unique_id: 5, ref_id: 1954 };
+        let boss = app.world_mut().spawn(Monster { target: None, rarity: silkroad_definitions::rarity::EntityRarity::new(false, rarity) }).id();
+        app.world_mut().write_message(EntityDeath {
+            died: EntityReference(boss, id),
+            // A damage over time kill carries no model ID.
+            killer: killer.map(|e| EntityReference(e, GameEntity { unique_id: 1, ref_id: 0 })),
+        });
+        app.update();
+        app.update();
+        app.world_mut().resource_mut::<Messages<UniqueKilledEvent>>().drain()
+            .map(|kill| (kill.player, kill.unique.ref_id)).collect::<Vec<_>>()
+    };
+    assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(killer)), [("Slayer".to_string(), 1954)]);
+    assert!(fall(&mut app, EntityRarityType::Normal, Some(killer)).is_empty());
+    assert!(fall(&mut app, EntityRarityType::Unique, None).is_empty());
+}
+
+#[test]
+fn unique_notices_reach_only_players_in_the_world() {
+    use silkroad_definitions::rarity::EntityRarity;
+    use skrillax_server::Connection;
+    let mut app = App::new();
+    app.add_message::<UniqueKilledEvent>()
+        .add_systems(Update, (unique_spawned, unique_killed));
+    let mut join = |state: Option<SpawningState>| {
+        let (connection, peer) = Connection::detached();
+        let mut entity = app.world_mut().spawn(Client(connection));
+        if let Some(state) = state {
+            let mut player = Player::for_test("player");
+            player.character.state = state;
+            entity.insert(player);
+        }
+        peer
+    };
+    let playing = join(Some(SpawningState::Finished));
+    let waiting = [join(None), join(Some(SpawningState::Loading))];
+    let id = GameEntity { unique_id: 5, ref_id: 1954 };
+    app.world_mut().spawn((id, Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Unique) }));
+    app.world_mut().write_message(UniqueKilledEvent { player: "Slayer".into(), unique: id });
+    app.update();
+    assert_eq!(std::iter::from_fn(|| playing.sent()).count(), 2);
+    assert!(waiting.iter().all(|peer| peer.sent().is_none()));
 }
