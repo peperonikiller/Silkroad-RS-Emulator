@@ -42,8 +42,11 @@ impl Points {
         self.remember(3, pos);
     }
 
+    /// No scroll leads into an arena, so a death there keeps the older point.
     pub(crate) fn death(&mut self, pos: Position) {
-        self.remember(4, pos);
+        if !super::arena::contains(pos.location().region()) {
+            self.remember(4, pos);
+        }
     }
 
     /// Nobody returns into a copy of a map, it may be gone by then.
@@ -243,6 +246,11 @@ fn personal_slots_never_alias_last_recall_or_death() {
     points.recall(origin);
     assert!(points.destination(ReverseTarget::Death).is_none());
     points.death(origin);
+    // A death in an arena must not replace a point that a scroll can reach.
+    let arena = LocalPosition(29910u16.into(), cgmath::Vector3::new(400., 0., 100.)).to_global();
+    points.death(Position::new(arena, Heading::from(0u16)));
+    let kept = points.destination(ReverseTarget::Death).unwrap();
+    assert_eq!(kept.location().region().id(), 25000);
     assert!(points.destination(ReverseTarget::Saved(3)).is_none());
     assert!(points.list().is_empty());
     points.slots[1] = Some(origin);

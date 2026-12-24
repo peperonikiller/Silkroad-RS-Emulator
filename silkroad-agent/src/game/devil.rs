@@ -177,9 +177,7 @@ pub(super) fn use_item(inv: &mut Inventory, request: &ItemUseRequest, level: u8,
     let slot = bag_slot(inv, raw)?;
     let used = *inv.get_item_at(slot)?;
     let def = used.reference;
-    let mut ty = request.type_id;
-    ty[0] &= 0xf0; // low nibble carries client flags
-    if ty != def.common.type_id.to_packed_le_bytes()
+    if request.kind() != def.common.type_id.to_packed_le_bytes()
         || !def.common.service
         || def.required_level.is_some_and(|l| l.get() > level)
     {

@@ -1,6 +1,7 @@
 //! Free PvP: a player joins a team after a countdown and may then fight
 //! players of other teams outside towns. `hostile_action_allowed` holds the
 //! rule. See docs/systems/free-pvp.md.
+use super::arena::Contestant;
 use super::attack::{Fighter, hostile_action_allowed};
 use super::companions::raid::Cart;
 use super::contest::{CONTESTS_OPEN, ContestKind, Contests};
@@ -64,7 +65,7 @@ impl FreePvp {
     }
 }
 
-fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>) -> Fighter {
+fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>, contestant: bool) -> Fighter {
     Fighter {
         id,
         team: pvp.map_or(0, FreePvp::team),
@@ -72,11 +73,15 @@ fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>) -> Fi
         // Players do not fight each other in a copy of a map either.
         in_town: position.is_none_or(|position| is_town(position.location().region()) || position.copy_number() != 0),
         opponent: false,
+        contestant,
     }
 }
 
 fn set_opponents(source: &mut Option<Fighter>, target: &mut Option<Fighter>, contests: [Option<&Contests>; 2]) {
-    let opponents = CONTESTS_OPEN && matches!(contests, [Some(a), Some(b)] if a.opposes(b));
+    // A guild war or a job does not make opponents of team mates in an arena.
+    let arena = [&*source, &*target].into_iter().flatten().any(|fighter| fighter.contestant);
+    let opponents = CONTESTS_OPEN
+        && matches!(contests, [Some(a), Some(b)] if if arena { a.opposes_in(ContestKind::Arena, b) } else { a.opposes(b) });
     for fighter in [source, target].into_iter().flatten() {
         fighter.opponent = opponents;
     }
@@ -86,14 +91,14 @@ fn set_opponents(source: &mut Option<Fighter>, target: &mut Option<Fighter>, con
 /// else. Free PvP or a guild war does not open it. Monsters leave it alone.
 fn may_raid(attacker: Option<Fighter>, target: Entity, cart: &Cart, contests: [Option<&Contests>; 2]) -> bool {
     let opponent = CONTESTS_OPEN && matches!(contests, [Some(a), Some(b)] if a.opposes_in(ContestKind::Job, b));
-    let victim = Fighter { id: target, team: 0, in_town: cart.in_town, opponent };
+    let victim = Fighter { id: target, team: 0, in_town: cart.in_town, opponent, contestant: false };
     attacker.is_some_and(|attacker| hostile_action_allowed(Some(Fighter { team: 0, opponent, ..attacker }), Some(victim)))
 }
 
 /// Answers the free PvP rule for any two entities.
 #[derive(SystemParam)]
 pub(crate) struct Fighters<'w, 's> {
-    players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>), With<Player>>,
+    players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>, Has<Contestant>), With<Player>>,
     contests: Query<'w, 's, &'static Contests, With<Player>>,
     monsters: Query<'w, 's, (), With<Monster>>,
     carts: Query<'w, 's, &'static Cart>,
@@ -102,7 +107,7 @@ pub(crate) struct Fighters<'w, 's> {
 
 impl Fighters<'_, '_> {
     fn get(&self, entity: Entity) -> Option<Fighter> {
-        self.players.get(entity).ok().map(|(pvp, position)| fighter(entity, pvp, position))
+        self.players.get(entity).ok().map(|(pvp, position, contestant)| fighter(entity, pvp, position, contestant))
     }
 
     pub(crate) fn is_player(&self, entity: Entity) -> bool {
@@ -137,19 +142,19 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>)>;
 
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
-        let (player, monster, pvp, contests, _) = kinds.get(entity).ok()?;
-        Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok())), monster, contests))
+        let (player, monster, pvp, contests, _, contestant) = kinds.get(entity).ok()?;
+        Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok(), contestant)), monster, contests))
     };
     let copy = |entity| positions.get(entity).ok().map(Position::copy_number);
     if copy(source) != copy(target) {
         return false;
     }
-    if let Ok((.., Some(cart))) = kinds.get(target) {
-        let sides = [source, cart.owner].map(|player| kinds.get(player).ok().and_then(|(_, _, _, contests, _)| contests));
+    if let Ok((.., Some(cart), _)) = kinds.get(target) {
+        let sides = [source, cart.owner].map(|player| kinds.get(player).ok().and_then(|(_, _, _, contests, ..)| contests));
         return may_raid(get(source).and_then(|(attacker, ..)| attacker), target, cart, sides);
     }
     match (get(source), get(target)) {
@@ -174,13 +179,13 @@ pub(super) fn install(app: &mut App) {
 
 fn request(
     mut requests: MessageReader<PlayerInputEvent<FreePvpRequest>>,
-    mut players: Query<(&Client, &GameEntity, &Player, &Health, &mut FreePvp), Without<Recovery>>,
+    mut players: Query<(&Client, &GameEntity, &Player, &Health, &mut FreePvp, Has<Contestant>), Without<Recovery>>,
     time: Res<Time>,
     collector: Res<SynchronizationCollector>,
 ) {
     let now = time.elapsed();
     for event in requests.read() {
-        let Ok((client, identity, player, health, mut pvp)) = players.get_mut(event.player) else {
+        let Ok((client, identity, player, health, mut pvp, contestant)) = players.get_mut(event.player) else {
             continue;
         };
         let team = event.input.team;
@@ -191,7 +196,7 @@ fn request(
         } else {
             FreePvpReply::CANNOT_CHANGE_TEAM
         };
-        if team > LAST_TEAM || health.is_dead() || player.character.state != SpawningState::Finished {
+        if team > LAST_TEAM || contestant || health.is_dead() || player.character.state != SpawningState::Finished {
             client.send(FreePvpReply::Failure { error });
             continue;
         }

@@ -9,6 +9,7 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, Mana};
 use crate::event::{DamageHitInstance, DamageReceiveEvent, EntityDeath, SkillDefinition};
 use crate::ext::{ActionIdCounter, Navmesh};
+use crate::game::contest::Side;
 use crate::game::pulses::{self, Pulses};
 use crate::game::status::{tests::dummy_skill, tick_status_and_buffs};
 use crate::sync::SynchronizationStage;
@@ -682,6 +683,80 @@ fn damage_over_time_ends_at_the_border_of_a_copy() {
         step(&mut app, 2_000);
         assert_eq!(hp(&app, monster), if leaves { 90 } else { 80 });
     }
+}
+
+fn in_arena(app: &mut App, uid: u32, team: u8, side: u64) -> (EntityReference, DetachedPeer) {
+    let (player, peer) = player(app, uid, team, field(uid as f32));
+    let mut contests = Contests::default();
+    contests.join(Side { kind: ContestKind::Arena, id: 1, side });
+    // A war of two guilds reaches into the arena.
+    contests.join(Side { kind: ContestKind::GuildWar, id: 1, side: uid.into() });
+    put(app, player, (Contestant::for_test(jangan()), contests));
+    (player, peer)
+}
+
+#[test]
+fn in_an_arena_only_the_match_decides_and_no_cape_counts() {
+    let mut app = arena();
+    let ((a, _pa), (b, _pb), (c, _pc)) = (in_arena(&mut app, 1, 1, 0), in_arena(&mut app, 2, 2, 0), in_arena(&mut app, 3, 0, 1));
+    let (outsider, _po) = player(&mut app, 4, 3, field(4.));
+    let check = move |fighters: Fighters| {
+        for (one, other, expected) in [(a, b, false), (a, c, true), (b, c, true), (a, outsider, false), (outsider, a, false)] {
+            // Attacks, damage over time and area skills ask one of these.
+            let answers = [
+                fighters.allowed(one.0, other.0),
+                fighters.duel_allowed(one.0, other.0),
+                fighters.splash_allowed(one.0, other.0),
+            ];
+            assert_eq!(answers, [expected; 3], "{} {}", one.1.unique_id, other.1.unique_id);
+        }
+    };
+    app.world_mut().run_system_once(check).unwrap();
+    app.world_mut()
+        .run_system_once(move |kinds: Kinds, positions: Query<&mut Position>| {
+            assert!(!may_attack(a.0, b.0, &kinds, &positions) && may_attack(a.0, c.0, &kinds, &positions));
+        })
+        .unwrap();
+    // Before the start and between two rounds nobody is an opponent.
+    for player in [a, c] {
+        app.world_mut().get_mut::<Contests>(player.0).unwrap().leave_all(ContestKind::Arena);
+    }
+    put(&mut app, c, FreePvp::in_team(2));
+    app.world_mut().run_system_once(move |fighters: Fighters| assert!(!fighters.allowed(a.0, c.0))).unwrap();
+}
+
+#[test]
+fn damage_in_an_arena_ends_with_the_match_whatever_the_capes_say() {
+    let mut app = arena();
+    app.add_systems(Update, (crate::game::damage::handle_damage, tick_status_and_buffs).chain());
+    let ((a, _pa), (b, _pb), (c, _pc)) = (in_arena(&mut app, 1, 1, 0), in_arena(&mut app, 2, 2, 0), in_arena(&mut app, 3, 2, 1));
+    for target in [b, c] {
+        let mut status = ActiveStatusEffects::default();
+        status.bad_status.apply(BadStatusType::Burn, 60_000, 10, 1, 1);
+        status.note_player_source(1);
+        put(&mut app, target, status);
+        hit(&mut app, a, target, 30, strike(vec![SkillParam::FixedDamage(10)]));
+    }
+    step(&mut app, 2_000);
+    assert_eq!((hp(&app, b), hp(&app, c)), (100, 60), "a team mate and an opponent");
+    app.world_mut().get_mut::<Contests>(c.0).unwrap().leave_all(ContestKind::Arena);
+    hit(&mut app, a, c, 30, strike(vec![SkillParam::FixedDamage(10)]));
+    step(&mut app, 2_000);
+    assert_eq!(hp(&app, c), 60);
+}
+
+#[test]
+fn nobody_puts_on_a_cape_in_an_arena() {
+    let mut app = arena();
+    let (a, peer) = in_arena(&mut app, 1, 0, 0);
+    while peer.sent().is_some() {}
+    ask(&mut app, a, 2);
+    step(&mut app, 10);
+    let answer = peer.sent().unwrap();
+    let refused = FreePvpReply::Failure { error: FreePvpReply::CANNOT_ENTER };
+    assert_eq!(answer.as_packet::<FreePvpReply>(), Some(&refused));
+    step(&mut app, 60_000);
+    assert_eq!(team(&app, a), 0);
 }
 
 #[test]

@@ -77,8 +77,11 @@ fn member(app: &mut App, id: u32, level: u8) -> (Entity, DetachedPeer) {
     (entity, peer)
 }
 
+/// With the flags that the client leaves in the low four bits.
 fn request() -> ItemUseRequest {
-    ItemUseRequest { slot: SLOT, type_id: SCROLL.to_packed_le_bytes(), extra: vec![] }
+    let mut type_id = SCROLL.to_packed_le_bytes();
+    type_id[0] |= 0x0c;
+    ItemUseRequest { slot: SLOT, type_id, extra: vec![] }
 }
 
 fn left(app: &App, player: Entity) -> u16 {

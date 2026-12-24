@@ -251,7 +251,7 @@ impl Match {
 
     fn show_standing(&self, acts: &mut Vec<Act>) {
         if let Game::Battle(_) = self.game {
-            let [first, second] = self.scores();
+            let [red, blue] = self.scores();
             let mut best: Vec<_> = self.members.iter().collect();
             best.sort_by_key(|member| std::cmp::Reverse(member.score));
             let rows: Vec<_> = best
@@ -260,7 +260,7 @@ impl Match {
                 // This list alone counts red as 1.
                 .map(|member| RankRow { team: u8::from(member.team == 0), name: member.name.clone(), score: member.score })
                 .collect();
-            let score = BattleArenaEvent::Notice(BattleArenaNotice::Score { first, second, rows });
+            let score = BattleArenaEvent::Notice(BattleArenaNotice::Score { blue, red, rows });
             acts.extend(self.loaded().map(|member| Act::Battle(member.player, score.clone())));
             return;
         }
@@ -307,6 +307,11 @@ impl Match {
 
     /// A member died. `killer` counts only if it plays for the other side.
     pub(super) fn fell(&mut self, player: Entity, killer: Option<Entity>, now: Duration, acts: &mut Vec<Act>) {
+        // Before the teleport everybody still lives their own life. Entry asks
+        // whether they are alive then.
+        if self.stage == Stage::Called {
+            return;
+        }
         let fighting = self.stage == Stage::Fighting;
         let Some(index) = self.members.iter().position(|member| member.player == player && member.alive) else { return };
         self.members[index].alive = false;

@@ -453,7 +453,9 @@ impl Game {
     }
 
     fn use_scroll(&mut self, player: Entity) {
-        let type_id = TypeId(3, 2, 1, 2).to_packed_le_bytes();
+        let mut type_id = TypeId(3, 2, 1, 2).to_packed_le_bytes();
+        // Flags of the item, as the client sends them.
+        type_id[0] |= 0x0c;
         self.send(player, ItemUseRequest { slot: 17, type_id, extra: vec![] });
     }
 

@@ -263,7 +263,9 @@ impl Fair {
     }
 
     fn summon(&mut self, player: Entity) {
-        let type_id = rainbow().reference.common.type_id.to_packed_le_bytes();
+        let mut type_id = rainbow().reference.common.type_id.to_packed_le_bytes();
+        // Flags of the item, as the client sends them.
+        type_id[0] |= 0x0c;
         self.send(player, ItemUseRequest { slot: 20, type_id, extra: vec![] });
     }
 

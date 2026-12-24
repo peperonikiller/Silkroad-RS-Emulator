@@ -168,7 +168,7 @@ pub(super) fn summon(
         let Ok((client, guest, bag, has_balloon)) = players.get(event.player) else { continue };
         let Some(held) = balloon_at(bag, event.input.slot) else { continue };
         let reference = held.reference;
-        let refusal = if event.input.type_id != reference.common.type_id.to_packed_le_bytes() || !event.input.extra.is_empty() {
+        let refusal = if !event.input.is_for(reference.common.type_id) || !event.input.extra.is_empty() {
             Some(INVALID_ITEM)
         } else if !guest.free() || bag.busy() {
             Some(BUSY)

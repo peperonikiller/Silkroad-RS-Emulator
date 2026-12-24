@@ -337,6 +337,7 @@ mod tests {
             assert_eq!(types.map(|kind| request.is_for(kind)), [slot == 20, slot == 21]);
             assert_eq!(types.map(|kind| flagged.is_for(kind)), [slot == 20, slot == 21]);
             assert_eq!(request, ItemUseRequest { slot, type_id: wire[1..5].try_into().unwrap(), extra });
+            assert_eq!(request.kind(), [0xE0, 0x20, wire[3], 0], "the low four bits are flags");
         }
         exact(EntityBarsUpdate::hp(PET, EntityBarUpdateSource::Potion, 80), &[4, 3, 2, 1, 0x20, 0, 1, 80, 0, 0, 0]);
         // 009E0C60 reads no level for burn, poison (3, 4), petrify (12) and hidden (23).

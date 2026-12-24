@@ -91,7 +91,7 @@ pub(in crate::game) struct Crafting {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Reply {
     Learned { recipe: u32, code: String },
-    Studied { slot: u8, recipe: u32, code: String },
+    Studied { slot: u8, type_id: [u8; 4], recipe: u32, code: String },
     Crafted { success: bool, spent: Vec<SlotAmount> },
 }
 
@@ -100,11 +100,11 @@ impl Reply {
         match self {
             Self::Learned { recipe, code } => client.send(LearnRecipeReply::Success { recipe, code }),
             // The client takes the scroll away, and learns the recipe only from the second reply.
-            Self::Studied { slot, recipe, code } => {
+            Self::Studied { slot, type_id, recipe, code } => {
                 client.send(ItemUseResponse::Success {
                     slot,
                     remaining_amount: 0,
-                    type_id: RECIPE_SCROLL.to_packed_le_bytes(),
+                    type_id,
                 });
                 client.send(LearnRecipeReply::Success { recipe, code });
             },

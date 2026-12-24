@@ -146,8 +146,8 @@ pub struct TargetNPCData {
 pub struct StandardNpcTargetMenu {
     pub option_mask: u64,
     pub flag_war: u8,
-    /// Read exactly when the mask has the battle arena bit. The meaning of the
-    /// second word that follows is unknown, so it is always 0.
+    /// Read exactly when the mask has the battle arena bit. The second word that
+    /// follows is a mask of the Muhan battle entries, always 0.
     pub battle_arena: u16,
     /// Read exactly for `NPC_SURVIVAL_ARENA_MANAGER`.
     pub survival_arena: Option<SurvivalMenu>,
@@ -178,6 +178,7 @@ pub struct SurvivalMenuEntry {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ByteSize, PartialEq, Eq)]
 pub struct SurvivalMenuOpen {
+    /// The menu offers to join at 0 and to cancel at anything else (00D1C930).
     pub state: u8,
     /// Seconds after midnight.
     pub closes: Option<u32>,

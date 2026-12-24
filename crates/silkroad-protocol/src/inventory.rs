@@ -947,17 +947,22 @@ pub const NOTHING_TO_REPAIR: u16 = 0x1888;
 #[packet(opcode = 0x704C)]
 pub struct ItemUseRequest {
     pub slot: u8,
+    /// The packed word of the item. Replies echo it whole, see [`Self::kind`].
     pub type_id: [u8; 4],
     pub extra: Vec<u8>,
 }
 
 impl ItemUseRequest {
-    /// The client copies the whole item word (00885220). Its low four bits are
-    /// flags of the item, outside of the four type fields. Answers repeat the word.
+    /// The type fields alone. The low four bits of the word are flags of the
+    /// item (00885220), so they say nothing about its type.
+    pub fn kind(&self) -> [u8; 4] {
+        let [first, rest @ ..] = self.type_id;
+        [first & 0xf0, rest[0], rest[1], rest[2]]
+    }
+
+    /// The client copies the whole item word, and answers repeat it.
     pub fn is_for(&self, type_id: silkroad_definitions::TypeId) -> bool {
-        let mut kind = self.type_id;
-        kind[0] &= 0xf0;
-        kind == type_id.to_packed_le_bytes()
+        self.kind() == type_id.to_packed_le_bytes()
     }
 }
 

@@ -69,7 +69,7 @@ fn battle_arena_events_match_the_client() {
     assert_eq!(notice(Notice::PointsGained { points: 6 }), [0xff, 0x40, 6, 0, 0, 0]);
     let rows = vec![RankRow { team: 1, name: "ab".into(), score: 12 }];
     assert_eq!(
-        notice(Notice::Score { first: 12, second: 6, rows }),
+        notice(Notice::Score { blue: 12, red: 6, rows }),
         [0xff, 0x41, 12, 0, 0, 0, 6, 0, 0, 0, 1, 1, 2, 0, b'a', b'b', 12, 0, 0, 0]
     );
     let state = Notice::State { total_ms: 600, elapsed_ms: 1, kind, team: 1 };
@@ -84,7 +84,7 @@ fn survival_requests_and_replies_match_the_client() {
     assert_eq!(read::<SurvivalRequest>(&[1, 1, 2]).unwrap(), join);
     assert!(read::<SurvivalRequest>(&[1, 1]).is_err());
     // 00E0D170
-    let joined = JoinResult::Success { kind: 1, matching: 2, running: 1, status: 0 };
+    let joined = JoinResult::Success { kind: 1, matching: 2, running: 1, waiting: 0 };
     assert_eq!(sized(&SurvivalReply::Join(joined)), [1, 1, 1, 2, 1, 0]);
     let refused = JoinResult::Failure { error: codes::NOT_OPEN };
     assert_eq!(sized(&SurvivalReply::Join(refused)), [1, 2, 0x05, 0xc4]);
@@ -112,7 +112,7 @@ fn survival_events_match_the_client() {
     assert_eq!(sized(&Event::Fallen { entity: 9, name: "ab".into(), rank: None }), [0x0e, 9, 0, 0, 0, 2, 0, b'a', b'b']);
     let own = Event::Fallen { entity: 9, name: "ab".into(), rank: Some(4) };
     assert_eq!(sized(&own), [0x0e, 9, 0, 0, 0, 2, 0, b'a', b'b', 4]);
-    assert_eq!(sized(&Event::Registered { kind: 1, matching: 2, running: 1, status: 0 }), [0x11, 1, 2, 1, 0]);
+    assert_eq!(sized(&Event::Registered { kind: 1, matching: 2, running: 1, waiting: 0 }), [0x11, 1, 2, 1, 0]);
     assert_eq!(sized(&Event::Standing(Standing::Party { round: 2, wins: [1, 0], survivors: [4, 3] })), [0x12, 2, 0, 1, 4, 1, 0, 3]);
     assert_eq!(sized(&Event::Standing(Standing::Solo { survivors: 7 })), [0x12, 7]);
     assert_eq!(sized(&Event::RoundWinner { team: Event::NOBODY }), [0x13, 0xff]);

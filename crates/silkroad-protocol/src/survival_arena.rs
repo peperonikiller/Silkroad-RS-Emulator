@@ -41,9 +41,11 @@ pub enum SurvivalReply {
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
 pub enum JoinResult {
-    /// `status` belongs to the waiting icon (00CD5EF0), its values are unknown.
+    /// Only this reply tells the client its kind (006D7490), so everybody who
+    /// takes part needs it. `waiting` counts the registered players. The icon
+    /// shows it for a solo match (00CD5860), and 0 has a text of its own.
     #[silkroad(value = 1)]
-    Success { kind: u8, matching: u8, running: u8, status: u8 },
+    Success { kind: u8, matching: u8, running: u8, waiting: u8 },
     #[silkroad(value = 2)]
     Failure { error: u16 },
 }
@@ -119,9 +121,10 @@ pub enum SurvivalEvent {
         #[silkroad(size = 0)]
         rank: Option<u8>,
     },
-    /// `running` is 1 while the arena is open.
+    /// `running` is 1 while the arena is open. It does not set the kind of the
+    /// client, so the server sends [`JoinResult::Success`] instead.
     #[silkroad(value = 0x11)]
-    Registered { kind: u8, matching: u8, running: u8, status: u8 },
+    Registered { kind: u8, matching: u8, running: u8, waiting: u8 },
     #[silkroad(value = 0x12)]
     Standing(Standing),
     #[silkroad(value = 0x13)]

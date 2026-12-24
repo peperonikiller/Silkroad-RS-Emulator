@@ -1,27 +1,26 @@
 //! `[game.arena]`. Everything has a default, so the arenas work without it.
-use chrono::{Duration, NaiveDateTime, NaiveTime};
+use crate::game::events::rewards::{Reward, Rewards};
+use crate::game::events::schedule::Schedule;
+use chrono::NaiveDateTime;
 use serde::Deserialize;
+use silkroad_data::itemdata::RefItemData;
+use silkroad_data::DataMap;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub(crate) struct Reward {
-    /// Code of the item, for example `ITEM_ETC_HP_POTION_03`.
-    pub item: String,
-    pub amount: u16,
-}
+/// The daily limit counts under this name in `character_event_claims`.
+pub(super) const CLAIM: &str = "arena";
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct ArenaConfig {
-    /// Daily opening, by the clock of the machine.
-    pub from: String,
-    pub to: String,
+    /// When both arenas are open. No window keeps them closed.
+    pub schedule: Schedule,
     pub min_level: u8,
     /// Finished matches a day that bring a character a reward.
-    pub daily_rewards: u16,
-    pub win_rewards: Vec<Reward>,
+    pub daily_rewards: u32,
+    /// One entry is drawn after each match.
+    pub win_rewards: Rewards,
     /// For a draw and for the losing side.
-    pub other_rewards: Vec<Reward>,
+    pub other_rewards: Rewards,
     /// How long the battle arena takes registrations before each match.
     pub registration_minutes: u64,
     pub battle_minutes: u64,
@@ -36,20 +35,15 @@ pub(crate) struct ArenaConfig {
 
 impl Default for ArenaConfig {
     fn default() -> Self {
-        let list = |potions, scrolls| {
-            let mut list = vec![reward("ITEM_ETC_HP_POTION_03", potions), reward("ITEM_ETC_MP_POTION_03", potions)];
-            if scrolls > 0 {
-                list.push(reward("ITEM_ETC_SCROLL_RETURN_02", scrolls));
-            }
-            list
-        };
+        let hp = |amount, chance| Reward::item("ITEM_ETC_HP_POTION_03", amount, chance);
+        let mp = |amount, chance| Reward::item("ITEM_ETC_MP_POTION_03", amount, chance);
+        let scrolls = Reward::item("ITEM_ETC_SCROLL_RETURN_02", 2, 0.2);
         Self {
-            from: "19:00".to_owned(),
-            to: "22:00".to_owned(),
+            schedule: Schedule::daily("19:00", "22:00"),
             min_level: 20,
             daily_rewards: 5,
-            win_rewards: list(20, 2),
-            other_rewards: list(10, 0),
+            win_rewards: Rewards::new(vec![Reward::gold(10_000, 0.3), hp(20, 0.25), mp(20, 0.25), scrolls]),
+            other_rewards: Rewards::new(vec![Reward::gold(3_000, 0.4), hp(10, 0.3), mp(10, 0.3)]),
             registration_minutes: 10,
             battle_minutes: 10,
             round_minutes: 5,
@@ -59,59 +53,92 @@ impl Default for ArenaConfig {
     }
 }
 
-fn reward(item: &str, amount: u16) -> Reward {
-    Reward { item: item.to_owned(), amount }
-}
-
 impl ArenaConfig {
-    /// When the opening that contains `now` ends, or `None` while closed. This
-    /// is the only place that knows about opening times. An unreadable or empty
-    /// window never opens.
+    /// When the opening that contains `now` ends, or `None` while closed.
     pub(super) fn open_until(&self, now: NaiveDateTime) -> Option<NaiveDateTime> {
-        let time = |text: &str| NaiveTime::parse_from_str(text, "%H:%M").ok();
-        let (from, to) = (time(&self.from)?, time(&self.to)?);
-        [now.date().pred_opt()?, now.date()].into_iter().find_map(|day| {
-            let (start, mut end) = (day.and_time(from), day.and_time(to));
-            if end < start {
-                end += Duration::days(1);
-            }
-            (start <= now && now < end).then_some(end)
-        })
+        self.schedule.current(now).map(|opening| opening.end)
+    }
+
+    /// Call this when the agent starts.
+    pub(crate) fn check(&self, items: &DataMap<RefItemData>) -> Result<(), String> {
+        if self.daily_rewards > 1000 {
+            return Err(format!("daily-rewards is {}, which is more than 1000", self.daily_rewards));
+        }
+        for (name, list) in [("win-rewards", &self.win_rewards), ("other-rewards", &self.other_rewards)] {
+            list.check(items).map_err(|error| format!("{name}: {error}"))?;
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::spend_item::ticket;
+
+    fn read(text: &str) -> Result<ArenaConfig, config::ConfigError> {
+        config::Config::builder()
+            .add_source(config::File::from_str(text, config::FileFormat::Toml))
+            .build()
+            .unwrap()
+            .try_deserialize()
+    }
+
+    fn at(text: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S").unwrap()
+    }
+
+    fn items() -> DataMap<RefItemData> {
+        let codes = ["ITEM_ETC_HP_POTION_03", "ITEM_ETC_MP_POTION_03", "ITEM_ETC_SCROLL_RETURN_02"];
+        let item = |(id, code): (usize, &&str)| {
+            let mut item = ticket(id as u32 + 4, code, 1).reference.clone();
+            item.max_stack_size = 50;
+            item
+        };
+        DataMap::new(codes.iter().enumerate().map(item).collect())
+    }
 
     #[test]
     fn the_arenas_open_every_evening() {
-        let at = |text: &str| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S").unwrap();
-        let mut config = ArenaConfig::default();
+        let config = ArenaConfig::default();
         assert_eq!(config.open_until(at("2026-12-23 18:59:59")), None);
         assert_eq!(config.open_until(at("2026-12-23 19:00:00")), Some(at("2026-12-23 22:00:00")));
+        assert_eq!(config.open_until(at("2026-12-23 21:59:59")), Some(at("2026-12-23 22:00:00")));
         assert_eq!(config.open_until(at("2026-12-23 22:00:00")), None);
-        (config.from, config.to) = ("22:00".into(), "01:00".into());
-        assert_eq!(config.open_until(at("2026-12-24 00:30:00")), Some(at("2026-12-24 01:00:00")));
-        assert_eq!(config.open_until(at("2026-12-24 01:00:00")), None);
-        for bad in ["", "25:00", "seven", "22:00"] {
-            config.to = bad.into();
-            assert_eq!(config.open_until(at("2026-12-23 22:00:00")), None, "{bad}");
+        assert_eq!(config.open_until(at("2026-12-24 19:00:00")), Some(at("2026-12-24 22:00:00")));
+    }
+
+    #[test]
+    fn an_opening_may_cross_midnight() {
+        let config = read("schedule = [{ from = \"22:00\", to = \"01:00\" }]").unwrap();
+        assert_eq!(config.open_until(at("2026-12-23 21:59:59")), None);
+        for inside in ["2026-12-23 22:00:00", "2026-12-24 00:00:00", "2026-12-24 00:59:59"] {
+            assert_eq!(config.open_until(at(inside)), Some(at("2026-12-24 01:00:00")), "{inside}");
         }
+        assert_eq!(config.open_until(at("2026-12-24 01:00:00")), None);
+        assert_eq!(read("schedule = []").unwrap().open_until(at("2026-12-23 20:00:00")), None);
+        assert!(read("schedule = [{ from = \"25:00\", to = \"26:00\" }]").is_err());
     }
 
     #[test]
     fn a_partial_section_keeps_the_other_defaults() {
-        let read = |text| {
-            config::Config::builder()
-                .add_source(config::File::from_str(text, config::FileFormat::Toml))
-                .build()
-                .unwrap()
-                .try_deserialize::<ArenaConfig>()
-        };
-        let config = read("daily-rewards = 1\nwin-rewards = [{ item = \"A\", amount = 2 }]").unwrap();
-        assert_eq!((config.daily_rewards, config.from.as_str()), (1, "19:00"));
-        assert_eq!(config.win_rewards, [reward("A", 2)]);
+        let config = read("daily-rewards = 1\nwin-rewards = [{ gold = 2 }]").unwrap();
+        assert_eq!((config.daily_rewards, &config.schedule), (1, &ArenaConfig::default().schedule));
+        assert_eq!(config.win_rewards, Rewards::new(vec![Reward::gold(2, 1.0)]));
         assert!(read("dayly-rewards = 1").is_err());
+    }
+
+    #[test]
+    fn the_template_shows_the_defaults_and_wrong_rewards_are_refused() {
+        let template = include_str!("../../../../config-templates/agent_server.toml").replace('\r', "");
+        let (_, example) = template.split_once("# [game.arena]\n").unwrap();
+        let (example, _) = example.split_once("# End of the arena example.").unwrap();
+        let text: String = example.lines().filter_map(|line| line.strip_prefix("# ")).map(|line| format!("{line}\n")).collect();
+        let config = read(&text).unwrap();
+        assert_eq!(format!("{config:?}"), format!("{:?}", ArenaConfig::default()));
+        assert_eq!(config.check(&items()), Ok(()));
+        for wrong in ["daily-rewards = 5000", "win-rewards = [{ item = \"SWORD\" }]", "other-rewards = [{ gold = 0 }]"] {
+            assert!(read(wrong).unwrap().check(&items()).is_err(), "{wrong}");
+        }
     }
 }

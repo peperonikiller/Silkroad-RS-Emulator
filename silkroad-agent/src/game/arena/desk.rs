@@ -1,7 +1,7 @@
 //! Opening times, registration and ranking requests.
 use super::matches::Match;
 use super::teams::{self, Game, Unit};
-use super::world::{Guests, Obstacle};
+use super::world::{call_off, Guests, Obstacle};
 use super::{records, Arena, Registration, BATTLE_MANAGER, CONTESTS_OPEN, SURVIVAL_MANAGER};
 use crate::comp::exp::Leveled;
 use crate::comp::net::Client;
@@ -11,6 +11,7 @@ use crate::comp::pos::Position;
 use crate::comp::GameEntity;
 use crate::config::GameConfig;
 use crate::ext::DbPool;
+use crate::game::events::schedule;
 use crate::game::party::Parties;
 use crate::game::target::MAX_TARGET_DISTANCE;
 use crate::input::PlayerInputEvent;
@@ -26,9 +27,6 @@ use silkroad_protocol::survival_arena::{
     codes, CancelResult, JoinResult, RankingRequest, SurvivalEvent, SurvivalReply, SurvivalRequest, PARTY, SOLO,
 };
 use std::time::Duration;
-
-/// The waiting icon of the client. The meaning of its values is unknown.
-const ICON: u8 = 1;
 
 /// The client offers one kind at a time, so they take turns by the hour,
 /// counted back from the end. Parties have the last hour.
@@ -54,7 +52,7 @@ pub(super) fn open_and_close(
 ) {
     let config = &settings.arena;
     let now = time.elapsed();
-    let local = clock.map_or_else(|| chrono::Local::now().naive_local(), |clock| clock.0);
+    let local = clock.map_or_else(|| schedule::now(), |clock| clock.0);
     let open = config.open_until(local).filter(|_| CONTESTS_OPEN);
 
     let survival = open.filter(|_| settings.systems.survival_arena).map(|end| survival_turn(local, end));
@@ -289,11 +287,13 @@ pub(super) fn survival(mut requests: MessageReader<PlayerInputEvent<SurvivalRequ
                 };
                 match result {
                     Ok(unit) => {
-                        let joined = JoinResult::Success { kind, matching, running: 1, status: ICON };
-                        desk.tell(&[player], |c| c.send(SurvivalReply::Join(joined)));
-                        let event = SurvivalEvent::Registered { kind, matching, running: 1, status: ICON };
-                        desk.tell(&unit.members[1..], |c| c.send(event.clone()));
+                        // Every client needs this reply, not only the leader's. It alone
+                        // sets the kind by which the later messages are read.
+                        let members = unit.members.clone();
                         desk.arena.units.push(unit);
+                        let waiting = desk.arena.waiting_for(kind, matching);
+                        let joined = JoinResult::Success { kind, matching, running: 1, waiting };
+                        desk.tell(&members, |c| c.send(SurvivalReply::Join(joined)));
                     },
                     Err(error) => {
                         desk.tell(&[player], |c| c.send(SurvivalReply::Join(JoinResult::Failure { error })));
@@ -330,6 +330,19 @@ pub(super) fn rankings(
             _ => {},
         }
     }
+}
+
+/// A party registration belongs to the leader who made it. Whoever has left
+/// that party since is not taken along and has no say in it.
+pub(super) fn recheck_parties(mut arena: ResMut<Arena>, parties: Res<Parties>, clients: Query<&Client>) {
+    for unit in arena.units.iter_mut().filter(|unit| unit.game.needs_party()) {
+        let party = parties.members(unit.members[0]).unwrap_or_default();
+        let (stay, gone) = std::mem::take(&mut unit.members).into_iter().partition(|player| party.contains(player));
+        unit.members = stay;
+        let gone: Vec<Entity> = gone;
+        gone.into_iter().for_each(|player| call_off(&clients, player, unit.game));
+    }
+    arena.units.retain(|unit| !unit.members.is_empty());
 }
 
 /// Turn the waiting list into matches.
