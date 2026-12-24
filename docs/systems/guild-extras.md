@@ -54,10 +54,10 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `B106` | Reply | `1`, u32 key, u32 milliseconds, u8 count, then u32 member, u8 votes. Or `2` and u16 error | Read. Any error except `5008` is a fatal error in the client | `00DCB110` |
 | `7107` | Request | u32 NPC, u32 key, u8 place in the list of `B106` | Read | `00D49F20` |
 | `B107` | Reply | `1`, or `2` and u16 error `5008` | Read | `00DCB0B0` |
-| `3908` kind `0` | Push | u32 key, u8 `0` for a master vote, u32 milliseconds. A vote started | Read | `00DCB1D0` |
-| `3908` kind `2` | Push | u32 key, then `1` and u32 new master, or `2` for cancelled | Read | `00DCB1D0` |
-| `3908` kind `3` | Push | u32 key, u8 old place or `FF`, u8 new place, u8 votes of the new place | Read. The client checks the number of votes | `00DCB1D0` |
-| `3908` kind `4` | Push | u32 key, u32 milliseconds that remain | Read | `00DCB1D0` |
+| `3908` kind `1` | Push | u32 key, u8 `0` for a master vote, u32 milliseconds. A vote started. Kinds `0` and `2` are a fatal error in the client | Read | `00DCB1D0` |
+| `3908` kind `3` | Push | u32 key, then `1` and u32 new master, or `2` for cancelled | Read | `00DCB1D0` |
+| `3908` kind `4` | Push | u32 key, u8 old place or `FF`, u8 new place, u8 votes of the new place | Read. The client checks the number of votes | `00DCB1D0` |
+| `3908` kind `5` | Push | u32 key, u32 milliseconds that remain | Read | `00DCB1D0` |
 | `7030` | Push | u32 number of the recall, u32 sender, u32 seconds of the progress bar | Read. Neither number may be 0 | `00DE4D20` |
 | `7031` | Request | the two numbers of `7030`, u8 `1` for yes | Read | `00D404A0` |
 | `B031` | Reply | `1`, or `2` and u16 error | Read | `00DE4C00` |
