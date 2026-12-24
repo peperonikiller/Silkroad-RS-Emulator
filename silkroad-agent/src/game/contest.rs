@@ -3,9 +3,11 @@
 //! `hostile_action_allowed` alone decides whether they may hurt each other.
 use bevy::prelude::*;
 
-/// While this is false nobody can fight through a contest, whatever a system
-/// registers. The owner decides about it, see docs/systems/events.md.
-pub(crate) const CONTESTS_OPEN: bool = false;
+/// Owner decision of 2026-12-23: the sides of a guild war, a job robbery, an
+/// arena, capture the flag and a fortress war may fight without free PvP. Only
+/// each other, only while it runs, outside towns, without loss of items or EXP.
+/// False closes all of them at once.
+pub(crate) const CONTESTS_OPEN: bool = true;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[allow(dead_code)] // Each kind is used by the system of its name.
