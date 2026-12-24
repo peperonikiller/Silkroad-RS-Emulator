@@ -268,6 +268,22 @@ pub(crate) fn handle_inventory_input(
                     goal.switch_goal_notified(AgentGoal::picking_up(target));
                 }
             },
+            InventoryOperationRequest::EquipAvatar { bag, avatar } | InventoryOperationRequest::UnequipAvatar { bag, avatar } => {
+                if player.character.state != silkroad_game_base::SpawningState::Finished || shop_context.0.is_dead() {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
+                let equip = matches!(event.input.data, InventoryOperationRequest::EquipAvatar { .. });
+                let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
+                let wearer = super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name, masteries);
+                let mut draft = checkout::Draft::new(&inventory, *gold);
+                let result = super::devil::move_avatar(&mut draft.inventory, wearer, bag, avatar, equip);
+                tracing::info!(bag, avatar, equip, accepted=result.is_ok(), "7034 avatar move");
+                match result {
+                    Ok(reply) => store.submit(event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client),
+                    Err(error) => client.send(InventoryOperationResult::Failure(error)),
+                }
+            },
             InventoryOperationRequest::Move { source, target, amount } => {
                 if player.character.state != silkroad_game_base::SpawningState::Finished {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
@@ -820,6 +836,19 @@ pub(crate) fn handle_item_use_input(
         }
         if health.is_dead() || (channeling && channel>0) {
             client.send(ItemUseResponse::Failure{error_code:INVALID_ITEM});continue
+        }
+        if super::devil::handles(reference.common.type_id) {
+            let mut draft = checkout::Draft::new(&inventory, *gold);
+            let allowed = player.character.state == silkroad_game_base::SpawningState::Finished
+                && !channeling && !pending_return_point && !status.is_action_blocked();
+            let used = allowed.then(|| super::devil::use_item(&mut draft.inventory, &event.input,
+                level.current_level(), chrono::Utc::now().timestamp().max(0) as u64)).flatten();
+            tracing::info!(slot=raw_slot, kind=?event.input.type_id, extra=extra.len(), accepted=used.is_some(), "704C Devil's Spirit");
+            match used {
+                Some(reply) => store.submit(event.player, &player, &mut inventory, draft, checkout::Receipt::Spirit(reply), client),
+                None => client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM }),
+            }
+            continue;
         }
         // Check both sides before dispatching any other use (including mounts).
         // A stale hammer confirmation must not consume a replacement item.

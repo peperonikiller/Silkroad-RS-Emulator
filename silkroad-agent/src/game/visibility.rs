@@ -158,6 +158,7 @@ pub(crate) fn player_visibility_update(
                     let items = inventory_opt
                         .map(|inv| {
                             inv.equipment_items()
+                                .filter(|(_, item)| !super::devil::is_spirit(item))
                                 .map(|(_, item)| {
                                     CharacterSpawnEquipmentItem::new(
                                         item.reference.ref_id(),
@@ -177,7 +178,10 @@ pub(crate) fn player_visibility_update(
                         inventory_opt.map(|inv| inv.size() as u8).unwrap_or(0),
                         items,
                         5,
-                        vec![],
+                        inventory_opt.and_then(|inv| inv.get_equipment_item(super::devil::SLOT))
+                            .filter(|item| super::devil::active(item))
+                            .map(|item| silkroad_protocol::inventory::CharacterSpawnItemData::new(item.reference.ref_id(), item.upgrade_level()))
+                            .into_iter().collect(),
                         None,
                         entity.unique_id,
                         pos.as_protocol(),

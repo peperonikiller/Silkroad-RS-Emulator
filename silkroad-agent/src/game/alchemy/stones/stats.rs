@@ -5,6 +5,8 @@ use silkroad_game_base::{BadStatusType, Stats};
 pub(crate) struct BlueBonuses {
     pub strength: u16,
     pub intelligence: u16,
+    pub spirit_hp_pct: u16,
+    pub spirit_mp_pct: u16,
     pub hp: u16,
     pub mp: u16,
     pub hit: u16,
@@ -29,9 +31,10 @@ impl BlueBonuses {
 
     pub(crate) fn limits(&self, base: Stats, level: u8) -> (u32, u32) {
         let effective = self.stats(base);
+        let boost = |v: u32, percent: u16| v.saturating_add(v.saturating_mul(percent.into()) / 100);
         (
-            effective.max_health(level).saturating_add(u32::from(self.hp)),
-            effective.max_mana(level).saturating_add(u32::from(self.mp)),
+            boost(effective.max_health(level).saturating_add(u32::from(self.hp)), self.spirit_hp_pct),
+            boost(effective.max_mana(level).saturating_add(u32::from(self.mp)), self.spirit_mp_pct),
         )
     }
 

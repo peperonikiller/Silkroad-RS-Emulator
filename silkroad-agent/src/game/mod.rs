@@ -55,6 +55,7 @@ pub(crate) mod drop;
 pub(crate) mod exp;
 pub(crate) mod hwan;
 mod hotbar;
+pub(crate) mod devil;
 mod equipment;
 pub(crate) mod inventory;
 pub(crate) mod reverse;
@@ -252,7 +253,7 @@ impl Plugin for GamePlugin {
                     social::relay.after(player_visibility_update).after(load_finished),
                     player_visibility_update.before(SynchronizationStage::Distribution),
                     status::sync_run_speed.before(SynchronizationStage::Distribution),
-                    (passive::refresh,passive::sync_limits,sync_combat_stats_on_change).chain().before(SynchronizationStage::Distribution),
+                    (devil::expire,passive::refresh,passive::sync_limits,sync_combat_stats_on_change).chain().before(SynchronizationStage::Distribution),
                     load_finished.before(SynchronizationStage::Distribution),
                     quest::refresh_hunt_guidance
                         .after(player_visibility_update)

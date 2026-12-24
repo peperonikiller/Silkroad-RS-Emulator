@@ -920,3 +920,62 @@ async fn fixed_package_payment_and_destinations_persist_together() -> Result<(),
     assert_eq!(state().await?, [(40, 17, 1, 100), (40, 18, 3, 2), (40, 19, 1, 100)]);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+fn devil_extension_commits_both_items_or_neither() {
+    use crate::game::devil;
+    Runtime::new().unwrap().block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                    Ok(())
+                })
+            })
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint);
+             CREATE TEMP TABLE character_items (
+                character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+                variance bigint, amount smallint, durability int, magic bigint[] DEFAULT '{}', advanced smallint DEFAULT 0, sockets bigint[] DEFAULT '{-1,-1,-1}', PRIMARY KEY(character_id, slot));
+             INSERT INTO characters VALUES (11, 7, NULL, 1000);
+             INSERT INTO character_items VALUES
+                (11,17,24391,0,NULL,1,NULL), (11,18,24395,0,NULL,1,NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut bag = PlayerInventory::for_test(32);
+        for (slot, item) in devil::tests::setup().items() {
+            bag.set_item(slot, *item).unwrap();
+        }
+        let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+        let awake = ItemUseRequest { slot: 17, type_id: [0x30, 4, 14, 1], extra: vec![] };
+        let extend = ItemUseRequest { slot: 18, type_id: [0x30, 12, 13, 16], extra: vec![17] };
+        let now = chrono::Utc::now().timestamp() as u64;
+        devil::use_item(&mut draft.inventory, &awake, 110, now).unwrap();
+        let commit = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+        assert!(matches!(commit.write(&pool).await.unwrap(), Outcome::Saved));
+        bag.accept_merchant(draft.inventory);
+        let state = || sqlx::query_as::<_, (i16, Option<i64>)>(
+            "SELECT slot, variance FROM pg_temp.character_items ORDER BY slot"
+        ).fetch_all(&pool);
+        let before = state().await.unwrap();
+        assert_eq!(before.len(), 2);
+        let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+        devil::use_item(&mut draft.inventory, &extend, 110, now).unwrap();
+        let commit = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+        sqlx::query("ALTER TABLE pg_temp.character_items ADD CONSTRAINT fail_renew CHECK(slot <> 17) NOT VALID")
+            .execute(&pool).await.unwrap();
+        assert!(commit.write(&pool).await.is_err());
+        assert_eq!(state().await.unwrap(), before);
+        sqlx::query("ALTER TABLE pg_temp.character_items DROP CONSTRAINT fail_renew").execute(&pool).await.unwrap();
+        assert!(matches!(commit.write(&pool).await.unwrap(), Outcome::Saved));
+        assert_eq!(state().await.unwrap(), [(17, Some(before[0].1.unwrap() + 2_419_200))]);
+        assert!(matches!(commit.write(&pool).await.unwrap(), Outcome::Reload));
+    });
+}

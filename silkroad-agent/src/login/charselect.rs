@@ -44,7 +44,7 @@ use silkroad_protocol::character::{
     UnknownPacket, UnknownPacket2,
 };
 use silkroad_protocol::inventory::{
-    BagContent, InventoryItemData, RentInfo,
+    BagContent, InventoryItemData,
 };
 use silkroad_protocol::skill::{HotbarItem, MasteryData, SkillData};
 use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart};
@@ -695,16 +695,21 @@ pub(crate) fn send_spawn(
         active_buffs: vec![],
     };
 
-    let inventory_items = inventory
-        .items()
-        .map(|(slot, item)| {
-            let mut content_data = crate::game::chest::build_item_content_data(item);
-            if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
-                content_data.pet_state = Some(state);
-            }
-            InventoryItemData { slot: slot.into(), rent_data: RentInfo::Empty, content_data }
-        })
-        .collect();
+    let mut inventory_items = Vec::new();
+    let mut avatar_items = Vec::new();
+    for (slot, item) in inventory.items() {
+        let avatar = crate::game::devil::avatar_slot(slot, item);
+        let mut content_data = crate::game::chest::build_item_content_data(item);
+        if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
+            content_data.pet_state = Some(state);
+        }
+        let entry = InventoryItemData {
+            slot: avatar.unwrap_or_else(|| slot.into()),
+            rent_data: crate::game::devil::rent(item),
+            content_data,
+        };
+        if avatar.is_some() { avatar_items.push(entry); } else { inventory_items.push(entry); }
+    }
 
     let skill_data = WorldData::skills();
 
@@ -734,7 +739,7 @@ pub(crate) fn send_spawn(
         0,
         max_level,
         BagContent::new(inventory.size() as u8, inventory_items),
-        BagContent::new(5, Vec::new()),
+        BagContent::new(5, avatar_items),
         mastery_data_for_spawn(
             character_data.race,
             &character_data.masteries,

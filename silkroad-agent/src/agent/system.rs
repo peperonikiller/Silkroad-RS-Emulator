@@ -954,6 +954,9 @@ fn compute_combat_damage(
         flags |= HIT_FLAG_SKILL_FLAT_ADD;
     }
 
+    let target_def = if target_monster.is_some() {
+        crate::game::devil::monster_defense(attacker_status, target_def)
+    } else { target_def };
     let input = OrdinaryDamageInput {
         rolled_v,
         flags,

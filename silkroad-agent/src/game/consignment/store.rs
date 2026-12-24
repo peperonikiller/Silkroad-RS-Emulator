@@ -457,4 +457,3 @@ pub(super) fn pages(rows: i64) -> u8 {
     let size = PAGE_ROWS as i64;
     u8::try_from((rows.max(0) + size - 1) / size).unwrap_or(u8::MAX)
 }
-
