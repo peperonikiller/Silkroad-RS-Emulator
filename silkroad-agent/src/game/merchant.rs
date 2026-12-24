@@ -366,6 +366,47 @@ pub(super) mod tests {
     }
 
     #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn broken_sword_repair_restores_attack_only_after_full_payment() {
+        use crate::comp::player::StatPoints;
+        use crate::game::combat_stats::compute_player_combat_stats;
+        use silkroad_game_base::Stats;
+
+        let items = crate::world::packed_test_items();
+        let mut inv = PlayerInventory::for_test(30);
+        let sword = Item {
+            reference: items.find_id(10775).unwrap(),
+            variance: Some(0),
+            type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: Some(0) },
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        bag(&mut inv, 6, sword);
+        let points = StatPoints::new(Stats::new_preallocated(20, 20), 0);
+        let state = |inv: &PlayerInventory| {
+            let attack = compute_player_combat_stats(1, &points, Some(inv), None, None);
+            let item = inv.get_equipment_item(EquipmentSlot::Weapon).unwrap();
+            (item.upgrade_level(), item.durability(), attack.display_phy_atk_max())
+        };
+        let mut gold = GoldPouch::new(489);
+        assert_eq!(state(&inv), (3, 0, 7));
+        assert_eq!(repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap_err(), 0x180f);
+        assert_eq!(gold.amount(), 489);
+        assert_eq!(state(&inv), (3, 0, 7));
+
+        gold.gain(1);
+        let (cost, updates) = repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap();
+        assert_eq!((cost, gold.amount(), updates.len()), (490, 0, 1));
+        assert_eq!((updates[0].slot, updates[0].durability), (6, 47));
+        assert_eq!(state(&inv), (3, 47, 42));
+
+        let (cost, updates) = repair(&mut inv, &mut gold, 73, request(Some(6))).unwrap();
+        assert_eq!((cost, gold.amount(), updates.len()), (0, 0, 0));
+        assert_eq!(state(&inv), (3, 47, 42));
+    }
+
+    #[test]
     fn repair_is_quoted_per_item_and_rejected_as_a_whole() {
         let mut inv = Inventory::new(30);
         bag(&mut inv, 6, weapon(0));
