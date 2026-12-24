@@ -67,6 +67,7 @@ mod movement;
 #[cfg(feature = "riding-horses")]
 pub(crate) mod mounts;
 pub(crate) mod party;
+mod party_guide;
 pub(crate) mod revival;
 pub(crate) mod prompts;
 pub(crate) mod exchange;
@@ -83,6 +84,7 @@ pub(crate) mod stall;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
+mod target_support;
 mod unique;
 pub(crate) mod visibility;
 
@@ -99,6 +101,8 @@ impl Plugin for GamePlugin {
         guild_storage::install(app);
         stall::install(app);
         consignment::install(app);
+        party_guide::install(app);
+        target_support::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

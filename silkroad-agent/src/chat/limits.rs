@@ -4,11 +4,11 @@ use std::time::Duration;
 
 /// Longest chat line in UTF-16 units, the unit the clients count in. The Rust
 /// client stops at 240 bytes.
-pub(super) const CHAT_LIMIT: usize = 255;
+pub(crate) const CHAT_LIMIT: usize = 255;
 
 /// Allows a short burst and then a steady rate, counted per account so that a
 /// reconnect does not reset it.
-pub(super) struct Throttle {
+pub(crate) struct Throttle {
     burst: u32,
     interval: Duration,
     // The time at which an account has its full burst back.
@@ -16,7 +16,7 @@ pub(super) struct Throttle {
 }
 
 impl Throttle {
-    pub(super) fn new(burst: u32, interval: Duration) -> Self {
+    pub(crate) fn new(burst: u32, interval: Duration) -> Self {
         Self {
             burst,
             interval,
@@ -25,7 +25,7 @@ impl Throttle {
     }
 
     /// Rejected attempts cost nothing, so a client recovers while still trying.
-    pub(super) fn allow(&mut self, account: i32, now: Duration) -> bool {
+    pub(crate) fn allow(&mut self, account: i32, now: Duration) -> bool {
         self.settled.retain(|_, settled| *settled > now);
         let settled = self.settled.get(&account).copied().unwrap_or(now);
         if settled - now > self.interval * (self.burst - 1) {
