@@ -9,7 +9,7 @@ pub struct MentorPageRequest {
 }
 
 // 1.696 DE5150 reads success, page count, zero-based current page and
-// entry count. There is no academy registration store on this shard yet.
+// entry count. Matching listings are separate from the 0x3C81 member roster.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0xB47D)]
 pub struct MentorPageResponse {

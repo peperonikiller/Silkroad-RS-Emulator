@@ -90,6 +90,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
                 sp,
                 stats: Some(SavedStats { strength: 27, intelligence: 27, points: 21 }),
                 settled_quests: vec![id],
+                academy_xp_applied: false,
             },
         )
         .await?;

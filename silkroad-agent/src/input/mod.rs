@@ -42,6 +42,8 @@ impl Plugin for ReceivePlugin {
             .add_message::<PlayerInputEvent<ChatMessage>>()
             .add_message::<PlayerInputEvent<silkroad_protocol::mail::MailRequest>>()
             .add_message::<PlayerInputEvent<silkroad_protocol::mail::ClaimMail>>()
+            .add_message::<PlayerInputEvent<silkroad_protocol::academy::AcademyRequest>>()
+            .add_message::<PlayerInputEvent<silkroad_protocol::academy_roster::GraduateRequest>>()
             .add_message::<PlayerInputEvent<GuildRequest>>()
             .add_message::<PlayerInputEvent<silkroad_protocol::local_guild::GuildBreak>>()
             .add_message::<PlayerInputEvent<silkroad_protocol::local_guild::GuildLeave>>()

@@ -125,6 +125,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             ChatMessage,
             silkroad_protocol::mail::MailRequest,
             silkroad_protocol::mail::ClaimMail,
+            silkroad_protocol::academy::AcademyRequest,
+            silkroad_protocol::academy_roster::GraduateRequest,
             GuildRequest,
             GuildCreate,
             GuildBreak,

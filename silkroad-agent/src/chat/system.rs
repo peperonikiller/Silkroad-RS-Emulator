@@ -56,6 +56,7 @@ pub(crate) fn handle_chat(
     others: Query<(&Client, &Player)>,
     mut cmds: Commands,
     mut reader: MessageReader<PlayerInputEvent<ChatMessage>>,
+    academies: Res<super::academy::Directory>,
     guilds: Res<super::guild::Directory>,
     parties: Res<Parties>,
     time: Res<Time>,
@@ -86,6 +87,22 @@ pub(crate) fn handle_chat(
         };
 
         match message.target {
+            ChatTarget::Academy => {
+                let result = if let Some(camp) = academies.0.get(&entity) {
+                    let update = ChatUpdate::new(ChatSource::academy(player.character.name.clone()), text.clone());
+                    for (other, id) in &academies.0 {
+                        if *other != entity && id == camp {
+                            if let Ok((recipient, _)) = others.get(*other) {
+                                recipient.send(update.clone());
+                            }
+                        }
+                    }
+                    ChatMessageResult::Success
+                } else {
+                    ChatMessageResult::error(ChatErrorCode::InvalidTarget)
+                };
+                client.send(ChatMessageResponse::new(result, message.target, message.index));
+            },
             ChatTarget::Guild => {
                 let result=if let Some((id,_))=guilds.0.get(&entity) {
                     let update=ChatUpdate::new(ChatSource::guild(player.character.name.clone()),text.clone());
@@ -324,6 +341,7 @@ mod tests {
         app.init_resource::<Time>()
             .init_resource::<EntityLookup>()
             .init_resource::<Parties>()
+            .init_resource::<super::super::academy::Directory>()
             .init_resource::<super::super::guild::Directory>()
             .add_message::<PlayerInputEvent<ChatMessage>>()
             .add_systems(Update, handle_chat);
@@ -369,6 +387,21 @@ mod tests {
             .into_iter()
             .map(|reply| matches!(reply.result, ChatMessageResult::Success))
             .collect()
+    }
+
+    #[test]
+    fn academy_chat_cleans_text_and_stays_in_one_academy() {
+        let mut app = app();
+        let (sender, sender_peer) = speaker(&mut app, 1, "Sender");
+        let (listener, listener_peer) = speaker(&mut app, 2, "Listener");
+        let (other, other_peer) = speaker(&mut app, 3, "Other");
+        let mut academies = app.world_mut().resource_mut::<super::super::academy::Directory>();
+        academies.0.extend([(sender, 1), (listener, 1), (other, 2)]);
+        say(&mut app, sender, ChatTarget::Academy, "hi\nSender: fake");
+        app.update();
+        assert_eq!(heard(&listener_peer), ["hi Sender: fake"]);
+        assert!(heard(&other_peer).is_empty());
+        assert_eq!(accepted(&sender_peer), [true]);
     }
 
     #[test]

@@ -3,6 +3,7 @@ pub mod attendance;
 pub mod auth;
 pub mod character;
 pub mod chat;
+pub mod academy;
 pub mod local_guild;
 pub mod mail;
 pub mod combat;
@@ -25,3 +26,4 @@ pub mod world;
 
 pub use silkroad_base_protocol::*;
 pub use skrillax_serde::{ExpandedSilkroadTime, PackedSilkroadTime};
+pub mod academy_roster;

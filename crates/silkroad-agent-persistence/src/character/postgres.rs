@@ -424,6 +424,15 @@ pub(super) async fn load_world_join(
             *point = Some(super::SavedLocation { region: region as u16, x, y, z, heading: 0 });
         }
     }
+    if std::env::var("SILKROAD_LOCAL_ACADEMY").as_deref() == Ok("1") {
+        character.academy_xp = sqlx::query_scalar::<_, i32>(
+            "SELECT pending_xp FROM academy_graduation WHERE apprentice=$1",
+        )
+        .bind(character_id)
+        .fetch_optional(&mut *transaction)
+        .await.map_err(CharacterReadError::from)?
+        .unwrap_or_default() as u64;
+    }
     character.quests = super::quest::load(&mut transaction, character_id).await?;
     character.macro_settings = sqlx::query_as(
         "SELECT section, config, potion_enabled FROM character_macro_settings WHERE character_id = $1 ORDER BY section",
@@ -602,6 +611,7 @@ fn world_join_character(
         return_teleport_id: None,
         reverse_points: [None; 5],
         quests: Vec::new(),
+        academy_xp: 0,
         macro_settings: Vec::new(),
         guide_flags: 0,
         location: SavedLocation {

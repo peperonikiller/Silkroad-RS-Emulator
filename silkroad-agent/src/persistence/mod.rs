@@ -375,6 +375,7 @@ fn save_progression(
             intelligence: points.stats().intelligence(),
             points: points.remaining_points(),
         }),
+        academy_xp_applied: entity.get::<QuestJournal>().is_some_and(|journal| journal.academy_xp_applied),
         settled_quests: entity.get::<QuestJournal>().map_or_else(Vec::new, QuestJournal::settled_rewards),
     };
     let id = player.character.id;

@@ -81,14 +81,18 @@ pub(crate) fn compute_player_combat_stats(
         })
         .unwrap_or_default();
 
-    compute_character_combat_stats(
+    let mut stats = compute_character_combat_stats(
         level,
         effective.strength(),
         effective.intelligence(),
         mastery_lvl,
         equipped,
         &mods,
-    )
+    );
+    if status.is_some_and(|s| crate::chat::honor::active(s, crate::chat::honor::BRONZE)) {
+        stats.hit_rate *= 1.10;
+    }
+    stats
 }
 
 /// Builds a real `0x303D CharacterStatsMessage` reflecting actual equipment, masteries, and buffs/debuffs.

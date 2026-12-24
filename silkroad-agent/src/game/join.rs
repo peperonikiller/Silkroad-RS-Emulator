@@ -89,6 +89,11 @@ pub(crate) fn load_finished(
         }
         tracing::info!(uid = game_entity.unique_id, "Finished loading.");
         player.character.state = SpawningState::Finished;
+        if std::env::var("SILKROAD_LOCAL_ACADEMY").as_deref() == Ok("1") {
+            use crate::chat::native_academy::{load, InitialRoster};
+            let rx = tasks.create_task(load((**pool).clone(), player.character.id as i32));
+            commands.entity(event.player).try_insert(InitialRoster(rx));
+        }
         client.send(build_character_stats_message(
             level.current_level(),
             stat_points,

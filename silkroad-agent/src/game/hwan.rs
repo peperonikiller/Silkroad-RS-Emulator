@@ -48,7 +48,7 @@ impl Timers {
 }
 
 // Local balance pending a verified live server rate. One roll per killing blow.
-fn charge(points: u8, gap: u8, rarity: EntityRarityType, roll: u32) -> u8 {
+fn charge(points: u8, gap: u8, rarity: EntityRarityType, roll: u32, king: bool) -> u8 {
     let weight = match rarity {
         EntityRarityType::Unique | EntityRarityType::Unique2 => return 5,
         EntityRarityType::Giant => 5,
@@ -56,6 +56,7 @@ fn charge(points: u8, gap: u8, rarity: EntityRarityType, roll: u32) -> u8 {
         _ => 1,
     };
     let chance = (800u32 >> gap.saturating_sub(3).min(5)).max(25) * weight;
+    let chance = if king { chance * 120 / 100 } else { chance };
     (points + u8::from(roll < chance)).min(5)
 }
 pub(crate) fn update(
@@ -128,6 +129,7 @@ pub(crate) fn update(
             lvl.current_level().saturating_sub(data.level),
             mob.rarity.kind(),
             rand::rng().random_range(0..10000),
+            crate::chat::honor::active(&status, crate::chat::honor::KING),
         );
         if amount != old {
             player.character.berserk_points = amount;
@@ -192,7 +194,15 @@ fn charge_and_reuse() {
     assert!(!t.blocked(218, ms(4001)));
     assert!(t.blocked(1, ms(100)));
     assert!(!t.blocked(1, ms(101)));
-    assert_eq!(charge(0, 20, EntityRarityType::Unique, 9999), 5);
-    assert_eq!(charge(4, 0, EntityRarityType::Giant, 3999), 5);
-    assert_eq!(charge(1, 0, EntityRarityType::Elite, 1600), 1);
+    assert_eq!(charge(0, 20, EntityRarityType::Unique, 9999, false), 5);
+    assert_eq!(charge(4, 0, EntityRarityType::Giant, 3999, false), 5);
+    assert_eq!(charge(1, 0, EntityRarityType::Elite, 1600, false), 1);
+}
+
+#[test]
+fn honor_king_scales_chance_without_changing_cap() {
+    assert_eq!(charge(0, 0, EntityRarityType::Elite, 1919, true), 1);
+    assert_eq!(charge(0, 0, EntityRarityType::Elite, 1920, true), 0);
+    assert_eq!(charge(0, 0, EntityRarityType::Elite, 1919, false), 0);
+    assert_eq!(charge(5, 0, EntityRarityType::Elite, 0, true), 5);
 }
