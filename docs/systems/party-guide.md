@@ -1,6 +1,6 @@
 # Party location pin and Reverse Return list
 
-Switch: `party-extras`.
+Switch: `party-extras` under `[game.systems]`, on by default.
 
 ## Messages
 
@@ -39,7 +39,7 @@ The triage document counts `7539` as part of the fortress war. It is the locatio
 
 ## Test with the official client
 
-1. Turn on `party-extras` and restart the agent. Form a party of A and B.
+1. Form a party of A and B.
 2. A opens the world map, presses the location pin button and clicks the map. B sees the pin on both maps.
 3. B leaves the party. The pin disappears for B.
 4. Form the party again. A opens the Reverse Return window from the scroll and looks at the list of members. B is listed with the right region name.

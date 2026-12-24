@@ -1,8 +1,14 @@
 # Companions: pickup pets, transports and attack pets
 
-Switch: `companions` under `[game.systems]`. Migrations: `20261227000003_companions.sql` and `20261227000006_pet_growth.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
+Switch: `companions` under `[game.systems]`, on by default. Migrations: `20261227000003_companions.sql` and `20261227000006_pet_growth.sql`. Code: `silkroad-agent/src/game/companions/` and `crates/silkroad-protocol/src/companions.rs`.
 
 A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience and need food. Fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
+
+## With the switch off
+
+Pet scrolls are refused and no pet request gets an answer. A used scroll still cannot be dropped, sold or traded. Its pet and bag wait in the database.
+
+Horses do not depend on this switch. `game/mounts.rs` answers for them and for their movement. It never answers an order for a pet.
 
 Nothing here has been tried with the official client yet.
 
@@ -14,8 +20,8 @@ Nothing here has been tried with the official client yet.
 | --- | --- | --- | --- | --- |
 | 704C | request | Pet scroll: slot u8, type u32. Time extension adds the slot of the scroll, u8 | Read | 00885220 |
 | B04C | reply | Existing reply. A count of 1 keeps the scroll | Read | existing |
-| 3040 | update | Kind 0, slot u8, flags u16 `8200`, seconds u32, state u8 (2 summoned, 3 dismissed), then model u32, name, seconds u32 and a job count u8 | Read | 00DC34C0 |
-| 30C8 | update | Pet u32, model u32, HP u32, max HP u32, settings u32, name, bag size u8, bag, u32, scroll slot u8 | Read. The late u32 is stored by the client with no use found. We send 0 | 00DD4840, 00AD2FE0 |
+| 3040 | update | Kind 0, slot u8, flags u16 `8200`, seconds u32, state u8 (1 unused, 2 summoned, 3 dismissed). Flag `0200` announces the seconds and `8000` the state. A pet without a time sends `8000` only | Read | 00DC34C0 |
+| 30C8 | update | Pet u32, model u32, HP u32, max HP u32, settings u32, name, bag size u8, bag, u32, scroll slot u8 | Read. The late u32 is stored by the client with no use found. We send the owner | 00DD4840, 00AD2FE0 |
 | 30C9 | update | Pet u32, kind u8. 1 closes the window. 5 is followed by the new name | Read | 00DD3CD0 |
 | 3015 | update | Existing spawn. A pet has name, owner name, owner job u8, owner u32 and an event u8. Event 1 plays the summon effect | Read | spawn codec tests |
 | 7116 / B116 | request, reply | Dismiss a pickup or attack pet: pet u32. Reply 1, or 2 and reason u16 | Read | 00D3CD70, 00DD3C10 |
@@ -28,7 +34,9 @@ Nothing here has been tried with the official client yet.
 | 70C5 operation 8 | request | Pet u32, 8, drop u32 | Read | 0075D5D0 |
 | B0C5 operation 8 | reply | 1, 8, pet u32, drop u32. Or 2, 8, reason u16, pet u32, drop u32 | Read | 00D998C0, 0075C310 |
 
-The client stops on a B0C5 reason that it does not list. The server sends only 1, 3, `1812`, `1813`, `1839` and `18B4`.
+The client stops on a B0C5 reason that it does not list. The server sends only 1, 3, `1812`, `1813`, `1839` and `18B4`. An attack order is refused with a skill error instead.
+
+The replies to dismissing, naming and settings share one error list (group 0x0C in 00CD6ED0). `440E` means that a name cannot be used. `1803` and `181E` are not in that list, so the client shows no text and goes on. The list for item use (00CDE110) has a text for every code sent there except `1803`.
 
 The failure form of B0C5 always contains the vehicle ID. The riding code left it out when the reason was zero. That short reply is fixed here.
 
@@ -50,7 +58,7 @@ Attack pets add these:
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
 | 3015 | update | An attack pet has name, owner name, owner job u8, a state u8, owner u32 and the event u8. We send state 0 | Read | 00754C80, spawn codec tests |
-| 30C8 | update | After max HP: experience u64, level u8, hunger u32. Then settings, name, bag size u8 and u32 | Read | 00754ED0, 00754F9C |
+| 30C8 | update | After max HP: experience u64, level u8, hunger u32. Then settings, name, bag size u8, u32 and scroll slot u8. The slot must be at least 17 | Read | 00754ED0, 00754F9C, 00754CF0, 00755255 |
 | 30C9 kind 3 | update | Pet u32, 3, gain i64, source u32. The client adds it and raises the level itself. A gain of zero stops the client, so it is never sent | Read | 00755440, 00754660 |
 | 30C9 kind 4 | update | Pet u32, 4, hunger u32. 10000 is full and 0 is starving | Read. The meaning follows from the food check | 00755860, 00885220 |
 | 30C9 kind 7 | update | Pet u32, 7, model u32. The table of the client starts at kind 1 | Read | 00DD45E0, 00D8E9F0 |
@@ -66,13 +74,15 @@ Attack pets add these:
 - A scroll gets a random number on its first use. The number is saved in the item's variance column, and the pet and its bag are saved under that number.
 - A used scroll cannot be dropped, sold, stored or traded. This also holds while the switch is off. Mail and gift storage only hand out new items. **Every new system that moves items out of a bag must call `companions::is_used_scroll`.**
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
-- A player has one pet in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
+- A player whose status blocks actions, for example a stunned one, cannot summon.
+- A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
 - A pet cannot be hurt, so it cannot die. If its owner dies it stays, but all bag and pickup requests are refused until the owner is alive.
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
 - Pickup follows the same rules as by hand: owner, party share, quest item and room. A party share of the pet's owner goes into the pet. The share of another member goes into that member's own bag. Gold goes to the owner.
 - A pet's time starts at the first summon and runs in real time. The pet leaves when it ends. If its bag still holds items it can be summoned again, but only to take them out.
-- If the pets of a character cannot be loaded, the character still joins and every used scroll is refused. A scroll is never treated as new because its pet is missing.
+- If the pets of a character cannot be loaded, the character still joins and every used scroll is refused. Then nothing tells a used scroll from a new one.
+- A scroll can hold a number that never belonged to a pet of its character. Such a scroll counts as unused, and its first use replaces the number and makes an empty pet. Until then it still cannot be sold or traded. If the pet exists but its data cannot be read, the scroll stays locked with `1803`.
 
 ## Rules for transports
 
@@ -82,17 +92,18 @@ Attack pets add these:
 - Goods exist only in a transport. The merchant must sell goods to buy any. The price comes from the shop list of the server, the outfit is checked again, and goods, wallet and answer belong to one transaction.
 - Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged.
 - The outfit cannot be changed while a transport is out. If it is gone for another reason, the transport leaves.
-- Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. A return after death is allowed, and the transport follows.
+- Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. Stored goods hold nobody back who has no job, or while the switch `jobs` is off. A return after death is allowed, and the transport follows.
 - A return scroll or recall that is still counting down ends when a transport appears.
 - A guild recall is refused with a transport or stored goods.
 - Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
-- Goods are never lost. On death the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
+- Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are never lost. On death the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
 - A transport cannot be hurt. Robbing it needs player fights, which are allowed only through free PvP.
 
 ## Rules for attack pets
 
 - The scroll names a model of level 1. Every level is the next model of the same family, up to 140, with its own HP and skill. A new level therefore shows the pet again with a new world ID.
-- The pet attacks only monsters, also when its owner fights in free PvP. It hunts near the owner, in sight of the owner, outside towns. The owner must be alive. Every hit also passes `hostile_action_allowed`, with the owner as the attacker.
+- The pet attacks only monsters, also when its owner fights in free PvP. It hunts near the owner, in sight of the owner, outside towns. The owner must be alive. Every hit also passes `hostile_action_allowed`, with the owner as the attacker. In addition the damage code drops any hit of a pet on a player.
+- A hit applies no states and no knockdown.
 - A hit uses the damage code of a common monster of the pet's level, with the pet's own skill and pause. The imbue, the weapon and the current action of the owner are not touched.
 - Damage and threat belong to the owner, so kills, drops, quests and experience count as if the owner had struck.
 - The pet earns its own experience for its part of the damage. The owner loses nothing by it.
@@ -142,7 +153,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 
 ## Test with the official client
 
-1. Apply the migration, turn on `companions` and restart the agent. Give a character a pickup pet scroll, a time extension and some potions.
+1. Apply the migration and restart the agent. Give a character a pickup pet scroll, a time extension and some potions.
 2. Use the scroll. The pet appears, follows, and its window opens. A second player sees it too.
 3. Name the pet. Change the pickup options and close the window. Dismiss, summon again and check both.
 4. Move a stack into the pet, split it there, take it back and drop one item from the pet.
@@ -151,7 +162,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 7. Try to sell, drop, store and trade the used scroll. All must fail.
 8. Use the time extension on the scroll while the pet is out and while it is away.
 
-For transports, turn on `jobs` too:
+For transports the switch `jobs` must be on too, which is the default:
 
 1. Buy a donkey scroll from a trade merchant. Check that the client shows it correctly before a new login. This is the least certain step.
 2. Wear a hunter outfit and use the scroll. The transport appears and follows. A second player sees the alias.

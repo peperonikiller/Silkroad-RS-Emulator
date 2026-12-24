@@ -8,7 +8,7 @@ use silkroad_agent_persistence::CharacterWorldItem;
 use silkroad_data::DataEntry;
 use silkroad_game_base::{InventoryChange, Item};
 use sqlx::PgPool;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub(crate) struct StoredPet {
@@ -78,14 +78,19 @@ impl PetKeeper {
     /// A pet with anything unreadable is left out as a whole. Its scroll then
     /// stays locked instead of showing a bag with missing items.
     pub(crate) fn from_stored(rows: Vec<StoredPet>) -> Self {
-        Self::new(rows.into_iter().filter_map(|row| {
+        let mut unreadable = HashSet::new();
+        let pets = rows.into_iter().filter_map(|row| {
             let id = row.id;
             let pet = restore(row);
             if pet.is_none() {
                 tracing::error!(pet = id, "Stored pet has unknown data. Its scroll stays locked.");
+                unreadable.insert(id as u64);
             }
             pet
-        }))
+        });
+        let mut keeper = Self::new(pets);
+        keeper.unreadable = unreadable;
+        keeper
     }
 }
 

@@ -1,6 +1,6 @@
 # Target support
 
-Switch: `target-support`. The key "Target support" (`UIIT_STT_ASSIST_TARGET`) selects what the selected player has selected.
+Switch: `target-support` under `[game.systems]`, on by default. The key "Target support" (`UIIT_STT_ASSIST_TARGET`) selects what the selected player has selected.
 
 | ID | Direction | Layout | Evidence | Client |
 | --- | --- | --- | --- | --- |
@@ -24,6 +24,6 @@ Switch: `target-support`. The key "Target support" (`UIIT_STT_ASSIST_TARGET`) se
 
 ## Test with the official client
 
-1. Turn on `target-support` and restart the agent. Assign a key to "Target support" if there is none.
+1. Assign a key to "Target support" if there is none.
 2. B selects a monster. A selects B and presses the key. A now has the monster selected and can attack it.
 3. B selects nothing or a player. The key does nothing.

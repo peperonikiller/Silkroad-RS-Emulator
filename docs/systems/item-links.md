@@ -1,6 +1,6 @@
 # Item links in chat
 
-Switch: `item-links`. A player holds Ctrl and clicks a bag item to put it into the chat line. Readers can open the item from the chat window.
+Switch: `item-links` under `[game.systems]`, on by default. A player holds Ctrl and clicks a bag item to put it into the chat line. Readers can open the item from the chat window.
 
 ## Messages
 
@@ -44,7 +44,7 @@ The text of `7025` and `3026` was written and read as UTF-16 before. Every line 
 
 ## Test with the official client
 
-1. Turn on `item-links` and restart the agent. Log in A and B next to each other.
+1. Log in A and B next to each other.
 2. A holds Ctrl and clicks an item in the bag. The name appears in the chat line of A.
 3. A sends the line. A and B see the item name. B clicks it and sees the item.
 4. Repeat with three items in one line, then with a whisper.

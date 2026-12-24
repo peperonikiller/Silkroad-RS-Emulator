@@ -1,6 +1,6 @@
 # Item and skill extras
 
-Switch: `item-extras` under `[game.systems]`. While it is off, the requests on this page are ignored without a reply.
+Switch: `item-extras` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply.
 
 It lets a player take back skill ranks and mastery levels with a skill restoration potion. It has not been tested with the official client or against a database yet. The other requests on this page are described but not handled.
 
@@ -44,7 +44,7 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 
 ## Test with the official client
 
-1. Turn the switch on. Give a test character potion `3828`, a skill with several ranks and enough mastery levels.
+1. Give a test character potion `3828`, a skill with several ranks and enough mastery levels.
 2. Use the potion. Lower the skill by one rank, then by several. Check the points, the potions and the skill window.
 3. Remove a skill completely. Check that its icon is gone and that it cannot be cast.
 4. Try to lower a mastery below what a known skill needs. The client should show the text for `7806`.

@@ -7,7 +7,7 @@ use silkroad_definitions::type_id::TypeId;
 use silkroad_game_base::{Item, ItemTypeData};
 use silkroad_protocol::companions::PET_BAG_PAGE;
 use silkroad_protocol::inventory::{InventoryOperationError as Error, PetScrollRecord, PetScrollState};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The pet window has five pages. Transports have up to 177 slots in the data.
 const MAX_PET_BAG: u32 = PET_BAG_PAGE as u32 * 5;
@@ -244,11 +244,15 @@ pub(crate) struct PetKeeper {
     pub(super) locked: bool,
     /// A transport walks behind its owner.
     pub(super) leading: bool,
+    /// Pets that are stored but could not be read. Their scrolls stay locked.
+    pub(super) unreadable: HashSet<u64>,
+    /// The player has a job and could sell the goods of a transport.
+    pub(crate) working: bool,
 }
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false }
+        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {
@@ -268,19 +272,41 @@ impl PetKeeper {
         Self { leading: true, ..Self::new([]) }
     }
 
+    #[cfg(test)]
+    pub(crate) fn loaded_for_test() -> Self {
+        let mut cart = Pet::new(1, 1, Kind::Transport, super::tests::model(), i64::MAX);
+        cart.bag.set(0, Some(super::tests::item(1, silkroad_definitions::type_id::TypeId(3, 3, 8, 1), 1)));
+        Self::new([cart])
+    }
+
     pub(crate) fn leads_transport(&self) -> bool {
         self.leading
     }
 
-    /// Goods must travel by foot. Putting the transport away does not help.
+    /// Goods must travel by foot. Putting the transport away does not help. A
+    /// player without a job cannot get rid of goods, so they block nothing.
     pub(crate) fn has_cargo(&self) -> bool {
-        self.leading || self.pets.values().any(|pet| pet.kind == Kind::Transport && pet.bag.items().next().is_some())
+        self.leading || (self.working && self.stores_cargo())
+    }
+
+    fn stores_cargo(&self) -> bool {
+        self.pets.values().any(|pet| pet.kind == Kind::Transport && pet.bag.items().next().is_some())
+    }
+
+    /// The stored pet of a scroll. None if the scroll has none yet, also when
+    /// its variance is a number that never belonged to a pet of this player.
+    pub(super) fn of_scroll(&self, item: &Item) -> Result<Option<&Pet>, ()> {
+        let Some(id) = pet_id(item) else { return Ok(None) };
+        if self.unreadable.contains(&id) {
+            return Err(());
+        }
+        Ok(self.get(id).filter(|pet| pet.scroll_ref == item.reference.common.ref_id))
     }
 
     /// How a scroll looks in a bag snapshot. Pets are never in the world at
     /// that point: entering the world shows them again afterwards.
     pub(crate) fn resting_scroll(&self, item: &Item) -> Option<PetScrollState> {
-        let pet = self.get(pet_id(item)?)?;
+        let pet = self.of_scroll(item).ok()??;
         Some(PetScrollState::Dismissed(pet.record()))
     }
 }

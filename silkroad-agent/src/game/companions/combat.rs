@@ -13,7 +13,7 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity, Health};
-use crate::event::{DamageReceiveEvent, EntityDeath, SkillDefinition};
+use crate::event::{DamageOrigin, DamageReceiveEvent, EntityDeath, SkillDefinition};
 use crate::ext::{ActionIdCounter, DbPool, Navmesh};
 use crate::game::attack::Attack;
 use crate::game::exp::calculate_exp_and_sp;
@@ -47,8 +47,8 @@ const TOO_FAR: u16 = 0x3007;
 pub(super) struct Fight {
     pub prey: Option<EntityReference>,
     next_hit: Duration,
-    /// Damage dealt to monsters that are still alive.
-    dealt: HashMap<Entity, u64>,
+    /// Damage dealt to monsters that are alive or whose death is not counted yet.
+    pub(super) dealt: HashMap<Entity, u64>,
     /// Experience and its source that wait until the pet may change.
     earned: Vec<(u64, u32)>,
     /// Time since the last step of hunger.
@@ -62,6 +62,7 @@ pub(super) fn fight(
     mut companions: ResMut<Companions>,
     owners: Query<(Collector, &Visibility), Without<Recovery>>,
     monsters: Query<Prey, (With<Monster>, Without<Dead>)>,
+    known: Query<(), With<Monster>>,
     clients: Query<&Client, Without<Recovery>>,
     (lookup, nav, ids, time): (Res<EntityLookup>, Res<Navmesh>, Res<ActionIdCounter>, Res<Time>),
     mut damage: MessageWriter<DamageReceiveEvent>,
@@ -109,7 +110,7 @@ pub(super) fn fight(
     }
 
     for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
-        active.fight.dealt.retain(|&monster, _| monsters.contains(monster));
+        active.fight.dealt.retain(|&monster, _| known.contains(monster));
         let Some(prey) = active.fight.prey else { continue };
         let Ok((owner, view)) = owners.get(entity) else {
             active.fight.prey = None;
@@ -164,10 +165,9 @@ pub(super) fn fight(
             primary: prey,
             source: EntityReference(entity, active.owner),
             target: prey,
-            attack: SkillDefinition { secondary_effect: false, skill, instance: ids.next(), prepared: false },
+            attack: SkillDefinition { origin: DamageOrigin::Companion(active.object.unique_id), skill, instance: ids.next(), prepared: false },
             hits,
             threat_pct,
-            pet: Some(active.object.unique_id),
         });
     }
 }

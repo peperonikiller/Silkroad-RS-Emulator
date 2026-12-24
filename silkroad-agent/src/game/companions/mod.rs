@@ -1,6 +1,6 @@
 //! Pickup pets: summon from the scroll, their own bag, collecting drops and
 //! their lifetime. Transports: their cargo and the trade in goods.
-//! See docs/systems/companions.md.
+//! Runs only with the `companions` switch. See docs/systems/companions.md.
 mod cargo;
 mod combat;
 mod commands;
@@ -11,6 +11,8 @@ mod store;
 mod cargo_tests;
 #[cfg(test)]
 mod combat_tests;
+#[cfg(test)]
+mod switch_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
 mod world;
@@ -28,7 +30,7 @@ use silkroad_definitions::type_id::TypeId;
 use silkroad_game_base::{Inventory, Item, MainInventorySlot};
 use silkroad_protocol::companions::*;
 use silkroad_protocol::inventory::ItemUseRequest;
-use silkroad_protocol::mounts::{CompanionRequest, COMPANION_ATTACK};
+use silkroad_protocol::mounts::{CompanionRequest, DismissPet, DismissPetResult, RidingInfo, COMPANION_ATTACK};
 
 const INVALID_ITEM: u16 = 0x1803;
 const LEVEL_TOO_LOW: u16 = 0x1810;
@@ -37,6 +39,8 @@ const TRANSPORT_OUT: u16 = 0x185c;
 const TRANSPORT_NOT_USABLE: u16 = 0x1871;
 const NOT_HUNGRY: u16 = 0x18b3;
 const JOB_LEVEL_TOO_LOW: u16 = 0x188f;
+/// Only for the reply to a new name, which has its own error list.
+const NAME_NOT_ALLOWED: u16 = 0x440e;
 /// Shown when somebody with a transport tries to teleport.
 pub(crate) const NO_TELEPORT_WITH_TRANSPORT: u16 = 0x185e;
 
@@ -45,7 +49,7 @@ pub(crate) fn install(app: &mut App) {
     app.init_resource::<world::Companions>()
         .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
-        .add_message::<PlayerInputEvent<PetDismissRequest>>()
+        .add_message::<PlayerInputEvent<DismissPet>>()
         .add_message::<PlayerInputEvent<PetReleaseRequest>>()
         .add_message::<PlayerInputEvent<PetRenameRequest>>()
         .add_message::<PlayerInputEvent<PetSettingsRequest>>()
@@ -57,13 +61,14 @@ pub(crate) fn install(app: &mut App) {
                 commands::bag_operations,
                 commands::pet_requests,
                 world::advance,
-                combat::fight,
-                combat::grow,
+                combat::fight.before(super::damage::handle_damage),
             )
                 .chain()
                 .before(super::inventory::handle_inventory_input)
                 .run_if(enabled),
         )
+        // A kill counts in the frame of the last hit.
+        .add_systems(Update, combat::grow.after(super::damage::handle_damage).run_if(enabled))
         .add_systems(
             PostUpdate,
             show::replicate

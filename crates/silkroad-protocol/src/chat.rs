@@ -177,6 +177,24 @@ impl ChatUpdate {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn notice_has_no_sender_and_a_utf8_byte_count() {
+    let ctx = SerdeContext::default();
+    for (source, expected) in [
+        (ChatSource::Notice, vec![7, 3, 0, b'A', 0xc3, 0xa9]),
+        (ChatSource::All { sender: 53 }, vec![1, 53, 0, 0, 0, 3, 0, b'A', 0xc3, 0xa9]),
+    ] {
+        let update = ChatUpdate::new(source, "Aé".into());
+        let mut data = bytes::BytesMut::new();
+        update.write_to(&mut data, &ctx).unwrap();
+        assert_eq!(&data[..], expected);
+        assert_eq!(data.len(), update.byte_size());
+        assert_eq!(ChatUpdate::read_from(&mut &data[..], &ctx).unwrap().message, "Aé");
+        assert!(ChatUpdate::read_from(&mut &data[..data.len()-1], &ctx).is_err());
+    }
+}
+
 #[derive(Clone, Packet, Debug)]
 #[packet(opcode = 0x7025)]
 pub struct ChatMessage {

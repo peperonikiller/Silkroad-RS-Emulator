@@ -1,8 +1,10 @@
 # Systems for the official 1.696 client
 
-Each page here covers one system: its requests and replies, where the layout comes from, the rules the server applies, and what is still unknown. The systems are off by default. Turn one on under `[game.systems]` in `configs/agent_server.toml` to test it, then restart the agent.
+Each page here covers one system: its requests and replies, where the layout comes from, the rules the server applies, and what is still unknown. All systems are on by default. None has passed a test with the official client yet. To turn one off, write `<name> = false` under `[game.systems]` in `configs/agent_server.toml` and restart the agent. A name that does not exist stops the start.
 
-A system that passes with the official client can be turned on by default in a later change.
+The agent needs the migrations of all systems, whatever the switches say. If one is missing it names the file and stops. Apply them with `cargo run --locked -p silkroad-migrate`.
+
+Two cargo features are separate and off in a plain build. Without `riding-horses` there are no horses. Pets and transports work. Without `player-exchange` players cannot trade items with each other.
 
 ## How sure a layout is
 

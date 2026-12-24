@@ -13,6 +13,7 @@ use crate::game::jobs::Dress;
 use crate::game::recovery::Recovery;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::inventory::{InventoryItemData, PetScrollState, RentInfo};
+use silkroad_protocol::mounts::{PetBagItems, PetGrowth, PetInfo, PetSource};
 use silkroad_protocol::movement::{EntityMovementState, MovementType};
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
 use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState, InteractOptions};
@@ -150,22 +151,19 @@ impl Active {
             InventoryItemData::new(slot, RentInfo::Empty, content)
         });
         let named = pet.kind != Kind::Transport;
-        client.send(CompanionInfo {
-            companion: self.object.unique_id,
-            reference: self.object.ref_id,
-            hp: self.hp,
-            max_hp: self.hp,
+        let (owner, size) = (self.owner.unique_id, pet.bag.size());
+        client.send(RidingInfo {
             growth: (pet.kind == Kind::Attack).then_some(PetGrowth {
                 experience: pet.experience,
                 level: pet.model.level,
-                hunger: pet.hunger,
+                satiety: pet.hunger,
             }),
-            settings: named.then_some(pet.settings),
-            name: named.then(|| pet.name.clone()),
-            inventory_size: pet.bag.size(),
-            items: Some(PetBagItems { items: items.collect() }),
-            unused: Some(0),
-            scroll_slot: (pet.kind == Kind::Pickup).then_some(scroll_slot),
+            pet: named.then(|| PetInfo { settings: pet.settings, name: pet.name.clone() }),
+            inventory_slots: size,
+            items: (size != 0).then(|| PetBagItems { items: items.collect() }),
+            source: named.then_some(PetSource { owner, slot: scroll_slot }),
+            cargo_owner: (!named).then_some(owner),
+            ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.hp, self.hp)
         });
     }
 
@@ -202,13 +200,10 @@ impl Active {
         let owner = self.owner.unique_id;
         let spawn_event = u8::from(self.fresh);
         EntitySpawn::new(match self.kind {
-            Kind::Pickup => EntityTypeSpawnData::AbilityPet {
+            Kind::Pickup | Kind::Attack => EntityTypeSpawnData::Companion {
                 ref_id, unique_id, position, movement, entity_state, interaction_options,
-                name: pet.name.clone(), owner_name, owner_job, owner, spawn_event,
-            },
-            Kind::Attack => EntityTypeSpawnData::AttackPet {
-                ref_id, unique_id, position, movement, entity_state, interaction_options,
-                name: pet.name.clone(), owner_name, owner_job, state: 0, owner, spawn_event,
+                name: pet.name.clone(), owner_name, job_type: owner_job,
+                attack_state: (self.kind == Kind::Attack).then_some(0), owner, spawn_event,
             },
             Kind::Transport => EntityTypeSpawnData::Transport {
                 ref_id, unique_id, position, movement, entity_state, interaction_options,

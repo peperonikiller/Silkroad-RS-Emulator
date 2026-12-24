@@ -1,6 +1,6 @@
 # Free PvP, item extras and crafting
 
-Claude · Handoff · Official-client gaps, code complete stage. Adds three systems behind switches that are off by default.
+Claude · Handoff · Official-client gaps, code complete stage. Adds three systems behind switches that are on by default.
 
 **Branch and pull request:** `wip/sys-items`, merged by the coordinating session
 

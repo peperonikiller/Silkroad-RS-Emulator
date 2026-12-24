@@ -1,6 +1,6 @@
 # Fortress, arena, dungeons and events
 
-Switch: `events`. It exists and has no effect. The client's code and data do not describe the rules of any of these systems completely, so none of them is built.
+Switch: `events` under `[game.systems]`, on by default. It exists and has no effect. The client's code and data do not describe the rules of any of these systems completely, so none of them is built.
 
 The requests also cannot be sent today. Nearly all start from an NPC menu entry, and the server never sets the menu bits for them. `705D` needs a fortress in the client's list, and the server sends no fortress list. A failure reply would therefore never be used, and none was added. Whoever sets a menu bit must first build the matching reply.
 

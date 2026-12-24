@@ -93,7 +93,6 @@ pub(crate) fn strike(
         }
         next.1 = now + delay;
         damage.write(DamageReceiveEvent {
-            pet: None,
             source: EntityReference(e, *id),
             target,
             primary: target,
@@ -102,7 +101,7 @@ pub(crate) fn strike(
                 skill,
                 instance: ids.next(),
                 prepared: false,
-                secondary_effect:true,
+                origin: crate::event::DamageOrigin::Effect,
             },
             hits: vec![DamageHitInstance {
                 amount,

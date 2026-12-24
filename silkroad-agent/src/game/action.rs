@@ -117,11 +117,10 @@ fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, from: &Posit
 pub(super) fn debuff_threat(source: EntityReference, target: EntityReference, skill: &'static RefSkillData, instance: u32)
     -> DamageReceiveEvent {
     DamageReceiveEvent {
-        pet: None,
         primary: target,
         source,
         target,
-        attack: SkillDefinition { secondary_effect: true, skill, instance, prepared: false },
+        attack: SkillDefinition { origin: crate::event::DamageOrigin::Effect, skill, instance, prepared: false },
         hits: Vec::new(),
         threat_pct: 100,
     }

@@ -18,7 +18,7 @@ use silkroad_definitions::type_id::{
 };
 use silkroad_game_base::{Inventory, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::{
-    companions::{CompanionChange, CompanionInfo, CompanionUpdate, PetReleaseRequest, PetReleaseResponse},
+    companions::{CompanionChange, CompanionUpdate, PetReleaseRequest, PetReleaseResponse},
     mounts::*,
     movement::{MovementTarget, PlayerMovementRequest},
     spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData},
@@ -213,8 +213,8 @@ fn commands(
             continue;
         };
         let CompanionRequest { vehicle, operation, .. } = request.input;
-        // Only pets collect drops. The companion system answers those.
-        if operation == COMPANION_PICKUP {
+        // The companion system answers the orders for pets.
+        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP) {
             continue;
         }
         let target = request
@@ -260,7 +260,7 @@ impl Ride {
         let vehicle = object.unique_id;
         if owner {
             tracing::info!(vehicle, model = object.ref_id, hp, "30C8 riding horse spawned");
-            client.send(CompanionInfo::vehicle(vehicle, object.ref_id, hp, hp));
+            client.send(RidingInfo::vehicle(vehicle, object.ref_id, hp, hp));
         }
         client.send(EntitySpawn::new(EntityTypeSpawnData::RidingHorse {
             ref_id: object.ref_id,

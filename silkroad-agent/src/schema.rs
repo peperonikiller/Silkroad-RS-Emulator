@@ -1,0 +1,82 @@
+//! Tables and columns that this agent reads through queries checked only at run
+//! time. Without them players would be refused at login or lose the use of their
+//! items, so the agent does not start. This does not depend on the switches.
+use sqlx::PgPool;
+use std::collections::HashSet;
+
+/// Migration, table and one column that this migration creates.
+const NEEDED: &[(&str, &str, &str)] = &[
+    ("20261227000002_consignment", "consignment_listings", "id"),
+    ("20261227000003_companions", "character_pets", "expires_at"),
+    ("20261227000003_companions", "character_pet_items", "pet_id"),
+    ("20261227000004_jobs", "character_jobs", "alias"),
+    ("20261227000005_block_list", "character_block", "character_id"),
+    ("20261227000006_pet_growth", "character_pets", "hunger"),
+    ("20261227000007_academy", "local_academy", "id"),
+    ("20261227000007_academy", "local_academy_member", "academy_id"),
+    ("20261227000007_academy", "local_academy_wait", "character_id"),
+    ("20261227000009_guild_extras", "local_guild", "notice"),
+    ("20261227000009_guild_extras", "local_guild_member", "contribution"),
+    ("20261227000010_guild_storage", "local_guild_storage", "guild_id"),
+    ("20261227000010_guild_storage", "local_guild_storage_items", "guild_id"),
+    ("20261227000011_guild_unions", "local_alliance", "id"),
+    ("20261227000011_guild_unions", "local_alliance_guild", "guild_id"),
+    ("20261227000014_crafting", "character_recipes", "character_id"),
+    ("20261227000016_guild_history", "local_guild_spending", "guild_id"),
+    ("20261227000016_guild_history", "local_guild_election", "guild_id"),
+    ("20261227000017_mail_sender", "personal_mail", "sender_id"),
+    ("20261227000018_guild_election_winner", "local_guild_election", "winner"),
+];
+
+pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
+    // Asks what an unqualified name in a query means, whatever the schema is called.
+    let columns: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.relname::text, a.attname::text FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+         WHERE pg_table_is_visible(c.oid) AND a.attnum > 0 AND NOT a.attisdropped",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(missing(&columns.into_iter().collect()))
+}
+
+fn missing(columns: &HashSet<(String, String)>) -> Vec<&'static str> {
+    let absent = |table: &str, column: &str| !columns.contains(&(table.to_owned(), column.to_owned()));
+    let mut names: Vec<_> =
+        NEEDED.iter().filter(|(_, table, column)| absent(table, column)).map(|&(name, ..)| name).collect();
+    names.dedup();
+    names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_migration_of_these_systems_is_looked_for() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../migrations");
+        let mut files: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "sql"))
+            .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
+            .filter(|name| name.as_str() >= "20261227000002")
+            .collect();
+        files.sort();
+        // Nothing is there, so every file is named, once and in its order.
+        assert_eq!(missing(&HashSet::new()), files);
+        for (name, table, column) in NEEDED {
+            let sql = std::fs::read_to_string(format!("{folder}/{name}.sql")).unwrap();
+            let words: HashSet<&str> = sql.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
+            assert!(words.contains(table) && words.contains(column), "{name}: {table}.{column}");
+        }
+    }
+
+    #[test]
+    fn only_the_missing_migration_is_named() {
+        let mut columns: HashSet<_> =
+            NEEDED.iter().map(|(_, table, column)| ((*table).to_owned(), (*column).to_owned())).collect();
+        assert!(missing(&columns).is_empty());
+        columns.remove(&("character_pets".to_owned(), "hunger".to_owned()));
+        assert_eq!(missing(&columns), ["20261227000006_pet_growth"]);
+    }
+}

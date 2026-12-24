@@ -10,6 +10,8 @@ A Rust server for local development against the official **iSRO 1.696** client. 
 
 ## Current status
 
+The [local server console](tools/smc/README.md#local-windows-server) shows service health, sessions, pending logins and world rates. Open [localhost:17888](http://localhost:17888/) directly on the server PC to save settings, restart an idle game agent, send notices or manage offline characters. Search for items by name, code or ID and preview their icons before giving them to a player. Run migrations through `20261227000001_local_console.sql` first. This mode trusts users of that PC. Update the agent and Rust client together for companion packets and iSRO 1.696 notices.
+
 Remote Rust sign-in now uses the [HTTPS launcher service](docs/launcher-service.md#remote-sign-in). Deploy the service and allow `POST /v1/login` through the HTTPS proxy before distributing the new client. No new migration is required for login or cooldowns. Existing official clients keep their native login path.
 
 HP, MP and Vigor each have a separate cooldown. The item consumed sets the timer for its whole group, even if the player switches stacks. See [cooldown durations, status effects and test cases](docs/auto-potion.md#recovery-item-cooldowns).
@@ -23,7 +25,7 @@ The [roadmap](ROADMAP.md#current-progress) tracks open live checks for repairs, 
 | Login, roster and world entry | [Gateway](silkroad-gateway/src), [agent login](silkroad-agent/src/login), [login notes](docs/official-login-and-movement.md) |
 | Packet layouts and pending requests | [Shared protocol](crates/silkroad-protocol), [request review](docs/official-request-review.md), [triage](docs/official-request-triage.md) |
 | Equipment | [Slot checks and test scenarios](docs/equipment-moves.md) |
-| Trading and mounts | [Exchange settlement](docs/player-trading.md), [riding and dismount](docs/riding-horses.md) |
+| Trading and companions | [Exchange settlement](docs/player-trading.md), [riding and dismount](docs/riding-horses.md), [pets and transports](docs/systems/companions.md) |
 | Alchemy | [1.696 requests, rates, item storage and verification](docs/alchemy.md) |
 | Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |

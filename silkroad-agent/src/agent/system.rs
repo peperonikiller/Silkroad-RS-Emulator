@@ -643,11 +643,10 @@ pub(crate) fn action(
                         });
                     }
                     cmd.write_message(DamageReceiveEvent {
-                        pet: None,
                         primary,
                         source: EntityReference(entity, *game_entity),
                         target: victim,
-                        attack: SkillDefinition { skill, instance, prepared, secondary_effect:false },
+                        attack: SkillDefinition { skill, instance, prepared, origin: crate::event::DamageOrigin::Direct },
                         hits,
                         threat_pct,
                     });
@@ -726,8 +725,9 @@ pub(crate) fn companion_hits(
                 amount: hit.amount,
                 is_crit: hit.is_crit,
                 is_blocked: hit.is_blocked,
-                is_knockdown: hit.is_knockdown,
-                is_knockback: hit.is_knockback,
+                // Hits of pets apply no states, so none may be shown.
+                is_knockdown: false,
+                is_knockback: false,
             }
         })
         .collect();

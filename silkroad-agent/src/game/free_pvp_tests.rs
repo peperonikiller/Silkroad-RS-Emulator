@@ -118,8 +118,7 @@ fn hit(app: &mut App, source: EntityReference, target: EntityReference, amount: 
         primary: target,
         source,
         target,
-        attack: SkillDefinition { secondary_effect: false, skill, instance: source.1.unique_id, prepared: false },
-        pet: None,
+        attack: SkillDefinition { origin: crate::event::DamageOrigin::Direct, skill, instance: source.1.unique_id, prepared: false },
         hits: vec![DamageHitInstance {
             amount,
             is_crit: false,
@@ -625,4 +624,37 @@ fn an_attack_request_follows_the_same_rule() {
             assert!(!may_attack(a.0, Entity::PLACEHOLDER, &kinds, &positions));
         })
         .unwrap();
+}
+
+/// Both pet systems send their hits with this origin and the owner as source.
+#[test]
+fn a_pet_never_hurts_a_player_even_between_teams() {
+    let mut app = arena();
+    app.add_systems(Update, crate::game::damage::handle_damage);
+    let (a, _) = player(&mut app, 1, 1, field(0.));
+    let (foe, _) = player(&mut app, 2, 2, field(10.));
+    let monster = mob(&mut app, 3, field(10.));
+    let skill = strike(vec![]);
+    let mut bite = |target: EntityReference, origin| {
+        app.world_mut().write_message(DamageReceiveEvent {
+            primary: target,
+            source: a,
+            target,
+            attack: SkillDefinition { origin, skill, instance: 1, prepared: false },
+            hits: vec![DamageHitInstance {
+                amount: 30,
+                is_crit: false,
+                is_blocked: false,
+                is_knockdown: false,
+                is_knockback: false,
+            }],
+            threat_pct: 100,
+        });
+        step(&mut app, 10);
+        hp(&app, target)
+    };
+    use crate::event::DamageOrigin::{Companion, Direct};
+    assert_eq!(bite(foe, Companion(77)), 100);
+    assert_eq!(bite(monster, Companion(77)), 70);
+    assert_eq!(bite(foe, Direct), 70, "the owner may");
 }

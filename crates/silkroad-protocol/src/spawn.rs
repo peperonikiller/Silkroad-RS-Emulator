@@ -701,7 +701,7 @@ pub(crate) fn is_riding_vehicle_ref(id: u32) -> bool {
 }
 
 /// A transport for trade goods (type 1.2.3.2).
-fn is_transport_ref(id: u32) -> bool {
+pub(crate) fn is_transport_ref(id: u32) -> bool {
     is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::TradeVehicle])
 }
 
@@ -713,6 +713,11 @@ pub(crate) fn is_attack_pet_ref(id: u32) -> bool {
 /// A pickup pet (type 1.2.3.4).
 pub(crate) fn is_ability_pet_ref(id: u32) -> bool {
     is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::AbilityPet])
+}
+
+/// The two kinds that the server creates with a name.
+pub(crate) fn is_pet_ref(id: u32) -> bool {
+    is_attack_pet_ref(id) || is_ability_pet_ref(id)
 }
 
 /// A fellow pet (type 1.2.3.9).
@@ -751,6 +756,22 @@ fn is_portal_ref(id: u32) -> bool {
 
 /// 30B8 sets the same value at +0x539.
 const STALL_FLAG: u8 = 3;
+
+/// What others see of a player in a job outfit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct JobMarks {
+    /// Title in the job (setter 00A13970, the same as for the own `job_class`).
+    pub class: u8,
+    /// Rank inside the class (setter 00A13B30, the same as for `job_tier`).
+    pub tier: u8,
+    /// The character level. 00A0DE68 compares it with the own one, and the
+    /// target window shows it (00CE47C0).
+    pub level: u8,
+}
+
+fn wears_job_outfit(equipment: &[CharacterSpawnEquipmentItem]) -> bool {
+    equipment.iter().any(|item| is_job_outfit_ref(item.item_id))
+}
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 4)]
@@ -805,6 +826,9 @@ pub enum EntityTypeSpawnData {
         movement: EntityMovementState,
         entity_state: EntityState,
         name: String,
+        /// Only with a job outfit, whatever job the player has (00A1182B to 00A118C4).
+        #[silkroad(when = "wears_job_outfit(&equipment)")]
+        job: Option<JobMarks>,
         pk_state: PlayerKillState,
         unknown_33e: u8,
         unknown_8a6: u8,
@@ -837,11 +861,10 @@ pub enum EntityTypeSpawnData {
         interaction_options: InteractOptions,
         spawn_event: u8,
     },
-    // CICCos subtype 4 (009D1E90, 009D27D0). Unlike the other owned companions
-    // it has no byte between the job and the owner UID. The final event byte
-    // belongs to the single 3015 path only. Never batch this variant.
-    #[silkroad(when = "is_ability_pet_ref(tag)")]
-    AbilityPet {
+    // CICCos 009D27D0 reads the two names and job type, then one byte
+    // only for the attack pet. 009D237D reads the owner before the event.
+    #[silkroad(when = "is_pet_ref(tag)")]
+    Companion {
         #[silkroad(tag)]
         ref_id: u32,
         unique_id: u32,
@@ -851,7 +874,9 @@ pub enum EntityTypeSpawnData {
         interaction_options: InteractOptions,
         name: String,
         owner_name: String,
-        owner_job: u8,
+        job_type: u8,
+        #[silkroad(when = "is_attack_pet_ref(tag)")]
+        attack_state: Option<u8>,
         owner: u32,
         spawn_event: u8,
     },
@@ -866,23 +891,6 @@ pub enum EntityTypeSpawnData {
         movement: EntityMovementState,
         entity_state: EntityState,
         interaction_options: InteractOptions,
-        owner_name: String,
-        owner_job: u8,
-        state: u8,
-        owner: u32,
-        spawn_event: u8,
-    },
-    // CICCos subtype 3.
-    #[silkroad(when = "is_attack_pet_ref(tag)")]
-    AttackPet {
-        #[silkroad(tag)]
-        ref_id: u32,
-        unique_id: u32,
-        position: Position,
-        movement: EntityMovementState,
-        entity_state: EntityState,
-        interaction_options: InteractOptions,
-        name: String,
         owner_name: String,
         owner_job: u8,
         state: u8,
@@ -951,9 +959,8 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Character { ref_id, unique_id, .. }
             | EntityTypeSpawnData::NPC { ref_id, unique_id, .. }
             | EntityTypeSpawnData::RidingHorse { ref_id, unique_id, .. }
-            | EntityTypeSpawnData::AbilityPet { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Companion { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Transport { ref_id, unique_id, .. }
-            | EntityTypeSpawnData::AttackPet { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),
@@ -991,7 +998,8 @@ impl EntityTypeSpawnData {
         mut guild_title: String,
         mut guild: GuildInformation,
     ) -> Self {
-        guild.hidden = equipment.iter().any(|item| is_job_outfit_ref(item.item_id));
+        guild.hidden = wears_job_outfit(&equipment);
+        let job = guild.hidden.then(JobMarks::default);
         // The client still reads this field, but the outfit hides the guild.
         if guild.hidden {
             guild_title.clear();
@@ -1013,6 +1021,7 @@ impl EntityTypeSpawnData {
             movement,
             entity_state,
             name,
+            job,
             pk_state,
             unknown_33e: 0,
             unknown_8a6: 0,
@@ -1028,6 +1037,14 @@ impl EntityTypeSpawnData {
             unknown_8fa: 0,
             unknown_8f9: 0,
         }
+    }
+
+    /// The level of the character. Only sent for a player in a job outfit.
+    pub fn with_level(mut self, level: u8) -> Self {
+        if let EntityTypeSpawnData::Character { job: Some(job), .. } = &mut self {
+            job.level = level;
+        }
+        self
     }
 
     /// Shows the stall of a player to somebody who arrives later.
@@ -1228,6 +1245,10 @@ pub(crate) mod tests {
             80_001,
             ObjectType::Item(ObjectItem::Trade(silkroad_definitions::type_id::ObjectItemTrade::HunterWeapon)),
         );
+        for (id, kind) in [(6106, 3), (7493, 4)] {
+            let ty = silkroad_definitions::type_id::TypeId(1, 2, 3, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
         for (id, kind) in [(7488, 1), (7489, 2), (43087, 4)] {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
@@ -1297,6 +1318,7 @@ pub(crate) mod tests {
                 "Alias".into(), PlayerKillState::None, String::new(),
                 GuildInformation::new(7, "Guild".into(), 0, 0, 0, 0),
             )
+            .with_level(63)
         };
         let context = SerdeContext::default();
         let write = |data: &EntityTypeSpawnData| {
@@ -1308,16 +1330,21 @@ pub(crate) mod tests {
         let plain = write(&spawn(None)).len();
         const OUTFIT: usize = 5;
         const GUILD: usize = 4 + 2 + 5 + 14;
+        const MARKS: usize = 3;
         for (id, kind) in TEST_OUTFITS {
             let hidden = matches!(kind, 2 | 3 | 7);
             assert_eq!(job_outfit(&silkroad_definitions::type_id::TypeId(3, 1, 7, kind)).is_some(), hidden);
             let bytes = write(&spawn(Some(id)));
-            assert_eq!(bytes.len(), plain + OUTFIT - if hidden { GUILD } else { 0 }, "type {kind}");
+            assert_eq!(bytes.len(), if hidden { plain + OUTFIT + MARKS - GUILD } else { plain + OUTFIT }, "type {kind}");
+            let name = bytes.windows(7).position(|part| part == b"\x05\0Alias").unwrap() + 7;
+            // Class, tier and level. Then the three bytes that every player has.
+            assert_eq!(bytes[name..].starts_with(&[0, 0, 63, 0xff, 0, 0]), hidden, "type {kind}");
             let mut cursor = std::io::Cursor::new(bytes.as_ref());
-            let EntityTypeSpawnData::Character { guild, .. } =
+            let EntityTypeSpawnData::Character { guild, job, .. } =
                 EntityTypeSpawnData::read_from(&mut cursor, &context).unwrap() else { panic!("Expected character") };
             assert_eq!(cursor.position() as usize, bytes.len());
             assert_eq!((guild.hidden, guild.id), (hidden, if hidden { 0 } else { 7 }));
+            assert_eq!(job, hidden.then_some(JobMarks { class: 0, tier: 0, level: 63 }));
         }
         // An outfit must not hide the guild of the next character.
         let bytes = write(&spawn(None));
@@ -1325,6 +1352,51 @@ pub(crate) mod tests {
             EntityTypeSpawnData::read_from(&mut std::io::Cursor::new(bytes.as_ref()), &context).unwrap()
             else { panic!("Expected character") };
         assert_eq!(guild.name, "Guild");
+    }
+
+    #[test]
+    fn companion_spawns_and_owner_info_preserve_native_field_boundaries() {
+        use crate::mounts::*;
+        use crate::world::{ActionState, AliveState, BodyState};
+        use crate::movement::MovementType;
+        ensure_test_ref_ids();
+        let ctx = SerdeContext::default();
+        for (reference, attack) in [(6106, true), (7493, false)] {
+            let info = RidingInfo {
+                vehicle: 20, reference, hp: 101, max_hp: 101,
+                growth: attack.then_some(PetGrowth { experience: 0, level: 1, satiety: 10_000 }),
+                pet: Some(PetInfo { name: "Pet".into(), settings: 0 }),
+                inventory_slots: 0, items: None, source: Some(PetSource { slot: 21, owner: 7 }), cargo_owner: None,
+            };
+            let mut bytes = bytes::BytesMut::new();
+            info.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(bytes.len(), if attack { 44 } else { 31 });
+            assert!(bytes.ends_with(b"\x03\x00Pet\0\x07\0\0\0\x15"));
+            let mut data = &bytes[..];
+            let decoded = RidingInfo::read_from(&mut data, &ctx).unwrap();
+            assert!(data.is_empty());
+            assert_eq!(decoded.source.unwrap().slot, 21);
+            assert_eq!(decoded.growth.is_some(), attack);
+            let packet = EntityTypeSpawnData::Companion {
+                ref_id: reference, unique_id: 20, owner: 7, position: Position::new(1, 2., 3., 4., 5),
+                movement: EntityMovementState::Standing { movement_type: MovementType::Running, unknown: 0, angle: 0 },
+                entity_state: EntityState {
+                    alive: AliveState::Alive, unknown1: 0, action_state: ActionState::None, body_state: BodyState::None,
+                    unknown2: 0, walk_speed: 50., run_speed: 75., berserk_speed: 75., active_buffs: vec![],
+                },
+                interaction_options: InteractOptions::None, name: "Pet".into(), owner_name: "Hero".into(),
+                job_type: 0, attack_state: attack.then_some(1), spawn_event: 0,
+            };
+            bytes.clear();
+            packet.write_to(&mut bytes, &ctx).unwrap();
+            let tail = if attack { &b"Hero\0\x01\x07\0\0\0\0"[..] } else { &b"Hero\0\x07\0\0\0\0"[..] };
+            assert!(bytes.ends_with(tail));
+            let mut data = &bytes[..];
+            assert!(matches!(EntityTypeSpawnData::read_from(&mut data, &ctx).unwrap(),
+                EntityTypeSpawnData::Companion { owner: 7, attack_state, .. } if attack_state.is_some() == attack));
+            assert!(data.is_empty());
+            assert!(EntityTypeSpawnData::read_from(&mut &bytes[..bytes.len()-1], &ctx).is_err());
+        }
     }
 
     #[cfg(feature = "v657")]

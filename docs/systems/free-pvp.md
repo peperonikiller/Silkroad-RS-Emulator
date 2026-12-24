@@ -1,6 +1,6 @@
 # Free PvP
 
-Switch: `free-pvp` under `[game.systems]`. While it is off, the request is ignored without a reply and no player can hurt another.
+Switch: `free-pvp` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply and no player can hurt another.
 
 It lets players choose a team and fight players of other teams outside towns. It has not been tested with the official client yet.
 
@@ -69,7 +69,7 @@ The team matters. The client only lets you attack a player when both have a team
 
 ## Test with the official client
 
-1. Turn the switch on and restart the agent. Take players A, B and C outside a town.
+1. Take players A, B and C outside a town.
 2. A chooses red. A, B and C see the countdown and then the red cape.
 3. B chooses blue. A and B can attack each other. C cannot attack either.
 4. A walks into a town while B attacks. The damage stops. Stun, sleep, slow, poison and burns from B end at once, and both clients stop showing them.

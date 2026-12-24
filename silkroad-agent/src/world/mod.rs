@@ -46,7 +46,7 @@ mod lookup;
 pub(crate) mod monster_data;
 mod spawning;
 
-const BLOWFISH_KEY: &str = "169841";
+pub(crate) const BLOWFISH_KEY: &str = "169841";
 
 pub struct WorldPlugin;
 

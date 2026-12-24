@@ -535,7 +535,7 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
     // Guild 1: master 1, officers 4 and 3, member 2. Guild 2: master 5 alone.
     // Guild 3: master 6 and a member 7 who is being deleted too.
     sqlx::raw_sql(
-        "INSERT INTO local_guild VALUES (1,1,'One'),(2,1,'Two'),(3,1,'Three');
+        "INSERT INTO local_guild(server_id,name) VALUES (1,'One'),(1,'Two'),(1,'Three');
          INSERT INTO local_guild_member VALUES (1,1,3,31),(4,1,2,3),(3,1,2,1),(2,1,1,0),(5,2,3,31),(6,3,3,31),(7,3,1,0);
          INSERT INTO local_guild_invite(character_id,guild_id,sender) VALUES (8,1,1),(9,1,4);
          UPDATE characters SET deletion_end=now()+interval '1 day' WHERE id IN (1,5,6,7);",

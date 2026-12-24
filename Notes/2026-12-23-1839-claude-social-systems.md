@@ -10,7 +10,7 @@ Claude · Handoff · Priority 1, server first. Adds the missing block list, unio
 
 ## Changes
 
-- Block lists, union parties, the academy, and name changes for characters and guilds. Each has its own switch under `[game.systems]`, off by default.
+- Block lists, union parties, the academy, and name changes for characters and guilds. Each has its own switch under `[game.systems]`, on by default.
 - Layouts, rules, local choices, gaps and a test script for the official client are in `docs/systems/`: `block_list.md`, `party_extras.md`, `academy.md` and `renaming.md`.
 - The branch is merged with the pets, guild extras, guild storage, stalls, consignment, item links, party pins and target support. A character name change is refused while the character has listings, a trade, a stall, the guild storage or a master vote open. A new name reaches guild members, allies and players nearby.
 - `docs/systems/README.md` says what happens to each system when a character is deleted.

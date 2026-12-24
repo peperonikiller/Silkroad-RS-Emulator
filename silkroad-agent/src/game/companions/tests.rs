@@ -343,8 +343,27 @@ pub(super) struct Game {
 }
 
 impl Game {
-    /// Real commits fail: the pool points at a closed port.
+    /// The systems in their order, without the switch.
     pub(super) fn new() -> Self {
+        let mut game = Self::bare();
+        game.app
+            .add_systems(
+                Update,
+                (
+                    commands::settle,
+                    commands::use_items,
+                    commands::bag_operations,
+                    commands::pet_requests,
+                    world::advance,
+                )
+                    .chain(),
+            )
+            .add_systems(PostUpdate, show::replicate);
+        game
+    }
+
+    /// No systems. Real commits fail: the pool points at a closed port.
+    pub(super) fn bare() -> Self {
         let runtime = Arc::new(Runtime::new().unwrap());
         let _guard = runtime.enter();
         let pool = sqlx::postgres::PgPoolOptions::new()
@@ -369,22 +388,10 @@ impl Game {
             .add_message::<PlayerInputEvent<ItemUseRequest>>()
             .add_message::<PlayerInputEvent<InventoryOperation>>()
             .add_message::<PlayerInputEvent<CompanionRequest>>()
-            .add_message::<PlayerInputEvent<PetDismissRequest>>()
+            .add_message::<PlayerInputEvent<DismissPet>>()
             .add_message::<PlayerInputEvent<PetReleaseRequest>>()
             .add_message::<PlayerInputEvent<PetRenameRequest>>()
-            .add_message::<PlayerInputEvent<PetSettingsRequest>>()
-            .add_systems(
-                Update,
-                (
-                    commands::settle,
-                    commands::use_items,
-                    commands::bag_operations,
-                    commands::pet_requests,
-                    world::advance,
-                )
-                    .chain(),
-            )
-            .add_systems(PostUpdate, show::replicate);
+            .add_message::<PlayerInputEvent<PetSettingsRequest>>();
         Self { app, runtime }
     }
 
@@ -466,7 +473,7 @@ impl Game {
 }
 
 pub(super) enum Sent {
-    Window(CompanionInfo),
+    Window(RidingInfo),
     Closed(u32),
     Spawn(u32),
     Despawn(u32),
@@ -479,7 +486,7 @@ pub(super) enum Sent {
 pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
     std::iter::from_fn(|| peer.sent())
         .map(|packet| {
-            let packet = match packet.into_packet::<CompanionInfo>() {
+            let packet = match packet.into_packet::<RidingInfo>() {
                 Ok(info) => return Sent::Window(info),
                 Err(packet) => packet,
             };
@@ -489,7 +496,7 @@ pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
                 Err(packet) => packet,
             };
             let packet = match packet.into_packet::<EntitySpawn>() {
-                Ok(EntitySpawn { data: EntityTypeSpawnData::AbilityPet { unique_id, .. } }) => return Sent::Spawn(unique_id),
+                Ok(EntitySpawn { data: EntityTypeSpawnData::Companion { unique_id, .. } }) => return Sent::Spawn(unique_id),
                 Ok(_) => return Sent::Other,
                 Err(packet) => packet,
             };
@@ -523,16 +530,16 @@ fn a_pet_is_shown_once_and_leaves_with_its_window() {
     let uid = game.shown(owner).unwrap();
     let messages = sent(&peer);
     assert!(matches!(messages[0], Sent::Used(true)));
-    assert!(messages.iter().any(|m| matches!(m, Sent::Window(info) if info.companion == uid)));
+    assert!(messages.iter().any(|m| matches!(m, Sent::Window(info) if info.vehicle == uid)));
     assert!(matches!(messages.last(), Some(Sent::Spawn(id)) if *id == uid));
     game.use_scroll(owner);
     assert!(sent(&peer).iter().all(|m| matches!(m, Sent::Used(false))), "one pet at a time");
 
     // Someone else's number is refused.
-    game.send(owner, PetDismissRequest { pet: uid + 1 });
+    game.send(owner, DismissPet { unique_id: uid + 1 });
     assert_eq!(game.shown(owner), Some(uid));
     sent(&peer);
-    game.send(owner, PetDismissRequest { pet: uid });
+    game.send(owner, DismissPet { unique_id: uid });
     let messages = sent(&peer);
     assert_eq!(game.shown(owner), None);
     assert_eq!(messages.iter().filter(|m| matches!(m, Sent::Closed(id) if *id == uid)).count(), 1);
@@ -589,7 +596,7 @@ fn a_stored_move_changes_both_bags_and_a_rejected_one_changes_nothing() {
     let answer = game.deposit(owner, uid);
     game.app.update();
     assert_eq!(held(&game), (true, false, true), "nothing changes before the commit");
-    game.send(owner, PetDismissRequest { pet: uid });
+    game.send(owner, DismissPet { unique_id: uid });
     assert_eq!(game.shown(owner), Some(uid), "the pet stays while its bag is locked");
     sent(&peer);
     answer.send(WriteOutcome::Rejected).ok();
@@ -750,10 +757,25 @@ fn a_pet_leaves_when_its_time_is_over_and_returns_only_to_hand_over_items() {
 }
 
 #[test]
-fn a_scroll_without_its_pet_is_never_used_as_a_new_one() {
+fn a_stray_number_is_no_pet_but_a_stored_or_unknown_one_stays_locked() {
+    let keeper = PetKeeper::new([pet()]);
+    assert_eq!(keeper.of_scroll(&scroll()).map(|pet| pet.map(|pet| pet.id)), Ok(Some(PET)));
+    for stray in [
+        Item { variance: None, ..scroll() },
+        Item { variance: Some(PET + 1), ..scroll() },
+        // The number of a pet that belongs to another scroll.
+        Item { variance: Some(PET), ..item(15, TypeId(3, 2, 1, 2), 1) },
+    ] {
+        assert!(matches!(keeper.of_scroll(&stray), Ok(None)));
+        assert!(keeper.resting_scroll(&stray).is_none());
+    }
+
     let mut game = Game::new();
     let (owner, peer) = game.join(1, &[(17, scroll())]);
-    game.app.world_mut().entity_mut(owner).insert(PetKeeper::new([]));
+    let mut keeper = PetKeeper::new([]);
+    keeper.unreadable.insert(PET);
+    assert!(keeper.of_scroll(&scroll()).is_err());
+    game.app.world_mut().entity_mut(owner).insert(keeper);
     game.use_scroll(owner);
     assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
     game.app.world_mut().entity_mut(owner).remove::<PetKeeper>();

@@ -12,6 +12,7 @@ use crate::comp::net::Client;
 use crate::comp::npc::NPC;
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
 use crate::comp::{GameEntity, Health};
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::{DbPool, EntityIdPool};
@@ -143,6 +144,7 @@ pub(crate) struct Owner {
     shop: (Option<&'static Target>, Option<&'static OpenShop>),
     keeper: Option<&'static mut PetKeeper>,
     recovering: Has<Recovery>,
+    status: Option<&'static ActiveStatusEffects>,
 }
 
 impl OwnerItem<'_, '_> {
@@ -385,7 +387,7 @@ fn plan_use(
     if is_time_extension(reference) {
         let &[target] = request.extra.as_slice() else { return Err(INVALID_ITEM) };
         let (scroll, target) = item_in_bag(&owner.inventory, target).ok_or(INVALID_ITEM)?;
-        let pet = pet_id(&target).and_then(|id| keeper.get(id)).filter(|pet| pet.kind == Kind::Pickup);
+        let pet = keeper.of_scroll(&target).ok().flatten().filter(|pet| pet.kind == Kind::Pickup);
         let mut pet = pet.ok_or(INVALID_ITEM)?.clone();
         pet.expires_at = extended(pet.expires_at, unix_now(), reference.params[0] as i64).ok_or(INVALID_ITEM)?;
         bag.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
@@ -416,6 +418,9 @@ fn plan_use(
     if item.stack_size() != 1 || !request.extra.is_empty() {
         return Err(INVALID_ITEM);
     }
+    if owner.status.is_some_and(ActiveStatusEffects::is_action_blocked) {
+        return Err(BUSY);
+    }
     if kind == Kind::Transport {
         may_lead(owner, reference)?;
         if summoned(kind) {
@@ -426,10 +431,9 @@ fn plan_use(
     } else if reference.required_level.is_some_and(|level| owner.level.current_level() < level.get()) {
         return Err(LEVEL_TOO_LOW);
     }
-    if let Some(id) = pet_id(&item) {
-        let pet = keeper.get(id).ok_or(INVALID_ITEM)?;
+    if let Some(pet) = keeper.of_scroll(&item).map_err(|()| INVALID_ITEM)? {
         // An expired pet only comes back to hand over what it still carries.
-        return if pet.expired() && pet.bag.items().next().is_none() { Err(INVALID_ITEM) } else { Ok(Use::Return(id)) };
+        return if pet.expired() && pet.bag.items().next().is_none() { Err(INVALID_ITEM) } else { Ok(Use::Return(pet.id)) };
     }
     let model = reference.linked_skill.as_deref().and_then(|code| WorldData::characters().find_code(code));
     let model = model
@@ -440,9 +444,10 @@ fn plan_use(
         // The client shows no time for a transport, so it has no end.
         Kind::Transport | Kind::Attack => i64::MAX,
     };
+    // This also replaces a stray number. The new pet starts empty.
     let id = loop {
         let id = rand::rng().random_range(1..=i64::MAX as u64);
-        if keeper.get(id).is_none() {
+        if keeper.get(id).is_none() && !keeper.unreadable.contains(&id) {
             break id;
         }
     };
@@ -600,7 +605,7 @@ pub(super) fn valid_name(name: &str) -> bool {
 }
 
 pub(super) fn pet_requests(
-    mut dismissals: MessageReader<PlayerInputEvent<PetDismissRequest>>,
+    mut dismissals: MessageReader<PlayerInputEvent<DismissPet>>,
     mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     mut names: MessageReader<PlayerInputEvent<PetRenameRequest>>,
@@ -612,7 +617,7 @@ pub(super) fn pet_requests(
     pool: Res<DbPool>,
 ) {
     // The client sends one request for transports and one for all other pets.
-    let dismissals = dismissals.read().map(|event| (event.player, event.input.pet, false));
+    let dismissals = dismissals.read().map(|event| (event.player, event.input.unique_id, false));
     let releases = releases.read().map(|event| (event.player, event.input.pet, true));
     for (player, uid, transport) in dismissals.chain(releases) {
         // The riding system answers for its horses.
@@ -636,14 +641,14 @@ pub(super) fn pet_requests(
             if transport {
                 owner.client.send(PetReleaseResponse::Failure { reason });
             } else {
-                owner.client.send(PetDismissResponse::Failure { reason });
+                owner.client.send(DismissPetResult::Failure { reason });
             }
             continue;
         }
         if transport {
             owner.client.send(PetReleaseResponse::Success);
         } else {
-            owner.client.send(PetDismissResponse::Success);
+            owner.client.send(DismissPetResult::Success);
         }
         companions.dismiss(player, uid);
     }
@@ -653,7 +658,8 @@ pub(super) fn pet_requests(
         let pet = owner.keeper.as_deref_mut().filter(|keeper| !keeper.locked);
         let pet = pet.zip(shown).and_then(|(keeper, id)| keeper.get_mut(id));
         let Some(pet) = pet.filter(|pet| pet.kind != Kind::Transport).filter(|_| valid_name(&event.input.name)) else {
-            owner.client.send(PetRenameResponse::Failure { reason: INVALID_ITEM });
+            let reason = if valid_name(&event.input.name) { INVALID_ITEM } else { NAME_NOT_ALLOWED };
+            owner.client.send(PetRenameResponse::Failure { reason });
             continue;
         };
         if pet.name != event.input.name {

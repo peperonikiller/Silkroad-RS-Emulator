@@ -18,6 +18,7 @@ mod management;
 mod net;
 mod persistence;
 mod population;
+mod schema;
 mod server_plugin;
 mod sync;
 mod tasks;
@@ -80,6 +81,19 @@ fn main() {
         .block_on(configuration.database.create_pool())
         .expect("Should be able to create db pool");
 
+    match runtime.block_on(schema::missing_migrations(&db_pool)) {
+        Ok(missing) if missing.is_empty() => {},
+        Ok(missing) => {
+            eprintln!("The database lacks these migrations. Run `cargo run --locked -p silkroad-migrate`, then start the agent again:");
+            missing.iter().for_each(|name| eprintln!("  {name}"));
+            std::process::exit(1);
+        },
+        Err(error) => {
+            eprintln!("The tables of the database could not be read: {error}");
+            std::process::exit(1);
+        },
+    }
+
     let token: String = rng().sample_iter(&Alphanumeric).take(30).map(char::from).collect();
 
     let server_persistence = ServerPersistence::new(db_pool.clone());
@@ -125,11 +139,11 @@ fn main() {
         .add_plugins(TimePlugin)
         .add_plugins(TaskPoolPlugin::default())
         .insert_resource(tasks.clone())
-        .insert_resource(shutdown)
+        .insert_resource(shutdown.clone())
         .insert_resource(cluster_bridge)
         .insert_resource::<CharacterPersistenceResource>(character_persistence.into())
         .insert_resource::<UserPersistenceResource>(user_persistence.clone().into())
-        .insert_resource::<DbPool>(db_pool.into())
+        .insert_resource::<DbPool>(db_pool.clone().into())
         .add_plugins(ServerPlugin::new(configuration.game.clone(), server_id))
         .add_plugins(NetworkPlugin::new(listen_addr, runtime.clone()))
         .add_plugins(ReceivePlugin)
@@ -156,6 +170,11 @@ fn main() {
                 .available_count(configuration.game.max_level),
         )
     });
+    let admin = if rpc_listen_address.ip().is_loopback() {
+        management::admin::routes(server_id, &configuration.game, db_pool, queue.clone(), shutdown, tasks.clone())
+    } else {
+        axum::Router::new()
+    };
     let web = runtime.spawn(WebServer::run(
         server_id,
         user_persistence,
@@ -164,6 +183,7 @@ fn main() {
         token,
         listener,
         world,
+        admin,
     ));
     skrillax_server::management::report_managed_ready();
     let lost_saves = app.world().resource::<persistence::ProgressionWrites>().lost_sessions();

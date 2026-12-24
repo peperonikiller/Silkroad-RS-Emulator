@@ -1,6 +1,6 @@
 # Guild extras
 
-Switch: `guild-extras` under `[game.systems]`. While it is off, the requests on this page are ignored without a reply and rosters look as before.
+Switch: `guild-extras` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply and rosters look as before.
 
 It adds the guild notice, guild points, guild levels, member titles, guild storage, alliances, guild names above characters, the history of spent points, the vote for a new master and the recall scroll. It has not been tested with the official client or against a database yet.
 
@@ -93,7 +93,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - **Alliances.** Both masters stand near each other. The first guild leads. Only its master can invite and expel. If the leading guild leaves, or one guild would remain, the alliance ends. An allied guild cannot be disbanded.
 
 - **Live changes.** A change also reaches the online members of allied guilds, because their alliance page shows the level, the master and the size of each guild. If reading the guild fails, the server tries again after five seconds.
-- **Names.** Every player in view sees the guild name and the title. Joining, leaving, a new title and a new alliance change it at once. The server sent the name in the wrong field before, so no name was visible. While the switch is off the name stays in the wrong field, because the Rust client reads it there. The Rust client must read the guild name before the ID (`src/peers.rs`) before the switch is turned on for its players.
+- **Names.** Every player in view sees the guild name and the title. Joining, leaving, a new title and a new alliance change it at once. The server sent the name in the wrong field before, so no name was visible. While the switch is off the name stays in the wrong field, because the Rust client reads it there. The switch is on by default, so the Rust client shows the title of the member in place of the guild name until it reads the name before the ID.
   A job outfit hides guild and title from everybody. While it is worn no `30FF` or `3100` is sent for that player.
 - **History.** The client text is "[name] has spent [n] GP for [kind]", so the list shows spending only and no gifts. The server records raising the level (kind `5`) and buying an item (kind `6`). The row is part of the same transaction. Spending from before this version is not listed.
 - **Vote for a new master.** A member starts it at the guild manager. It takes 10 minutes, which is in the question that the client shows. Everybody who is in the guild at the start is a candidate and can vote once, also after logging in later. A vote can be changed. During the vote nobody can join, leave, be expelled or change rank or rights. The client has texts for leaving (`4C38`) and expelling (`4C39`). If the members change anyway, for example because a character was deleted, the vote is cancelled. The result is told only after it was stored. The old master becomes a plain member with no rights, as after a transfer.
@@ -141,7 +141,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 
 ## Test with the official client
 
-Use a copy of the database. Turn the switch on and restart the agent.
+Use a copy of the database.
 
 1. Log in with a guild master and two members. Give one of them the notice right. Change the notice with both accounts, then with the third. The third must be refused. Log in again and compare.
 2. Give skill points with a member. Check the skill points, the guild points and the contribution in all three guild windows. Log in again.
