@@ -25,8 +25,8 @@ pub mod reason {
     pub const NO_PERMIT: u16 = 1;
     pub const NAME_UNAVAILABLE: u16 = 0x8407;
     pub const GUILD_NAME_UNAVAILABLE: u16 = 0x8408;
-    /// In a party or listed for party matching.
-    pub const IN_PARTY: u16 = 0x8410;
+    /// In a party, listed for party matching or selling by consignment.
+    pub const ENGAGED: u16 = 0x8410;
     pub const NOT_MASTER: u16 = 0x8412;
 }
 

@@ -27,6 +27,9 @@ The three lists in 3013 replace fields that the server used to call `auto_hp`, `
 - A blocked application gets reason 2C2D: "You cannot submit a request to this party to join it."
 - Letters from the server itself, such as rewards, are not affected.
 
+- A blocked whisper with item links does not bring the items either.
+- Invitations to a union, an alliance, an academy, a stall or a guild recall are not affected. The client has no list for them.
+
 The client saves its blocks for friend, guild and trade invitations and for all chat on the player's computer and applies them there. No message about them reaches the server, so the server has nothing to do.
 
 ## Local choices

@@ -49,6 +49,12 @@ From the client text:
 - Positions are sent once per second.
 - A dead leader cannot ask, accept or leave.
 
+## Other systems and the union
+
+- **Reverse Return list:** the own party only. The client looks each listed member up in the list of its own party (0070D190) without a check. Union members are in another list (00709700), so naming one would stop the client.
+- **Location pin:** the own party only. The client's text says that the pin is shown to party members. `3540` itself does not check anything.
+- **Target support:** neither party nor union matters. It follows whoever is selected.
+
 ## Not handled
 
 - 751A asks to bring a party member into an instance dungeon. The member gets a question with three numbers and a text, and answers it with 751C. The layouts are known (00D48FA0, 00D3C2F0). The server has no instance dungeons, so both requests stay unanswered.

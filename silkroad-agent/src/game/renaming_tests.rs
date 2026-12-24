@@ -7,6 +7,7 @@ use crate::comp::net::Client;
 use crate::comp::npc::NpcMenu;
 use crate::comp::visibility::Visibility;
 use crate::comp::{Health, Mana};
+use crate::game::chest::AccountChest;
 use silkroad_game_base::{GlobalPosition, Heading};
 use silkroad_protocol::inventory::InventoryOperationResult;
 use skrillax_server::{Connection, DetachedPeer};
@@ -41,6 +42,9 @@ fn game() -> Game {
         .init_resource::<ProgressionWrites>()
         .init_resource::<Parties>()
         .init_resource::<Directory>()
+        .init_resource::<Queue>()
+        .init_resource::<Exchanges>()
+        .init_resource::<Stalls>()
         .add_message::<ClientDisconnectedEvent>();
     install(&mut app);
     let place = || Position::new(GlobalPosition(cgmath::Vector3::new(2000.0, 0.0, 2000.0)), Heading(0.0));
@@ -158,15 +162,80 @@ fn unusable_requests_are_refused_without_a_query() {
     }
     game.send(GUILD_NAME, START, None);
     assert_eq!(game.answers(), [RenameResponse::failure(GUILD_NAME, START, reason::NO_PERMIT)]);
-    let player = game.player;
-    let other = game.app.world_mut().spawn_empty().id();
-    *game.app.world_mut().resource_mut::<Parties>() = Parties::for_test(&[player, other], 0);
-    game.send(CHARACTER_NAME, START, None);
-    assert_eq!(game.answers(), [RenameResponse::failure(CHARACTER_NAME, START, reason::IN_PARTY)]);
     game.send(JOB_ALIAS, START, None);
     game.send(CHARACTER_NAME, 4, None);
     assert!(game.answers().is_empty());
     assert_eq!(game.jobs(), 0);
+}
+
+#[test]
+fn a_character_that_is_engaged_keeps_its_name() {
+    type Engage = fn(&mut World, Entity, Entity);
+    let engagements: [Engage; 7] = [
+        |world, player, other| *world.resource_mut::<Parties>() = Parties::for_test(&[player, other], 0),
+        |world, player, other| {
+            world.resource_mut::<Exchanges>().invite(other, player, Duration::from_secs(30)).unwrap();
+        },
+        |world, player, other| {
+            world.resource_mut::<Exchanges>().invite(player, other, Duration::from_secs(30)).unwrap();
+            world.get_mut::<PlayerInventory>(player).unwrap().exchange_held = true;
+        },
+        |world, player, other| {
+            let spot = *world.get::<Position>(player).unwrap();
+            world.insert_resource(Stalls::for_test(player, other, spot));
+            world.get_mut::<PlayerInventory>(player).unwrap().market_held = true;
+        },
+        |world, player, other| {
+            let spot = *world.get::<Position>(player).unwrap();
+            world.insert_resource(Stalls::for_test(other, player, spot));
+        },
+        |world, player, _| {
+            world.entity_mut(player).insert(GuildStorage::for_test(9, AccountChest::default()));
+        },
+        |world, player, _| {
+            world.resource_mut::<Directory>().0.insert(player, (9, "Dawn".into()));
+            world.resource_mut::<Queue>().start_vote(9);
+        },
+    ];
+    for (i, engage) in engagements.into_iter().enumerate() {
+        let mut game = game();
+        // The name was already checked before.
+        game.checked("New");
+        let player = game.player;
+        let other = game.app.world_mut().spawn_empty().id();
+        engage(game.app.world_mut(), player, other);
+        let locked = game.bag().0;
+        for (step, name) in [(CONFIRM, None), (CHECK, Some("New")), (START, None)] {
+            game.send(CHARACTER_NAME, step, name);
+            let refused = RenameResponse::failure(CHARACTER_NAME, step, reason::ENGAGED);
+            assert_eq!(game.answers(), [refused], "case {i}");
+        }
+        assert_eq!((game.jobs(), game.bag()), (0, (locked, 2)), "case {i}");
+    }
+}
+
+#[test]
+fn a_vote_in_another_guild_does_not_matter() {
+    let mut game = game();
+    let player = game.player;
+    let world = game.app.world_mut();
+    world.resource_mut::<Directory>().0.insert(player, (9, "Dawn".into()));
+    world.resource_mut::<Queue>().start_vote(10);
+    game.checked("New");
+}
+
+#[test]
+fn the_guild_is_shown_again_only_after_a_stored_name() {
+    for (outcome, shown) in [(Outcome::Refused(reason::ENGAGED), false), (Outcome::Done, true)] {
+        let mut game = game();
+        let player = game.player;
+        game.app.world_mut().resource_mut::<Directory>().0.insert(player, (9, "Dawn".into()));
+        game.checked("New");
+        assert!(!game.app.world().resource::<Directory>().reloads(9));
+        game.send(CHARACTER_NAME, CONFIRM, None);
+        game.settle(outcome);
+        assert_eq!(game.app.world().resource::<Directory>().reloads(9), shown);
+    }
 }
 
 #[test]
@@ -233,6 +302,13 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
          INSERT INTO personal_mail VALUES(2,'Old'),(3,'Old'),(1,'Taken');
          CREATE TEMP TABLE local_guild(id int,server_id int,name text) ON COMMIT DROP;
          INSERT INTO local_guild VALUES(1,1,'First'),(2,1,'Second');
+         CREATE TEMP TABLE local_guild_spending(id int,guild_id int,name text) ON COMMIT DROP;
+         INSERT INTO local_guild_spending VALUES(1,1,'Old'),(2,1,'Taken'),(3,3,'Old');
+         INSERT INTO local_guild VALUES(3,2,'Abroad');
+         CREATE TEMP TABLE consignment_listings(seller_id int,sold bool) ON COMMIT DROP;
+         INSERT INTO consignment_listings VALUES(1,true),(2,false);
+         CREATE TEMP TABLE local_guild_storage(guild_id int,holder int,held_until timestamptz) ON COMMIT DROP;
+         INSERT INTO local_guild_storage VALUES(1,1,now()+interval '1 minute');
          CREATE TEMP TABLE local_guild_member(guild_id int,character_id int,grade int) ON COMMIT DROP;
          INSERT INTO local_guild_member VALUES(1,1,3),(1,2,1);",
     )
@@ -240,6 +316,15 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
     .await?;
     let live = bag(&[(20, ticket(1, Kind::Character.permits()[0], 2))]);
     let permit = || Kind::Character.permit(&live).unwrap();
+    // A sold listing whose gold is still there counts, and so does the lease
+    // of the guild storage until it runs out.
+    let engaged = Some(reason::ENGAGED);
+    assert_eq!(refusal(&mut tx, Kind::Character, 1, "").await?, engaged);
+    sqlx::query("DELETE FROM consignment_listings WHERE seller_id=1").execute(&mut *tx).await?;
+    assert_eq!(write(&mut tx, Kind::Character, 1, "New", permit()).await?, Outcome::Refused(reason::ENGAGED));
+    sqlx::query("UPDATE local_guild_storage SET held_until=now()").execute(&mut *tx).await?;
+    assert_eq!(refusal(&mut tx, Kind::Character, 1, "").await?, None);
+    assert_eq!(refusal(&mut tx, Kind::Character, 2, "").await?, engaged);
     assert_eq!(write(&mut tx, Kind::Character, 1, "New", permit()).await?, Outcome::Reload, "no stored permit");
     sqlx::query("INSERT INTO character_items VALUES(1,$1,1,2)")
         .bind(i16::from(silkroad_agent_persistence::storage_slot(20)))
@@ -255,6 +340,9 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
     let senders: Vec<String> =
         sqlx::query_scalar("SELECT sender FROM personal_mail ORDER BY recipient").fetch_all(&mut *tx).await?;
     assert_eq!(senders, ["Taken", "Elsewhere", "Old"]);
+    let spenders: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM local_guild_spending ORDER BY id").fetch_all(&mut *tx).await?;
+    assert_eq!(spenders, ["Elsewhere", "Taken", "Old"]);
 
     assert_eq!(refusal(&mut tx, Kind::Guild, 2, "").await?, Some(reason::NOT_MASTER));
     assert_eq!(refusal(&mut tx, Kind::Guild, 1, "").await?, None);

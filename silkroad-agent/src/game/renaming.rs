@@ -1,10 +1,13 @@
 //! Change the name of a character or a guild for a permit, at an NPC. The name
 //! is checked when it is typed and again in the transaction that takes the
 //! permit and changes it.
+use super::exchange::Exchanges;
+use super::guild_storage::GuildStorage;
 use super::party::{Parties, PartyPeer, PartyPeerItem};
 use super::spend_item::Spend;
+use super::stall::Stalls;
 use super::target::{Target, MAX_TARGET_DISTANCE};
-use crate::chat::guild::{self, Directory};
+use crate::chat::guild::{self, Directory, Queue};
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::npc::NPC;
 use crate::comp::pos::Position;
@@ -105,7 +108,7 @@ struct Job {
     name: String,
     /// Taken in the last step. The bag is locked meanwhile.
     permit: Option<Spend>,
-    /// Renamed in the last step.
+    /// The guild that shows the new name. Set in the last step.
     guild: Option<u32>,
     result: Receiver<Outcome>,
 }
@@ -129,6 +132,20 @@ async fn refusal(db: &mut PgConnection, kind: Kind, actor: u32, name: &str) -> R
         .await?;
         if !master {
             return Ok(Some(reason::NOT_MASTER));
+        }
+    }
+    if kind == Kind::Character {
+        // A sold listing still holds gold for this seller. The storage lease
+        // shows the name of its holder to the other members.
+        let engaged: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM consignment_listings WHERE seller_id=$1)
+                 OR EXISTS(SELECT 1 FROM local_guild_storage WHERE holder=$1 AND held_until>now())",
+        )
+        .bind(actor as i32)
+        .fetch_one(&mut *db)
+        .await?;
+        if engaged {
+            return Ok(Some(reason::ENGAGED));
         }
     }
     if name.is_empty() {
@@ -193,6 +210,15 @@ async fn write(
             .bind(name)
             .execute(&mut *db)
             .await?;
+            // The list of spent guild points keeps names too.
+            sqlx::query(
+                "UPDATE local_guild_spending s SET name=$2 FROM characters me,local_guild g
+                  WHERE me.id=$1 AND g.id=s.guild_id AND g.server_id=me.server_id AND s.name=me.charname",
+            )
+            .bind(actor as i32)
+            .bind(name)
+            .execute(&mut *db)
+            .await?;
             sqlx::query("UPDATE characters SET charname=$2 WHERE id=$1 AND deletion_end IS NULL")
         },
         Kind::Guild => sqlx::query(
@@ -238,13 +264,33 @@ struct Store<'w> {
     pool: Res<'w, DbPool>,
 }
 
+/// What a character can be in the middle of while others see the name.
+#[derive(SystemParam)]
+struct Engagements<'w, 's> {
+    parties: Res<'w, Parties>,
+    exchanges: Res<'w, Exchanges>,
+    stalls: Res<'w, Stalls>,
+    guilds: Res<'w, Directory>,
+    votes: Res<'w, Queue>,
+    rooms: Query<'w, 's, (), With<GuildStorage>>,
+}
+
+impl Engagements<'_, '_> {
+    fn any(&self, player: Entity) -> bool {
+        self.parties.engaged(player)
+            || self.exchanges.busy(player)
+            || self.stalls.others_inside(player).is_some()
+            || self.rooms.contains(player)
+            || self.guilds.0.get(&player).is_some_and(|guild| self.votes.votes(guild.0))
+    }
+}
+
 type Bag = (&'static mut PlayerInventory, Option<&'static Target>);
 
 fn requests(
     config: Res<GameConfig>,
     mut renames: ResMut<Renames>,
-    parties: Res<Parties>,
-    guilds: Res<Directory>,
+    engagements: Engagements,
     players: Query<PartyPeer>,
     mut bags: Query<Bag>,
     npcs: Query<(&GameEntity, &Position, &NPC)>,
@@ -268,9 +314,17 @@ fn requests(
         if !config.systems.renaming
             || !nearby
             || !peer.ready()
-            || bag.busy()
             || renames.jobs.iter().any(|job| job.player == event.player)
         {
+            continue;
+        }
+        // A trade or a stall also locks the bag, but has an answer.
+        if kind == Kind::Character && engagements.any(event.player) {
+            renames.checked.remove(&event.player);
+            peer.client.send(RenameResponse::failure(input.kind, input.step, reason::ENGAGED));
+            continue;
+        }
+        if bag.busy() {
             continue;
         }
         let (character, account) = (peer.player.character.id, peer.player.user.id);
@@ -288,8 +342,6 @@ fn requests(
         let permit = kind.permit(&bag);
         let refused = if permit.is_none() {
             Some(reason::NO_PERMIT)
-        } else if kind == Kind::Character && parties.engaged(event.player) {
-            Some(reason::IN_PARTY)
         } else if input.step != START && !kind.accepts(&name) {
             Some(kind.unavailable())
         } else {
@@ -308,7 +360,7 @@ fn requests(
         } else {
             store.writes.enqueue(&store.tasks, account, check(pool, kind, character, name.clone()))
         };
-        let guild = guilds.0.get(&event.player).filter(|_| permit.is_some() && kind == Kind::Guild).map(|own| own.0);
+        let guild = engagements.guilds.0.get(&event.player).filter(|_| permit.is_some()).map(|own| own.0);
         let job = Job { player: event.player, character, kind, step: input.step, name, permit, guild, result };
         renames.jobs.push(job);
     }
@@ -335,7 +387,8 @@ fn settle(
         if job.permit.is_some() && outcome == Outcome::Done {
             tracing::info!(character = job.character, kind = ?job.kind, name = job.name, "Name changed");
         }
-        if let Some(guild) = job.guild {
+        let stored = matches!(outcome, Outcome::Done | Outcome::Reload);
+        if let Some(guild) = job.guild.filter(|_| stored) {
             // Members see the new name even if the master has left meanwhile.
             guilds.reload(guild);
         }

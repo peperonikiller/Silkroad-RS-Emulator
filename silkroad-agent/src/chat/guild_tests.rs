@@ -625,3 +625,54 @@ fn members_of_a_renamed_guild_are_read_again() {
     read.sort_unstable_by_key(|(entity, _)| people.iter().position(|person| person == entity));
     assert_eq!(read, [(people[0], REFRESH), (people[1], REFRESH)]);
 }
+
+#[test]
+fn a_new_guild_name_reaches_members_and_allies() {
+    use silkroad_protocol::guild_extras::{AllianceGuild, AllianceInfo};
+
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let mut config = crate::config::GameConfig::default();
+    config.systems.guild_extras = true;
+    app.insert_resource(config);
+    let (member, member_peer) = join(&mut app, 1, "One");
+    let (ally, ally_peer) = join(&mut app, 2, "Two");
+    for player in [member, ally] {
+        app.world_mut().resource_mut::<Queue>().last.insert(player, default());
+    }
+    let states = |name: &str| -> States {
+        let row = |id: u32, name: &str| AllianceGuild {
+            id,
+            name: name.into(),
+            level: 2,
+            master: format!("P{id}"),
+            model: 1907,
+            members: 1,
+        };
+        let info = AllianceInfo { id: 1, emblem: 0, leader: 9, guilds: vec![row(9, name), row(10, "Ally")] };
+        [(1, 9, name), (2, 10, "Ally")]
+            .map(|(id, guild_id, own)| {
+                let (mut state, rows, _) = guild(id);
+                state.status.clear();
+                state.guild = guild_id;
+                state.name = own.into();
+                let person = Person { name: format!("P{id}"), contribution: 0, title: String::new() };
+                let people = [(id, person)].into();
+                (id as i32, (state, rows, Sheet { guild: guild_id, alliance: Some(info.clone()), people, ..default() }))
+            })
+            .into()
+    };
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states("Old"));
+    app.update();
+    opcodes(&member_peer);
+    opcodes(&ally_peer);
+
+    app.world_mut().resource_mut::<Directory>().reload(9);
+    app.update();
+    let queue = app.world().resource::<Queue>();
+    assert_eq!((queue.active_op, &queue.syncing), (SYNC, &vec![9]), "one read that includes the allies");
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states("New"));
+    assert_eq!(app.world().resource::<Directory>().0[&member], (9, "New".into()));
+    assert_eq!(received::<GuildRoster>(&member_peer)[0].name, "New");
+    assert_eq!(opcodes(&ally_peer), [0x34b3, 0x3101, 0x34b4, 0x3102]);
+}

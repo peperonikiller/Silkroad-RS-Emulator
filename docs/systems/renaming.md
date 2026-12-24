@@ -34,29 +34,33 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - The name is checked in step 2 and again in step 3. In step 3 the permit is taken and the name changed in one transaction.
 - Character names follow the rules for new characters. A name must be unique on the server, also against characters that are being deleted. Guild names follow the rules for new guilds, with at most 12 characters because the window takes no more.
 - A player in a party, listed for party matching or with an open invitation cannot change the character name.
+- The same is true while the character has consignment listings. The transaction checks this again. A sold listing counts until its gold is collected.
 - Only the name from the last check can be confirmed, once. The NPC must be selected and close.
 - If the result of the transaction is unknown, the bag stays locked and the player is disconnected.
 
 ## Where names are used
 
 - Letters store the name of the sender. They are changed in the same transaction, so that an answer reaches the right player.
-- Friends, guild members, block lists and academies are stored by character ID and need no change.
-- Guild members who are online get the guild list again with the new guild name.
+- The list of spent guild points stores the name of the spender. It is changed in the same transaction.
+- Friends, guild members, block lists, academies, votes and consignment listings are stored by character ID and need no change. Alliances are stored by guild ID.
+- Guild members who are online get the guild list again with the new name of the guild or of the member. With `guild-extras` on, the allied guilds get it too, and players nearby see the new guild name at once (`30FF`). During a vote for a new master the list waits until the vote ends.
 
 ## Local choices
 
 - After a character name change the server ends the session. No message is known that renames a character in a running client. The next login shows the new name everywhere.
+- A trade, an own or visited stall, the open guild storage and a vote for a new master in the own guild also stop a character name change. They use error 8410, whose text names only the party, party matching and consignment. After a crash the storage lease can stop it for up to five minutes.
+- A guild can be renamed during a vote.
 - Changing only upper and lower case of the own name is allowed.
 - If the database fails, the player sees the text for an unavailable name.
-- Requests from a dead player, from too far away or during a trade get no answer, because the client has no text for them.
+- Requests from a dead player, from too far away or while the bag is being saved get no answer, because the client has no text for them.
 
 ## Known gaps
 
 - Friends who are online see the old name until their next login.
-- Players nearby see the old guild name until the member leaves their view.
+- Academy members who are online see the old name until the academy list is sent again.
+- With `guild-extras` off, players nearby see the old guild name until the member leaves their view.
 - Kind 4, the job alias. The server has no aliases, so the NPC does not offer it and requests stay unanswered.
 - The errors for job suits, guild wars and fortresses, because the server has none of them yet.
-- Consignment sales do not stop a name change. This has to be added when both systems are together.
 
 ## Test with the official client
 
@@ -65,4 +69,5 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 3. Enter a free name and refuse the question. The permit must stay.
 4. Do it again and agree. The session ends. The character list and the world must show the new name, and one permit must be gone.
 5. Answer a letter that the character sent before. It must arrive.
-6. Repeat with `ITEM_MALL_CHANGE_GUILD` as guild master with a second member online. Both guild windows must show the new name without a new login.
+6. Repeat with `ITEM_MALL_CHANGE_GUILD` as guild master with a second member online. Both guild windows must show the new name without a new login. With `guild-extras` on, a third player nearby must see it above both characters.
+7. Register an item for consignment and try the character name change. The client must refuse it. Take the item back and try again.

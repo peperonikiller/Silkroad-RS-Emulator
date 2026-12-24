@@ -21,6 +21,7 @@ The triage document counts `7539` as part of the fortress war. It is the locatio
 - The Reverse Return window lists the other members of the party with the region they are in. The move button is off for a member who is dead, loading, in a dungeon or in a closed region.
 - The scroll itself still checks the chosen member when it is used.
 - Without a party the list is empty.
+- Both cover the own party and not its union. See `party_extras.md`.
 
 ## Inferred
 
