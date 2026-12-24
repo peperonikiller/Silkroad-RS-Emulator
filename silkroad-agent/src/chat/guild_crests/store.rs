@@ -84,15 +84,14 @@ pub(super) async fn write(
     Ok(if item.write(db, actor).await? { Outcome::Done } else { Outcome::Reload })
 }
 
-/// The answers to 766C. Empty when there is no such crest.
-pub(super) async fn picture(pool: PgPool, kind: Kind, id: i32) -> Result<Vec<CrestReply>, sqlx::Error> {
-    read(&mut *pool.acquire().await?, kind, id).await
+/// The answer to 766C, if there is such a crest.
+pub(super) async fn picture(pool: PgPool, kind: Kind, guild: i32) -> Result<Option<CrestReply>, sqlx::Error> {
+    read(&mut *pool.acquire().await?, kind, guild).await
 }
 
-pub(super) async fn read(db: &mut PgConnection, kind: Kind, id: i32) -> Result<Vec<CrestReply>, sqlx::Error> {
-    // The client files the picture under the name of a guild that it knows, so
-    // an alliance needs one answer for each of its guilds.
-    let rows: Vec<(i32, Vec<u8>, String)> = sqlx::query_as(match kind {
+pub(super) async fn read(db: &mut PgConnection, kind: Kind, guild: i32) -> Result<Option<CrestReply>, sqlx::Error> {
+    // The client files the picture under the name of the guild that it asked for.
+    let row: Option<(i32, Vec<u8>, String)> = sqlx::query_as(match kind {
         Kind::Guild => {
             "SELECT c.number, c.pixels, g.name::text FROM local_guild_crest c JOIN local_guild g ON g.id = c.guild_id
              WHERE c.guild_id = $1"
@@ -100,17 +99,14 @@ pub(super) async fn read(db: &mut PgConnection, kind: Kind, id: i32) -> Result<V
         Kind::Alliance => {
             "SELECT c.number, c.pixels, g.name::text FROM local_alliance_crest c
              JOIN local_alliance_guild p ON p.alliance_id = c.alliance_id JOIN local_guild g ON g.id = p.guild_id
-             WHERE c.alliance_id = $1 ORDER BY g.id LIMIT 8"
+             WHERE p.guild_id = $1"
         },
     })
-    .bind(id)
-    .fetch_all(db)
+    .bind(guild)
+    .fetch_optional(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(number, pixels, guild)| {
-            let pixels = <[u8; CREST_BYTES]>::try_from(pixels).ok()?;
-            Some(CrestReply::Success { kind: kind.wire(), number: number as u32, pixels, guild })
-        })
-        .collect())
+    Ok(row.and_then(|(number, pixels, guild)| {
+        let pixels = <[u8; CREST_BYTES]>::try_from(pixels).ok()?;
+        Some(CrestReply::Success { kind: kind.wire(), number: number as u32, pixels, guild })
+    }))
 }

@@ -1,6 +1,7 @@
 //! Guild wars, switch `guild-wars`. One master asks, the other one agrees, and
 //! then the members of both guilds may fight each other until time, points or a
 //! master ends the war. Nothing is at stake and nobody loses items or EXP.
+mod stale;
 mod store;
 
 use super::guild::{Directory, Queue};
@@ -187,6 +188,7 @@ fn enabled(config: Res<GameConfig>) -> bool {
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Wars>()
+        .init_resource::<stale::Unanswered>()
         .add_message::<EntityDeath>()
         .add_message::<PlayerInputEvent<WarRequest>>()
         .add_message::<PlayerInputEvent<WarEndRequest>>()
@@ -194,7 +196,7 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<WarRewardQuestion>>()
         .add_systems(
             Update,
-            (settle, answers, declare, open_questions, surrender, rewards, kills, clock, publish, contests)
+            (settle, stale::watch, answers, declare, open_questions, surrender, rewards, kills, clock, publish, contests)
                 .chain()
                 .after(super::guild::handle)
                 .run_if(enabled),
@@ -388,6 +390,7 @@ fn declare(
     queue: Res<Queue>,
     visitors: Visitors,
     prompts: Prompts,
+    unanswered: Res<stale::Unanswered>,
     models: Query<&GameEntity>,
     clients: Query<&Client>,
 ) {
@@ -418,6 +421,7 @@ fn declare(
             if visitors.check(master, None).is_err()
                 || queue.is_local(master)
                 || prompts.open(&directory, master)
+                || unanswered.blocks(master, now)
                 || directory.4.values().any(pending)
                 || wars.asked.iter().any(|(asked, offer)| *asked == master || pending(offer))
                 || !wars.attempts.allow(account, now)

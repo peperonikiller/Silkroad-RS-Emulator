@@ -358,6 +358,7 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         include_str!("../../../../migrations/20261227000018_guild_election_winner.sql"),
         include_str!("../../../../migrations/20261229000014_guild_roles.sql"),
         include_str!("../../../../migrations/20261229000015_guild_crests.sql"),
+        include_str!("../../../../migrations/20261229000026_fortress.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
@@ -416,6 +417,12 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(apply(&mut tx, 1, 1, &role(2, 0)).await?, Err(NO_ROLE));
     assert_eq!(apply(&mut tx, 1, 1, &role(2, 3)).await?, Err(NOT_DONE));
     assert_eq!(apply(&mut tx, 1, 1, &role(2, 4)).await?, Err(NO_FORTRESS));
+    let own = "INSERT INTO local_fortress(server_id,fortress_id,guild_id) VALUES (1,1,2),(1,3,NULL)";
+    sqlx::query(own).execute(&mut *tx).await?;
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 4)).await?, Err(NO_FORTRESS), "another guild owns it");
+    sqlx::query("UPDATE local_fortress SET guild_id=1 WHERE fortress_id=3").execute(&mut *tx).await?;
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 4)).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 0)).await?, Ok(vec![1]));
     assert_eq!(apply(&mut tx, 1, 1, &role(2, 1)).await?, Ok(vec![1]));
     assert_eq!(apply(&mut tx, 1, 1, &role(2, 2)).await?, Err(HAS_ROLE));
     assert_eq!(apply(&mut tx, 1, 1, &role(3, 1)).await?, Err(ROLE_TAKEN));

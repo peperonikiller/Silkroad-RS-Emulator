@@ -11,14 +11,14 @@ Claude · Handoff · Part of [the remaining systems](2026-12-23-2215-claude-rema
 ## Changes
 
 - [Guild wars](../docs/systems/guild-wars.md): declaration, answer, fights between the two guilds, score, end. Only without a stake of gold.
-- [Guild roles](../docs/systems/guild-roles.md): commander, deputy and engineer. Three more roles wait for the fortress war.
+- [Guild roles](../docs/systems/guild-roles.md): commander, deputy and engineer. Three more roles need a fortress of the guild.
 - [Guild crests](../docs/systems/guild-crests.md): register, delete and show, for guilds and alliances.
 - [Mercenaries](../docs/systems/mercenaries.md): not built, the known facts are listed.
 - The roster is sent again after a teleport, because the client clears its guild window there.
 
 ## Verification
 
-- Agent and protocol tests ran, see the hand-over of the branch for the totals. `every_migration_of_these_systems_is_looked_for` fails until its range includes the new migrations.
+- Agent tests: 599 passed, 94 ignored. Protocol tests on the base `e0832e3`: one failure, `standard_merchant_target_has_shop_bit_without_flag_war_or_tax`, from the fortress merge and already corrected by `d21509a` on `feature/remaining-systems`.
 - The SQL and the migrations `20261229000013` to `20261229000015` have not run against a database. The tests `wars_are_stored_once_and_closed_once`, `crest_and_item_are_stored_together`, `guild_transactions` and `succession_founding_and_audience` cover them and need one.
 - Official client: not tested. Rust client: not tested.
 
@@ -26,4 +26,4 @@ Claude · Handoff · Part of [the remaining systems](2026-12-23-2215-claude-rema
 
 1. Run the ignored database tests, then the migrations. The agent does not start without them.
 2. Follow the test script at the end of each page with the official client.
-3. Owner decisions: whether a war can have gold at stake, and how many points a kill is worth.
+3. Owner decisions: whether a war can have gold at stake, how many points a kill is worth, and whether an unlimited war ends by itself. Recommended: after at most 30 days.

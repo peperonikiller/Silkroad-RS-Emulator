@@ -13,7 +13,7 @@ A guild master registers a picture with an item. Clients ask for pictures that t
 | `B04C` | Reply | as for every other item. The client shows its own text for the success | Read | |
 | `3257` kind `1` | Push | u8 kind, u32 guild, text guild name, u32 crest number | Read | `00DE3310` |
 | `3257` kind `2` | Push | u8 kind, u32 alliance, u8 count and texts of the guild names, u32 crest number | Read | `00DE3310` |
-| `766C` | Request | u8 `1` guild or `2` alliance, u32 guild or alliance | Read | `009C2970` |
+| `766C` | Request | u8 `1` guild or `2` alliance, u32 guild. It is the guild for both kinds, never the alliance | Read | `009C2970`, `009C2D9D`, `009C2C1A` |
 | `B66C` | Reply | u8 `1`, u8 kind, u32 crest number, 256 bytes, text guild name | Read. Any other first byte is ignored | `00DC7F70` |
 | `3101`, `3102`, `30FF`, spawn | Push | They carry the crest numbers, 0 for none | Read | `00712190`, `007116F0`, `00DB69E0`, `00A114E0` |
 
@@ -39,12 +39,14 @@ Parameters: target 1 guild or 2 alliance, action 1 register or 2 delete. The gui
 - Every picture gets a new number, so no client shows an old file.
 - Members get the new number at once with `3257`, and players nearby with `30FF`.
 - `766C` is answered from the database without waiting in the game loop. Anybody can ask for any crest, because everybody can see it. A crest that does not exist gets no answer.
-- An alliance crest is sent once for each allied guild, because the client looks for a guild name that it knows (`009C2760`).
+- The request for an alliance crest names one guild. The answer has the crest of its alliance and the name of that guild, because the client looks for this name (`009C2760`).
+- The client stores the crest number before it asks and does not ask for the same number again (`009C2970`). So a request above the limit waits, and a read that failed is repeated.
 - The crest disappears with its guild or alliance.
 
 ## Local choices
 
-- An account can use two crest items in a row and then one in five seconds. It can ask for 60 pictures at once and then for two in a second.
+- An account can use two crest items in a row and then one in five seconds. It gets 60 pictures at once and then two in a second. Up to 256 more requests wait for each player, each crest once. Requests above that are dropped.
+- A picture is read up to four times, five seconds apart, when the database fails.
 - All refusals use the general item text `1803`, or `181E` while the bag is busy. The client checks the common mistakes itself.
 - The server does not judge what a picture shows. To remove one, delete its row in `local_guild_crest` or `local_alliance_crest` and restart the agent.
 
@@ -61,4 +63,4 @@ Parameters: target 1 guild or 2 alliance, action 1 register or 2 delete. The gui
 3. Log in with a client that has never seen it. It must load the picture.
 4. Use a second register item without deleting the old crest. The item must stay.
 5. Delete the crest and register another picture. Every client must show the new one.
-6. Repeat it with item 9270 as the master of the leading guild, then as the master of another allied guild. The second one must be refused.
+6. Repeat it with item 9270 as the master of the leading guild, then as the master of another allied guild. The second one must be refused. The crest must appear above the members of every allied guild.

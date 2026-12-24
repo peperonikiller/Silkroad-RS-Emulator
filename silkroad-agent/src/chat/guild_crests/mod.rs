@@ -20,7 +20,7 @@ use silkroad_definitions::TypeId;
 use silkroad_game_base::{Inventory, SpawningState};
 use silkroad_protocol::guild_crest::*;
 use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
-use std::collections::HashSet;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 use store::Outcome;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -33,6 +33,11 @@ const BUSY: u16 = 0x181e;
 const PICTURE_BURST: u32 = 60;
 const PICTURE_INTERVAL: Duration = Duration::from_millis(500);
 const OPEN_READS: usize = 64;
+/// How many pictures can wait for each player.
+const MAX_WAITING: usize = 256;
+/// How often a picture is read when the database fails.
+const MAX_READS: u8 = 4;
+const READ_AGAIN: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
@@ -96,14 +101,24 @@ struct Job {
 
 struct Reading {
     player: Entity,
-    crest: (Kind, u32),
-    result: Receiver<Result<Vec<CrestReply>, sqlx::Error>>,
+    /// The picture and the guild that the client named.
+    crest: (Kind, i32),
+    reads: u8,
+    result: Receiver<Result<Option<CrestReply>, sqlx::Error>>,
+}
+
+/// A picture that is not being read yet.
+struct Wanted {
+    crest: (Kind, i32),
+    reads: u8,
+    from: Duration,
 }
 
 #[derive(Resource)]
 struct Crests {
     jobs: Vec<Job>,
     readings: Vec<Reading>,
+    waiting: HashMap<Entity, VecDeque<Wanted>>,
     pictures: Throttle,
     attempts: Throttle,
 }
@@ -113,6 +128,7 @@ impl Default for Crests {
         Crests {
             jobs: Vec::new(),
             readings: Vec::new(),
+            waiting: HashMap::new(),
             pictures: Throttle::new(PICTURE_BURST, PICTURE_INTERVAL),
             attempts: Throttle::new(2, Duration::from_secs(5)),
         }
@@ -224,8 +240,8 @@ fn settle(
     }
 }
 
-/// 766C. The client draws nothing until the answer comes, so an unknown crest
-/// needs no answer.
+/// 766C. The client asks once for each new crest number and never again, so a
+/// request waits when it cannot be read at once. An unknown crest gets no answer.
 fn show(
     mut requests: MessageReader<PlayerInputEvent<CrestRequest>>,
     mut crests: ResMut<Crests>,
@@ -234,35 +250,48 @@ fn show(
     pool: Res<DbPool>,
     time: Res<Time>,
 ) {
-    crests.readings.retain_mut(|reading| {
-        let replies = match reading.result.try_recv() {
+    let now = time.elapsed();
+    let Crests { readings, waiting, pictures, .. } = &mut *crests;
+    readings.retain_mut(|reading| {
+        let picture = match reading.result.try_recv() {
             Err(TryRecvError::Empty) => return true,
-            Err(TryRecvError::Closed) => Vec::new(),
-            Ok(replies) => {
-                replies.inspect_err(|error| tracing::error!(%error, "Crest was not read")).unwrap_or_default()
-            },
+            Err(TryRecvError::Closed) => None,
+            Ok(picture) => picture.inspect_err(|error| tracing::error!(%error, "Crest was not read")).ok(),
         };
-        if let Ok((client, _)) = players.get(reading.player) {
-            replies.into_iter().for_each(|reply| client.send(reply));
+        match (picture, players.get(reading.player)) {
+            (Some(Some(reply)), Ok((client, _))) => client.send(reply),
+            (None, Ok(_)) if reading.reads < MAX_READS => {
+                let again = Wanted { crest: reading.crest, reads: reading.reads, from: now + READ_AGAIN };
+                waiting.entry(reading.player).or_default().push_back(again);
+            },
+            _ => {},
         }
         false
     });
-    let mut asked: HashSet<_> = crests.readings.iter().map(|reading| (reading.player, reading.crest)).collect();
     for event in requests.read() {
-        let (Ok((_, player)), Some(kind)) = (players.get(event.player), Kind::of(event.input.kind)) else { continue };
-        let Ok(id) = i32::try_from(event.input.id) else { continue };
-        let crest = (kind, event.input.id);
-        if id == 0
-            || crests.readings.len() >= OPEN_READS
-            || asked.contains(&(event.player, crest))
-            || !crests.pictures.allow(player.user.id, time.elapsed())
-        {
-            continue;
+        let (true, Some(kind)) = (players.contains(event.player), Kind::of(event.input.kind)) else { continue };
+        let Some(guild) = i32::try_from(event.input.guild).ok().filter(|guild| *guild != 0) else { continue };
+        let crest = (kind, guild);
+        let queue = waiting.entry(event.player).or_default();
+        let known = queue.iter().any(|wanted| wanted.crest == crest)
+            || readings.iter().any(|reading| reading.player == event.player && reading.crest == crest);
+        if !known && queue.len() < MAX_WAITING {
+            queue.push_back(Wanted { crest, reads: 0, from: now });
         }
-        asked.insert((event.player, crest));
-        let result = tasks.create_task(store::picture((**pool).clone(), kind, id));
-        crests.readings.push(Reading { player: event.player, crest, result });
     }
+    waiting.retain(|entity, queue| {
+        let Ok((_, player)) = players.get(*entity) else { return false };
+        while readings.len() < OPEN_READS {
+            let Some(next) = queue.iter().position(|wanted| wanted.from <= now) else { break };
+            if !pictures.allow(player.user.id, now) {
+                break;
+            }
+            let Some(Wanted { crest, reads, .. }) = queue.remove(next) else { break };
+            let result = tasks.create_task(store::picture((**pool).clone(), crest.0, crest.1));
+            readings.push(Reading { player: *entity, crest, reads: reads + 1, result });
+        }
+        !queue.is_empty()
+    });
 }
 
 #[cfg(test)]

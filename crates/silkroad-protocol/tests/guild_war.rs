@@ -36,7 +36,7 @@ fn requests_match_the_client_writers() {
     assert_eq!((role.member, role.role), (17, role::DEPUTY));
     // 009C2970
     let crest = read::<CrestRequest>(&[2, 9, 0, 0, 0]);
-    assert_eq!((crest.kind, crest.id), (ALLIANCE_CREST, 9));
+    assert_eq!((crest.kind, crest.guild), (ALLIANCE_CREST, 9));
 }
 
 #[test]

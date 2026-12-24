@@ -153,6 +153,39 @@ fn a_refusal_or_no_answer_reaches_the_asking_master() {
     assert!(wars.beginning.is_empty() && wars.open.is_empty());
 }
 
+/// An old dialog must not agree to a war, whichever system asked.
+#[test]
+fn an_unanswered_question_keeps_war_questions_away() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let players = two(&mut app);
+    let ((asker, peer), other) = (&players[0], players[1].0);
+    let declared = |app: &mut App| {
+        declare_on(app, *asker, "Dusk", FREE);
+        reply(peer)
+    };
+    // A war question that expired. The refusal costs no attempt.
+    assert_eq!(declared(&mut app), 0);
+    advance(&mut app, PROMPT_TIMEOUT.as_secs());
+    assert_eq!(declared(&mut app), BUSY, "just expired");
+    advance(&mut app, stale::QUIET.as_secs() - 1);
+    assert_eq!(declared(&mut app), BUSY);
+    advance(&mut app, 1);
+    assert_eq!(declared(&mut app), 0);
+    // An answer closes the dialog, so the next question can follow at once.
+    answer(&mut app, other, false);
+    assert_eq!(declared(&mut app), 0);
+    answer(&mut app, other, false);
+    advance(&mut app, 60);
+    // The question of another system, which disappears without an answer.
+    app.world_mut().resource_mut::<crate::game::party::Parties>().ask_for_test(other, true);
+    assert_eq!(declared(&mut app), BUSY, "still open");
+    app.world_mut().resource_mut::<crate::game::party::Parties>().ask_for_test(other, false);
+    assert_eq!(declared(&mut app), BUSY, "just gone");
+    advance(&mut app, stale::QUIET.as_secs());
+    assert_eq!(declared(&mut app), 0);
+}
+
 #[test]
 fn bad_declarations_are_refused() {
     let runtime = Arc::new(Runtime::new().unwrap());

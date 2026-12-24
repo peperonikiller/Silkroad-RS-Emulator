@@ -42,6 +42,7 @@ A new roster removes every war from the client (`0070E790`), and `3109` asserts 
 
 - Only a guild master can declare, agree and give up. The rank of both is checked again in the transaction that starts the war.
 - The other master must be online and able to answer, without another open question. After 30 seconds the question counts as not answered.
+- The client gets no message when a question expires, so an old dialog may stay open. Its answer names no question and could agree to a war by mistake. So a master gets no war question for 60 seconds after any question of the party, union party, academy, guild, exchange, revival or war ended without an answer. That the dialog stays open is suspected, not seen.
 - A guild cannot be at war with an ally or twice with the same guild. Two guilds at war cannot form an alliance.
 - **Fights.** While the war runs, the members of the two guilds can hurt each other outside towns without free PvP. All of this goes through `hostile_action_allowed`. Nobody loses items or EXP. A member in a job outfit does not take part, because the outfit hides the guild.
 - **Score.** A kill gives points to the guild of the killer. All members with a roster see it. The score is written to the database in the background.
@@ -53,7 +54,7 @@ A new roster removes every war from the client (`0070E790`), and `3109` asserts 
 
 | Error | When |
 | --- | --- |
-| `4C06` | The other master has another question open or is loading, too many attempts, or the stored wars are not read yet |
+| `4C06` | The other master has another question open, left one unanswered in the last 60 seconds or is loading, too many attempts, or the stored wars are not read yet |
 | `4C1B` | The terms are not possible or gold is at stake, or the declaration failed |
 | `4C1E` | Not the guild master |
 | `4C25` | No member of a guild with this name is online |
@@ -70,6 +71,10 @@ A new roster removes every war from the client (`0070E790`), and `3109` asserts 
 - An account can declare three times in a row and then once in five seconds.
 - A draw has the winner 0. The client then tells both guilds that they lost, because it has no text for a draw.
 - Giving up is not stored. After a restart in that minute the war goes on and the master can give up again.
+
+## Open decision of the owner
+
+- **Wars without an end.** The client offers an unlimited war, also without a limit of points. It runs on for as long as both masters stay away, because only they can give up. The server allows this for now. Recommendation: end every war after at most 30 days, with the higher score as the winner.
 
 ## Unknown
 

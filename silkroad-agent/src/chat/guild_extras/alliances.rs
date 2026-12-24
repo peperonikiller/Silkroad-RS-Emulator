@@ -33,6 +33,18 @@ impl Prompts<'_> {
             || self.exchanges.busy(player)
             || self.revivals.has_prompt(player, self.time.elapsed())
     }
+
+    /// Like `open`, but an exchange that is under way is not a question.
+    pub(in crate::chat) fn asked(&self, directory: &Directory, player: Entity) -> bool {
+        directory.has_prompt(player)
+            || self.parties.has_prompt(player)
+            || self.exchanges.has_prompt(player)
+            || self.revivals.has_prompt(player, self.time.elapsed())
+    }
+
+    pub(in crate::chat) fn now(&self) -> std::time::Duration {
+        self.time.elapsed()
+    }
 }
 
 /// Whether the guild fights against a guild of this alliance.
