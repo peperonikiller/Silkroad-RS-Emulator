@@ -40,7 +40,7 @@ use skrillax_packet::Packet;
 use skrillax_stream::handshake::{HandshakePacketRegistryExt, PassiveSecuritySetup};
 use skrillax_stream::registry::PacketRegistry;
 use skrillax_stream::stream::{InStreamError, SilkroadStreamRead, SilkroadStreamWrite, SilkroadTcpExt};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::{tcp::{OwnedReadHalf, OwnedWriteHalf}, TcpStream};
 use tokio::time::timeout;
 
@@ -150,6 +150,21 @@ async fn assert_silent(reader: &mut Reader, opcodes: &[u16]) {
     })
     .await;
     assert!(result.is_err());
+}
+
+/// Steps of the natural recovery that fit into this time: one every 5 seconds,
+/// none for the dead.
+fn rest_steps(spawn: &CharacterSpawn, since: Instant) -> u32 {
+    if spawn.hp == 0 { 0 } else { (since.elapsed().as_secs() / 5) as u32 }
+}
+
+/// Nothing but the natural recovery may change HP and MP. Both rise together by
+/// 2, which is 1 % of the 200 that a character of level 1 has.
+fn assert_only_rest(spawn: &CharacterSpawn, after: &CharacterSpawn, since: Instant) {
+    let possible: Vec<_> = (0..=rest_steps(spawn, since))
+        .map(|steps| ((spawn.hp + 2 * steps).min(200), (spawn.mp + 2 * steps).min(200)))
+        .collect();
+    assert!(possible.contains(&(after.hp, after.mp)), "{}/{} is not in {possible:?}", after.hp, after.mp);
 }
 
 async fn receive_spawn(reader: &mut Reader) -> CharacterSpawn {
@@ -726,15 +741,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         quest_scenario(&scenario, &spawn, &NpcPosition::from(&pk2)?, &mut reader, &mut writer).await?;
         return Ok(());
     }
+    // A join gives back exactly what was saved.
+    let saved = std::env::var("SR_RECOVERY_VITALS")?;
+    assert_eq!(format!("{}|{}", spawn.hp, spawn.mp), saved);
     if scenario == "monster-town" {
-        assert_eq!((spawn.gold, spawn.sp, spawn.mp), (initial_gold, 7, 0));
+        assert_eq!((spawn.gold, spawn.sp), (initial_gold, 7));
         assert!(spawn.exp > 12 && spawn.sp_exp > 31);
     } else {
         assert_eq!(
-            (spawn.gold, spawn.exp, spawn.sp, spawn.sp_exp, spawn.mp),
-            (initial_gold, 12, 7, 31, 0)
+            (spawn.gold, spawn.exp, spawn.sp, spawn.sp_exp),
+            (initial_gold, 12, 7, 31)
         );
     }
+    let joined = Instant::now();
     writer.write_packet(FinishLoading).await?;
     if scenario == "travel-relog" {
         assert_eq!(spawn.position.region, destination);
@@ -901,6 +920,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             writer.write_packet(WorldResetReady).await?;
             let arrived = receive_spawn(&mut reader).await;
             assert_eq!((arrived.unique_id, arrived.position.region), (spawn.unique_id, destination));
+            if scenario == "scroll" {
+                assert_only_rest(&spawn, &arrived, joined);
+            }
             writer.write_packet(FinishLoading).await?;
             receive::<CharacterFinished>(&mut reader).await;
             if scenario == "scroll-lock" {
@@ -1048,7 +1070,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if scenario == "combat" {
-        assert_eq!(spawn.hp, 1);
+        assert!((1..20).contains(&spawn.hp), "one fight has to kill");
         receive_life(&mut reader, spawn.unique_id, AliveState::Alive).await;
         writer
             .write_packet(GmCommand::SpawnMonster {
@@ -1130,9 +1152,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(restored.unique_id, spawn.unique_id);
     assert_eq!(restored.position.region, destination);
     assert!(restored.hp > 0);
+    // A rebirth fills the HP and gives no MP.
+    let rested = restored.mp.checked_sub(spawn.mp).expect("rebirth took MP");
+    assert!(rested % 2 == 0 && rested / 2 <= rest_steps(&spawn, joined), "rebirth gave {rested} MP");
     assert_eq!(
-        (restored.mp, restored.gold, restored.exp, restored.sp, restored.sp_exp),
-        (spawn.mp, spawn.gold, spawn.exp, spawn.sp, spawn.sp_exp)
+        (restored.gold, restored.exp, restored.sp, restored.sp_exp),
+        (spawn.gold, spawn.exp, spawn.sp, spawn.sp_exp)
     );
     let items = |data: &CharacterSpawn| {
         data.inventory
