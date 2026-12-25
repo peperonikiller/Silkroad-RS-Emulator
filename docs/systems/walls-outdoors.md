@@ -23,3 +23,9 @@ No switch. A player on the field stops where the official client stops.
 - At a wall the player stops before it, the goal ends, and `B023` tells the player and everybody in view the exact place. The client may have stopped up to one step further on, so a small correction can be visible.
 - On the way the height follows the floor that the player walked onto, as on the client. Otherwise the walls of a bridge and of the ground below it could not be told apart.
 - A height within 50 units counts as the same floor. This is a local choice that the older checks already used.
+
+## Checked with the data of the client
+
+- At 6542,977 the client stood next to object 1065. The rule finds that wall 5 to 10 units (half a metre to a metre) away to the east and south, on the same data.
+- From every arrival place of 232 gates and towns at least one direction leads 200 units away. Only the small starting rooms of the arenas have one or two.
+- One step costs about 7 microseconds in a debug build.

@@ -1,0 +1,58 @@
+# Faults found with two official clients
+
+Claude · Handoff · Ten faults that a tester found with two iSRO 1.696 clients: recovery, return scrolls, party leader, join requests, walls outdoors, guild names and grades, gate prices, letters and alchemy texts.
+
+**Branch and pull request:** `fix/live-findings`, not pushed yet
+
+**Matching work in the other repository:** none yet. See "Rust client" below
+
+**Files and packets:** [claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8062498037). 3057, 30BF, 3013, 3040, 3100, 3864 type 9, 706D, B023, the guild member list, mail lists
+
+## Changes
+
+| Seen in the client | Cause | Page |
+| --- | --- | --- |
+| HP and MP never came back alone | The server had no such rule | [Natural recovery](../docs/systems/natural-recovery.md) |
+| A Return Scroll was used up and cancelled in a fight | The swing that was still running counted as a new action | [Inventory and travel](../docs/inventory-travel-1696.md) |
+| The new party leader had no Banish button | 3013 carried the account number as the own ID | [Party proximity](../docs/systems/party-proximity.md) |
+| The guild was empty in the join request | One byte of 706D was always 4, and only 0 shows the guild | [Party proximity](../docs/systems/party-proximity.md) |
+| A run by direction went through walls on the server | No wall check for players outdoors | [Walls outdoors](../docs/systems/walls-outdoors.md) |
+| The own name plate kept the guild after a kick | 3100 went to others only | [Guild extras](../docs/systems/guild-extras.md) |
+| A member had the grade Master | The list knows the grades 0, 5 and 10, the server sent 1 | [Guild extras](../docs/systems/guild-extras.md) |
+| A gate showed 0 gold and took 5000 | The client shows no fare up to level 72 | [NPCs](../docs/npc-1696.md) |
+| Letters read "0 Minutes" | The dates are packed, the server sent seconds and 0 | [Mail](../docs/personal-mail-1696.md) |
+| Alchemy printed "-1 pieces gained" | The rest of a stack was sent as a gained item | [Alchemy](../docs/alchemy.md) |
+
+No migration. The agent needs a restart.
+
+## Verification
+
+- Each fix has a test that failed on the old code. The walls also have tests with the data of the client.
+- `cargo check --locked --workspace` passed. 403 agent tests in the touched areas, 172 protocol, 25 data and 20 navmesh tests passed.
+- With Media.pk2 and Data.pk2: 33 passed. `portable_repair_packed_transaction` needs `SILKROAD_TEST_DATABASE_URL` and `packed_quest_routes` a local `configs/agent_server.toml`, so both did not run. No other test with a database ran either.
+- The scenarios `-ReturnItems`, `-Party -Attendance -PartyLoot` and `-Closed` passed on a scratch server.
+- **Official client:** not checked again after the fixes. **Rust client:** not run.
+
+## Steps with two official clients (A and B)
+
+1. A loses HP and MP, waits 10 seconds, then sits. Both bars rise every 5 seconds, four times as fast while sitting. B sees it.
+2. A attacks a monster and uses a Return Scroll. The countdown runs to the end.
+3. A leads a party with B and appoints B. B has the Banish and Appoint buttons and both work. B picks up an own drop.
+4. A guild member asks to join over party matching. The window of the leader shows the guild.
+5. A clicks above the horizon towards the wall at 6542,977 in Jangan. B sees A stop there. Repeat riding, over a bridge and up stairs.
+6. The master expels B, and later disbands. The guild name above B's own head goes at once.
+7. The master stays online while a member signs in. The list reads Member.
+8. Up to level 72 the gate from Jangan to Donwhang takes nothing. Above that it takes the fare in the list.
+9. A sends B a letter. It shows days left in green, and the right arrival time.
+10. A uses alchemy with a stack of elixirs. No "-1 pieces gained", and the stack shows one less.
+
+## Rust client
+
+- It reads `3040` only as a pet scroll. It has to read flag `0002` with an amount, or its count of a stack stays old after alchemy.
+- It reads the own ID from `3013`, which is now the unique ID.
+
+## Next
+
+- Repeat each row above with two official clients. The pages list the steps.
+- The same wrong "gained" text is possible where a quest takes items (`quest.rs`), a shop takes tokens (`merchant.rs`) and in `spend_item.rs`. Not changed here.
+- `fix/world-gates-uniques` rewrites the gate travel. After a merge both the check and the charge must use `TeleportLink::fare`.
