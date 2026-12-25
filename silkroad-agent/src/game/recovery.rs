@@ -17,6 +17,7 @@ use crate::event::ClientDisconnectedEvent;
 use crate::ext::{CharacterPersistenceResource, DbPool, Navmesh};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
+use crate::game::daylight::DaylightCycle;
 use crate::login::charselect::{send_spawn, send_spawn_extras, starter_gate};
 use crate::game::macro_settings::MacroSession;
 use crate::persistence::{ProgressionWrites, VitalSnapshot, VitalWrites};
@@ -485,6 +486,7 @@ pub(crate) fn finish_reset(
     mut writes: ResMut<ProgressionWrites>,
     mut commands: Commands,
     starter_quests: Res<StarterQuests>,
+    daycycle: Res<DaylightCycle>,
 ) {
     for request in requests.read() {
         let Ok(mut player) = players.get_mut(request.player) else {
@@ -566,6 +568,7 @@ pub(crate) fn finish_reset(
             player.blocks,
             player.pets,
             player.career,
+            daycycle.snapshot(),
         );
         player.quest_session.reset_projection(markers);
         player.macro_session.stop();

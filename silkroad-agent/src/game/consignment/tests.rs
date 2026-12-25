@@ -360,6 +360,8 @@ fn the_own_list_waits_for_the_end_of_the_loading_screen() {
         assert!(test.peer.sent().is_none());
     }
     state(&mut test, SpawningState::Finished);
+    let rates: ConsignmentRates = test.next();
+    assert_eq!((rates.deposit, rates.fee), ([1; 6], [3; 6]), "the rates that `offers` takes");
     let _: ConsignmentResponse = test.next();
     std::thread::sleep(Duration::from_millis(150));
     test.app.update();
@@ -380,6 +382,7 @@ fn without_a_database_every_request_fails_and_nothing_moves() {
     assert_eq!(test.app.world().get::<GoldPouch>(test.player).unwrap().amount(), 1000);
 
     test.app.world_mut().write_message(PlayerInputEvent::new(test.player, ConsignmentList));
+    let _: ConsignmentRates = test.next();
     let reply: ConsignmentResponse = test.next();
     assert!(matches!(reply.result, ConsignmentResult::Failure { .. }));
     test.send(Command::Search(ConsignmentSearch { mode: 1, page: 0, category: 1, degree: 0, text: String::new() }));

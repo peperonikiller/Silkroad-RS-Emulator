@@ -3,7 +3,7 @@
 use super::{
     catalog,
     store::{self, Change, Done, Failure, Filter, Offer, Party},
-    Command, DEPOSIT_PERCENT, FEE_PERCENT, LISTING_LIMIT, PRICE_LIMIT, SELLING_SECONDS,
+    Command, DEPOSIT_PERCENT, FEE_PERCENT, LISTING_LIMIT, PRICE_LIMIT, RATES, SELLING_SECONDS,
 };
 use crate::{
     comp::{
@@ -229,6 +229,8 @@ pub(super) fn serve(
     for player in ready {
         asked.remove(&player);
         let Some(trader) = finished(player) else { continue };
+        // Without the rates the client shows a deposit of 0.
+        trader.client.send(RATES);
         let (pool, seller) = ((***pool).clone(), trader.player.character.id as i32);
         read(
             player,

@@ -31,7 +31,7 @@ use silkroad_protocol::spawn::{
     GroupEntitySpawnEnd, GroupEntitySpawnStart, GroupSpawnDataContent, GroupSpawnType,
 };
 use silkroad_protocol::world::{
-    AliveState, CharacterFinished, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
+    AliveState, CelestialUpdate, CharacterFinished, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
     TargetEntity, TargetEntityResponse, TargetEntityResult, UpdatedState, UnTargetEntityResponse, WorldReset, WorldResetReady,
 };
 use silkroad_protocol::IdentityInformation;
@@ -158,6 +158,10 @@ async fn receive_spawn(reader: &mut Reader) -> CharacterSpawn {
     receive::<CharacterSpawnStart>(reader).await;
     let spawn = receive::<CharacterSpawn>(reader).await;
     receive::<CharacterSpawnEnd>(reader).await;
+    // The client builds its windows with the id from 3020, before we hear 34C6.
+    let next = timeout(Duration::from_secs(20), reader.next_packet()).await.expect("nothing behind 34A6");
+    let own = next.expect("3020 has to follow 34A6").into_packet::<CelestialUpdate>().expect("3020 has to follow 34A6");
+    assert_eq!(own.unique_id, spawn.unique_id);
     spawn
 }
 
@@ -169,6 +173,7 @@ async fn verify_market(relog: bool, reader: &mut Reader, writer: &mut Writer) ->
     writer.write_packet(FinishLoading).await?;
     writer.write_packet(ConsignmentList).await?;
     let (mut own, mut npc) = (None::<Vec<ConsignmentItem>>, None);
+    let mut shown = 0;
     timeout(Duration::from_secs(20), async {
         while own.is_none() || npc.is_none() {
             let packet = match reader.next_packet().await {
@@ -177,6 +182,8 @@ async fn verify_market(relog: bool, reader: &mut Reader, writer: &mut Writer) ->
                 Err(error) => panic!("waiting for the market: {error}"),
             };
             match packet.opcode() {
+                // The client's own sum for a price below one million.
+                ConsignmentRates::ID => shown = 1000 * u64::from(packet.into_packet::<ConsignmentRates>().unwrap().deposit[0]) / 100,
                 ConsignmentResponse::ID => match packet.into_packet::<ConsignmentResponse>().unwrap().result {
                     ConsignmentResult::Success { items } => own = Some(items),
                     refused => panic!("own list refused: {refused:?}"),
@@ -218,7 +225,7 @@ async fn verify_market(relog: bool, reader: &mut Reader, writer: &mut Writer) ->
         let offer = ConsignmentOffer { bag_slot: 17, amount: 18, reference: POTION, category: 0, price: 1000 };
         writer.write_packet(ConsignmentRegister { offers: vec![offer] }).await?;
         let ConsignmentRegisterResponse::Success { rows } = receive(reader).await else { panic!("registration refused") };
-        assert_eq!((rows.len(), rows[0].bag_slot, rows[0].deposit), (1, 17, 10));
+        assert_eq!((rows.len(), rows[0].bag_slot, rows[0].deposit, shown), (1, 17, 10, 10));
         println!("PASS an item is registered while the NPC is selected");
     }
     let search = ConsignmentSearch { mode: 1, page: 0, category: 1, degree: 0, text: String::new() };
@@ -617,6 +624,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<CharacterSpawnStart>()
         .register::<CharacterSpawn>()
         .register::<CharacterSpawnEnd>()
+        .register::<CelestialUpdate>()
         .register::<FinishLoading>()
         .register::<CharacterFinished>()
         .register::<EntityUpdateState>()
@@ -658,6 +666,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<InventoryOperationResult>()
         .register::<ConsignmentList>()
         .register::<ConsignmentResponse>()
+        .register::<ConsignmentRates>()
         .register::<ConsignmentSearch>()
         .register::<ConsignmentSearchResponse>()
         .register::<ConsignmentRegister>()

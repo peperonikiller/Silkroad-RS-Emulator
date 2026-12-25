@@ -17,6 +17,15 @@ The server sets the bit for NPC `33343` only, and only while the system is on. T
 
 The client asks for its own list (`750E`) once per loading screen, not when the window opens. It does so right after `34C6` in the same function (`00FF5497`, `00FF557D`, `0086DA4E`). The server therefore keeps the request until the player has finished loading. Before, it dropped a request that arrived in the same tick as `34C6`, and always dropped it for a dead player.
 
+## The register page needs the player's own ID
+
+When an item is dropped on the register page, the page compares two numbers and gives up without a word if they differ (`00F11B52`). One is the player's current object ID (`019E25AC`). The other is the ID that the page copied when it was created (field +3B8, `00F12ED6`). Nothing changes the copy later.
+
+- **When the ID is set.** Only `3020` sets it (`00DD8480`, `009F4280`). The packet needs the player object, which the client creates while it handles `34A6` (`00DD8640`, `009F1690`). So `3020` cannot come before `34A6`.
+- **When the page is created.** In the next frame after `34A6` the client sends `34C6` and creates its windows in the same function (`00FF5350`, `0086BFE0`). It does not wait for an answer. On leaving the world it removes its windows (`0085D2B2`, `0050A2D0`), so each loading screen creates the page again.
+- **The fault.** The server sent `3020` as an answer to `34C6`, after the page was created. At the first sign-in the page held 0, later the ID of the sign-in before. A gate or scroll keeps the ID, so after that the page was right. These values were measured in the running client.
+- **The order now.** `34A5`, `3013`, `34A6`, `3020`, at sign-in and after every gate, scroll and revival. The client works through all waiting packets before the next frame (`01146470`). Loading the world inside `34A6` takes long enough for `3020` to be waiting by then. That last point is inferred.
+
 ## Requests
 
 | ID | Fields | Evidence | Client |
@@ -46,10 +55,17 @@ Every reply starts with u8 1 for success, or with u8 2 and a u16 code. The codes
 | `B506` | u8 view, text seller, u32 listing, item | Read from the client | `00E02CA0` |
 | `B507` | none | Read from the client | `00E02C40` |
 | `350D` notice | u8 count, rows of u32 listing, u32 item, u8 state, u64 end. No success byte | Read from the client | `00E038B0` |
+| `350E` rates | six u32 deposit percentages, six u32 commission percentages. No success byte | Read from the client, except the meaning of the second six | `00E02D80` |
+
+The six percentages in `350E` belong to prices below 1, 10, 100 and 1,000 million, below 10,000 million, and from there on. The register page adds up price times percentage divided by 100 for each row and shows the sum as the deposit (`00F12560`). Without the packet the table is all 0 and the client shows a deposit of 0. The server sends its own percentages before each answer to `750E`, so after every loading screen. No code in the client uses the second six. That they are the commission is inferred. The commission of a listing comes from `B508` and `B50E`.
 
 States are 0 for sale, 1 sold and 2 expired. The client also knows FF for a deleted listing in `350D`. The server never sends it.
 
 An older version of this server wrote the end time in `B50E` with 32 bits. The client reads 64 bits. With an empty list the difference did not show.
+
+## Search by name
+
+The client turns the text into items itself. With two or more letters it lists names that contain the text below the field (`00F1DC80`, `00D71020`). The search button then takes only items whose whole name equals the text, apart from upper and lower case (`00D45690`, comparison at `00D459AC`). If there is none, it sends nothing. So a part of a name finds nothing in the official client, and the player has to pick a name from the list. The server cannot change this.
 
 ## Rules
 
@@ -88,9 +104,8 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 
 ## Unknown
 
-- The text in `750C` and `750D` is what the player typed. In `750D` the client also sends the items that match the name, and the server searches for those. In `750C` the text has no known effect, so the server ignores it.
+- The text in `750C` and `750D` is what the player typed. In `750D` the client also sends the items with that name, and the server searches for those. `750C` is sent only when the text field is empty (`00F1EF5B`), so the server ignores its text.
 - Degree 21 stands for special items. Which items belong there is unknown, so this search finds nothing.
-- `350E` exists in the client. Its meaning is not established and the server never sends it.
 
 ## Migration
 
@@ -98,13 +113,13 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 
 ## Test without the official client
 
-`tools/recovery/Test-Recovery1696.ps1 -Market` starts a separate server and database. It logs in next to the market NPC, asks for the own list right behind `34C6`, opens the menu and the window, registers a stack, logs in again and takes it back.
+`tools/recovery/Test-Recovery1696.ps1 -Market` starts a separate server and database. Every login and every arrival in all scenarios of this script checks that `3020` with the right ID follows `34A6` directly. The market scenario logs in next to the market NPC, asks for the own list right behind `34C6`, opens the menu and the window, registers a stack, logs in again and takes it back.
 
 ## Test with the official client
 
 1. Apply the migration and restart the agent. Log in A and B on different accounts and go to Consignment Merchant Juel in Jangan. Click the NPC. The menu has three entries: talk, "Access consignment/purchases/settlements." and end. The new entry opens the market window. Close the window and the dialogue and open both again. In a job outfit the entry only shows a message.
-2. A registers a stack for 1,000 gold. The slot becomes empty and A pays 10 gold.
-3. A logs out. B searches by category and by name and finds the stack. The price, amount and end date are right.
+2. Do this right after a fresh start of the client, without using a gate or scroll first. A registers a stack for 1,000 gold. The slot becomes empty and A pays 10 gold. The price window shows the same deposit of 10 before.
+3. A logs out. B searches by category and by name. For the name, type a part and pick an entry from the list below the field. B finds the stack. The price, amount and end date are right.
 4. B looks at the item, then buys it. It appears in the first free slot. B pays 1,000 gold.
 5. A logs in. The list shows the listing as sold. A settles and receives 980 gold.
 6. A registers another item and takes it back. The item returns and the deposit does not.

@@ -24,6 +24,8 @@ const SELLING_SECONDS: i64 = 7 * 24 * 60 * 60;
 /// The defaults that the cluster configuration names for its two fees.
 const DEPOSIT_PERCENT: u64 = 1;
 const FEE_PERCENT: u64 = 3;
+/// What the client shows before a sale. The same at every price.
+const RATES: ConsignmentRates = ConsignmentRates { deposit: [DEPOSIT_PERCENT as u32; 6], fee: [FEE_PERCENT as u32; 6] };
 
 /// One message type keeps the order in which a client sent its requests.
 #[derive(Clone, Debug)]

@@ -9,7 +9,6 @@ use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::combat_stats::build_character_stats_message;
-use crate::game::daylight::DaylightCycle;
 use crate::game::inventory::current_unix_ms;
 use crate::game::item_chest::{queue_login_notify_check, PendingItemChest};
 use crate::game::recovery::Recovery;
@@ -22,7 +21,7 @@ use silkroad_game_base::{MovementSpeed, SpawningState};
 use silkroad_protocol::character::FinishLoading;
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use silkroad_protocol::movement::ChangeSpeed;
-use silkroad_protocol::world::{AliveState, CelestialUpdate, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
+use silkroad_protocol::world::{AliveState, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
 use skrillax_packet::Packet;
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -36,7 +35,6 @@ pub(crate) struct PendingSpeedDrugRestore {
 pub(crate) fn load_finished(
     mut reader: MessageReader<PlayerInputEvent<FinishLoading>>,
     settings: Res<GameConfig>,
-    daycycle: Res<DaylightCycle>,
     time: Res<Time<Real>>,
     game_time: Res<Time>,
     mut query: Query<(
@@ -96,13 +94,6 @@ pub(crate) fn load_finished(
             Some(masteries),
             Some(status),
         ));
-        let clock = daycycle.snapshot();
-        client.send(CelestialUpdate {
-            unique_id: game_entity.unique_id,
-            moon_position: clock.day,
-            hour: clock.hour,
-            minute: clock.minute,
-        });
         client.send(CharacterFinished::default());
         // 1.696 dispatches 3536 to 00DC6170 and answers with preference
         // byte 3537. Query once on first world entry, not on a gate reset.
