@@ -56,6 +56,7 @@ pub(crate) fn handle_chat(
     mut query: Query<(Entity, &Client, &GameEntity, &Visibility, &Player)>,
     lookup: Res<EntityLookup>,
     others: Query<(&Client, &Player)>,
+    sight: crate::game::stealth::Sight,
     blocks: Query<&BlockList>,
     mut cmds: Commands,
     mut reader: MessageReader<PlayerInputEvent<ChatMessage>>,
@@ -134,6 +135,7 @@ pub(crate) fn handle_chat(
                 visibility
                     .entities_in_radius
                     .iter()
+                    .filter(|listener| sight.can_see(listener.0, entity))
                     .filter_map(|entity| others.get(entity.0).ok())
                     .for_each(|(client, _)| {
                         say(client, ChatUpdate::new(

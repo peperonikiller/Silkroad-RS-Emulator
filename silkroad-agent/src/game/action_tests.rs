@@ -39,6 +39,7 @@ fn world(runtime: &Arc<tokio::runtime::Runtime>) -> App {
         .add_message::<StateTransitionEvent>()
         .add_message::<AgentGoalReachedEvent>()
         .add_message::<DamageReceiveEvent>()
+        .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<PlayerInputEvent<PerformAction>>()
         .add_systems(Update, (handle_action, apply_goal, run_transitions).chain());
     #[cfg(feature = "riding-horses")]

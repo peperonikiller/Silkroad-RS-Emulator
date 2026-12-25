@@ -291,6 +291,11 @@ fn an_alliance_needs_two_masters_who_stand_together_and_agree() {
         ask(&mut app, one, AllianceInvite { target });
         assert_eq!(error(&received::<AllianceInviteReply>(&one_peer)[0].result), code);
     }
+    // A hidden master is not there for somebody who cannot see them.
+    app.world_mut().entity_mut(two).insert(crate::game::stealth::Hidden::for_test());
+    ask(&mut app, one, AllianceInvite { target: 2 });
+    assert_eq!(error(&received::<AllianceInviteReply>(&one_peer)[0].result), NO_MEMBER);
+    app.world_mut().entity_mut(two).remove::<crate::game::stealth::Hidden>();
     let rank = |app: &mut App, grade| {
         let state = GuildState { guild: 10, grade, ..default() };
         app.world_mut().resource_mut::<Queue>().remember(two, state);

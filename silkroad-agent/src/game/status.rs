@@ -286,6 +286,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         is_berserk,
         bonus_hp,
         bonus_mp,
+        sight: super::stealth::SightEffect::of(skill),
     }
 }
 
@@ -293,7 +294,7 @@ fn effective_run_speed(base: f32, effects: &ActiveStatusEffects, drug_percent: u
     // Always recompute from the unmodified rate so replacement and expiry are reversible.
     let bonus = effects.buffs.iter().map(|buff| buff.mods.speed_pct)
         .fold(drug_percent as f32, f32::max);
-    base * (1.0 + bonus / 100.0) * effects.bad_status.speed_share()
+    base * (1.0 + bonus / 100.0) * effects.bad_status.speed_share() * super::stealth::speed_share(effects)
 }
 
 /// Players and monsters. Only a player has a berserk speed that follows the running speed.
@@ -310,7 +311,7 @@ pub(crate) fn sync_run_speed(
         }
         let drug = items.and_then(|b| b.speed_drug.as_ref()).map_or(0, |d| d.bonus_percent);
         let speed = effective_run_speed(agent.base_run_speed, effects, drug);
-        let walk = agent.base_walk_speed * effects.bad_status.speed_share();
+        let walk = agent.base_walk_speed * effects.bad_status.speed_share() * super::stealth::speed_share(effects);
         if speed == agent.running_speed && walk == agent.walking_speed {
             continue;
         }

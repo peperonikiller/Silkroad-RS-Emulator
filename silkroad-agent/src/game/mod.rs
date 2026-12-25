@@ -104,6 +104,7 @@ pub(crate) mod academy;
 pub(crate) mod caves;
 mod renaming;
 pub(crate) mod union;
+pub(crate) mod stealth;
 mod target_support;
 mod unique;
 pub(crate) mod visibility;
@@ -139,6 +140,7 @@ impl Plugin for GamePlugin {
         party_guide::install(app);
         target_support::install(app);
         titles::install(app);
+        stealth::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

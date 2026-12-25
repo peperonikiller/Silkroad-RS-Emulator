@@ -16,6 +16,12 @@ use bevy::prelude::*;
 
 pub(crate) struct ChatPlugin;
 
+/// Only the handler of chat lines, for tests of other modules.
+#[cfg(test)]
+pub(crate) fn install_for_test(app: &mut App) {
+    app.add_systems(Update, handle_chat);
+}
+
 impl Plugin for ChatPlugin {
     fn build(&self, app: &mut App) {
         guild_extras::install(app);
