@@ -2,7 +2,7 @@
 
 Codex · Handoff · Roadmap 10, owner assignment. Stages 1–3 tested for selected iSRO 1.696 interactions. Rust UI verification is pending.
 
-**Branch** `feature/job-trading-1696` in the server repository. No matching client revision needed.
+**Branch** `feature/job-trading-1696` · [Draft server PR #60](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/60) · [Contributor board handoff](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8074053638). No matching client revision needed.
 
 **Changes** See [job rules](../docs/systems/jobs.md) and [transport rules](../docs/systems/companions.md). The agent handles opposing kills, escort and stolen cargo sales, riding, quotes, career skill ranks, skill summons and sack persistence. Shared packets include 30E3, B034, 3013 and the personal 30D2 status table before 3057. Preserve the player selection layout from #48.
 
