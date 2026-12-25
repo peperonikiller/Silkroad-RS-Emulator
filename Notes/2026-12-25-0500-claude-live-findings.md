@@ -16,7 +16,7 @@ Claude · Handoff · Eleven faults that a tester found with two iSRO 1.696 clien
 | A Return Scroll was used up and cancelled in a fight | The swing that was still running counted as a new action | [Inventory and travel](../docs/inventory-travel-1696.md) |
 | The new party leader had no Banish button | 3013 carried the account number as the own ID | [Party proximity](../docs/systems/party-proximity.md) |
 | The guild was empty in the join request | One byte of 706D was always 4, and only 0 shows the guild | [Party proximity](../docs/systems/party-proximity.md) |
-| A run by direction went through walls on the server, and later stopped 4.8 m behind the client at a house | No wall check for players outdoors. Objects were turned by their yaw the wrong way round, which also moved their floors. The correction then put characters inside the wall, where they stayed | [Walls outdoors](../docs/systems/walls-outdoors.md) |
+| A run by direction went through walls on the server, and later stopped 4.8 m behind the client at a house | No wall check for players outdoors. Objects were turned by their yaw the wrong way round, which also moved their floors. Objects without a collision flag in the map were skipped, which the client does not do. The correction then put characters inside the wall, where they stayed | [Walls outdoors](../docs/systems/walls-outdoors.md) |
 | The own name plate kept the guild after a kick | 3100 went to others only | [Guild extras](../docs/systems/guild-extras.md) |
 | A member had the grade Master | The list knows the grades 0, 5 and 10, the server sent 1 | [Guild extras](../docs/systems/guild-extras.md) |
 | A gate showed 0 gold and took 5000 | The client shows no fare up to level 72 | [NPCs](../docs/npc-1696.md) |
@@ -29,10 +29,10 @@ No migration. The agent needs a restart.
 ## Verification
 
 - Each fix has a test that failed on the old code. The walls also have tests with the data of the client.
-- `cargo check --locked --workspace` passed. After the last change to the walls: 125 agent tests on movement, pets, riding and caves, and 22 navmesh tests. Before it: 254 agent tests on items, quests, shops and guilds, 173 protocol and 25 data tests.
-- With Media.pk2 and Data.pk2 all 73 tests that need only the archives passed. The 50 others stop at once without `SILKROAD_TEST_DATABASE_URL` or a local `configs/agent_server.toml`, so no test with a database ran.
+- `cargo check --locked --workspace` passed. After the last change to the walls: 125 agent tests on movement, pets, riding and caves and 24 navmesh tests. Before it: 254 agent tests on items, quests, shops and guilds, and 173 protocol tests.
+- With Media.pk2 and Data.pk2 all 75 tests that need only the archives passed. The 50 others stop at once without `SILKROAD_TEST_DATABASE_URL` or a local `configs/agent_server.toml`, so no test with a database ran.
 - `tools/Test-Recovery1696.ps1` passed on a scratch server: default, `-MonsterSync`, `-Closed` and `-ReturnItems`. `-Party -Attendance -PartyLoot` passed before the last changes.
-- **Official client:** a tester confirmed recovery, the leader, the Return Scroll in the own attack and gate prices. The corrected walls, the way out of a wall and the other rows are not checked yet. **Rust client:** not run.
+- **Official client:** a tester confirmed recovery, the leader, the Return Scroll in the own attack and gate prices. At three house walls in Jangan the clients and the server stopped together. The platform at the ferry, the way out of a wall and the other rows are not checked yet. **Rust client:** not run.
 
 ## Steps with two official clients (A and B)
 
@@ -40,7 +40,7 @@ No migration. The agent needs a restart.
 2. A attacks a monster and uses a Return Scroll. The countdown runs to the end.
 3. A leads a party with B and appoints B. B has the Banish and Appoint buttons and both work. B picks up an own drop.
 4. A guild member asks to join over party matching. The window of the leader shows the guild.
-5. A clicks above the horizon towards the wall at 6542,977 in Jangan, and from 6538,975 to the north. A stops at 6535,983, B sees A there, and A stands there after a new login. A character saved at 6534,987 is put beside the wall by the first click and can walk. Repeat riding, over a bridge and up stairs.
+5. A clicks above the horizon towards the wall at 6542,977 in Jangan, and from 6538,975 to the north. A stops at 6535,983, B sees A there, and A stands there after a new login. A character saved at 6534,987 is put beside the wall by the first click and can walk. Repeat riding, over a bridge and up stairs. At the Jangan ferry, a click above the horizon from 5047,1108 ends at the rim at 5037,1132, and up the steps at the tower at 5018,1140.
 6. The master expels B, and later disbands. The guild name above B's own head goes at once.
 7. The master stays online while a member signs in. The list reads Member.
 8. Up to level 72 the gate from Jangan to Donwhang takes nothing. Above that it takes the fare in the list.

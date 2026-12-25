@@ -224,12 +224,10 @@ pub fn resolve_region_height(
     };
 
     for idx in entry_indices {
+        // The client does not read the collision flag of an entry, see `stride`.
         let Some(entry) = mesh.nav_entries.get(idx) else {
             continue;
         };
-        if !entry.collision_flag.contains(CollisionFlag::HAS_COLLISION) {
-            continue;
-        }
         let Some(obj) = objects.get(&entry.id) else {
             continue;
         };

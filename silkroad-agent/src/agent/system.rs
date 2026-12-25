@@ -1155,13 +1155,13 @@ pub(crate) fn movement(
             let stride = if is_player { navmesh.player_stride(pos.position(), next_location) } else { Stride::Unknown };
             let floor = match stride {
                 Stride::Object(height) => Some(height),
-                Stride::Ground => navmesh.height_for(next_location),
+                Stride::Ground => navmesh.ground_height(next_location),
                 Stride::Blocked | Stride::Unknown => None,
             };
             if stride == Stride::Blocked {
                 blocked = true;
                 pos.stop_at_wall();
-            } else if let Some(height) = floor.filter(|_| !finished) {
+            } else if let Some(height) = floor {
                 pos.step(next_location.with_y(height), heading);
             } else {
                 move_with_step(&navmesh, &mut pos, next_location, target_y, heading);

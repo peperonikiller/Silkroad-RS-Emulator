@@ -119,6 +119,12 @@ impl Navmesh {
         self.0.player_stride(local.0, (local.1.x, local.1.y, local.1.z), (to.0.x - origin.0.x, to.0.y - origin.0.y))
     }
 
+    /// The height of the terrain, below every bridge and platform.
+    pub fn ground_height(&self, location: GlobalLocation) -> Option<f32> {
+        let local = location.to_local();
+        self.0.mesh_for(local.0)?.heightmap().height_at_position(local.1.x, local.1.y)
+    }
+
     /// Whether the first `length` units in this direction are free for a player.
     fn free_way(&self, from: GlobalPosition, angle: f32, length: f32) -> bool {
         use silkroad_navmesh::stride::Stride;
@@ -130,7 +136,8 @@ impl Navmesh {
             let height = match self.player_stride(here, next) {
                 Stride::Blocked => return false,
                 Stride::Object(height) => Some(height),
-                Stride::Ground | Stride::Unknown => self.height_for(next),
+                Stride::Ground => self.ground_height(next),
+                Stride::Unknown => self.height_for(next),
             };
             here = next.with_y(height.unwrap_or(here.0.y));
         }
@@ -138,14 +145,15 @@ impl Navmesh {
     }
 
     /// Whether a player outdoors stands where the client lets nobody out: inside a wall that
-    /// is closed all around, or with walls close by on every side.
+    /// is closed all around, or without a single step to go.
+    /// A corner with a metre of room is no trap.
     pub fn trapped(&self, position: GlobalPosition) -> bool {
         let local = position.to_local();
         if local.0.is_dungeon() || !self.0.has_region(local.0) {
             return false;
         }
         self.0.sealed(local.0, (local.1.x, local.1.y, local.1.z))
-            || !directions().any(|angle| self.free_way(position, angle, 50.))
+            || !directions().any(|angle| self.free_way(position, angle, 10.))
     }
 
     /// Open ground near a trapped player. The client draws its own character in a new place only

@@ -422,6 +422,29 @@ fn a_run_into_the_grey_house_of_jangan_ends_where_the_client_stands() {
     }
 }
 
+/// The map marks this platform as an object without collision. The client does not read the mark:
+/// it stopped at the rim, and once at the tower after it went up the steps.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn the_platform_at_the_jangan_ferry_has_a_rim_steps_and_a_tower() {
+    let rim = run_on_client_data((5047., 1108.), (5037.5, 1132.5));
+    let tower = run_on_client_data((5030., 1126.), (5018.5, 1140.5));
+    eprintln!("rim {rim:?} tower {tower:?}");
+    assert!((rim.0 - 5037.5).hypot(rim.1 - 1132.5) < 1., "the client stands at 5037,1132, the server at {rim:?}");
+    assert!((tower.0 - 5018.5).hypot(tower.1 - 1140.5) < 1., "the client stands at 5018,1140, the server at {tower:?}");
+}
+
+/// The foot of these stairs is a wall in the data. Both clients stayed at x 6496.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn the_stairs_to_the_town_wall_of_jangan_are_closed_at_the_foot() {
+    for from in [(6500., 953.), (6505., 954.), (6510., 955.)] {
+        let stop = run_on_client_data(from, (6480., 953.5));
+        eprintln!("stairs from {from:?} to {stop:?}");
+        assert!((stop.0 - 6496.5).abs() < 1., "from {from:?} the server stops at {stop:?}");
+    }
+}
+
 /// Both testers ended up here, between the two sides of the wall of that house, and stayed.
 #[test]
 #[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
@@ -450,11 +473,10 @@ fn who_stands_inside_a_wall_gets_out_with_the_first_step() {
     }
 }
 
-/// Runs in all directions from every gate and town. Nobody arrives in a trap, hardly anybody runs
-/// into one, and there is a way out of each.
+/// Runs in all directions from every gate and town. Nobody arrives in a trap or runs into one.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
-fn nobody_stays_in_a_trap_after_a_run() {
+fn nobody_runs_into_a_trap() {
     use silkroad_game_base::{GlobalLocation, LocalPosition};
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
     crate::world::WorldData::load_data_from(&media).unwrap();
@@ -482,21 +504,19 @@ fn nobody_stays_in_a_trap_after_a_run() {
                         break;
                     },
                     Stride::Object(height) => height,
-                    _ => field.height_for(next).unwrap_or(here.0.y),
+                    _ => field.ground_height(next).unwrap_or(here.0.y),
                 };
                 here = next.with_y(y);
             }
             runs += 1;
             if field.trapped(here) {
                 caught.push((gate.code.clone(), here.0.x / 10. - 25920., here.0.z / 10. - 17664., here.0.y));
-                let out = field.nearest_way_out(here, |_| true).expect("a way out");
-                assert!(!field.trapped(out));
                 here = start;
             }
         }
     }
     eprintln!("{runs} runs, {walls} ended at a wall, {} caught: {:?}", caught.len(), &caught[..caught.len().min(12)]);
-    assert!(caught.len() * 1000 < runs, "{caught:?}");
+    assert!(caught.is_empty());
 }
 
 /// Nobody may arrive in a town and be unable to leave the place.
@@ -526,7 +546,7 @@ fn everybody_can_walk_away_from_where_gates_and_towns_put_them() {
                 let stride = field.player_stride(here, next);
                 let y = match stride {
                     Stride::Object(height) => height,
-                    _ => field.height_for(next).unwrap_or(here.0.y),
+                    _ => field.ground_height(next).unwrap_or(here.0.y),
                 };
                 let blocked = stride == Stride::Blocked;
                 spent += clock.elapsed();
