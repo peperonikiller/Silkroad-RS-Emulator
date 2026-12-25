@@ -2,18 +2,22 @@ use super::store::{change, own, pages, search, Change, Done, Failure, Filter, Li
 use super::world::{self, category_filter, offers, Kind, Pending};
 use super::*;
 use crate::comp::{gold::GoldPouch, inventory::PlayerInventory, net::Client, npc::NPC, npc::NpcMenu, player::Player};
-use crate::comp::{pos::Position, GameEntity, Health};
+use crate::comp::{exp::Leveled, pos::Position, GameEntity, Health};
 use crate::event::ClientDisconnectedEvent;
-use crate::ext::DbPool;
+use crate::ext::{DbPool, Navmesh};
 use crate::game::exchange::{CommitError, Exchanges, Outcome, Participant};
 use crate::game::stall::tests::database::{bags, gold, on_test_schema, stored_bag};
 use crate::game::stall::tests::{definition, scroll, slot, stack};
 use crate::persistence::{HeldForReload, ProgressionWrites, VitalWrites};
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
+use crate::world::EntityLookup;
 use silkroad_definitions::{Region, TypeId};
-use silkroad_game_base::{ChangeTracked, Heading, Inventory, LocalPosition};
+use silkroad_game_base::{ChangeTracked, Heading, Inventory, LocalPosition, SpawningState};
 use silkroad_protocol::inventory::{ConsignmentList, ConsignmentResponse, ConsignmentResult};
+use silkroad_protocol::world::{
+    NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityResponse, TargetEntityResult, UnTargetEntity,
+};
 use skrillax_server::{Connection, DetachedPeer};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -266,6 +270,100 @@ fn a_change_needs_the_market_npc_and_a_free_bag() {
         test.send(Command::Settle(ConsignmentSettle { listings }));
         assert!(matches!(test.next(), ConsignmentSettleResponse::Failure { .. }));
     }
+}
+
+const JUEL: u32 = 900;
+const SMITH: u32 = 901;
+
+/// The market fixture together with NPC selection and NPC menus.
+fn at_the_counter(on: bool) -> Fixture {
+    use crate::game::target::{open_npc_shop, player_update_target};
+    let mut test = Fixture::new();
+    let mut config = GameConfig::default();
+    config.systems.consignment = on;
+    test.app
+        .insert_resource(config)
+        .init_resource::<Time<Real>>()
+        .init_resource::<EntityLookup>()
+        .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+        .add_message::<PlayerInputEvent<TargetEntity>>()
+        .add_message::<PlayerInputEvent<UnTargetEntity>>()
+        .add_message::<PlayerInputEvent<NpcTalkRequest>>()
+        .add_systems(PreUpdate, advertise.run_if(enabled))
+        .add_systems(Update, (player_update_target, open_npc_shop).chain());
+    let world = test.app.world_mut();
+    let old: Vec<_> = world.query_filtered::<Entity, With<NPC>>().iter(world).collect();
+    old.into_iter().for_each(|npc| assert!(world.despawn(npc)));
+    for (unique_id, ref_id) in [(JUEL, world::MARKET_NPC), (SMITH, 1000)] {
+        let npc = NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 5, travel: None };
+        let npc = world.spawn((npc, GameEntity { unique_id, ref_id }, market(900.))).id();
+        world.resource_mut::<EntityLookup>().add_entity(unique_id, npc);
+    }
+    world.entity_mut(test.player).insert(Leveled::new(50, 50));
+    test
+}
+
+impl Fixture {
+    fn menu_of(&mut self, unique_id: u32) -> u64 {
+        self.app.world_mut().write_message(PlayerInputEvent::new(self.player, TargetEntity { unique_id }));
+        self.app.update();
+        let TargetEntityResult::Success(target) = self.next::<TargetEntityResponse>().result else { panic!() };
+        target.standard_npc_menu().unwrap().option_mask
+    }
+
+    fn opens_the_market(&mut self, unique_id: u32) -> bool {
+        let request = NpcTalkRequest { unique_id, option: NPC_MENU_BIT_MARKET };
+        self.app.world_mut().write_message(PlayerInputEvent::new(self.player, request));
+        self.app.update();
+        match self.next() {
+            NpcTalkResponse::Success { option } => {
+                assert_eq!(option, NPC_MENU_BIT_MARKET);
+                true
+            },
+            NpcTalkResponse::Failure { .. } => false,
+        }
+    }
+}
+
+#[test]
+fn only_the_market_npc_opens_the_market_and_the_open_menu_does_not_block_it() {
+    let mut test = at_the_counter(true);
+    assert_eq!(test.menu_of(SMITH), 5);
+    assert!(!test.opens_the_market(SMITH));
+    assert!(!test.opens_the_market(JUEL), "not the selected NPC");
+    assert_eq!(test.menu_of(JUEL), 0x2_0000_0005);
+    assert!(test.opens_the_market(JUEL));
+    test.register();
+    assert!(test.bag().market_held, "accepted with the NPC still selected");
+    assert!(matches!(test.next(), ConsignmentRegisterResponse::Failure { .. }), "no database");
+    test.app.world_mut().entity_mut(test.player).insert(market(1900.));
+    assert!(!test.opens_the_market(JUEL), "too far away");
+}
+
+#[test]
+fn a_switched_off_market_has_no_menu_entry() {
+    let mut test = at_the_counter(false);
+    assert_eq!(test.menu_of(JUEL), 5);
+    assert!(!test.opens_the_market(JUEL));
+}
+
+#[test]
+fn the_own_list_waits_for_the_end_of_the_loading_screen() {
+    let mut test = Fixture::new();
+    let state = |test: &mut Fixture, state| {
+        test.app.world_mut().get_mut::<Player>(test.player).unwrap().character.state = state;
+    };
+    state(&mut test, SpawningState::Loading);
+    test.app.world_mut().write_message(PlayerInputEvent::new(test.player, ConsignmentList));
+    for _ in 0..3 {
+        test.app.update();
+        assert!(test.peer.sent().is_none());
+    }
+    state(&mut test, SpawningState::Finished);
+    let _: ConsignmentResponse = test.next();
+    std::thread::sleep(Duration::from_millis(150));
+    test.app.update();
+    assert!(test.peer.sent().is_none(), "one answer");
 }
 
 #[test]

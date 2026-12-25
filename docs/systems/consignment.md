@@ -1,8 +1,21 @@
 # Consignment
 
-Switch: `consignment` under `[game.systems]`, on by default. While it is off, the server ignores every request on this page except `750E`, which it answers with an empty list as before.
+Switch: `consignment` under `[game.systems]`, on by default. While it is off, the server ignores every request on this page except `750E`, which it answers with an empty list as before. The market NPC then has no menu entry for the market.
 
 A player hands goods to the market. Others find and buy them, also while the seller is offline. The seller collects the gold, or takes unsold goods back, whenever they like.
+
+## Opening the window
+
+All of this is read from the client.
+
+1. `B045` carries 64 menu bits (reader `00DC6520`, bits collected at `00DC691B`). Bit 0x21 adds the entry "Access consignment/purchases/settlements." (`00D1AD85`, entry 0x3F, text `SN_NPC_OPEN_MARKET_START` at `00D20198`). Nothing else decides about this entry: no chat text, shop table or NPC name. The bit adds no fields to `B045`.
+2. A click on the entry sends `7046` with the NPC and option 0x21 (`00D2E8BF`). In a job outfit the client shows a message instead and sends nothing (`00D2E8D1`).
+3. `B046` with success and option 0x21 opens the market window (`00DBF370`, `00DBF4F8`, `00891AA0`). Until then the client opens nothing.
+4. Closing the window sends `7507` (`00D452B0`). It does not send `704B`, and opening the window does not close the NPC dialogue. That happens separately.
+
+The server sets the bit for NPC `33343` only, and only while the system is on. The mask is then `0x200000005`. Talk option 0x21 is refused for every other NPC.
+
+The client asks for its own list (`750E`) once per loading screen, not when the window opens. It does so right after `34C6` in the same function (`00FF5497`, `00FF557D`, `0086DA4E`). The server therefore keeps the request until the player has finished loading. Before, it dropped a request that arrived in the same tick as `34C6`, and always dropped it for a dead player.
 
 ## Requests
 
@@ -69,7 +82,8 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 
 - The page number starts at 0. The client sets it to 0 for a new search.
 - The categories come from `fmntidgroupmapdata.txt` in the client data. If the file is missing, the server logs a warning and starts, but no item can be registered.
-- The market needs an NPC. The client does not send which one was used.
+- The market needs an NPC. The client does not send which one was used. It does not have to be selected, so an open or closed NPC dialogue makes no difference.
+- `34C6` and `750E` usually reach the server in the same tick. Both are sent by one client function, but no capture was made.
 - The state in the answer to `7508` is 0.
 
 ## Unknown
@@ -82,9 +96,13 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 
 `20261227000002_consignment.sql` adds the table `consignment_listings`.
 
+## Test without the official client
+
+`tools/recovery/Test-Recovery1696.ps1 -Market` starts a separate server and database. It logs in next to the market NPC, asks for the own list right behind `34C6`, opens the menu and the window, registers a stack, logs in again and takes it back.
+
 ## Test with the official client
 
-1. Apply the migration and restart the agent. Log in A and B on different accounts and go to the consignment NPC.
+1. Apply the migration and restart the agent. Log in A and B on different accounts and go to Consignment Merchant Juel in Jangan. Click the NPC. The menu has three entries: talk, "Access consignment/purchases/settlements." and end. The new entry opens the market window. Close the window and the dialogue and open both again. In a job outfit the entry only shows a message.
 2. A registers a stack for 1,000 gold. The slot becomes empty and A pays 10 gold.
 3. A logs out. B searches by category and by name and finds the stack. The price, amount and end date are right.
 4. B looks at the item, then buys it. It appears in the first free slot. B pays 1,000 gold.
@@ -92,4 +110,5 @@ An older version of this server wrote the end time in `B50E` with 32 bits. The c
 6. A registers another item and takes it back. The item returns and the deposit does not.
 7. A registers an item while B has it in the search results. A takes it back. B tries to buy it and gets an error. Nothing moves.
 8. A stays online while B buys something of theirs. A gets a notice.
-9. Restart the server. All listings are still there.
+9. Restart the server. Log in again with a listing open. The own list shows it without any other action. Travel through a gate and look again.
+10. Set `consignment = false` and restart. The menu of the NPC has only talk and end.

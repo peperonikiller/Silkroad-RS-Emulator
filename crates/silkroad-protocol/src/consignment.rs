@@ -8,6 +8,11 @@ use skrillax_serde::{ByteSize, Deserialize, Serialize};
 /// Rows on one page of the search window.
 pub const PAGE_ROWS: usize = 10;
 
+/// NPC menu bit and option of "Access consignment/purchases/settlements."
+/// 00D1AD85 turns the bit into menu entry 0x3F, 00D2E8BF sends 7046 with this
+/// option, and B046 with the same option opens the market window (00DBF4F8).
+pub const NPC_MENU_BIT_MARKET: u8 = 0x21;
+
 /// Values of the state byte in every listing row.
 pub mod state {
     pub const SELLING: u8 = 0;

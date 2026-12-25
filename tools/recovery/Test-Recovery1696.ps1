@@ -1,6 +1,7 @@
 param(
     [string] $AssetDirectory,
     [switch] $Closed,
+    [switch] $Market,
     [switch] $ReturnItems,
     [switch] $CityTravel,
     [switch] $Quests,
@@ -13,6 +14,7 @@ param(
     [switch] $PartyLoot
 )
 $ErrorActionPreference = 'Stop'
+if ($Market -and ($PSBoundParameters.Keys | Where-Object { $_ -notin 'Market', 'AssetDirectory' })) { throw 'Market is a scenario of its own.' }
 function Write-Plain([string] $Path) { [IO.File]::WriteAllText($Path, (($input | Out-String).Trim() + "`n")) }
 if (@($CityTravel, $Quests, $QuestItems, $MonsterSync, $Macro, $Proximity, $Party).Where({ $_ }).Count -gt 1) { throw 'Choose one fixture scenario.' }
 if ($Attendance -and !$Party) { throw 'Attendance extends the Party fixture.' }
@@ -62,6 +64,9 @@ if ($Quests -or $QuestItems) {
 experience = 0
 sp-experience = 0
 '@
+} elseif ($Market) {
+    $fixtureRegions = @(25000)
+    $spawnerAmount = 0
 } elseif ($CityTravel) {
     $routes = @(Import-Csv "$repo/../docs/Reference_Analysis/City_Gates_1696/routes.csv")
     if ($routes.Count -ne 36) { throw 'Expected 36 directed target city routes' }
@@ -542,6 +547,22 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
             $claims = & psql @opts -U recovery_fixture -c "SELECT count(*) FROM account_item_chest c JOIN users u ON c.user_id=u.id JOIN account_attendance_gifts g ON g.user_id=u.id AND g.item_ref_id=c.item_ref_id AND g.item_code=c.item_code AND g.amount=c.amount WHERE u.username='near_bow' AND g.claimed_at IS NOT NULL AND c.source_type=3"
             if ($claims -ne '1') { throw 'Expected one matching Item Chest delivery' }
         }
+    } elseif ($Market) {
+        @'
+INSERT INTO users (username, password) VALUES ('market_a','unused');
+INSERT INTO characters (user_id,server_id,charname,race,character_type,scale,current_hp,current_mp,gold,x,y,z,region)
+SELECT id,1,'MarketA','chinese'::race,1907,68,100,20,1000,1750,11,419,25000 FROM users WHERE username='market_a';
+INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount)
+SELECT id,4,17,0,18 FROM characters WHERE charname='MarketA';
+'@ | & psql @opts -U recovery_admin
+        if ($LASTEXITCODE -ne 0) { throw 'Market fixture seed failed' }
+        $state = "SELECT c.gold,(SELECT count(*) FROM character_items i WHERE i.character_id=c.id AND i.item_obj_id=4 AND i.amount=18),(SELECT count(*) FROM consignment_listings) FROM characters c WHERE c.charname='MarketA'"
+        foreach ($step in @(@('market', '990|0|1'), @('market-relog', '990|1|0'))) {
+            Probe MarketA $step[0] 25000 25000
+            $saved = & psql @opts -U recovery_fixture -c $state
+            if ($saved -ne $step[1]) { throw "Market stored $saved after $($step[0]), expected $($step[1])" }
+        }
+        Write-Output 'PASS gold, item and listing are stored after both steps'
     } elseif ($Macro) {
         Probe CnCombat macro-save 25254 25254
         $saved = & psql @opts -U recovery_fixture -c "SELECT count(*) FROM character_macro_settings WHERE character_id = (SELECT id FROM characters WHERE charname='CnCombat')"
@@ -603,6 +624,10 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
     }
     if ($Quests -or $QuestItems) {
         Write-Output 'PASS quest fixture and graceful shutdown'
+        return
+    }
+    if ($Market) {
+        Write-Output 'PASS market fixture and graceful shutdown'
         return
     }
     if ($CityTravel) {

@@ -1665,6 +1665,19 @@ mod tests {
     }
 
     #[test]
+    fn the_market_npc_menu_and_its_option_match_the_client() {
+        use crate::consignment::NPC_MENU_BIT_MARKET;
+        let context = context_with(7495, WireEntityKind::StandardNpc);
+        let target = TargetEntityResult::success_standard_npc_with_mask(7495, 5 | 1 << NPC_MENU_BIT_MARKET);
+        let mut bytes = BytesMut::new();
+        target.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes.as_ref(), &[1, 0x47, 0x1D, 0, 0, 0, 5, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]);
+        let talk = NpcTalkRequest { unique_id: 7495, option: NPC_MENU_BIT_MARKET };
+        crate::codec_test::exact(0x7046, talk, &[0x47, 0x1D, 0, 0, 0x21]);
+        crate::codec_test::exact(0xB046, NpcTalkResponse::Success { option: NPC_MENU_BIT_MARKET }, &[1, 0x21]);
+    }
+
+    #[test]
     fn gacha_and_withdraw_skill_bits_match_isro_client() {
         assert_eq!(NPC_MENU_BIT_WITHDRAW_SKILL, 10);
         assert_eq!(NPC_OPTION_WITHDRAW_SKILL, 10);

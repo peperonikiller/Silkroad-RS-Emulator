@@ -355,7 +355,8 @@ pub(crate) fn handle_packet_inputs(
 }
 
 fn accepts_player_packet(opcode: u16, health: Option<&Health>, recovery: Option<&Recovery>, now: std::time::Duration) -> bool {
-    if matches!(opcode, KeepAlive::ID | LogoutRequest::ID | CancelLogout::ID) {
+    // The client asks for its consignment list once, right behind FinishLoading, also when it is dead.
+    if matches!(opcode, KeepAlive::ID | LogoutRequest::ID | CancelLogout::ID | ConsignmentList::ID) {
         return true;
     }
     if let Some(recovery) = recovery {
@@ -489,6 +490,18 @@ mod tests {
             let expected = usize::from(second > 7 + 30);
             assert_eq!(app.world().resource::<Seen>().disconnects > 0, expected == 1, "{second}");
         }
+    }
+
+    #[test]
+    fn the_only_consignment_list_request_passes_while_dead_or_loading() {
+        let (now, recovery) = (Duration::ZERO, Recovery::for_test());
+        let mut dead = Health::new(100);
+        dead.current_health = 0;
+        for (health, recovery) in [(None, None), (Some(&dead), None), (Some(&dead), Some(&recovery))] {
+            assert!(accepts_player_packet(ConsignmentList::ID, health, recovery, now));
+        }
+        assert!(!accepts_player_packet(ItemUseRequest::ID, Some(&dead), None, now));
+        assert!(!accepts_player_packet(ItemUseRequest::ID, None, Some(&recovery), now));
     }
 
     #[test]
