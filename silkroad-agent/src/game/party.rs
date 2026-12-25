@@ -397,8 +397,12 @@ pub(crate) fn invitations(
         let Ok(inviter) = players.get(sender) else { continue };
         let existing = requested_settings.is_none();
         let group = parties.memberships.get(&sender).copied();
-        let Some(settings) = parties.direct_invite_settings(sender, group, requested_settings) else {
+        let refused = |reason: &str| {
+            info!(inviter = inviter.object.unique_id, target = target_uid, ?requested_settings, ?group, reason, "Party invitation refused");
             reject(inviter.client, existing);
+        };
+        let Some(settings) = parties.direct_invite_settings(sender, group, requested_settings) else {
+            refused("settings, rights or size of the party");
             continue;
         };
         let target = inviter
@@ -410,26 +414,25 @@ pub(crate) fn invitations(
         let Some((recipient, target)) =
             target.and_then(|entity| players.get(entity).ok().map(|player| (entity, player)))
         else {
-            reject(inviter.client, existing);
+            refused("target is not in view");
             continue;
         };
-        if !inviter.ready()
-            || recipient == sender
-            || !target.ready()
-            || !sides.same(sender, recipient)
-            || parties.memberships.contains_key(&recipient)
-            || guilds.has_prompt(recipient)
-            || revivals.has_prompt(recipient, clock.elapsed())
-            || exchanges.busy(recipient)
-            || exchanges.busy(sender)
-            || parties.has_prompt(recipient)
-            || parties.has_prompt(sender)
-            || parties
-                .pending
-                .values()
-                .any(|invite| invite.inviter == sender || invite.inviter == recipient)
-        {
-            reject(inviter.client, existing);
+        let obstacle = [
+            (!inviter.ready() || !target.ready(), "a player is dead or loading"),
+            (recipient == sender, "invited themselves"),
+            (!sides.same(sender, recipient), "job sides differ"),
+            (parties.memberships.contains_key(&recipient), "target has a party or a listing"),
+            (guilds.has_prompt(recipient) || revivals.has_prompt(recipient, clock.elapsed()), "target has another question open"),
+            (exchanges.busy(recipient) || exchanges.busy(sender), "a player is trading"),
+            (
+                parties.has_prompt(recipient)
+                    || parties.has_prompt(sender)
+                    || parties.pending.values().any(|invite| invite.inviter == sender || invite.inviter == recipient),
+                "another party question is open",
+            ),
+        ];
+        if let Some((_, reason)) = obstacle.into_iter().find(|(applies, _)| *applies) {
+            refused(reason);
             continue;
         }
         parties.pending.insert(
@@ -443,6 +446,7 @@ pub(crate) fn invitations(
             },
         );
         let inviter = inviter.object.unique_id;
+        info!(inviter, target = target_uid, settings, existing, "Party invitation sent");
         target.client.send(if existing {
             PartyInvitation::Join { inviter, settings }
         } else {

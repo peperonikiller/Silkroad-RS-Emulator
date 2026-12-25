@@ -190,7 +190,8 @@ fn main() {
     let exit = app.run();
     web.abort();
     let save_limit = Duration::from_secs(configuration.game.shutdown_save_timeout);
-    if !management::finish_saves(&runtime, &tasks, &lost_saves, save_limit) || exit.is_error() {
-        std::process::exit(1);
-    }
+    let saved = management::finish_saves(&runtime, &tasks, &lost_saves, save_limit);
+    // Leave without dropping the runtime. The web task also holds it, and the
+    // last owner would drop it on one of its own threads, which panics or hangs.
+    std::process::exit(i32::from(!saved || exit.is_error()));
 }

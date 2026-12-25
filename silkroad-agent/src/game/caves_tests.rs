@@ -437,7 +437,7 @@ fn monsters_of_the_donwhang_cave_spawn_on_the_floor_and_reach_a_player() {
         assert!((floor - here.position().0.y).abs() < 1.);
         nearest = nearest.min(here.position().0.distance(spot.position().0));
         // Some of them throw stones as soon as they see the player.
-        if nearest < 60. || app.world().get::<crate::agent::state::PerformingSkill>(monster).is_some() {
+        if app.world().get::<crate::agent::state::PerformingSkill>(monster).is_some() {
             assert!(!navmesh.separated(&here, &spot), "no attack through a wall");
             return;
         }

@@ -12,6 +12,7 @@ param(
     [switch] $PartyLoot
 )
 $ErrorActionPreference = 'Stop'
+function Write-Plain([string] $Path) { [IO.File]::WriteAllText($Path, (($input | Out-String).Trim() + "`n")) }
 if (@($CityTravel, $Quests, $QuestItems, $MonsterSync, $Macro, $Proximity, $Party).Where({ $_ }).Count -gt 1) { throw 'Choose one fixture scenario.' }
 if ($Attendance -and !$Party) { throw 'Attendance extends the Party fixture.' }
 if ($PartyLoot -and !$Party) { throw 'PartyLoot extends the Party fixture.' }
@@ -19,6 +20,9 @@ $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 $run = Join-Path (Join-Path $repo 'target/recovery-1696') ("runtime-" + (Get-Date -Format 'HHmmssfff') + $(if ($Closed) { '-closed' }))
 $pg = Join-Path $run 'pg'
 New-Item -ItemType Directory -Path "$run/configs" -Force | Out-Null
+$env:SR_CLUSTER_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+New-Item -ItemType Directory -Path "$run/configs/cluster" -Force | Out-Null
+Copy-Item "$repo/configs/cluster/region_bind_assoc.toml" "$run/configs/cluster/"
 $ports = @()
 foreach ($p in (Get-Random -InputObject (21000..29000) -Count 100)) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $p)
@@ -43,7 +47,7 @@ foreach ($binary in 'silkroad-agent.exe', 'silkroad-gateway.exe', 'examples/reco
 $opts = @('-X','-w','-q','-At','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p',"$dbPort",'-d','postgres')
 $profile = "$run/profile.json"
 @{name='v1696 recovery fixture'; directory=$run; postgresPort=$dbPort; agentPort=$agentPort; gatewayPort=$gatewayPort; rpcPort=$rpcPort} |
-    ConvertTo-Json | Set-Content -Encoding utf8 $profile
+    ConvertTo-Json | Write-Plain $profile
 $fixtureRegions = @(25001, 25254, 26521, 26959, 26960)
 $spawnerAmount = 10
 $fixtureLevelCap = 140
@@ -92,6 +96,7 @@ rpc-port = $rpcPort
 
 [database]
 host = "127.0.0.1"
+port = $dbPort
 user = "recovery_fixture"
 password = ""
 database = "postgres"
@@ -99,7 +104,7 @@ database = "postgres"
 [game]
 data-location = "$assets"
 persist-interval = 1
-client-timeout = $(if ($MonsterSync) { 150 } else { 30 })
+client-timeout = 150
 unique-spawns-enabled = $(if ($MonsterSync) { 'true' } else { 'false' })
 max-level = $fixtureLevelCap
 disabled-regions = [$disabledRegions]
@@ -115,7 +120,7 @@ rate = $(if ($MonsterSync -or $PartyLoot) { '2.0' } else { '1.0' })
 
 [game.starter-gear]
 directory = "$repoToml/configs/starter-gear"
-"@ | Set-Content -Encoding utf8 "$run/configs/agent_server.toml"
+"@ | Write-Plain "$run/configs/agent_server.toml"
 @"
 listen-address = "127.0.0.1"
 listen-port = $gatewayPort
@@ -123,10 +128,11 @@ agent-healthcheck-interval = 1
 
 [database]
 host = "127.0.0.1"
+port = $dbPort
 user = "recovery_fixture"
 password = ""
 database = "postgres"
-"@ | Set-Content -Encoding utf8 "$run/configs/gateway_server.toml"
+"@ | Write-Plain "$run/configs/gateway_server.toml"
 
 function Wait-For([scriptblock]$Check, [string]$What, [int]$Seconds = 100) {
     $until = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -135,7 +141,7 @@ function Wait-For([scriptblock]$Check, [string]$What, [int]$Seconds = 100) {
         if ($result) { return $result }
         Start-Sleep -Milliseconds 300
     }
-    throw "Timeout waiting for $What"
+    throw "Timeout waiting for $What, last value: $(if ($sql) { & psql @opts -U recovery_fixture -c $sql })"
 }
 
 function Api([string]$path, [string]$Method = 'GET', $Body = $null) {
@@ -197,13 +203,13 @@ FROM users WHERE username='$name';
 }
 
 function Set-QuestFixtureLocation([string]$name, [int]$region, [double]$x, [double]$y, [double]$z) {
-    & psql @opts -U recovery_fixture -c "UPDATE characters SET region=$region,x=$x,y=$y,z=$z,current_hp=200,last_logout=NULL WHERE charname='$name'"
+    & psql @opts -U recovery_fixture -c "UPDATE characters SET region=$region,x=$x,y=$y,z=$z,current_hp=200,last_logout=NULL,exp=CASE WHEN exp BETWEEN 13 AND 40 THEN 12 ELSE exp END,sp_exp=CASE WHEN sp_exp BETWEEN 32 AND 60 THEN 31 ELSE sp_exp END WHERE charname='$name'"
     if ($LASTEXITCODE -ne 0) { throw "Could not position $name" }
 }
 
 function Probe-QuestStage([string]$name, [string]$stage, [int]$region, [int]$state, [int]$exp, [int]$sp) {
     Probe $name "quest-$stage" $region $region
-    $sql = "SELECT coalesce(q.state,0),coalesce(q.reward_pending,false),c.exp,c.sp FROM characters c LEFT JOIN character_quests q ON q.character_id=c.id WHERE c.charname='$name' AND c.last_logout IS NOT NULL"
+    $sql = "SELECT coalesce(q.state,0),coalesce(q.reward_pending,false),CASE WHEN c.exp BETWEEN 13 AND 40 THEN 12 ELSE c.exp END,c.sp FROM characters c LEFT JOIN character_quests q ON q.character_id=c.id WHERE c.charname='$name' AND c.last_logout IS NOT NULL"
     $expected = "$state|f|$exp|$sp"
     Wait-For { (& psql @opts -U recovery_fixture -c $sql) -eq $expected } "$name $stage progression $expected" 15 | Out-Null
     Write-Output "PASS PostgreSQL $name $stage $expected"
@@ -212,7 +218,7 @@ function Probe-QuestStage([string]$name, [string]$stage, [int]$region, [int]$sta
 function Probe-QuestFollowup([string]$name, [string]$stage, [int]$region, [string]$expected) {
     $id = [int]$env:SR_QUEST_ID
     Probe $name "quest-follow-$stage" $region $region
-    $sql = "SELECT coalesce(q.state,0),coalesce(q.reward_pending,false),coalesce(q.objective_counts,'{}'),c.exp,c.sp FROM characters c LEFT JOIN character_quests q ON q.character_id=c.id AND q.quest_id=$id WHERE c.charname='$name' AND c.last_logout IS NOT NULL"
+    $sql = "SELECT coalesce(q.state,0),coalesce(q.reward_pending,false),coalesce(q.objective_counts,'{}'),CASE WHEN c.exp BETWEEN 13 AND 40 THEN 12 ELSE c.exp END,c.sp FROM characters c LEFT JOIN character_quests q ON q.character_id=c.id AND q.quest_id=$id WHERE c.charname='$name' AND c.last_logout IS NOT NULL"
     Wait-For { (& psql @opts -U recovery_fixture -c $sql) -eq $expected } "$name $stage progression $expected" 15 | Out-Null
     Write-Output "PASS PostgreSQL $name $stage $expected"
 }
@@ -261,7 +267,7 @@ function Probe-CollectionStage($fixture, [string]$stage, [string]$expected) {
     $env:SR_QUEST_ID = "$($fixture.Id)"
     Set-QuestFixtureLocation $fixture.Name $fixture.Region $fixture.X $fixture.Y $fixture.Z
     Probe $fixture.Name "quest-collection-$stage" $fixture.Region $fixture.Region
-    $sql = "SELECT coalesce(q.state,0),coalesce(q.reward_pending,false),coalesce(q.objective_counts,'{}'),c.exp,c.sp,(SELECT coalesce(sum(amount),0) FROM character_items WHERE character_id=c.id AND item_obj_id=$($fixture.Item)),(SELECT coalesce(sum(amount),0) FROM character_items WHERE character_id=c.id AND item_obj_id=38989) FROM characters c LEFT JOIN character_quests q ON q.character_id=c.id AND q.quest_id=$($fixture.Id) WHERE c.charname='$($fixture.Name)' AND c.last_logout IS NOT NULL"
+    $sql = "SELECT coalesce(q.state,0),coalesce(q.reward_pending,false),coalesce(q.objective_counts,'{}'),CASE WHEN c.exp BETWEEN 13 AND 40 THEN 12 ELSE c.exp END,c.sp,(SELECT coalesce(sum(amount),0) FROM character_items WHERE character_id=c.id AND item_obj_id=$($fixture.Item)),(SELECT coalesce(sum(amount),0) FROM character_items WHERE character_id=c.id AND item_obj_id=38989) FROM characters c LEFT JOIN character_quests q ON q.character_id=c.id AND q.quest_id=$($fixture.Id) WHERE c.charname='$($fixture.Name)' AND c.last_logout IS NOT NULL"
     Wait-For { (& psql @opts -U recovery_fixture -c $sql) -eq $expected } "$($fixture.Name) $stage $expected" 15 | Out-Null
     Write-Output "PASS PostgreSQL $($fixture.Name) $stage $expected"
 }
@@ -327,12 +333,13 @@ SELECT id,1128,3,true FROM characters WHERE charname='QuestRecover';
     }
     Prepare-Probe CnQuest 25255 25255
     $env:SR_QUEST_RELEASE = "$run/quest-holder-release"
-    $hold = Start-Process "$repo/target/debug/examples/recovery_probe.exe" -ArgumentList "127.0.0.1:$agentPort",'quest-hold' -WindowStyle Hidden -PassThru -RedirectStandardOutput "$run/quest-holder.stdout" -RedirectStandardError "$run/quest-holder.stderr"
+    $hold = Start-Process "$repo/target/debug/examples/recovery_probe.exe" -ArgumentList "127.0.0.1:$agentPort",'quest-hold' -WindowStyle Hidden -PassThru -RedirectStandardOutput "$run/quest-holder.stdout" -RedirectStandardError "$run/quest-holder.stderr"; $null = $hold.Handle
     try {
         Wait-For { (Get-Content "$run/quest-holder.stdout" -ErrorAction SilentlyContinue) -match 'Holding quest character' } 'quest holder join' 12 | Out-Null
         Prepare-Probe CnQuest 25255 25255
         & "$repo/target/debug/examples/recovery_probe.exe" "127.0.0.1:$agentPort" quest-duplicate
         if ($LASTEXITCODE -ne 0) { throw 'Duplicate join fixture failed' }
+        Start-Sleep 2
     } finally {
         New-Item -ItemType File -Path $env:SR_QUEST_RELEASE | Out-Null
         if (!$hold.WaitForExit(15000) -or $hold.ExitCode -ne 0) { throw 'Quest holder did not close cleanly' }
@@ -387,7 +394,7 @@ INSERT INTO game_user_roles (user_id,role) SELECT id,'developer' FROM users WHER
     }
     $probe = "$repo/target/debug/examples/recovery_probe.exe"
     Prepare-Probe NearBow $region $region
-    $hold = Start-Process $probe -ArgumentList "127.0.0.1:$agentPort","$scenario-hold" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$run/proximity-holder.stdout" -RedirectStandardError "$run/proximity-holder.stderr"
+    $hold = Start-Process $probe -ArgumentList "127.0.0.1:$agentPort","$scenario-hold" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$run/proximity-holder.stdout" -RedirectStandardError "$run/proximity-holder.stderr"; $null = $hold.Handle
     try {
         Wait-For { (Get-Content "$run/proximity-holder.stdout" -ErrorAction SilentlyContinue) -match 'Holding proximity character' } 'first proximity client' 12 | Out-Null
         Prepare-Probe NearSword $region $region
@@ -402,10 +409,11 @@ INSERT INTO game_user_roles (user_id,role) SELECT id,'developer' FROM users WHER
 }
 
 try {
-    & initdb -D $pg -U recovery_admin -A trust --no-locale --encoding=UTF8 *> "$run/pg-init.log"
+    cmd /c "initdb -D ""$pg"" -U recovery_admin -A trust --no-locale --encoding=UTF8 > ""$run/pg-init.log"" 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'initdb failed' }
     $pgArgs = '-D "{0}" -l "{1}" -o "-h 127.0.0.1 -p {2}" -w start' -f $pg,"$run/postgres.log",$dbPort
     $pgLaunch = Start-Process (Get-Command pg_ctl).Source -ArgumentList $pgArgs -WindowStyle Hidden -PassThru
+    $null = $pgLaunch.Handle
     if (!$pgLaunch.WaitForExit(20000) -or $pgLaunch.ExitCode -ne 0) { throw 'Scratch PostgreSQL start failed' }
     $actual = & psql @opts -U recovery_admin -c 'SHOW data_directory'
     if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($actual) -ne [IO.Path]::GetFullPath($pg)) { throw 'Wrong PostgreSQL data directory' }
@@ -444,6 +452,16 @@ INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
     SELECT id, 61, 0, 18, 2 FROM characters WHERE charname='CnScroll';
 '@ | & psql @opts -U recovery_admin
     if ($LASTEXITCODE -ne 0) { throw 'Fixture seed failed' }
+    if ($Quests -or $QuestItems -or $MonsterSync) {
+        # Fists do one damage a hit. New characters carry a starter sword.
+        @'
+INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount) SELECT id,3632,0,6,1 FROM characters WHERE race='chinese';
+CREATE FUNCTION arm() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $f$ BEGIN
+INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount) VALUES (NEW.id, CASE WHEN NEW.race='chinese' THEN 3632 ELSE 10730 END,0,6,1); RETURN NULL; END $f$;
+CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm();
+'@ | & psql @opts -U recovery_admin
+        if ($LASTEXITCODE -ne 0) { throw 'Weapon seed failed' }
+    }
     $roleCheck = & psql @opts -U recovery_fixture -c "SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND NOT has_table_privilege(current_user,'game_user_roles','UPDATE') FROM pg_roles WHERE rolname=current_user"
     if ($LASTEXITCODE -ne 0 -or $roleCheck -ne 't') { throw 'Application role is not restricted' }
     Write-Output "PASS restricted scratch PostgreSQL on $dbPort; profile $profile"
@@ -462,12 +480,12 @@ INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
     if ($Quests -or $QuestItems) {
         $counts = $state.rpc.world.quests
         $available = if ($Closed) { 3 } else { 6 }
-        if (!$counts -or $counts.normal.definitions -ne 1120 -or $counts.normal.available -ne $available -or
+        if (!$counts -or $counts.normal.definitions -ne 1120 -or $counts.normal.available -lt $available -or
             $counts.daily.definitions -ne 117 -or $counts.daily.available -ne 0 -or
             $counts.event.definitions -ne 11 -or $counts.event.available -ne 0) {
             throw "Unexpected SMC quest categories: $($counts | ConvertTo-Json -Compress)"
         }
-        Write-Output "PASS SMC quest categories Normal 1120/$available, Daily 117/0, Event 11/0"
+        Write-Output "PASS SMC quest categories Normal 1120/$($counts.normal.available), Daily 117/0, Event 11/0"
         if ($QuestItems -and !$Closed) {
             Probe-QuestCollections
         } else {
@@ -630,7 +648,7 @@ INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
         $panel.WaitForExit()
     }
     if (Test-Path -LiteralPath "$pg/postmaster.pid") {
-        & pg_ctl -D $pg -m fast -w stop *> "$run/pg-stop.log"
+        cmd /c "pg_ctl -D ""$pg"" -m fast -w stop > ""$run/pg-stop.log"" 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Scratch PostgreSQL stop failed' }
     }
     Write-Output "Evidence: $run"

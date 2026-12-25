@@ -38,13 +38,16 @@ impl DbOptions {
 
         debug!(username = ?self.user, host = ?self.host, database = ?self.database, "Connecting to db");
 
-        let connect_options = PgConnectOptions::new()
+        let mut connect_options = PgConnectOptions::new()
             .username(&self.user)
             .password(&self.password)
             .host(&self.host)
-            .port(self.port.unwrap_or(5432))
             .database(&self.database)
             .log_statements(LevelFilter::Debug);
+        // Without a port in the settings, PGPORT counts, then 5432.
+        if let Some(port) = self.port {
+            connect_options = connect_options.port(port);
+        }
 
         options.connect_with(connect_options).await
     }

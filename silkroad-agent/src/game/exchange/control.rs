@@ -10,8 +10,10 @@ use silkroad_protocol::{
 };
 use std::time::Duration;
 
-// Local interaction limits, not constants recovered from the retail client.
-const RANGE_SQUARED: f32 = 100.0 * 100.0;
+// 00D3EC60 checks no distance: the client asks whomever it has selected. A
+// shorter range than the selection refuses a trade the player can start.
+const RANGE_SQUARED: f32 = crate::game::target::MAX_TARGET_DISTANCE;
+// Local limit, not a constant recovered from the retail client.
 const TIMEOUT: Duration = Duration::from_secs(30);
 const BUSY: u16 = 0x181E;
 const EXPIRED: u16 = 0x1826;
@@ -151,8 +153,15 @@ impl Exchanges {
     ) -> Option<Settlement> {
         match command {
             Command::Invite(uid) => match self.begin(player, *uid, now, view) {
-                Ok((to, inviter)) => send(to, Response::Prompt(PartyInvitation::Exchange { inviter })),
-                Err(reason) => send(player, denied(reason)),
+                Ok((to, inviter)) => {
+                    tracing::info!(inviter, target = uid, "Trade invitation sent");
+                    send(to, Response::Prompt(PartyInvitation::Exchange { inviter }));
+                },
+                Err(reason) => {
+                    let inviter = view.trader(player).map(|trader| trader.uid);
+                    tracing::info!(?inviter, target = uid, reason = %format_args!("{reason:#06x}"), "Trade invitation refused");
+                    send(player, denied(reason));
+                },
             },
             Command::Answer(accepted) => {
                 if !self.has_prompt(player) {
@@ -315,6 +324,13 @@ mod tests {
         fn distance_squared(&self, _: [Entity; 2]) -> Option<f32> {
             Some(self.distance)
         }
+    }
+
+    #[test]
+    fn a_player_at_fourteen_metres_can_be_invited() {
+        let pair = Pair { distance: 139.0 * 139.0, ..Pair::new() };
+        let (sent, _) = pair.step(&mut Exchanges::default(), 0, Invite(102));
+        assert!(matches!(sent.as_slice(), [(to, Out::Prompt(PartyInvitation::Exchange { inviter: 101 }))] if *to == pair.players[1]));
     }
 
     #[test]
