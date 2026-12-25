@@ -243,7 +243,8 @@ async fn check_party_snapshot(reader: &mut Reader, own: u32, leader: u32, sword:
         .collect::<Vec<_>>(), [(leader, "NearBow", 1907), (sword, "NearSword", 14721)]);
     for member in &party.members {
         assert_eq!(member.position.world_layer, 0x0001_0001);
-        assert_eq!((member.mask, member.level, member.position.region, member.status), (0xff, 1, expected_region, Some(4)));
+        let level = if member.name == "NearBow" { 5 } else { 1 };
+        assert_eq!((member.mask, member.level, member.position.region, member.status), (0xff, level, expected_region, Some(4)));
     }
 }
 
@@ -278,6 +279,10 @@ async fn verify_party(
         if std::env::var_os("SR_VERIFY_ATTENDANCE").is_some() {
             verify_attendance(reader, writer, false).await?;
         }
+    } else {
+        writer.write_packet(PartyCreateRequest { target: peer, settings: 4 }).await?;
+        assert_eq!(receive::<PartyCreateResponse>(reader).await, PartyCreateResponse::Failure { reason: 0x2c0a });
+        println!("PASS a party cannot be founded below level 5");
     }
     verify_party_matching(leader, reader, writer).await?;
     for round in 0..4 {
@@ -411,7 +416,7 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         assert!(matches!(receive::<PartyMatchingMembers>(reader).await,
             PartyMatchingMembers::Success { members } if members.len() == 1 && members[0].name == "NearBow"));
         writer.write_packet(PartyMatchingDelete { listing }).await?;
-        assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Failure { .. }));
+        assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Failure { reason: 0x2c1d }));
         writer.write_packet(PartyMatchingApply { listing }).await?;
         assert!(matches!(receive::<PartyMatchingResult>(reader).await, PartyMatchingResult::Answered { result: 0 }));
         writer.write_packet(PartyMatchingApply { listing }).await?;

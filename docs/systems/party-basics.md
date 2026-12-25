@@ -1,0 +1,36 @@
+# Parties: refusals, quests and shared loot
+
+No switch. The union, the location pin and the Reverse Return list have pages of their own: [party extras](party_extras.md) and [party guide](party-guide.md).
+
+## Refusals
+
+`B060`, `B062`, `B067`, `B069`, `B06A`, `B06B`, `B06D` and `B06E` end with a u16 reason. The client looks it up in one table (`00CDCE60`). Codes 1 to 5 are read as they are, the others start at `2C`.
+
+| Code | Text of the client | When the server sends it |
+| --- | --- | --- |
+| `0004` | The object is too far | The target is out of view |
+| `0005` | Wrong calculation | Settings or listing data that the client itself would not send |
+| `2C06` | Matching cannot be used at this moment | One of the two is busy: trading, or with another open question |
+| `2C0A` | Cannot create a party at your level | An invitation to a new party below level 5 |
+| `2C0C`, `2C17` | Refused | The other player declined. Creating and joining have their own code |
+| `2C0F` | Cannot find target | Nobody has this number any more |
+| `2C10` | No answer | 30 seconds are over |
+| `2C13`, `2C14` | The party is full | 8 members with shared experience, 4 without |
+| `2C18` | Belongs to another party | The invited player is in a party |
+| `2C1B` | Already in a party | A second request to create one |
+| `2C1C` | Cannot find the party | The listing or the party is gone |
+| `2C1D` | Leader only | Inviting, or changing or deleting a listing as a member |
+| `2C1E` | Not the required level | Outside of the levels of a listing, or a listing by somebody below level 5 |
+| `2C1F` | In the process of joining | The applicant already applied somewhere |
+| `2C23` | Job sides | Trader or hunter with thief |
+| `2C25` | Has a listing | The new party would have other settings than the own listing |
+| `2C2D` | Cannot submit a request | Blocked, see [block list](block_list.md) |
+
+- Only founding needs level 5 (`SRO_MSGTIP_46`, and `00C0113A` for a listing). A guest can have any level.
+- When the time is over, or the player who asked leaves, the invited player gets `B067` with `2C10`. This closes the question on the screen (`00DBCFA5`).
+
+## Test with the official client
+
+1. Two characters below level 5. One invites the other. The reason is the level. With level 5 on the inviting side it works.
+2. Invite somebody and let the other side decline, then wait 30 seconds without an answer. Both reasons differ, and the question closes.
+3. Fill a party without shared experience to 4 and invite a fifth.

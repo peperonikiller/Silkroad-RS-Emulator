@@ -57,11 +57,42 @@ fn for_viewer(mut point: PartyPosition, member: &Position, viewer: &Position, se
 }
 
 const INVITE_TIMEOUT: Duration = Duration::from_secs(30);
-const INVITE_DECLINED: u16 = 0x2c0c;
-const JOIN_DECLINED: u16 = 0x2c17;
-const MATCHING_UNAVAILABLE: u16 = 0x2c1c;
-/// "You cannot submit a request to this party to join it."
-const MATCHING_BLOCKED: u16 = 0x2c2d;
+/// Lowest level that may form or list a party (client 00C0113A, SRO_MSGTIP_46).
+const FOUNDER_LEVEL: u8 = 5;
+
+/// Failure codes of the party packets. The client's table is at 00CDCE60.
+mod refusal {
+    /// "The object is too far."
+    pub const TOO_FAR: u16 = 0x0004;
+    /// "Wrong calculation." The client checks these forms before it sends them.
+    pub const BAD_FORM: u16 = 0x0005;
+    /// "Cannot use party matching system at this moment."
+    pub const BUSY: u16 = 0x2c06;
+    /// "Cannot create a party at your level."
+    pub const FOUNDER_LEVEL: u16 = 0x2c0a;
+    pub const CREATE_DECLINED: u16 = 0x2c0c;
+    /// "Cannot find target."
+    pub const NO_TARGET: u16 = 0x2c0f;
+    pub const TIMEOUT: u16 = 0x2c10;
+    /// Full with shared experience (8), and without (4).
+    pub const FULL_SHARED: u16 = 0x2c13;
+    pub const FULL: u16 = 0x2c14;
+    pub const JOIN_DECLINED: u16 = 0x2c17;
+    pub const OTHER_PARTY: u16 = 0x2c18;
+    pub const ALREADY_FORMED: u16 = 0x2c1b;
+    /// "Cannot find the corresponding party."
+    pub const NO_PARTY: u16 = 0x2c1c;
+    pub const LEADER_ONLY: u16 = 0x2c1d;
+    /// "Not the required level for the party."
+    pub const LEVEL: u16 = 0x2c1e;
+    /// "In the process of joining a party."
+    pub const JOINING: u16 = 0x2c1f;
+    pub const JOB_SIDES: u16 = 0x2c23;
+    /// "The user registered a party in the party matching system."
+    pub const LISTED: u16 = 0x2c25;
+    /// "You cannot submit a request to this party to join it."
+    pub const BLOCKED: u16 = 0x2c2d;
+}
 const MATCHING_PAGE_SIZE: usize = 8;
 const MATCHING_REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
 const MATCH_DECLINED: u16 = 0;
@@ -219,19 +250,25 @@ impl Parties {
 
     // A matching listing reserves an ID but does not put the solo publisher in a
     // party on the client. Its direct invitation is still a create request (7060).
-    fn direct_invite_settings(&self, inviter: Entity, group: Option<u32>, create: Option<u8>) -> Option<u8> {
-        if !self.can_invite(inviter, group) {
-            return None;
-        }
+    fn direct_invite_settings(&self, inviter: Entity, group: Option<u32>, create: Option<u8>) -> Result<u8, u16> {
+        self.may_invite(inviter, group)?;
         let Some(id) = group else {
             // A bare invite (7062) can arrive before the player configures a party.
-            return Some(create.unwrap_or(DISTRIBUTION)).filter(|settings| settings & !7 == 0);
+            let settings = create.unwrap_or(DISTRIBUTION);
+            return if settings & !7 == 0 { Ok(settings) } else { Err(refusal::BAD_FORM) };
         };
-        let party = self.groups.get(&id)?;
-        if create.is_some_and(|requested| party.formed() || requested != party.settings) {
-            return None;
+        let party = &self.groups[&id];
+        match create {
+            Some(_) if party.formed() => Err(refusal::ALREADY_FORMED),
+            Some(requested) if requested != party.settings => Err(refusal::LISTED),
+            _ => Ok(party.settings),
         }
-        Some(party.settings)
+    }
+
+    /// Why a player who already has a party or a listing cannot join another.
+    fn membership_obstacle(&self, player: Entity) -> Result<(), u16> {
+        let Some(id) = self.memberships.get(&player) else { return Ok(()) };
+        Err(if self.groups[id].formed() { refusal::OTHER_PARTY } else { refusal::LISTED })
     }
 
     fn appoint_leader(&mut self, actor: Entity, target: Entity) -> Option<u32> {
@@ -250,15 +287,20 @@ impl Parties {
         Some(id)
     }
 
-    fn can_invite(&self, inviter: Entity, group: Option<u32>) -> bool {
+    fn may_invite(&self, inviter: Entity, group: Option<u32>) -> Result<(), u16> {
         if self.memberships.get(&inviter).copied() != group {
-            return false;
+            return Err(refusal::NO_PARTY);
         }
-        group.is_none_or(|id| {
-            let party = &self.groups[&id];
-            let capacity = if party.settings & 1 == 0 { 4 } else { 8 };
-            party.members.len() < capacity && (party.members[0] == inviter || party.settings & 4 != 0)
-        })
+        let Some(id) = group else { return Ok(()) };
+        let party = &self.groups[&id];
+        if party.members[0] != inviter && party.settings & 4 == 0 {
+            return Err(refusal::LEADER_ONLY);
+        }
+        match (party.settings & 1 != 0, party.members.len()) {
+            (true, 8..) => Err(refusal::FULL_SHARED),
+            (false, 4..) => Err(refusal::FULL),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -338,14 +380,25 @@ impl PartyPeerItem<'_, '_> {
     }
 }
 
-fn reject(client: &Client, existing: bool) {
+fn reject(client: &Client, existing: bool, reason: u16) {
     if existing {
-        client.send(PartyInviteResponse::Failure { reason: JOIN_DECLINED });
+        client.send(PartyInviteResponse::Failure { reason });
     } else {
-        client.send(PartyCreateResponse::Failure {
-            reason: INVITE_DECLINED,
-        });
+        client.send(PartyCreateResponse::Failure { reason });
     }
+}
+
+/// This code only closes the open invitation of the client (00DBCFA5).
+fn close_question(players: &Query<PartyPeer>, recipient: Entity) {
+    if let Ok(target) = players.get(recipient) {
+        if target.player.character.state == SpawningState::Finished {
+            target.client.send(PartyJoinResponse::Failure { reason: refusal::TIMEOUT });
+        }
+    }
+}
+
+fn declined(existing: bool) -> u16 {
+    if existing { refusal::JOIN_DECLINED } else { refusal::CREATE_DECLINED }
 }
 
 pub(crate) fn invitations(
@@ -369,9 +422,11 @@ pub(crate) fn invitations(
         {
             return true;
         }
+        let reason = if pending.expires_at <= now { refusal::TIMEOUT } else { refusal::NO_TARGET };
         if let Ok(inviter) = players.get(pending.inviter) {
-            reject(inviter.client, !pending.creates);
+            reject(inviter.client, !pending.creates, reason);
         }
+        close_question(&players, recipient);
         false
     });
 
@@ -382,26 +437,27 @@ pub(crate) fn invitations(
         if joiner.health.is_dead() { continue; }
         let Some(pending) = parties.pending.remove(&event.player) else {
             if matches!(event.input, InvitationAnswer::Accept { answer: 1 }) {
-                joiner.client.send(PartyJoinResponse::Failure { reason: JOIN_DECLINED });
+                joiner.client.send(PartyJoinResponse::Failure { reason: refusal::NO_PARTY });
             }
             continue;
         };
         let Ok(inviter) = players.get(pending.inviter) else {
-            joiner.client.send(PartyJoinResponse::Failure { reason: JOIN_DECLINED });
+            joiner.client.send(PartyJoinResponse::Failure { reason: refusal::NO_PARTY });
             continue;
         };
-        if !matches!(event.input, InvitationAnswer::Accept { answer: 1 })
-            || parties.direct_invite_settings(pending.inviter, pending.group, pending.creates.then_some(pending.settings))
-                != Some(pending.settings)
-            || parties.memberships.contains_key(&event.player)
-            || !inviter.ready()
-            || !joiner.ready()
-            || !sides.same(inviter.entity, joiner.entity)
-        {
-            reject(inviter.client, !pending.creates);
-            if matches!(event.input, InvitationAnswer::Accept { answer: 1 }) {
-                joiner.client.send(PartyJoinResponse::Failure { reason: JOIN_DECLINED });
-            }
+        if !matches!(event.input, InvitationAnswer::Accept { answer: 1 }) {
+            reject(inviter.client, !pending.creates, declined(!pending.creates));
+            continue;
+        }
+        let requested = pending.creates.then_some(pending.settings);
+        let obstacle = parties.direct_invite_settings(pending.inviter, pending.group, requested)
+            .and_then(|settings| if settings == pending.settings { Ok(()) } else { Err(refusal::NO_PARTY) })
+            .and_then(|()| parties.membership_obstacle(event.player))
+            .and_then(|()| if inviter.ready() && joiner.ready() { Ok(()) } else { Err(refusal::NO_TARGET) })
+            .and_then(|()| if sides.same(inviter.entity, joiner.entity) { Ok(()) } else { Err(refusal::JOB_SIDES) });
+        if let Err(reason) = obstacle {
+            reject(inviter.client, !pending.creates, reason);
+            joiner.client.send(PartyJoinResponse::Failure { reason });
             continue;
         }
         let id = pending
@@ -427,13 +483,21 @@ pub(crate) fn invitations(
         let Ok(inviter) = players.get(sender) else { continue };
         let existing = requested_settings.is_none();
         let group = parties.memberships.get(&sender).copied();
-        let refused = |reason: &str| {
-            info!(inviter = inviter.object.unique_id, target = target_uid, ?requested_settings, ?group, reason, "Party invitation refused");
-            reject(inviter.client, existing);
+        let refused = |code: u16, reason: &str| {
+            info!(inviter = inviter.object.unique_id, target = target_uid, ?requested_settings, ?group, code, reason, "Party invitation refused");
+            reject(inviter.client, existing, code);
         };
-        let Some(settings) = parties.direct_invite_settings(sender, group, requested_settings) else {
-            refused("settings, rights or size of the party");
+        // A bare invite founds a party too when there is none yet.
+        if (!existing || group.is_none()) && inviter.level.current_level() < FOUNDER_LEVEL {
+            refused(refusal::FOUNDER_LEVEL, "level of the founder");
             continue;
+        }
+        let settings = match parties.direct_invite_settings(sender, group, requested_settings) {
+            Ok(settings) => settings,
+            Err(code) => {
+                refused(code, "settings, rights or size of the party");
+                continue;
+            },
         };
         let target = inviter
             .visibility
@@ -444,25 +508,35 @@ pub(crate) fn invitations(
         let Some((recipient, target)) =
             target.and_then(|entity| players.get(entity).ok().map(|player| (entity, player)))
         else {
-            refused("target is not in view");
+            // Unique IDs of other players stay valid on the whole server.
+            let elsewhere = target_uid != inviter.object.unique_id
+                && players.iter().any(|peer| peer.object.unique_id == target_uid);
+            let code = if elsewhere { refusal::TOO_FAR } else { refusal::NO_TARGET };
+            refused(code, "target is not in view");
             continue;
         };
+        let membership = parties.membership_obstacle(recipient);
         let obstacle = [
-            (!inviter.ready() || !target.ready(), "a player is dead or loading"),
-            (recipient == sender, "invited themselves"),
-            (!sides.same(sender, recipient), "job sides differ"),
-            (parties.memberships.contains_key(&recipient), "target has a party or a listing"),
-            (guilds.has_prompt(recipient) || revivals.has_prompt(recipient, clock.elapsed()), "target has another question open"),
-            (exchanges.busy(recipient) || exchanges.busy(sender), "a player is trading"),
+            (!inviter.ready() || !target.ready(), refusal::NO_TARGET, "a player is dead or loading"),
+            (recipient == sender, refusal::NO_TARGET, "invited themselves"),
+            (!sides.same(sender, recipient), refusal::JOB_SIDES, "job sides differ"),
+            (membership.is_err(), membership.err().unwrap_or_default(), "target has a party or a listing"),
+            (
+                guilds.has_prompt(recipient) || revivals.has_prompt(recipient, clock.elapsed()),
+                refusal::BUSY,
+                "target has another question open",
+            ),
+            (exchanges.busy(recipient) || exchanges.busy(sender), refusal::BUSY, "a player is trading"),
             (
                 parties.has_prompt(recipient)
                     || parties.has_prompt(sender)
                     || parties.pending.values().any(|invite| invite.inviter == sender || invite.inviter == recipient),
+                refusal::BUSY,
                 "another party question is open",
             ),
         ];
-        if let Some((_, reason)) = obstacle.into_iter().find(|(applies, _)| *applies) {
-            refused(reason);
+        if let Some((_, code, reason)) = obstacle.into_iter().find(|(applies, ..)| *applies) {
+            refused(code, reason);
             continue;
         }
         parties.pending.insert(
@@ -541,14 +615,16 @@ fn attach_member(
     }
 }
 
-fn eligible_match(parties: &Parties, listing: u32, applicant: Entity, level: u8) -> Option<Entity> {
-    let details = parties.listings.get(&listing)?;
-    let group = parties.groups.get(&listing)?;
+/// The leader of a listed party that this player may join, or the reason why not.
+fn eligible_match(parties: &Parties, listing: u32, applicant: Entity, level: u8) -> Result<Entity, u16> {
+    let details = parties.listings.get(&listing).ok_or(refusal::NO_PARTY)?;
+    let group = parties.groups.get(&listing).ok_or(refusal::NO_PARTY)?;
     let leader = group.members[0];
-    (parties.can_invite(leader, Some(listing))
-        && !parties.memberships.contains_key(&applicant)
-        && (details.min_level..=details.max_level).contains(&level))
-    .then_some(leader)
+    parties.membership_obstacle(applicant)?;
+    if !(details.min_level..=details.max_level).contains(&level) {
+        return Err(refusal::LEVEL);
+    }
+    parties.may_invite(leader, Some(listing)).map(|()| leader)
 }
 
 pub(crate) fn matching_joins(
@@ -561,7 +637,7 @@ pub(crate) fn matching_joins(
     mut answers: MessageReader<PlayerInputEvent<PartyMatchingAnswer>>,
 ) {
     let now = time.elapsed();
-    let unavailable = PartyMatchingResult::Failure { reason: MATCHING_UNAVAILABLE };
+    let refused = |reason: u16| PartyMatchingResult::Failure { reason };
     let Parties { matching_requests, listings, groups, .. } = &mut *parties;
     matching_requests.retain(|&leader, pending| {
         let Ok(applicant) = players.get(pending.applicant) else { return false };
@@ -573,7 +649,7 @@ pub(crate) fn matching_joins(
             || groups.get(&pending.listing).is_none_or(|group| group.members[0] != leader)
             || players.get(leader).is_err()
         {
-            applicant.client.send(unavailable);
+            applicant.client.send(refused(refusal::NO_PARTY));
             return false;
         }
         true
@@ -582,21 +658,30 @@ pub(crate) fn matching_joins(
     for event in applications.read() {
         let Ok(applicant) = players.get(event.player) else { continue };
         let listing = event.input.listing;
-        let leader = eligible_match(&parties, listing, event.player, applicant.level.current_level());
-        let Some((leader_entity, leader)) = leader.and_then(|entity| players.get(entity).ok().map(|peer| (entity, peer))) else {
-            applicant.client.send(unavailable);
-            continue;
+        let leader = eligible_match(&parties, listing, event.player, applicant.level.current_level())
+            .and_then(|entity| players.get(entity).map(|peer| (entity, peer)).map_err(|_| refusal::NO_PARTY));
+        let (leader_entity, leader) = match leader {
+            Ok(found) => found,
+            Err(reason) => {
+                applicant.client.send(refused(reason));
+                continue;
+            },
         };
         if leader.blocks.is_some_and(|lists| lists.blocks(BlockKind::PartyMatching, applicant.player.character.id)) {
-            applicant.client.send(PartyMatchingResult::Failure { reason: MATCHING_BLOCKED });
+            applicant.client.send(refused(refusal::BLOCKED));
             continue;
         }
-        if !applicant.ready() || !leader.ready()
-            || !sides.same(applicant.entity, leader.entity)
-            || parties.matching_requests.contains_key(&leader_entity)
-            || parties.matching_requests.values().any(|request| request.applicant == event.player)
-        {
-            applicant.client.send(unavailable);
+        let obstacle = if !sides.same(applicant.entity, leader.entity) {
+            Some(refusal::JOB_SIDES)
+        } else if parties.matching_requests.values().any(|request| request.applicant == event.player) {
+            Some(refusal::JOINING)
+        } else if !applicant.ready() || !leader.ready() || parties.matching_requests.contains_key(&leader_entity) {
+            Some(refusal::BUSY)
+        } else {
+            None
+        };
+        if let Some(reason) = obstacle {
+            applicant.client.send(refused(reason));
             continue;
         }
         parties.next_matching_request = parties.next_matching_request.wrapping_add(1);
@@ -631,12 +716,18 @@ pub(crate) fn matching_joins(
             applicant.client.send(PartyMatchingResult::Answered { result });
             continue;
         }
-        if !applicant.ready()
-            || !players.get(event.player).is_ok_and(|leader| leader.ready())
-            || !sides.same(event.player, applicant.entity)
-            || eligible_match(&parties, request.listing, request.applicant, applicant.level.current_level()) != Some(event.player)
-        {
-            applicant.client.send(unavailable);
+        let level = applicant.level.current_level();
+        let obstacle = match eligible_match(&parties, request.listing, request.applicant, level) {
+            Err(reason) => Some(reason),
+            Ok(leader) if leader != event.player => Some(refusal::NO_PARTY),
+            Ok(_) if !sides.same(event.player, applicant.entity) => Some(refusal::JOB_SIDES),
+            Ok(_) if !applicant.ready() || !players.get(event.player).is_ok_and(|leader| leader.ready()) => {
+                Some(refusal::BUSY)
+            },
+            Ok(_) => None,
+        };
+        if let Some(reason) = obstacle {
+            applicant.client.send(refused(reason));
             continue;
         }
         let accepted = PartyMatchingResult::Answered { result: MATCH_ACCEPTED };
@@ -659,6 +750,42 @@ fn valid_listing(details: &PartyMatchingSettings) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_graphic() || byte == b' ')
         && !details.title.trim().is_empty()
+}
+
+/// Why this player cannot add a listing, or change or remove the one named.
+fn listing_obstacle(
+    parties: &Parties,
+    player: Entity,
+    level: u8,
+    edit: Option<u32>,
+    details: Option<&PartyMatchingSettings>,
+) -> Result<(), u16> {
+    let id = if let Some(listing) = edit {
+        parties.listings.get(&listing).ok_or(refusal::NO_PARTY)?;
+        Some(listing)
+    } else {
+        let own = parties.memberships.get(&player).copied();
+        if own.is_none() && level < FOUNDER_LEVEL {
+            return Err(refusal::LEVEL);
+        }
+        if own.is_some_and(|id| parties.listings.contains_key(&id)) {
+            return Err(refusal::ALREADY_FORMED);
+        }
+        own
+    };
+    let group = id.map(|id| &parties.groups[&id]);
+    if group.is_some_and(|group| group.members[0] != player) {
+        return Err(refusal::LEADER_ONLY);
+    }
+    if details.is_some_and(|details| {
+        !valid_listing(details) || group.is_some_and(|group| group.settings != details.settings)
+    }) {
+        return Err(refusal::BAD_FORM);
+    }
+    if edit.is_none() && parties.listings.len() >= 255 * MATCHING_PAGE_SIZE {
+        return Err(refusal::BUSY);
+    }
+    Ok(())
 }
 
 /// Building a page walks every listing. Requests that pile up within one tick
@@ -685,17 +812,10 @@ pub(crate) fn matching(
         };
         let details = &event.input.form.details;
         let existing = parties.memberships.get(&event.player).copied();
-        let may_publish = existing.is_none_or(|id| {
-            let group = &parties.groups[&id];
-            group.members[0] == event.player
-                && group.settings == details.settings
-                && !parties.listings.contains_key(&id)
-        });
-        if !valid_listing(details) || !may_publish || parties.listings.len() >= 255 * MATCHING_PAGE_SIZE {
+        let level = player.level.current_level();
+        if let Err(reason) = listing_obstacle(&parties, event.player, level, None, Some(details)) {
             player.client.send(PartyMatchingPublished {
-                result: PartyMatchingFormResult::Failure {
-                    reason: MATCHING_UNAVAILABLE,
-                },
+                result: PartyMatchingFormResult::Failure { reason },
             });
             continue;
         }
@@ -717,29 +837,21 @@ pub(crate) fn matching(
             continue;
         };
         let form = &event.input.form;
-        let can_edit = parties
-            .groups
-            .get(&form.listing)
-            .is_some_and(|group| group.members[0] == event.player && group.settings == form.details.settings);
-        let entry = parties.listings.get_mut(&form.listing);
-        if let Some(entry) = entry.filter(|_| can_edit && valid_listing(&form.details)) {
-            *entry = form.details.clone();
-            player.client.send(PartyMatchingEdited {
-                result: PartyMatchingFormResult::Success {
+        let level = player.level.current_level();
+        let result = match listing_obstacle(&parties, event.player, level, Some(form.listing), Some(&form.details)) {
+            Ok(()) => {
+                parties.listings.insert(form.listing, form.details.clone());
+                PartyMatchingFormResult::Success {
                     form: PartyMatchingForm {
                         listing: form.listing,
                         party: 0,
                         details: form.details.clone(),
                     },
-                },
-            });
-        } else {
-            player.client.send(PartyMatchingEdited {
-                result: PartyMatchingFormResult::Failure {
-                    reason: MATCHING_UNAVAILABLE,
-                },
-            });
-        }
+                }
+            },
+            Err(reason) => PartyMatchingFormResult::Failure { reason },
+        };
+        player.client.send(PartyMatchingEdited { result });
     }
 
     for event in deletes.read() {
@@ -747,19 +859,15 @@ pub(crate) fn matching(
             continue;
         };
         let listing = event.input.listing;
-        let is_leader = parties
-            .groups
-            .get(&listing)
-            .is_some_and(|group| group.members[0] == event.player);
-        if is_leader && parties.listings.remove(&listing).is_some() {
-            player.client.send(PartyMatchingDeleted::Success { listing });
-            if parties.groups[&listing].members.len() == 1 {
-                remove(&mut parties, &players, event.player, 2);
-            }
-        } else {
-            player.client.send(PartyMatchingDeleted::Failure {
-                reason: MATCHING_UNAVAILABLE,
-            });
+        let level = player.level.current_level();
+        if let Err(reason) = listing_obstacle(&parties, event.player, level, Some(listing), None) {
+            player.client.send(PartyMatchingDeleted::Failure { reason });
+            continue;
+        }
+        parties.listings.remove(&listing);
+        player.client.send(PartyMatchingDeleted::Success { listing });
+        if parties.groups[&listing].members.len() == 1 {
+            remove(&mut parties, &players, event.player, 2);
         }
     }
 
@@ -856,7 +964,12 @@ pub(crate) fn appoint(
             actor.client.send(PartyAppointResponse::Success { code: 0 });
             notify_leader(&parties.groups[&id], &players);
         } else {
-            actor.client.send(PartyAppointResponse::Failure { reason: JOIN_DECLINED });
+            let reason = match parties.members(event.player) {
+                None => refusal::NO_PARTY,
+                Some(members) if members[0] != event.player => refusal::LEADER_ONLY,
+                Some(_) => refusal::NO_TARGET,
+            };
+            actor.client.send(PartyAppointResponse::Failure { reason });
         }
     }
 }
@@ -947,10 +1060,15 @@ pub(crate) fn departures(
         let entity = event.0;
         if let Some(invite) = parties.pending.remove(&entity) {
             if let Ok(inviter) = players.get(invite.inviter) {
-                reject(inviter.client, !invite.creates);
+                reject(inviter.client, !invite.creates, refusal::NO_TARGET);
             }
         }
-        parties.pending.retain(|_, invite| invite.inviter != entity);
+        parties.pending.retain(|&recipient, invite| {
+            if invite.inviter == entity {
+                close_question(&players, recipient);
+            }
+            invite.inviter != entity
+        });
         remove(&mut parties, &players, entity, 1);
         parties.disband_after_load.remove(&entity);
     }
@@ -1021,6 +1139,10 @@ pub(crate) fn refresh(
 }
 
 #[cfg(test)]
+#[path = "party_tests.rs"]
+mod packet_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1057,24 +1179,24 @@ mod tests {
         let mut world = World::new();
         let leader = world.spawn_empty().id();
         let member = world.spawn_empty().id();
-        assert_eq!(parties.direct_invite_settings(leader, None, None), Some(4));
+        assert_eq!(parties.direct_invite_settings(leader, None, None), Ok(4));
         for settings in 0..=7 {
-            assert_eq!(parties.direct_invite_settings(leader, None, Some(settings)), Some(settings));
+            assert_eq!(parties.direct_invite_settings(leader, None, Some(settings)), Ok(settings));
         }
-        assert_eq!(parties.direct_invite_settings(leader, None, Some(8)), None);
+        assert_eq!(parties.direct_invite_settings(leader, None, Some(8)), Err(refusal::BAD_FORM));
         let id = parties.create(leader, 3);
         assert_eq!(parties.members(leader), None);
-        assert_eq!(parties.direct_invite_settings(leader, Some(id), Some(3)), Some(3));
-        assert_eq!(parties.direct_invite_settings(leader, Some(id), Some(1)), None);
-        assert_eq!(parties.direct_invite_settings(leader, None, Some(3)), None);
+        assert_eq!(parties.direct_invite_settings(leader, Some(id), Some(3)), Ok(3));
+        assert_eq!(parties.direct_invite_settings(leader, Some(id), Some(1)), Err(refusal::LISTED));
+        assert_eq!(parties.direct_invite_settings(leader, None, Some(3)), Err(refusal::NO_PARTY));
 
         // A concurrent matching acceptance makes the original create request stale.
         let group = parties.groups.get_mut(&id).unwrap();
         group.members.push(member);
         parties.memberships.insert(member, id);
-        assert_eq!(parties.direct_invite_settings(leader, Some(id), Some(3)), None);
-        assert_eq!(parties.direct_invite_settings(leader, Some(id), None), Some(3));
-        assert_eq!(parties.direct_invite_settings(member, Some(id), None), None);
+        assert_eq!(parties.direct_invite_settings(leader, Some(id), Some(3)), Err(refusal::ALREADY_FORMED));
+        assert_eq!(parties.direct_invite_settings(leader, Some(id), None), Ok(3));
+        assert_eq!(parties.direct_invite_settings(member, Some(id), None), Err(refusal::LEADER_ONLY));
         assert_eq!(parties.exp_share_members(member), Some([leader, member].as_slice()));
         assert_eq!(parties.loot_party(member), Some(id));
     }
@@ -1097,14 +1219,14 @@ mod tests {
             assert_eq!(parties.appoint_leader(actor, target), None);
         }
         assert_eq!(parties.members(first).unwrap(), &[leader, first, second]);
-        assert_eq!(eligible_match(&parties, id, outsider, 20), Some(leader));
+        assert_eq!(eligible_match(&parties, id, outsider, 20), Ok(leader));
         assert_eq!(parties.appoint_leader(leader, second), Some(id));
         assert_eq!(parties.members(first).unwrap(), &[second, leader, first]);
         assert_eq!(parties.exp_share_members(leader).unwrap(), &[second, leader, first]);
         assert_eq!(parties.loot_party(second), Some(id));
-        assert_eq!(eligible_match(&parties, id, outsider, 20), None);
-        assert!(!parties.can_invite(leader, Some(id)));
-        assert!(parties.can_invite(second, Some(id)));
+        assert_eq!(eligible_match(&parties, id, outsider, 20), Err(refusal::NO_PARTY));
+        assert_eq!(parties.may_invite(leader, Some(id)), Err(refusal::LEADER_ONLY));
+        assert_eq!(parties.may_invite(second, Some(id)), Ok(()));
         assert_eq!(parties.appoint_leader(leader, first), None);
         assert_eq!(parties.appoint_leader(second, first), Some(id));
     }
