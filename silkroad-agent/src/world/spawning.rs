@@ -115,7 +115,9 @@ pub(crate) fn spawn_npcs(
                 ObjectNpc::Standard => {
                     let is_warehouse = character_data.common.id.contains("_WAREHOUSE");
                     let is_gacha_machine = character_data.common.id.contains("_GACHA_MACHINE");
-                    let has_shop = WorldData::has_npc_shop(spawn.npc_id) && !is_warehouse && !is_gacha_machine;
+                    let trade = settings.systems.jobs && settings.systems.companions
+                        && crate::game::jobs::merchants::additional_shop(spawn.npc_id, settings.systems.job_robbery);
+                    let has_shop = trade || (WorldData::has_npc_shop(spawn.npc_id) && !is_warehouse && !is_gacha_machine);
                     let mut mask = WorldData::compute_npc_option_mask(has_shop, &character_data.common.id);
                     if settings.systems.jobs {
                         mask |= crate::game::jobs::npc_options(&character_data.common.id);

@@ -288,6 +288,14 @@ impl Career {
 
 impl Wardrobe<'_, '_> {
     /// Whether transports and their goods can be bought.
+    pub(crate) fn shop(&self, entity: Entity, bag: &Inventory, npc: u32) -> u32 {
+        if self.companions() && self.careers.contains(entity) {
+            merchants::catalog(npc, side_of(bag), self.settings.systems.job_robbery)
+        } else {
+            npc
+        }
+    }
+
     pub(crate) fn companions(&self) -> bool {
         self.settings.systems.companions
     }
@@ -332,9 +340,20 @@ impl DressItem<'_, '_> {
         self.career.and(self.bag).and_then(|bag| side_of(bag))
     }
 
-    /// The name that everybody else sees.
+    pub(crate) fn public_name(&self, name: &str) -> String {
+        public_name(name, self.alias())
+    }
+
+    /// The unadorned alias for the job record.
     pub(crate) fn alias(&self) -> Option<&str> {
         self.side().and(self.career?.alias.as_deref())
+    }
+}
+
+pub(crate) fn public_name(name: &str, alias: Option<&str>) -> String {
+    match alias.filter(|s| !s.is_empty()) {
+        Some(alias) => format!("*{}", alias.trim_start_matches('*')),
+        None => name.to_owned(),
     }
 }
 
@@ -358,13 +377,34 @@ impl Sides<'_, '_> {
 fn show_changed_dress(
     mut players: Query<(Entity, &PlayerInventory, &mut Career)>,
     mut viewers: Query<&mut Visibility>,
+    mut commands: Commands,
+    npcs: Query<(), With<crate::comp::npc::NPC>>,
+    settings: Option<Res<GameConfig>>,
 ) {
     for (entity, bag, mut career) in &mut players {
         let side = side_of(bag);
         if career.shown == side {
             continue;
         }
+        let prior = career.shown;
         career.shown = side;
+        if let Some(config) = settings.as_ref().filter(|c| c.systems.companions) {
+            // The same client tab/slot may now name a different product.
+            commands.entity(entity).remove::<(super::target::OpenShop, super::target::ShopTransition)>();
+            if let Ok(mut view) = viewers.get_mut(entity) {
+                let catalog = |id, job| merchants::catalog(id, job, config.systems.job_robbery);
+                let changed: Vec<_> = view.entities_in_radius.iter().copied()
+                    .filter(|r| npcs.contains(r.0) && catalog(r.1.ref_id, prior) != catalog(r.1.ref_id, side))
+                    .collect();
+                for entry in changed {
+                    if view.added_entities.iter().any(|added| added.0 == entry.0) {
+                        continue;
+                    }
+                    view.entities_in_radius.remove(&entry);
+                    view.removed_entities.push(entry);
+                }
+            }
+        }
         for mut viewer in &mut viewers {
             let Some(known) = viewer.entities_in_radius.iter().find(|known| known.0 == entity).copied() else {
                 continue;

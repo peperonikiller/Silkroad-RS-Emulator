@@ -692,6 +692,7 @@ pub(super) fn bag_operations(
                 }
                 let before = owner.gold.amount();
                 // Local choice: with robbery on, thieves have a buyer of their own.
+                let shop = crate::game::jobs::merchants::catalog(shop, Some(side), settings.systems.job_robbery);
                 let fence = settings.systems.job_robbery && shop == BUYER_OF_STOLEN_GOODS;
                 if settings.systems.job_robbery && fence != (side == JobType::Thief) {
                     return Err(Error::NoTradeGoodsDealer);
