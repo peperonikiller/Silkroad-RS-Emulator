@@ -167,11 +167,16 @@ pub struct TeleportLink {
 
 impl TeleportLink {
     pub fn available(&self, level: u8, cap: u8) -> bool {
-        self.active && self.bind_method == 0 && self.runtime_method <= 1
-            && self.division_level <= u16::from(cap)
-            && self.restrictions.iter().all(|&(kind, min, max)| {
-                kind != 1 || (min..=max).contains(&i32::from(level))
-            })
+        self.in_service(cap) && self.fits_level(level)
+    }
+
+    /// Whether this server offers the way at all.
+    pub fn in_service(&self, cap: u8) -> bool {
+        self.active && self.bind_method == 0 && self.runtime_method <= 1 && self.division_level <= u16::from(cap)
+    }
+
+    pub fn fits_level(&self, level: u8) -> bool {
+        self.restrictions.iter().all(|&(kind, min, max)| kind != 1 || (min..=max).contains(&i32::from(level)))
     }
 }
 
@@ -216,7 +221,7 @@ fn ordinary_travel_keeps_npc_ids_separate_from_gate_and_destination_ids() {
     assert!(route.available(10, 110));
     assert!(!route.available(100, 110));
     route.runtime_method = 2;
-    assert!(!route.available(10, 110));
+    assert!(!route.available(10, 110) && !route.in_service(110) && route.fits_level(10));
 }
 
 pub struct TeleportBuilding {
