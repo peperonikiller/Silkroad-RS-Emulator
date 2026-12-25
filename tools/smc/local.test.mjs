@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { localAccess, setLogin } from "./auth.mjs";
+import { randomBytes } from "node:crypto";
 
 // Use an isolated settings directory and never submit a real notice to a shard.
 test("local dashboard separates status, admin controls and cross-origin requests", { timeout: 15000 }, async t => {
@@ -38,7 +40,13 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.doesNotMatch(html, /Open-Silkroad-Admin/);
     assert.equal((await fetch(base + "/api/config")).status, 401);
     assert.equal((await fetch(base + "/api/notice", { method: "POST", body: "{}" })).status, 401);
-    const session = headers => fetch(base + "/api/local-session", { method: "POST", headers });
+    assert.match(html, /autocomplete="current-password"/);
+    assert.match(html, /id="dashboard" hidden/);
+    const password = randomBytes(20).toString("hex");
+    const credentials = { username: "TestAdmin", password };
+    const session = (headers, data = credentials) => fetch(base + "/api/local-session", {
+        method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(data),
+    });
     const browser = { Origin: base, "Sec-Fetch-Site": "same-origin", "X-Silkroad-Console": "local" };
     for (const patch of [
         { Origin: "" }, { Origin: "null" }, { Origin: "http://localhost:" + port },
@@ -50,6 +58,14 @@ test("local dashboard separates status, admin controls and cross-origin requests
     }
     assert.equal((await session({})).status, 403);
     assert.equal((await fetch(base + "/api/local-session")).status, 401);
+    assert.equal((await session(browser)).status, 503);
+    const settingsDir = join(dir, "SilkyRoad", "SMC");
+    await setLogin(settingsDir, credentials.username, password);
+    assert.equal(readFileSync(join(settingsDir, "portal-login.json"), "utf8").includes(password), false);
+    assert.equal((await session(browser, {})).status, 401);
+    assert.equal((await session(browser, { ...credentials, username: "other" })).status, 401);
+    assert.equal((await session(browser, { ...credentials, password: "wrong" })).status, 401);
+    assert.equal((await fetch(base + "/api/overview")).status, 401);
     const issued = await session(browser);
     assert.equal(issued.status, 200);
     assert.equal(issued.headers.get("cache-control"), "no-store");
@@ -89,4 +105,30 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.equal((await save()).status, 409);
     const stored = JSON.parse(readFileSync(join(dir, "SilkyRoad", "SMC", "smc-settings.json"), "utf8"));
     assert.equal(stored.smc.overrides["game.loot.rate"], 2);
+    assert.equal((await fetch(base + "/api/logout", { method: "POST", headers })).status, 200);
+    assert.equal((await fetch(base + "/api/config", { headers })).status, 401);
+    const audit = readFileSync(join(settingsDir, "smc-audit.jsonl"), "utf8");
+    assert.ok(!audit.includes(password) && !audit.includes(key));
+});
+
+test("portal limits guesses and expires sessions on timeout and password reset", async t => {
+    const dir = mkdtempSync(join(tmpdir(), "portal-auth-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    let time = 0;
+    const auth = localAccess(dir, () => time);
+    const user = { username: "Test", password: randomBytes(20).toString("hex") };
+    await setLogin(dir, user.username, user.password);
+    for (let i = 0; i < 5; i++) {
+        assert.equal((await auth.login({ ...user, password: "wrong" }))[0], 401);
+    }
+    assert.equal((await auth.login(user))[0], 429);
+    time += 60000;
+    const [, first] = await auth.login(user);
+    assert.equal(auth.authorized(first.key), true);
+    time += 8 * 3600000;
+    assert.equal(auth.authorized(first.key), false);
+    const [, second] = await auth.login(user);
+    assert.notEqual(first.key, second.key);
+    await setLogin(dir, user.username, randomBytes(20).toString("hex"));
+    assert.equal(auth.authorized(second.key), false);
 });

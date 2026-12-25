@@ -1,6 +1,6 @@
 # Administrator sign-in for the local console
 
-Codex · In progress · Owner request for local portal authentication.
+Codex · Handoff · Owner request for local portal authentication.
 
 **Branch** `feature/local-portal-login`
 
@@ -14,8 +14,8 @@ Require an administrator password for the local console. Keep the verifier in th
 
 ## Verification
 
-Pending local and isolated tests.
+All 19 console tests passed. A live Edge check verified locked startup, login, scheduled restart settings, player controls and logout. All 11 restricted routes rejected unsigned requests. No changes to either game client.
 
 ## Next
 
-Test login, logout, expiry, limits and launch behavior while preserving scheduled restarts.
+For new installations configure a login on the host and restart only the portal. Existing local settings and scheduled restarts are preserved. No database migration.

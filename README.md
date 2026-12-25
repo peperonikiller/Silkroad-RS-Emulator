@@ -29,7 +29,7 @@ The script builds from source, generates random local credentials once, starts P
 
 ## Current status
 
-The [local server console](tools/smc/README.md#local-windows-server) shows service health, sessions, pending logins and world rates. Open [localhost:17888](http://localhost:17888/) directly on the server PC to save settings, restart an idle game agent, send notices or manage offline characters. Search for items by name, code or ID and preview their icons before giving them to a player. Run migrations through `20261227000001_local_console.sql` first. This mode trusts users of that PC. Update the agent and Rust client together for companion packets and iSRO 1.696 notices.
+The [local server console](tools/smc/README.md#local-windows-server) shows service health, sessions, pending logins and world rates. Open [localhost:17888](http://localhost:17888/) directly on the server PC to save settings, restart an idle game agent, send notices or manage offline characters. Search for items by name, code or ID and preview their icons before giving them to a player. Run migrations through `20261227000001_local_console.sql` first. Set the local administrator password with `node tools/smc/configure-login.mjs` under the Windows account that runs the portal. Sign in with `Administrator` unless you configured another username. Update the agent and Rust client together for companion packets and iSRO 1.696 notices.
 
 Remote Rust sign-in now uses the [HTTPS launcher service](docs/launcher-service.md#remote-sign-in). Deploy the service and allow `POST /v1/login` through the HTTPS proxy before distributing the new client. No new migration is required for login or cooldowns. Existing official clients keep their native login path.
 

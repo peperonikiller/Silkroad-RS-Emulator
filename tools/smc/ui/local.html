@@ -12,9 +12,19 @@
 <div class="brand"><svg aria-hidden="true" width="38" height="38" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2">
 <path d="M20 2 38 20 20 38 2 20Z M8 26l10-16 9 15 4-6 4 4M13 29l5-9 6 12"/></svg>
 <strong>Silkroad</strong><span>Server console</span></div>
-<div id="role">Local access</div>
+<div class="row"><div id="role">Local access</div><button id="logout" class="secondary" hidden>Sign out</button></div>
 </div></header>
-<main class="wrap">
+<section class="wrap card signin" id="loginPanel" aria-labelledby="loginTitle">
+<small>LOCAL SERVER</small>
+<h1 id="loginTitle">Administrator sign-in</h1>
+<form id="login" method="post" action="/api/local-session">
+<label>Username<input id="username" name="username" autocomplete="username" maxlength="64" required autofocus></label>
+<label>Password<input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+<p id="loginError" class="error" role="alert"></p>
+<button id="signIn" type="submit">Sign in</button>
+</form>
+</section>
+<main class="wrap" id="dashboard" hidden>
 <section class="hero">
 <svg viewBox="0 0 620 190" aria-hidden="true" preserveAspectRatio="xMaxYMax meet">
 <circle cx="441" cy="87" r="48" fill="#f2bf79"/>
