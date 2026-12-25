@@ -28,9 +28,10 @@ export async function localListeners() {
 
 export async function checkEndpoint(endpoint, listeners) {
     if (!listeners) return { reachable: await tcpReachable(endpoint), pid: null };
+    // Windows does not list every listener on some machines, so a missing one is tried.
     const pid = listeners.get(endpoint.host + ":" + endpoint.port)
         ?? listeners.get("0.0.0.0:" + endpoint.port) ?? null;
-    return { reachable: pid !== null, pid };
+    return { reachable: pid !== null || await tcpReachable(endpoint), pid };
 }
 
 export function tcpReachable({ host, port }) {

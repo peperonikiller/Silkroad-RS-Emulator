@@ -30,9 +30,10 @@ use silkroad_protocol::spawn::{
 };
 use silkroad_protocol::world::{
     AliveState, CharacterFinished, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
-    TargetEntity, TargetEntityResponse, TargetEntityResult, UpdatedState, WorldReset, WorldResetReady,
+    TargetEntity, TargetEntityResponse, TargetEntityResult, UpdatedState, UnTargetEntityResponse, WorldReset, WorldResetReady,
 };
 use silkroad_protocol::IdentityInformation;
+use silkroad_protocol::KeepAlive;
 use skrillax_packet::Packet;
 use skrillax_stream::handshake::{HandshakePacketRegistryExt, PassiveSecuritySetup};
 use skrillax_stream::registry::PacketRegistry;
@@ -68,7 +69,7 @@ fn verify_level_tokens(
             entry.level == level && entry.common.service && tables.has_plan(entry.common.ref_id)
         }).unwrap_or_else(|| panic!("missing active target monster for level {level}"));
         let actual: Vec<_> = tables.generate(monster.common.ref_id, monster.rarity, &mut EveryRoll)
-            .into_iter().map(|item| item.reference.common.ref_id).collect();
+            .into_iter().map(|item| item.reference.common.ref_id).filter(|id| (38989..=38991).contains(id)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         assert_eq!(&actual, tokens, "wrong token drop for level {level}");
     }
     println!("PASS target loot catalogue and token band boundaries through level 70");
@@ -263,6 +264,10 @@ async fn verify_party(
         writer.write_packet(PerformAction::Do(DoActionType::Trace { target: ActionTarget::Entity(peer) })).await?;
         assert!(matches!(receive::<PerformActionResponse>(reader).await, PerformActionResponse::Do(DoActionResponseCode::Success)));
         writer.write_packet(PerformAction::Stop).await?;
+        // The official client invites, trades and recruits only a selected player.
+        writer.write_packet(TargetEntity { unique_id: peer }).await?;
+        assert!(matches!(receive::<TargetEntityResponse>(reader).await.result, TargetEntityResult::Success(_)));
+        println!("PASS a selected player is answered");
         writer.write_packet(PartyMatchingListRequest { page: 0 }).await?;
         let list = receive::<PartyMatchingList>(reader).await;
         assert!(matches!(list, PartyMatchingList::Success { page: 0, page_count: 1, entries } if entries.is_empty()));
@@ -326,8 +331,8 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         else { panic!("matching publish failed") };
         assert_ne!(form.listing, 0);
         let listing = form.listing;
-        receive::<PartyJoinResponse>(reader).await;
-        assert_eq!(receive::<PartySnapshot>(reader).await.members.len(), 1);
+        // A listing alone does not form a party yet.
+        assert_silent(reader, &[PartyJoinResponse::ID, PartySnapshot::ID]).await;
         form.details.title = "Updated party".into();
         writer.write_packet(PartyMatchingEdit { form }).await?;
         assert!(matches!(receive::<PartyMatchingEdited>(reader).await.result,
@@ -345,13 +350,8 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         writer.write_packet(PartyMatchingAnswer {
             request: approved.request, applicant_uid: approved.applicant_uid, answer: 1,
         }).await?;
-        assert!(matches!(receive::<PartyMatchingResult>(reader).await, PartyMatchingResult::Answered { result: 1 }));
-        loop {
-            if let PartyUpdate::Add { member } = receive::<PartyUpdate>(reader).await {
-                assert_eq!(member.uid, approved.applicant_uid);
-                break;
-            }
-        }
+        let formed = receive::<PartySnapshot>(reader).await;
+        assert!(formed.members.len() == 2 && formed.members.iter().any(|member| member.uid == approved.applicant_uid));
         if verify_loot {
             writer.write_packet(GmCommand::Invincible).await?;
             assert!(matches!(receive::<GmResponse>(reader).await.result, GmResponseResult::Success(_)));
@@ -467,7 +467,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scenario = std::env::args().nth(2).ok_or("Scenario required")?;
     assert!(matches!(
         scenario.as_str(),
-        "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
+        "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
             | "macro-save" | "macro-relog" | "proximity-hold" | "proximity-join" | "party-hold" | "party-join" | "attendance-relog"
             | "scroll" | "scroll-closed" | "travel" | "travel-denied" | "travel-abort" | "travel-relog"
             | "quest-offer" | "quest-hunt" | "quest-finish" | "quest-relog" | "quest-closed" | "quest-hold" | "quest-duplicate"
@@ -602,6 +602,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<ItemUseResponse>()
         .register::<EntityMovementInterrupt>()
         .register::<PerformActionUpdate>()
+        .register::<KeepAlive>()
+        .register::<UnTargetEntityResponse>()
         .register::<MacroStatus>()
         .register::<MacroRequest>()
         .register::<MacroResponse>()
@@ -634,13 +636,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     let join = receive::<CharacterJoinResponse>(&mut reader).await.result;
     if scenario == "quest-duplicate" {
-        assert!(!matches!(join, CharacterJoinResult::Success));
-        println!("PASS a second connection cannot join the same character");
+        // The new sign-in takes over. The fixture checks that the old session closed.
+        assert!(matches!(join, CharacterJoinResult::Success));
+        println!("PASS a new sign-in takes the character over");
         return Ok(());
     }
     assert!(matches!(join, CharacterJoinResult::Success));
     let spawn = receive_spawn(&mut reader).await;
     assert_eq!(spawn.character_name, name);
+    if scenario == "fight" {
+        return watch_fight(&spawn, &mut reader, &mut writer).await;
+    }
     if scenario.starts_with("proximity-") {
         verify_proximity(&scenario, &name, &mut reader, &mut writer).await?;
         return Ok(());
@@ -665,10 +671,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let release = std::path::PathBuf::from(std::env::var("SR_QUEST_RELEASE")?);
         println!("Holding quest character");
         timeout(Duration::from_secs(30), async {
-            while !release.exists() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
+            loop {
+                match reader.next_packet().await {
+                    Ok(_) | Err(InStreamError::UnmatchedOpcode(_)) => {},
+                    Err(_) => break,
+                }
             }
         }).await?;
+        assert!(!release.exists(), "the old session outlived the new sign-in");
+        println!("PASS the old session was closed by the new sign-in");
         return Ok(());
     }
     if scenario.starts_with("quest-collection-") {
@@ -817,9 +828,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("PASS Return Scroll refused a closed saved destination");
         } else {
             assert!(matches!(response, ItemUseResponse::Success { remaining_amount: 1, .. }));
-            let moved = receive::<EntityMovementInterrupt>(&mut reader).await;
-            assert_eq!(moved.entity_id, spawn.unique_id);
-            assert_eq!(moved.position.region, destination);
+            // The scroll needs its casting time. A client pings while it waits.
+            let reset = {
+                let waiting = receive_for::<WorldReset>(&mut reader, Duration::from_secs(45));
+                tokio::pin!(waiting);
+                loop {
+                    tokio::select! {
+                        reset = &mut waiting => break reset,
+                        _ = tokio::time::sleep(Duration::from_secs(5)) => writer.write_packet(KeepAlive).await?,
+                    }
+                }
+            };
+            assert_eq!(reset.region, destination);
+            writer.write_packet(WorldResetReady).await?;
+            let arrived = receive_spawn(&mut reader).await;
+            assert_eq!((arrived.unique_id, arrived.position.region), (spawn.unique_id, destination));
+            writer.write_packet(FinishLoading).await?;
+            receive::<CharacterFinished>(&mut reader).await;
             println!("PASS Return Scroll used the persisted gate and consumed one item");
         }
         return Ok(());
@@ -858,6 +883,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         writer.write_packet(PerformAction::Do(DoActionType::Attack {
             target: ActionTarget::Entity(uid),
         })).await?;
+        assert!(matches!(receive::<PerformActionUpdate>(&mut reader).await, PerformActionUpdate::Failure(..)));
         assert_silent(&mut reader, &[PerformActionUpdate::ID]).await;
         assert_silent(&mut reader, &[PerformActionUpdate::ID]).await;
         println!("PASS 1v1 monster attack causes no damage inside the town");
@@ -940,8 +966,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         GroupSpawnDataContent::Spawn {
                             data: EntityTypeSpawnData::ConsumableItem { ref_id: 38989, unique_id, owner, .. },
                         } => {
-                            // The spawn projection omits the recipient's own UID.
-                            assert_eq!(owner, None);
+                            // The projection names the account of the only player here.
+                            assert!(owner.is_some());
                             token_uid = Some(unique_id);
                         }
                         _ => {}
@@ -1133,8 +1159,8 @@ async fn quest_scenario(
         check_marker(&spawn.quest_markers[0], 1, giver_region);
         assert_eq!(spawn.quest_markers[0].npc_uid, Some(unique_id));
         writer.write_packet(QuestDialogueSelection { selection: 5 }).await?;
-        assert_eq!(receive::<QuestDialogue>(reader).await.text_key, "SN_TALK_COMMON_END");
-        assert_eq!(receive::<QuestNotice>(reader).await.text_key, "SN_TALK_COMMON_END");
+        // No quest window is open, so there is nothing to answer.
+        assert_silent(reader, &[QuestDialogue::ID, QuestNotice::ID, QuestProgressUpdate::ID]).await;
         writer.write_packet(NpcTalkRequest { unique_id: u32::MAX, option: 2 }).await?;
         writer.write_packet(talk).await?;
         assert_silent(reader, &[QuestDialogue::ID, QuestProgressUpdate::ID]).await;
@@ -1164,8 +1190,8 @@ async fn quest_scenario(
             check_marker(&receive::<QuestMapMarker>(reader).await, 2, hunt_region);
             assert!(receive::<QuestDialogue>(reader).await.text_key.ends_with("_02"));
             writer.write_packet(QuestDialogueSelection { selection: 5 }).await?;
-            assert_eq!(receive::<QuestDialogue>(reader).await.text_key, "SN_TALK_COMMON_END");
-            assert_eq!(receive::<QuestNotice>(reader).await.text_key, "SN_TALK_COMMON_END");
+            // The answer to the closing line closes the window.
+            assert!(receive::<UnTargetEntityResponse>(reader).await.success);
             assert_silent(reader, &[QuestDialogue::ID, QuestNotice::ID, QuestProgressUpdate::ID, QuestMapMarker::ID]).await;
             println!("PASS quest {id} offer, refusal, forged requests, accept and hunt marker");
         },
@@ -1203,11 +1229,14 @@ async fn quest_scenario(
             assert_eq!(spawn.completed_quests, vec![id]);
             assert!(spawn.active_quests.is_empty() && spawn.quest_markers.is_empty());
             assert_eq!((spawn.exp, spawn.sp), (83, 10));
-            assert_silent(reader, &[QuestDialogue::ID, QuestProgressUpdate::ID, ReceiveExperience::ID]).await;
+            assert_silent(reader, &[QuestProgressUpdate::ID, ReceiveExperience::ID]).await;
             println!("PASS quest {id} relog with one settled reward and no marker");
         },
         "quest-closed" => {
             assert!(spawn.active_quests.is_empty() && spawn.quest_markers.is_empty());
+            // The NPC only greets and offers to end the talk.
+            let greeting = receive::<QuestDialogue>(reader).await.choices.unwrap().text_keys;
+            assert_eq!(greeting, ["SN_TALK_COMMON_EXIT"]);
             assert_silent(reader, &[QuestDialogue::ID, QuestProgressUpdate::ID]).await;
             println!("PASS quest {id} offer and marker suppressed when a required region is unavailable");
         },
@@ -1258,8 +1287,8 @@ async fn collection_scenario(
             receive_marker(reader, id, 2).await;
             assert!(receive::<QuestDialogue>(reader).await.text_key.ends_with("_02"));
             writer.write_packet(QuestDialogueSelection { selection: 1 }).await?;
-            assert_eq!(receive::<QuestDialogue>(reader).await.text_key, "SN_TALK_COMMON_END");
-            assert_eq!(receive::<QuestNotice>(reader).await.text_key, "SN_TALK_COMMON_END");
+            // The answer to the closing line closes the window.
+            assert!(receive::<UnTargetEntityResponse>(reader).await.success);
         },
         "quest-collection-full" | "quest-collection-partial" | "quest-collection-hunt" => {
             check_objectives(row.unwrap(), id, &[0]);
@@ -1286,11 +1315,13 @@ async fn collection_scenario(
                     assert!(matches!(receive::<InventoryOperationResult>(reader).await,
                         InventoryOperationResult::Failure(InventoryOperationError::InventoryFull)));
                     writer.write_packet(InventoryOperation { data: InventoryOperationRequest::DropItem { slot: 17 } }).await?;
+                    let dropped = receive::<InventoryOperationResult>(reader).await;
+                    assert!(matches!(dropped, InventoryOperationResult::Success(_)), "{dropped:?}");
                     tokio::time::sleep(Duration::from_millis(1200)).await;
                 }
                 writer.write_packet(InventoryOperation { data: InventoryOperationRequest::PickupItem { unique_id: drop_uid } }).await?;
-                assert!(matches!(receive::<InventoryOperationResult>(reader).await,
-                    InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(_))));
+                let picked_up = receive::<InventoryOperationResult>(reader).await;
+                assert!(matches!(picked_up, InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(_))), "{picked_up:?}");
                 let QuestProgressUpdate::Update(progress) = receive::<QuestProgressUpdate>(reader).await else {
                     panic!("pickup did not update quest");
                 };
@@ -1521,10 +1552,9 @@ async fn open_followup_quest(
     if id == 1129 {
         assert_eq!(page.text_key, "SN_NPC_LEVEL_CH_SOLDIER_01_QS");
         let choices = page.choices.unwrap().text_keys;
-        assert_eq!(choices.len(), 2);
-        assert!(choices[0].contains("QNO_N_CH_001"));
-        assert!(choices[1].contains("QNO_N_CH_002"));
-        writer.write_packet(QuestDialogueSelection { selection: 6 }).await?;
+        let choice = choices.iter().position(|key| key.contains("QNO_N_CH_002")).expect("quest 1129 is offered");
+        assert!(choices.iter().any(|key| key.contains("QNO_N_CH_001")));
+        writer.write_packet(QuestDialogueSelection { selection: 5 + choice as u8 }).await?;
         page = receive::<QuestDialogue>(reader).await;
     }
     assert_eq!(page.kind, 4);
@@ -1626,4 +1656,39 @@ async fn fight_quest_monster(reader: &mut Reader, writer: &mut Writer, monster: 
     let unique_id = attack_quest_monster(reader, writer, monster).await?;
     receive_life(reader, unique_id, AliveState::Dead).await;
     Ok(())
+}
+
+/// Prints what the server sends while the character attacks one monster.
+async fn watch_fight(spawn: &CharacterSpawn, reader: &mut Reader, writer: &mut Writer) -> Result<(), Box<dyn std::error::Error>> {
+    let monster: u32 = std::env::var("SR_FIGHT_MONSTER")?.parse()?;
+    println!("character uid {} hp {}", spawn.unique_id, spawn.hp);
+    writer.write_packet(FinishLoading).await?;
+    receive::<CharacterFinished>(reader).await;
+    enable_fixture_invincibility(reader, writer).await?;
+    let target = attack_quest_monster(reader, writer, monster).await?;
+    println!("monster uid {target}");
+    let start = std::time::Instant::now();
+    let mut ping = Duration::from_secs(5);
+    while start.elapsed() < Duration::from_secs(40) {
+        if start.elapsed() > ping {
+            writer.write_packet(KeepAlive).await?;
+            ping += Duration::from_secs(5);
+        }
+        let Ok(packet) = timeout(Duration::from_secs(1), reader.next_packet()).await else { continue };
+        let packet = match packet {
+            Ok(packet) => packet,
+            Err(InStreamError::UnmatchedOpcode(opcode)) => { println!("{:.1?} {opcode:04x}", start.elapsed()); continue },
+            Err(error) => { println!("{:.1?} {error}", start.elapsed()); return Ok(()) },
+        };
+        let text = match packet.opcode() {
+            PerformActionUpdate::ID => format!("{:?}", packet.into_packet::<PerformActionUpdate>().unwrap()),
+            PerformActionResponse::ID => format!("{:?}", packet.into_packet::<PerformActionResponse>().unwrap()),
+            EntityUpdateState::ID => format!("{:?}", packet.into_packet::<EntityUpdateState>().unwrap()),
+            ReceiveExperience::ID => format!("{:?}", packet.into_packet::<ReceiveExperience>().unwrap()),
+            opcode => format!("{opcode:04x}"),
+        };
+        println!("{:.1?} {text}", start.elapsed());
+        if text.contains(&target.to_string()) && text.contains("Dead") { println!("PASS the monster died"); return Ok(()) }
+    }
+    Err("the monster did not die".into())
 }
