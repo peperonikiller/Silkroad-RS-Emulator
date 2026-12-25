@@ -31,7 +31,7 @@ use silkroad_agent_persistence::{CharacterOwner, CharacterWriteError};
 use silkroad_game_base::{Heading, LocalLocation, LocalPosition, MovementSpeed, Race, SpawningState};
 use silkroad_data::teleport::TeleportLink;
 use silkroad_protocol::character::FinishLoading;
-use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget, RebirthRequest, SetReturnPoint, SetReturnPointResult, WorldReset, WorldResetReady};
+use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget, JobType, RebirthRequest, SetReturnPoint, SetReturnPointResult, WorldReset, WorldResetReady};
 use skrillax_packet::Packet;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -272,18 +272,35 @@ mod gate_codes {
     pub(super) const NOT_ENOUGH_GOLD: u16 = 0x1C07;
     /// "Cannot use a riverside ferry. Too far from the dock."
     pub(super) const FERRY_TOO_FAR: u16 = 0x1C13;
+    pub(super) const NO_JOB_SUIT: u16 = 0x1C2E;
+    pub(super) const WRONG_JOB_SUIT: u16 = 0x1C2F;
+}
+
+/// The suit that opens the way into the temple of Egypt. The texts of the two buildings say
+/// "Only Merchants/Hunters may enter" and "Only Thieves may enter". The way out is free.
+fn suit_for(destination: &str) -> Option<JobType> {
+    match destination {
+        "GATE_TEMPLE_MERCHANT_HUNTER_GATE" => Some(JobType::Hunter),
+        "GATE_TEMPLE_THIEF_GATE" => Some(JobType::Thief),
+        _ => None,
+    }
 }
 
 struct Traveller {
     level: u8,
     gold: u64,
+    suit: Option<JobType>,
     transport: bool,
 }
 
 /// Why this traveller cannot take an open way.
-fn gate_refusal(link: &TeleportLink, traveller: &Traveller) -> Option<u16> {
+fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Traveller) -> Option<u16> {
     if !link.fits_level(traveller.level) {
         Some(super::caves::LEVEL_TOO_LOW)
+    } else if needed.is_some() && traveller.suit.is_none() {
+        Some(gate_codes::NO_JOB_SUIT)
+    } else if needed.is_some() && traveller.suit != needed {
+        Some(gate_codes::WRONG_JOB_SUIT)
     } else if traveller.transport {
         Some(super::caves::WITH_TRANSPORT)
     } else if traveller.gold < link.cost {
@@ -336,6 +353,7 @@ pub(crate) fn begin_gate_travel(
         let traveller = Traveller {
             level: level.current_level(),
             gold: gold.amount(),
+            suit: super::jobs::side_of(inventory),
             transport: keeper.is_some_and(super::companions::PetKeeper::has_cargo),
         };
         let route = || {
@@ -361,7 +379,12 @@ pub(crate) fn begin_gate_travel(
                     Some((link, place))
                 })
                 .ok_or(gate_codes::NO_SUCH_WAY)?;
-            match gate_refusal(link, &traveller) {
+            // Without the job system nobody can put on a suit.
+            let needed = WorldData::teleports()
+                .get(&link.target_id)
+                .filter(|_| settings.systems.jobs)
+                .and_then(|gate| suit_for(&gate.code));
+            match gate_refusal(link, needed, &traveller) {
                 Some(code) => Err(code),
                 None => Ok((destination, link.cost)),
             }
@@ -648,13 +671,30 @@ mod tests {
             }
         };
         let (gate, ferry) = (link(5000, &[(1, 90, 999), (2, 0, 0)]), link(500, &[]));
-        let traveller = |level, gold, transport| Traveller { level, gold, transport };
-        assert_eq!(gate_refusal(&gate, &traveller(90, 5000, false)), None);
-        assert_eq!(gate_refusal(&gate, &traveller(89, 0, true)), Some(0x1C15));
-        assert_eq!(gate_refusal(&gate, &traveller(90, 0, true)), Some(0x1C10));
-        assert_eq!(gate_refusal(&gate, &traveller(90, 4999, false)), Some(0x1C07));
-        assert_eq!(gate_refusal(&ferry, &traveller(1, 500, false)), None);
-        assert_eq!(gate_refusal(&ferry, &traveller(1, 499, false)), Some(0x1C07));
+        let traveller = |level, gold, transport| Traveller { level, gold, suit: None, transport };
+        assert_eq!(gate_refusal(&gate, None, &traveller(90, 5000, false)), None);
+        assert_eq!(gate_refusal(&gate, None, &traveller(89, 0, true)), Some(0x1C15));
+        assert_eq!(gate_refusal(&gate, None, &traveller(90, 0, true)), Some(0x1C10));
+        assert_eq!(gate_refusal(&gate, None, &traveller(90, 4999, false)), Some(0x1C07));
+        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 500, false)), None);
+        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 499, false)), Some(0x1C07));
+
+        let temple = link(0, &[(1, 105, 999), (2, 0, 0)]);
+        let sides = [("GATE_TEMPLE_MERCHANT_HUNTER_GATE", JobType::Hunter), ("GATE_TEMPLE_THIEF_GATE", JobType::Thief)];
+        for (code, side) in sides {
+            assert_eq!(suit_for(code), Some(side));
+            for (suit, answer) in [
+                (None, Some(0x1C2E)),
+                (Some(JobType::Hunter), (side != JobType::Hunter).then_some(0x1C2F)),
+                (Some(JobType::Thief), (side != JobType::Thief).then_some(0x1C2F)),
+            ] {
+                let who = Traveller { level: 105, gold: 0, suit, transport: false };
+                assert_eq!(gate_refusal(&temple, suit_for(code), &who), answer);
+            }
+        }
+        for code in ["GATE_DESERT_MERCHANT_HUNTER_GATE", "GATE_DESERT_THIEF_GATE", "GATE_CH"] {
+            assert_eq!(suit_for(code), None, "the way out and other gates ask for no suit");
+        }
     }
 
     #[test]
