@@ -2,7 +2,7 @@
 
 Claude · Handoff · Playtest fault. The consignment merchant offers the market again, the own list survives the loading screen, and items can be registered right after a sign-in. Confirmed with the official client
 
-**Branch and pull request:** `fix/consignment-menu`, not opened yet. Claim: [contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8071070311)
+**Branch and pull request:** `fix/consignment-menu`, [draft PR 77](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/77). Claim: [contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8071070311)
 
 **Matching work in the other repository:** none
 
