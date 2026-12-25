@@ -84,10 +84,10 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
                 out.push((BadStatusType::Darkness, chance, level.max(1), duration.max(8_000), 0));
             },
             SkillParam::DecreaseMagicalDefense { duration, chance, level, .. } => {
-                out.push((BadStatusType::Decay, chance, level.max(1), duration.max(10_000), 0));
+                out.push((BadStatusType::Weaken, chance, level.max(1), duration.max(10_000), 0));
             },
             SkillParam::DecreasePhysicalDefense { duration, chance, level, .. } => {
-                out.push((BadStatusType::Weaken, chance, level.max(1), duration.max(10_000), 0));
+                out.push((BadStatusType::Decay, chance, level.max(1), duration.max(10_000), 0));
             },
             SkillParam::Disease { duration, chance, level, .. } => {
                 out.push((BadStatusType::Disease, chance, level.max(1), duration.max(10_000), 0));
@@ -102,6 +102,19 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
         }
     }
     out
+}
+
+/// How strong a curse of this skill is. The client reads the number but never
+/// prints it. Decay and Weaken grow with the grade and are points of defence.
+/// Impotent and Division stay near 35 on every grade and are percentages.
+fn curse_amount(skill: &RefSkillData, kind: BadStatusType) -> u32 {
+    skill.params.iter().find_map(|param| match (param, kind) {
+        (SkillParam::DecreasePhysicalDefense { value, .. }, BadStatusType::Decay)
+        | (SkillParam::DecreaseMagicalDefense { value, .. }, BadStatusType::Weaken) => Some((*value).into()),
+        (SkillParam::Impotent { unknown, .. }, BadStatusType::Impotent)
+        | (SkillParam::Division { unknown, .. }, BadStatusType::Division) => Some((*unknown).into()),
+        _ => None,
+    }).unwrap_or(0)
 }
 
 /// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
@@ -124,6 +137,7 @@ pub(crate) fn roll_and_apply_debuffs(
             {
                 changed = true;
             }
+            target_status.bad_status.set_amount(kind, curse_amount(skill, kind));
         }
     }
 
@@ -533,6 +547,61 @@ pub(crate) mod tests {
         assert_eq!(effective_run_speed(50., &status, 0), 73.5);
         status.tick_buffs(1);
         assert_eq!(effective_run_speed(50., &status, 0), 50.);
+    }
+
+    /// Client 007453F0 shows cspd as state 17 and csmd as state 18.
+    #[test]
+    fn a_curse_shows_its_own_state_and_carries_the_amount_of_the_skill() {
+        let skill = dummy_skill(SkillType::Action, vec![
+            SkillParam::DecreasePhysicalDefense { duration: 30_000, chance: 100, level: 2, value: 17 },
+            SkillParam::DecreaseMagicalDefense { duration: 30_000, chance: 100, level: 2, value: 49 },
+            SkillParam::Impotent { duration: 30_000, chance: 100, level: 2, unknown: 35 },
+            SkillParam::Division { duration: 30_000, chance: 100, level: 2, unknown: 30 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        assert!(roll_and_apply_debuffs(&skill, None, 1, &mut status));
+        assert_eq!(status.bad_status.bitmask_u32(), 0x1E_0000);
+        let mods = status.aggregate_modifiers();
+        assert_eq!((mods.phy_def_curse, mods.mag_def_curse), (17., 49.));
+        assert_eq!((mods.damage_dealt_pct, mods.damage_taken_pct), (-35., 30.));
+        status.bad_status.tick(30_000);
+        let mods = status.aggregate_modifiers();
+        assert_eq!((mods.phy_def_curse, mods.damage_dealt_pct, mods.damage_taken_pct), (0., 0., 0.));
+    }
+
+    #[test]
+    fn a_curse_that_misses_changes_nothing() {
+        let skill = dummy_skill(SkillType::Action, vec![
+            SkillParam::DecreasePhysicalDefense { duration: 30_000, chance: 0, level: 2, value: 17 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        assert!(!roll_and_apply_debuffs(&skill, None, 1, &mut status));
+        assert_eq!(status.aggregate_modifiers().phy_def_curse, 0.);
+    }
+
+    #[test]
+    #[ignore = "requires the local 1.696 Media pack"]
+    fn packed_curses_have_the_state_of_their_description() {
+        let first = |code: &str| {
+            let skill = crate::world::packed_test_skills().iter().find(|s| s.id == code).unwrap();
+            let (kind, ..) = extract_skill_debuffs(skill)[0];
+            (kind, curse_amount(skill, kind))
+        };
+        assert_eq!(first("SKILL_EU_WARLOCK_RAZEA_PHYSICAL_A_01"), (BadStatusType::Decay, 17));
+        assert_eq!(first("SKILL_EU_WARLOCK_RAZEA_MAGICAL_A_01").0, BadStatusType::Weaken);
+        assert_eq!(first("SKILL_EU_WARLOCK_RAZEA_INT_A_08"), (BadStatusType::Division, 35));
+        assert_eq!(first("SKILL_CH_WATER_CANCEL_F_04"), (BadStatusType::Division, 35));
+        assert_eq!(first("SKILL_CH_WATER_CANCEL2_C_02"), (BadStatusType::Impotent, 30));
+        // No curse of a player comes without a strength. Three bosses have an Impotent of 0.
+        let players = |id: &str| id.starts_with("SKILL_CH_") || id.starts_with("SKILL_EU_");
+        for skill in crate::world::packed_test_skills().iter().filter(|s| players(&s.id)) {
+            for (kind, ..) in extract_skill_debuffs(skill) {
+                if matches!(kind, BadStatusType::Decay | BadStatusType::Weaken
+                    | BadStatusType::Impotent | BadStatusType::Division) {
+                    assert!(curse_amount(skill, kind) > 0, "{}", skill.id);
+                }
+            }
+        }
     }
 
     #[test]

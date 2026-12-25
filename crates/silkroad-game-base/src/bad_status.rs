@@ -57,6 +57,8 @@ pub struct ActiveBadStatus {
     pub tick_accum_ms: u32,
     pub level: u8,
     pub source_unique_id: u32,
+    /// Strength of a curse: points for Decay and Weaken, percent for Impotent and Division.
+    pub amount: u32,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -100,9 +102,21 @@ impl BadStatusState {
                 tick_accum_ms: 0,
                 level: level.max(1),
                 source_unique_id,
+                amount: 0,
             },
         );
         !had
+    }
+
+    /// Sets how strong an active curse is. `apply` starts it with no strength.
+    pub fn set_amount(&mut self, kind: BadStatusType, amount: u32) {
+        if let Some(entry) = self.active.get_mut(&kind) {
+            entry.amount = amount;
+        }
+    }
+
+    fn amount(&self, kind: BadStatusType) -> f32 {
+        self.active.get(&kind).map_or(0.0, |entry| entry.amount as f32)
     }
 
     /// Removes a specific BadStatus. Returns true if it was active.
@@ -202,19 +216,10 @@ impl BadStatusState {
 
     /// Applies stat penalties from active debuffs into `CombatStatModifiers`.
     pub fn apply_modifiers(&self, mods: &mut CombatStatModifiers) {
-        if self.has(BadStatusType::Division) {
-            mods.phy_def_pct -= 35.0;
-            mods.mag_def_pct -= 35.0;
-        }
-        if self.has(BadStatusType::Decay) {
-            mods.phy_def_pct -= 20.0;
-        }
-        if self.has(BadStatusType::Weaken) {
-            mods.phy_atk_pct -= 20.0;
-        }
-        if self.has(BadStatusType::Impotent) {
-            mods.mag_atk_pct -= 20.0;
-        }
+        mods.damage_taken_pct += self.amount(BadStatusType::Division);
+        mods.phy_def_curse += self.amount(BadStatusType::Decay);
+        mods.mag_def_curse += self.amount(BadStatusType::Weaken);
+        mods.damage_dealt_pct -= self.amount(BadStatusType::Impotent);
         if self.has(BadStatusType::ElectricShock) {
             mods.parry_rate_pct -= 20.0;
         }
@@ -259,6 +264,25 @@ mod tests {
         assert_eq!(t2.dot_damage, 40);
         assert!(t2.mask_changed);
         assert_eq!(bs.bitmask_u32(), 0);
+    }
+
+    #[test]
+    fn each_curse_lowers_its_own_value_by_the_amount_of_the_skill() {
+        let mods = |kind, amount| {
+            let mut bs = BadStatusState::default();
+            bs.apply(kind, 10_000, 0, 1, 1);
+            bs.set_amount(kind, amount);
+            let mut mods = CombatStatModifiers::default();
+            bs.apply_modifiers(&mut mods);
+            [mods.phy_def_curse, mods.mag_def_curse, mods.damage_dealt_pct, mods.damage_taken_pct]
+        };
+        assert_eq!(mods(BadStatusType::Decay, 17), [17., 0., 0., 0.]);
+        assert_eq!(mods(BadStatusType::Weaken, 49), [0., 49., 0., 0.]);
+        assert_eq!(mods(BadStatusType::Impotent, 35), [0., 0., -35., 0.]);
+        assert_eq!(mods(BadStatusType::Division, 30), [0., 0., 0., 30.]);
+        let mut bs = BadStatusState::default();
+        bs.set_amount(BadStatusType::Decay, 17);
+        assert!(bs.is_empty(), "an amount alone starts no curse");
     }
 
     #[test]

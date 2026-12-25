@@ -33,7 +33,7 @@ use silkroad_data::skilldata::SkillParam;
 use crate::game::attack::{check_hands, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
-    calc_phy_str_balance, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
+    calc_phy_str_balance, cursed_defense, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
     OrdinaryDamageInput, SpawningState, Vector3Ext, HIT_FLAG_BERSERK, HIT_FLAG_CRITICAL, HIT_FLAG_NONE,
     HIT_FLAG_SKILL_FLAT_ADD,
 };
@@ -853,7 +853,8 @@ fn compute_combat_damage(
             .unwrap_or_default();
         let def_pct = if is_magical { t_mods.mag_def_pct } else { t_mods.phy_def_pct };
         let def_flat = if is_magical { t_mods.mag_def_flat } else { t_mods.phy_def_flat };
-        let eff_def = ((base_def * rarity_mult + def_flat) * (1.0 + def_pct / 100.0)).max(0.0);
+        let curse = if is_magical { t_mods.mag_def_curse } else { t_mods.phy_def_curse };
+        let eff_def = cursed_defense(((base_def * rarity_mult + def_flat) * (1.0 + def_pct / 100.0)).max(0.0), curse);
         let eff_parry = ((parry + t_mods.parry_rate_flat) * (1.0 + t_mods.parry_rate_pct / 100.0)).max(1.0);
         (i32::from(lvl), eff_def, 0.0f32, eff_parry, 0.0f32)
     } else {
@@ -1008,6 +1009,8 @@ fn compute_combat_damage(
         target_level: target_lvl,
         attacker_balance: balance,
         berserk_bonus_p189: berserk_bonus,
+        target_coeff: (1.0 + target_status.map_or(0.0, |s| s.aggregate_modifiers().damage_taken_pct) / 100.0)
+            * (1.0 + attacker_status.map_or(0.0, |s| s.aggregate_modifiers().damage_dealt_pct) / 100.0).max(0.1),
         ..Default::default()
     };
 
@@ -1252,3 +1255,7 @@ fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
     drop.owner = None;
     assert!(may_pick_up(&drop, mate, &id(8, 1907), 80, &keeps));
 }
+
+#[cfg(test)]
+#[path = "skill_damage_tests.rs"]
+mod skill_damage_tests;

@@ -1,6 +1,7 @@
 //! Authoritative Silkroad Online combat, character stat, and progression formulas
 //! recovered from SR_GameServer.exe reverse engineering (Phases 1D, 1F.1, 1W-A, 1W-E).
 
+use crate::balance::CURSE_MAX_DEFENSE_SHARE;
 use silkroad_data::itemdata::RefItemData;
 
 /// Combat hit flags (Phase 1F.1 0x00495670 / 0x00495B30)
@@ -30,6 +31,18 @@ pub struct CombatStatModifiers {
     pub speed_pct: f32,
     pub snow_shield_absorb_pct: f32,
     pub berserk_bonus: f32,
+    /// Points that Decay and Weaken take from the finished defence.
+    pub phy_def_curse: f32,
+    pub mag_def_curse: f32,
+    /// Impotent: every hit of this attacker deals this much more, or less if negative.
+    pub damage_dealt_pct: f32,
+    /// Division: every hit on this target deals this much more.
+    pub damage_taken_pct: f32,
+}
+
+/// The defence that a curse of this many points leaves.
+pub fn cursed_defense(defense: f32, points: f32) -> f32 {
+    defense - points.clamp(0.0, defense.max(0.0) * CURSE_MAX_DEFENSE_SHARE)
 }
 
 /// Complete character combat stats used for both 0x303D (C-screen) and damage calculation.
@@ -141,8 +154,8 @@ pub fn compute_character_combat_stats<'a>(
         phy_atk_max: (phy_atk_max * phy_atk_scale).max(1.0),
         mag_atk_min: (mag_atk_min * mag_atk_scale).max(1.0),
         mag_atk_max: (mag_atk_max * mag_atk_scale).max(1.0),
-        phy_def: ((phy_def + mods.phy_def_flat) * phy_def_scale).max(0.0),
-        mag_def: ((mag_def + mods.mag_def_flat) * mag_def_scale).max(0.0),
+        phy_def: cursed_defense(((phy_def + mods.phy_def_flat) * phy_def_scale).max(0.0), mods.phy_def_curse),
+        mag_def: cursed_defense(((mag_def + mods.mag_def_flat) * mag_def_scale).max(0.0), mods.mag_def_curse),
         phy_abs: phy_abs.max(0.0),
         mag_abs: mag_abs.max(0.0),
         hit_rate: (hit_rate + mods.hit_rate_flat).max(1.0),
@@ -344,6 +357,19 @@ pub fn calc_mastery_gap_multipliers(char_level: u8, highest_mastery: u8) -> (f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_defense_curse_never_takes_more_than_its_share() {
+        assert_eq!(cursed_defense(200.0, 17.0), 183.0);
+        assert_eq!(cursed_defense(60.0, 183.0), 60.0 * (1.0 - CURSE_MAX_DEFENSE_SHARE));
+        assert_eq!(cursed_defense(0.0, 183.0), 0.0);
+        let mods = CombatStatModifiers { phy_def_curse: 5.0, mag_def_curse: 9.0, ..Default::default() };
+        let plain = compute_character_combat_stats(50, 200, 200, 0, [], &Default::default());
+        let cursed = compute_character_combat_stats(50, 200, 200, 0, [], &mods);
+        assert_eq!((plain.phy_def - cursed.phy_def).round(), 5.0);
+        assert_eq!((plain.mag_def - cursed.mag_def).round(), 9.0);
+        assert_eq!(plain.phy_atk_max, cursed.phy_atk_max);
+    }
 
     #[test]
     fn variance_and_base_equip_stat_scaling() {
