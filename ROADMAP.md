@@ -15,9 +15,11 @@ The next priority is still a live repair and buyback comparison. The server alre
 | 1 · Equipment | Single repair, Repair All, five-entry buyback and slot validation have automated coverage. Local tuning removes one point per 100 direct hits dealt or received, counted separately. | Run the checklist below, then compare paired rings, off-hands and broken equipment bonuses. |
 | 2 · Trading | `player-exchange`, on by default, handles offers, gold, cancellation and atomic settlement. The owner-side slot display and inventory refresh have been corrected in code. | Repeat the reported bow handoff with two official windows, then mixed clients. Confirm one item across both inventories after reconnect. |
 | 3 · Mounts | The official client successfully summoned, rode and dismissed an Ironclad Horse. The Rust client renders riders. The agent feature `riding-horses` is on by default. | Verify a second observer, region crossings, reconnect, other horse tiers and remaining pet interactions. |
-| 4 · Alchemy | The agent handles [six request families](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/alchemy.md). The official window submitted enhancement and stone requests. | Check that the result waits for the yellow progress bar and verify saved item changes. The Rust alchemy window remains open work. |
+| 4 · Alchemy | The agent handles [six request families](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/alchemy.md). The official window submitted enhancement and stone requests. | Check that the result waits for the yellow progress bar and verify saved item changes. The [Rust alchemy window](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/docs/alchemy-1696.md) supports reinforcement, stones, material processing and classic dismantling. |
 | 5 · Combat | HP, MP and Vigor use independent [cooldown groups](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/auto-potion.md#recovery-item-cooldowns). Both clients were reported to restore the expected amounts. | Time grain and potion swaps on both origins, including Panic and Combustion, with the official client first. |
 | 6 · Quests | The last audit counted 706 of 1,248 records available. | Re-run the audit after changes and test a blocked chain through turn-in. |
+
+[Gameplay checks to add or complete](#gameplay-checks-to-add-or-complete) · [Development order](#development-order)
 
 ## Priority 1 playtest
 
@@ -29,25 +31,51 @@ The next priority is still a live repair and buyback comparison. The server alre
 4. Sell a damaged, upgraded item and buy it back. Check its upgrade, durability and gold. Try six sales, restore a middle entry and check the list after logout.
 5. Repeat the verified scenario in the Rust client against the same server revision. Include the results and remaining differences in the linked work item.
 
+## Gameplay checks to add or complete
+
+Follow the [development order](#development-order). Start each check on the server with the official iSRO 1.696 client, then repeat it in Rust. Record the server revision, the result each player saw and any saved values that changed. Track results in the [shared issue](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1).
+
+### Equipment and parties
+
+- **1 · [Avatars](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/avatar-options.md).** Equip an avatar, add a stat bonus at the blacksmith and compare the fee, item options and character stats before and after. Verify the bonus applies once while equipped, disappears on removal and returns after re-equipping and reconnecting.
+- **8 · Party invitations and XP.** Reproduce the invite problem with **XP Distribution** and **XP Share** separately. Check the mode shown to both players, accept and decline invitations, and retry after leaving. Compare XP per member for the same kills in range and out of range. Check when party monsters spawn, who gets credit and how XP and loot are divided.
+
+### Guilds
+
+- **9 · [Guild progression](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/guild-extras.md).** Players report that guild progress only increases after an SP donation. Record member XP, SP, guild points (GP) and guild level before and after ordinary kills, then after a separate SP donation. Verify which activities should advance the guild and whether all members see the same totals after reconnecting.
+- **9 · [Guild wars](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/guild-wars.md).** Test a declaration, refusal, acceptance and end of war from both guilds. Check who can fight, how kills count, how the result is announced and when normal PvP rules resume.
+- **9 · Guild alliances.** Form an alliance between two guilds, test invitation permissions and alliance chat, then have one guild leave. Check removal and dissolution separately. Verify both rosters and chat permissions after reconnecting.
+
+### Trade routes and Academy
+
+- **10 · [Job trading](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/jobs.md).** Buy goods at the origin NPC and sell them at the destination. Check each shop's catalog, prices, cargo and gold. Record where and when NPC thieves spawn and whom they attack. Repeat the route solo and with a Hunter escort. Compare job XP for the seller and each Hunter in the party, including one out of range, and verify saved totals.
+- **11 · [Academy](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/academy.md).** Create and list an Academy, recruit an apprentice through matching, test guardian and assistant permissions, and complete graduation. Check honor points and rewards on both sides, including a repeat claim after reconnecting.
+
+### World encounters and matchmaking
+
+- **12 · Dungeons.** List the accessible dungeons and test entry requirements, party access, instance separation, completion, rewards, re-entry and exit. **Does official iSRO 1.696 restrict any dungeon to a job or require a job suit?** Start with the [Egypt temple gates](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/caves.md). The menu reports job-union counts. Compare entry at the same eligible level as a civilian, a suited Hunter and a suited Thief before adding restrictions.
+- **12 · Unique monster notices.** Tiger Girl has been seen spawning. Players report missing server-wide spawn and kill notices. Observe a full spawn-to-kill cycle with players in different regions. Verify everyone receives one notice per event, with the correct Unique name and the killer identified on defeat. Repeat for other Uniques and check that entering a region does not repeat a notice.
+- **13 · All matchmade activities.** List every activity offered by the official matchmaking menus, including unavailable modes. For each, test eligible solo and party registration, rejection, cancellation, timeout, team formation, entry, disconnects, scoring, rewards and return to town or the original location. Record each mode separately, starting with [Battle Arena](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/battle-arena.md).
+
 ## Development order
 
 The rows describe remaining work in areas with varying levels of support. Use the tracker for current progress. Choose a specific player action within a row for each change.
 
 | Priority | System | What to implement and verify |
 | ---: | --- | --- |
-| 1 | Inventory and equipment | Durability loss, repair costs, merchant buyback, equipment bonuses, slot and equip restrictions. Check item and gold totals after reconnecting. |
+| 1 | Inventory and equipment | Durability loss, repair costs, merchant buyback, equipment and avatar bonuses, slot and equip restrictions. Check item and gold totals after reconnecting. |
 | 2 | Player trading | Invite, accept, exchange items and gold, confirm, cancel and disconnect. Verify both inventories and prevent duplicate transfers. |
 | 3 | Pets and mounts | Summon, ride and dismiss horses and transports. Test pickup pets, feeding, pet equipment, inventory and revival. |
 | 4 | Alchemy | Elixirs, enhancement, lucky powder, magic stones, blue options and dismantling. Check success and failure costs and saved item attributes. |
 | 5 | Combat and skills | Damage formulas, status interactions, targeting, overlapping skills, hit timing, PvP and multiplayer synchronization. |
 | 6 | Quests | Complete regional and dungeon chains. Resolve unreachable objectives and prerequisites. Add repeatable, daily and event rules with correct reset and reward limits. |
 | 7 | Player economy | Stalls and consignments, listing fees, purchases, cancellation, expiry and collecting sale proceeds. Verify seller and buyer balances. |
-| 8 | Parties | Recruitment, experience sharing, loot distribution and party monsters. Test distance, eligibility, leaving and reconnecting. |
-| 9 | Guilds | Storage, contributions, emblems, alliances, wars and voting. Enforce permissions and synchronize changes across members. |
-| 10 | Jobs | Hunter and Thief selection, aliases, progression, job equipment and trading. Check saved job state at character selection and in the world. |
-| 11 | Academy | Apprentices, graduation, honor points and rewards. Verify eligibility and prevent repeat claims. |
-| 12 | World content | Dungeons, unique monsters, instances, teleports and spawn accuracy. Verify region changes and return paths. |
-| 13 | Endgame | Fortress wars, capture events, arenas and progression. Verify entry, scoring, completion and rewards. |
+| 8 | Parties | Invitations, recruitment, both XP modes, loot distribution and party monsters. Test distance, eligibility, leaving and reconnecting. |
+| 9 | Guilds | Storage, guild progression, SP donations, emblems, alliances, wars and voting. Enforce permissions and synchronize changes across members. |
+| 10 | Jobs | Hunter and Thief selection, aliases, progression, job equipment, trade shops, NPC thieves and Hunter escort XP. Check saved job state at character selection and in the world. |
+| 11 | Academy | Recruitment, Academy roles, apprentices, graduation, honor points and rewards. Verify eligibility and prevent repeat claims. |
+| 12 | World content | Dungeon access, possible job restrictions, Unique spawn and kill notices, instances, teleports and spawn accuracy. Verify region changes and return paths. |
+| 13 | Endgame | All matchmade activities, fortress wars, capture events, arenas and progression. Verify entry, scoring, completion and rewards. |
 | 14 | Server management | GM commands, configuration, monitoring and administration. Verify role checks and audit records. |
 | 15 | F10 Item Mall | **Last and deferred.** Wait for the owner's official-client walkthrough before implementing. Preserve existing handling. |
 
