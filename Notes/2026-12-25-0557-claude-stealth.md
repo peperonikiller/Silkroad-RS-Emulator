@@ -2,7 +2,7 @@
 
 Claude · Handoff · Official-client compatibility, assigned by the coordinator of the night run of 2026-12-25. Hidden players disappear for everybody who cannot detect them, and detection brings them back.
 
-**Branch and pull request:** `feature/stealth`, local only, no pull request. It builds on `fix/skill-effects`. Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8063756411
+**Branch and pull request:** `feature/stealth`, [draft PR 74](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/74). It builds on `fix/skill-effects`. Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8063756411
 
 **Matching work in the other repository:** none
 
