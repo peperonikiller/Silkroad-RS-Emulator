@@ -634,6 +634,9 @@ fn plan_use<'a>(
         // The world ID of the pet (00885220).
         let uid = request.extra.as_slice().try_into().map(u32::from_le_bytes).map_err(|_| INVALID_ITEM)?;
         let active = shown(uid).ok_or(INVALID_ITEM)?;
+        if active.pet == summons::CALLED {
+            return Err(INVALID_ITEM);
+        }
         let mut pet = keeper.get(active.pet).ok_or(INVALID_ITEM)?.clone();
         // Only an attack pet eats, falls ill and keeps its health.
         let care = if is_cure(reference) || pet.kind != Kind::Attack {
@@ -712,7 +715,7 @@ fn plan_use<'a>(
 
 // Local rule: a Thief can bring a saved load back to the village buyer.
 // This exception does not change the town's protection against attacks.
-fn town_blocks_transport(side: JobType, region: silkroad_definitions::Region) -> bool {
+pub(super) fn town_blocks_transport(side: JobType, region: silkroad_definitions::Region) -> bool {
     side == JobType::Thief && is_town(region) && crate::world::monster_data::town_name(region) != Some("Town_Thief")
 }
 
@@ -804,7 +807,8 @@ pub(super) fn bag_operations(
         };
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
         let pet = companions.shown_to_owner(event.player, uid);
-        let pet = pet.and_then(|id| owner.keeper.as_ref()?.get(id).cloned());
+        let pet = pet.filter(|&id| id != summons::CALLED)
+            .and_then(|id| owner.keeper.as_ref()?.get(id).cloned());
         let result = if !owner.may_change(exchanges.busy(event.player)) {
             Err(Error::Busy)
         } else if let Operation::BuyCargo { npc_unique_id, .. } | Operation::SellCargo { npc_unique_id, .. } = operation {

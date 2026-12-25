@@ -530,6 +530,7 @@ pub(super) enum Sent {
     Window(RidingInfo),
     Closed(u32),
     Spawn(u32),
+    Transport(u32),
     Despawn(u32),
     Used(bool),
     Bag(Result<Reply, Error>),
@@ -551,6 +552,7 @@ pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
             };
             let packet = match packet.into_packet::<EntitySpawn>() {
                 Ok(EntitySpawn { data: EntityTypeSpawnData::Companion { unique_id, .. } }) => return Sent::Spawn(unique_id),
+                Ok(EntitySpawn { data: EntityTypeSpawnData::Transport { unique_id, .. } }) => return Sent::Transport(unique_id),
                 Ok(_) => return Sent::Other,
                 Err(packet) => packet,
             };

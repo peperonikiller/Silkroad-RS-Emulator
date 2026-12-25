@@ -13,6 +13,8 @@ pub(crate) use defence::PetDefence;
 mod pet;
 pub(crate) mod raid;
 mod show;
+mod summons;
+pub(super) use summons::Summons;
 #[cfg(feature = "riding-horses")]
 pub(super) use show::replicate as replicate_companions;
 mod store;

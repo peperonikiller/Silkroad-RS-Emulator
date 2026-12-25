@@ -130,7 +130,7 @@ impl Companions {
 
     /// The transport that a player leads, if it can still carry something.
     pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
-        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && !active.wrecked());
+        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && active.pet != summons::CALLED && !active.wrecked());
         known.next().map(|active| (active.pet, active.position))
     }
 
