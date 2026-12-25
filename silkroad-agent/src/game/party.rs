@@ -608,13 +608,17 @@ pub(crate) fn matching_joins(
             expires_at: now + MATCHING_REQUEST_TIMEOUT,
         };
         parties.matching_requests.insert(leader_entity, request);
-        let applicant = applicant.member(&guilds);
+        let working = applicant.career.is_some_and(|career| career.worn().is_some());
+        let mut applicant = applicant.member(&guilds);
+        if working {
+            applicant.guild.clear();
+        }
         leader.client.send(PartyMatchingPrompt {
             request: request.id,
             applicant_uid: request.applicant_uid,
             listing,
             masteries: applicant.masteries,
-            status: 4,
+            status: working.into(),
             applicant,
         });
     }
