@@ -112,6 +112,22 @@ impl Companions {
         known.find(|active| active.object.unique_id == uid).map(|active| active.pet)
     }
 
+    /// A riding link borrows the existing transport. Its bag, health, visibility
+    /// and world ID remain the responsibility of the companion system.
+    #[cfg(feature = "riding-horses")]
+    pub(crate) fn rideable(
+        &self, owner: Entity, uid: u32, boarding: Option<&Position>,
+    ) -> Option<(GameEntity, GameEntity, Agent, u32, &HashSet<Entity>)> {
+        let cart = self.shown_active(owner, uid)?;
+        if cart.kind != Kind::Transport || cart.wrecked() || cart.farewell || cart.hidden
+            || cart.side.is_none() || cart.speed.running_speed <= 0.0
+            || boarding.is_some_and(|pos| !(apart(&cart.position, pos) <= FOLLOW_FROM) || cart.body.rooted())
+        {
+            return None;
+        }
+        Some((cart.owner, cart.object, cart.speed, cart.raid.hp, &cart.viewers))
+    }
+
     /// The transport that a player leads, if it can still carry something.
     pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
         let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && !active.wrecked());
@@ -286,6 +302,7 @@ pub(super) struct Collector {
 pub(super) fn advance(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
     mut companions: ResMut<Companions>,
+    #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     mut players: Query<Collector, Without<Recovery>>,
     viewers: Query<&Client, Without<Recovery>>,
     mut drops: Query<(&mut Drop, &Position)>,
@@ -348,6 +365,13 @@ pub(super) fn advance(
             continue;
         }
         let owner_position = *owner.position;
+        // Movement while linked is already simulated once by the rider.
+        #[cfg(feature = "riding-horses")]
+        if active.kind == Kind::Transport && rides.as_ref().is_some_and(|r| r.has_vehicle(entity, active.object.unique_id)) {
+            active.position = owner_position;
+            active.destination = None;
+            continue;
+        }
         if apart(&active.position, &owner_position) > LOST {
             active.lost = true;
         }

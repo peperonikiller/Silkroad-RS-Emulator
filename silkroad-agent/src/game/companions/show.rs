@@ -25,7 +25,7 @@ type OwnerView<'a> = (
 
 /// Show, hide and remove pets. Loading players see nothing: the client builds
 /// its world first, and the pet follows once loading is finished.
-pub(super) fn replicate(
+pub(in crate::game) fn replicate(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
     mut owners: Query<OwnerView>,

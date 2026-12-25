@@ -11,6 +11,8 @@ pub(crate) use defence::PetDefence;
 mod pet;
 pub(crate) mod raid;
 mod show;
+#[cfg(feature = "riding-horses")]
+pub(super) use show::replicate as replicate_companions;
 mod store;
 #[cfg(test)]
 mod cargo_tests;

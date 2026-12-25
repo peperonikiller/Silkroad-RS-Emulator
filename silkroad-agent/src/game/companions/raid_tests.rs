@@ -648,3 +648,97 @@ fn loaded_cart_kill_pays_only_after_stored_loss() {
         assert_eq!(game.ground().len(), if stored { 2 } else { 0 });
     }
 }
+
+#[cfg(feature = "riding-horses")]
+#[test]
+fn boarding_a_loaded_cart_keeps_one_world_id_and_one_bag() {
+    use crate::game::mounts::{install as install_rides, Rides};
+    use silkroad_protocol::{mounts::RideRequest, movement::PlayerMovementRequest};
+    let mut game = road(true);
+    game.app.add_message::<PlayerInputEvent<PlayerMovementRequest>>();
+    install_rides(&mut game.app);
+    let (owner, _first) = game.leader(1, HUNTER, &load());
+    let (other, _second) = game.leader(2, THIEF, &[]);
+    let vehicle = game.cart(owner).unwrap();
+    let cargo = game.cargo(owner);
+    let board = || RideRequest { vehicle, mounted: true };
+    game.send(other, board());
+    assert!(!game.app.world().resource::<Rides>().mounted(other));
+    game.app.world_mut().entity_mut(owner).insert(place(1110.0));
+    game.send(owner, board());
+    assert!(!game.app.world().resource::<Rides>().mounted(owner));
+    game.app.world_mut().entity_mut(owner).insert(place(1000.0));
+    game.send(owner, board());
+    game.send(owner, board());
+    assert!(game.app.world().resource::<Rides>().has_vehicle(owner, vehicle));
+    game.app.world_mut().entity_mut(owner).insert(place(1240.0));
+    game.app.update();
+    let pets = game.app.world().resource::<Companions>();
+    assert!(world::apart(&pets.position(owner, vehicle).unwrap(), &place(1240.0)) < 0.01);
+    game.send(owner, PetReleaseRequest { pet: vehicle });
+    assert!(game.app.world().resource::<Rides>().mounted(owner));
+    game.send(owner, RideRequest { vehicle, mounted: false });
+    assert!(!game.app.world().resource::<Rides>().mounted(owner));
+    assert_eq!(game.cart(owner), Some(vehicle));
+    assert_eq!(game.cargo(owner), cargo);
+    game.send(owner, board());
+    game.app.world_mut().resource_mut::<Companions>().dismiss(owner, vehicle);
+    game.app.update();
+    assert!(!game.app.world().resource::<Rides>().mounted(owner));
+}
+
+#[cfg(feature = "riding-horses")]
+#[test]
+fn observer_unlinks_before_either_despawn_and_relinks_after_cart_spawn() {
+    use crate::comp::visibility::Visibility;
+    use crate::game::mounts::{install as install_rides, Rides};
+    use silkroad_protocol::{
+        mounts::{RideRequest, RideResponse}, movement::PlayerMovementRequest,
+        spawn::{EntityDespawn, EntitySpawn, GroupEntitySpawnStart},
+    };
+    let mut game = road(true);
+    game.app.add_message::<PlayerInputEvent<PlayerMovementRequest>>()
+        .init_resource::<crate::chat::guild::Directory>()
+        .init_resource::<crate::chat::guild_extras::Plates>()
+        .add_systems(PostUpdate, crate::game::visibility::player_visibility_update);
+    install_rides(&mut game.app);
+    let (owner, _first) = game.leader(1, HUNTER, &load());
+    let (other, peer) = game.join(2, &[]);
+    let vehicle = game.cart(owner).unwrap();
+    let rider = *game.app.world().get::<GameEntity>(owner).unwrap();
+    let reference = EntityReference(owner, rider);
+    let packets = || std::iter::from_fn(|| peer.sent()).filter_map(|packet| {
+        let packet = match packet.into_packet::<RideResponse>() {
+            Ok(RideResponse::Success { rider: who, mounted, vehicle: what }) => {
+                assert_eq!((who, what), (rider.unique_id, vehicle));
+                return Some(if mounted { "link" } else { "unlink" });
+            }
+            Ok(_) => panic!("observer got a rejection"),
+            Err(packet) => packet,
+        };
+        let packet = match packet.into_packet::<GroupEntitySpawnStart>() {
+            Ok(_) => return Some("player group"),
+            Err(packet) => packet,
+        };
+        let packet = match packet.into_packet::<EntityDespawn>() {
+            Ok(msg) => { assert_eq!(msg.entity_id, vehicle); return Some("cart gone"); }
+            Err(packet) => packet,
+        };
+        packet.into_packet::<EntitySpawn>().ok().map(|_| "cart shown")
+    }).collect::<Vec<_>>();
+    game.send(owner, RideRequest { vehicle, mounted: true });
+    assert!(packets().is_empty());
+    for _ in 0..2 {
+        game.app.world_mut().get_mut::<Visibility>(other).unwrap().entities_in_radius.insert(reference);
+        game.app.update();
+        assert_eq!(packets(), ["cart shown", "link"]);
+        let mut view = game.app.world_mut().get_mut::<Visibility>(other).unwrap();
+        view.entities_in_radius.remove(&reference);
+        view.removed_entities.push(reference);
+        game.app.update();
+        assert_eq!(packets(), ["unlink", "player group", "cart gone"]);
+        game.app.update();
+        assert!(packets().is_empty());
+        assert!(game.app.world().resource::<Rides>().has_vehicle(owner, vehicle));
+    }
+}
