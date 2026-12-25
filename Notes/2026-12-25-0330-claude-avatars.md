@@ -21,6 +21,7 @@ Claude · In progress · Roadmap priority 1, reported by players. Hats, dresses,
 - Packet, inventory and data crate tests pass. So do the agent tests around equipment, checkout, alchemy, login and trade, including those with client data and a migrated scratch database.
 - The new migration was applied to a scratch database that already held a spirit in slot 16. The row did not change.
 - `-Proximity` now includes clothes. One connection dresses, sends the same request twice, is refused twice and undresses. The other connection sees each change. The stored rows are compared afterwards. It passed, and so did `-Closed`. Each failed once before that on a local web request (a timeout and a refused connection) while other builds were running. The cause was not looked into.
+- All of this was repeated after the rebase onto `ca9c9a0` (pull request 57), together with `-Party`. Everything passed.
 - The official client has not been used yet.
 
 ## Next
