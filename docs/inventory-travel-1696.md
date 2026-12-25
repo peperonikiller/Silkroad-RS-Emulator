@@ -18,6 +18,16 @@ The agent flushes earlier changes, locks inventory operations and compares the p
 
 For a live check, use a disposable stack and two nearby characters. Cancel once, then confirm. Expect exactly one public drop, the original stack gone, and only one character able to pick it up. Reconnect both and compare counts. Repeat with ordinary gear and check durability and upgrade. The automated tests cover eligibility, serialization, stale deletion, duplicate removal and transfer to a second inventory. Live two-player and reconnect checks remain open.
 
+## A return scroll in a fight
+
+The client refuses many things during combat with a text of its own, but it has none for return scrolls. Its hunting macro reads one while it fights (`UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_HP_POTION_EMPTY`). So the own attack ends and the countdown goes on:
+
+- The scroll drops the target. The swing or the step that was running still ends, and nothing follows it.
+- A town return then refuses every new action, as before. Only death, a cancel or trade goods end it.
+- A Reverse Return Scroll keeps its own rules. A new attack, a new step or lost health ends it.
+
+That the last swing may still land is a local choice.
+
 ## Reverse Return Scroll
 
 The native selection code at `0087CB33` and item writer at `00888BBF` use these targets after the slot and item type. Record 3795 uses packed type `30 0C 03 03`.

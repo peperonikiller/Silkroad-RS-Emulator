@@ -508,7 +508,7 @@ fn leaving_ends_a_return_scroll() {
         let (npc, _) = game.manager(copy);
         game.change(a, |player| {
             player.insert(PendingReturnScroll {
-                destination: town(), expires_at: Duration::MAX, kind: crate::comp::player::ReturnKind::Town,
+                destination: town(), expires_at: Duration::MAX, kind: crate::comp::player::ReturnKind::Town, settling: false,
             });
         });
         if closes { game.step(601) } else { game.send(a, LeaveDungeonRequest { npc }) }
