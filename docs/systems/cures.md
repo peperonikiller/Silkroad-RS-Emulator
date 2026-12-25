@@ -26,6 +26,31 @@ The mask holds sleep, bind, dull, fear, short sight, bleed, darkness, disease, c
 - The request is 704C without extra bytes. Only the pet cure adds an ID (00887EC4).
 - The automatic cure (006EA7B0) looks at row 3 of the potion block and at link 33. It sends the item through the normal use function (00885220) while a state of the mask `017FAFFF` is on. It does not look at levels. So the server gets an ordinary 704C.
 
+## Curing skills
+
+The skills use the same rule and the same code as the items (`game/cures.rs`).
+
+| Skills | Record | Who |
+| --- | --- | --- |
+| Force Cure, 41 ranks | `curt 63 36`, `curl 017FAFC0 100 1`, `rcur 2` | The target: self or another player |
+| Cure Therapy, 12 ranks | the same three with higher numbers, area 200 | The party around the caster |
+| Innocent and Build Up Soul, 13 ranks | the same | The target |
+| Integrity and Apostle of Light, 8 ranks | the same, area 300 | The party |
+| Cure Melody 12, Cure Music 6 | chance 80, `rcur 1` | The target, the party |
+| Socket Stone of Liberation, 15 ranks | `curl 000041C0 20 13`, `nmf`, no `rcur` | The wearer |
+
+Read: `curt` is a mask and a strength, `curl` a mask, a percentage and a level, `rcur` a number of states. An abnormal state potion lists the same numbers in the same order with a count of 1. The texts say "randomly cures 2 bad statuses", and for the bard one state out of power reduction, limit and curse, which are the three series of the `curl` mask.
+
+- Every elemental state that `curt` is strong enough for ends. Out of the states that `curl` reaches, `rcur` random ones end, each with the chance. This is the rule of the potions, so it is inferred for the skills. Another reading of "cures 2" is two states of both kinds together.
+- Without `rcur` every state of the mask has its chance. The text of the stone says that it cures stun, sleep, bondage and slowed condition with a certain probability.
+- `nmf` occurs only in the Socket Stone of Liberation. The server takes it as "may be used while stunned or asleep", because the stone would have no use otherwise. This is inferred.
+- A pure cure shows no buff icon. The status update 3057 tells everybody nearby what ended.
+- A cast without anything to end costs its MP and starts its timer, like any other cast.
+
+Fire Shield (`bgra 63 18 0`) used to end every state, stun included. Its text says that it decreases the power of abnormal states. The amount, 18 to 78, is on the scale of the strength, but nothing says how the server applies it. It is now only a buff with its icon. The other resistance in its record (`real`) is not built either.
+
+The text of Innocent also says that it removes a cursed Bloody Trap. Traps are not built. One monster skill (25049) has the same three tags. Monsters do not cure.
+
 ## Strength and damage of burn
 
 `bu` and `ps` (poison) have three numbers in the same order: strength, chance, damage each time. The text of burn says that life falls at fixed intervals, as it does for poison. The client has no label for the numbers, so the order is inferred from the ranges: in both, the first number is on the scale of the cures, the second is a percentage and the third rises with the grade. The server used to take the mean of the first and the third as the damage. Now it is the third.
@@ -65,4 +90,6 @@ The interval of 2 seconds and the duration of 10 seconds are local values.
 3. Get two states of the other kind, for example bleed and dull. A Purification Pill (10368 to 10371) ends one of them and its icon shows a timer of 20 seconds.
 4. Put an abnormal state potion (40652 to 40655) in the automatic potion window, third row, and switch it on. It is used by itself when a state begins.
 5. Start a return scroll and use a pill. It is refused until the scroll is cancelled.
-6. Reconnect. The stacks have the numbers seen before.
+6. Cast Force Cure on yourself, then on a second player with burn or bleed. The states end for both clients and no icon stays. Cast an area cure in a party.
+7. With two states on you, cast Fire Shield. The states stay and its icon appears.
+8. Reconnect. The stacks have the numbers seen before.

@@ -2,6 +2,7 @@
 //! at release, so death, party changes and movement during wind-up matter.
 use super::*;
 use crate::game::{
+    cures::Cure,
     party::Parties,
     pulses::{Cycle, Pulses},
     revival::Restore,
@@ -139,6 +140,7 @@ impl Cast {
     ) {
         let skill = self.skill;
         let cycle = Cycle::new(skill);
+        let cure = Cure::of_skill(skill);
         let timed = skill
             .params
             .iter()
@@ -147,7 +149,11 @@ impl Cast {
             let Ok((Some(_), entity, _, _, Some(_), mut hp, mut mp, mut status, ..)) = actors.get_mut(e) else {
                 continue;
             };
-            let mut direct = false;
+            // A cure leaves no buff. The next status update shows what ended.
+            let mut direct = cure.is_some();
+            for state in cure.map(|cure| cure.ending(&status.bad_status)).into_iter().flatten() {
+                status.bad_status.cure(state);
+            }
             for p in &skill.params {
                 match *p {
                     SkillParam::Heal {
@@ -173,10 +179,6 @@ impl Cast {
                                 m.regenerate(gain);
                             }
                         }
-                    },
-                    SkillParam::ReduceNegativeEffects { .. } => {
-                        status.bad_status.clear_all();
-                        direct = true;
                     },
                     _ => {},
                 }
@@ -274,6 +276,150 @@ mod tests {
                 assert_eq!((resolve(single, other, 3), resolve(single, outside, 4)), (None, None));
             })
             .unwrap();
+    }
+
+    /// Casts `skill` at the first of these people, who all belong to one party.
+    /// Returns the states and the number of buffs that each of them has then.
+    fn after(skill: &'static RefSkillData, ill: &[&[(BadStatusType, u8)]]) -> Vec<(u32, usize)> {
+        use bevy::ecs::system::RunSystemOnce;
+        let place = Position::new(
+            silkroad_game_base::GlobalPosition(cgmath::Vector3::new(10_000., 0., 10_000.)),
+            silkroad_game_base::Heading(0.),
+        );
+        let nav = Navmesh::flat_for_test(place.position().region());
+        let mut world = World::new();
+        world.init_resource::<ActionIdCounter>();
+        world.init_resource::<SynchronizationCollector>();
+        world.init_resource::<Pulses>();
+        let mut uid = 0;
+        let people: Vec<_> = ill
+            .iter()
+            .map(|states| {
+                uid += 1;
+                let mut status = ActiveStatusEffects::default();
+                for &(kind, level) in *states {
+                    status.bad_status.apply(kind, 60_000, 0, level, 99);
+                }
+                let client = Client(skrillax_server::Connection::detached().0);
+                let object = GameEntity { unique_id: uid, ref_id: 1907 };
+                world.spawn((client, object, place.clone(), Player::for_test("player"), Health::new(100), status)).id()
+            })
+            .collect();
+        let (parties, main) = (Parties::for_test(&people, 0), people[0]);
+        world
+            .run_system_once(
+                move |mut actors: Actors,
+                      positions: Query<&mut Position>,
+                      ids: Res<ActionIdCounter>,
+                      collector: Res<SynchronizationCollector>,
+                      mut pulses: ResMut<Pulses>| {
+                    let cast = Cast { skill, target: 1, main };
+                    let targets = cast.resolve(main, &actors, &positions, &parties, &nav).ok().unwrap();
+                    cast.release(main, &targets, &mut actors, &ids, &collector, &mut pulses);
+                },
+            )
+            .unwrap();
+        people
+            .iter()
+            .map(|&person| {
+                let status = world.get::<ActiveStatusEffects>(person).unwrap();
+                (status.bad_status.bitmask_u32(), status.buffs.len())
+            })
+            .collect()
+    }
+
+    fn made(params: Vec<SkillParam>) -> &'static RefSkillData {
+        let mut skill = crate::game::status::tests::dummy_skill(silkroad_data::skilldata::SkillType::Action, params);
+        (skill.range, skill.target) = (200, T::SELF | T::PARTY | T::ALLY);
+        Box::leak(Box::new(skill))
+    }
+
+    fn tag(tag: &str, values: &[u32]) -> SkillParam {
+        SkillParam::Extension { tag: tag.into(), values: values.to_vec() }
+    }
+
+    use silkroad_game_base::BadStatusType;
+
+    #[test]
+    fn a_curing_skill_ends_states_and_leaves_no_buff() {
+        use BadStatusType::*;
+        let cure = || vec![tag("curt", &[63, 68]), tag("curl", &[25_145_280, 100, 3]), tag("rcur", &[2])];
+        let single = made(cure());
+        // All weak elements, and two of the three weak curses.
+        let ill = [(Burn, 68), (Freezing, 20), (Poison, 69), (Bleed, 3), (Dull, 1), (Fear, 2), (Panic, 4), (Stun, 1)];
+        let [(left, buffs)] = after(single, &[&ill])[..] else { panic!() };
+        let kept = Poison.bit() | Panic.bit() | Stun.bit();
+        assert_eq!((left & kept, (left & !kept).count_ones(), buffs), (kept, 1, 0));
+        assert_eq!(left & (Burn.bit() | Freezing.bit()), 0);
+        // A cast without anything to end leaves no icon either.
+        assert_eq!(after(single, &[&[]]), [(0, 0)]);
+        // Only the main target, or the whole party.
+        assert_eq!(after(single, &[&[(Burn, 1)], &[(Burn, 1)]]), [(0, 0), (Burn.bit(), 0)]);
+        let mut group = cure();
+        group.push(SkillParam::AOE { origin: 1, area_type: 1, area_size: 200, unknown_type: 8, val1: 0, val2: 5 });
+        assert_eq!(after(made(group), &[&[(Burn, 1)], &[(Bleed, 3), (Poison, 69)]]), [(0, 0), (Poison.bit(), 0)]);
+    }
+
+    #[test]
+    fn fire_shield_is_a_buff_and_ends_nothing() {
+        let shield = made(vec![
+            SkillParam::Duration(335_294),
+            SkillParam::ReduceNegativeEffects { kind: 63, amount: 18, empty: 0 },
+        ]);
+        let ill = [(BadStatusType::Burn, 1), (BadStatusType::Stun, 1)];
+        let kept = BadStatusType::Burn.bit() | BadStatusType::Stun.bit();
+        assert_eq!(after(shield, &[&ill]), [(kept, 1)]);
+    }
+
+    /// Every rank of a player's cure against states at and above its limits.
+    #[test]
+    #[ignore = "requires local Media.pk2"]
+    fn packed_curing_skills_follow_their_records() {
+        use BadStatusType::*;
+        let mut families = std::collections::BTreeMap::new();
+        for skill in crate::world::packed_test_skills().iter() {
+            let value = |name: &str, index: usize| {
+                skill.params.iter().find_map(|p| match p {
+                    SkillParam::Extension { tag, values } if tag == name => Some(values[index]),
+                    _ => None,
+                })
+            };
+            if !skill.id.starts_with("SKILL_") || value("curl", 0).is_none() && value("curt", 0).is_none() {
+                assert!(skill.id.starts_with("MSKILL_") || Cure::of_skill(skill).is_none(), "{}", skill.id);
+                continue;
+            }
+            let family = skill.id.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
+            *families.entry(family.to_string()).or_insert(0) += 1;
+            let cure = Cure::of_skill(skill).unwrap();
+            let level = value("curl", 2).unwrap() as u8;
+            let ended = |list: &[(BadStatusType, u8)]| {
+                let mut states = silkroad_game_base::BadStatusState::default();
+                for &(kind, level) in list {
+                    states.apply(kind, 60_000, 0, level, 1);
+                }
+                // The most of many casts, for the skills with a chance.
+                (0..200).map(|_| cure.ending(&states).len()).max().unwrap()
+            };
+            let Some(points) = value("curt", 1) else {
+                // Socket Stone of Liberation: stun, sleep, bind and dull.
+                assert!(crate::game::cures::usable_while_blocked(skill) && permitted(&skill.target, skill.requires_target, true, false));
+                assert_eq!(value("curl", 0), Some(Stun.bit() | Sleep.bit() | Bind.bit() | Dull.bit()), "{}", skill.id);
+                assert_eq!((ended(&[(Stun, level)]), ended(&[(Stun, level + 1), (Bleed, 1), (Burn, 1)])), (1, 0));
+                continue;
+            };
+            assert!(!crate::game::cures::usable_while_blocked(skill));
+            let count = value("rcur", 0).unwrap() as usize;
+            assert_eq!(ended(&[(Bleed, level), (Dull, level), (Fear, 1), (Panic, 1)]), count, "{}", skill.id);
+            assert_eq!(ended(&[(Bleed, level + 1), (Stun, 1), (Petrify, 1)]), 0, "{}", skill.id);
+            // A strength is stored up to 255.
+            let points = points.min(255) as u8;
+            assert_eq!(ended(&[(Burn, points), (Poison, points), (Freezing, 1), (Frostbite, 1)]), 4, "{}", skill.id);
+            if let Some(stronger) = points.checked_add(1) {
+                assert_eq!(ended(&[(Burn, stronger)]), 0, "{}", skill.id);
+            }
+        }
+        println!("{families:?}");
+        assert!(families.len() >= 20, "{families:?}");
     }
 
     #[test]
