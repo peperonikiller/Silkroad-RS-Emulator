@@ -521,6 +521,7 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     let (two, two_peer) = join(&mut app, 2, "P2");
     let (three, three_peer) = join(&mut app, 3, "P3");
     let seen = EntityReference(one, GameEntity { unique_id: 1, ref_id: 1907 });
+    app.world_mut().entity_mut(one).insert(Visibility::with_radius(500.0));
     for (entity, new) in [(two, false), (three, true)] {
         let mut view = Visibility::with_radius(500.0);
         view.entities_in_radius.insert(seen);
@@ -557,7 +558,9 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     app.world_mut().resource_mut::<Directory>().0.remove(&one);
     app.update();
     assert_eq!(received::<GuildPlateGone>(&two_peer), [GuildPlateGone { uid: 1 }]);
-    assert!(std::iter::from_fn(|| one_peer.sent()).all(|packet| !matches!(packet.opcode(), 0x30ff | 0x3100)));
+    // Nothing else takes the name from above the own character.
+    let own: Vec<_> = std::iter::from_fn(|| one_peer.sent()).map(|packet| packet.opcode()).collect();
+    assert_eq!(own.iter().filter(|&&opcode| matches!(opcode, 0x30ff | 0x3100)).collect::<Vec<_>>(), [&0x3100]);
 }
 
 #[test]
