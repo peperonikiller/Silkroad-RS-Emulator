@@ -28,16 +28,16 @@ The code was written before its tests. With the visibility check switched off, 1
 
 A sprint out of stealth failed before the change to the buff messages. Another new test checks that no hit of a monster costs a player health who stays hidden.
 
-Official client: hiding, walking, chat, a weak and a strong potion, the 15 second end, the party view, an attack that ends hiding and a monster that loses its target work with three clients. The sprint icon that stayed was seen there. Its fix has not been tested with the client. Rust client: not tested.
+Official client: hiding, walking, chat, a weak and a strong potion, the 15 second end, the party view, an attack that ends hiding and a monster that loses its target work with three clients. The sprint icon that stayed was seen there. With the fix it shows exactly once on both clients and goes after 15 seconds. Rust client: not tested.
 
 ## Next
 
-- Sprint out of stealth with a second official client watching (step 9 on the system page).
+- Not tried with the official client: socket stones, detection skills and marks, a song while hidden, a curse on somebody who hides.
 - One client stopped with a heap error while two leftover icons were on screen. The client code explains it, but it was not reproduced. How death and rebirth handle leftover icons is read only in part.
-- This branch contains `fix/duplicate-buff-icon` and with it `fix/job-outfit-crash` (#68). Merge those two first.
+- This branch contains `fix/duplicate-buff-icon` and with it `fix/job-outfit-crash` (#68). Merge those two and `fix/skill-effects` (#67) first.
 - Open: the meaning of `skc 12 10 0`, the exact slowdown, the second name list of the client (`00710390`) and whether a blow ended hiding on the original server.
 - No migration. The server needs a restart.
 
 ## Full check
 
-On commit 72ca1b6: 1,053 regular tests, 137 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios passed. The curse fix of `fix/skill-effects` came in after that, with a check that the caster still sees the target at the release. Still open: together with pull request 60 `handle_action` needs a `ParamSet` for `Summons` and `Obstacles`.
+On commit 72ca1b6: 1,053 regular tests, 137 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios passed. After the merge of `fix/skill-effects`, on 8b8a1f6: 1,054, 139 and 19 tests and all 11 scenarios passed. That merge brought the curse fix, with a check that the caster still sees the target at the release. Still open: together with pull request 60 `handle_action` needs a `ParamSet` for `Summons` and `Obstacles`.
