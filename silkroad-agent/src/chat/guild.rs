@@ -57,6 +57,16 @@ pub(super) struct Native<'w, 's> {
     parties: Res<'w, crate::game::party::Parties>,
     objects: Query<'w, 's, &'static GameEntity>,
 }
+/// Success of an invitation shows nothing (00DBCC00), so the inviter hears of a
+/// refusal by a second answer: "Canceled the application for the guild."
+fn invitation_refused(q: &Queue, guest: Entity, players: &Query<(&Client, &Player)>) {
+    let Some(inviter) = q.last.get(&guest).map(|state| &state.inviter).filter(|name| !name.is_empty()) else { return };
+    let mut natives = q.last.keys().filter(|e| !q.local.contains(e)).filter_map(|e| players.get(*e).ok());
+    if let Some((client, _)) = natives.find(|(_, player)| player.character.name == *inviter) {
+        client.send(GuildInviteReply { result: GuildAck::Failure { error: 0x4c16 } });
+    }
+}
+
 fn acknowledge(client: &Client, op: u8, status: &str) {
     let result = match (op, status) {
         (TRANSFER, "Leadership transferred")
@@ -68,7 +78,15 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
         _ => GuildAck::Failure {
             error: match status {
                 "Guild is full" => 0x4c13,
-                "Already a member or invited" | "Character is already a member or invited" => 0x4c12,
+                guard::SAME_GUILD => 0x4c12,
+                guard::OTHER_GUILD => 0x4c17,
+                guard::NOT_NEAR => 0x4c60,
+                guard::NOT_FOUND => 0x4c1d,
+                guard::MASTER_STAYS | "Transfer leadership first" => 0x4c1f,
+                "Invite permission required" | "Remove permission required" | "Guild master required" => 0x4c1e,
+                "Invalid member or insufficient rank" => 0x4c24,
+                "Choose another character" | "Invalid member" => 0x4c1d,
+                "Refresh your guild" => 0x4c25,
                 guard::STORAGE_IN_USE if op == PERMISSIONS => 0x4c4c,
                 guard::STORAGE_IN_USE => 0x4c48,
                 guard::STORAGE_FILLED => 0x4c1b,
@@ -77,7 +95,9 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
                 guard::AT_WAR => 0x4c46,
                 guard::ELECTION if op == LEAVE => 0x4c38,
                 guard::ELECTION if op == REMOVE => 0x4c39,
-                _ => 0x4c06,
+                guard::ELECTION | guard::INVITED | guard::WAIT => 0x4c06,
+                // "The guild task has not been carried out. Please try again."
+                _ => 0x4c1b,
             },
         },
     };
@@ -385,7 +405,10 @@ async fn execute(
         ids.extend(audience(db, &guilds, &online).await?);
         status = match guard::refusal(db, actor, &req, extras).await? {
             Some(refusal) => refusal.into(),
-            None => command(db, actor, req.op, req.guild, &req.argument).await?,
+            None => {
+                let status = command(db, actor, req.op, req.guild, &req.argument).await?;
+                guard::explain(db, actor, &req, status).await?
+            },
         };
         guilds.extend(guilds_of(db, actor).await?);
     }
@@ -767,6 +790,7 @@ pub(super) fn handle(
             let op = if matches!(ev.input, InvitationAnswer::Accept { answer: 1 }) {
                 ACCEPT
             } else {
+                invitation_refused(&q, ev.player, &players);
                 DECLINE
             };
             requests.push((ev.player, op, None, String::new(), Some(guild)));
@@ -782,6 +806,7 @@ pub(super) fn handle(
         .collect();
     for (e, guild) in expired {
         directory.1.remove(&e);
+        invitation_refused(&q, e, &players);
         q.jobs.push_back((
             e,
             GuildRequest {
@@ -820,7 +845,7 @@ pub(super) fn handle(
     }
     for (e, op, npc, argument, expected) in requests {
         let Ok((client, p)) = players.get(e) else { continue };
-        let reject = || {
+        let reject = |reason| {
             if q.local.contains(&e) {
                 let mut s = q.last.get(&e).cloned().unwrap_or_default();
                 s.status = if op == TRANSFER {
@@ -831,11 +856,11 @@ pub(super) fn handle(
                 .into();
                 client.send(s);
             } else {
-                acknowledge(client, op, "");
+                acknowledge(client, op, reason);
             }
         };
         let Some(guild) = expected.or_else(|| directory.0.get(&e).map(|v| v.0)) else {
-            reject();
+            reject("Refresh your guild");
             continue;
         };
         let nearby = npc.is_none_or(|uid| {
@@ -848,15 +873,18 @@ pub(super) fn handle(
                     })
             })
         });
-        if !nearby
-            || p.character.state != silkroad_game_base::SpawningState::Finished
+        if !nearby {
+            reject(guard::NOT_NEAR);
+            continue;
+        }
+        if p.character.state != silkroad_game_base::SpawningState::Finished
             || (op != PERMISSIONS && argument.len() > 32)
             || q.jobs.len() >= 128
             || q.jobs.iter().any(|(actor, _)| *actor == e)
             || q.founding(e)
             || (q.local.contains(&e) && !matches!(op, TRANSFER | PERMISSIONS))
         {
-            reject();
+            reject(guard::WAIT);
             continue;
         }
         q.jobs.push_back((e, GuildRequest { op, guild, argument }));
@@ -878,7 +906,7 @@ pub(super) fn handle(
                     && loc.gap_to(pos) < MAX_TARGET_DISTANCE
             });
         let refusal = if !at_manager || player.character.state != silkroad_game_base::SpawningState::Finished {
-            Some((0x4c06, "Speak to a nearby Guild Manager."))
+            Some((0x4c60, "Speak to a nearby Guild Manager."))
         } else if hp.is_dead() {
             Some((0x4c07, "Resurrect before founding a guild."))
         } else if level.current_level() < MIN_LEVEL {

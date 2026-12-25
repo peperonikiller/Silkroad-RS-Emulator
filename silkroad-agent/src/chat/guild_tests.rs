@@ -319,16 +319,91 @@ fn an_unanswered_prompt_expires_and_frees_the_player_for_others() {
 }
 
 #[test]
-fn inviting_a_guild_member_reports_that_reason() {
-    // Both texts come from local_guild_command.
-    let migration = include_str!("../../../migrations/20261219000002_guild_rights.sql");
-    for status in ["Already a member or invited", "Character is already a member or invited"] {
-        assert!(migration.contains(&format!("RETURN '{status}'")));
+fn a_refused_command_reports_its_reason() {
+    let code = |status| {
         let (connection, peer) = skrillax_server::Connection::detached();
         acknowledge(&Client(connection), INVITE, status);
-        let replies = received::<GuildInviteReply>(&peer);
-        assert!(matches!(replies[..], [GuildInviteReply { result: GuildAck::Failure { error: 0x4c12 } }]));
+        match received::<GuildInviteReply>(&peer)[..] {
+            [GuildInviteReply { result: GuildAck::Failure { error } }] => error,
+            _ => panic!("{status}"),
+        }
+    };
+    let migration = include_str!("../../../migrations/20261219000002_guild_rights.sql");
+    for (status, error) in [
+        ("Invite permission required", 0x4c1e),
+        ("Remove permission required", 0x4c1e),
+        ("Guild master required", 0x4c1e),
+        ("Invalid member or insufficient rank", 0x4c24),
+        ("Transfer leadership first", 0x4c1f),
+        ("Choose another character", 0x4c1d),
+        ("Invalid member", 0x4c1d),
+        ("Refresh your guild", 0x4c25),
+        ("Guild is full", 0x4c13),
+        ("Invalid permissions", 0x4c1b),
+        ("Only the last member and master can disband", 0x4c1b),
+    ] {
+        assert!(migration.contains(&format!("RETURN '{status}'")), "{status}");
+        assert_eq!(code(status), error, "{status}");
     }
+    for (status, error) in [
+        (guard::SAME_GUILD, 0x4c12),
+        (guard::OTHER_GUILD, 0x4c17),
+        (guard::INVITED, 0x4c06),
+        (guard::WAIT, 0x4c06),
+        (guard::MASTER_STAYS, 0x4c1f),
+        (guard::NOT_FOUND, 0x4c1d),
+        (guard::NOT_NEAR, 0x4c60),
+        // The database could not answer.
+        ("", 0x4c1b),
+    ] {
+        assert_eq!(code(status), error, "{status}");
+    }
+}
+
+#[test]
+fn a_command_without_a_guild_or_a_manager_says_so() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (one, peer) = join(&mut app, 1, "One");
+    app.world_mut().resource_mut::<Queue>().last.insert(one, default());
+    app.world_mut().write_message(PlayerInputEvent::new(one, GuildInvite { name: "Two".into() }));
+    app.update();
+    let replies = received::<GuildInviteReply>(&peer);
+    assert!(matches!(replies[..], [GuildInviteReply { result: GuildAck::Failure { error: 0x4c25 } }]));
+    app.world_mut().resource_mut::<Directory>().0.insert(one, (9, "Dawn".into()));
+    app.world_mut().write_message(PlayerInputEvent::new(one, GuildLeave { npc: 5 }));
+    app.update();
+    let replies = received::<GuildLeaveReply>(&peer);
+    assert!(matches!(replies[..], [GuildLeaveReply { result: GuildAck::Failure { error: 0x4c60 } }]));
+    assert!(app.world().resource::<Queue>().jobs.is_empty());
+}
+
+#[test]
+fn the_inviter_hears_that_the_invitation_was_refused() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (one, one_peer) = join(&mut app, 1, "One");
+    let (two, two_peer) = join(&mut app, 2, "Two");
+    let (other, other_peer) = join(&mut app, 3, "Three");
+    for player in [one, other] {
+        app.world_mut().resource_mut::<Queue>().last.insert(player, default());
+    }
+    let ask = |app: &mut App| {
+        let state = GuildState { guild: 9, inviter: "One".into(), ..default() };
+        app.world_mut().resource_mut::<Queue>().last.insert(two, state);
+        let expires_at = app.world().resource::<Time>().elapsed() + PROMPT_TIMEOUT;
+        app.world_mut().resource_mut::<Directory>().1.insert(two, Prompt { guild: 9, expires_at });
+    };
+    let refused = |peer: &DetachedPeer| {
+        received::<GuildInviteReply>(peer)
+            .iter()
+            .filter(|reply| matches!(reply.result, GuildAck::Failure { error: 0x4c16 }))
+            .count()
+    };
+    ask(&mut app);
+    app.world_mut().resource_mut::<Time>().advance_by(PROMPT_TIMEOUT);
+    app.update();
+    assert_eq!((refused(&one_peer), refused(&two_peer), refused(&other_peer)), (1, 0, 0));
 }
 
 fn finish_job(app: &mut App, actor: Entity, op: u8, states: States) {
@@ -587,6 +662,26 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
     loaded.sort_unstable();
     assert_eq!(loaded, [2, 3, 4, 9]);
     assert_eq!((states[&3].0.status.as_str(), states[&2].0.grade), ("Member removed", 0));
+
+    // One text of the command has several reasons. Player7 stays in guild 3.
+    sqlx::raw_sql("UPDATE characters SET deletion_end=NULL WHERE id=7").execute(&mut *tx).await?;
+    for (actor, op, guild, argument, status) in [
+        (3, INVITE, 1, "Player4", guard::SAME_GUILD),
+        (3, INVITE, 1, "Player7", guard::OTHER_GUILD),
+        (3, INVITE, 1, "Player9", guard::INVITED),
+        (3, INVITE, 1, "Nobody", "Choose another character"),
+        (3, REMOVE, 1, "Player7", guard::NOT_FOUND),
+        (4, REMOVE, 1, "Player3", guard::MASTER_STAYS),
+        (3, TRANSFER, 1, "7", guard::NOT_FOUND),
+        (4, DISBAND, 1, "", "Guild master required"),
+        (3, DISBAND, 1, "", "Only the last member and master can disband"),
+        (3, LEAVE, 1, "", "Transfer leadership first"),
+    ] {
+        let request = GuildRequest { op, guild, argument: argument.into() };
+        let (states, _) = execute(&mut tx, actor, request, online.clone(), false).await?;
+        assert_eq!(states[&actor].0.status, status, "{actor} {op} {argument}");
+    }
+    sqlx::raw_sql("UPDATE characters SET deletion_end=now()+interval '1 day' WHERE id=7").execute(&mut *tx).await?;
 
     // The fee and the guild are one transaction, checked against the stored wallet.
     use sqlx::Acquire;
