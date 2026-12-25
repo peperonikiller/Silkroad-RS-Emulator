@@ -260,8 +260,7 @@ pub fn reuse_with_status(
 ) -> (u32, u32, u32) {
     let key = u32::from_le_bytes(kind);
     match kind {
-        // 13 starts link 34 at 00DAB20B, without a penalty.
-        [0x30, 0x0c, 1, link @ (1..=3 | 13)] => {
+        [0x30, 0x0c, 1, link @ 1..=3] => {
             let base = if params[1] != 0 || params[3] != 0 {
                 4000
             } else if european {
@@ -493,14 +492,6 @@ mod test {
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn battle_nostrum_waits_four_seconds_for_both_races() {
-        let word = [0x30, 0x0c, 1, 13];
-        for european in [false, true] {
-            assert_eq!(reuse_with_status(word, [0, 70, 0, 70], european, 0x0060_0000).1, 4000);
         }
     }
 

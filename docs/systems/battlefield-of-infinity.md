@@ -53,10 +53,6 @@ The region must be loaded: `MUHAN = 1` in `configs/cluster/region_bind_assoc.tom
 - Only the leader begins, once. If the leader is not in the copy, any member inside may begin, because nobody enters twice.
 - All rules of [dungeon calls](dungeon-calls.md) for entering and leaving apply.
 
-## Battle Nostrum
-
-Item 39746 (type 3/3/1/13) restores 70 % HP and 70 % MP, from its record. Its text allows it only on the Battlefield of Infinity. The server checks for a copy of region 27091. Anywhere else it is refused with `1905` (wrong place) and kept. That this code is the original one is inferred. The timer is 4 seconds for both races: the success handler starts link 34 with the time of percentage potions (`00DAAE99`, `00DAB20B`). While every battlefield is closed nobody can use it.
-
 ## Local choices
 
 - The day of the entry limit is the UTC day. The limit counts for each battlefield on its own.

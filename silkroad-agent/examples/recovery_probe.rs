@@ -848,7 +848,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // A healthy player keeps the pill. The script reads the number back.
             for slot in [20, 20 | 0x80] {
                 writer.write_packet(ItemUseRequest { slot, type_id: [0x30, 0x0c, 2, 6], extra: vec![] }).await?;
-                assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Failure { error_code: 0x1803 }));
+                assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Failure { error_code: 0x187a }));
             }
             println!("PASS Universal Pill refused without an abnormal state");
             writer.write_packet(request.clone()).await?;

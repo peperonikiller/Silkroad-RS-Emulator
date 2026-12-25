@@ -52,11 +52,6 @@ const ENTRANCE: Vector3<f32> = Vector3::new(800., 800., 950.);
 /// Gates that lead into the Dungeon of Vicious Shadows.
 const SHADOWS: [u16; 2] = [340, 341];
 
-/// All battlefields use one map, so its region tells whether somebody is inside.
-pub(crate) fn in_battlefield(place: &crate::comp::pos::Position) -> bool {
-    place.copy_number() != 0 && place.location().region().id() == REGION
-}
-
 /// A place that nobody may reach in the open world.
 pub(crate) fn separate_copy(gate: u16) -> bool {
     ARENAS.iter().any(|arena| arena.gate == gate) || SHADOWS.contains(&gate)

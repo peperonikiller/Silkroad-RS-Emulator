@@ -301,41 +301,6 @@ fn the_dead_the_busy_and_those_who_return_to_town_keep_their_pills() {
     }
 }
 
-/// No cure, but the same way of use.
-#[test]
-fn a_battle_nostrum_heals_only_inside_a_battlefield() {
-    use crate::comp::pos::{Copied, Position};
-    use silkroad_definitions::Region;
-    use silkroad_game_base::{Heading, LocalPosition};
-    let reference = RefItemData { params: [0, 70, 0, 70], ..item(39746, TypeId(3, 3, 1, 13), 5).reference.clone() };
-    let stack = Item { reference: Box::leak(Box::new(reference)), ..item(39746, TypeId(3, 3, 1, 13), 5) };
-    let mut ward = Ward::new(&[(SLOT, stack)]);
-    let arena = LocalPosition(Region::new(27091), cgmath::Vector3::new(800., 800., 950.)).to_global();
-    let map = || Position::new(arena, Heading(0.));
-    let copy = Copied::new(std::num::NonZeroU32::MIN, place(0.).position());
-    let bars = |ward: &Ward| {
-        let person = ward.game.app.world().entity(ward.player);
-        (person.get::<Health>().unwrap().current_health, person.get::<Mana>().unwrap().current_mana)
-    };
-    let hurt = |ward: &mut Ward| {
-        let mut person = ward.game.app.world_mut().entity_mut(ward.player);
-        person.get_mut::<Health>().unwrap().reduce(90);
-        person.get_mut::<Mana>().unwrap().spend(90);
-    };
-    hurt(&mut ward);
-    for elsewhere in [place(0.), place(0.).inside(copy), map()] {
-        ward.put(elsewhere);
-        assert_eq!(ward.take(SLOT), [Err(0x1905)]);
-        assert_eq!((bars(&ward), ward.amount(SLOT)), ((10, 10), 5));
-    }
-    ward.put(map().inside(copy));
-    assert_eq!(ward.take(SLOT), [Ok(4)]);
-    assert_eq!(bars(&ward), (80, 80));
-    ward.wait(3998);
-    assert_eq!(ward.take(SLOT), [Err(INVALID)]);
-    assert_eq!(ward.take(SLOT), [Ok(3)]);
-}
-
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to the local 1.696 Media.pk2"]
 fn every_cure_of_the_client_data_ends_states_up_to_its_strength() {

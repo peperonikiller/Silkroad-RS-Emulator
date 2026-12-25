@@ -77,10 +77,6 @@ const INVALID_ITEM: u16 = 0x1803;
 /// "The item cannot be used at the moment." (00CDE38C)
 const NOTHING_TO_CURE: u16 = 0x187A;
 const LEVEL_TOO_LOW: u16 = 0x1810;
-/// "Wrong place" in the list at 00CDE110.
-const WRONG_PLACE: u16 = 0x1905;
-/// Item 39746 is the only one of its type.
-const BATTLE_NOSTRUM: silkroad_definitions::TypeId = silkroad_definitions::TypeId(3, 3, 1, 13);
 const MAX_SHOP_INTERACTION_DISTANCE_SQ: f32 = 500.0 * 500.0;
 
 pub(crate) fn current_unix_ms() -> i64 {
@@ -645,8 +641,7 @@ fn take_usable_item(
             ObjectConsumable::Recovery(
                 recovery @ (ObjectConsumableRecovery::HP
                 | ObjectConsumableRecovery::MP
-                | ObjectConsumableRecovery::Vigor
-                | ObjectConsumableRecovery::Battlefield),
+                | ObjectConsumableRecovery::Vigor),
             ) => ItemUseEffect::Recovery(recovery),
             ObjectConsumable::Cure(_) if Cure::of(item.reference).is_some() => ItemUseEffect::Cure,
             ObjectConsumable::ItemMall(_) if item.reference.code().contains("AUTO_POTION_TICKET") => {
@@ -960,10 +955,6 @@ pub(crate) fn handle_item_use_input(
                     client.send(ItemUseResponse::Failure { error_code });
                 }
             }
-            continue;
-        }
-        if reference.common.type_id == BATTLE_NOSTRUM && !super::instance::in_battlefield(&position) {
-            client.send(ItemUseResponse::Failure { error_code: WRONG_PLACE });
             continue;
         }
         // A cure is kept when there is nothing that it could end. The client has a

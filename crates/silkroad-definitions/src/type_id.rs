@@ -502,8 +502,7 @@ pub enum ObjectConsumableRecovery {
     Repair,
     PreMall,
     PetHunger,
-    /// Battle Nostrum, for the Battlefield of Infinity only.
-    Battlefield,
+    Unknown,
 }
 
 #[derive(IntoPrimitive, TryFromPrimitive, Copy, Clone, Eq, PartialOrd, PartialEq)]

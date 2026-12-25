@@ -30,7 +30,7 @@ mod apart_tests;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use data::{in_battlefield, separate_copy, DungeonConfig};
+pub(crate) use data::{separate_copy, DungeonConfig};
 
 /// The arena manager in the towns (NPC_BATTLE_ARENA_MANAGER, gate 227).
 const TOWN_MANAGER: u32 = 26790;
