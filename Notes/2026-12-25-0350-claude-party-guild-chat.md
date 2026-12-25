@@ -1,6 +1,6 @@
 # Parties, guilds, friends and global chat
 
-Claude · In progress · Official-client compatibility, assigned by the coordinator after an audit of the social systems. Correct reasons for refusals, and four missing rules.
+Claude · Handoff · Official-client compatibility, assigned by the coordinator after an audit of the social systems. Correct reasons for refusals, and four missing rules.
 
 **Branch and pull request:** `fix/party-guild-chat`, not opened yet · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060615959)
 
@@ -24,13 +24,14 @@ Nothing changes in the database schema.
 
 ## Verification
 
-- Tests for parties, guilds, chat, friends, quests, pets and inventory, with client data and an empty database: 346 passed, 3 failed. `packed_quest_routes` needs a local `configs/agent_server.toml`. `a_full_bag_changes_nothing` and `giving_up_takes_every_item_back` fail only in one process with many other tests, also in a branch without these changes. They pass when `more_quest_tests` runs alone.
-- `Test-Recovery1696.ps1 -Party -Attendance -PartyLoot` and `-Quests` passed. The first one now checks the level rule and `3068` on both sides.
-- Pending: the official client and the Rust client were not used.
+- 1,010 regular tests, 126 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed on main `ca9c9a0`.
+- `Test-Recovery1696.ps1 -Party -Attendance -PartyLoot` and `-Quests` passed. The first one also checks the level rule and `3068` on both sides.
+- Three official 1.696 clients on the local server, in a build together with the other open branches: party invitations below level 5, declined, ignored for 30 seconds and accepted; a declined guild invitation; the three friend texts; region, level and logout in the guild member list; a global scroll read by all three, and refused while dead; experience, items and a quest kill shared nearby and not shared 120 m apart; the text about shared loot for tokens.
+- Pending in the official client: an item link in a global scroll, guild letters and crests below the needed level, turns with quest items, refused expulsions. The Rust client was not used.
 
 ## Next
 
-- Check it with two official clients. The steps are at the end of each page.
+- Check the pending points with two official clients. The steps are at the end of each page.
 - For the owner to decide: the vote against a master, the strength of party monsters, the party experience bonus, the waiting times after leaving a guild, and sharing gold.
 - The VIP scrolls (type 3,3,3,22) write in the normal colour. Kind 19 is probably theirs, but this is not proven, and the Rust client needs a change first.
 - The day of the highest level is not stored, so the mark for a new level in the guild window ends with the next roster.
