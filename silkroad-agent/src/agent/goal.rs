@@ -303,7 +303,8 @@ pub(crate) fn apply_goal(
                     state.push(Transition::create(target_state, TransitionPriority::Default, true));
                 } else if !rooted {
                     let approach_range = (range - 5.0).max(5.0);
-                    let destination = if range_to_target <= range_squared {
+                    // Around a corner the point just before the target can lie inside the wall.
+                    let destination = if range_to_target <= range_squared || (stroll.is_some() && !can_reach) {
                         target_pos.location()
                     } else {
                         position.location().point_in_line_with_range(target_pos.location(), approach_range)

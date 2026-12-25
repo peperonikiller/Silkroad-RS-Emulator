@@ -95,6 +95,21 @@ pub(crate) fn is_nest(spawn: &silkroad_data::npc_pos::NpcPosition, monster: &Ref
         && (spawn.x, spawn.y, spawn.z) != (0., 0., 0.)
 }
 
+fn same_spot(a: &silkroad_data::npc_pos::NpcPosition, b: &silkroad_data::npc_pos::NpcPosition) -> bool {
+    (a.npc_id, a.region) == (b.npc_id, b.region)
+        && [a.x - b.x, a.y - b.y, a.z - b.z].iter().all(|gap| gap.abs() < 2.0)
+}
+
+#[test]
+fn only_the_same_npc_on_the_same_spot_counts_as_a_copy() {
+    let npc = |npc_id, region, x| silkroad_data::npc_pos::NpcPosition { npc_id, region, x, y: 0.0, z: 5.0 };
+    let one = npc(33_346, 32_484, 1196.37);
+    assert!(same_spot(&one, &npc(33_346, 32_484, 1196.39)));
+    for other in [npc(33_345, 32_484, 1196.37), npc(33_346, 32_485, 1196.37), npc(33_346, 32_484, 1236.37)] {
+        assert!(!same_spot(&one, &other));
+    }
+}
+
 pub(crate) fn spawn_npcs(
     npc_spawns: Res<NpcPositionList>,
     settings: Res<GameConfig>,
@@ -104,6 +119,7 @@ pub(crate) fn spawn_npcs(
 ) {
     let headings = npc_headings();
     let nests = nest_rules();
+    let mut placed: Vec<&silkroad_data::npc_pos::NpcPosition> = Vec::new();
     for spawn in npc_spawns.iter() {
         let character_data = WorldData::characters()
             .find_id(spawn.npc_id)
@@ -111,6 +127,11 @@ pub(crate) fn spawn_npcs(
         let type_id = ObjectType::from_type_id(&character_data.common.type_id)
             .expect("Could not create type id from type 4-tuple.");
         if let ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(npc_kind))) = type_id {
+            // The client lists some NPCs of the instances once per instance, all on one spot.
+            if placed.iter().any(|other| same_spot(other, spawn)) {
+                continue;
+            }
+            placed.push(spawn);
             let (menu, option_mask) = match npc_kind {
                 ObjectNpc::Standard => {
                     let is_warehouse = character_data.common.id.contains("_WAREHOUSE");
