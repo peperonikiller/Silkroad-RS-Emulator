@@ -20,6 +20,16 @@ const INBOX_LIMIT: i64 = 30;
 /// Messages from one account that may sit in one inbox. Deleting them makes room.
 const SENDER_LIMIT: i64 = 10;
 
+/// When a letter ends. Letters stay until they are deleted, but the window
+/// always counts the days to a date. This is the last one it can read:
+/// 2063-12-31 23:59:59.
+pub(super) const NEVER: u32 = 63 | 12 << 6 | 31 << 10 | 23 << 15 | 59 << 20 | 59 << 26;
+
+/// The date of a letter from seconds since 1970.
+fn letter_date(seconds: i64) -> u32 {
+    chrono::DateTime::from_timestamp(seconds, 0).map_or(0, silkroad_protocol::spawn::pack_client_server_time)
+}
+
 fn operation(c: &Command) -> u8 {
     match c {
         Command::Check => 1,
@@ -78,8 +88,8 @@ async fn execute(
                         flags: opened as u8 | ((claimed as u8) << 1),
                         sender,
                         subject,
-                        sent: sent as u32,
-                        expires: 0,
+                        sent: letter_date(sent),
+                        expires: NEVER,
                         items: item.into_iter().map(|id| id as u32).collect(),
                     })
                     .collect(),
@@ -187,8 +197,8 @@ async fn execute(
                             flags: 0,
                             sender,
                             subject: subject.clone(),
-                            sent: sent as u32,
-                            expires: 0,
+                            sent: letter_date(sent),
+                            expires: NEVER,
                             items: vec![],
                         },
                     },
@@ -426,6 +436,23 @@ mod queue_tests {
             q.turns.clear();
         }
         assert_eq!(sent, 5 + 5);
+    }
+
+    /// 00EDC8DA to 00EDC973 take the end apart like this and count the time
+    /// from now. Up to three days are red, and nothing is left of a past date.
+    /// 00EDCDD9 reads the hour of the arrival from the same bits.
+    #[test]
+    fn letters_carry_dates_that_the_window_can_read() {
+        let read = |date: u32| {
+            let field = |shift: u32, bits: u32| date >> shift & ((1 << bits) - 1);
+            chrono::NaiveDate::from_ymd_opt(2000 + field(0, 6) as i32, field(6, 4), field(10, 5))
+                .and_then(|day| day.and_hms_opt(field(15, 5), field(20, 6), field(26, 6)))
+        };
+        // 2026-12-25 04:05:06
+        let sent = read(letter_date(1_798_171_506)).expect("the arrival is a date");
+        assert_eq!(sent.to_string(), "2026-12-25 04:05:06");
+        let end = read(NEVER).expect("the end is a date");
+        assert!((end - sent).num_days() > 365 * 30, "letters stay until they are deleted");
     }
 
     #[test]
