@@ -50,7 +50,7 @@ The team matters. The client only lets you attack a player when both have a team
 - A stall stands in a town, so its owner is safe there. Leaving the place or dying closes it.
 - An open trade or a pickup pet gives no protection outside a town. Otherwise it would be a way out of a fight.
 - Death ends a trade and closes a stall and the guild storage. The bags are free again at once, or after a save that is already running. A trade or a purchase that is being stored still completes. New consignment requests of a dead player are refused.
-- A player with a team may answer a guild recall. As with a return scroll, moving, casting or damage breaks it off, so it does not help while someone attacks. The scroll itself only works in a town, and the team stays after the teleport.
+- A player with a team may answer a guild recall. Moving, casting or taking damage interrupts the recall. The recall scroll itself only works in a town, and the team stays after the teleport. Regular town returns continue through nonlethal damage and block movement and potion use until cancellation or arrival.
 - Guild and party members on different teams can attack each other directly. Area effects spare the party, but not the guild.
 
 ## Local choices
