@@ -96,6 +96,13 @@ fn resolve<'a>(item: &RefItemData, vehicles: &'a DataMap<RefCharacterData>) -> O
 }
 
 impl Rides {
+    #[cfg(test)]
+    pub(crate) fn mount_for_test(&mut self, owner: Entity, speed: f32) {
+        let object = GameEntity { unique_id: 900, ref_id: 900 };
+        let horse = Horse { object, hp: 1, speeds: Agent::new(speed, speed, speed) };
+        self.0.insert(owner, Ride { rider: object, horse, ending: false, viewers: HashSet::new() });
+    }
+
     pub(crate) fn mounted(&self, owner: Entity) -> bool {
         self.0.contains_key(&owner)
     }

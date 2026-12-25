@@ -106,6 +106,14 @@ impl Navmesh {
         enters_unknown_region(from, to, |region| self.0.has_region(region))
     }
 
+    /// Where a short step over the field takes a player on the client.
+    pub fn player_stride(&self, from: GlobalPosition, to: GlobalLocation) -> silkroad_navmesh::stride::Stride {
+        let local = from.to_local();
+        // A step can end in the next region. The border stands in this mesh too.
+        let origin = LocalLocation(local.0, Vector2::new(0.0, 0.0)).to_global();
+        self.0.player_stride(local.0, (local.1.x, local.1.y, local.1.z), (to.0.x - origin.0.x, to.0.y - origin.0.y))
+    }
+
     pub fn clear_segment(
         &self, from: impl Into<Spot>, to: impl Into<Spot>, allowed: impl Fn(GlobalLocation) -> bool,
     ) -> bool {
@@ -282,7 +290,12 @@ fn enters_unknown_region(from: GlobalLocation, to: GlobalLocation, known: impl F
 impl Navmesh {
     /// One region of flat, open ground at height 0.
     pub(crate) fn flat_for_test(region: Region) -> Self {
-        struct Files(Region);
+        Self::walled_for_test(region, None)
+    }
+
+    /// The same with a wall across the region at this x.
+    pub(crate) fn walled_for_test(region: Region, wall: Option<f32>) -> Self {
+        struct Files(Region, Option<f32>);
         impl silkroad_navmesh::FileLoader for Files {
             fn load_file(&self, path: &str) -> std::io::Result<Vec<u8>> {
                 if path.ends_with(".ifo") {
@@ -299,11 +312,17 @@ impl Navmesh {
                 file.extend(0u16.to_le_bytes());
                 file.extend([1u32, 0].map(u32::to_le_bytes).concat());
                 file.extend([0f32, 0., 1920., 1920.].map(f32::to_le_bytes).concat());
-                file.extend([0; 1 + 4 + 4 + 96 * 96 * 8 + 97 * 97 * 4]);
+                file.extend([0; 1 + 4]);
+                file.extend(u32::from(self.1.is_some()).to_le_bytes());
+                if let Some(x) = self.1 {
+                    file.extend([x, 0., x, 1920.].map(f32::to_le_bytes).concat());
+                    file.extend([3, 0, 0, 0, 0, 0, 0]);
+                }
+                file.extend([0; 96 * 96 * 8 + 97 * 97 * 4]);
                 Ok(file)
             }
         }
-        silkroad_navmesh::builder::NavmeshBuilder::build_from(&Files(region)).unwrap().into()
+        silkroad_navmesh::builder::NavmeshBuilder::build_from(&Files(region, wall)).unwrap().into()
     }
 }
 

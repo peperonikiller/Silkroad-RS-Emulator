@@ -41,6 +41,7 @@ use silkroad_protocol::combat::{DoActionResponseCode, PerformActionError, Perfor
 use silkroad_protocol::inventory::{
     InventoryOperationError, InventoryOperationResult,
 };
+use silkroad_navmesh::stride::Stride;
 use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest, Rotation};
 use std::ops::Deref;
 use std::time::Duration;
@@ -1132,7 +1133,23 @@ pub(crate) fn movement(
                 blocked = true;
             }
         } else if !blocked {
-            move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+            let stride = if is_player { navmesh.player_stride(pos.position(), next_location) } else { Stride::Unknown };
+            let floor = match stride {
+                Stride::Object(height) => Some(height),
+                Stride::Ground => navmesh.height_for(next_location),
+                Stride::Blocked | Stride::Unknown => None,
+            };
+            if stride == Stride::Blocked {
+                // The client stops there too, but its requests never say where
+                // it stands. So everybody gets the place.
+                blocked = true;
+                let here = pos.position();
+                pos.move_to(here);
+            } else if let Some(height) = floor.filter(|_| !finished) {
+                pos.step(next_location.with_y(height), heading);
+            } else {
+                move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+            }
         }
 
         if finished || blocked {

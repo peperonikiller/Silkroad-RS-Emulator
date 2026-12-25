@@ -13,12 +13,14 @@ use crate::event::DamageReceiveEvent;
 use crate::ext::{ActionIdCounter, Navmesh};
 use crate::game::status::tests::dummy_skill;
 use crate::input::PlayerInputEvent;
-use crate::sync::SynchronizationCollector;
+use crate::sync::{Reset, SynchronizationCollector};
 use bevy::prelude::*;
 use cgmath::Vector3;
 use silkroad_data::skilldata::{RefSkillData, SkillParam, SkillType, TargetOption};
 use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use silkroad_game_base::{BadStatusType, GlobalPosition, Heading};
+use silkroad_navmesh::region::GridRegion;
+use silkroad_navmesh::stride::Stride;
 use silkroad_navmesh::GlobalNavmesh;
 use silkroad_protocol::combat::{ActionTarget, DoActionType, PerformAction};
 use std::time::Duration;
@@ -299,4 +301,152 @@ fn a_stun_during_a_swing_ends_it_but_only_players_lose_their_goal() {
         assert!(actor.contains::<Idle>() && !actor.contains::<PerformingSkill>());
         assert_eq!(actor.get::<GoalTracker>().unwrap().is_attacking(), keeps);
     }
+}
+
+/// A player on open ground with a wall 200 units to the east.
+fn runner(app: &mut App, target: MovementTarget) -> Entity {
+    let region = at(0.).location().region();
+    app.insert_resource(Navmesh::walled_for_test(region, Some(600.)));
+    let player = spawn(app, 1, 0.);
+    app.world_mut().entity_mut(player).insert((Player::for_test("player"), Moving::new(target))).remove::<Idle>();
+    player
+}
+
+#[test]
+fn a_player_stops_at_a_wall_outdoors() {
+    let east = Heading(0.);
+    let behind = MovementTarget::Location(at(400.).position());
+    // The last one is a slow tick, in which the step is longer than the way left.
+    for (target, tick) in [(MovementTarget::Direction(east), 50), (behind, 50), (behind, 700)] {
+        let mut app = world();
+        app.add_systems(Update, movement);
+        let player = runner(&mut app, target);
+        let mut stops = 0;
+        for _ in 0..(20_000 / tick) {
+            step(&mut app, tick);
+            stops += app.world_mut().resource_mut::<Messages<StateTransitionEvent>>().drain().count();
+        }
+        let end = app.world().get::<Position>(player).unwrap();
+        let way = end.location().0.x - 10_000.;
+        assert!((150. - tick as f32 / 10. ..200.).contains(&way), "stopped after {way} of 200");
+        assert!(end.needs_correction(), "every client is told the place");
+        assert!(app.world().entity(player).contains::<Idle>() && !app.world().entity(player).contains::<Moving>());
+        assert_eq!(stops, 1);
+    }
+}
+
+#[cfg(feature = "riding-horses")]
+#[test]
+fn a_rider_stops_at_a_wall_outdoors() {
+    let mut app = world();
+    app.add_systems(Update, movement);
+    let player = runner(&mut app, MovementTarget::Direction(Heading(0.)));
+    app.world_mut().resource_mut::<crate::game::mounts::Rides>().mount_for_test(player, 160.);
+    for _ in 0..40 {
+        step(&mut app, 50);
+    }
+    let way = app.world().get::<Position>(player).unwrap().location().0.x - 10_000.;
+    assert!((190. ..200.).contains(&way), "stopped after {way} of 200");
+    assert!(app.world().entity(player).contains::<Idle>());
+}
+
+#[test]
+fn a_wall_does_not_hold_those_who_walk_along_it_or_away() {
+    for heading in [Heading(90.), Heading(180.), Heading(270.)] {
+        let mut app = world();
+        app.add_systems(Update, movement);
+        let player = runner(&mut app, MovementTarget::Direction(heading));
+        app.world_mut().get_mut::<Position>(player).unwrap().move_to(at(199.).position());
+        app.world_mut().get_mut::<Position>(player).unwrap().reset();
+        for _ in 0..20 {
+            step(&mut app, 50);
+        }
+        let end = app.world().get::<Position>(player).unwrap();
+        assert!(end.distance_to(&at(199.)).sqrt() > 40.);
+        assert!(!end.needs_correction() && app.world().entity(player).contains::<Moving>());
+    }
+}
+
+fn client_field(near: &[silkroad_definitions::Region]) -> Navmesh {
+    let near: std::collections::HashSet<u16> =
+        near.iter().flat_map(|region| region.with_grid_neighbours()).map(|region| region.id()).collect();
+    let data = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_DATA_PK2").unwrap(), "169841").unwrap();
+    silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |region| near.contains(&region.id())).unwrap().into()
+}
+
+/// The tester clicked above the horizon at 6542,977. The client stopped at a
+/// wall, the server went on to 6743,1259.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn a_run_into_the_walls_of_jangan_ends_there() {
+    use silkroad_game_base::GlobalLocation;
+    let start = GlobalLocation::from_ingame_location(6542., 977.);
+    let end = GlobalLocation::from_ingame_location(6743., 1259.);
+    let field = client_field(&[start.region(), end.region()]);
+    let y = field.height_for(start.to_local()).unwrap();
+    let mut app = world();
+    app.add_systems(Update, movement).insert_resource(field);
+    let player = spawn(&mut app, 1, 0.);
+    app.world_mut().entity_mut(player).insert((
+        Player::for_test("player"),
+        Position::new(start.with_y(y), Heading(0.)),
+        Moving::new(MovementTarget::Direction(Heading::from(end.0 - start.0))),
+    )).remove::<Idle>();
+    let mut ticks = 0;
+    while app.world().entity(player).contains::<Moving>() && ticks < 3000 {
+        step(&mut app, 50);
+        ticks += 1;
+    }
+    let place = app.world().get::<Position>(player).unwrap().location();
+    let gone = ((place.0 - start.0).x.powi(2) + (place.0 - start.0).y.powi(2)).sqrt();
+    eprintln!("stopped {gone} units away after {ticks} ticks");
+    assert!(gone < 1000., "the client stood within 100 m of its start");
+}
+
+/// Nobody may arrive in a town and be unable to leave the place.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn everybody_can_walk_away_from_where_gates_and_towns_put_them() {
+    use silkroad_game_base::{GlobalLocation, LocalPosition};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    crate::world::WorldData::load_data_from(&media).unwrap();
+    let gates: Vec<_> = crate::world::WorldData::teleports()
+        .values()
+        .filter(|gate| gate.active && !gate.spawn_region.is_dungeon())
+        .collect();
+    let field = client_field(&gates.iter().map(|gate| gate.spawn_region).collect::<Vec<_>>());
+    let (mut steps, mut spent, mut stuck) = (0u32, Duration::ZERO, Vec::new());
+    for gate in gates.iter().filter(|gate| field.has_region(gate.spawn_region)) {
+        let place = Vector3::new(gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into());
+        let start = LocalPosition(gate.spawn_region, place).to_global();
+        let mut free = 0;
+        for way in 0..16 {
+            let (sin, cos) = (way as f32 * std::f32::consts::TAU / 16.).sin_cos();
+            let mut here = start;
+            let mut left = 40;
+            while left > 0 {
+                let next = GlobalLocation(cgmath::Vector2::new(here.0.x + 5. * cos, here.0.z + 5. * sin));
+                let clock = std::time::Instant::now();
+                let stride = field.player_stride(here, next);
+                let y = match stride {
+                    Stride::Object(height) => height,
+                    _ => field.height_for(next).unwrap_or(here.0.y),
+                };
+                let blocked = stride == Stride::Blocked;
+                spent += clock.elapsed();
+                steps += 1;
+                if blocked {
+                    break;
+                }
+                here = next.with_y(y);
+                left -= 1;
+            }
+            free += u32::from(left == 0);
+        }
+        if free < 4 {
+            stuck.push((gate.ref_id, gate.code.clone(), free));
+        }
+    }
+    eprintln!("{} gates, {steps} steps, {:?} each, few ways out: {stuck:?}", gates.len(), spent / steps.max(1));
+    assert!(stuck.iter().all(|(.., free)| *free > 0), "{stuck:?}");
 }

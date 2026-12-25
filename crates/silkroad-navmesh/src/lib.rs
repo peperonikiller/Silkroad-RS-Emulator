@@ -16,6 +16,7 @@ pub mod navmesh;
 pub mod object;
 pub mod object_info;
 pub mod region;
+pub mod stride;
 
 pub trait FileLoader {
     fn load_file(&self, file_path: &str) -> io::Result<Vec<u8>>;
@@ -140,5 +141,14 @@ impl GlobalNavmesh {
             to_xz,
             reference_y,
         )
+    }
+
+    /// Where a short way over the field takes a player on the client. See
+    /// [`stride`].
+    pub fn player_stride(&self, region: Region, from: (f32, f32, f32), to: (f32, f32)) -> stride::Stride {
+        let Some(container) = self.loaded_meshes.get(&region) else { return stride::Stride::Unknown };
+        let cells = [(from.0, from.2), to].map(|(x, z)| container.cell_index_at(x, z));
+        let terrain = container.heightmap().height_at_position(from.0, from.2);
+        stride::stride(container.raw_mesh(), &self.loaded_objects, cells, terrain, from, to)
     }
 }
