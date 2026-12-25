@@ -1,6 +1,6 @@
 # Consignment entry in the NPC menu
 
-Claude · Handoff · Playtest fault. The consignment merchant offers the market again, the own list survives the loading screen, and items can be registered right after a sign-in. The menu works live, registering after a sign-in still needs its live check
+Claude · Handoff · Playtest fault. The consignment merchant offers the market again, the own list survives the loading screen, and items can be registered right after a sign-in. Confirmed with the official client
 
 **Branch and pull request:** `fix/consignment-menu`, not opened yet. Claim: [contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8071070311)
 
@@ -28,8 +28,9 @@ Everything about the client is read from its code. That `34C6` and `750E` arrive
 - `-Closed` passes. Its first run stopped on a timeout of the control panel while other builds were running, before the agent started.
 - `cargo check --locked --workspace` passes. Agent 702 passed and 116 skipped by default, protocol 173, persistence 12.
 - `3020`: every login and arrival in the recovery scenarios now requires it directly behind `34A6`, with the right ID. This fails on the old order. The default run (gate, scroll, revival), `-ReturnItems`, `-Closed`, `-Proximity` and `-Market` pass. `-CityTravel` could not run, because its route file is outside the repository and missing here.
-- Official client: the menu entry and the window work. Registering after a fresh sign-in is pending. Rust client: not run. Its code reads `3020` in any state.
+- Full run on `d9fa0da`: 1,023 regular tests, 125 opt-in tests with PostgreSQL and the client data, 19 control panel tests and 11 scenarios pass.
+- Official client, two clients: registering right after a fresh start and after a new sign-in, the shown deposit, the amount after two purchases, taking back, an offline sale. One gate, one return scroll and one revival arrive correctly, and registering works after them. Rust client: not run. Its code reads `3020` in any state.
 
 ## Next
 
-Follow the live test in [consignment.md](../docs/systems/consignment.md), steps 1 to 10. Step 2 has to be done right after a fresh client start. Also check one gate, one return scroll and one revival, because all of them use the new order: own movement, the clock and the nameplate. The agent needs a restart. No new migration.
+Nothing open here. The steps for a repeat are in [consignment.md](../docs/systems/consignment.md). The agent needs a restart. No new migration.
