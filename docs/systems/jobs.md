@@ -62,6 +62,8 @@ The client reads a player with a hunter or thief outfit differently: three more 
 - **Leaving.** It costs 10,000,000 gold, as the client's question says. It removes the job and the job data of all characters of the account on that server. It is refused if one of them wears an outfit (9014), if a transport is out (9016) or if a transport of one of them still holds goods (9018). Without a job nobody could sell them.
 - **Outfit.** It can only be put on or taken off in a town (`18A2`), outside a party (`18A0`) and not while riding. It needs an alias (`189F`) and the right job (`18A3`). Another outfit cannot replace a worn one (`1846`). After taking it off a player waits ten minutes (`1870`).
 - **While it is worn.** Others see the alias. A party or a trade works only between players of the same side. Two players without an outfit are the same side.
+- **Logout.** In the outfit and with goods in a transport or a stored scroll the countdown takes 60 seconds. The client says so in a tip (`SRO_MSGTIP_85`). For 10 seconds after a blow given or taken a logout is refused with `0801` "Cannot close the game during combat." (`00CD88DF`). The 10 seconds are a local choice. Poison and other damage over time do not count, and the dead may leave. A blow during a countdown does not stop it. Closing the window still ends the session at once.
+- **Unique monsters.** The kill notice names the alias, like all other messages. This is an **assumption** about the original.
 - **Closed in the outfit.** Own stalls, consignment, the guild storage and all name changes. The client has a text for each. Guild name and title stay hidden. Party, union and trade need the same side.
 - **Letters.** The client does not send a letter to an alias (00D4301A). The server knows real names only.
 - When the outfit changes, the player disappears for everybody nearby and comes back one tick later. The client reads the name and guild only when a player appears.
@@ -180,6 +182,6 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 | Are the amounts of job experience right? | Keep them, they are low |
 | Should kills give job experience? | No, until there is a daily limit |
 | Should a trade earn gold? Goods cost 10000 and sell for 5000 everywhere, so a trade costs money and only a thief earns | Yes, a small profit for long routes. It needs a price table from the owner |
-| Can an owner save the goods by logging out before the transport falls? | Allowed now. A delay for the logout after a hit would close it |
+| Can an owner save the goods by logging out before the transport falls? | The countdown of a minute gives the attacker time. Closing the window still saves the goods |
 | Should a destroyed transport come back at once? | Yes. It returns empty |
 | When do investments and target trades open, and what do they pay? | Leave them closed |
