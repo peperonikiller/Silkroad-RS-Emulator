@@ -67,6 +67,7 @@ fn everybody_near_sees_a_flower_buff_start_change_and_end_once() {
     let (bystander, near) = player(&mut app, 2, 0, field(0.));
     let (_, far) = player(&mut app, 3, 0, field(0.));
     see(&mut app, owner, &[bystander]);
+    see(&mut app, bystander, &[owner]);
     let mut buffs = Buffed::default();
     for token in [5, 6] {
         let flower = FlowerBuff { token, skill_id: 77, expires_at: Duration::from_secs(10) };
@@ -106,6 +107,7 @@ fn a_curse_on_hit_and_parry_rate_ends_with_time_or_with_the_fight_and_not_by_its
         let (b, own) = player(&mut app, 2, 2, field(0.));
         let (bystander, near) = player(&mut app, 3, 0, field(0.));
         see(&mut app, b, &[a, bystander]);
+        see(&mut app, bystander, &[b]);
         let mut status = ActiveStatusEffects::default();
         status.note_player_source(1);
         assert!(status.add_curse(curse(70), 1).is_empty());
