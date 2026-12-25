@@ -303,3 +303,65 @@ fn packed_bard_switches_songs_and_dances_on_and_off() {
     assert_eq!(ask(&mut app, cancel(song)), [Told::Gone, Told::Gone]);
     assert!(app.world().get::<ActiveStatusEffects>(bard).unwrap().buffs.is_empty());
 }
+
+/// A warrior links to a member. The member ends it with the bytes of the client.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_fence_links_two_members_until_one_cancels_with_its_token() {
+    use crate::game::{links, party::Parties};
+    use skrillax_packet::{SerdeContext, TryFromPacket};
+    WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap()).unwrap();
+    let fence = WorldData::skills().iter().find(|skill| skill.id == "SKILL_EU_WARRIOR_GUARDA_PHYSICAL_A_01").unwrap();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.insert_resource(Navmesh::flat_for_test(at(0.).position().region()));
+    app.add_systems(Update, links::run.after(handle_action));
+    let mut peers = vec![];
+    let [warrior, member] = [1, 2].map(|uid| {
+        let (connection, peer) = Connection::detached();
+        peers.push(peer);
+        let entity = app.world_mut().spawn((
+            (Client(connection), Player::for_test("member"), GameEntity { unique_id: uid, ref_id: 14875 }, at(10. * uid as f32)),
+            (GoalTracker::default(), AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default()),
+            (Health::new(100), Mana::with_max(1_000), SkillBook::new(&[(fence.group, fence.level)]), hands_for(fence).unwrap()),
+            (MovementState::default_player(), Idle, Visibility::with_radius(500.)),
+        )).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+        entity
+    });
+    let cast = |target| PerformAction::Do(DoActionType::UseSkill { ref_id: fence.ref_id, target: ActionTarget::Entity(target) });
+    let buffs = |app: &App| [warrior, member].map(|who| app.world().get::<ActiveStatusEffects>(who).unwrap().buffs.len());
+    let mut send = |app: &mut App, who, action: PerformAction| {
+        app.world_mut().write_message(PlayerInputEvent::new(who, action));
+        for _ in 0..40 {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+            app.update();
+        }
+    };
+    let mp = |app: &App| app.world().get::<Mana>(warrior).unwrap().current_mana;
+    send(&mut app, warrior, cast(2));
+    assert_eq!((buffs(&app), mp(&app)), ([0, 0], 1_000), "strangers");
+    app.insert_resource(Parties::for_test(&[warrior, member], 0));
+    send(&mut app, warrior, cast(1));
+    assert_eq!((buffs(&app), mp(&app)), ([0, 0], 1_000), "oneself");
+    send(&mut app, warrior, cast(2));
+    assert_eq!((buffs(&app), mp(&app)), ([1, 1], 1_000 - fence.consumed_mp));
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(60));
+    send(&mut app, warrior, cast(2));
+    assert_eq!((buffs(&app), mp(&app)), ([1, 1], 1_000 - fence.consumed_mp), "a second use");
+    let token = app.world().get::<ActiveStatusEffects>(member).unwrap().buffs[0].token;
+    // A token whose first byte is 1 looks like a target.
+    for named in [token, 0x0301] {
+        if named != token {
+            send(&mut app, warrior, cast(2));
+            app.world_mut().get_mut::<ActiveStatusEffects>(member).unwrap().buffs[0].token = named;
+            app.world_mut().get_mut::<ActiveStatusEffects>(warrior).unwrap().buffs[0].origin.link.as_mut().unwrap().token = named;
+        }
+        assert_eq!(buffs(&app), [1, 1]);
+        let bytes = [&[1, 5][..], &fence.ref_id.to_le_bytes(), &named.to_le_bytes(), &[0]].concat();
+        let (_, cancel) = PerformAction::try_deserialize(&bytes, &SerdeContext::default()).unwrap();
+        send(&mut app, member, cancel);
+        assert_eq!(buffs(&app), [0, 0], "{named:x}");
+    }
+}

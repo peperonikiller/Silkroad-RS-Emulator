@@ -178,7 +178,7 @@ pub(super) fn ended(entity: Entity, tokens: impl IntoIterator<Item = u32>, colle
 }
 
 /// Takes the buffs away for which `over` holds and returns their tokens.
-fn end(status: &mut ActiveStatusEffects, over: impl Fn(&ActiveSkillBuff) -> bool) -> Vec<u32> {
+pub(super) fn end(status: &mut ActiveStatusEffects, over: impl Fn(&ActiveSkillBuff) -> bool) -> Vec<u32> {
     let tokens: Vec<u32> = status.buffs.iter().filter(|buff| over(buff)).map(|buff| buff.token).collect();
     status.buffs.retain(|buff| !tokens.contains(&buff.token));
     tokens
@@ -197,7 +197,7 @@ pub(super) fn start(
     let Some((every, _)) = upkeep(skill) else { return };
     let mut buff = super::status::build_skill_buff(skill, token, limits.0, limits.1);
     buff.remaining_ms = ENDLESS;
-    buff.origin = Origin { caster: uid, skill: Some(skill), upkeep: Some(Upkeep { left_ms: every }), source: None };
+    buff.origin = Origin { caster: uid, skill: Some(skill), upkeep: Some(Upkeep { left_ms: every }), ..default() };
     // A lower rank of the same skill, and the same effect from another bard.
     let layer = layer(&buff);
     let old = end(status, |old| {

@@ -4,7 +4,7 @@ use super::*;
 use crate::game::{
     party::Parties,
     pulses::{Cycle, Pulses},
-    toggles,
+    links, toggles,
     revival::Restore,
 };
 use silkroad_data::skilldata::{RefSkillData, TargetOption as T};
@@ -111,6 +111,12 @@ impl Cast {
         {
             return Err(PerformActionError::InvalidDistance);
         }
+        if links::of(self.skill).is_some() {
+            let status = |entity| actors.get(entity).ok().map(|(_, _, _, _, _, _, _, status, ..)| (entity, status));
+            let (Some(caster), Some(target)) = (status(actor), status(self.main)) else { return Err(invalid) };
+            let refusal = links::refusal(self.skill, group.contains(&self.main), caster, target);
+            return refusal.map_or(Ok(vec![(self.main, 100)]), Err);
+        }
         let Some((radius, limit, loss)) = area(self.skill) else {
             return Ok(vec![(self.main, 100)]);
         };
@@ -153,6 +159,17 @@ impl Cast {
             if let Ok((_, id, _, _, _, hp, mp, mut status, ..)) = actors.get_mut(actor) {
                 let limits = (hp.max_health, mp.map_or(0, |mp| mp.max_mana));
                 toggles::start(actor, id.unique_id, skill, &mut status, toggles::next_token(ids), limits, collector);
+            }
+            return;
+        }
+        if links::of(skill).is_some() {
+            for &(target, _) in targets {
+                let Ok(uid) = actors.get(target).map(|(_, id, ..)| id.unique_id) else { continue };
+                links::start(skill, (actor, caster), (target, uid), ids, collector, |entity, change| {
+                    if let Ok((_, _, _, _, _, _, _, mut status, ..)) = actors.get_mut(entity) {
+                        change(&mut status);
+                    }
+                });
             }
             return;
         }

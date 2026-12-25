@@ -72,6 +72,7 @@ pub(crate) fn handle_damage(
         Without<Recovery>,
     >,
     fighters: super::free_pvp::Fighters,
+    links: super::links::Carriers,
     collector: Res<SynchronizationCollector>,
     mut entity_died: MessageWriter<EntityDeath>,
     mut cmd: Commands,
@@ -91,7 +92,7 @@ pub(crate) fn handle_damage(
             *id == damage_event.primary.1 && !hp.is_dead()
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
-        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue) = {
+        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links) = {
             let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill)) =
                 entities.get(damage_event.source.0)
             else {
@@ -103,9 +104,17 @@ pub(crate) fn handle_damage(
                 attacker_client.is_some(),
                 attacker_skill.is_some_and(|s| s.parameter.target.is_entity(damage_event.target.0)),
                 attacker_status.active_imbue().cloned(),
+                super::links::received(attacker_status)
+                    .filter_map(|(partner, effect)| Some((partner, entities.get(partner).ok()?.5.unique_id, effect)))
+                    .collect::<Vec<_>>(),
             )
         };
 
+        let magical = damage_event.attack.skill.is_magical_attack();
+        let mut shares = entities.get(damage_event.target.0).map(|(_, _, _, _, status, ..)| {
+            links.of((damage_event.source.0, damage_event.target.0), status, magical, &fighters,
+                |member| entities.get(member).ok().map(|(health, ..)| health.current_health))
+        }).unwrap_or_default();
         let Ok((
             mut health,
             mut mana,
@@ -173,7 +182,6 @@ pub(crate) fn handle_damage(
         let mut any_knockdown = false;
         let mut hit_parts = Vec::with_capacity(damage_event.hits.len().max(1));
 
-        let magical = damage_event.attack.skill.is_magical_attack();
         for hit in &damage_event.hits {
             if health.is_dead() {
                 hit_parts.push(SkillPartDamage::Default(DamageValue::new(DamageKind::Standard, 0)));
@@ -185,7 +193,7 @@ pub(crate) fn handle_damage(
                 hit.amount
             };
 
-            let raw_amount = target_status.after_absorption(raw_amount, magical);
+            let raw_amount = shares.divide(target_status.after_absorption(raw_amount, magical));
             let amount = if raw_amount > 0 {
                 let snow_pct = target_status.snow_shield_pct();
                 if snow_pct > 0.0 {
@@ -263,6 +271,16 @@ pub(crate) fn handle_damage(
 
         if !indirect && removed > 0 && !health.is_dead() {
             super::toggles::was_hit(damage_event.target.0, &mut target_status, &collector);
+        }
+
+        if removed > 0 && target_player.is_none() {
+            use super::links::Effect;
+            for &(_, guard, effect) in &attacker_links {
+                if let Effect::Hostility(percent) = effect {
+                    let threat = u64::from(removed) * damage_event.threat_pct.max(100) / 100;
+                    receiver.move_threat(attacker_entity.unique_id, guard, threat * u64::from(percent) / 100);
+                }
+            }
         }
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets
@@ -376,6 +394,23 @@ pub(crate) fn handle_damage(
             });
             controller.clear();
             controller.push(Transition::force(AgentState::Dead));
+        }
+        // The health bars tell the clients. Nobody hit the carriers.
+        for (carrier, _, taken) in shares.carriers.into_iter().filter(|(_, _, taken)| *taken > 0) {
+            if let Ok((mut health, ..)) = entities.get_mut(carrier) {
+                let taken = taken.min(health.current_health.saturating_sub(1));
+                health.reduce(taken);
+            }
+        }
+        for &(bard, _, effect) in attacker_links.iter().filter(|_| !indirect && removed > 0) {
+            if let super::links::Effect::Mana { percent, most } = effect {
+                if let Ok((health, Some(mut mana), ..)) = entities.get_mut(bard) {
+                    let gain = (u64::from(removed) * u64::from(percent) / 100).min(most.into()) as u32;
+                    if gain > 0 && !health.is_dead() {
+                        mana.regenerate(gain);
+                    }
+                }
+            }
         }
         if !indirect && !secondary && attacker_is_player {
             if let Ok((_, _, _, _, mut status, ..)) = entities.get_mut(damage_event.source.0) {

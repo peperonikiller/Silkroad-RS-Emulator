@@ -1,4 +1,4 @@
-use crate::{game::alchemy::stones::BlueBonuses, sync::Update};
+use crate::{game::{alchemy::stones::BlueBonuses, links::Link}, sync::Update};
 use bevy::prelude::*;
 use silkroad_data::{itemdata::RefItemData, skilldata::RefSkillData};
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
@@ -23,6 +23,7 @@ pub(crate) struct Origin {
     pub upkeep: Option<Upkeep>,
     /// Token of the song or dance of another player that gives this effect.
     pub source: Option<u32>,
+    pub link: Option<Link>,
 }
 
 impl std::fmt::Debug for Origin {
@@ -32,6 +33,7 @@ impl std::fmt::Debug for Origin {
             .field("skill", &self.skill.map(|skill| skill.ref_id))
             .field("upkeep", &self.upkeep)
             .field("source", &self.source)
+            .field("link", &self.link)
             .finish()
     }
 }

@@ -662,8 +662,14 @@ pub(crate) fn handle_action(
                         },
                     }
                 },
-                DoActionType::CancelBuff { ref_id, .. } => {
-                    if let Some(removed) = status.cancel_buff(*ref_id) {
+                DoActionType::CancelBuff { ref_id, .. } | DoActionType::CancelLink { ref_id, .. } => {
+                    let named = match action {
+                        DoActionType::CancelLink { token, .. } => Some(*token),
+                        DoActionType::CancelBuff { target, .. } => target.link_token(),
+                        _ => None,
+                    }.filter(|&token| status.buffs.iter()
+                        .any(|buff| buff.token == token && buff.skill_id == *ref_id && buff.origin.link.is_some()));
+                    if let Some(removed) = status.cancel_buff(named.unwrap_or(*ref_id)) {
                         collector.send_update(Update::update_all(
                             event.player,
                             SingleBuffRemoved {

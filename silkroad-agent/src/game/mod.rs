@@ -99,6 +99,7 @@ pub(crate) mod stall;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
+pub(crate) mod links;
 pub(crate) mod titles;
 pub(crate) mod toggles;
 pub(crate) mod academy;
@@ -222,7 +223,7 @@ impl Plugin for GamePlugin {
             .add_systems(
                 Update,
                 (
-                    (toggles::run,pulses::auras,pulses::tick,tick_status_and_buffs).chain().before(AgentSet::Execute),
+                    (toggles::run,links::run,pulses::auras,pulses::tick,tick_status_and_buffs).chain().before(AgentSet::Execute),
                     (hawk::strike,reflect::reflect,handle_damage).chain().after(AgentSet::Execute),
                     (unique::initialize_summoners,unique_minion_waves,unique::cleanup_escorts).chain().after(handle_damage),
                     (
