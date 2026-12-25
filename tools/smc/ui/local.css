@@ -68,3 +68,20 @@ dialog::backdrop{background:#030810bb}
 dialog p{margin:14px 0;white-space:pre-line;overflow-wrap:anywhere;font-size:15px}
 @media(max-width:850px){.desk{grid-template-columns:1fr}.desk>div+div{border-left:0;padding-left:0}#stats,#grant{flex-wrap:wrap}#stats label{flex:1}#grant label{margin-left:0}}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.metrics,#fields{grid-template-columns:1fr 1fr}.hero svg{opacity:.4}.brand span{display:none}.card,.metrics div,.hero{padding:16px}.metrics,.grid{gap:10px}.buttons{flex-wrap:wrap}h1{font-size:30px}}
+#scheduleCard{margin-bottom:18px}
+.scheduleOptions,.scheduleInfo{display:grid;align-items:center;grid-template-columns:auto 155px 1fr;gap:26px;margin:18px 0}
+.scheduleOptions fieldset{min-width:0;border:0;margin:0;padding:0}
+.scheduleOptions legend{font-size:13px;color:var(--muted);padding:0}
+.scheduleToggle{display:flex;gap:10px;align-items:center;color:white;font-size:15px}
+.scheduleToggle input{width:19px;height:19px;margin:0;accent-color:var(--gold)}
+#scheduleDays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:5px}
+#scheduleDays label{position:relative}
+#scheduleDays input{position:absolute;opacity:0;inset:0;margin:0;height:100%;cursor:pointer}
+#scheduleDays span{display:block;text-align:center;padding:11px 0;border-radius:7px;border:1px solid #3c5367;background:#0d1826}
+#scheduleDays input:checked+span{background:#243f53;color:#fff;border-color:#5886a2}
+#scheduleDays input:focus-visible+span{outline:2px solid var(--gold)}
+.scheduleInfo{grid-template-columns:repeat(3,1fr);align-items:start;padding:14px 18px;border-radius:9px;background:#0d1826}
+.scheduleInfo strong{display:block;margin:4px 0;font-weight:500}
+.scheduleInfo p{font-size:13px}
+@media(max-width:850px){.scheduleOptions{grid-template-columns:auto 135px;gap:12px}.scheduleOptions fieldset{grid-column:1/-1}.scheduleInfo{grid-template-columns:1fr;gap:12px}}
+@media(max-width:440px){.scheduleOptions{grid-template-columns:1fr}#scheduleDays{gap:3px}#scheduleDays span{font-size:12px}}

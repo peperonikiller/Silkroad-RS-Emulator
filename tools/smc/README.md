@@ -15,6 +15,16 @@ Save settings, then choose **Restart game agent** under Services. The console ch
 
 This restart path is for the local Windows layout with `target\debug\silkroad-agent.exe`, TCP 15780 and RPC 127.0.0.1 port 15337. The service inherits the dashboard environment, loads the saved overlay and logs to the SMC directory. Managed profiles have their own controls.
 
+### Scheduled restarts
+
+Open **Scheduled restarts**, choose the server time and weekdays, select **Automatic restarts** and save. Check the next run before leaving the page. To cancel future runs, clear the checkbox and save. A restart already underway will finish. The schedule starts off and runs in the local dashboard service, even with the browser closed.
+
+* Times follow the server PC clock. The console skips times less than a minute away when setting a new schedule. A spring daylight saving gap skips that occurrence. A repeated hour runs once.
+* The shard sends notices 15, 5 and 1 minute before the scheduled time when those milestones are reached. The final notice must be accepted for both nodes. Missed or unconfirmed final notices and starts more than 15 seconds late skip that run. Shard acceptance does not guarantee that every player saw the warning.
+* At the scheduled time the server begins graceful shutdown, including its own player countdown (normally 30 and 10 seconds), logout and save handling. This applies with players online. The world starts first, followed by the agent with saved settings. The console checks the replacement processes, ports, cluster registration and agent health. It never force-kills either process. The gateway, shard and database stay online.
+* This is for the local Windows layout with one loopback agent and one game server registered with the shard. The server root defaults to the repository. If hosting the console separately, pass the server folder with `-ServerRoot` to `Local-SMC.ps1` at startup. Keep just one console for the server.
+* Look under `%LOCALAPPDATA%\SilkyRoad\SMC` for the saved schedule (restart-17888.json on the default port), audit history and replacement service logs. If a restart is unconfirmed, check the services and logs. The scheduler never retries a shutdown for that occurrence.
+
 ### Player management
 
 Find a character by name or character ID. Sign out of the whole account, including character selection, and search again. Edits exclude pending logins and other edits and reject stale data. Skill points are the new total. A level change clears current level XP and adjusts Strength, Intelligence and free stat points by 1, 1 and 3 per level. Reductions need enough unspent points and cannot leave over-level gear or masteries.

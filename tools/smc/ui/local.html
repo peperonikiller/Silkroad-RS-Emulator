@@ -52,6 +52,24 @@
 </form>
 </section>
 </div>
+<section class="card" id="scheduleCard" hidden>
+<div class="row"><h2>Scheduled restarts</h2><small id="scheduleBadge">Off</small></div>
+<form id="scheduleForm">
+<div class="scheduleOptions">
+<label class="scheduleToggle"><input type="checkbox" id="scheduleEnabled"> Automatic restarts</label>
+<label>Server time<input id="scheduleTime" type="time" required></label>
+<fieldset><legend>Repeat on</legend><div id="scheduleDays"></div></fieldset>
+</div>
+<div class="scheduleInfo">
+<div><small>Next restart</small><strong id="scheduleNext"></strong><p id="scheduleZone"></p></div>
+<div><small>Player notices</small><strong>15, 5 and 1 minute before</strong><p id="scheduleNotice">The in-game countdown follows.</p></div>
+<div><small>Last restart</small><strong id="scheduleLast"></strong><p id="scheduleDate"></p></div>
+</div>
+<p>The game agent and world restart even with players online. The login gateway and database stay online.</p>
+<div class="buttons"><span id="scheduleMessage" role="status"></span>
+<button type="submit" id="scheduleSave" disabled>Save schedule</button></div>
+</form>
+</section>
 <section class="card" id="players" hidden>
 <div class="row"><h2>Player management</h2><small>OFFLINE EDITS</small></div>
 <div class="desk">
