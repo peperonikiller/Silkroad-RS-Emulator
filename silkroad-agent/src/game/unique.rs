@@ -263,27 +263,30 @@ pub(crate) fn unique_spawned(
     }
 }
 
+/// The client compares the killer with this word and then says only that the unique has
+/// disappeared (00D9F3F1, 00D9F91C).
+const NOBODY: &str = "???";
+
 /// Each death is reported once, by the hit or the damage tick that caused it.
 /// Announce the same uniques whose spawn was announced.
 pub(super) fn record_unique_kills(
     mut deaths: MessageReader<EntityDeath>,
     monsters: Query<&Monster>,
-    players: Query<&Player>,
+    players: Query<(&Player, super::jobs::Dress)>,
     mut kills: MessageWriter<UniqueKilledEvent>,
 ) {
     for death in deaths.read() {
         if !monsters.get(death.died.0).is_ok_and(|monster| monster.rarity == EntityRarityType::Unique) {
             continue;
         }
-        // The notice needs a name. The killer may have logged out before a damage tick landed.
-        let Some(player) = death.killer.and_then(|killer| players.get(killer.0).ok()) else {
-            debug!(unique = death.died.1.ref_id, "Unique died without a present player as killer");
-            continue;
-        };
-        kills.write(UniqueKilledEvent {
-            player: player.character.name.clone(),
-            unique: death.died.1,
-        });
+        // The killer may have logged out before a damage tick landed. In a job outfit everybody
+        // nearby sees the alias, so the notice does not give the real name away either.
+        let killer = death.killer.and_then(|killer| players.get(killer.0).ok());
+        let player = killer.map_or_else(
+            || NOBODY.to_owned(),
+            |(player, dress)| dress.public_name(&player.character.name),
+        );
+        kills.write(UniqueKilledEvent { player, unique: death.died.1 });
     }
 }
 
@@ -443,7 +446,17 @@ fn a_unique_kill_is_reported_once_with_the_killers_name() {
     };
     assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(killer)), [("Slayer".to_string(), 1954)]);
     assert!(fall(&mut app, EntityRarityType::Normal, Some(killer)).is_empty());
-    assert!(fall(&mut app, EntityRarityType::Unique, None).is_empty());
+    // Nothing says that the original announces the bosses of the caves and of the desert.
+    assert!(fall(&mut app, EntityRarityType::Unique2, Some(killer)).is_empty());
+    let nobody = [("???".to_string(), 1954)];
+    assert_eq!(fall(&mut app, EntityRarityType::Unique, None), nobody);
+    let left = app.world_mut().spawn(Player::for_test("Gone")).id();
+    app.world_mut().despawn(left);
+    assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(left)), nobody);
+    // In a job outfit only the alias is public.
+    app.world_mut().entity_mut(killer).insert(crate::comp::inventory::PlayerInventory::for_test(20));
+    super::jobs::dress_for_test(app.world_mut(), killer, 3);
+    assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(killer)), [("*Al".to_string(), 1954)]);
 }
 
 #[test]
