@@ -4,7 +4,7 @@ Claude · Handoff · Playtest fault. A player who changes the job outfit no long
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8067770365)
 
-**Branch and pull request:** `fix/job-outfit-crash`, not opened yet
+**Branch and pull request:** `fix/job-outfit-crash`, [draft PR 68](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/68)
 
 **Matching work in the other repository:** none
 
