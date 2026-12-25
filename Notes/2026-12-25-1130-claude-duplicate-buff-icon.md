@@ -4,7 +4,7 @@ Claude · Handoff · Official-client compatibility, assigned by the coordinator 
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8071195326)
 
-**Branch and pull request:** `fix/duplicate-buff-icon`, local, no pull request yet. It builds on `fix/job-outfit-crash`, [draft PR 68](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/68), which has to go in first
+**Branch and pull request:** `fix/duplicate-buff-icon`, [draft PR 70](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/70). It builds on `fix/job-outfit-crash`, [draft PR 68](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/68), which has to go in first
 
 **Matching work in the other repository:** none
 
