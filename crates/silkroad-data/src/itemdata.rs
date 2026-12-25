@@ -260,6 +260,10 @@ pub fn reuse_with_status(
 ) -> (u32, u32, u32) {
     let key = u32::from_le_bytes(kind);
     match kind {
+        // Timed Hwan refills share a link with the ordinary one-second items.
+        [0x30, 0x0c, 1, 8] if params[0] == 5 && params[1] > 0 => {
+            (key, params[1].clamp(1000, 1_200_000) as u32, 0)
+        }
         [0x30, 0x0c, 1, link @ 1..=3] => {
             let base = if params[1] != 0 || params[3] != 0 {
                 4000
@@ -468,6 +472,17 @@ impl FromStr for RefItemData {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn berserk_refill_interval_comes_from_the_consumed_variant() {
+        let kind = [0x30, 0x0c, 1, 8];
+        for (interval, ms) in [(-1, 1000), (180_000, 180_000), (600_000, 600_000), (1_200_000, 1_200_000)] {
+            assert_eq!(
+                reuse(kind, [5, interval, -1, -1], true),
+                (u32::from_le_bytes(kind), ms, 0)
+            );
+        }
+    }
 
     #[test]
     fn potion_timing_uses_the_consumed_item_and_only_its_link_penalty() {

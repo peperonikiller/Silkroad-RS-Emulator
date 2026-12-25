@@ -31,6 +31,16 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 - Refused: a rank that is not the current one, a level that is not lower, a dead, casting, returning or loading player, a locked bag, and a second request while the first is being stored.
 - Potions, skill or mastery, and skill points are one transaction. The player sees the result after the commit. While it runs, learning is refused, and saves leave the masteries out and only add skill points that were gained meanwhile, so that a logout cannot store the old values over the new ones. If the server does not learn the result of the commit, the player is disconnected and loads the stored state.
 
+## Berserk refills
+
+Use an eligible 3/3/1/8 potion from the bag with `704C`. The agent checks the actual item, level, cooldown and player state. It consumes one dose and fills an incomplete gauge to five in one transaction. Only after commit does the owner receive `B04C` with the remaining stack and `304E` with five points. Activation still uses the ordinary Berserk action.
+
+The 1.696 definitions covered here are 23274, 23441, 24336, 24778, 32897, 40377, 40378 and 41617. This excludes the quest and mall items of the same subtype. Energy of Life (3/3/13/14) is a separate item. The GNGWC and E080723 tooltips describe a full refill and exclude active Berserk.
+
+Local choices pending live tests include refusing an already full gauge, identifying the player as the source of the points, and reading a positive second parameter as milliseconds (3, 10 or 20 minutes). Untimed variants use the standard one-second delay. All share one session timer. Kill rolls pause for this player while the refill is saving, including on a failed save.
+
+On a disposable character with two doses of 24778 and two points, use one, repeat immediately, then reconnect. Expect five points and one dose, with no automatic activation. Try again during Berserk and check the dose remains. Compare official 1.696 first and Rust second. The test `berserk_refill_commits_gauge_and_stack_together` uses local Media and temporary PostgreSQL tables.
+
 ## Gold for the quest potion
 
 Read from `00C52A40`. For each removed rank or level the client computes
