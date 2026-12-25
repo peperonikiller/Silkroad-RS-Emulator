@@ -109,22 +109,34 @@ pub struct PetScrollUpdate {
     pub state: u8,
 }
 
-/// 3040 with the amount of a stack (00DC3B71). The client announces a gain only
-/// if the amount grows (00DC3C73).
+/// What the server sends as 3040. The registry has one encoder for each opcode,
+/// so everything that changes a single field of a bag item goes through here.
+/// The client reads the fields from the lowest flag up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x3040)]
-pub struct StackAmountUpdate {
+pub struct BagItemUpdate {
     kind: u8,
     pub slot: u8,
     flags: u16,
-    pub amount: u16,
+    /// The client announces a gain only if the amount grows (00DC3B71, 00DC3C73).
+    #[silkroad(when = "flags & 0x0002 != 0")]
+    pub amount: Option<u16>,
+    #[silkroad(when = "flags & 0x0200 != 0")]
+    pub remaining_seconds: Option<u32>,
+    #[silkroad(when = "flags & 0x8000 != 0")]
+    pub scroll_state: Option<u8>,
 }
 
-impl StackAmountUpdate {
-    const AMOUNT: u16 = 2;
+impl BagItemUpdate {
+    pub fn amount(slot: u8, amount: u16) -> Self {
+        Self { kind: 0, slot, flags: 2, amount: Some(amount), remaining_seconds: None, scroll_state: None }
+    }
+}
 
-    pub fn new(slot: u8, amount: u16) -> Self {
-        Self { kind: 0, slot, flags: Self::AMOUNT, amount }
+impl From<PetScrollUpdate> for BagItemUpdate {
+    fn from(scroll: PetScrollUpdate) -> Self {
+        let PetScrollUpdate { kind, slot, flags, remaining_seconds, state } = scroll;
+        Self { kind, slot, flags, amount: None, remaining_seconds, scroll_state: Some(state) }
     }
 }
 
@@ -176,7 +188,7 @@ pub fn register_agent_packets(
         .register_outgoing::<PetReleaseResponse>()
         .register_outgoing::<PetRenameResponse>()
         .register_outgoing::<PetSettingsResponse>()
-        .register_outgoing::<PetScrollUpdate>()
+        .register_outgoing::<BagItemUpdate>()
 }
 
 #[cfg(test)]
@@ -319,8 +331,18 @@ mod tests {
 
     #[test]
     fn a_smaller_stack_names_only_its_slot_and_amount() {
-        assert_eq!(StackAmountUpdate::ID, 0x3040);
-        exact(StackAmountUpdate::new(18, 0x0102), &[0, 18, 2, 0, 2, 1]);
+        assert_eq!(BagItemUpdate::ID, 0x3040);
+        exact(BagItemUpdate::amount(18, 0x0102), &[0, 18, 2, 0, 2, 1]);
+    }
+
+    /// The registry has one encoder for each opcode. A second type with the same
+    /// one compiles and is never sent.
+    #[test]
+    fn the_registry_sends_every_kind_of_3040() {
+        let registry = super::register_agent_packets(skrillax_stream::registry::PacketRegistry::builder()).build().unwrap();
+        let context = SerdeContext::default();
+        assert!(registry.encode(BagItemUpdate::from(PetScrollUpdate::new(17, &PetScrollState::Unused)).into(), &context).is_ok());
+        assert!(registry.encode(BagItemUpdate::amount(18, 3).into(), &context).is_ok());
     }
 
     /// 01062B3D to 01062D98: the record depends on the kind of the companion.
@@ -336,6 +358,7 @@ mod tests {
         exact(cart, &[0x4f, 0xa8, 0, 0, 2, 0x92, 0x5f, 1, 0]);
         let state = PetScrollState::Dismissed(PetScrollRecord::new(TEST_TRANSPORT, String::new(), 1, 9));
         exact(PetScrollUpdate::new(17, &state), &[0, 17, 0x00, 0x80, 3]);
+        exact(BagItemUpdate::from(PetScrollUpdate::new(17, &state)), &[0, 17, 0x00, 0x80, 3]);
         let mut flute = potion(1);
         flute.res_id = 7488;
         flute.expendable_data = None;

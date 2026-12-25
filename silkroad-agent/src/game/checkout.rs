@@ -12,7 +12,7 @@ mod progress;
 pub(in crate::game) use progress::Progress;
 use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
-use silkroad_protocol::companions::StackAmountUpdate;
+use silkroad_protocol::companions::BagItemUpdate;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
 use storage::StorageEdit;
@@ -105,7 +105,7 @@ pub(in crate::game) struct Draft {
     pub gold: GoldPouch,
     pub debits: Vec<InventoryOperationResult>,
     /// Stacks that only got smaller. Sent after `debits`.
-    pub(in crate::game) amounts: Vec<StackAmountUpdate>,
+    pub(in crate::game) amounts: Vec<BagItemUpdate>,
     before: u64,
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
@@ -175,7 +175,7 @@ impl Draft {
     pub(in crate::game) fn show_rest(&mut self, slot: MainInventorySlot) {
         let raw = slot.as_raw();
         match self.inventory.get_item_at(slot) {
-            Some(item) => self.amounts.push(StackAmountUpdate::new(raw, item.stack_size())),
+            Some(item) => self.amounts.push(BagItemUpdate::amount(raw, item.stack_size())),
             None => self.debits.push(InventoryOperationResult::success_remove_item(raw)),
         }
     }

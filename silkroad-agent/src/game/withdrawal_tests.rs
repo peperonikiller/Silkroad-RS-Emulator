@@ -106,7 +106,7 @@ fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
     // The rest of a stack is an amount. As a gained item the chat of the
     // client reads "-1 pieces gained".
     assert_eq!(draft.debits.len(), 1);
-    assert_eq!(draft.amounts, [silkroad_protocol::companions::StackAmountUpdate::new(20, 1)]);
+    assert_eq!(draft.amounts, [silkroad_protocol::companions::BagItemUpdate::amount(20, 1)]);
     let mut draft = Draft::new(&bag, GoldPouch::new(0));
     assert_eq!(take_potions(&mut draft, 3828, 4), Err(codes::NOT_ENOUGH_POTIONS));
     // The client may name anything. Another item never counts as a potion.

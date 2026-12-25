@@ -464,7 +464,7 @@ fn used_up_materials_are_never_announced_as_gained() {
     put(&mut draft.inventory, 20, powder, 6);
     put(&mut draft.inventory, 21, tablet, 1);
     show_changes(&mut draft, &before, vec![18, 19, 20, 21]).unwrap();
-    assert_eq!(draft.amounts, [silkroad_protocol::companions::StackAmountUpdate::new(19, 2)]);
+    assert_eq!(draft.amounts, [silkroad_protocol::companions::BagItemUpdate::amount(19, 2)]);
     // The empty slot, the bigger stack, and another item for the old one.
     assert_eq!(draft.debits.len(), 1 + 1 + 2);
 }
