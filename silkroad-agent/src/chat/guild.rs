@@ -497,7 +497,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
             native.push(GuildRow {
                 id: character as u32,
                 name: member.clone(),
-                rank: u8::from(rank != 3),
+                rank: window_grade(rank),
                 level: level as u8,
                 model: model as u32,
                 region: region as u16,
@@ -539,6 +539,16 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
         }
     }
     Ok(states)
+}
+
+/// The grade in a guild row. The window has a text for Master, Vice Master and
+/// Member only under these numbers (00EB9ACC, 00EB9B48, 00EB9BC2).
+fn window_grade(grade: i16) -> u8 {
+    match grade {
+        3 => 0,
+        2 => 5,
+        _ => 10,
+    }
 }
 
 /// Roles and crests that were stored while their switch was on.
