@@ -10,7 +10,7 @@ use crate::comp::player::{Player, StatPoints};
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::{Invisible, Visibility};
-use crate::comp::{GameEntity, Health, Mana};
+use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::game::combat_stats::build_character_stats_message;
 use crate::game::exp::LevelUpEvent;
 use crate::game::recovery::Recovery;
@@ -31,11 +31,11 @@ use std::ops::Deref;
 
 pub(crate) fn synchronize_updates(
     mut update_collector: ResMut<SynchronizationCollector>,
-    source_query: Query<(Option<&Client>, &Visibility), Without<Recovery>>,
-    others: Query<(&Client, &Player), Without<Recovery>>,
+    source_query: Query<(Option<&Client>, &Visibility, &GameEntity), Without<Recovery>>,
+    others: Query<(&Client, &Player, &Visibility), Without<Recovery>>,
 ) {
     for update in update_collector.collect_updates() {
-        if let Ok((client, visibility)) = source_query.get(update.source) {
+        if let Ok((client, visibility, identity)) = source_query.get(update.source) {
             if let Some(client) = client {
                 if let Some(self_packet) = update.change_self {
                     client.send(self_packet);
@@ -50,12 +50,19 @@ pub(crate) fn synchronize_updates(
                     OtherUpdate::EntityUpdateState(EntityUpdateState { update: UpdatedState::Movement(_), .. })
                     | OtherUpdate::PlayerMovementResponse(_) | OtherUpdate::EntityMovementInterrupt(_) | OtherUpdate::ChangeSpeed(_)
                 );
-                for (client, player) in visibility
+                let source = EntityReference(update.source, *identity);
+                for (client, player, view) in visibility
                     .entities_in_radius
                     .iter()
                     .map(|reference| others.get(reference.0))
                     .filter_map(|res| res.ok())
                 {
+                    // The source sees this player, but may be hidden or just
+                    // taken away from their client. 3038 and 3039 for an unknown
+                    // character stop the official client (00A0C8AC).
+                    if !view.entities_in_radius.contains(&source) {
+                        continue;
+                    }
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
                         continue;
                     }
