@@ -21,3 +21,11 @@ Addresses below refer to the local test executable (SHA-256 prefix 52118AAF0758)
 1. Select a player after login, press P and Invite. Decline, choose XP Auto Share, invite again and accept. Check portraits on both screens.
 2. Move only one member across 75 metres, then return. Check both stationary and moving views. Unit checks cover 75.0 and 75.1 metres, separate instances, all eight settings and rank health.
 3. Compare fresh level 11+ nest spawns solo, in distribution and in a nearby XP-sharing pair. Check the target health bar before damage. Compare XP and SP from identical kills on each side of the boundary. For shared items, have a single picker collect two eligible drops and verify both inventories after reconnecting.
+
+## Outdoor verification on iSRO 1.696
+
+In Grassland, a level 64 and a level 110 character used XP Auto Share and individual items. A GM summoned two level 14 party Tigers one at a time. The two clients selected the same untouched second Tiger. Both displayed General (Party) with a full bar, and both server selections reported 5,090 HP (509 base). Each character killed one Tiger.
+
+The first kill gave the non-attacking level 110 character 619 skill XP on screen. For the second kill the saved deltas were 619 skill XP each and 33 character XP for the non-attacking level 64 character. The capped character gained no character XP. Compare skill points and the remainder together, as each 400 skill XP converts to a skill point.
+
+A GM summon bypasses the natural spawn roll. To sample it separately, run `cargo test -p silkroad-agent --bin silkroad-agent sample_natural_party_spawns -- --ignored --nocapture`. The test calls the regular spawning function with untagged monsters and checks 10,000 rolls per scenario.

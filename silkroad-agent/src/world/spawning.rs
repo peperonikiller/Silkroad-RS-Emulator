@@ -527,6 +527,42 @@ mod party_tests {
     }
 
     #[test]
+    #[ignore = "manual sampling of natural party rolls, run with --nocapture"]
+    fn sample_natural_party_spawns() {
+        let mut world = World::new();
+        let nest = world.spawn_empty().id();
+        let a = world.spawn_empty().id();
+        let b = world.spawn_empty().id();
+        let (one, two) = (point(100.), point(600.));
+        let mob = crate::game::exp::tests::test_mob(14, 329);
+        let mut query = world.query::<(Entity, &Monster, &Health)>();
+        for (settings, x) in [(4, 200.), (6, 200.), (5, 851.), (5, 850.)] {
+            let party = Parties::for_test(&[a, b], settings);
+            let pairs = sharing_pairs(&party, [(a, &one), (b, &two)].into_iter());
+            let at = point(x);
+            let near = near_sharing_party(&at, &pairs);
+            let mut count = 0;
+            for uid in 1..=10_000 {
+                spawn_monster(nest, &mob, uid, at, &one, None, near, &mut world.commands());
+                world.flush();
+                let (id, monster, hp) = query.single(&world).unwrap();
+                assert_eq!(hp.current_health, hp.max_health);
+                if monster.rarity.is_party() {
+                    assert_eq!(hp.max_health, mob.hp * 10);
+                    count += 1;
+                }
+                world.despawn(id);
+            }
+            println!("settings={settings} x={x} party={count}/10000");
+            if settings == 5 && x == 850. {
+                assert!((700..=1300).contains(&count));
+            } else {
+                assert_eq!(count, 0);
+            }
+        }
+    }
+
+    #[test]
     fn party_targets_start_full_at_the_displayed_maximum() {
         use EntityRarityType::*;
         for (rank, factor) in [(Normal, 10), (Champion, 20), (Giant, 200), (Elite, 40)] {
