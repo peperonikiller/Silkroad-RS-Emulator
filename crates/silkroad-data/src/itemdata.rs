@@ -95,6 +95,8 @@ pub struct ItemCombatStats {
     pub chr_u: f32,              // col 117
     pub max_sockets: u8,         // col 156
     pub max_magic_options: u8,   // col 158
+    /// Avatar dresses only: an attachment can be worn with it. Column 159.
+    pub allows_attachment: bool,
 }
 
 impl ItemCombatStats {
@@ -396,6 +398,7 @@ impl FromStr for RefItemData {
             chr_u: col_f32(117),
             max_sockets: col_u8(156),
             max_magic_options: col_u8(158),
+            allows_attachment: col_u8(159) == 1,
         };
 
         let type_id = common.type_id;

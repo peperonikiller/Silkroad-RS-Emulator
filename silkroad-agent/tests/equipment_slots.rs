@@ -36,7 +36,11 @@ async fn accessories_survive_creation_and_world_join() -> Result<(), Box<dyn std
         server_id: 1,
     };
     // Distinct rings catch swaps. Include the special slot and first bag slot.
-    let slots = [(8, 800), (9, 43952), (10, 43955), (11, 43949), (12, 1805), (17, 62)];
+    // 13 to 15 and 253 are avatar clothes, 16 is the Devil's Spirit.
+    let slots = [
+        (8, 800), (9, 43952), (10, 43955), (11, 43949), (12, 1805), (13, 23289), (14, 23293), (15, 24154),
+        (16, 24391), (17, 62), (253, 10144),
+    ];
     repo.create(NewCharacter {
         owner,
         name: "SlotTest".into(),
@@ -73,7 +77,10 @@ async fn accessories_survive_creation_and_world_join() -> Result<(), Box<dyn std
         .await?;
     assert_eq!(
         stored,
-        [(8, 43952), (9, 43955), (10, 43949), (11, 1805), (12, 800), (17, 62)]
+        [
+            (8, 43952), (9, 43955), (10, 43949), (11, 1805), (12, 800), (13, 23289), (14, 23293), (15, 24154),
+            (16, 24391), (17, 62), (253, 10144),
+        ]
     );
     let roster = repo.character_list(owner).await?;
     let equipped: BTreeMap<_, _> = roster[0]
@@ -81,7 +88,8 @@ async fn accessories_survive_creation_and_world_join() -> Result<(), Box<dyn std
         .iter()
         .map(|i| (i.slot, i.reference_id))
         .collect();
-    assert_eq!(equipped, slots[..5].iter().copied().collect());
+    let shown = slots.iter().copied().filter(|(slot, _)| ![16, 17].contains(slot));
+    assert_eq!(equipped, shown.collect());
     for _ in 0..2 {
         let player = repo.world_join(owner, "SlotTest").await?;
         let inventory: BTreeMap<_, _> = player.items.iter().map(|i| (i.slot, i.reference_id)).collect();

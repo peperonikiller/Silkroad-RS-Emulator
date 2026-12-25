@@ -1002,12 +1002,13 @@ fn compute_combat_damage(
         flags,
         skill_flat_add,
         target_def,
-        target_abs,
+        target_abs: target_abs + f32::from(target_status.map_or(0, |s| s.equipment.absorb_pct)),
         desc_pct,
         attacker_level: attacker_lvl,
         target_level: target_lvl,
         attacker_balance: balance,
         berserk_bonus_p189: berserk_bonus,
+        avatar_bonus_pct: f32::from(attacker_status.map_or(0, |s| s.equipment.damage_pct)),
         ..Default::default()
     };
 

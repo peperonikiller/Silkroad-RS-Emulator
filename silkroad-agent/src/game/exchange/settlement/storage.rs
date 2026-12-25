@@ -154,7 +154,7 @@ pub(in crate::game) async fn lock(
         let before = parties[i];
         rows[i] = sqlx::query_as::<_, Stored>(
             "SELECT id, slot, item_obj_id, amount, upgrade_level, durability, variance, magic, advanced, sockets
-             FROM character_items WHERE character_id=$1 AND slot >= 17 ORDER BY slot FOR UPDATE",
+             FROM character_items WHERE character_id=$1 AND slot BETWEEN 17 AND 252 ORDER BY slot FOR UPDATE",
         )
         .bind(before.character)
         .fetch_all(&mut **tx)

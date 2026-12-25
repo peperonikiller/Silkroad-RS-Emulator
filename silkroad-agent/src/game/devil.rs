@@ -2,7 +2,6 @@
 //! separate wire namespaces, but share the transactional inventory on disk.
 use super::{
     alchemy::stones::{catalog::table, BlueBonuses},
-    equipment::{move_player_item, Wearer},
 };
 use crate::comp::{inventory::PlayerInventory, status::ActiveStatusEffects};
 use crate::sync::{SynchronizationCollector, Update};
@@ -12,8 +11,7 @@ use silkroad_data::{itemdata::RefItemData, skilldata::RefSkillData, DataMap, Fil
 use silkroad_definitions::{inventory::EquipmentSlot, TypeId};
 use silkroad_game_base::{Inventory, Item, MainInventorySlot};
 use silkroad_protocol::inventory::{
-    InventoryOperationError as Error, InventoryOperationResponseData as Reply, ItemUseRequest, ItemUseResponse,
-    RentInfo,
+    ItemUseRequest, ItemUseResponse, RentInfo,
 };
 use silkroad_protocol::world::SingleBuffRemoved;
 use std::{
@@ -23,7 +21,6 @@ use std::{
 };
 
 pub(crate) const SLOT: EquipmentSlot = EquipmentSlot::Extra16;
-const AVATAR: u8 = 4; // 0xAE958F: 3 + TypeID4
 const SPIRIT: TypeId = TypeId(3, 1, 14, 1);
 const EXTENSION: TypeId = TypeId(3, 3, 13, 16);
 
@@ -103,10 +100,6 @@ pub(crate) fn is_spirit(item: &Item) -> bool {
 
 pub(super) fn handles(kind: TypeId) -> bool {
     matches!(kind, SPIRIT | EXTENSION)
-}
-
-pub(crate) fn avatar_slot(slot: MainInventorySlot, item: &Item) -> Option<u8> {
-    (slot == MainInventorySlot::Equipment(SLOT) && is_spirit(item)).then_some(AVATAR)
 }
 
 // NASRUN has no rolled white attributes. Like stone assimilation, its typed
@@ -210,40 +203,6 @@ pub(super) fn use_item(inv: &mut Inventory, request: &ItemUseRequest, level: u8,
     })
 }
 
-pub(super) fn move_avatar(
-    inv: &mut Inventory,
-    wearer: Wearer,
-    bag: u8,
-    avatar: u8,
-    equip: bool,
-) -> Result<Reply, Error> {
-    let cell = bag_slot(inv, bag).ok_or(Error::InvalidTarget)?;
-    let worn = MainInventorySlot::Equipment(SLOT);
-    let (source, target) = if equip { (cell, worn) } else { (worn, cell) };
-    if avatar != AVATAR
-        || !inv.get_item_at(source).is_some_and(is_spirit)
-        || inv.get_item_at(target).is_some_and(|i| !is_spirit(i))
-    {
-        return Err(Error::EquipItemErr);
-    }
-    let amount = move_player_item(inv, wearer, source, target, 1)?;
-    Ok(if equip {
-        Reply::EquipAvatar {
-            bag,
-            avatar,
-            amount,
-            additional: vec![],
-        }
-    } else {
-        Reply::UnequipAvatar {
-            avatar,
-            bag,
-            amount,
-            additional: vec![],
-        }
-    })
-}
-
 // Expiry need not mutate a slot (or require space in the bag). Invalidate
 // cached passives once, and remove borrowed effects on expiry or gear swaps.
 pub(super) fn expire(
@@ -288,7 +247,8 @@ pub(crate) fn monster_defense(status: Option<&ActiveStatusEffects>, defense: f32
         .filter_map(|buff| crate::world::WorldData::skills().find_id(buff.skill_id))
         .filter_map(ignore_percent)
         .max()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .saturating_add(status.equipment.ignore_defense_pct.into());
     defense * (1. - pct.min(100) as f32 / 100.)
 }
 fn ignore_percent(skill: &RefSkillData) -> Option<u32> {
@@ -301,6 +261,7 @@ fn ignore_percent(skill: &RefSkillData) -> Option<u32> {
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use super::*;
+    use crate::game::{avatars::change as move_avatar, equipment::Wearer};
     use crate::world::{packed_test_items, packed_test_skills};
     use silkroad_game_base::{ChangeTracked, ItemTypeData, Race};
 

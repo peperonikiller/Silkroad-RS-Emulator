@@ -278,7 +278,7 @@ pub(crate) fn handle_inventory_input(
                 let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
                 let wearer = super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name, masteries);
                 let mut draft = checkout::Draft::new(&inventory, *gold);
-                let result = super::devil::move_avatar(&mut draft.inventory, wearer, bag, avatar, equip);
+                let result = super::avatars::change(&mut draft.inventory, wearer, bag, avatar, equip);
                 tracing::info!(bag, avatar, equip, accepted=result.is_ok(), "7034 avatar move");
                 match result {
                     Ok(reply) => store.submit(event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client),

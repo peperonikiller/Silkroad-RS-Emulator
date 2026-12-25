@@ -23,9 +23,25 @@ The error texts are category `1E` in `00CD6ED0`: `E006` no room for another opti
 
 - The window shows no price, and the client has no text about one. Granting is free.
 - `magicoptionassign.txt` says which options fit: 6 for hats, 20 for dresses, 2 for attachments. The value comes from the `magicoption` tables. Each option has one fixed value.
+- Options count while the item is worn, see [avatar clothes](avatars.md). They stop when it is taken off and count again after a login.
 - An item has room for as many options as its item data says (column 158).
 - Refused: an item outside the bag, an item that is no avatar item, an option of another part, no blacksmith in range, a held bag, and a dead, casting, returning, trading or loading player.
 - The changed item is stored in one transaction. The player sees it after the commit. If the server does not learn the result of the commit, the player is disconnected and loads the stored state.
+
+## What the options do
+
+The amounts are game data. The meaning comes from the client's own names for them (`PARAM_AVATAR_*` in `textuisystem.txt`). How the server applies them is a local choice.
+
+| Option | Effect |
+| --- | --- |
+| `STR`, `INT` and their `_2` to `_4` | 1 point each |
+| `HP`, `MP` | 150 |
+| `HR`, `ER` | 5% of the final attack or parry rate |
+| `DRUA`, "Damage" | 5% more damage |
+| `DARA`, "Damage Absorption" | 5% added to the absorption, against players and monsters |
+| `MDIA` and its `_2` to `_4`, "Ignore Monster Defense" | 1% each, added to what a spirit skill gives. Only against monsters |
+| `LUCK` and its `_2` to `_4` | One point each for reinforcement, see [alchemy](../alchemy.md) |
+| `MATTR_STR_AVATAR`, `MATTR_INT_AVATAR` on kind 4 | Their stored amount |
 
 ## Local choices
 
@@ -35,7 +51,7 @@ The error texts are category `1E` in `00CD6ED0`: `E006` no room for another opti
 
 ## Not built
 
-- The options have no effect on the character yet, because this server does not let players wear ordinary avatar items. Only Devil's Spirits can be worn, see [devil-spirit.md](../devil-spirit.md).
+- HP and MP recovery (`HPRG`, `MPRG`) can be granted but do nothing. This server has no natural recovery that they could raise.
 - Attachments of kind 4 (`avatar_extra`). Their options come from a gacha machine.
 - Removing an option. The client window has no such action.
 
