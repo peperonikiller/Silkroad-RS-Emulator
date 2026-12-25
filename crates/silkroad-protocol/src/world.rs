@@ -300,8 +300,8 @@ pub struct TargetSuccessData {
     gate_menu: Option<(u64, Option<u16>)>,
     /// Traders with hunters, and thieves, behind one of the `TEMPLE_GATES`.
     gate_crowd: Option<(u16, u16)>,
-    /// Menu options of a transport. They follow the health.
-    transport_menu: Option<u64>,
+    /// Players have just the menu. Transports also have a health prefix.
+    interaction_menu: Option<u64>,
 }
 
 impl TargetSuccessData {
@@ -352,12 +352,21 @@ impl TargetSuccessData {
             });
         }
 
-        let transport_expected = kind == WireEntityKind::Other;
-        if self.transport_menu.is_some() != transport_expected {
+        if matches!(kind, WireEntityKind::Player | WireEntityKind::Other)
+            && self.health.is_some() != (kind == WireEntityKind::Other)
+        {
             return Err(SerializationError::ConditionalPresenceMismatch {
-                field: "transport_menu",
-                condition: transport_expected,
-                present: self.transport_menu.is_some(),
+                field: "health",
+                condition: kind == WireEntityKind::Other,
+                present: self.health.is_some(),
+            });
+        }
+        let menu_expected = matches!(kind, WireEntityKind::Player | WireEntityKind::Other);
+        if self.interaction_menu.is_some() != menu_expected {
+            return Err(SerializationError::ConditionalPresenceMismatch {
+                field: "interaction_menu",
+                condition: menu_expected,
+                present: self.interaction_menu.is_some(),
             });
         }
 
@@ -376,14 +385,14 @@ impl TargetSuccessData {
 impl ByteSize for TargetSuccessData {
     fn byte_size(&self) -> usize {
         self.unique_id.byte_size()
-            + usize::from(self.gate_menu.is_none())
+            + usize::from(self.gate_menu.is_none() && !(self.interaction_menu.is_some() && self.health.is_none()))
             + self.health.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.monster_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.npc_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.standard_npc_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.gate_crowd.map_or(0, |_| 4)
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
-            + self.transport_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
+            + self.interaction_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
     }
 }
 
@@ -393,13 +402,13 @@ impl Serialize for TargetSuccessData {
         self.validate_contextual_fields(kind)?;
 
         self.unique_id.write_to(writer, ctx)?;
-        // Only characters have the mask in front of their health (`00DC6520`).
+        // CICUser skips the entire health block (00DC67CC jumps to 00DC68EB).
         match self.health {
             Some(health) => {
                 1u8.write_to(writer, ctx)?;
                 health.write_to(writer, ctx)?;
             },
-            None if matches!(kind, WireEntityKind::TeleportGate { .. }) => {},
+            None if matches!(kind, WireEntityKind::Player | WireEntityKind::TeleportGate { .. }) => {},
             None => 0u8.write_to(writer, ctx)?,
         }
 
@@ -446,9 +455,9 @@ impl Serialize for TargetSuccessData {
                     tax.write_to(writer, ctx)?;
                 }
             },
-            WireEntityKind::Other => self
-                .transport_menu
-                .expect("validated transport menu")
+            WireEntityKind::Player | WireEntityKind::Other => self
+                .interaction_menu
+                .expect("validated interaction menu")
                 .write_to(writer, ctx)?,
         }
 
@@ -470,7 +479,7 @@ impl Deserialize for TargetSuccessData {
             ))?;
         let kind = record.kind;
         let mask = match kind {
-            WireEntityKind::TeleportGate { .. } => 0,
+            WireEntityKind::Player | WireEntityKind::TeleportGate { .. } => 0,
             _ => u8::read_from(reader, ctx)?,
         };
         let health = match mask {
@@ -492,7 +501,7 @@ impl Deserialize for TargetSuccessData {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         };
         match kind {
             WireEntityKind::Monster => result.monster_data = Some(TargetMonsterData::read_from(reader, ctx)?),
@@ -508,7 +517,9 @@ impl Deserialize for TargetSuccessData {
                 let tax = if has_tax { Some(u16::read_from(reader, ctx)?) } else { None };
                 result.gate_menu = Some((menu, tax));
             },
-            WireEntityKind::Other => result.transport_menu = Some(u64::read_from(reader, ctx)?),
+            WireEntityKind::Player | WireEntityKind::Other => {
+                result.interaction_menu = Some(u64::read_from(reader, ctx)?);
+            },
         }
         Ok(result)
     }
@@ -527,19 +538,28 @@ impl TargetEntityResult {
         TargetEntityResult::Failure { error }
     }
 
+    /// A selected peer receives no NPC options or private health data.
+    pub fn success_player(unique_id: u32) -> Self {
+        Self::interaction(unique_id, None)
+    }
+
     /// A transport: the health and 64 menu options, none of them set (00DC6520).
     /// The monster's extra u32 is absent. The u16 at the end belongs to objects
     /// of a fortress town, and no transport is one.
     pub fn success_transport(unique_id: u32, health: u32) -> Self {
-        TargetEntityResult::Success(TargetSuccessData {
+        Self::interaction(unique_id, Some(health))
+    }
+
+    fn interaction(unique_id: u32, health: Option<u32>) -> Self {
+        Self::Success(TargetSuccessData {
             unique_id,
-            health: Some(health),
+            health,
             monster_data: None,
             npc_data: None,
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: Some(0),
+            interaction_menu: Some(0),
         })
     }
 
@@ -558,7 +578,7 @@ impl TargetEntityResult {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         })
     }
 
@@ -574,7 +594,7 @@ impl TargetEntityResult {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         })
     }
 
@@ -599,7 +619,7 @@ impl TargetEntityResult {
             standard_npc_menu: Some(menu),
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         })
     }
 
@@ -627,7 +647,7 @@ impl TargetEntityResult {
             standard_npc_menu: None,
             gate_menu: Some((menu, tax)),
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         })
     }
 }
@@ -1328,6 +1348,32 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
+    fn player_selection_has_no_health_mask_and_leaves_the_next_npc_reply_intact() {
+        use silkroad_definitions::type_id::{ObjectEntity, ObjectType};
+        let kind = crate::spawn::wire_object_kind(Some(&ObjectType::Entity(ObjectEntity::Player)));
+        let context = context_with(778, kind);
+        WireEntityCatalog::for_context(&context).record_spawn(200, 0, WireEntityKind::StandardNpc);
+        let mut bytes = BytesMut::new();
+        let player = TargetEntityResult::success_player(778);
+        player.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(&bytes[..], &[1, 10, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(player.byte_size(), bytes.len());
+        TargetEntityResult::success_standard_npc_with_mask(200, 5).write_to(&mut bytes, &context).unwrap();
+        let mut input = Cursor::new(&bytes);
+        let TargetEntityResult::Success(peer) = TargetEntityResult::read_from(&mut input, &context).unwrap() else {
+            panic!("missing player reply");
+        };
+        assert_eq!((peer.health, peer.interaction_menu), (None, Some(0)));
+        assert_eq!(input.position(), 13);
+        let TargetEntityResult::Success(npc) = TargetEntityResult::read_from(&mut input, &context).unwrap() else {
+            panic!("missing NPC reply");
+        };
+        assert_eq!(npc.standard_npc_menu().unwrap().option_mask, 5);
+        assert_eq!(input.position(), bytes.len() as u64);
+        assert!(TargetEntityResult::success_transport(778, 1).write_to(&mut BytesMut::new(), &context).is_err());
+    }
+
+    #[test]
     fn a_selected_transport_is_answered_with_its_health_and_an_empty_menu() {
         let context = context_with(42, WireEntityKind::Other);
         let mut bytes = BytesMut::new();
@@ -1341,7 +1387,7 @@ mod tests {
             panic!("expected successful target");
         };
         assert_eq!(rest.position(), bytes.len() as u64);
-        assert_eq!((decoded.health, decoded.transport_menu), (Some(700), Some(0)));
+        assert_eq!((decoded.health, decoded.interaction_menu), (Some(700), Some(0)));
     }
 
     fn context_with(unique_id: u32, kind: WireEntityKind) -> SerdeContext {
@@ -1444,7 +1490,7 @@ mod tests {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -1501,7 +1547,7 @@ mod tests {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -1702,7 +1748,7 @@ mod tests {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
-            transport_menu: None,
+            interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
 

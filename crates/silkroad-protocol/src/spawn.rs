@@ -597,6 +597,7 @@ fn wire_entity_kind(ref_id: u32) -> WireEntityKind {
 
 pub(crate) fn wire_object_kind(object: Option<&ObjectType>) -> WireEntityKind {
     match object {
+        Some(ObjectType::Entity(ObjectEntity::Player)) => WireEntityKind::Player,
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(_)))) => WireEntityKind::Monster,
         // 00D35640 makes a CICNPC of all of them, also of gate pulleys and
         // dungeon stones. `B045` is therefore the same.
