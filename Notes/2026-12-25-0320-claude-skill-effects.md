@@ -40,6 +40,6 @@ Official 1.696 clients on the local server, in a build together with the other o
 1. Live check with the official client, two characters: a curse and its icon, Frostbite on a player, a blessing in the character window, the flower buff from a second character, a returned hit.
 2. Decide on the inferred numbers in `crates/silkroad-game-base/src/balance.rs`.
 3. `fix/cure-pills` changes `status.rs`, `bad_status.rs` and `comp/status.rs` too. The branch that merges second has to join them.
-4. B0BD carries one more byte for songs and dances (`efta`, client 00DCDA90). The server does not send it, so the client misreads their timer. Read from code, not fixed here.
+4. B0BD carries one more byte for songs and dances (`efta`, client 00DCDA90). The server does not send it, so the client misreads their timer. Read from code, not fixed here. Fixed in [party skill effects](2026-12-25-1115-claude-party-skill-effects.md).
 
 No migration. A restart of the agent server is enough.

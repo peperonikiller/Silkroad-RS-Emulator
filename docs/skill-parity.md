@@ -62,8 +62,7 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
-- `onff`, the MP that a song or dance costs every five seconds. The cost is read. Songs still end after 30 seconds like any other buff, so they need to become switches first.
-- Attack values other than damage: hit rate (E2AH, DGHR), ranges, MP, duration and the attack that only counts while hidden (DGAA).
+- Attack values other than damage: hit rate (E2AH, DGHR), ranges, duration and the attack that only counts while hidden (DGAA).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
@@ -90,6 +89,78 @@ Average of 6,000 hits with the real data, plain equipment of the level, three po
 | Monster under a hit curse of 43 or 94 | 126 | 736 |
 
 "Before" is the old formula with the same state on the target. The monster health in the data is 30,929 and 34,874.
+
+## Party skills
+
+Songs, dances, links and walls took MP, showed an icon and did nothing until December 25, 2026. "Read" and "inferred" mean the same as above, "local" is a decision of this server.
+
+### Songs, dances and other skills that stay on (`onff`)
+
+| Rule | Source |
+| --- | --- |
+| The skill stays on. Every 5 seconds it costs MP: the start price for songs and dances, a quarter of it for walls, less for Awesome World | Read |
+| Without enough MP for the next round it ends | Inferred |
+| A right click on the icon ends it (7074, action 5). A second use is refused with "overlap" (0x0C) | Read (00B827A0, 00B80460) |
+| Party members within 70 m get the effect, at most 8 with the bard. Passives and Awesome World add to the 70 m | Read (`efr`, MUER, DSER) |
+| Walking out of reach ends it for that member, coming back returns it. Reach is measured once a second, leaving the party or the map counts at once | Local |
+| Two bards: effects with the same `ovl2` number do not add up. The stronger one counts, and the bard keeps the own one | That they do not add up is inferred, the rest is local |
+| A member cannot switch off the song of somebody else | Local |
+| Own music blocks other own music, not the music of others. A dance is blocked by every dance, also of others, and by own music | Read (00B80460) |
+| A dance needs the music of another player in reach (error 0x32). Awesome World needs own music (0x57) and lets its bard dance to it | Read (`reqc`, 00CDD5A0) |
+| A dance under Awesome World has half the effect: the server starts the `_DD` rank. The icon then shows that rank | The ranks and their link (`rpcs`) are read, that B0BD names the `_DD` rank is inferred |
+| An own attack ends songs and dances. Another skill ends a dance | Read. That moving does not end them is inferred, because no text names it |
+| A hit that costs health ends them with a chance of 80% less the passive (Prism for songs, Screen Dance for dances) | "With a probability" is in the Korean text. 80 is the third number of `skc`, inferred. So is the subtraction |
+| Another weapon, a broken instrument, death, a gate and signing out end them | The instrument is read (`reqi`), the rest is local |
+
+Effects: `odar` absorbs physical (mask 4) or magical (8) damage, `hr` hit rate, `dru` damage, `rhru` more HP from skills that heal, `dcmp` less MP for every skill. BDMD makes bard skills cheaper. All read. Several absorptions multiply, a local decision.
+
+`odar` was treated as Snow Shield (`dgmp`) before. Every song, scroll or guard with it took MP from its bearer. Now only Snow Shield does.
+
+**B0BD and the buff list of a spawn** carry one more byte for the 139 skills with `efta`: all songs and dances and the group recovery of the cleric. 1 is the own skill, everything else is not. Without it the client read the timer mode as that byte and the first byte of the time left as the timer mode (00DCDA90, 009DF1F0). A skill that stays on has timer mode 1 and no time.
+
+### Links (`lnks`)
+
+| Skill | Effect | Source |
+| --- | --- | --- |
+| Pain Quota and the three Chinese damage divisions (`lkdd`) | 25 to 60% of a hit on the linked member is spread evenly over the party within 150 m, the victim included | Percent, reach and "evenly" read. That the victim takes a part is inferred |
+| Physical and Magical Fence (`lkdr`) | The warrior takes 18 to 60% of the physical or magical hits on the linked member | Read |
+| Protect (`lkag`) | 36 to 75% of the hostility that the linked member causes goes to the warrior. Experience and loot stay | Percent read, the rest inferred |
+| Mana Switch (`lkdh`) | Half of the damage that the linked player deals comes to the bard as MP, up to the limit of the rank for each attack | Read. That the limit counts for each attack is inferred |
+
+Rules for all of them:
+
+- The first three need a member of the party, never oneself. Mana Switch works on every other player. Read.
+- Both sides carry the buff. The link ends for both when one side dies, signs out, uses a gate, goes out of reach, leaves the party or cancels. The reach is read, the rest inferred. The client cancels a link with the token of the buff in the request (00D3D180), which the server did not understand before.
+- One link of a kind on either side, by the class in column 18. The caster part is read, the target part is local. It prevents chains.
+- Moved damage is taken straight from the health. It is no hit: it is not moved again, not returned, not absorbed and ends no song. It never takes the last point of health. What a carrier cannot take stays with the victim. Local.
+- No damage goes to a player whom the attacker may not harm. It stays with the victim. Local.
+
+### Ice and fire walls (`pw`)
+
+| Rule | Source |
+| --- | --- |
+| The ice wall holds physical hits, the fire wall magical hits | Read |
+| Only for the caster | Read: no area and no target, "around oneself" |
+| It has its own health, 824 to 42,885 and 1,159 to 31,701 | Read |
+| It takes the whole hit until its health is gone. The rest of the last hit comes through | Inferred |
+| Its absorption, 11 to 123, lowers what a hit costs it. 100 points halve the loss (`wall_loss`) | The number is read, the formula is local |
+| One wall at a time. It costs a quarter of its price every 5 seconds and ends like every skill that stays on | Read |
+
+Order for each hit: wall, absorption, links, Snow Shield, health. Returned damage counts what gets past the wall and the absorption. Damage over time passes all of them, as before.
+
+### Live check with the official client
+
+Two characters, a bard with a harp and a second one, in a party. A third one outside the party watches.
+
+1. Start Guard Tambour. Both members show the icon without a countdown, the third sees the effect. MP goes down every five seconds. After a minute it is still on.
+2. The second one walks 80 m away and comes back: the icon goes and returns.
+3. Start the song again: "overlap" message. Right click on the icon ends it for both.
+4. Dance without music: refused. Dance while the other one plays: works. Stop the music: the dance ends.
+5. Own song, Awesome World, then a dance. Check that the icon of the dance appears and can be cancelled.
+6. Hit a monster while playing: the song ends.
+7. Warrior: Physical Fence on the second character, let a monster hit it. Both lose health. Cancel the link from each side once.
+8. Ice wall, then let a physical monster hit. No health is lost until the wall breaks.
+9. The third character comes into sight while the song runs, and nobody disconnects.
 
 ## Quests
 
