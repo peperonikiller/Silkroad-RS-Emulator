@@ -26,6 +26,19 @@ The mask holds sleep, bind, dull, fear, short sight, bleed, darkness, disease, c
 - The request is 704C without extra bytes. Only the pet cure adds an ID (00887EC4).
 - The automatic cure (006EA7B0) looks at row 3 of the potion block and at link 33. It sends the item through the normal use function (00885220) while a state of the mask `017FAFFF` is on. It does not look at levels. So the server gets an ordinary 704C.
 
+## Strength and damage of burn
+
+`bu` and `ps` (poison) have three numbers in the same order: strength, chance, damage each time. The text of burn says that life falls at fixed intervals, as it does for poison. The client has no label for the numbers, so the order is inferred from the ranges: in both, the first number is on the scale of the cures, the second is a percentage and the third rises with the grade. The server used to take the mean of the first and the third as the damage. Now it is the third.
+
+| Skill | Mastery level | Record | Every 2 s before | Now |
+| --- | --- | --- | --- | --- |
+| Fire Bolt 8752 | 20 | 60, 20 %, 20 | 40 | 20 |
+| Fire Bolt 8767 | 80 | 180, 20 %, 80 | 130 | 80 |
+| Fire force 1376 | 19 | 61, 25 %, 15 | 38 | 15 |
+| Fire force 3423 | 79 | 192, 25 %, 77 | 134 | 77 |
+
+The interval of 2 seconds and the duration of 10 seconds are local values.
+
 ## Inferred
 
 - The first number of an elemental skill effect is the strength that the points are compared with. Both use one scale. Equal strength is enough. The server stores up to 255.

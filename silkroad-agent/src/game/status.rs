@@ -43,8 +43,8 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
                 out.push((BadStatusType::ElectricShock, unknown_2.max(15), strength(unknown.into()), 8_000, 0));
             },
             SkillParam::Burn { max, chance, min } => {
-                let tick = min.saturating_add(max) / 2;
-                out.push((BadStatusType::Burn, chance, strength(max), 10_000, tick.max(5)));
+                // As in poison: strength, chance, damage. The strength is no damage.
+                out.push((BadStatusType::Burn, chance, strength(max), 10_000, min.max(5)));
             },
             SkillParam::Poison { unknown, chance, damage } => {
                 out.push((BadStatusType::Poison, chance, strength(unknown.into()), 12_000, damage.max(5)));
@@ -561,6 +561,35 @@ pub(crate) mod tests {
         let plain = dummy_skill(SkillType::Action, vec![]);
         roll_and_apply_debuffs(&plain, Some(&build_skill_buff(&imbue, 1, 1, 1)), 1, &mut status);
         assert_eq!(status.bad_status.active().collect::<Vec<_>>(), [(BadStatusType::Burn, 90)]);
+    }
+
+    /// Fire Bolt at mastery level 20 and at 80. Both numbers used to be averaged: 40 and 130.
+    #[test]
+    fn burn_damage_leaves_out_the_strength_for_skills_and_imbues() {
+        for (points, damage) in [(60, 20), (180, 80)] {
+            let burn = || SkillParam::Burn { max: points, chance: 100, min: damage };
+            let attack = SkillParam::Attack { kind: 2, phys: 0, min: 1, max: 1, mag: 100 };
+            let bolt = dummy_skill(SkillType::Action, vec![burn()]);
+            let imbue = build_skill_buff(&dummy_skill(SkillType::Imbue, vec![attack, burn()]), 1, 1, 1);
+            let plain = dummy_skill(SkillType::Action, vec![]);
+            for (skill, imbue) in [(&bolt, None), (&plain, Some(&imbue))] {
+                let mut status = ActiveStatusEffects::default();
+                roll_and_apply_debuffs(skill, imbue, 1, &mut status);
+                assert_eq!(status.bad_status.active().collect::<Vec<_>>(), [(BadStatusType::Burn, points as u8)]);
+                assert_eq!(status.bad_status.tick(2000).dot_damage, damage);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to the local 1.696 Media.pk2"]
+    fn packed_burns_hurt_by_their_third_number() {
+        let skills = crate::world::packed_test_skills();
+        for (id, points, damage) in [(8752, 60, 20), (8767, 180, 80), (1376, 61, 15), (3423, 192, 77)] {
+            let skill = skills.find_id(id).unwrap();
+            let burn = extract_skill_debuffs(skill).into_iter().find(|state| state.0 == BadStatusType::Burn).unwrap();
+            assert_eq!((burn.2, burn.4), (points, damage), "{}", skill.id);
+        }
     }
 
     #[test]
