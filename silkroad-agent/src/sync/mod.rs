@@ -41,6 +41,13 @@ pub(crate) fn install_movement_sync(app: &mut App) {
     ).chain()).reset::<Position>();
 }
 
+#[cfg(test)]
+pub(crate) fn install_bar_sync(app: &mut App) {
+    app.add_systems(PostUpdate, (system_collect_bars_update, synchronize_updates).chain())
+        .reset::<Health>()
+        .reset::<Mana>();
+}
+
 pub(crate) struct Update {
     source: Entity,
     change_self: Option<SelfUpdate>,

@@ -85,6 +85,7 @@ pub(crate) mod revival;
 pub(crate) mod prompts;
 pub(crate) mod exchange;
 mod hawk;
+pub(crate) mod natural_recovery;
 mod passive;
 mod pulses;
 pub(crate) mod player_activity;
@@ -250,6 +251,7 @@ impl Plugin for GamePlugin {
                         .after(player_update_target)
                         .after(reset_health_mana_on_level)
                         .before(visibility_update),
+                    natural_recovery::tick.after(handle_damage),
                     handle_monster_death.after(handle_damage),
                     unique::record_unique_kills.after(handle_damage),
                     distribute_experience.after(handle_damage),
