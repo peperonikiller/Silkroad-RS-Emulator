@@ -2,7 +2,7 @@
 
 Claude · Handoff · Roadmap priority 1, reported by players. Hats, dresses, attachments and other avatar clothes can be worn, saved and seen by others.
 
-**Branch and pull request:** `feature/avatars`, not pushed yet. [Claim on the contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060615619)
+**Branch and pull request:** `feature/avatars`, [draft PR 64](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/64). [Claim on the contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060615619)
 
 **Matching work in the other repository:** none yet. The shared crates changed: `CharacterListAvatarItem` has a second field, `AdditionalMove` and `EquipmentSlot` have one more variant.
 
