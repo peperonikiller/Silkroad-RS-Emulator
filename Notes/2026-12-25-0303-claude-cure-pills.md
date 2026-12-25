@@ -1,6 +1,6 @@
 # Cure pills for players
 
-Claude · In progress · Assigned by the owner's overnight run, official-client compatibility. Universal Pills, Purification Pills and abnormal state potions end a player's own states.
+Claude · Handoff · Assigned by the owner's overnight run, official-client compatibility. Universal Pills, Purification Pills and abnormal state potions end a player's own states.
 
 **Branch and pull request:** `fix/cure-pills`
 
@@ -18,12 +18,10 @@ Claude · In progress · Assigned by the owner's overnight run, official-client 
 ## Verification
 
 - `cargo check --locked --workspace` and the build of all bins and examples pass.
-- `cures` with client data: 9 passed. Every cure record was used against all 25 states one below, at and one above its strength.
-- `game::status` 26, `game::recovery` 5, `game::free_pvp` 2, `silkroad-data` 31 and `silkroad-game-base` 25 passed.
-- `game::companions` 63 passed and 1 failed, `game::inventory` 41 passed and 15 failed. All 16 stop at a missing database variable. They were not run against a database.
+- On main `ca9c9a0`: 1,028 regular tests, 128 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. Every cure record was used against all 25 states one below, at and one above its strength.
 - `Test-Recovery1696.ps1 -ReturnItems` passes. It now also uses a Universal Pill without a state, by hand and as an automatic use, and reads the kept number back from the database. A successful cure is not part of it: the probe has no reproducible way to give a player a state.
 
-The official client and the Rust client were not run.
+In the official client only a needless pill was tried, before it had its text: it is kept. A cure of a real state is still to be tested, because the client of a player closed four times after a fire or ice hit. Pull request 60 probably fixes that. The Rust client was not run.
 
 ## Next
 
