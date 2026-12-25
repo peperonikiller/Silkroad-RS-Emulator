@@ -109,6 +109,25 @@ pub struct PetScrollUpdate {
     pub state: u8,
 }
 
+/// 3040 with the amount of a stack (00DC3B71). The client announces a gain only
+/// if the amount grows (00DC3C73).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x3040)]
+pub struct StackAmountUpdate {
+    kind: u8,
+    pub slot: u8,
+    flags: u16,
+    pub amount: u16,
+}
+
+impl StackAmountUpdate {
+    const AMOUNT: u16 = 2;
+
+    pub fn new(slot: u8, amount: u16) -> Self {
+        Self { kind: 0, slot, flags: Self::AMOUNT, amount }
+    }
+}
+
 impl PetScrollUpdate {
     const REMAINING_TIME: u16 = 0x0200;
     const SCROLL_STATE: u16 = 0x8000;
@@ -296,6 +315,12 @@ mod tests {
             PetScrollUpdate::new(17, &PetScrollState::Summoned(record)),
             &[0, 17, 0x00, 0x82, 2, 1, 0, 0, 2],
         );
+    }
+
+    #[test]
+    fn a_smaller_stack_names_only_its_slot_and_amount() {
+        assert_eq!(StackAmountUpdate::ID, 0x3040);
+        exact(StackAmountUpdate::new(18, 0x0102), &[0, 18, 2, 0, 2, 1]);
     }
 
     /// 01062B3D to 01062D98: the record depends on the kind of the companion.

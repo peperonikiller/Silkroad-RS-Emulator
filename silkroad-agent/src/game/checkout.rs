@@ -12,6 +12,7 @@ mod progress;
 pub(in crate::game) use progress::Progress;
 use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
+use silkroad_protocol::companions::StackAmountUpdate;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
 use storage::StorageEdit;
@@ -103,6 +104,8 @@ pub(in crate::game) struct Draft {
     pub inventory: PlayerInventory,
     pub gold: GoldPouch,
     pub debits: Vec<InventoryOperationResult>,
+    /// Stacks that only got smaller. Sent after `debits`.
+    pub(in crate::game) amounts: Vec<StackAmountUpdate>,
     before: u64,
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
@@ -168,11 +171,21 @@ impl Draft {
         }
     }
 
+    /// Show a bag slot after something was taken from it.
+    pub(in crate::game) fn show_rest(&mut self, slot: MainInventorySlot) {
+        let raw = slot.as_raw();
+        match self.inventory.get_item_at(slot) {
+            Some(item) => self.amounts.push(StackAmountUpdate::new(raw, item.stack_size())),
+            None => self.debits.push(InventoryOperationResult::success_remove_item(raw)),
+        }
+    }
+
     pub(in crate::game) fn new(inventory: &PlayerInventory, gold: GoldPouch) -> Self {
         Self {
             inventory: inventory.merchant_preview(),
             gold,
             debits: Vec::new(),
+            amounts: Vec::new(),
             before: gold.amount(),
             storage: None,
             guild: None,
@@ -556,6 +569,9 @@ pub(crate) fn finish(
                 if let Some(client) = client {
                     for packet in draft.debits {
                         client.send(packet);
+                    }
+                    for amount in draft.amounts {
+                        client.send(amount);
                     }
                     receipt.send(client);
                 }
