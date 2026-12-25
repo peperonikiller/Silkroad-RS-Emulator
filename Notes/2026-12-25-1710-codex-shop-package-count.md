@@ -1,21 +1,23 @@
-# Check fixed package limits at NPC shops
+# Exclude unavailable Talisman of Exorcism offers from NPC shops
 
-Codex · In progress · Roadmap priority 1, stages 1–3. Verify the per-order stack limit for fixed 100-unit purchases of 33237 with iSRO 1.696.
+Codex · In progress · Roadmap priority 1, stages 1–3. Match the active NPC catalog to 1.696 for the hidden Talisman of Exorcism offers. The quantity check at NPC 2008 found empty cells for all four packages, so the order limit stays unchanged.
 
 **Branch and pull request** `fix/shop-package-count` · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8078695246)
 
 **Matching client work** None. Server only.
 
-**Files and packets** silkroad-agent/src/game/merchant.rs, checkout regression tests and docs/npc-merchants.md. Native 7034/08 and B034/08.
+**Files and packets** silkroad-agent/src/world/shop.rs, tests and docs/npc-merchants.md. Native 7034/08. No packet layout changes.
 
 ## Changes
 
-Verify the per-order stack limit for fixed 100-unit purchases of 33237 with iSRO 1.696.
+In the official 1.696 client, Jinjin and Bajel both left the Talisman of Exorcism cells blank. The server still accepted the package rows as active stock. Keep the reference prices, token costs and quantities in the package table and exclude item 33237 when constructing the agent's active shop catalog. The same four offers repeat across 12 tabs at eight grocers. The change covers all 48 rows. Other product keys, existing talismans, buyback and order limits stay unchanged.
+
+A missing offer reaches the existing invalid-target path before purchase planning, payment or item delivery. No new wire format.
 
 ## Verification
 
-Pending official client and database checks.
+On cb3ff4c with a disposable level 95 character carrying 10,000 gold, five Monk's Tokens and 12 talismans, open Jinjin's Goods tab (2008, tab 1) in iSRO 1.696. Move cells 4 and 7 to the bag. No purchase prompt appeared and neither balance changed. Cell 0 opened the Return Scroll confirmation for 5,000 gold at zero tax. Buying one placed it in slot 33 and left 5,000 gold. After signing out and repositioning the test character, a new launch showed the same four visible goods at Bajel (7498) with the scroll and saved counts intact.
 
 ## Next
 
-Compare the official interaction and saved state on a disposable host.
+Compare the active catalog with the official shop after reconnecting.
