@@ -94,6 +94,16 @@ The client turns the text into items itself. With two or more letters it lists n
 - A search by degree also shows items that have no degree.
 - There is no `350D` when a listing expires. The own list shows it.
 
+## Remaining time in the window
+
+The client shows the minutes from its own clock to the end time (`00F265AC`, `00F2660D`). It sets that clock from the packed time in `3013` and reads it as local time of the player's computer. It also marks it as summer time at each step (`00821230`), which takes off one hour three times in winter in zones that have summer time. The server sends UTC in `3013`. In New York in December the client's clock is therefore 5 - 3 = 2 hours ahead, and seven days show as 9,960 minutes instead of 10,080. That is the value seen in play.
+
+The end time itself is correct, and the server sells for the full seven days. No end time would look right in every time zone, and a different time in `3013` would change the client's clock everywhere. So the server leaves both alone.
+
+## Order after a change
+
+The new gold (`304E`) goes out before the answer to a change. The search page shows the player's gold as "Amount" and reads it once, while it handles `B50A` (`00F1C3D3`, `00F1FA00`). With the gold behind the answer the amount was one purchase late.
+
 ## Inferred
 
 - The page number starts at 0. The client sets it to 0 for a new search.
@@ -120,7 +130,7 @@ The client turns the text into items itself. With two or more letters it lists n
 1. Apply the migration and restart the agent. Log in A and B on different accounts and go to Consignment Merchant Juel in Jangan. Click the NPC. The menu has three entries: talk, "Access consignment/purchases/settlements." and end. The new entry opens the market window. Close the window and the dialogue and open both again. In a job outfit the entry only shows a message.
 2. Do this right after a fresh start of the client, without using a gate or scroll first. A registers a stack for 1,000 gold. The slot becomes empty and A pays 10 gold. The price window shows the same deposit of 10 before.
 3. A logs out. B searches by category and by name. For the name, type a part and pick an entry from the list below the field. B finds the stack. The price, amount and end date are right.
-4. B looks at the item, then buys it. It appears in the first free slot. B pays 1,000 gold.
+4. B looks at the item, then buys it. It appears in the first free slot. B pays 1,000 gold, and "Amount" shows the new gold at once.
 5. A logs in. The list shows the listing as sold. A settles and receives 980 gold.
 6. A registers another item and takes it back. The item returns and the deposit does not.
 7. A registers an item while B has it in the search results. A takes it back. B tries to buy it and gets an error. Nothing moves.

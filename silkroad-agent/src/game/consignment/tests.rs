@@ -16,7 +16,7 @@ use silkroad_definitions::{Region, TypeId};
 use silkroad_game_base::{ChangeTracked, Heading, Inventory, LocalPosition, SpawningState};
 use silkroad_protocol::inventory::{ConsignmentList, ConsignmentResponse, ConsignmentResult};
 use silkroad_protocol::world::{
-    NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityResponse, TargetEntityResult, UnTargetEntity,
+    CharacterPointsUpdate, NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityResponse, TargetEntityResult, UnTargetEntity,
 };
 use skrillax_server::{Connection, DetachedPeer};
 use std::sync::Arc;
@@ -404,6 +404,7 @@ fn a_stored_change_replaces_bag_and_gold_and_tells_the_seller() {
     let item = store::info(&stack(definition("ITEM_ETC_TEST", true), 3));
     let done = Done::Bought { listing: 7, bag_slot: 19, item, seller: 77, ends_at: 5 };
     test.stage(Kind::Buy, Ok((Outcome { gold: 400, inventory: Inventory::new(18) }, done)));
+    assert!(matches!(test.next(), CharacterPointsUpdate::Gold { amount: 400, .. }), "ahead of the answer");
     assert!(matches!(test.next(), ConsignmentBuyResponse::Success { listing: 7, bag_slot: 19, .. }));
     assert!(!test.bag().busy());
     assert_eq!(test.bag().size(), 18);

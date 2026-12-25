@@ -37,6 +37,7 @@ use silkroad_protocol::consignment::*;
 use silkroad_protocol::inventory::{
     ConsignmentErrorCode, ConsignmentList, ConsignmentResponse, ConsignmentResult,
 };
+use silkroad_protocol::world::CharacterPointsUpdate;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -447,7 +448,12 @@ pub(super) fn reconcile(
                 if let Ok((_, found, mut bag, mut wallet)) = players.get_mut(entity) {
                     bag.apply_quest_inventory(outcome.inventory);
                     bag.market_held = false;
-                    *wallet = GoldPouch::new(outcome.gold);
+                    // The client reads its own gold when B50A arrives (00F1FA00), so the
+                    // new amount goes first and is not sent a second time by the sync.
+                    *wallet.bypass_change_detection() = GoldPouch::new(outcome.gold);
+                    if let Some(client) = found {
+                        client.send(CharacterPointsUpdate::Gold { amount: outcome.gold, display: true });
+                    }
                     client = found;
                 }
                 report(client, done)
