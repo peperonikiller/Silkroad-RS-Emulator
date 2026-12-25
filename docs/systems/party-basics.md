@@ -29,8 +29,21 @@ No switch. The union, the location pin and the Reverse Return list have pages of
 - Only founding needs level 5 (`SRO_MSGTIP_46`, and `00C0113A` for a listing). A guest can have any level.
 - When the time is over, or the player who asked leaves, the invited player gets `B067` with `2C10`. This closes the question on the screen (`00DBCFA5`).
 
+## Quests in a sharing party
+
+From the tips `SRO_MSGTIP_38`, `93`, `94`, `95`, `98` and `138`. The party needs both experience and item share.
+
+- A kill counts for every member who has the quest. The killer does not need it.
+- A quest item falls at most once for each kill and quest. The members who still need it take turns. Only that member can pick it up.
+- The member must be alive, in the world, and within the [party range](party-proximity.md) of the killer: 75 metres, in the same world and copy of the map. The killer always counts.
+- In every other party only the killer counts, as before.
+
+Local choice: the range is the one for shared experience. The turns are kept in memory for each party and objective.
+
 ## Test with the official client
 
 1. Two characters below level 5. One invites the other. The reason is the level. With level 5 on the inviting side it works.
 2. Invite somebody and let the other side decline, then wait 30 seconds without an answer. Both reasons differ, and the question closes.
 3. Fill a party without shared experience to 4 and invite a fifth.
+4. Take the same hunting quest with both characters and form a party with experience and item share. Kill with one. Both count. Repeat with a quest that collects items. The items take turns.
+5. Repeat it with one character far away, then dead, then in a party without item share. Only the killer counts.
