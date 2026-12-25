@@ -266,6 +266,9 @@ fn the_owner_and_an_observer_see_the_state_end_once() {
         let other = *ward.game.app.world().get::<GameEntity>(observer).unwrap();
         let mut view = ward.game.app.world_mut().get_mut::<Visibility>(ward.player).unwrap();
         view.entities_in_radius.insert(EntityReference(observer, other));
+        let player = EntityReference(ward.player, object);
+        let mut view = ward.game.app.world_mut().get_mut::<Visibility>(observer).unwrap();
+        view.entities_in_radius.insert(player);
         ward.suffer(&[(Freezing, 30), (Poison, 80), (Bind, 3)]);
         ward.wait(1);
         assert_eq!((used(&ward.own).1, used(&near).1), (vec![], vec![]));
