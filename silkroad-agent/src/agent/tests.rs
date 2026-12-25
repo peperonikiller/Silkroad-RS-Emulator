@@ -329,7 +329,7 @@ fn a_player_stops_at_a_wall_outdoors() {
         let end = app.world().get::<Position>(player).unwrap();
         let way = end.location().0.x - 10_000.;
         assert!((150. - tick as f32 / 10. ..200.).contains(&way), "stopped after {way} of 200");
-        assert!(end.needs_correction(), "every client is told the place");
+        assert!(end.stopped_at_wall() && !end.needs_correction(), "the others are told the place");
         assert!(app.world().entity(player).contains::<Idle>() && !app.world().entity(player).contains::<Moving>());
         assert_eq!(stops, 1);
     }
@@ -374,14 +374,11 @@ fn client_field(near: &[silkroad_definitions::Region]) -> Navmesh {
     silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |region| near.contains(&region.id())).unwrap().into()
 }
 
-/// The tester clicked above the horizon at 6542,977. The client stopped at a
-/// wall, the server went on to 6743,1259.
-#[test]
-#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
-fn a_run_into_the_walls_of_jangan_ends_there() {
+/// Where the server stops a player who runs from here towards there, both in-game places.
+fn run_on_client_data(from: (f32, f32), towards: (f32, f32)) -> (f32, f32) {
     use silkroad_game_base::GlobalLocation;
-    let start = GlobalLocation::from_ingame_location(6542., 977.);
-    let end = GlobalLocation::from_ingame_location(6743., 1259.);
+    let start = GlobalLocation::from_ingame_location(from.0, from.1);
+    let end = GlobalLocation::from_ingame_location(towards.0, towards.1);
     let field = client_field(&[start.region(), end.region()]);
     let y = field.height_for(start.to_local()).unwrap();
     let mut app = world();
@@ -397,10 +394,109 @@ fn a_run_into_the_walls_of_jangan_ends_there() {
         step(&mut app, 50);
         ticks += 1;
     }
-    let place = app.world().get::<Position>(player).unwrap().location();
-    let gone = ((place.0 - start.0).x.powi(2) + (place.0 - start.0).y.powi(2)).sqrt();
-    eprintln!("stopped {gone} units away after {ticks} ticks");
-    assert!(gone < 1000., "the client stood within 100 m of its start");
+    let gone = app.world().get::<Position>(player).unwrap().location().0 - start.0;
+    (from.0 + gone.x / 10., from.1 + gone.y / 10.)
+}
+
+/// The client stood at a wall at 6542,977 after a click above the horizon,
+/// while the server went on to 6743,1259. The start is a guess, 10 m back on
+/// that way.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn a_run_into_the_walls_of_jangan_ends_there() {
+    let stop = run_on_client_data((6536.2, 968.9), (6743., 1259.));
+    eprintln!("stops at {stop:?}");
+    assert!((stop.0 - 6542.5).hypot(stop.1 - 977.5) < 1., "the server stops at {stop:?}");
+}
+
+/// Three clients stood at the same house, one of them at 6535,983. The server
+/// went on to 6534.3,987.7, because it turned the house the wrong way.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn a_run_into_the_grey_house_of_jangan_ends_where_the_client_stands() {
+    for from in [(6537., 976.), (6538., 975.), (6539., 974.)] {
+        let stop = run_on_client_data(from, (6534.3, 987.7));
+        eprintln!("from {from:?} to {stop:?}");
+        // The client shows whole metres.
+        assert!((stop.0 - 6535.5).hypot(stop.1 - 983.5) < 1., "from {from:?} the server stops at {stop:?}");
+    }
+}
+
+/// Both testers ended up here, between the two sides of the wall of that house, and stayed.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn who_stands_inside_a_wall_gets_out_with_the_first_step() {
+    use silkroad_game_base::GlobalLocation;
+    let start = GlobalLocation::from_ingame_location(6534.3, 987.7);
+    let field = client_field(&[start.region()]);
+    let y = field.height_for(start.to_local()).unwrap();
+    assert!(field.trapped(start.with_y(y)));
+    for way in 0..8 {
+        let mut app = world();
+        app.add_systems(Update, movement).insert_resource(client_field(&[start.region()]));
+        let player = spawn(&mut app, 1, 0.);
+        app.world_mut().entity_mut(player).insert((
+            Player::for_test("player"),
+            Position::new(start.with_y(y), Heading(0.)),
+            Moving::new(MovementTarget::Direction(Heading(way as f32 * 45.))),
+        )).remove::<Idle>();
+        step(&mut app, 50);
+        let end = *app.world().get::<Position>(player).unwrap();
+        let gone = cgmath::MetricSpace::distance(end.location().0, start.0);
+        eprintln!("put {gone} units away");
+        assert!(end.needs_correction() && gone > 50. && gone < 400., "the own client draws it from 50 units on");
+        assert!(!field.trapped(end.position()));
+        assert!(app.world().entity(player).contains::<Idle>() && !app.world().entity(player).contains::<Moving>());
+    }
+}
+
+/// Runs in all directions from every gate and town. Nobody arrives in a trap, hardly anybody runs
+/// into one, and there is a way out of each.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn nobody_stays_in_a_trap_after_a_run() {
+    use silkroad_game_base::{GlobalLocation, LocalPosition};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    crate::world::WorldData::load_data_from(&media).unwrap();
+    let gates: Vec<_> = crate::world::WorldData::teleports()
+        .values()
+        .filter(|gate| gate.active && !gate.spawn_region.is_dungeon())
+        .collect();
+    let field = client_field(&gates.iter().map(|gate| gate.spawn_region).collect::<Vec<_>>());
+    let (mut runs, mut walls, mut caught) = (0, 0, Vec::new());
+    for gate in gates.iter().filter(|gate| field.has_region(gate.spawn_region)) {
+        let place = Vector3::new(gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into());
+        let start = LocalPosition(gate.spawn_region, place).to_global();
+        assert!(!field.trapped(start), "{} is an arrival place", gate.code);
+        let mut here = start;
+        for turn in 0..60u32 {
+            let angle = (turn * 7 + gate.ref_id as u32) as f32 * 2.399;
+            for _ in 0..200 {
+                let next = GlobalLocation(cgmath::Vector2::new(here.0.x + 5. * angle.cos(), here.0.z + 5. * angle.sin()));
+                if field.leaves_navmesh(here.to_location(), next) {
+                    break;
+                }
+                let y = match field.player_stride(here, next) {
+                    Stride::Blocked => {
+                        walls += 1;
+                        break;
+                    },
+                    Stride::Object(height) => height,
+                    _ => field.height_for(next).unwrap_or(here.0.y),
+                };
+                here = next.with_y(y);
+            }
+            runs += 1;
+            if field.trapped(here) {
+                caught.push((gate.code.clone(), here.0.x / 10. - 25920., here.0.z / 10. - 17664., here.0.y));
+                let out = field.nearest_way_out(here, |_| true).expect("a way out");
+                assert!(!field.trapped(out));
+                here = start;
+            }
+        }
+    }
+    eprintln!("{runs} runs, {walls} ended at a wall, {} caught: {:?}", caught.len(), &caught[..caught.len().min(12)]);
+    assert!(caught.len() * 1000 < runs, "{caught:?}");
 }
 
 /// Nobody may arrive in a town and be unable to leave the place.

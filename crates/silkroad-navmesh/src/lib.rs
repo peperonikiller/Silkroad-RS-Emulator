@@ -143,6 +143,14 @@ impl GlobalNavmesh {
         )
     }
 
+    /// Whether somebody here stands on an object that no player can leave.
+    pub fn sealed(&self, region: Region, at: (f32, f32, f32)) -> bool {
+        let Some(container) = self.loaded_meshes.get(&region) else { return false };
+        let cell = container.cell_index_at(at.0, at.2);
+        let terrain = container.heightmap().height_at_position(at.0, at.2);
+        stride::sealed(container.raw_mesh(), &self.loaded_objects, cell, terrain, at)
+    }
+
     /// Where a short way over the field takes a player on the client. See
     /// [`stride`].
     pub fn player_stride(&self, region: Region, from: (f32, f32, f32), to: (f32, f32)) -> stride::Stride {

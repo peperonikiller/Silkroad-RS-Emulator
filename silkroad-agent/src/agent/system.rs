@@ -1111,6 +1111,25 @@ pub(crate) fn movement(
             },
         };
 
+        if is_player && movement.is_added() && navmesh.trapped(pos.position()) {
+            // An older fault or a saved place. The client cannot leave either, so both start anew.
+            let allowed = |place: GlobalLocation| !settings.disabled_regions.contains(&place.to_local().0.id());
+            if let Some(free) = navmesh.nearest_way_out(pos.position(), allowed) {
+                tracing::warn!(?entity, "a player stood inside a wall and was put next to it");
+                pos.move_to(free);
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
+                transitions.write(StateTransitionEvent {
+                    entity,
+                    from: AgentState::Moving(movement.parameter),
+                    to: AgentState::Idle,
+                });
+                cmd.entity(entity).remove::<Moving>().try_insert(Idle);
+                continue;
+            }
+        }
+
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
             || navmesh.leaves_navmesh(pos.location(), next_location);
         if !blocked && pos.location().region().is_dungeon() {
@@ -1140,11 +1159,8 @@ pub(crate) fn movement(
                 Stride::Blocked | Stride::Unknown => None,
             };
             if stride == Stride::Blocked {
-                // The client stops there too, but its requests never say where
-                // it stands. So everybody gets the place.
                 blocked = true;
-                let here = pos.position();
-                pos.move_to(here);
+                pos.stop_at_wall();
             } else if let Some(height) = floor.filter(|_| !finished) {
                 pos.step(next_location.with_y(height), heading);
             } else {

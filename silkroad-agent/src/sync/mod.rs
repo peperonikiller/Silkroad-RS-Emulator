@@ -258,3 +258,28 @@ impl Plugin for SynchronizationPlugin {
             .reset::<MasteryKnowledge>();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::state::Idle;
+    use crate::comp::{pos::Position, GameEntity};
+
+    /// B023 puts the own character down even inside a wall. See `docs/systems/walls-outdoors.md`.
+    #[test]
+    fn at_a_wall_only_the_others_get_the_place() {
+        for wall in [true, false] {
+            let mut app = App::new();
+            app.init_resource::<SynchronizationCollector>().add_systems(bevy::prelude::Update, collect_movement_update);
+            let place = silkroad_game_base::GlobalLocation::from_ingame_location(6535., 983.).with_y(0.);
+            let mut pos = Position::new(place, silkroad_game_base::Heading(0.));
+            if wall { pos.stop_at_wall() } else { pos.move_to(place) }
+            app.world_mut().spawn((GameEntity { ref_id: 1907, unique_id: 1 }, pos, Idle));
+            app.update();
+            let updates = app.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+            assert_eq!(updates.len(), 1);
+            assert!(updates[0].change_others.is_some());
+            assert_eq!(updates[0].change_self.is_none(), wall);
+        }
+    }
+}

@@ -130,19 +130,84 @@ fn place<'a>(
     placed
 }
 
+/// The nearest floor carries the walker: an object and its triangle, or the terrain.
+fn floor(placed: &[Placed], terrain: Option<f32>, y: f32) -> Option<(usize, u16)> {
+    placed
+        .iter()
+        .enumerate()
+        .filter_map(|(index, mesh)| mesh.standing(y).map(|(cell, height)| (index, cell, (height - y).abs())))
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .filter(|&(_, _, distance)| terrain.is_none_or(|height| distance <= (height - y).abs()))
+        .map(|(mesh, cell, _)| (mesh, cell))
+}
+
+/// Closed ground below this mean width is the inside of a wall. The waiting
+/// rooms of the arenas are closed too, but much wider. Our own limit.
+const WALL_WIDTH: f32 = 50.0;
+
+/// Whether `at` is on a narrow part of an object without any line that leads
+/// off it, like the top of a wall. No player walks there, and nobody put there
+/// gets away.
+pub fn sealed(
+    mesh: &JmxNvm, objects: &HashMap<u32, Arc<Object>>, cell: Option<usize>, terrain: Option<f32>, at: (f32, f32, f32),
+) -> bool {
+    let placed = place(mesh, objects, [cell, None], at, (at.0, at.2));
+    floor(&placed, terrain, at.1).is_some_and(|(index, cell)| {
+        closed(placed[index].nav, cell)
+            .is_some_and(|cells| width(placed[index].nav, &cells) < WALL_WIDTH)
+    })
+}
+
+/// All triangles within reach, if no line leads off the object.
+fn closed(nav: &NavMesh, start: u16) -> Option<Vec<u16>> {
+    let mut known = vec![start];
+    let mut next = 0;
+    while let Some(&cell) = known.get(next) {
+        next += 1;
+        for line in nav.outlines.iter().chain(&*nav.inlines) {
+            let first = line.cell_source == cell;
+            if !first && line.cell_destination != cell {
+                continue;
+            }
+            let flag = line.collision_flag;
+            if flag & INNER == 0 {
+                if flag & (0x02 | NOT_THERE) == 0 {
+                    return None;
+                }
+            } else if flag & if first { 0x02 } else { 0x01 } == 0 {
+                let other = if first { line.cell_destination } else { line.cell_source };
+                if !known.contains(&other) {
+                    known.push(other);
+                }
+            }
+        }
+    }
+    Some(known)
+}
+
+/// The mean width of these triangles: twice the area by the length of the border.
+fn width(nav: &NavMesh, cells: &[u16]) -> f32 {
+    let at = |index: u16| nav.vertices.get(usize::from(index)).map(|vertex| (vertex.0.x, vertex.0.z));
+    let area: f32 = cells.iter().filter_map(|&cell| {
+        let [a, b, c] = nav.ground.get(usize::from(cell))?.0 .0.map(at);
+        let (a, b, c) = (a?, b?, c?);
+        Some(((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs() / 2.0)
+    }).sum();
+    let border: f32 = nav.outlines.iter().chain(&*nav.inlines)
+        .filter(|line| cells.contains(&line.cell_source) != cells.contains(&line.cell_destination))
+        .filter_map(|line| {
+            let (a, b) = (at(line.vertex_source)?, at(line.vertex_destination)?);
+            Some((b.0 - a.0).hypot(b.1 - a.1))
+        }).sum();
+    2.0 * area / border.max(f32::EPSILON)
+}
+
 fn walk(
     edges: impl Iterator<Item = (u8, (f32, f32), (f32, f32))> + Clone, placed: &[Placed], terrain: Option<f32>,
     from: (f32, f32, f32), to: (f32, f32),
 ) -> Stride {
     let start = (from.0, from.2);
-    // The nearest floor carries the walker.
-    let mut on = placed
-        .iter()
-        .enumerate()
-        .filter_map(|(index, mesh)| mesh.standing(from.1).map(|(cell, height)| (index, cell, (height - from.1).abs())))
-        .min_by(|a, b| a.2.total_cmp(&b.2))
-        .filter(|&(_, _, distance)| terrain.is_none_or(|height| distance <= (height - from.1).abs()))
-        .map(|(mesh, cell, _)| (mesh, cell));
+    let mut on = floor(placed, terrain, from.1);
     let mut after = 0.0;
     // Each round crosses one line. A short step never crosses this many.
     for _ in 0..32 {
@@ -273,6 +338,23 @@ mod tests {
         }
         // A bridge does not stop who walks below it.
         assert!(!region(&[], 8 | 3, 4, -3.0, 2.0, -60.0));
+    }
+
+    #[test]
+    fn an_object_without_a_way_off_is_closed() {
+        let mut nav = square(8 | 3, 4);
+        assert!(closed(&nav, 0).is_none(), "three sides are open");
+        for line in nav.outlines.iter_mut() {
+            line.collision_flag = 8 | 3;
+        }
+        let all = closed(&nav, 0).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(width(&nav, &all), 5.0, "2 * 100 / 40");
+        nav.outlines[1].collision_flag = 8;
+        assert!(closed(&nav, 0).is_none(), "over the second triangle");
+        nav.inlines[0].collision_flag = 4 | 2;
+        assert_eq!(closed(&nav, 0), Some(vec![0]));
+        assert!(closed(&nav, 1).is_none());
     }
 
     #[test]

@@ -58,6 +58,11 @@ impl From<&crate::comp::pos::Position> for Spot {
     }
 }
 
+/// Sixteen ways to look, all around.
+fn directions() -> impl Iterator<Item = f32> {
+    (0..16).map(|way| way as f32 * std::f32::consts::TAU / 16.)
+}
+
 impl Navmesh {
     /// The floor of a dungeon next to this height.
     pub fn dungeon_floor(&self, position: GlobalPosition) -> Option<f32> {
@@ -112,6 +117,51 @@ impl Navmesh {
         // A step can end in the next region. The border stands in this mesh too.
         let origin = LocalLocation(local.0, Vector2::new(0.0, 0.0)).to_global();
         self.0.player_stride(local.0, (local.1.x, local.1.y, local.1.z), (to.0.x - origin.0.x, to.0.y - origin.0.y))
+    }
+
+    /// Whether the first `length` units in this direction are free for a player.
+    fn free_way(&self, from: GlobalPosition, angle: f32, length: f32) -> bool {
+        use silkroad_navmesh::stride::Stride;
+        const STEP: f32 = 5.;
+        let ahead = Vector2::new(angle.cos(), angle.sin()) * STEP;
+        let mut here = from;
+        for _ in 0..(length / STEP) as u32 {
+            let next = GlobalLocation(here.to_location().0 + ahead);
+            let height = match self.player_stride(here, next) {
+                Stride::Blocked => return false,
+                Stride::Object(height) => Some(height),
+                Stride::Ground | Stride::Unknown => self.height_for(next),
+            };
+            here = next.with_y(height.unwrap_or(here.0.y));
+        }
+        true
+    }
+
+    /// Whether a player outdoors stands where the client lets nobody out: inside a wall that
+    /// is closed all around, or with walls close by on every side.
+    pub fn trapped(&self, position: GlobalPosition) -> bool {
+        let local = position.to_local();
+        if local.0.is_dungeon() || !self.0.has_region(local.0) {
+            return false;
+        }
+        self.0.sealed(local.0, (local.1.x, local.1.y, local.1.z))
+            || !directions().any(|angle| self.free_way(position, angle, 50.))
+    }
+
+    /// Open ground near a trapped player. The client draws its own character in a new place only
+    /// if that is more than 50 units away (00D8A1B0), so nothing closer helps.
+    pub fn nearest_way_out(
+        &self, from: GlobalPosition, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<GlobalPosition> {
+        (4..=20).flat_map(|ring| directions().map(move |angle| (ring as f32 * 20., angle))).find_map(|(far, angle)| {
+            let place = GlobalLocation(from.to_location().0 + Vector2::new(angle.cos(), angle.sin()) * far);
+            if place.region().is_dungeon() || !self.0.has_region(place.region()) || !allowed(place) {
+                return None;
+            }
+            let place = place.with_y(self.height_for(place)?);
+            let ways = directions().filter(|&angle| self.free_way(place, angle, 200.)).take(4).count();
+            (ways == 4 && !self.trapped(place)).then_some(place)
+        })
     }
 
     pub fn clear_segment(
