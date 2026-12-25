@@ -5,6 +5,7 @@ use std::sync::{Arc, RwLock};
 /// The entity category that determines an entity-dependent packet layout.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WireEntityKind {
+    Player,
     Monster,
     Npc,
     StandardNpc,

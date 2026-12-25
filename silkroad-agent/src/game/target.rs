@@ -188,7 +188,10 @@ pub(crate) fn player_update_target(
                         client.send(TargetEntityResponse::new(result));
                         ClientWindows::dialogue_shown(&mut cmd, entity);
                     },
-                    (Some(health), _, _, Some(player)) => {},
+                    (_, _, _, Some(_)) if target_entity != entity => {
+                        // 1.696 blocks subsequent NPC clicks until B045 clears its pending selection.
+                        client.send(TargetEntityResponse::new(TargetEntityResult::success_player(target.unique_id)));
+                    },
                     _ => {
                         client.send(TargetEntityResponse::new(TargetEntityResult::failure(
                             TargetEntityError::InvalidTarget,
@@ -372,5 +375,45 @@ pub(crate) fn deselect_despawned(query: Query<(Entity, &Target)>, target_query: 
         if target_query.get(target.0).is_err() {
             cmd.entity(entity).remove::<(Target, OpenShop)>();
         }
+    }
+}
+
+#[test]
+fn selecting_another_player_replies_before_the_next_npc_click() {
+    use silkroad_definitions::Region;
+    use silkroad_game_base::{Heading, LocalPosition};
+    use skrillax_server::Connection;
+
+    let mut app = App::new();
+    app.init_resource::<Time<Real>>()
+        .init_resource::<EntityLookup>()
+        .init_resource::<crate::config::GameConfig>()
+        .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+        .add_message::<PlayerInputEvent<TargetEntity>>()
+        .add_message::<PlayerInputEvent<UnTargetEntity>>()
+        .add_message::<PlayerInputEvent<NpcTalkRequest>>()
+        .add_systems(Update, player_update_target);
+    let pos = || Position::new(
+        LocalPosition(Region::from(25000), cgmath::Vector3::new(100., 0., 100.)).to_global(),
+        Heading::from(0u16),
+    );
+    let (connection, peer) = Connection::detached();
+    let me = app.world_mut().spawn((Client(connection), pos(), Leveled::new(50, 50))).id();
+    let other = app.world_mut().spawn((Player::for_test("other"), pos(), Health::new(100))).id();
+    let npc = NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 5, travel: None };
+    let merchant = app.world_mut().spawn((npc, pos())).id();
+    let mut lookup = app.world_mut().resource_mut::<EntityLookup>();
+    lookup.add_entity(778, other);
+    lookup.add_entity(200, merchant);
+
+    for (uid, expected) in [(200, merchant), (778, other), (778, other), (200, merchant)] {
+        app.world_mut().write_message(PlayerInputEvent::new(me, TargetEntity { unique_id: uid }));
+        app.update();
+        let packet = peer.sent().expect("each selection must release the client");
+        let reply = packet.as_packet::<TargetEntityResponse>().unwrap();
+        let TargetEntityResult::Success(data) = &reply.result else { panic!("selection rejected") };
+        assert_eq!(data.standard_npc_menu().map(|m| m.option_mask), (uid == 200).then_some(5));
+        assert_eq!(app.world().get::<Target>(me).unwrap().entity(), expected);
+        assert!(peer.sent().is_none());
     }
 }
