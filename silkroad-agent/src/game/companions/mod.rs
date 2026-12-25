@@ -76,6 +76,7 @@ pub(crate) fn install(app: &mut App) {
                 commands::settle,
                 raid::haul.run_if(robbery_enabled),
                 raid::fall.run_if(robbery_enabled),
+                commands::resume_pets,
                 commands::use_items,
                 commands::bag_operations,
                 manage::pet_requests,

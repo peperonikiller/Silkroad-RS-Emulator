@@ -98,7 +98,7 @@ More about kits, cures and states:
 - A used scroll cannot be dropped, sold, stored or traded. This also holds while the switch is off. Mail and gift storage only hand out new items. **Every new system that moves items out of a bag must call `companions::is_used_scroll`.**
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
 - A player whose status blocks actions, for example a stunned one, cannot summon.
-- A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
+- A player has one pet of each kind in the world. On logout the world object leaves, but the server remembers the active scroll in `character_pets.summoned`. Apply migration `20261229000030_pet_resume.sql` before restarting the agent. Existing rows start dismissed. On login the agent checks the scroll again once loading finishes and restores each eligible pet or job transport through the usual 3040, 30C8 and 3015 messages. No item use or timer extension occurs. Dismissal, death, destruction and expiry clear the flag. Expired bags still require manual retrieval. Riding horses are separate. It follows through a teleport and gets a new world ID.
 - If a pet owner dies, the pet stays. Bag and pickup requests are refused until the owner is alive. Pickup pets cannot be hurt.
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
@@ -214,7 +214,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 3. Name the pet. Change the pickup options and close the window. Dismiss, summon again and check both.
 4. Move a stack into the pet, split it there, take it back and drop one item from the pet.
 5. Kill monsters alone and in a party with item sharing. Check items, gold and a drop that belongs to someone else.
-6. Teleport with the pet out. Log out with items in it, log in and summon it.
+6. Teleport with the pet out. Log out with items in it. Log in without using a scroll and check for one pet, one window, unchanged contents and the original expiry. Repeat with a wolf out too. Dismiss only one and reconnect again. Check both the owner and an observer.
 7. Try to sell, drop, store and trade the used scroll. All must fail.
 8. Use the time extension on the scroll while the pet is out and while it is away.
 
@@ -231,7 +231,7 @@ For attack pets:
 
 1. Use the flute at level 5 or higher. The window shows level 1, no experience and a full stomach.
 2. Select a monster and order an attack. Check the attack and damage numbers, then let the monster retaliate against the engaged wolf. Compare both health bars.
-3. Kill a nearby monster before the wolf can attack. Check the pet XP bar, then repeat with a wolf attack. On level-up check the new model and remaining XP. After relogging, summon again to verify persistence.
+3. Kill a nearby monster before the wolf can attack. Check the pet XP bar, then repeat with a wolf attack. On level-up check the new model and remaining XP. After relogging, verify automatic return with the same model and XP.
 4. Order the pet back during a fight. Order an attack on another player and in a town. Both must fail.
 5. Below 99% satiety, feed it. Heal a wounded wolf. Reconnect and compare HP, level, experience, hunger and supply counts.
 6. Let an engaged monster kill the wolf. Check the player is alive and the scroll stays dead after reconnect. Confirm summoning fails. Use a revival item on that scroll, check one item was spent, summon and reconnect. A second revival on the living pet must leave the stack unchanged.

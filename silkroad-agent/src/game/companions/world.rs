@@ -78,6 +78,7 @@ pub(super) struct Active {
     pub hidden: bool,
     /// Play the summon effect for everybody who sees the first spawn.
     pub fresh: bool,
+    pub remembered: bool,
     pub ending: bool,
     pub lost: bool,
     /// Summoned after its time ran out, only to hand over its bag.
@@ -185,6 +186,7 @@ impl Companions {
             stale: None,
             hidden: false,
             fresh: true,
+            remembered: false,
             ending: false,
             lost: false,
             farewell: pet.expired(),

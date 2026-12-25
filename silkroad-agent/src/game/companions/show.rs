@@ -30,6 +30,9 @@ pub(super) fn replicate(
     mut ids: ResMut<EntityIdPool>,
     mut owners: Query<OwnerView>,
     clients: Viewers,
+    mut writes: ResMut<crate::persistence::ProgressionWrites>,
+    tasks: Res<crate::tasks::TaskCreator>,
+    pool: Res<crate::ext::DbPool>,
 ) {
     companions.0.retain(|&(entity, kind), active| {
         let owner = owners.get_mut(entity).ok().filter(|(_, object, ..)| **object == active.owner);
@@ -50,6 +53,13 @@ pub(super) fn replicate(
         let laden = keeper.as_deref().and_then(|keeper| keeper.get(active.pet)).is_some_and(|pet| pet.bag.items().next().is_some());
         let sunk = active.wrecked() && active.hidden;
         active.ending |= sunk && !laden;
+        // Losing the owner (logout) returns above, preserving the last live state.
+        let remember = !active.ending && !active.wrecked() && scroll.is_some()
+            && keeper.as_deref().and_then(|k| k.get(active.pet)).is_some_and(|p| !p.expired() && !p.is_dead());
+        if remember != active.remembered {
+            store::remember(&mut writes, &tasks, &pool, player, active.pet, remember);
+            active.remembered = remember;
+        }
         if let Some(keeper) = keeper.as_deref_mut().filter(|_| transport) {
             keeper.leading = !active.ending && scroll.is_some();
         }
