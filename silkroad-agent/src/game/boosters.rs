@@ -198,6 +198,11 @@ pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool
     scroll_at(bag, request.slot).is_some()
 }
 
+/// Whether this request names a resurrection scroll that is really in the bag.
+pub(crate) fn raises_the_dead(bag: &Inventory, request: &ItemUseRequest) -> bool {
+    scroll_at(bag, request.slot).is_some_and(|(_, item)| item.reference.common.type_id == RESURRECTION)
+}
+
 /// Takes one scroll from the draft.
 fn plan(
     draft: &mut Draft,
@@ -280,7 +285,19 @@ fn use_scroll(
         };
         match planned {
             Ok((draft, reply)) => store.submit(event.player, player, &mut bag, draft, Receipt::Scroll(reply), client),
-            Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            Err(error_code) => {
+                tracing::info!(
+                    character = player.character.id,
+                    item = item.reference.common.ref_id,
+                    slot = event.input.slot,
+                    word = ?event.input.type_id,
+                    code = %format_args!("{error_code:#06x}"),
+                    rest = event.input.extra.len(),
+                    dead,
+                    "704C scroll refused"
+                );
+                client.send(ItemUseResponse::Failure { error_code });
+            },
         }
     }
 }

@@ -20,6 +20,10 @@ Claude · In progress · Assigned by the owner, official-client priority, before
 - Logout takes a minute with a job outfit and trade goods, and is refused during a fight. See [jobs](../docs/systems/jobs.md).
 - Experience, skill experience and resurrection scrolls work. See [boosters](../docs/systems/boosters.md).
 
+### After the live test
+
+A dead player used scroll 3782 and nothing happened. The input filter in `input/system.rs` dropped every item use of a dead player before `boosters.rs` saw it. It now lets a resurrection scroll through, if one is really in that slot. The client sends slot with the high bit, the item word and no more. New tests send the exact bytes through the filter to the payment, and check that only a paid scroll raises the player. After this change 560 agent tests passed. Using the scroll while dead has to be tried again in the official client. Refused scrolls are logged at info level as `704C scroll refused` with the code and the length of the rest.
+
 ## Verification
 
 - `cargo check --locked --workspace`: passed.

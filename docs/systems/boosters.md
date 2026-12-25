@@ -17,7 +17,7 @@ The other 38 packages (premium, beginner and expert services) and the four berse
 
 | Message | From | Layout | Source |
 | --- | --- | --- | --- |
-| `704C`, `B04C` | both | As for every item. For a resurrection scroll the client sets the high bit of the slot (`00888276`) | read |
+| `704C`, `B04C` | both | As for every item. For a resurrection scroll the client sets the high bit of the slot (`00888276`) and writes nothing after the item word, so for bag slot 17 the bytes are `91 31 0C 0D 06`. The low four bits of the second byte are flags | read |
 | `3206` | server | u8 0F, u32 item, u32 seconds left. 0 removes the icon | read, `00DCCF90` |
 | `325F` | server | u32, u32 item, u32 four letters, u32 value, u32 seconds left | read, `00E04B30` |
 | `3261` | server | u32, u32 item, u32 four letters | read, `00E04C40` |
@@ -31,7 +31,7 @@ The client reads the first number of `325F` and `3261` and does not use it, so i
 - **Stacking.** One scroll of each kind at a time. A second one is refused with `1894` "The selected item cannot be used together or the skill is already in use." and stays in the bag. The client itself refuses the same `peru` scroll twice (`00887C4C`). The item data has a field "1 if used together with 3-3-3-21", and no item sets it. That this field means the boosters is **inferred**.
 - **Level.** The lowest level (`186C`) and, for items such as 41359 "1~49Lv", the highest level (`183E`).
 - **Storage.** Bag and effect change in one transaction. After a loading screen or a new login the icon comes back with the time that is left.
-- **Resurrection scroll.** Only for the dead (`1887`), not in an arena. The player rises on the spot with full HP. That MP stays as it is, is an **assumption**. Death takes no experience on this server, so there is none to give back and the scrolls of 0, 60 and 100 percent do the same.
+- **Resurrection scroll.** Only for the dead (`1887`), not in an arena. While the player is dead the client refuses every other item itself with `1889` (`00C91FBF` to `00C92111`) and sends this one. While the player lives it shows `1887` itself and sends nothing (`00886533`). The agent lets this one item use of a dead player through its input filter. The player rises on the spot with full HP. That MP stays as it is, is an **assumption**. Death takes no experience on this server, so there is none to give back and the scrolls of 0, 60 and 100 percent do the same.
 
 ## Check with the official client
 

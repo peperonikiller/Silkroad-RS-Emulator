@@ -117,7 +117,7 @@ fn a_booster_is_taken_once_and_only_when_it_may_run() {
 fn a_resurrection_scroll_is_for_the_dead() {
     let item = made(3782, RESURRECTION, [-1, 100, 60, 90], 0, 0);
     // The client sets the high bit of the slot for this type (00888273).
-    let request = using(&item, 0x80 | 17);
+    let request = ItemUseRequest { slot: 0x91, type_id: [0x31, 0x0C, 0x0D, 0x06], extra: vec![] };
     let mut alive = draft(item);
     assert!(claims_item_use(&alive.inventory, &request));
     let ask = |draft: &mut Draft, dead| plan(draft, &request, 20, dead, &Boosters::default(), NOW);
@@ -127,6 +127,71 @@ fn a_resurrection_scroll_is_for_the_dead() {
     let used = ItemUseResponse::Success { slot: 17, remaining_amount: 1, type_id: request.type_id };
     assert_eq!(ask(&mut dead, true), Ok(Reply::Rise { used }));
     assert!(left(&dead) == 1 && dead.progress.is_none());
+}
+
+/// From the bytes of the client to the payment. For a dead player the client sends this item and no
+/// other: the slot with its high bit, the item word with its flags, nothing more (00C92034, 008881E3).
+#[test]
+fn the_request_of_a_dead_player_reaches_the_scroll() {
+    use crate::comp::net::LastAction;
+    use crate::persistence::{ProgressionWrites, VitalWrites};
+    use silkroad_protocol::inventory::ItemUseResponse;
+    use silkroad_game_base::ChangeTracked;
+    use skrillax_packet::{SerdeContext, TryFromPacket};
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time<bevy::time::Real>>()
+        .init_resource::<Time>()
+        .init_resource::<GameConfig>()
+        .init_resource::<crate::game::inventory::checkout::Pending>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<VitalWrites>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<crate::event::ClientDisconnectedEvent>()
+        .add_message::<PlayerInputEvent<ItemUseRequest>>()
+        .add_systems(Update, (crate::input::read_packets, use_scroll).chain());
+    let bytes = [0x91, 0x31, 0x0C, 0x0D, 0x06];
+    let (read, request) = ItemUseRequest::try_deserialize(&bytes, &SerdeContext::default()).unwrap();
+    assert_eq!((read, request.slot, request.extra.len()), (5, 0x91, 0));
+    let scroll = made(3782, RESURRECTION, [-1, 100, 60, 90], 0, 0);
+    let booster = made(1, BOOSTER, [3600, 1, 100, 0], 0, 0);
+    // Paid, or the code of the refusal, or no answer. What counts is the item, not the word.
+    for (item, dead, travelling, paid, answer) in [
+        (scroll, true, false, true, None),
+        (scroll, true, true, false, None),
+        (scroll, false, false, false, Some(codes::ONLY_FOR_THE_DEAD)),
+        (booster, true, false, false, None),
+        (booster, false, false, false, Some(codes::INVALID_ITEM)),
+    ] {
+        let (player, peer) = crate::chat::fixture::join(&mut app, 1, "Fallen");
+        let mut bag = PlayerInventory::for_test(20);
+        let slot = bag.slot_from_raw(17).unwrap();
+        bag.set_item(slot, item).unwrap();
+        bag.changes();
+        let mut health = Health::new(100);
+        if dead {
+            health.current_health = 0;
+        }
+        let parts = (bag, health, GoldPouch::new(0), Leveled::new(20, 20), Boosters::default());
+        app.world_mut().entity_mut(player).insert((parts, LastAction(std::time::Instant::now())));
+        if travelling {
+            app.world_mut().entity_mut(player).insert(crate::game::recovery::Recovery::for_test());
+        }
+        assert!(peer.push(request.clone()));
+        app.update();
+        let seen = crate::chat::fixture::received::<ItemUseResponse>(&peer);
+        let refused = seen.iter().map(|reply| match reply {
+            ItemUseResponse::Failure { error_code } => *error_code,
+            other => panic!("too early: {other:?}"),
+        });
+        assert_eq!(refused.collect::<Vec<_>>(), Vec::from_iter(answer), "dead {dead}");
+        assert_eq!(app.world().get::<PlayerInventory>(player).unwrap().busy(), paid, "dead {dead}");
+        app.world_mut().despawn(player);
+    }
 }
 
 #[test]
