@@ -343,7 +343,7 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         "CREATE SCHEMA guild_extras_test; SET LOCAL search_path TO guild_extras_test;
          CREATE TABLE characters(id int PRIMARY KEY,user_id int,server_id int DEFAULT 1,charname varchar,
            deletion_end timestamptz,level smallint DEFAULT 20,gold bigint DEFAULT 5000000,sp int DEFAULT 6000,
-           character_type int DEFAULT 1907,region smallint DEFAULT 25255);
+           character_type int DEFAULT 1907,region smallint DEFAULT 25255,last_logout timestamptz);
          INSERT INTO characters(id,user_id,charname) SELECT n,n,'Player'||n FROM generate_series(1,40) n;",
     )
     .execute(&mut *tx)

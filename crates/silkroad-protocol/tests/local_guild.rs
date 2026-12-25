@@ -115,3 +115,15 @@ mod tests {
         assert_eq!((reply.op, reply.guild, reply.argument), (PROMOTE, 42, "Test49".into()));
     }
 }
+
+/// Unpacked like the client does it from 00707F54 on.
+#[test]
+fn dates_start_at_one() {
+    let time = |text: &str| text.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+    let raw = silkroad_protocol::local_guild::packed_date(time("2026-12-25T23:59:58Z"));
+    let fields = [raw & 63, raw >> 6 & 15, raw >> 10 & 31, raw >> 15 & 31, raw >> 20 & 63, raw >> 26];
+    assert_eq!(fields, [26, 12, 25, 23, 59, 58]);
+    for unknown in ["1999-12-31T23:59:59Z", "2064-01-01T00:00:00Z"] {
+        assert_eq!(silkroad_protocol::local_guild::packed_date(time(unknown)), 0);
+    }
+}

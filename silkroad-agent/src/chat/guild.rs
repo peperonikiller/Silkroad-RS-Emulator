@@ -145,6 +145,7 @@ pub(crate) struct Queue {
     // What each client of the official kind was sent last.
     sheets: HashMap<Entity, Sheet>,
     presence: sheet::Presence,
+    whereabouts: sheet::Whereabouts,
     stale: std::collections::BTreeSet<i32>,
     // The guilds that the active `SYNC` reads.
     syncing: Vec<i32>,
@@ -170,6 +171,7 @@ impl Default for Queue {
             attempts: super::limits::Throttle::new(3, Duration::from_secs(2)),
             sheets: default(),
             presence: default(),
+            whereabouts: default(),
             stale: default(),
             syncing: Vec::new(),
             retry_at: Duration::ZERO,
@@ -261,9 +263,26 @@ impl Queue {
     }
 
     /// Everybody else in the guild sees who came or left.
-    fn announce_presence(&mut self, directory: &Directory, players: &Query<(&Client, &Player)>) {
+    fn announce_presence(
+        &mut self,
+        directory: &Directory,
+        players: &Query<(&Client, &Player)>,
+        founders: &Query<Founder>,
+        now: Duration,
+    ) {
         let online = directory.0.keys().filter_map(|e| players.get(*e).ok()).map(|(_, p)| p.character.id).collect();
-        for change in self.presence.changes(online) {
+        let mut changes = self.presence.changes(online);
+        let members = directory.0.keys().filter_map(|e| {
+            let (_, pos, level, ..) = founders.get(*e).ok()?;
+            let place = sheet::Place {
+                level: level.current_level(),
+                highest: level.max_level_reached(),
+                region: pos.as_protocol().region,
+            };
+            Some((players.get(*e).ok()?.1.character.id, place))
+        });
+        changes.extend(self.whereabouts.changes(members, now));
+        for change in changes {
             for (&entity, known) in &self.sheets {
                 let Ok((client, player)) = players.get(entity) else { continue };
                 if !self.local.contains(&entity)
@@ -484,9 +503,9 @@ async fn try_found(
 }
 
 async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<States, sqlx::Error> {
-    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String,i16)>(
+    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String,i16,Option<chrono::DateTime<chrono::Utc>>)>(
         "SELECT p.id,coalesce(g.id,0),coalesce(g.name,''),coalesce(m.grade,0)::smallint,
-         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,''),coalesce(r.role,0)::smallint
+         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,''),coalesce(r.role,0)::smallint,c.last_logout
          FROM characters p LEFT JOIN local_guild_member m ON m.character_id=p.id
          LEFT JOIN local_guild_invite i ON i.character_id=p.id AND i.expires>now()
          LEFT JOIN characters s ON s.id=i.sender
@@ -499,7 +518,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
     .fetch_all(&mut *db)
     .await?;
     let mut states = States::new();
-    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights, given, title, role) in rows {
+    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights, given, title, role, last_logout) in rows {
         let (state, native, _) = states.entry(id).or_insert_with(|| {
             (
                 GuildState {
@@ -532,6 +551,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
                     _ => String::new(),
                 },
                 siege: if extras { role as u8 } else { 0 },
+                last_seen: last_logout.map_or(0, packed_date),
                 ..default()
             });
             state.members.push(Member {
@@ -721,7 +741,7 @@ pub(super) fn handle(
     });
     let extras = native.config.as_ref().is_some_and(|config| config.systems.guild_extras);
     if extras {
-        q.announce_presence(&directory, &players);
+        q.announce_presence(&directory, &players, &founders, native.clock.elapsed());
     }
     settle_foundings(&mut q, &mut directory, &mut founders, &players, &mut wallets);
     for event in input.read() {
@@ -1018,6 +1038,10 @@ pub(super) fn handle(
                                     if extras {
                                         // 00712190 keeps this last byte where 38F5 writes "logged off".
                                         m.status = u8::from(!online);
+                                        // The database only follows at the next save.
+                                        if let Some(place) = queue.whereabouts.get(m.id) {
+                                            (m.level, m.region) = (place.level, place.region);
+                                        }
                                     }
                                 }
                                 let vote = queue.elections.get_mut(&state.guild);

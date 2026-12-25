@@ -361,6 +361,40 @@ fn a_refused_command_reports_its_reason() {
 }
 
 #[test]
+fn members_see_the_level_and_the_region_of_each_other() {
+    use silkroad_protocol::guild_extras::MemberInfo;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let mut config = crate::config::GameConfig::default();
+    config.systems.guild_extras = true;
+    app.insert_resource(config);
+    let [(one, one_peer), (_, two_peer)] = [1, 2].map(|id| founder(&mut app, id));
+    let person = |id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new(), role: 0 });
+    let sheet = Sheet { guild: 9, people: [person(1), person(2)].into(), ..default() };
+    let row = |id, rank| GuildRow { id, name: format!("P{id}"), rank, level: 3, region: 7, last_seen: 5, ..default() };
+    let entry = |id| (guild(id).0, vec![row(1, 0), row(2, 1)], sheet.clone());
+    finish_job(&mut app, one, REFRESH, [(1, entry(1)), (2, entry(2))].into());
+    // The row shows where the member is and not what was saved last.
+    let here = app.world().get::<Position>(one).unwrap().as_protocol().region;
+    let told = |peer: &DetachedPeer| -> Vec<MemberInfo> {
+        let changes = received::<GuildChange>(peer).into_iter();
+        changes.filter_map(|change| if let GuildChange::Member { info } = change { Some(info) } else { None }).collect()
+    };
+    app.update();
+    let rows = received::<GuildRoster>(&one_peer).remove(0).members;
+    assert_eq!((rows[0].level, rows[0].last_seen), (3, 5), "not known to be a member before this roster");
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(9));
+    told(&two_peer);
+    app.world_mut().get_mut::<Leveled>(one).unwrap().level_up();
+    app.update();
+    assert_eq!(told(&two_peer), [MemberInfo::level(1, MIN_LEVEL + 1, MIN_LEVEL + 1)]);
+    assert!(told(&one_peer).is_empty(), "the own client knows it");
+    finish_job(&mut app, one, REFRESH, [(1, entry(1)), (2, entry(2))].into());
+    let rows = received::<GuildRoster>(&one_peer).remove(0).members;
+    assert_eq!((rows[0].level, rows[0].region), (MIN_LEVEL + 1, here));
+}
+
+#[test]
 fn a_command_without_a_guild_or_a_manager_says_so() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime);
@@ -590,7 +624,7 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
         "CREATE SCHEMA guild_succession_test; SET LOCAL search_path TO guild_succession_test;
          CREATE TABLE characters(id int PRIMARY KEY,user_id int,server_id int DEFAULT 1,charname text,
            deletion_end timestamptz,level smallint DEFAULT 20,gold bigint DEFAULT 600000,
-           character_type int DEFAULT 1907,region int DEFAULT 25255);
+           character_type int DEFAULT 1907,region int DEFAULT 25255,last_logout timestamptz);
          INSERT INTO characters(id,user_id,charname) SELECT n,n,'Player'||n FROM generate_series(1,12) n;",
     )
     .execute(&mut *tx)

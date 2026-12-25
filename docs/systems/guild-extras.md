@@ -41,8 +41,8 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `B0FD` | Reply | `1`, or `2` and u16 error | Read | `00DB97F0` |
 | `3102` | Push | u32 alliance, u32 crest, u32 leading guild, u8 count, then u32 guild, text name, u8 level, text master, u32 model, u8 members | Read | `007116F0` |
 | `38F5` kind `5` | Push | u8 mask. `04` u8 level, `08` u32 points, `10` wide text title and notice | Read. Other bits are not sent | `00EB5B70` |
-| `38F5` kind `5` | Push | u8 mask. `04` u8 level, `08` u32 points, `10` wide text title and notice | Read. Other bits are not sent | `00EB5B70` |
-| `3101` | Push | The roster now carries level, points, title and notice. The last byte of a member is the "logged off" flag. The roster ends with u8 count and, for each open vote, u32 key, u8 kind, u32 milliseconds | Read | `00712190`, `00721230` |
+| `38F5` kind `6` | Push | u32 member, u8 mask. `01` u8 level and u8 highest level, `02` u8 logged off, `08` u32 contribution, `80` u16 region | Read. Other bits are not sent | `00EB6400` |
+| `3101` | Push | The roster now carries level, points, title and notice. After the region of a member stand two dates: the last logout and the day of the highest level. The last byte of a member is the "logged off" flag. The roster ends with u8 count and, for each open vote, u32 key, u8 kind, u32 milliseconds | Read | `00712190`, `00721230` |
 | `30FF` | Push | u32 unique ID, u32 guild, text guild name, text title, u32 crest, u32 alliance, u32 alliance crest, u8 fortress role, u8 friendly | Read. An empty name is a fatal error in the client | `00DB69E0` |
 | `3100` | Push | u32 unique ID | Read | `00DC64E0` |
 | Spawn of a character | Push | The guild name stands before the guild ID. The text after the ID is the title of the member | Read | `00A114E0` |
@@ -93,6 +93,8 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - **Alliances.** Both masters stand near each other. The first guild leads. Only its master can invite and expel. If the leading guild leaves, or one guild would remain, the alliance ends. An allied guild cannot be disbanded.
 
 - **Live changes.** A change also reaches the online members of allied guilds, because their alliance page shows the level, the master and the size of each guild. If reading the guild fails, the server tries again after five seconds.
+- **Member list.** The last logout comes from `characters.last_logout`, in UTC. A date has 6 bits for the year since 2000, 4 month, 5 day, 5 hour, 6 minute and 6 second. Month and day start at 1 (`00707F54`), unlike in the character list. The other date (`00708078`) marks a new highest level for a week. The server does not store that day and sends 0, so the mark appears only while the window is loaded.
+- A new level of a member who is online reaches the others at once, a new region at most every three seconds. The list shows these values and not the ones of the last save.
 - **Refusals.** The replies to inviting, leaving, expelling, transferring and disbanding name the reason:
 
 | Code | When |
