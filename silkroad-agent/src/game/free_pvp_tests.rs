@@ -167,6 +167,7 @@ fn a_team_starts_after_the_countdown_and_everyone_nearby_sees_it() {
     let (a, own) = player(&mut app, 1, 0, field(0.));
     let (b, near) = player(&mut app, 2, 0, field(10.));
     see(&mut app, a, &[b]);
+    see(&mut app, b, &[a]);
     ask(&mut app, a, 3);
     step(&mut app, 10);
     assert_eq!(team(&app, a), 0);
@@ -430,6 +431,7 @@ fn control_effects_of_a_player_end_with_the_fight_and_the_clients_hear_it() {
         let (b, own) = player(&mut app, 2, 2, field(0.));
         let (bystander, near) = player(&mut app, 3, 0, field(0.));
         see(&mut app, b, &[a, bystander]);
+        see(&mut app, bystander, &[b]);
         let mut status = ActiveStatusEffects::default();
         for kind in ours {
             status.bad_status.apply(kind, 60_000, 0, 1, 1);

@@ -70,7 +70,7 @@ One such case was seen: the health fell about 0.9 s after the magic points for S
 
 The spawn message lists the buffs of a character with their tokens. The client makes a new icon for every `B0BD` and does not check whether it knows the token (`00DCDA90`, `010535D0`). A second message for the same token leaves the first icon without an owner: `B072` ends only the second one. When the client later removes the character, it takes the token out of its list a second time and damages its memory (`01053910`, read, not reproduced). A `B072` for an unknown token does nothing.
 
-So each client gets each token once. If a buff starts in the frame of a spawn message, only the spawn message names it. This concerns every buff and every viewer who walks into sight, not only stealth. The same holds for the own buffs, which a player gets as a list after loading. The rule is in `sync/system.rs`, `BuffsTold`.
+So each client gets each token once. If a buff starts in the frame of a spawn message, only the spawn message names it. This concerns every buff and every viewer who walks into sight, not only stealth. The same holds for the own buffs, which a player gets as a list after loading. The rule is in `sync/system.rs`, `announced`.
 
 ## Detection
 

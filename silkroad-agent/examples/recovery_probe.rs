@@ -35,6 +35,7 @@ use silkroad_protocol::world::{
 use silkroad_protocol::IdentityInformation;
 use silkroad_protocol::KeepAlive;
 use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest};
+use silkroad_protocol::world::{CharacterEquipmentRemove, CharacterEquipmentUpdate};
 use silkroad_protocol::world::{CancelReturn, CancelReturnResult};
 use skrillax_packet::Packet;
 use skrillax_stream::handshake::{HandshakePacketRegistryExt, PassiveSecuritySetup};
@@ -258,6 +259,71 @@ async fn check_party_removal(reader: &mut Reader, sword: u32, expected: u8) {
     assert!(matches!(receive::<PartyUpdate>(reader).await, PartyUpdate::Disband { reason: 0 }));
 }
 
+/// The first player puts the hunter outfit on and takes it off again. The second
+/// one checks what a client nearby receives, and in which order. The official
+/// client stops on 3038 or 3039 for a character that was just taken away.
+async fn verify_outfit(scenario: &str, name: &str, reader: &mut Reader, writer: &mut Writer) -> Result<(), Box<dyn std::error::Error>> {
+    const OUTFIT: u32 = 2166;
+    let peer = verify_proximity(scenario, name, reader, writer).await?;
+    if scenario == "outfit-hold" {
+        // Let the watcher finish loading first.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        for (source, target) in [(17, 8), (8, 17)] {
+            writer.write_packet(InventoryOperation { data: InventoryOperationRequest::Move { source, target, amount: 1 } }).await?;
+            let result = receive::<InventoryOperationResult>(reader).await;
+            assert!(matches!(result, InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots { .. })), "{result:?}");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        println!("PASS {name} put the outfit on and took it off");
+        return Ok(());
+    }
+    let (mut known, mut spawns) = (true, Vec::new());
+    let mut start = None;
+    while spawns.len() < 2 {
+        let packet = match timeout(Duration::from_secs(12), reader.next_packet()).await? {
+            Ok(packet) => packet,
+            Err(InStreamError::UnmatchedOpcode(_)) => continue,
+            Err(error) => panic!("reading outfit traffic: {error}"),
+        };
+        match packet.opcode() {
+            GroupEntitySpawnStart::ID => start = Some(packet.into_packet::<GroupEntitySpawnStart>().unwrap().kind),
+            GroupEntitySpawnData::ID => {
+                for entry in packet.into_packet::<GroupEntitySpawnData>().unwrap().content {
+                    match entry {
+                        GroupSpawnDataContent::Despawn { id } if id == peer => {
+                            assert_eq!(start, Some(GroupSpawnType::Despawn));
+                            println!("{name} received 3019 despawn {peer:08x}");
+                            assert!(std::mem::replace(&mut known, false), "despawned twice");
+                        },
+                        GroupSpawnDataContent::Spawn {
+                            data: EntityTypeSpawnData::Character { unique_id, name: shown, equipment, .. },
+                        } if unique_id == peer => {
+                            println!("{name} received 3019 spawn {peer:08x} as {shown}");
+                            assert!(!std::mem::replace(&mut known, true), "spawned twice");
+                            spawns.push((shown, equipment.iter().any(|item| item.item_id == OUTFIT)));
+                        },
+                        _ => {},
+                    }
+                }
+            },
+            CharacterEquipmentUpdate::ID => {
+                let change = packet.into_packet::<CharacterEquipmentUpdate>().unwrap();
+                println!("{name} received 3038 {change:?}, character known: {known}");
+                assert!(change.entity != peer || known, "3038 for a character that was taken away");
+            },
+            CharacterEquipmentRemove::ID => {
+                let change = packet.into_packet::<CharacterEquipmentRemove>().unwrap();
+                println!("{name} received 3039 {change:?}, character known: {known}");
+                assert!(change.entity != peer || known, "3039 for a character that was taken away");
+            },
+            _ => {},
+        }
+    }
+    assert_eq!(spawns, [("*GreyFox".to_owned(), true), ("NearBow".to_owned(), false)]);
+    println!("PASS {name} saw the outfit go on and off without a packet for an absent character");
+    Ok(())
+}
+
 async fn verify_party(
     scenario: &str, name: &str, own: u32, reader: &mut Reader, writer: &mut Writer,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -478,6 +544,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         scenario.as_str(),
         "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
             | "macro-save" | "macro-relog" | "proximity-hold" | "proximity-join" | "party-hold" | "party-join" | "attendance-relog"
+            | "outfit-hold" | "outfit-join"
             | "scroll" | "scroll-closed" | "scroll-lock" | "travel" | "travel-denied" | "travel-abort" | "travel-relog"
             | "quest-offer" | "quest-hunt" | "quest-finish" | "quest-relog" | "quest-closed" | "quest-hold" | "quest-duplicate"
             | "quest-follow-offer" | "quest-follow-partial" | "quest-follow-hunt" | "quest-follow-abandon"
@@ -622,6 +689,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<MacroRequest>()
         .register::<MacroResponse>()
         .register::<PlayerMovementResponse>()
+        .register::<CharacterEquipmentUpdate>()
+        .register::<CharacterEquipmentRemove>()
         .build()?;
     let (mut reader, mut writer) = TcpStream::connect(address).await?.into_silkroad_stream(registry);
     silkroad_protocol::wire_entity::WireEntityCatalog::install(&reader.context());
@@ -664,6 +733,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if scenario.starts_with("proximity-") {
         verify_proximity(&scenario, &name, &mut reader, &mut writer).await?;
         return Ok(());
+    }
+    if scenario.starts_with("outfit-") {
+        return verify_outfit(&scenario, &name, &mut reader, &mut writer).await;
     }
     if scenario.starts_with("party-") {
         verify_party(&scenario, &name, spawn.unique_id, &mut reader, &mut writer).await?;

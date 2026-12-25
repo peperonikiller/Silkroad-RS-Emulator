@@ -360,3 +360,7 @@ fn send_group_spawn_packet(client: &Client, mode: GroupSpawnType, spawns: Vec<Gr
         client.send(GroupEntitySpawnEnd);
     }
 }
+
+#[cfg(test)]
+#[path = "buff_icon_tests.rs"]
+mod buff_icon_tests;

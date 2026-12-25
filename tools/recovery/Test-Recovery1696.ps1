@@ -10,11 +10,12 @@ param(
     [switch] $Proximity,
     [switch] $Party,
     [switch] $Attendance,
-    [switch] $PartyLoot
+    [switch] $PartyLoot,
+    [switch] $Outfit
 )
 $ErrorActionPreference = 'Stop'
 function Write-Plain([string] $Path) { [IO.File]::WriteAllText($Path, (($input | Out-String).Trim() + "`n")) }
-if (@($CityTravel, $Quests, $QuestItems, $MonsterSync, $Macro, $Proximity, $Party).Where({ $_ }).Count -gt 1) { throw 'Choose one fixture scenario.' }
+if (@($CityTravel, $Quests, $QuestItems, $MonsterSync, $Macro, $Proximity, $Party, $Outfit).Where({ $_ }).Count -gt 1) { throw 'Choose one fixture scenario.' }
 if ($Attendance -and !$Party) { throw 'Attendance extends the Party fixture.' }
 if ($PartyLoot -and !$Party) { throw 'PartyLoot extends the Party fixture.' }
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -71,7 +72,7 @@ sp-experience = 0
         $fixtureLevelCap = 110
     }
     $spawnerAmount = 0
-} elseif ($Proximity -or $Party) {
+} elseif ($Proximity -or $Party -or $Outfit) {
     $fixtureRegions = @(25255)
     if ($PartyLoot) { $fixtureRegions += 25254 }
     $spawnerAmount = 0
@@ -393,6 +394,16 @@ INSERT INTO game_user_roles (user_id,role) SELECT id,'developer' FROM users WHER
 '@ | & psql @opts -U recovery_admin
         if ($LASTEXITCODE -ne 0) { throw 'Party loot fixture seed failed' }
     }
+    if ($Outfit) {
+        @'
+UPDATE characters SET level=20,max_level=20 WHERE charname='NearBow';
+INSERT INTO user_servers (user_id,server_id,job) SELECT id,1,1 FROM users WHERE username='near_bow'
+    ON CONFLICT (user_id,server_id) DO UPDATE SET job=1;
+INSERT INTO character_jobs (character_id,server_id,alias) SELECT id,1,'GreyFox' FROM characters WHERE charname='NearBow';
+INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount) SELECT id,2166,17,0,1 FROM characters WHERE charname='NearBow';
+'@ | & psql @opts -U recovery_admin
+        if ($LASTEXITCODE -ne 0) { throw 'Outfit fixture seed failed' }
+    }
     $probe = "$repo/target/debug/examples/recovery_probe.exe"
     Prepare-Probe NearBow $region $region
     $hold = Start-Process $probe -ArgumentList "127.0.0.1:$agentPort","$scenario-hold" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$run/proximity-holder.stdout" -RedirectStandardError "$run/proximity-holder.stderr"; $null = $hold.Handle
@@ -521,10 +532,10 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
             $levelGate = $routes | Where-Object { $_.source -eq '1' -and $_.target -eq '175' }
             Probe-City LowLevelGate $levelGate travel-denied 100000 1
         }
-    } elseif ($Proximity -or $Party) {
+    } elseif ($Proximity -or $Party -or $Outfit) {
         if ($Attendance) { $env:SR_VERIFY_ATTENDANCE = '1' }
         if ($PartyLoot) { $env:SR_VERIFY_PARTY_LOOT = '1' }
-        try { Probe-Proximity $(if ($Party) { 'party' } else { 'proximity' }) }
+        try { Probe-Proximity $(if ($Party) { 'party' } elseif ($Outfit) { 'outfit' } else { 'proximity' }) }
         finally {
             if ($Attendance) { Remove-Item Env:SR_VERIFY_ATTENDANCE }
             if ($PartyLoot) { Remove-Item Env:SR_VERIFY_PARTY_LOOT }
@@ -615,6 +626,10 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
     }
     if ($Party) {
         Write-Output 'PASS party runtime fixture and graceful shutdown'
+        return
+    }
+    if ($Outfit) {
+        Write-Output 'PASS job outfit seen by another player and graceful shutdown'
         return
     }
     if ($Macro) {
