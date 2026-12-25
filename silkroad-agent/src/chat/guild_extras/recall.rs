@@ -223,8 +223,7 @@ pub(super) fn answers(
         commands.entity(entity).try_insert(PendingReturnScroll {
             destination: call.spot,
             expires_at: time.elapsed() + Duration::from_secs(call.seconds.into()),
-            record_recall: false,
-            start_hp: health.current_health,
+            kind: crate::comp::player::ReturnKind::Recall { start_hp: health.current_health },
         });
         client.send(RecallReply { result: GuildAck::Success });
     }

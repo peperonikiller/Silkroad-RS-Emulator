@@ -93,16 +93,17 @@ pub(crate) fn movement_mode(
 
 pub(crate) fn movement_input(
     settings: Res<crate::config::GameConfig>,
-    mut query: Query<(&Client, &mut Position, &mut GoalTracker, Option<&ActiveStatusEffects>)>,
+    mut query: Query<(&Client, &mut Position, &mut GoalTracker, Option<&ActiveStatusEffects>, Option<&crate::comp::player::PendingReturnScroll>)>,
     mut moving: Query<&mut crate::agent::state::AgentStateQueue, With<Moving>>,
     navmesh: Res<Navmesh>,
     mut reader: MessageReader<PlayerInputEvent<PlayerMovementRequest>>,
 ) {
     for event in reader.read() {
-        let Ok((client, mut position, mut goal, status)) = query.get_mut(event.player) else {
+        let Ok((client, mut position, mut goal, status, returning)) = query.get_mut(event.player) else {
             continue;
         };
-        if status.is_some_and(ActiveStatusEffects::is_movement_blocked) {
+        if returning.is_some_and(crate::comp::player::PendingReturnScroll::town)
+            || status.is_some_and(ActiveStatusEffects::is_movement_blocked) {
             continue;
         }
         match event.input.kind {

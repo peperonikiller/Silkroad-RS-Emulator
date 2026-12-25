@@ -1,6 +1,7 @@
 param(
     [string] $AssetDirectory,
     [switch] $Closed,
+    [switch] $ReturnItems,
     [switch] $CityTravel,
     [switch] $Quests,
     [switch] $QuestItems,
@@ -452,6 +453,14 @@ INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
     SELECT id, 61, 0, 18, 2 FROM characters WHERE charname='CnScroll';
 '@ | & psql @opts -U recovery_admin
     if ($LASTEXITCODE -ne 0) { throw 'Fixture seed failed' }
+    if ($ReturnItems) {
+        @'
+UPDATE character_items SET amount=3 WHERE item_obj_id=61 AND slot=18;
+INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
+    SELECT id, 4, 0, 19, 4 FROM characters WHERE charname='CnScroll';
+'@ | & psql @opts -U recovery_admin
+        if ($LASTEXITCODE -ne 0) { throw 'Return fixture seed failed' }
+    }
     if ($Quests -or $QuestItems -or $MonsterSync) {
         # Fists do one damage a hit. New characters carry a starter sword.
         @'
@@ -550,6 +559,8 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
         & psql @opts -U recovery_admin -c "update characters set region=25255,x=300,y=1,z=300 where charname='CnCombat'"
         if ($LASTEXITCODE -ne 0) { throw 'Monster town fixture position failed' }
         Probe CnCombat monster-town 25255 25255
+    } elseif ($ReturnItems) {
+        Probe CnScroll scroll-lock 26265 26521
     } elseif ($Closed) {
         Probe CnRecovery closed 25000 25001
         Probe CnDesignate appoint-closed 26265 26521
@@ -582,6 +593,12 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
         if ($s.error) { throw $s.error }
         !$s.job -and $s.services.agent.phase -eq 'stopped' -and $s.services.gateway.phase -eq 'stopped'
     } 'graceful shutdown' 45 | Out-Null
+    if ($ReturnItems) {
+        $saved = & psql @opts -U recovery_fixture -c "SELECT region,x,y,z,sum(amount) FILTER (WHERE slot=18),sum(amount) FILTER (WHERE slot=19) FROM characters c JOIN character_items i ON i.character_id=c.id WHERE charname='CnScroll' GROUP BY region,x,y,z"
+        if ($saved -ne '26265|957|-80|1508|1|2') { throw "Unexpected return position or counts $saved" }
+        Write-Output "PASS region, XYZ, scrolls, herbs saved: $saved"
+        return
+    }
     if ($Quests -or $QuestItems) {
         Write-Output 'PASS quest fixture and graceful shutdown'
         return

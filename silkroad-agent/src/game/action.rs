@@ -210,7 +210,7 @@ pub(crate) fn handle_action(
     mut actors: Actors,
     time: Res<Time>,
     navmesh: Res<Navmesh>,
-    motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>),
+    motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>, Query<&crate::comp::player::PendingReturnScroll>),
     mut revival: super::revival::Revival,
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
@@ -228,7 +228,7 @@ pub(crate) fn handle_action(
 ) {
     #[cfg(feature = "riding-horses")]
     let (weapons, rides) = gear;
-    let (mut positions, moving) = motion;
+    let (mut positions, moving, returns) = motion;
     let (lookup, kinds, mut damage) = targets;
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
@@ -270,6 +270,13 @@ pub(crate) fn handle_action(
         false
     });
     for event in reader.read() {
+        // Trace, approach, pickup and dash skills can move an actor without a 7021.
+        if returns.get(event.player).is_ok_and(|scroll| scroll.town()) && !matches!(event.input, PerformAction::Stop) {
+            if let Ok((Some(client), ..)) = actors.get(event.player) {
+                client.reject_action(PerformActionError::InvalidTarget);
+            }
+            continue;
+        }
         #[cfg(feature = "riding-horses")]
         if rides.mounted(event.player) && !matches!(event.input, PerformAction::Stop) {
             if let Ok((Some(client), ..)) = actors.get(event.player) {

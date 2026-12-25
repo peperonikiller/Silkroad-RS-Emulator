@@ -4,6 +4,9 @@ use crate::sync::{SynchronizationCollector, Update};
 use bevy::prelude::*;
 use silkroad_protocol::world::{CancelReturn, CancelReturnResult, EntityUpdateState, UpdatedState};
 
+#[cfg(test)]
+mod tests;
+
 /// The client sends no item or destination. Cancellation applies only to the
 /// sender's live cast. A consumed scroll is never recreated on interruption.
 pub(super) fn cancel_return(
