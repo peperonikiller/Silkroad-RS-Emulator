@@ -219,6 +219,21 @@ fn ordinary_travel_keeps_npc_ids_separate_from_gate_and_destination_ids() {
     assert!(!route.available(10, 110));
 }
 
+impl TeleportLink {
+    /// The price of this way. The list of the client shows 0 up to this level
+    /// (00D25C65), like its repair window. It compares the highest level that
+    /// the character ever had (009FB460).
+    pub fn fare(&self, highest_level: u8) -> u64 {
+        crate::itemdata::npc_repair_fee(highest_level, self.cost)
+    }
+}
+
+#[test]
+fn gates_are_free_up_to_the_level_that_the_client_knows() {
+    let gate: TeleportLink = "1\t1\t2\t5000\t0\t0\t2\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t1\t0".parse().unwrap();
+    assert_eq!([1, 20, 72, 73, 110].map(|level| gate.fare(level)), [0, 0, 0, 5000, 5000]);
+}
+
 pub struct TeleportBuilding {
     pub common: RefCommon,
     pub region: Region,

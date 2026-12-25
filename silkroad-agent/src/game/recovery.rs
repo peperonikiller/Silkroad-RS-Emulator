@@ -309,7 +309,7 @@ pub(crate) fn begin_gate_travel(
                 .and_then(|source| {
                     WorldData::gate_links().iter().find_map(|link| {
                         if link.source_id != source || u32::from(link.target_id) != destination_id
-                            || gold.amount() < link.cost
+                            || gold.amount() < link.fare(level.max_level_reached())
                         {
                             return None;
                         }
@@ -320,7 +320,7 @@ pub(crate) fn begin_gate_travel(
                             &navmesh,
                             &settings.disabled_regions,
                         )
-                        .map(|destination| (destination, link.cost))
+                        .map(|destination| (destination, link.fare(level.max_level_reached())))
                     })
                 }),
             _ => None,
