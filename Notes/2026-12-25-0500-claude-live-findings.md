@@ -30,9 +30,8 @@ No migration. The agent needs a restart.
 
 - Each fix has a test that failed on the old code. The walls also have tests with the data of the client.
 - `cargo check --locked --workspace` passed. After the last change to the walls: 125 agent tests on movement, pets, riding and caves and 24 navmesh tests. Before it: 254 agent tests on items, quests, shops and guilds, and 173 protocol tests.
-- With Media.pk2 and Data.pk2 all 75 tests that need only the archives passed. The 50 others stop at once without `SILKROAD_TEST_DATABASE_URL` or a local `configs/agent_server.toml`, so no test with a database ran.
-- `tools/Test-Recovery1696.ps1` passed on a scratch server: default, `-MonsterSync`, `-Closed` and `-ReturnItems`. `-Party -Attendance -PartyLoot` passed before the last changes.
-- **Official client:** a tester confirmed recovery, the leader, the Return Scroll in the own attack and gate prices. At three house walls in Jangan the clients and the server stopped together. The platform at the ferry, the way out of a wall and the other rows are not checked yet. **Rust client:** not run.
+- Full run on `002c766`: 1,037 regular tests, 134 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios pass.
+- **Official client:** confirmed are recovery, the leader, the Return Scroll in the own attack, the guild of an applicant, guild names and grades, the free gate, letters, a tiger scroll, and the walls: houses, a stone bridge, the platform and steps at the Jangan ferry, on foot and on a horse. The alchemy text is not checked yet. **Rust client:** not run.
 
 ## Steps with two official clients (A and B)
 
