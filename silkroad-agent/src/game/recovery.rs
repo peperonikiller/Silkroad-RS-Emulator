@@ -301,7 +301,7 @@ fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Travel
         Some(gate_codes::NO_JOB_SUIT)
     } else if needed.is_some() && traveller.suit != needed {
         Some(gate_codes::WRONG_JOB_SUIT)
-    } else if traveller.transport {
+    } else if traveller.transport && link.forbids_transport() {
         Some(super::caves::WITH_TRANSPORT)
     } else if traveller.gold < link.cost {
         Some(gate_codes::NOT_ENOUGH_GOLD)
@@ -676,8 +676,8 @@ mod tests {
         assert_eq!(gate_refusal(&gate, None, &traveller(89, 0, true)), Some(0x1C15));
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 0, true)), Some(0x1C10));
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 4999, false)), Some(0x1C07));
-        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 500, false)), None);
-        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 499, false)), Some(0x1C07));
+        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 500, true)), None);
+        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 499, true)), Some(0x1C07));
 
         let temple = link(0, &[(1, 105, 999), (2, 0, 0)]);
         let sides = [("GATE_TEMPLE_MERCHANT_HUNTER_GATE", JobType::Hunter), ("GATE_TEMPLE_THIEF_GATE", JobType::Thief)];

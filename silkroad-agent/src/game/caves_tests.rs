@@ -163,10 +163,14 @@ fn load(name: &str) -> Pk2<std::fs::File> {
 /// All dungeons, and the field around each gate of a cave. The zone of an entrance can be in the
 /// region next to the one where the way out ends.
 fn real_data() -> (Pk2<std::fs::File>, GlobalNavmesh) {
+    real_data_around(&[11, 55, 171, 172, 1, 2, 5])
+}
+
+fn real_data_around(gates: &[u16]) -> (Pk2<std::fs::File>, GlobalNavmesh) {
     let media = load("SILKROAD_MEDIA_PK2");
     WorldData::load_data_from(&media).unwrap();
     super::load(&media).unwrap();
-    let fields: HashSet<u16> = [11, 55, 171, 172, 1, 2, 5].map(|id| WorldData::teleports()[&id].spawn_region).iter()
+    let fields: HashSet<u16> = gates.iter().map(|id| WorldData::teleports()[id].spawn_region)
         .flat_map(|region| region.with_grid_neighbours()).map(|region| region.id()).collect();
     let navmesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&load("SILKROAD_DATA_PK2"), |region| {
         region.is_dungeon() || fields.contains(&region.id())
@@ -522,5 +526,83 @@ fn a_dead_player_in_a_cave_rises_there_or_in_town() {
         assert_eq!(destination.map(|p| local(&p)), expected.map(|p| local(&p)));
         assert_eq!(sent::<WorldReset>(&peer), usize::from(expected.is_some()));
         app.world_mut().despawn(player);
+    }
+}
+
+/// The request of the travel window, with the real links: the reason for each refusal, and a
+/// transport on a ferry.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
+    use crate::comp::gold::GoldPouch;
+    use crate::comp::npc::{NpcMenu, NPC};
+    use crate::game::recovery::ReturnGate;
+    use crate::game::target::Target;
+    use crate::input::PlayerInputEvent;
+    use silkroad_protocol::world::{GateTravel, GateTravelTarget};
+    const FERRIES: [(u16, u16); 7] = [(3, 4), (4, 3), (9, 6), (6, 9), (12, 14), (13, 15), (21, 22)];
+    let ends = FERRIES.iter().flat_map(|(from, to)| [*from, *to]).chain([1, 2, 171, 172]);
+    let (_, navmesh) = real_data_around(&ends.collect::<Vec<_>>());
+    // Every ferry of the data is open to transports, and no town gate is.
+    for link in WorldData::gate_links().iter().filter(|link| link.active) {
+        let code = &WorldData::teleports()[&link.source_id].code;
+        if code.contains("FERRY") || code.contains("FLYSHIP") || code.contains("TUNNEL") {
+            assert!(!link.forbids_transport(), "{code}");
+        } else if ["GATE_CH", "GATE_WC", "GATE_EU", "GATE_CA"].contains(&code.as_str()) {
+            assert!(link.forbids_transport(), "{code}");
+        }
+    }
+    let mut app = world(navmesh.into());
+    app.add_message::<PlayerInputEvent<GateTravel>>().add_systems(Update, recovery::begin_gate_travel);
+    #[derive(Clone, Copy, Default)]
+    struct Case { level: u8, gold: u64, transport: bool, suit: Option<u8>, distance: f32 }
+    let mut ask = |from: u16, to: u16, case: Case| {
+        let spot = place(25000, 900., 0., 900.);
+        let near = Position::new(GlobalPosition(spot.position().0 + Vector3::new(case.distance, 0., 0.)), Heading(0.));
+        let (player, peer) = join(&mut app, case.level, near);
+        let world = app.world_mut();
+        let model = GameEntity { unique_id: 77, ref_id: 1 };
+        let gate = if WorldData::teleports()[&from].travel_npc().is_some() {
+            world.spawn((spot, model, NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 0, travel: Some(from) })).id()
+        } else {
+            world.spawn((spot, model, ReturnGate { teleport_id: from, has_tax: false })).id()
+        };
+        world.resource_mut::<crate::world::EntityLookup>().add_entity(77, gate);
+        world.entity_mut(player).insert((GoldPouch::new(case.gold), Target::for_test(gate)));
+        if case.transport {
+            world.entity_mut(player).insert(PetKeeper::leading_for_test());
+        }
+        if let Some(kind) = case.suit {
+            crate::game::jobs::dress_for_test(world, player, kind);
+        }
+        world.write_message(PlayerInputEvent::new(player, GateTravel { unique_id: 77, target: GateTravelTarget::City(to.into()) }));
+        app.update();
+        let answers = crate::chat::fixture::received::<GateTravelResult>(&peer);
+        assert_eq!(answers.len(), 1);
+        let left = app.world().get::<Recovery>(player).and_then(Recovery::destination);
+        assert_eq!(left.is_some(), answers[0] == GateTravelResult::Success);
+        match answers[0] {
+            GateTravelResult::Success => None,
+            GateTravelResult::Failure { code } => Some(code),
+        }
+    };
+    let rich = Case { level: 110, gold: 1_000_000, ..Case::default() };
+    assert_eq!(ask(1, 2, rich), None);
+    assert_eq!(ask(1, 2, Case { gold: 4_999, ..rich }), Some(0x1C07));
+    assert_eq!(ask(1, 2, Case { transport: true, ..rich }), Some(0x1C10));
+    assert_eq!(ask(1, 2, Case { distance: 600., ..rich }), Some(4));
+    assert_eq!(ask(1, 5, rich), Some(0), "no such link");
+    for (from, to) in FERRIES {
+        assert_eq!(ask(from, to, Case { transport: true, ..rich }), None, "ferry {from} to {to}");
+    }
+    assert_eq!(ask(3, 4, Case { gold: 499, transport: true, ..rich }), Some(0x1C07));
+    assert_eq!(ask(3, 4, Case { distance: 600., ..rich }), Some(0x1C13));
+    // Kind 3 is the outfit of a hunter and 2 that of a thief.
+    for (from, to, own, other) in [(171, 173, 3, 2), (172, 174, 2, 3)] {
+        assert_eq!(ask(from, to, Case { suit: Some(own), ..rich }), None);
+        assert_eq!(ask(from, to, Case { suit: Some(own), level: 104, ..rich }), Some(0x1C15));
+        assert_eq!(ask(from, to, Case { suit: Some(own), transport: true, ..rich }), Some(0x1C10));
+        assert_eq!(ask(from, to, Case { suit: Some(other), ..rich }), Some(0x1C2F));
+        assert_eq!(ask(from, to, rich), Some(0x1C2E));
     }
 }
