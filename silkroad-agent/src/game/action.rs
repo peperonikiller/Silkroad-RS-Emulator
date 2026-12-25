@@ -58,7 +58,39 @@ pub(crate) struct PendingBuff {
     due: Duration,
     effect: Support,
 }
-enum Support { Players(support::Cast), Revive(super::revival::Cast) }
+enum Support { Players(support::Cast), Revive(super::revival::Cast), Curse(Curse) }
+
+/// A skill without damage on its way to an enemy. The state lands with the
+/// release, as the damage of an attack does.
+struct Curse { skill: &'static RefSkillData, caster: EntityReference, target: EntityReference }
+
+impl Curse {
+    /// The rules of the request, asked again at the release.
+    fn may_land(&self, actors: &Actors, kinds: &Kinds, positions: &Query<&mut Position>,
+                bag: Option<&crate::comp::inventory::PlayerInventory>) -> bool {
+        let (caster, target) = (self.caster.0, self.target.0);
+        let (Ok(from), Ok(to), Some(bag)) = (positions.get(caster), positions.get(target), bag) else { return false };
+        actors.get(target).is_ok_and(|row| row.1.unique_id == self.target.1.unique_id && !row.5.is_dead())
+            && kinds.get(target).is_ok_and(|(player, monster, ..)| player || monster)
+            && may_attack(caster, target, kinds, positions)
+            && super::attack::check_hands(self.skill, bag).is_ok()
+            && debuff_reach(self.skill, bag.weapon().map(|item| item.reference), from, to) == Reach::Ready
+    }
+
+    fn land(&self, instance: u32, actors: &mut Actors, ids: &ActionIdCounter,
+            collector: &SynchronizationCollector, damage: &mut MessageWriter<DamageReceiveEvent>) {
+        let caster = self.caster.1.unique_id;
+        let Ok((_, victim, _, _, player, hp, _, mut status, ..)) = actors.get_mut(self.target.0) else { return };
+        if player.is_some() { status.note_player_source(caster); }
+        roll_and_apply_debuffs(self.skill, None, caster, &mut status);
+        if is_timed_curse(self.skill) {
+            let token = match ids.next() { 0 => ids.next(), id => id };
+            let curse = build_skill_buff(self.skill, token, hp.max_health, 0);
+            apply_curse(self.target.0, victim.unique_id, caster, &mut status, curse, collector);
+        }
+        damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
+    }
+}
 
 pub(super) fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
               buff: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
@@ -224,7 +256,8 @@ pub(crate) fn handle_action(
     mut actors: Actors,
     time: Res<Time>,
     navmesh: Res<Navmesh>,
-    motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>, Query<&crate::comp::player::PendingReturnScroll>),
+    motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>, Query<&crate::comp::player::PendingReturnScroll>,
+             Query<(), With<super::recovery::Recovery>>),
     mut revival: super::revival::Revival,
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
@@ -243,7 +276,7 @@ pub(crate) fn handle_action(
 ) {
     #[cfg(feature = "riding-horses")]
     let (weapons, rides) = gear;
-    let (mut positions, moving, returns) = motion;
+    let (mut positions, moving, returns, away) = motion;
     let (lookup, kinds, mut damage) = targets;
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
@@ -251,7 +284,8 @@ pub(crate) fn handle_action(
             return false;
         };
         if actor.unique_id != cast.source { return false; }
-        let interrupted = hp.is_dead() || status.is_action_blocked();
+        let interrupted = hp.is_dead() || status.is_action_blocked()
+            || matches!(cast.effect, Support::Curse(_)) && (moving.contains(cast.actor) || away.contains(cast.actor));
         if !interrupted && time.elapsed() < cast.due { return true; }
         let targets=match &cast.effect {
             Support::Players(c) if !interrupted && sight.can_see(cast.actor, c.main) && (!super::devil::spirit_skill(c.skill)
@@ -265,12 +299,14 @@ pub(crate) fn handle_action(
             Support::Players(_) => targets.is_none(),
             Support::Revive(c) => !c.recipients.iter().any(|&target|
                 revival.valid(cast.actor, target, c, &positions, &navmesh)),
+            Support::Curse(c) => away.contains(c.target.0) || !sight.can_see(c.caster.0, c.target.0)
+                || !c.may_land(&actors, &kinds, &positions, weapons.get(cast.actor).ok()),
         };
         let instance = cast.instance;
         let release = if interrupted {
             SkillRelease::Failure { error: 0, instance }
         } else {
-            SkillRelease::Success { instance, target: match &cast.effect {Support::Revive(c)=>c.target,Support::Players(c)=>c.target}, kind: ActionType::None }
+            SkillRelease::Success { instance, target: match &cast.effect {Support::Revive(c)=>c.target,Support::Players(c)=>c.target,Support::Curse(c)=>c.target.1.unique_id}, kind: ActionType::None }
         };
         collector.send_update(Update::update_all(cast.actor, release));
         if !interrupted {
@@ -281,6 +317,7 @@ pub(crate) fn handle_action(
                 Support::Players(c)=>c.release(cast.actor,targets.as_deref().unwrap_or_default(),&mut actors,
                     &action_ids,&collector,&mut pulses),
                 Support::Revive(c)=>revival.release(cast.actor,cast.source,c,&positions,&navmesh,time.elapsed()),
+                Support::Curse(c)=>c.land(instance,&mut actors,&action_ids,&collector,&mut damage),
             }
         }
         finish(cast.actor, &collector);
@@ -398,7 +435,6 @@ pub(crate) fn handle_action(
                 let mut revive=None;
                 let mut friendly=None;
                 let mut approach=None;
-                let mut opponent=false;
                 if let Some(limit)=cap {
                     let Ok((Some(client),actor,..))=actors.get(event.player) else {continue};
                     let uid=match target {ActionTarget::Entity(uid) if *uid!=0=>*uid,_=>actor.unique_id};
@@ -427,7 +463,7 @@ pub(crate) fn handle_action(
                     let main=if uid==actor.unique_id {Some(event.player)} else {find(uid)};
                     let Some(main)=main else {client.reject_action(PerformActionError::InvalidTarget);continue};
                     // A debuff for enemies only. Anything an ally may receive stays support.
-                    opponent=main!=event.player && skill.target.intersects(T::ENEMY_PLAYER)
+                    let opponent=main!=event.player && skill.target.intersects(T::ENEMY_PLAYER)
                         && !skill.target.intersects(T::ALLY|T::PARTY)
                         && kinds.get(main).is_ok_and(|(player,..)|player)
                         && may_attack(event.player,main,&kinds,&positions);
@@ -556,23 +592,11 @@ pub(crate) fn handle_action(
                     id => id,
                 };
 
-                if friendly.is_none() && revive.is_none() && blink.is_none() {
-                    if let Some(e)=find(resolved_target_uid) {
-                        if let Ok((_,victim,_,_,player,hp,_,mut status,..))=actors.get_mut(e) {
-                            if !hp.is_dead() && player.is_some()==opponent {
-                                if opponent {status.note_player_source(caster_uid);}
-                                roll_and_apply_debuffs(skill,None,caster_uid,&mut status);
-                                if is_timed_curse(skill) {
-                                    let token = match action_ids.next() { 0 => action_ids.next(), id => id };
-                                    let curse = build_skill_buff(skill, token, hp.max_health, 0);
-                                    apply_curse(e, victim.unique_id, caster_uid, &mut status, curse, &collector);
-                                }
-                                damage.write(debuff_threat(EntityReference(event.player, caster),
-                                    EntityReference(e, *victim), skill, instance));
-                            }
-                        }
-                    }
-                }
+                let curse = if friendly.is_none() && revive.is_none() && blink.is_none() {
+                    find(resolved_target_uid)
+                        .and_then(|e| actors.get(e).ok().map(|row| EntityReference(e, *row.1)))
+                        .map(|target| Curse { skill, caster: EntityReference(event.player, caster), target })
+                } else { None };
                 if let Ok((Some(client), _, _, _, Some(mut player), ..)) = actors.get_mut(event.player) {
                     player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
                     let delay = skill.timings.preparation_time.saturating_add(skill.timings.cast_time);
@@ -608,6 +632,15 @@ pub(crate) fn handle_action(
                         } else {
                             cast.release(event.player,&recipients,&mut actors,&action_ids,&collector,&mut pulses);
                         }
+                    }
+                    // The client keeps the pose of a wind-up until B071 (00A29A80).
+                    if let Some(curse)=curse {
+                        if delay>0 {
+                            pending.push(PendingBuff{actor:event.player,source:caster_uid,instance,
+                                effect:Support::Curse(curse),due:time.elapsed()+Duration::from_millis(delay.into())});
+                            continue;
+                        }
+                        curse.land(instance,&mut actors,&action_ids,&collector,&mut damage);
                     }
                     finish(event.player, &collector);
                 }

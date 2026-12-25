@@ -1,14 +1,12 @@
 # Skill effects that cost MP and did nothing
 
-Claude · In progress · Official-client compatibility, assigned by the coordinator of the night run of 2026-12-25. Give the audited skills the effect that the 1.696 client describes for them.
+Claude · Handoff · Official-client compatibility, assigned by the coordinator of the night run of 2026-12-25. Give the audited skills the effect that the 1.696 client describes for them.
 
-**Branch and pull request:** `fix/skill-effects`, local only, no pull request
+**Branch and pull request:** `fix/skill-effects`, [draft PR 67](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/67) · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060615194)
 
 **Matching work in the other repository:** none
 
 **Files and packets:** `crates/silkroad-game-base` (`balance.rs`, `bad_status.rs`, `combat_engine.rs`, `skill.rs`), `silkroad-agent/src/game` (`reflect.rs` (new), `action.rs`, `status.rs`, `passive.rs`, `combat_stats.rs`, `damage.rs`, `inventory.rs`), `silkroad-agent/src/agent` (`system.rs`, `component.rs`, `goal.rs`), `silkroad-agent/src/comp/status.rs`, `docs/skill-parity.md`. The layouts of 303D, 30D0, B0BD and B072 stay as they are. 30D2 and 3057 are not touched. The cure code belongs to `fix/cure-pills`.
-
-The claim on GitHub issue 1 is missing: this agent may not write there.
 
 ## Changes
 
@@ -20,6 +18,9 @@ One commit for each audit item. `docs/skill-parity.md`, section "Effects of skil
 - The flower buff starts and ends for observers too.
 - European attack passives raise the damage of the skills that ask for them.
 - Damage on fallen targets, curses on hit and parry rate, returned damage, resistances.
+
+- A curse on an enemy lands with B071 after its cast time. Before, B071 was missing and the caster stayed in the casting pose (found with official clients, skill 8997). The rules are checked again at the release. See "When a curse lands" in `docs/skill-parity.md`.
+- An imbue rolls every state on its own chance. Before, only the first one counted.
 
 Not built: slower attacks under Frostbite and Dull, `reat`, `onff`, `reqc`, attack values other than damage.
 
@@ -33,13 +34,19 @@ On main `ca9c9a0`, Windows, with the packed 1.696 data:
 - Before the rebase, all agent tests: 771 passed, 52 failed: 49 without a database, `packed_quest_routes` without a server configuration, and two quest tests that expect that no item data is loaded, which other ignored tests load.
 - Recovery scenarios `-Closed` and `-MonsterSync` pass. They do not cast the changed skills.
 
-No live check with the official client and none with the Rust client.
+Full run on `ca9c9a0`: 1,028 regular tests, 132 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed.
+
+Official 1.696 clients on the local server, in a build together with the other open branches: Frostbite on a monster shows its icon and the blue body and slows it (speed 35.75), and the rogue sprint raises the speed from 50 to 74 for 15 seconds, seen by another player. Everything else was not checked there. States on players were left out, because the client of a player closed four times after a fire or ice hit, see the open claim about 30D2 and 3057 on issue 54. Rust client: not tested.
+
+The curse release and the imbue states came after these runs. 77 targeted agent tests pass, with the packed data and the real packet registry. The four tests for the two faults fail with the old code. Full run on `a601c4a`, which has both: 1,029 regular tests, 134 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. The fixes are not checked with an official client yet.
 
 ## Next
 
-1. Live check with the official client, two characters: a curse and its icon, Frostbite on a monster and on a player, a blessing in the character window, the flower buff from a second character, a returned hit.
-2. Decide on the inferred numbers in `crates/silkroad-game-base/src/balance.rs`.
-3. `fix/cure-pills` changes `status.rs`, `bad_status.rs` and `comp/status.rs` too. The branch that merges second has to join them.
-4. B0BD carries one more byte for songs and dances (`efta`, client 00DCDA90). The server does not send it, so the client misreads their timer. Read from code, not fixed here.
+1. Official client, two characters: cast 8997 on a player and on a monster, walk right after it, cast again, and watch from the second character. Repeat and walk during the cast.
+2. Live check with the official client, two characters: a curse and its icon, Frostbite on a player, a blessing in the character window, the flower buff from a second character, a returned hit.
+3. Decide on the inferred numbers in `crates/silkroad-game-base/src/balance.rs`.
+4. `fix/cure-pills` changes `status.rs`, `bad_status.rs` and `comp/status.rs` too. The branch that merges second has to join them. For the imbue keep the list `imbue_states` and pass the level of the entry to `apply`.
+5. `feature/stealth` hides players. Its merge has to add `sight.can_see(caster, target)` to the release check of `Support::Curse` in `action.rs`.
+6. B0BD carries one more byte for songs and dances (`efta`, client 00DCDA90). The server does not send it, so the client misreads their timer. Read from code, not fixed here.
 
 No migration. A restart of the agent server is enough.
