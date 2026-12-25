@@ -2,7 +2,7 @@
 
 Claude · Handoff · Official-client compatibility, assigned by the coordinator of the night run of 2026-12-25. Give the audited skills the effect that the 1.696 client describes for them.
 
-**Branch and pull request:** `fix/skill-effects`, local only, no pull request
+**Branch and pull request:** `fix/skill-effects`, [draft PR 67](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/67) · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060615194)
 
 **Matching work in the other repository:** none
 
