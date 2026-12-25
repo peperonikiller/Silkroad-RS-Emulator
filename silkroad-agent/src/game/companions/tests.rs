@@ -369,8 +369,8 @@ async fn a_pet_and_its_bag_are_stored_together() {
     assert_eq!((job, sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap()), ((3, 1), 60));
 }
 
-pub(super) struct Game {
-    pub(super) app: App,
+pub(in crate::game) struct Game {
+    pub(in crate::game) app: App,
     pub(super) runtime: Arc<Runtime>,
 }
 
@@ -396,7 +396,7 @@ impl Game {
     }
 
     /// No systems. Real commits fail: the pool points at a closed port.
-    pub(super) fn bare() -> Self {
+    pub(in crate::game) fn bare() -> Self {
         let runtime = Arc::new(Runtime::new().unwrap());
         let _guard = runtime.enter();
         let pool = sqlx::postgres::PgPoolOptions::new()
@@ -429,7 +429,7 @@ impl Game {
         Self { app, runtime }
     }
 
-    pub(super) fn join(&mut self, id: u32, items: &[(u8, Item)]) -> (Entity, DetachedPeer) {
+    pub(in crate::game) fn join(&mut self, id: u32, items: &[(u8, Item)]) -> (Entity, DetachedPeer) {
         let (connection, peer) = Connection::detached();
         let mut player = Player::for_test(&format!("Player{id}"));
         player.user.id = id as i32;
@@ -456,7 +456,7 @@ impl Game {
         (entity, peer)
     }
 
-    pub(super) fn send<T: Send + Sync + 'static>(&mut self, player: Entity, input: T) {
+    pub(in crate::game) fn send<T: Send + Sync + 'static>(&mut self, player: Entity, input: T) {
         self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
         self.app.update();
     }

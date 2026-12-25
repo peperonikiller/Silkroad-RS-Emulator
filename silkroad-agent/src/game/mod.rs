@@ -38,6 +38,7 @@ use exp::LevelUpEvent;
 
 mod action;
 pub(crate) mod companions;
+pub(crate) mod cures;
 pub(crate) mod jobs;
 pub(crate) mod alchemy;
 pub(crate) mod arena;

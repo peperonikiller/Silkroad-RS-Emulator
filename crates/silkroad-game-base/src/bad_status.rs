@@ -144,6 +144,11 @@ impl BadStatusState {
         self.active.values().map(|s| s.level).collect()
     }
 
+    /// Every active state with its level, by ascending bit.
+    pub fn active(&self) -> impl Iterator<Item = (BadStatusType, u8)> + '_ {
+        self.active.iter().map(|(&kind, entry)| (kind, entry.level))
+    }
+
     /// Hard CC that prevents initiating skills or basic attacks.
     pub fn is_action_blocked(&self) -> bool {
         self.has(BadStatusType::Stun)
