@@ -92,6 +92,7 @@ pub(crate) mod quest;
 pub(crate) mod recovery;
 mod scroll;
 mod spawn;
+pub(crate) mod sets;
 pub(crate) mod spend_item;
 pub(crate) mod starter_gear;
 pub(crate) mod stall;

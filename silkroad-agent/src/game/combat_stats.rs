@@ -26,6 +26,7 @@ pub(crate) fn equipment_bonuses(inventory: Option<&PlayerInventory>) -> BlueBonu
                 effects.absorb(item.magic_options());
             }
         }
+        effects.resist_all(super::sets::Worn::of(inventory).resist());
     }
     effects
 }
@@ -69,18 +70,20 @@ pub(crate) fn compute_player_combat_stats(
     let mastery_lvl = highest_mastery_level(masteries);
     let equipped: Vec<(&silkroad_data::itemdata::RefItemData, u8, u64)> = inventory
         .map(|inv| {
+            let sets = super::sets::Worn::of(inv);
             inv.equipment_items()
                 .filter(|(_, item)| !item.broken())
                 .map(|(_, item)| {
+                    let level = item.upgrade_level().saturating_add(sets.reinforce(item));
                     let variance = super::devil::wire_variance(item);
                     if !item.magic_options().is_empty() && (blue.hit > 0 || blue.parry > 0) {
                         // MATTR_HR and MATTR_ER are item-local percentages.
                         let rates = crate::game::alchemy::stones::bonuses(item.magic_options());
-                        let base = item.reference.bonuses(variance, item.upgrade_level());
+                        let base = item.reference.bonuses(variance, level);
                         mods.hit_rate_flat += (base.hit * f32::from(rates.hit) / 100.).trunc();
                         mods.parry_rate_flat += (base.parry * f32::from(rates.parry) / 100.).trunc();
                     }
-                    (item.reference, item.upgrade_level(), variance)
+                    (item.reference, level, variance)
                 })
                 .collect()
         })
