@@ -149,7 +149,7 @@ pub(crate) fn player_visibility_update(
                     if let Some(flags) = player.preferences.appearance {
                         appearances.push(silkroad_protocol::world::AppearanceUpdate { uid: entity.unique_id, flags });
                     }
-                    let mut state = entity_state_from_agent(agent, dead, status_opt);
+                    let mut state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);
                     if let Some(items)=consumables {
                         if let Some(b)=&items.speed_drug {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
                         if let Some(b)=&items.flower_buff {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
@@ -204,7 +204,7 @@ pub(crate) fn player_visibility_update(
                         entity.unique_id,
                         pos.as_protocol(),
                         spawn_motion(),
-                        entity_state_from_agent(agent, dead, status_opt),
+                        entity_state_from_agent(agent, dead, status_opt, entity.unique_id),
                         // Somehow doesn't matter right now *shrug*
                         InteractOptions::None,
                         monster.rarity,
@@ -237,7 +237,7 @@ pub(crate) fn player_visibility_update(
                         entity.unique_id,
                         position,
                         movement,
-                        entity_state_from_agent(agent, dead, None),
+                        entity_state_from_agent(agent, dead, None, entity.unique_id),
                         InteractOptions::None,
                     )));
                 }
@@ -266,12 +266,13 @@ fn entity_state_from_agent(
     agent: &Agent,
     dead: bool,
     status: Option<&ActiveStatusEffects>,
+    bearer: u32,
 ) -> EntityState {
     let active_buffs = status
         .map(|s| {
             s.buffs
                 .iter()
-                .map(|b| ActiveBuffData::new(b.skill_id, b.token))
+                .map(|b| ActiveBuffData::new(b.skill_id, b.token).owned(b.origin.caster == bearer))
                 .collect()
         })
         .unwrap_or_default();

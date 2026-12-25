@@ -128,7 +128,7 @@ Effects: `odar` absorbs physical (mask 4) or magical (8) damage, `hr` hit rate, 
 
 `odar` was treated as Snow Shield (`dgmp`) before. Every song, scroll or guard with it took MP from its bearer. Now only Snow Shield does.
 
-**B0BD and the buff list of a spawn** carry one more byte for the 139 skills with `efta`: all songs and dances and the group recovery of the cleric. 1 is the own skill, everything else is not. Without it the client read the timer mode as that byte and the first byte of the time left as the timer mode (00DCDA90, 009DF1F0). A skill that stays on has timer mode 1 and no time.
+**B0BD and the buff list of a spawn** carry one more byte for the 139 skills with `efta`: all songs and dances and the group recovery of the cleric. 1 is the own skill, everything else is not. The client draws the music around the player with 1 and the effect of a listener around everybody else (00A20A29). Both packets work alike, only the opening effect is missing for who arrives later (009DCC4D). Without it the client read the timer mode as that byte and the first byte of the time left as the timer mode (00DCDA90, 009DF1F0). A skill that stays on has timer mode 1 and no time.
 
 ### Links (`lnks`)
 
@@ -172,7 +172,7 @@ Two characters, a bard with a harp and a second one, in a party. A third one out
 6. Hit a monster while playing: the song ends.
 7. Warrior: Physical Fence on the second character, let a monster hit it. Both lose health. Cancel the link from each side once.
 8. Ice wall, then let a physical monster hit. No health is lost until the wall breaks.
-9. The third character comes into sight while the song runs, and nobody disconnects.
+9. The third character comes into sight while the song runs, once by walking and once by signing in. It sees the music around the bard, and nobody disconnects.
 
 ## Quests
 

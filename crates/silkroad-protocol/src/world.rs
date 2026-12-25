@@ -703,7 +703,8 @@ pub fn buff_has_role(skill_id: u32) -> bool {
     ROLE_SKILLS.iter().any(|range| range.contains(&skill_id))
 }
 
-/// The client only compares the byte with 1. Without the byte it assumes 2.
+/// The client only compares the byte with 1: 1 draws the effects of the caster,
+/// everything else those of a receiver (00A20A29). Without the byte it assumes 2.
 const OWN_BUFF: u8 = 1;
 const RECEIVED_BUFF: u8 = 2;
 
@@ -712,11 +713,17 @@ const RECEIVED_BUFF: u8 = 2;
 pub struct ActiveBuffData {
     pub id: u32,
     pub token: u32,
+    /// The bearer cast it, as in [`BuffAdded`].
+    pub own: bool,
 }
 
 impl ActiveBuffData {
     pub fn new(id: u32, token: u32) -> Self {
-        ActiveBuffData { id, token }
+        ActiveBuffData { id, token, own: false }
+    }
+
+    pub fn owned(self, own: bool) -> Self {
+        Self { own, ..self }
     }
 }
 
@@ -731,8 +738,7 @@ impl Serialize for ActiveBuffData {
         self.id.write_to(writer, ctx)?;
         self.token.write_to(writer, ctx)?;
         if buff_has_role(self.id) {
-            // The client itself writes 2 into the list of another character (00DDE3E2).
-            RECEIVED_BUFF.write_to(writer, ctx)?;
+            (if self.own { OWN_BUFF } else { RECEIVED_BUFF }).write_to(writer, ctx)?;
         }
         Ok(())
     }
@@ -741,10 +747,7 @@ impl Serialize for ActiveBuffData {
 impl Deserialize for ActiveBuffData {
     fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
         let buff = Self::new(u32::read_from(reader, ctx)?, u32::read_from(reader, ctx)?);
-        if buff_has_role(buff.id) {
-            u8::read_from(reader, ctx)?;
-        }
-        Ok(buff)
+        Ok(buff.owned(buff_has_role(buff.id) && u8::read_from(reader, ctx)? == OWN_BUFF))
     }
 }
 
@@ -1601,16 +1604,18 @@ mod tests {
     fn a_spawn_lists_songs_with_their_role_byte() {
         let context = SerdeContext::default();
         let mut bytes = BytesMut::new();
-        for (id, token) in [(9746, 5), (7212, 6)] {
-            let buff = ActiveBuffData::new(id, token);
+        for (id, token, own) in [(9746, 5, true), (9746, 7, false), (7212, 6, true)] {
+            let buff = ActiveBuffData::new(id, token).owned(own);
             let before = bytes.len();
             buff.write_to(&mut bytes, &context).unwrap();
             assert_eq!(bytes.len() - before, buff.byte_size());
         }
-        assert_eq!(bytes.as_ref(), [0x12, 0x26, 0, 0, 5, 0, 0, 0, 2, 0x2c, 0x1c, 0, 0, 6, 0, 0, 0]);
+        assert_eq!(bytes.as_ref(), [
+            0x12, 0x26, 0, 0, 5, 0, 0, 0, 1, 0x12, 0x26, 0, 0, 7, 0, 0, 0, 2, 0x2c, 0x1c, 0, 0, 6, 0, 0, 0,
+        ]);
         let mut rest = Cursor::new(&bytes);
-        let read: Vec<_> = (0..2).map(|_| ActiveBuffData::read_from(&mut rest, &context).unwrap()).map(|b| (b.id, b.token)).collect();
-        assert_eq!(read, [(9746, 5), (7212, 6)]);
+        let read: Vec<_> = (0..3).map(|_| ActiveBuffData::read_from(&mut rest, &context).unwrap()).map(|b| (b.id, b.token, b.own)).collect();
+        assert_eq!(read, [(9746, 5, true), (9746, 7, false), (7212, 6, false)]);
     }
 
     #[test]

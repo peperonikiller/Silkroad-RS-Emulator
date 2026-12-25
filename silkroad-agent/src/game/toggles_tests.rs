@@ -112,6 +112,32 @@ fn a_song_reaches_the_party_in_range_and_everybody_near_sees_whose_it_is() {
     assert_eq!((effects(&app, near), shown(&watcher)), (vec![(9746, true)], vec![(2, 9746, false)]));
 }
 
+/// The client draws the music around the player whose list says that the song is their own.
+#[test]
+fn who_arrives_during_a_song_is_told_whose_it_is() {
+    use silkroad_protocol::spawn::{EntityTypeSpawnData, GroupEntitySpawnData, GroupSpawnDataContent};
+    let mut app = stage();
+    app.init_resource::<crate::chat::guild_extras::Plates>().init_resource::<crate::chat::guild::Directory>();
+    let (bard, _p1) = player(&mut app, 1, 0, field(0.));
+    let (member, _p2) = player(&mut app, 2, 0, field(0.));
+    group(&mut app, &[bard, member]);
+    switch_on(&mut app, bard, fixed(guard(20)), 50);
+    step(&mut app, 10);
+    let (late, peer) = player(&mut app, 3, 0, field(5.));
+    app.world_mut().get_mut::<Visibility>(late.0).unwrap().added_entities = vec![bard, member];
+    app.world_mut().run_system_once(crate::game::visibility::player_visibility_update).unwrap();
+    let lists: Vec<_> = std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| packet.as_packet::<GroupEntitySpawnData>().cloned())
+        .flat_map(|spawns| spawns.content)
+        .filter_map(|spawn| match spawn {
+            GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::Character { unique_id, entity_state, .. } } =>
+                Some((unique_id, entity_state.active_buffs.iter().map(|buff| (buff.id, buff.own)).collect::<Vec<_>>())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lists, [(1, vec![(9746, true)]), (2, vec![(9746, false)])]);
+}
+
 #[test]
 fn upkeep_is_paid_every_five_seconds_until_the_mp_is_gone() {
     let mut app = stage();
