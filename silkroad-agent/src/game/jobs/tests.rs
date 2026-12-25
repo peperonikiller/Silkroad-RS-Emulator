@@ -355,6 +355,9 @@ fn a_new_dress_replaces_the_character_for_everybody_who_sees_it() {
     let world = game.app.world();
     let dress = dresses.get(world, actor).unwrap();
     assert_eq!((dress.side(), dress.alias()), (Some(JobType::Thief), Some("Al")));
+    assert_eq!(dress.public_name("Real"), "*Al");
+    assert_eq!(dresses.get(world, near).unwrap().public_name("Real"), "Real");
+    assert_eq!(public_name("Real", Some("*Al")), "*Al");
     assert_eq!(dresses.get(world, near).unwrap().alias(), None);
 }
 
@@ -455,4 +458,23 @@ fn no_outfit_is_put_on_at_the_open_guild_storage() {
     assert!(wear(&mut game));
     game.app.world_mut().entity_mut(player).insert(GuildStorage::for_test(9, AccountChest::default()));
     assert!(!wear(&mut game));
+}
+
+#[test]
+fn party_compatibility_follows_the_worn_side_not_the_registered_job() {
+    let mut world = World::new();
+    let mut actor = |items: &[(u8, Item)]| world.spawn((career(Some("Alias")), main_bag(items))).id();
+    let civilian = actor(&[]);
+    let carried = actor(&[(17, outfit(7))]);
+    let hunter = actor(&[(8, outfit(7))]);
+    let other_hunter = actor(&[(8, outfit(3))]);
+    let thief = actor(&[(8, outfit(2))]);
+    let mut state = bevy::ecs::system::SystemState::<Sides>::new(&mut world);
+    let sides = state.get(&world).unwrap();
+    assert!(sides.same(civilian, carried));
+    assert!(sides.same(hunter, other_hunter));
+    assert!(!sides.same(thief, hunter));
+    assert!(!sides.same(hunter, carried));
+    assert!(!sides.same(civilian, thief));
+    assert_eq!(OUTFIT, slot(8));
 }

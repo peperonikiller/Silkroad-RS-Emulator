@@ -105,7 +105,7 @@ pub(super) fn replicate(
                     if viewer == entity {
                         active.open_window(client, pet, player, scroll);
                     }
-                    client.send(active.spawn(pet, dress.alias().unwrap_or(&player.character.name)));
+                    client.send(active.spawn(pet, &dress.public_name(&player.character.name)));
                 }
             } else if active.viewers.contains(&viewer) {
                 client.send(EntityDespawn::new(active.object.unique_id));

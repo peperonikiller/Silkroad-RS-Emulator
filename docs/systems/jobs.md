@@ -10,7 +10,7 @@ Switches under `[game.systems]`, all on by default:
 
 Migration: `20261227000004_jobs.sql`. The two later systems need no new one. Code: `silkroad-agent/src/game/jobs/`, `silkroad-agent/src/game/companions/` (`raid.rs`, `cargo.rs`) and `crates/silkroad-protocol/src/jobs.rs`.
 
-A hunter or thief can take an alias, wear the job outfit, be promoted and leave the job. Others see the alias instead of the name while the outfit is worn. Selling trade goods gives job experience. Thieves and hunters may fight outside towns, and a destroyed transport drops its goods. Investments and target trades are refused.
+A hunter or thief can take an alias, wear the job outfit, be promoted and leave the job. While the outfit is worn, nearby players and party members see `*alias`. The job record retains the unprefixed alias. Selling trade goods gives job experience. Thieves and hunters may fight outside towns, and a destroyed transport drops its goods. Investments and target trades are refused.
 
 Nothing here has been tried with the official client yet.
 
@@ -108,16 +108,25 @@ How goods stay single:
 
 ## Merchants of the trade
 
-The client has the models, names and shop lists of the merchants 42904 to 42914, but its position file places none of them. So before this change nobody could buy a transport or goods. `jobs/merchants.rs` places them when the server starts, each beside the merchant whose part it took over:
+Keep the NPCs from `npcpos.txt`. The server never places a second trade merchant next to one of them. The NPC on the server retains its identity, target UID, coordinates, quest links and dialogue options.
 
-| Merchant | Beside |
-| --- | --- |
-| Trade goods 42907 to 42913 | The former goods merchants `*_SPECIAL` of the seven towns |
-| Transports for hunters 42905 | The seven `*_COMMERCE1` |
-| Transports for thieves 42906 | The seven `*_COMMERCE2` |
-| Buyer of stolen goods 42914 | `NPC_TD_THIEF_BUY`, `NPC_SD_T_AREA_THIEF`, `NPC_AR_THIEF`. Only with `job_robbery` |
+Ghidra confirmed the union president names `NPC_SD_M_AREA_HUNTER` and `NPC_SD_T_AREA_THIEF` in the 1.696 menu code at 00D1C8DC. The alias sender at 00D413B0 uses action 2 of 7533. The local REA resource report identifies the matching executable. It does not establish menu behavior.
 
-42904 is left out. It belongs to the former traders. Each new merchant needs free ground that can be walked to from its neighbour. A position in the client's file always wins.
+The local 1.696 shop groups bind different products to different model references. The server chooses a shop model for each viewer and uses the same mapping for checkout. This mapping is a local compatibility choice pending live verification.
+
+| Existing NPC | Without a suit | With a matching suit |
+| --- | --- | --- |
+| Hunter and Thief outfit merchants | Original outfit catalog | 42905 for Hunter or 42906 for Thief |
+| Seven regional specialty merchants | Ordinary dialogue | Local goods catalog 42907–42913 for Hunters |
+| Three buyers in thief areas | Ordinary dialogue | Stolen goods buyer 42914 for Thieves with robbery enabled |
+
+When robbery is disabled, Thieves can use the specialty merchants. The character record supports Hunter and Thief. Trading is a merchant activity. The old Trader model 42904 and legacy Trader suits remain excluded.
+
+### Suits and parties
+
+Only the Special equipment slot (8) activates a suit. A bag item does not count. A party prevents changing outfits. Invitations and recruitment check the worn side again at acceptance. Different tiers of the same profession are compatible. Two civilians can still form a party.
+
+The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rating, parry, physical defense or magical defense. Do not add a flat bonus. A stored trade magic option contributes through the existing equipment calculation while worn. The regression uses a synthetic +1 strength option and verifies removal. It does not establish that shop suits ship with this option.
 
 ## Local choices
 
@@ -130,7 +139,6 @@ The client has the models, names and shop lists of the merchants 42904 to 42914,
 | Outfits of the former traders | Cannot be put on. The client gives them no side |
 | Experience for goods | Ten units count like one collected item of the job quests, at the seller's job level. A full donkey at level 1 gives 160 for ten units |
 | Experience for kills | None, until a daily limit is decided |
-| Places of the trade merchants | 25 to 60 units beside the neighbour in the table above |
 | Health of a transport | From the character data, full at every summon. It does not heal. Its defence is that of a creature of its level |
 | Kits for a transport | One of a kind per second |
 | Dismissal after a hit | Refused for 20 seconds |
@@ -144,7 +152,7 @@ The client has the models, names and shop lists of the merchants 42904 to 42914,
 - **Class and tier in 3541.** Nothing says how a class is earned.
 - **Twenty seconds after a fight.** The client has a message for it (`1848`). The server does not record when a fight ended.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0, for the own character and for others.
-- The party window and every chat channel still use the real name.
+- Chat and mail continue to use the account character name where required.
 - An alias with letters outside ASCII gets no answer, because the client sends it in its own code page.
 
 ## Test with the official client
@@ -154,10 +162,10 @@ The client has the models, names and shop lists of the merchants 42904 to 42914,
 3. Take an alias at the trader. Try to take another one. It must fail. Try the same alias with the other account. Try the name of another character.
 4. Put on the outfit in town. A second player must see the alias, the right level and no guild. The player must stay visible and be able to walk.
 5. Teleport and log in again with the outfit on. Check the job window and the name.
-6. Try a party and a trade with a player without an outfit. Both must fail.
+6. Invite a civilian and the opposing job. Both must fail. Invite a different tier of the same job and verify the starred alias. Try equipping while in a civilian party and changing suits while in a job party. Both must fail.
 7. Take the outfit off and put it on again at once. The client must show the ten minute message.
 8. Set the job level to 40 in the database, log in, and ask for a promotion with too little gold and with enough.
-9. For the trade: buy a transport and goods at the new merchants of a town. Check that each merchant can be reached and that its window opens. This is the least certain step.
+9. Compare the same merchant from two characters, one dressed and one undressed. Check both catalogs, target UID, transport purchase, local goods, and the buyer in a thief den. Verify one NPC per original location.
 10. Sell the goods in the same town. There is no job experience. Sell some in another town. The job window must show the gain, and the right level after a new login.
 11. As a thief, attack a hunter and then the transport outside a town. Select the transport and check its health bar. Try the same in a town, without the outfit and as another hunter. All three must fail.
 12. Destroy the transport. The goods must show the alias of their owner. Take one without a transport and one with a transport. Check the window of the transport and its counts.
@@ -169,7 +177,6 @@ The client has the models, names and shop lists of the merchants 42904 to 42914,
 
 | Question | Recommended default |
 | --- | --- |
-| Are the places of the trade merchants right? | Keep them until somebody knows the original ones |
 | Are the amounts of job experience right? | Keep them, they are low |
 | Should kills give job experience? | No, until there is a daily limit |
 | Should a trade earn gold? Goods cost 10000 and sell for 5000 everywhere, so a trade costs money and only a thief earns | Yes, a small profit for long routes. It needs a price table from the owner |

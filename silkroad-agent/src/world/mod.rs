@@ -205,9 +205,6 @@ impl Plugin for WorldPlugin {
         let job_quests = systems.jobs && systems.companions && systems.job_progress;
         let starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
         let navmesh = Navmesh::from(navmesh);
-        if systems.jobs && systems.companions {
-            crate::game::jobs::merchants::place(&mut npcs, &navmesh, systems.job_robbery);
-        }
         npcs.retain(|spawn| !effective_disabled_regions.contains(&spawn.region));
         app.insert_resource(LootResource::new(loot_tables))
             .insert_resource(starter_quests)

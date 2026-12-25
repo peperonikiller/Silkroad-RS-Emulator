@@ -226,6 +226,7 @@ impl Parties {
 
 #[derive(QueryData)]
 pub(crate) struct PartyPeer {
+    career: Option<&'static super::jobs::Career>,
     pub(super) entity: Entity,
     pub(super) client: &'static Client,
     pub(super) player: &'static Player,
@@ -292,7 +293,10 @@ impl PartyPeerItem<'_, '_> {
         PartyMember {
             mask: 0xff,
             uid: self.object.unique_id,
-            name: self.player.character.name.clone(),
+            name: super::jobs::public_name(
+                &self.player.character.name,
+                self.career.filter(|career| career.worn().is_some()).and_then(|career| career.alias()),
+            ),
             model: self.object.ref_id,
             level: display.level,
             vitals: display.vitals,

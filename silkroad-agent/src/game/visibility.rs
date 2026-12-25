@@ -100,7 +100,8 @@ pub(crate) fn player_visibility_update(
     plates: Res<crate::chat::guild_extras::Plates>,
     guilds: Res<crate::chat::guild::Directory>,
     parties: Res<super::party::Parties>,
-    mut query: Query<(Entity, &Client, &GameEntity, &Player, &mut Visibility), Without<Recovery>>,
+    settings: Option<Res<crate::config::GameConfig>>,
+    mut query: Query<(Entity, &Client, &GameEntity, &Player, &mut Visibility, super::jobs::Dress), Without<Recovery>>,
     lookup: Query<
         (
             &Position,
@@ -122,7 +123,7 @@ pub(crate) fn player_visibility_update(
         (Without<Invisible>, Without<Recovery>),
     >,
 ) {
-    for (viewer, client, player, account, mut visibility) in query.iter_mut() {
+    for (viewer, client, player, account, mut visibility, viewer_dress) in query.iter_mut() {
         let mut spawns = Vec::new();
         let mut appearances = Vec::new();
         for reference in visibility.added_entities.iter() {
@@ -188,7 +189,7 @@ pub(crate) fn player_visibility_update(
                         pos.as_protocol(),
                         spawn_motion(),
                         state,
-                        dress.alias().unwrap_or(&player.character.name).to_owned(),
+                        dress.public_name(&player.character.name),
                         PlayerKillState::None,
                         guild_name,
                         guild_information,
@@ -227,8 +228,12 @@ pub(crate) fn player_visibility_update(
                     let mut position = pos.as_protocol();
                     position.heading = npc.raw_heading;
                     let movement = EntityMovementState::standing(MovementType::Running, 0, npc.raw_heading);
+                    let model = settings.as_ref().filter(|c| c.systems.jobs && c.systems.companions)
+                        .map_or(entity.ref_id, |c| super::jobs::merchants::catalog(
+                            entity.ref_id, viewer_dress.side(), c.systems.job_robbery,
+                        ));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::npc(
-                        entity.ref_id,
+                        model,
                         entity.unique_id,
                         position,
                         movement,

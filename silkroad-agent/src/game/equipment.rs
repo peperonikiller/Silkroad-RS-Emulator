@@ -729,4 +729,34 @@ mod tests {
         assert_eq!(inv.get_item_at(slot(1)).unwrap().reference.common.ref_id, 3643);
         assert_eq!(inv.get_item_at(slot(18)).unwrap().durability(), 0);
     }
+
+    #[test]
+    #[ignore = "requires local 1.696 Media.pk2"]
+    fn job_suits_use_special_slot_and_only_apply_stored_bonuses_while_worn() {
+        use crate::game::combat_stats::equipment_bonuses;
+        use crate::world::{WorldData, BLOWFISH_KEY};
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), BLOWFISH_KEY,
+        ).unwrap();
+        WorldData::load_data_from(&media).unwrap();
+        let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+        for id in [35723, 35729] {
+            let mut inv = PlayerInventory::for_test(32);
+            let mut suit = Item {
+                reference: WorldData::items().find_id(id).unwrap(),
+                type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+                variance: Some(0), magic: [0; 11], advanced: 0, sockets: [-1; 3],
+            };
+            // Synthetic stored MATTR_TRADE_STR. The shop's plain suit has no magic.
+            suit.magic[0] = (1u64 << 32) | 393;
+            inv.set_item(slot(17), suit).unwrap();
+            assert_eq!(equipment_bonuses(Some(&inv)).strength, 0);
+            assert!(plan_move(&mut inv, who, slot(17), slot(1), 1).is_err());
+            plan_move(&mut inv, who, slot(17), slot(8), 1).unwrap();
+            assert_eq!(inv.get_item_at(slot(8)).unwrap().reference.common.ref_id, id);
+            assert_eq!(equipment_bonuses(Some(&inv)).strength, 1);
+            plan_move(&mut inv, who, slot(8), slot(17), 1).unwrap();
+            assert_eq!(equipment_bonuses(Some(&inv)).strength, 0);
+        }
+    }
 }

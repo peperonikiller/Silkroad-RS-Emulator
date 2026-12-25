@@ -67,6 +67,7 @@ pub(crate) fn player_update_target(
         &Leveled,
         Option<&mut AccountChest>,
         Has<OpenShop>,
+        super::jobs::Dress,
     )>,
     mut cmd: Commands,
     lookup: Res<EntityLookup>,
@@ -94,7 +95,7 @@ pub(crate) fn player_update_target(
     let opening: Vec<_> = talks.read().filter(|e| transfers_menu(e.input.option))
         .map(|e| (e.player, e.input.unique_id)).collect();
     for event in reader_target.read() {
-        let Ok((entity, client, pos, _, level, chest, _)) = query.get_mut(event.player) else {
+        let Ok((entity, client, pos, _, level, chest, _, dress)) = query.get_mut(event.player) else {
             continue;
         };
 
@@ -164,6 +165,9 @@ pub(crate) fn player_update_target(
                     },
                     (_, _, Some(npc), _) => {
                         let mut mask = npc.option_mask;
+                        if let Some(model) = model {
+                            mask = super::jobs::merchants::menu(mask, model.ref_id, dress.side(), settings.systems.job_robbery);
+                        }
                         if !settings.systems.renaming {
                             mask &= !silkroad_protocol::renaming::NPC_MENU_MASK;
                         }
@@ -206,7 +210,7 @@ pub(crate) fn player_update_target(
     }
 
     for event in reader_untarget.read() {
-        let Ok((entity, client, _, current_target, _, chest, shopping)) = query.get_mut(event.player) else {
+        let Ok((entity, client, _, current_target, _, chest, shopping, _)) = query.get_mut(event.player) else {
             continue;
         };
 
@@ -263,13 +267,15 @@ pub(crate) fn open_npc_shop(
         Option<&mut AccountChest>,
         Option<&QuestSession>,
         Option<&ShopTransition>,
+        super::jobs::Dress,
     )>,
-    npcs: Query<(&Position, &NPC)>,
+    npcs: Query<(&Position, &NPC, Option<&GameEntity>)>,
+    settings: Option<Res<crate::config::GameConfig>>,
     lookup: Res<EntityLookup>,
     mut cmd: Commands,
 ) {
     for event in requests.read() {
-        let Ok((client, position, player, health, target, mut chest, quests, transition)) = players.get_mut(event.player) else {
+        let Ok((client, position, player, health, target, mut chest, quests, transition, dress)) = players.get_mut(event.player) else {
             continue;
         };
         cmd.entity(event.player).try_remove::<(OpenShop, ShopTransition)>();
@@ -295,14 +301,16 @@ pub(crate) fn open_npc_shop(
             client.send(NpcTalkResponse::Failure { error: 0 });
             continue;
         };
-        let Ok((npc_pos, npc)) = npcs.get(entity) else {
+        let Ok((npc_pos, npc, model)) = npcs.get(entity) else {
             client.send(NpcTalkResponse::Failure { error: 0 });
             continue;
         };
         if player.character.state != silkroad_game_base::SpawningState::Finished
             || health.is_dead()
             || npc_pos.gap_to(position) >= MAX_TARGET_DISTANCE
-            || !has_option(npc.option_mask, option)
+            || !has_option(model.map_or(npc.option_mask, |m| super::jobs::merchants::menu(
+                npc.option_mask, m.ref_id, dress.side(), settings.as_ref().is_some_and(|c| c.systems.job_robbery),
+            )), option)
             || (option == silkroad_protocol::world::NPC_OPTION_TALK_START && quests.is_none_or(QuestSession::busy))
             || (option == NPC_SHOP_OPTION && npc.menu != NpcMenu::Shop)
         {
