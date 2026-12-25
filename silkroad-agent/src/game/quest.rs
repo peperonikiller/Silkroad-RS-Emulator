@@ -37,6 +37,7 @@ use silkroad_data::quest::{QuestCategory, QuestDefinition};
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{ObjectConsumable, ObjectItem, ObjectType};
 use silkroad_game_base::{Inventory, Item, ItemTypeData, LocalPosition, MainInventorySlot, Race, SpawningState, Stats};
+use silkroad_protocol::companions::BagItemUpdate;
 use silkroad_protocol::inventory::{
     InventoryOperationError, InventoryOperationResult, StorageExpansionUpdate,
 };
@@ -814,6 +815,13 @@ impl InventoryPlan {
 
     fn apply(self, inventory: &mut PlayerInventory, client: &Client) {
         for change in &self.slots {
+            // Fewer of the same item. As a gain the client prints "-1 pieces gained".
+            if let (Some((old, before)), Some((new, after))) = (change.before, change.after) {
+                if old == new && after < before {
+                    client.send(BagItemUpdate::amount(change.slot, after));
+                    continue;
+                }
+            }
             if change.before.is_some() && change.before.map(|(id, _)| id) != change.after.map(|(id, _)| id) {
                 client.send(InventoryOperationResult::success_remove_item(change.slot));
             }

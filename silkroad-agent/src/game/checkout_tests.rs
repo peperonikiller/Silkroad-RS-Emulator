@@ -403,7 +403,7 @@ async fn six_sales_middle_buyback_rolls_back_and_retries_once() -> Result<(), sq
     for slot in 17..=22 {
         let mut sale = Draft::new(&bag, gold);
         let reply = merchant::trade(
-            &mut sale.debits, &mut sale.inventory, &mut sale.gold, 2003,
+            &mut sale, 2003,
             InventoryOperationRequest::SellItem { slot, amount: 1, npc_unique_id: 42 },
         ).unwrap();
         assert!(matches!(reply, InventoryOperationResponseData::SellItem { buyback_slot, .. }
@@ -687,9 +687,7 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
         let (mut inv, gold) = players.get_mut(e).unwrap();
         let mut sale = Draft::new(&inv, *gold);
         let reply = merchant::trade(
-            &mut sale.debits,
-            &mut sale.inventory,
-            &mut sale.gold,
+            &mut sale,
             2003,
             InventoryOperationRequest::SellItem {
                 slot: 17,

@@ -347,9 +347,7 @@ pub(crate) fn handle_inventory_input(
                         let before = draft.gold.amount();
                         super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
-                        merchant::trade(
-                            &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
-                        )
+                        merchant::trade(&mut draft, shop, event.input.data)
                         .and_then(|reply| {
                             draft.tax = treasury.taxes.collect(event.player, shop, amount, before, &mut draft.gold)?;
                             Ok(reply)

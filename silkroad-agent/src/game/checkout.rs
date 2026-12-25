@@ -173,9 +173,14 @@ impl Draft {
 
     /// Show a bag slot after something was taken from it.
     pub(in crate::game) fn show_rest(&mut self, slot: MainInventorySlot) {
+        self.show_left(slot, self.inventory.get_item_at(slot).map(|item| item.stack_size()));
+    }
+
+    /// The same with the amount that is left of the stack.
+    pub(in crate::game) fn show_left(&mut self, slot: MainInventorySlot, left: Option<u16>) {
         let raw = slot.as_raw();
-        match self.inventory.get_item_at(slot) {
-            Some(item) => self.amounts.push(BagItemUpdate::amount(raw, item.stack_size())),
+        match left {
+            Some(amount) => self.amounts.push(BagItemUpdate::amount(raw, amount)),
             None => self.debits.push(InventoryOperationResult::success_remove_item(raw)),
         }
     }

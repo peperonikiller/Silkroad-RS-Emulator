@@ -3,7 +3,7 @@
 use super::*;
 use crate::world::ShopOffer;
 use silkroad_data::itemdata::RefItemData;
-use silkroad_protocol::inventory::{ExpendableItemContentData, InventoryOperationError as Error, ItemContentData};
+use silkroad_protocol::inventory::InventoryOperationError as Error;
 use silkroad_protocol::world::NPC_MENU_BIT_SHOP;
 
 pub(in crate::game) fn shop_id(
@@ -166,21 +166,15 @@ impl Purchase {
         self,
         inventory: &mut Inventory,
         gold: &mut GoldPouch,
-        mut send: impl FnMut(InventoryOperationResult),
+        mut paid: impl FnMut(MainInventorySlot, Option<u16>),
     ) -> (u16, Vec<u8>) {
         for (slot, after) in self.debits {
             if let Some(item) = after {
                 inventory.put_item_at(slot, item).expect("validated payment slot");
-                send(InventoryOperationResult::success_gain_item(
-                    slot.into(),
-                    ItemContentData::new_expendable(
-                        item.reference.ref_id(),
-                        ExpendableItemContentData::new(item.stack_size()),
-                    ),
-                ));
+                paid(slot, Some(item.stack_size()));
             } else {
                 inventory.remove_from_slot(slot);
-                send(InventoryOperationResult::success_remove_item(slot.into()));
+                paid(slot, None);
             }
         }
         for &destination in &self.destinations {
@@ -244,9 +238,7 @@ pub(super) fn buyback(
 }
 
 pub(super) fn trade(
-    debits: &mut Vec<InventoryOperationResult>,
-    inventory: &mut PlayerInventory,
-    gold: &mut GoldPouch,
+    draft: &mut checkout::Draft,
     shop: u32,
     request: InventoryOperationRequest,
 ) -> Result<InventoryOperationResponseData, Error> {
@@ -254,8 +246,13 @@ pub(super) fn trade(
         InventoryOperationRequest::BuyItem { tab, slot, amount, .. } => {
             let offer = WorldData::get_npc_shop_item(shop, tab, slot).ok_or(Error::InvalidTarget)?;
             let reference = WorldData::items().find_id(offer.item_id).ok_or(Error::InvalidTarget)?;
-            let plan = Purchase::plan(inventory, gold.amount(), offer, reference, amount)?;
-            let (reply_amount, destinations) = plan.apply(inventory, gold, |packet| debits.push(packet));
+            let plan = Purchase::plan(&draft.inventory, draft.gold.amount(), offer, reference, amount)?;
+            let mut paid = Vec::new();
+            let (reply_amount, destinations) =
+                plan.apply(&mut draft.inventory, &mut draft.gold, |slot, left| paid.push((slot, left)));
+            for (slot, left) in paid {
+                draft.show_left(slot, left);
+            }
             Ok(InventoryOperationResponseData::buy_item(tab, slot, reply_amount, destinations))
         },
         InventoryOperationRequest::SellItem {
@@ -263,12 +260,12 @@ pub(super) fn trade(
             amount,
             npc_unique_id,
         } => {
-            let sale = sell(inventory, gold, slot, amount)?;
+            let sale = sell(&mut draft.inventory, &mut draft.gold, slot, amount)?;
             Ok(InventoryOperationResponseData::sell_item(
                 slot,
                 amount,
                 npc_unique_id,
-                record_sale(inventory, sale),
+                record_sale(&mut draft.inventory, sale),
             ))
         },
         _ => Err(Error::InvalidTarget),
@@ -563,7 +560,7 @@ pub(super) mod tests {
         assert!(Purchase::plan(&inv, gold.amount(), &offer, item, 2).is_err());
         assert!(inv.changes().is_empty());
         let plan = Purchase::plan(&inv, gold.amount(), &offer, item, 1).unwrap();
-        assert_eq!(plan.apply(&mut inv, &mut gold, |_| unreachable!()), (1, vec![17]));
+        assert_eq!(plan.apply(&mut inv, &mut gold, |_, _| unreachable!()), (1, vec![17]));
         assert_eq!(gold.amount(), 505);
         assert!(Purchase::plan(&inv, gold.amount(), &offer, item, 1).is_err());
         let purchased = inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap();
@@ -597,18 +594,10 @@ pub(super) mod tests {
         let mut gold = GoldPouch::new(100);
         let plan = Purchase::plan(&inventory, gold.amount(), &offer(), stack(1, 1, None).reference, 2).unwrap();
         let mut updates = Vec::new();
-        let result = plan.apply(&mut inventory, &mut gold, |update| updates.push(update));
+        let result = plan.apply(&mut inventory, &mut gold, |slot, left| updates.push((u8::from(slot), left)));
         assert_eq!(result, (2, vec![17, 19]));
         assert_eq!(gold.amount(), 40);
-        assert_eq!(updates.len(), 3);
-        assert!(matches!(
-            updates[0],
-            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 17, reason: 0 })
-        ));
-        assert!(matches!(
-            updates[2],
-            InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 19, reason: 0 })
-        ));
+        assert_eq!(updates, [(17, None), (18, Some(6)), (19, None)]);
         let at = |raw| {
             inventory
                 .get_item_at(inventory.slot_from_raw(raw).unwrap())
@@ -663,15 +652,25 @@ pub(super) mod tests {
         assert_eq!(inv.items().map(|(_, item)| item.stack_size()).sum::<u16>(), 10);
     }
 
+    #[test]
+    fn paid_tokens_are_never_announced_as_gained() {
+        fixed_package_payment();
+    }
+
     pub(in crate::game::inventory) fn fixed_package_payment() -> (PlayerInventory, checkout::Draft) {
         let mut inv = PlayerInventory::for_test(20);
         bag(&mut inv, 17, stack(2, 6, None));
         bag(&mut inv, 18, stack(3, 4, None));
         let mut draft = checkout::Draft::new(&inv, GoldPouch::new(100));
         let plan = Purchase::plan(&inv, 100, &offer(), stack(1, 1, None).reference, 2).unwrap();
-        let delivered = plan.apply(&mut draft.inventory, &mut draft.gold, |msg| draft.debits.push(msg));
+        let mut paid = Vec::new();
+        let delivered = plan.apply(&mut draft.inventory, &mut draft.gold, |slot, left| paid.push((slot, left)));
+        paid.into_iter().for_each(|(slot, left)| draft.show_left(slot, left));
         assert_eq!(delivered, (2, vec![17, 19]));
-        assert_eq!(draft.debits.len(), 2);
+        // One stack is used up. The rest of the other is not a gain.
+        let left = draft.inventory.get_item_at(draft.inventory.slot_from_raw(18).unwrap()).unwrap().stack_size();
+        assert_eq!(draft.debits.len(), 1);
+        assert_eq!(draft.amounts, [silkroad_protocol::companions::BagItemUpdate::amount(18, left)]);
         (inv, draft)
     }
 
@@ -688,7 +687,7 @@ pub(super) mod tests {
         ));
         assert!(inventory.changes().is_empty());
         let plan = Purchase::plan(&inventory, 100, &offer, item.reference, 1).unwrap();
-        assert_eq!(plan.apply(&mut inventory, &mut gold, |_| unreachable!()), (1, vec![18]));
+        assert_eq!(plan.apply(&mut inventory, &mut gold, |_, _| unreachable!()), (1, vec![18]));
         assert_eq!(gold.amount(), 70);
         for (raw, n) in [(17, 15), (18, 100)] {
             assert_eq!(inventory.get_item_at(inventory.slot_from_raw(raw).unwrap()).unwrap().stack_size(), n);
@@ -704,7 +703,7 @@ pub(super) mod tests {
         let offer = ShopOffer { units: 1, gold: 2, tokens: vec![], ..offer() };
         for (amount, expected) in [(10, (240, vec![17])), (12, (12, vec![18]))] {
             let plan = Purchase::plan(&inventory, gold.amount(), &offer, item.reference, amount).unwrap();
-            assert_eq!(plan.apply(&mut inventory, &mut gold, |_| unreachable!()), expected);
+            assert_eq!(plan.apply(&mut inventory, &mut gold, |_, _| unreachable!()), expected);
         }
         assert_eq!(gold.amount(), 56);
         for (raw, n) in [(17, 240), (18, 12)] {
