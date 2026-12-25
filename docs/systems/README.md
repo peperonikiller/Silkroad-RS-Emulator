@@ -18,7 +18,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md) |
 | Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md) |
 | Events | [Overview](events.md) |
-| Not built, layouts only | [Mercenaries](mercenaries.md), [Egypt temple](egypt-temple.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
+| Not built, layouts only | [Energy of life](energy-of-life.md), [Mercenaries](mercenaries.md), [Egypt temple](egypt-temple.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
 | Single requests | [Request identification](request-identification.md) |
 | Item effects | [Set effects](set-effects.md), [Devil's Spirit and its scrolls](../devil-spirit.md) |
 

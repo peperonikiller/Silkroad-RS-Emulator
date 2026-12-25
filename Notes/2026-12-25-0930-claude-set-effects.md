@@ -12,6 +12,7 @@ Claude · In progress · Priority: official-client compatibility, items sold in 
 
 - Set effects from `refsetitemgroup.txt` and `refmagicoptgroup.txt`: extra enhancement levels for the pieces of the set, and resistance against all bad statuses. Only the highest step that is reached counts. See [set effects](../docs/systems/set-effects.md).
 - Awakening Enhancement Scroll 39738: 1 to 10 extra levels for three hours on an awakened spirit in the bag, up to +10. The scroll and the spirit are stored in one transaction. The levels live in the first socket word of the spirit, so there is no migration. See [Devil's Spirit](../docs/devil-spirit.md).
+- Energy of life 23448 to 23451: described, not built. It needs the store for running effects of `fix/world-gates-uniques` and an item list whose message is unknown. See [Energy of life](../docs/systems/energy-of-life.md).
 
 ## Verification
 
