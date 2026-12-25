@@ -15,7 +15,8 @@ pub(crate) struct ActiveSkillBuff {
     pub mods: CombatStatModifiers,
     pub imbue_min: u32,
     pub imbue_max: u32,
-    pub imbue_status: Option<(BadStatusType, u8, u32, u32)>,
+    /// Kind, chance, level, duration and damage of each state.
+    pub imbue_states: Vec<(BadStatusType, u8, u8, u32, u32)>,
     pub is_imbue: bool,
     pub is_berserk: bool,
     pub bonus_hp: u32,

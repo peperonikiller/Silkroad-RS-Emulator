@@ -149,7 +149,7 @@ pub(crate) fn roll_and_apply_debuffs(
     }
 
     if let Some(imbue) = attacker_imbue {
-        if let Some((kind, chance, duration_ms, dot_damage)) = imbue.imbue_status {
+        for &(kind, chance, _, duration_ms, dot_damage) in &imbue.imbue_states {
             let duration_ms = target_status.equipment.duration(kind, duration_ms);
             if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
                 if target_status
@@ -263,14 +263,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         }
     }
 
-    let imbue_status = if is_imbue {
-        extract_skill_debuffs(skill)
-            .into_iter()
-            .next()
-            .map(|(kind, chance, _lvl, dur, dot)| (kind, chance, dur, dot))
-    } else {
-        None
-    };
+    let imbue_states = if is_imbue { extract_skill_debuffs(skill) } else { Vec::new() };
 
     ActiveSkillBuff {
         skill_id: skill.ref_id,
@@ -281,7 +274,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         mods,
         imbue_min,
         imbue_max,
-        imbue_status,
+        imbue_states,
         is_imbue,
         is_berserk,
         bonus_hp,
@@ -749,6 +742,33 @@ pub(crate) mod tests {
         }
     }
 
+    /// Ice imbue 91 freezes at 5 % and gives frostbite at 25 %.
+    #[test]
+    fn every_state_of_an_imbue_has_its_own_chance() {
+        let states = |freeze, frostbite| {
+            let imbue = build_skill_buff(&dummy_skill(SkillType::Imbue, vec![
+                SkillParam::Attack { kind: 2, phys: 0, min: 1, max: 1, mag: 100 },
+                SkillParam::Freeze { unknown: 1, chance: freeze },
+                SkillParam::Frostbite { unknown: 1, chance: frostbite },
+            ]), 1, 1, 1);
+            let mut status = ActiveStatusEffects::default();
+            roll_and_apply_debuffs(&dummy_skill(SkillType::Action, vec![]), Some(&imbue), 1, &mut status);
+            [BadStatusType::Freezing, BadStatusType::Frostbite].map(|kind| status.bad_status.has(kind))
+        };
+        assert_eq!(states(100, 0), [true, false]);
+        assert_eq!(states(0, 100), [false, true]);
+        assert_eq!(states(100, 100), [true, true]);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to the local 1.696 Media.pk2"]
+    fn packed_ice_imbue_keeps_both_states() {
+        let skills = crate::world::packed_test_skills();
+        let imbue = build_skill_buff(skills.find_id(91).unwrap(), 1, 1, 1);
+        let states: Vec<_> = imbue.imbue_states.iter().map(|state| (state.0, state.1)).collect();
+        assert_eq!(states, [(BadStatusType::Freezing, 5), (BadStatusType::Frostbite, 25)]);
+    }
+
     #[test]
     fn imbue_and_snow_shield_buffs_parse_and_replace_cleanly() {
         let fire_imbue = dummy_skill(
@@ -790,7 +810,7 @@ pub(crate) mod tests {
         assert!(b1.is_imbue);
         assert_eq!(b1.imbue_min, 40);
         assert_eq!(b1.imbue_max, 60);
-        assert_eq!(b1.imbue_status.map(|s| s.0), Some(BadStatusType::Burn));
+        assert_eq!(b1.imbue_states.iter().map(|s| s.0).collect::<Vec<_>>(), [BadStatusType::Burn]);
 
         let mut b2 = build_skill_buff(&snow_shield, 20, 1000, 1000);
         b2.skill_id = 9002;

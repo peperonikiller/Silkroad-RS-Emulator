@@ -94,7 +94,7 @@ fn buff(id: u32, token: u32) -> ActiveSkillBuff {
         mods,
         imbue_min: 0,
         imbue_max: 0,
-        imbue_status: None,
+        imbue_states: Vec::new(),
         is_imbue: false,
         is_berserk: false,
         bonus_hp: 0,
