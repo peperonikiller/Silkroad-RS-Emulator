@@ -40,6 +40,16 @@ From the tips `SRO_MSGTIP_38`, `93`, `94`, `95`, `98` and `138`. The party needs
 
 Local choice: the range is the one for shared experience. The turns are kept in memory for each party and objective.
 
+## Shared loot
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| `3068` | Push | u32 member (number in the world), u32 item, then the amount: u16 for items of the second type 3, otherwise u8 | Read from the client | `00D9D790` |
+
+- The u8 is an amount and not the plus of the item. The client stops at an assertion `wCount == 1` for any other number (`00D9D948`).
+- When a shared item is picked up, by hand or by a pet, everybody else in the party who is in the world reads who got it. The recipient sees the usual pickup line.
+- For gold the amount would be a u32. It is not sent, because gold is not shared yet.
+
 ## Test with the official client
 
 1. Two characters below level 5. One invites the other. The reason is the level. With level 5 on the inviting side it works.
@@ -47,3 +57,4 @@ Local choice: the range is the one for shared experience. The turns are kept in 
 3. Fill a party without shared experience to 4 and invite a fifth.
 4. Take the same hunting quest with both characters and form a party with experience and item share. Kill with one. Both count. Repeat with a quest that collects items. The items take turns.
 5. Repeat it with one character far away, then dead, then in a party without item share. Only the killer counts.
+6. Kill monsters until shared items fall and pick them up with one character. The other one reads who got each item.

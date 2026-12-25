@@ -13,7 +13,7 @@ use crate::input::PlayerInputEvent;
 use crate::world::EntityLookup;
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
-use silkroad_game_base::SpawningState;
+use silkroad_game_base::{Item, SpawningState};
 use silkroad_protocol::block_list::BlockKind;
 use silkroad_protocol::party::*;
 use silkroad_protocol::union_party::GroupUpdate;
@@ -235,17 +235,36 @@ impl Parties {
         self.groups.get(&id).is_some_and(|party| party.formed())
     }
 
-    pub(crate) fn assign_shared_item(&mut self, id: u32, mut receive: impl FnMut(Entity) -> bool) -> bool {
-        let Some(party) = self.groups.get_mut(&id) else { return false };
+    pub(crate) fn assign_shared_item(&mut self, id: u32, mut receive: impl FnMut(Entity) -> bool) -> Option<Entity> {
+        let party = self.groups.get_mut(&id)?;
         let start = party.last_item_recipient.and_then(|last| party.members.iter().position(|&member| member == last))
             .map_or(0, |index| index + 1);
         for &member in party.members.iter().cycle().skip(start).take(party.members.len()) {
             if receive(member) {
                 party.last_item_recipient = Some(member);
-                return true;
+                return Some(member);
             }
         }
-        false
+        None
+    }
+
+    /// Tells the others who got a shared item. The recipient sees it in the bag.
+    /// `person` gives the client and world number of a player who is loaded.
+    pub(crate) fn tell_loot<'a>(
+        &self,
+        recipient: Entity,
+        item: &Item,
+        person: impl Fn(Entity) -> Option<(&'a Client, u32)>,
+    ) {
+        let Some((_, member)) = person(recipient) else { return };
+        let kind = item.reference.common.type_id;
+        let amount = if kind.1 == 3 { LootAmount::Stack(item.stack_size()) } else { LootAmount::Single };
+        let loot = PartyLoot { member, item: item.reference.common.ref_id, amount };
+        for &other in self.members(recipient).unwrap_or_default().iter().filter(|&&other| other != recipient) {
+            if let Some((client, _)) = person(other) {
+                client.send(loot);
+            }
+        }
     }
 
     // A matching listing reserves an ID but does not put the solo publisher in a

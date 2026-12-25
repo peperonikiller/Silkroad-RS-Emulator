@@ -8,6 +8,8 @@ Claude · In progress · Official-client compatibility, assigned by the coordina
 
 **Files and packets:** `game/party.rs`, `game/quest.rs`, `game/friends.rs`, `chat/guild.rs`, `chat/guild_extras`, `chat/guild_crests`, `chat/mail.rs`, `chat/global_chat.rs`. Packets B060 to B06E, B0F0 to B0F8, B302, 38F5 kind 6, 3101, 704C, 3026 kind 6, 3068 (new).
 
+Built on the party range and roster of [an earlier change](2026-12-25-0222-codex-party-range.md).
+
 ## Changes
 
 - Party and matching refusals name the reason. Only somebody of level 5 or more can found or list a party. See [party basics](../docs/systems/party-basics.md).
@@ -22,7 +24,9 @@ Nothing changes in the database schema.
 
 ## Verification
 
-See the end of this note for the runs. The official client and the Rust client were not used.
+- Tests for parties, guilds, chat, friends, quests, pets and inventory, with client data and an empty database: 346 passed, 3 failed. `packed_quest_routes` needs a local `configs/agent_server.toml`. `a_full_bag_changes_nothing` and `giving_up_takes_every_item_back` fail only in one process with many other tests, also in a branch without these changes. They pass when `more_quest_tests` runs alone.
+- `Test-Recovery1696.ps1 -Party -Attendance -PartyLoot` and `-Quests` passed. The first one now checks the level rule and `3068` on both sides.
+- Pending: the official client and the Rust client were not used.
 
 ## Next
 
