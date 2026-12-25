@@ -2,7 +2,7 @@
 
 Claude · Handoff · Assigned by the owner's overnight run, official-client compatibility. Universal Pills, Purification Pills and abnormal state potions end a player's own states.
 
-**Branch and pull request:** `fix/cure-pills`
+**Branch and pull request:** `fix/cure-pills`, [draft PR 69](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/69)
 
 **Matching work in the other repository:** none. The Rust client gets the two new item timers through `silkroad_data::itemdata::reuse_with_status`.
 
@@ -18,7 +18,7 @@ Claude · Handoff · Assigned by the owner's overnight run, official-client comp
 ## Verification
 
 - `cargo check --locked --workspace` and the build of all bins and examples pass.
-- On main `ca9c9a0`: 1,028 regular tests, 128 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. Every cure record was used against all 25 states one below, at and one above its strength.
+- On main `ca9c9a0`: 1,028 regular tests, 128 opt-in tests with PostgreSQL and the client data, 19 control panel tests and six recovery scenarios passed. `-Quests`, `-Quests -Closed`, `-QuestItems` and `-MonsterSync` hit the time limit on a busy PC and are being repeated. They passed before current main was merged in. Every cure record was used against all 25 states one below, at and one above its strength.
 - `Test-Recovery1696.ps1 -ReturnItems` passes. It now also uses a Universal Pill without a state, by hand and as an automatic use, and reads the kept number back from the database. A successful cure is not part of it: the probe has no reproducible way to give a player a state.
 
 In the official client only a needless pill was tried, before it had its text: it is kept. A cure of a real state is still to be tested, because the client of a player closed four times after a fire or ice hit. Pull request 60 probably fixes that. The Rust client was not run.
