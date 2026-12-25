@@ -461,10 +461,10 @@ async fn six_sales_middle_buyback_rolls_back_and_retries_once() -> Result<(), sq
 async fn npc_repair_cutoff_persists_free_and_paid_gear() -> Result<(), sqlx::Error> {
     let pool = merchant_test_pool().await?;
     let items = crate::world::packed_test_items();
-    for (highest, initial, single, all) in [(72, 0, 0, 0), (73, 62, 29, 33)] {
+    for (highest, initial, single, all) in [(72, 0, 0, 0), (73, 62, 29, 33), (74, 62, 29, 33)] {
         sqlx::query("INSERT INTO characters VALUES ($1, 1, NULL, $2)")
             .bind(i32::from(highest))
-            .bind(if highest == 73 { 61_i64 } else { 0 })
+            .bind(if highest == 73 { 61_i64 } else { initial as i64 })
             .execute(&pool)
             .await?;
         let mut bag = PlayerInventory::for_test(20);
@@ -499,6 +499,44 @@ async fn npc_repair_cutoff_persists_free_and_paid_gear() -> Result<(), sqlx::Err
             .bind(i32::from(highest))
             .fetch_all(&pool)
         };
+        if highest == 74 {
+            // A concurrent repair of just the bag dagger leaves the wallet unchanged.
+            // The stale quote must not charge for either item or repair the sword.
+            let mut stale = Draft::new(&bag, gold);
+            let (cost, updates) = repair(&mut stale.inventory, &mut stale.gold, highest, request(None)).unwrap();
+            assert_eq!((cost, updates.len()), (62, 2));
+            let plan = Commit::prepare(1, u32::from(highest), &bag, &mut stale).unwrap();
+            sqlx::query("UPDATE character_items SET durability=NULL WHERE character_id=74 AND slot=17")
+                .execute(&pool).await?;
+            assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+            assert_eq!(stored().await?, [(62, 6, 3, Some(40)), (62, 17, 2, None)]);
+
+            // Reset the fixture for the independent debit failure.
+            sqlx::query("UPDATE character_items SET durability=56 WHERE character_id=74 AND slot=17")
+                .execute(&pool).await?;
+            // Reject the debit after the item writes, then retry from the untouched live state.
+            sqlx::query("ALTER TABLE pg_temp.characters ADD CONSTRAINT reject_repair_debit CHECK (id <> 74 OR gold = 62)")
+                .execute(&pool).await?;
+            for retry in [false, true] {
+                let mut draft = Draft::new(&bag, gold);
+                let (cost, updates) = repair(&mut draft.inventory, &mut draft.gold, highest, request(None)).unwrap();
+                assert_eq!((cost, updates.len(), draft.gold.amount()), (62, 2, 0));
+                let plan = Commit::prepare(1, u32::from(highest), &bag, &mut draft).unwrap();
+                if !retry {
+                    let err = plan.write(&pool).await.err().expect("repair debit must fail");
+                    assert_eq!(err.as_database_error().and_then(|e| e.constraint()), Some("reject_repair_debit"));
+                    assert_eq!(stored().await?, [(62, 6, 3, Some(40)), (62, 17, 2, Some(56))]);
+                    sqlx::query("ALTER TABLE pg_temp.characters DROP CONSTRAINT reject_repair_debit")
+                        .execute(&pool).await?;
+                } else {
+                    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+                    assert_eq!(stored().await?, [(0, 6, 3, None), (0, 17, 2, None)]);
+                    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+                    assert_eq!(stored().await?, [(0, 6, 3, None), (0, 17, 2, None)]);
+                }
+            }
+            continue;
+        }
         if highest == 73 {
             let mut poor = GoldPouch::new(initial - 1);
             assert_eq!(repair(&mut bag, &mut poor, highest, request(None)).unwrap_err(), 0x180f);
