@@ -204,6 +204,7 @@ fn a_trade_is_applied_after_its_commit() {
         game.lead(owner);
         assert!(game.cart(owner).is_some());
         sent(&peer);
+        game.finish_summon_save(owner, Kind::Transport);
         let Deal { pet, gold, reply } = plan(cart(3), 50_000, buy(0, 2), shop()).ok().unwrap();
         let (answer, wait) = tokio::sync::oneshot::channel::<()>();
         let work = async move {

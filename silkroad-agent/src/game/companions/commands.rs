@@ -391,6 +391,73 @@ fn accepted(operation: Operation, pet: u32) -> Option<Reply> {
     })
 }
 
+fn check_scroll(owner: &OwnerItem, item: &Item, summoned: impl Fn(Kind) -> bool) -> Result<Kind, u16> {
+    let reference = item.reference;
+    let kind = Kind::of_scroll(reference).ok_or(INVALID_ITEM)?;
+    if !reference.common.service || item.stack_size() != 1 {
+        return Err(INVALID_ITEM);
+    }
+    if owner.status.is_some_and(ActiveStatusEffects::is_action_blocked) {
+        return Err(BUSY);
+    }
+    if kind == Kind::Transport {
+        if owner.position.copy_number() != 0 || owner.position.location().region().is_dungeon() {
+            return Err(NO_VEHICLE_IN_DUNGEON);
+        }
+        may_lead(owner, reference)?;
+        if summoned(kind) {
+            return Err(TRANSPORT_OUT);
+        }
+    } else if summoned(kind) {
+        return Err(INVALID_ITEM);
+    } else if reference.required_level.is_some_and(|level| owner.level.current_level() < level.get()) {
+        return Err(LEVEL_TOO_LOW);
+    }
+    Ok(kind)
+}
+
+/// Consume the persisted list once the owner can receive pet windows.
+pub(super) fn resume_pets(
+    mut owners: Query<(Entity, Owner), With<PetKeeper>>,
+    mut companions: ResMut<Companions>,
+    mut ids: ResMut<EntityIdPool>,
+    exchanges: Res<Exchanges>,
+    mut store: Store,
+) {
+    for (entity, mut owner) in &mut owners {
+        if owner.keeper.as_ref().is_none_or(|k| k.resume.is_empty())
+            || !owner.may_change(exchanges.busy(entity))
+        {
+            continue;
+        }
+        let Some(keeper) = owner.keeper.as_deref_mut() else { continue };
+        for id in std::mem::take(&mut keeper.resume) {
+            let candidate = owner.inventory.items().find(|(_, item)| pet_id(item) == Some(id));
+            let restored = candidate.is_some_and(|(slot, item)| {
+                let Some(pet) = owner.keeper.as_ref().and_then(|k| k.of_scroll(item).ok().flatten()) else {
+                    return false;
+                };
+                let busy = |kind| companions.active(entity, kind).is_some();
+                if u8::from(slot) < 17 || pet.expired() || pet.is_dead() || !pet.model.common.service
+                    || pet.model.run_speed == 0 || check_scroll(&owner, item, busy) != Ok(pet.kind)
+                {
+                    return false;
+                }
+                if !companions.summon(entity, *owner.entity, *owner.position, pet, &mut ids) {
+                    return false;
+                }
+                if let Some(active) = companions.get_mut(entity, pet.kind) {
+                    active.remembered = true;
+                }
+                true
+            });
+            if !restored {
+                store::remember(&mut store.writes, &store.tasks, &store.pool, owner.player, id, false);
+            }
+        }
+    }
+}
+
 pub(super) fn use_items(
     mut requests: MessageReader<PlayerInputEvent<ItemUseRequest>>,
     mut owners: Query<Owner>,
@@ -538,26 +605,10 @@ fn plan_use<'a>(
         };
         return Ok(Use::Store { bag: bag.take_final_slots(), pet, effect });
     }
-    let kind = Kind::of_scroll(reference).ok_or(INVALID_ITEM)?;
-    if item.stack_size() != 1 || !request.extra.is_empty() {
+    if !request.extra.is_empty() {
         return Err(INVALID_ITEM);
     }
-    if owner.status.is_some_and(ActiveStatusEffects::is_action_blocked) {
-        return Err(BUSY);
-    }
-    if kind == Kind::Transport {
-        if owner.position.copy_number() != 0 || owner.position.location().region().is_dungeon() {
-            return Err(NO_VEHICLE_IN_DUNGEON);
-        }
-        may_lead(owner, reference)?;
-        if summoned(kind) {
-            return Err(TRANSPORT_OUT);
-        }
-    } else if summoned(kind) {
-        return Err(INVALID_ITEM);
-    } else if reference.required_level.is_some_and(|level| owner.level.current_level() < level.get()) {
-        return Err(LEVEL_TOO_LOW);
-    }
+    let kind = check_scroll(owner, &item, summoned)?;
     if let Some(pet) = keeper.of_scroll(&item).map_err(|()| INVALID_ITEM)? {
         if pet.is_dead() {
             return Err(PET_IS_DEAD);

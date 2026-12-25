@@ -300,11 +300,13 @@ async fn a_pet_and_its_bag_are_stored_together() {
          INSERT INTO characters (id) VALUES (1), (2);
          {}
          {}
+         {}
          {}",
         migration.replace("CREATE TABLE", "CREATE TEMP TABLE"),
         // Temporary tables come before stored ones of the same name.
         include_str!("../../../../migrations/20261227000006_pet_growth.sql"),
         include_str!("../../../../migrations/20261227000019_pet_health.sql"),
+        include_str!("../../../../migrations/20261229000030_pet_resume.sql"),
     );
     sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
     let mut pet = pet();
@@ -318,6 +320,9 @@ async fn a_pet_and_its_bag_are_stored_together() {
     let rows = load(&pool, 1).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].stacks(), [(3, 12, 7)]);
+    assert!(!rows[0].summoned);
+    assert!(store::set_summoned(&pool, 2, PET, true).await.is_err());
+    store::set_summoned(&pool, 1, PET, true).await.unwrap();
     // Another character cannot take the pet over, and gets no item either.
     let write = store::PetWrite::of(2, &mut pet);
     assert!(store::commit(&pool, &write, &bag, None, None).await == WriteOutcome::Rejected);
@@ -326,7 +331,11 @@ async fn a_pet_and_its_bag_are_stored_together() {
     pet.bag.set(3, None);
     let write = store::PetWrite::of(1, &mut pet);
     assert!(store::commit(&pool, &write, &[], None, None).await == WriteOutcome::Stored);
-    assert!(load(&pool, 1).await.unwrap()[0].stacks().is_empty());
+    let rows = load(&pool, 1).await.unwrap();
+    assert!(rows[0].stacks().is_empty());
+    assert!(rows[0].summoned);
+    store::set_summoned(&pool, 1, PET, false).await.unwrap();
+    assert!(!load(&pool, 1).await.unwrap()[0].summoned);
 
     // Growth and a payment. A wallet that differs stops everything.
     let gold = "SELECT gold FROM characters WHERE id = 1";
@@ -374,6 +383,7 @@ impl Game {
                 Update,
                 (
                     commands::settle,
+                    commands::resume_pets,
                     commands::use_items,
                     commands::bag_operations,
                     manage::pet_requests,
@@ -449,6 +459,14 @@ impl Game {
     pub(super) fn send<T: Send + Sync + 'static>(&mut self, player: Entity, input: T) {
         self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
         self.app.update();
+    }
+
+    /// This fixture uses a closed database port. Model the completed summon
+    /// save before testing a subsequent write in isolation.
+    pub(super) fn finish_summon_save(&mut self, owner: Entity, kind: Kind) {
+        let mut pets = self.app.world_mut().resource_mut::<Companions>();
+        assert!(pets.get_mut(owner, kind).unwrap().remembered);
+        self.app.insert_resource(ProgressionWrites::default());
     }
 
     fn use_scroll(&mut self, player: Entity) {
@@ -546,6 +564,60 @@ pub(super) fn sent(peer: &DetachedPeer) -> Vec<Sent> {
             }
         })
         .collect()
+}
+
+#[test]
+fn login_restores_both_kinds_but_never_a_dead_wolf() {
+    use super::combat_tests::{wolf, wolf_scroll, WOLF};
+    for alive in [true, false] {
+        let mut game = Game::new();
+        let (owner, peer) = game.join(1, &[(17, scroll()), (18, wolf_scroll())]);
+        let mut attack = Pet::new(WOLF, 20, Kind::Attack, wolf(2), i64::MAX);
+        if !alive {
+            attack.hp = 0;
+        }
+        let mut keeper = PetKeeper::new([pet(), attack]);
+        keeper.resume.extend([PET, WOLF]);
+        game.app.world_mut().entity_mut(owner).insert(keeper);
+        game.app.update();
+        assert!(game.shown(owner).is_some());
+        assert_eq!(game.wolf(owner).is_some(), alive);
+        let windows = sent(&peer).into_iter().filter(|m| matches!(m, Sent::Window(_))).count();
+        assert_eq!(windows, if alive { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn login_skips_expired_or_missing_scrolls() {
+    let mut game = Game::new();
+    let (owner, _peer) = game.join(1, &[(17, scroll())]);
+    let mut keeper = game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap();
+    keeper.resume.extend([PET, PET + 1]);
+    let pet = keeper.get_mut(PET).unwrap();
+    pet.expires_at = unix_now() - 1;
+    pet.bag.set(3, Some(potions(1)));
+    game.app.update();
+    assert!(game.shown(owner).is_none());
+    assert!(game.keeper(owner).resume.is_empty());
+    game.use_scroll(owner);
+    assert!(game.shown(owner).is_some(), "manual recovery of bag contents");
+}
+
+#[test]
+fn login_restores_once_without_an_item_use_reply() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap().resume.push(PET);
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Loading;
+    game.app.update();
+    assert!(game.shown(owner).is_none());
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    let uid = game.shown(owner).unwrap();
+    assert!(!sent(&peer).iter().any(|m| matches!(m, Sent::Used(_))));
+    game.send(owner, DismissPet { unique_id: uid });
+    game.app.update();
+    assert!(game.shown(owner).is_none());
 }
 
 #[test]
@@ -693,6 +765,7 @@ fn requests_for_a_missing_pet_or_a_busy_bag_are_refused() {
     game.use_scroll(owner);
     let uid = game.shown(owner).unwrap();
     sent(&peer);
+    game.finish_summon_save(owner, Kind::Pickup);
     game.send(owner, deposit(uid + 1));
     assert!(matches!(sent(&peer)[..], [Sent::Bag(Err(Error::InvalidTarget))]));
     game.app.world_mut().get_mut::<Health>(owner).unwrap().current_health = 0;

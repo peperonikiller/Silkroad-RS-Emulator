@@ -260,6 +260,7 @@ fn bag_size(model: &RefCharacterData, largest: u32) -> u8 {
 #[derive(Component)]
 pub(crate) struct PetKeeper {
     pets: HashMap<u64, Pet>,
+    pub(super) resume: Vec<u64>,
     /// A change of a pet and possibly the main bag is on its way to the database.
     pub(super) locked: bool,
     /// A transport walks behind its owner.
@@ -274,7 +275,7 @@ pub(crate) struct PetKeeper {
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, next_care: HashMap::new() }
+        Self { resume: Vec::new(), pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, next_care: HashMap::new() }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {

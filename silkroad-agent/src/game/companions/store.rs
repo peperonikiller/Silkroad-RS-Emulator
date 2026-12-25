@@ -22,15 +22,16 @@ pub(crate) struct StoredPet {
     experience: i64,
     hunger: i32,
     hp: Option<i64>,
+    pub(super) summoned: bool,
     items: Vec<CharacterWorldItem>,
 }
 
-type PetRow = (i64, i32, i32, String, i64, i64, i64, i32, Option<i64>);
+type PetRow = (i64, i32, i32, String, i64, i64, i64, i32, Option<i64>, bool);
 type ItemRow = (i64, i16, i32, i16, Option<i64>, i16, Option<i32>, Vec<i64>, i16, Vec<i64>);
 
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>, sqlx::Error> {
     let pets: Vec<PetRow> = sqlx::query_as(
-        "SELECT id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp
+        "SELECT id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp, summoned
          FROM character_pets WHERE character_id = $1",
     )
     .bind(character as i32)
@@ -62,7 +63,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
     }
     Ok(pets
         .into_iter()
-        .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp)| StoredPet {
+        .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp, summoned)| StoredPet {
             id,
             scroll_ref,
             model_ref,
@@ -72,6 +73,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
             experience,
             hunger,
             hp,
+            summoned,
             items: items.remove(&id).unwrap_or_default(),
         })
         .collect())
@@ -82,9 +84,14 @@ impl PetKeeper {
     /// stays locked instead of showing a bag with missing items.
     pub(crate) fn from_stored(rows: Vec<StoredPet>) -> Self {
         let mut unreadable = HashSet::new();
+        let mut resume = Vec::new();
         let pets = rows.into_iter().filter_map(|row| {
             let id = row.id;
+            let summoned = row.summoned;
             let pet = restore(row);
+            if summoned && pet.is_some() {
+                resume.push(id as u64);
+            }
             if pet.is_none() {
                 tracing::error!(pet = id, "Stored pet has unknown data. Its scroll stays locked.");
                 unreadable.insert(id as u64);
@@ -92,6 +99,7 @@ impl PetKeeper {
             pet
         });
         let mut keeper = Self::new(pets);
+        keeper.resume = resume;
         keeper.unreadable = unreadable;
         keeper
     }
@@ -277,6 +285,26 @@ pub(super) fn save(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &P
             tx.commit().await
         }
     });
+}
+
+// Serialize with other saves. A bag or growth snapshot must never overwrite this flag.
+pub(super) fn remember(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, id: u64, summoned: bool) {
+    let pool = pool.clone();
+    let character = player.character.id as i32;
+    writes.save(tasks, player.user.id, "pet visibility", move || {
+        let pool = pool.clone();
+        async move { set_summoned(&pool, character, id, summoned).await }
+    });
+}
+
+pub(super) async fn set_summoned(pool: &PgPool, character: i32, id: u64, summoned: bool) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE character_pets SET summoned = $1 WHERE character_id = $2 AND id = $3 RETURNING id")
+        .bind(summoned)
+        .bind(character)
+        .bind(id as i64)
+        .fetch_one(pool)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]

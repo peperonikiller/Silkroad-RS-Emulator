@@ -158,9 +158,12 @@ fn nothing_hurts_a_pet_while_its_kit_is_on_its_way() {
 #[test]
 fn wounds_and_death_are_queued_before_the_owner_can_leave() {
     let (mut game, owner, _peer, _) = healer(40);
-    assert!(!queued(&mut game, owner), "nothing happened yet");
+    assert!(queued(&mut game, owner), "summoning queues the reconnect flag");
+    game.finish_summon_save(owner, Kind::Attack);
+    assert!(!queued(&mut game, owner), "no wound yet");
     for left in [40, 1] {
         let (mut game, owner, _peer, _) = healer(left);
+        game.finish_summon_save(owner, Kind::Attack);
         active(&mut game, owner).body.status().apply(BadStatusType::Burn, 60_000, 5, 1, 1);
         // The owner leaves in the last moment of the same frame.
         let leave = move |mut events: MessageWriter<ClientDisconnectedEvent>| {
