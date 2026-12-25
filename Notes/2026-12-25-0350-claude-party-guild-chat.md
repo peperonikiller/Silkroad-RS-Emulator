@@ -2,7 +2,7 @@
 
 Claude · Handoff · Official-client compatibility, assigned by the coordinator after an audit of the social systems. Correct reasons for refusals, and four missing rules.
 
-**Branch and pull request:** `fix/party-guild-chat`, not opened yet · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060615959)
+**Branch and pull request:** `fix/party-guild-chat`, [draft PR 63](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/63) · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060615959)
 
 **Matching work in the other repository:** none. The Rust client keeps working. It shows the new party and guild codes as numbers.
 
