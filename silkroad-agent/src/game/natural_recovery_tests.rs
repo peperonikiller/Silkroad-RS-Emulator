@@ -147,6 +147,9 @@ fn others_see_it_through_the_ordinary_bar_update() {
     let mut near = Visibility::with_radius(100.0);
     near.entities_in_radius.insert(EntityReference(observer, object));
     game.app.world_mut().entity_mut(game.who).insert((Client(own), near));
+    let mut back = Visibility::with_radius(100.0);
+    back.entities_in_radius.insert(EntityReference(game.who, *game.app.world().get::<GameEntity>(game.who).unwrap()));
+    game.app.world_mut().entity_mut(observer).insert(back);
     game.pass(5);
     for peer in [own_peer, other_peer] {
         let told = crate::chat::fixture::received::<EntityBarsUpdate>(&peer);
