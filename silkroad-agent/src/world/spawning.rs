@@ -12,6 +12,8 @@ use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::ext::{EntityIdPool, Navmesh, NpcPositionList};
 use crate::game::caves;
+use crate::comp::player::Player;
+use crate::game::party::{in_range, Parties};
 use crate::game::player_activity::PlayerActivity;
 use crate::game::quest::StarterQuests;
 use crate::game::recovery::ReturnGate;
@@ -23,7 +25,7 @@ use id_pool::IdPool;
 use rand::RngExt;
 use silkroad_data::characterdata::RefCharacterData;
 use silkroad_data::DataEntry;
-use silkroad_definitions::rarity::EntityRarityType;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use silkroad_definitions::type_id::{ObjectEntity, ObjectMonster, ObjectNonPlayer, ObjectNpc, ObjectType};
 use silkroad_definitions::Region;
 use silkroad_game_base::{GlobalLocation, Heading, LocalPosition, Vector2Ext};
@@ -180,6 +182,31 @@ pub(crate) fn spawn_npcs(
     }
 }
 
+// Check the rolled point, not just the nest or one of its active neighbouring regions.
+fn near_sharing_party(point: &Position, pairs: &[(&Position, &Position)]) -> bool {
+    pairs.iter().any(|&(a, b)| in_range(point, a) && in_range(point, b))
+}
+
+fn sharing_pairs<'a>(
+    parties: &Parties,
+    active: impl Iterator<Item = (Entity, &'a Position)>,
+) -> Vec<(&'a Position, &'a Position)> {
+    let mut pairs = Vec::new();
+    let mut seen = std::collections::HashMap::new();
+    for (entity, position) in active {
+        let Some(group) = parties.exp_share_members(entity) else { continue };
+        for other in group {
+            if let Some(&prior) = seen.get(other) {
+                if in_range(position, prior) {
+                    pairs.push((prior, position));
+                }
+            }
+        }
+        seen.insert(entity, position);
+    }
+    pairs
+}
+
 pub(crate) fn spawn_monsters(
     mut query: Query<(Entity, &mut Spawner, &Position)>,
     mut commands: Commands,
@@ -189,7 +216,13 @@ pub(crate) fn spawn_monsters(
     mut id_pool: ResMut<EntityIdPool>,
     time: Res<Time>,
     despawn_query: Query<(Entity, &SpawnedBy)>,
+    parties: Res<Parties>,
+    players: Query<(Entity, &Player, &Position, &Health)>,
 ) {
+    let pairs = sharing_pairs(&parties, players.iter().filter_map(|(id, player, position, health)| {
+        (player.character.state == silkroad_game_base::SpawningState::Finished && !health.is_dead())
+            .then_some((id, position))
+    }));
     let delta = time.delta();
     let active_regions: HashSet<Region> = activity
         .active_regions()
@@ -203,7 +236,7 @@ pub(crate) fn spawn_monsters(
         let should_be_active = settings.spawner.amount > 0 && near;
         if !spawner.active && should_be_active {
             trace!(spawner = ?entity, "Activating spawner");
-            activate_spawner(entity, &mut spawner, position, &mut commands, &navmesh, &mut id_pool, &settings.disabled_regions);
+            activate_spawner(entity, &mut spawner, position, &mut commands, &navmesh, &mut id_pool, &settings.disabled_regions, &pairs);
         } else if spawner.active {
             if !should_be_active {
                 trace!(spawner = ?entity, "Deactivating spawner");
@@ -222,6 +255,7 @@ pub(crate) fn spawn_monsters(
                     position,
                     to_spawn,
                     &settings.disabled_regions,
+                    &pairs,
                 );
                 spawner.increase_alive_by(spawned_amount);
             }
@@ -238,6 +272,7 @@ fn spawn_n_monsters(
     position: &Position,
     to_spawn: usize,
     disabled_regions: &HashSet<u16>,
+    pairs: &[(&Position, &Position)],
 ) -> usize {
     (0..to_spawn)
         .filter_map(|_| {
@@ -255,6 +290,7 @@ fn spawn_n_monsters(
                 pos,
                 position,
                 spawner.nest,
+                near_sharing_party(&pos, pairs),
                 commands,
             );
         }).count()
@@ -268,6 +304,7 @@ fn activate_spawner(
     navmesh: &Navmesh,
     id_pool: &mut IdPool,
     disabled_regions: &HashSet<u16>,
+    pairs: &[(&Position, &Position)],
 ) {
     let spawned = spawn_n_monsters(
         entity,
@@ -278,6 +315,7 @@ fn activate_spawner(
         position,
         spawner.target_amount,
         disabled_regions,
+        pairs,
     );
     spawner.increase_alive_by(spawned);
     spawner.active = true;
@@ -328,6 +366,22 @@ fn to_position(location: GlobalLocation, navmesh: &GlobalNavmesh, disabled_regio
     Some(Position::new(pos, heading))
 }
 
+// 1.696 target window CE2495 selects the rank first, then CE2DBB applies
+// the party multiplier to that maximum. Keep current and maximum in lockstep.
+pub(crate) fn monster_health(base: u32, rarity: EntityRarity) -> Health {
+    let rank = match rarity.kind() {
+        EntityRarityType::Champion => 2,
+        EntityRarityType::Giant => 20,
+        EntityRarityType::Elite if !rarity.is_party() => 5, // Keep ordinary nest balance unchanged.
+        EntityRarityType::Elite => 4,
+        EntityRarityType::Titan => 100,
+        EntityRarityType::Strong => 30,
+        _ => 1,
+    };
+    let factor = if rarity.is_party() { rank * 10 } else { rank };
+    Health::new(base.saturating_mul(factor).max(1))
+}
+
 fn spawn_monster(
     spawner: Entity,
     reference: &RefCharacterData,
@@ -335,23 +389,23 @@ fn spawn_monster(
     target_location: Position,
     nest_center: &Position,
     nest: Option<NestRules>,
+    sharing: bool,
     cmd: &mut Commands,
 ) {
     let spawn_center = target_location.location();
     let mut stroll = RandomStroll::new(spawn_center, 300.0, 10..60);
     stroll.center = nest_center.location();
     stroll.home_floor = Some(target_location.position().0.y).filter(|_| spawn_center.region().is_dungeon());
-    let mut rarity = reference.rarity;
+    let mut kind = reference.rarity.kind();
     if let Some(nest) = nest {
         stroll.radius = nest.radius;
         stroll.leash = nest.radius.max(nest.trace);
         if nest.proactive {
             stroll.sight = nest.sight;
         }
-        if rarity == EntityRarityType::Normal && nest.champion_percent > 0 {
+        if kind == EntityRarityType::Normal && nest.champion_percent > 0 {
             let mut rng = rand::rng();
             // Follow SILKROAD_R_SHARD Tab_RefNest.nChampionGenPercentage strictly (0% nests stay Normal).
-            let mut kind = EntityRarityType::Normal;
             if rng.random_range(0..100) < nest.champion_percent {
                 // Official iSRO/SRO-R rules: Level 1-4 starter monsters never spawn Giant;
                 // Level 5+ nests split champion/giant rolls (~10% Giant, ~90% Champion).
@@ -365,32 +419,19 @@ fn spawn_monster(
                     .filter(|s| *s > 0.0)
                     .unwrap_or_else(|| nest.sight.max(100.0));
             }
-            // Official iSRO/SRO-R rules: Party monsters never spawn in Level 1-10 starter hunting zones.
-            let is_party = rarity.is_party()
-                || (reference.level >= 11 && rng.random_range(0..100) < 10);
-            if is_party && stroll.sight == 0.0 && nest.proactive {
-                stroll.sight = nest.sight.max(100.0);
-            }
-            rarity = silkroad_definitions::rarity::EntityRarity::new(is_party, kind);
         }
     }
-    let hp_mult: u32 = match (rarity.is_party(), rarity.kind()) {
-        (false, EntityRarityType::Champion) => 2,
-        (false, EntityRarityType::Giant) => 20,
-        (false, EntityRarityType::Elite) => 5,
-        (true, EntityRarityType::Normal) => 6,
-        (true, EntityRarityType::Champion) => 12,
-        (true, EntityRarityType::Giant) => 40,
-        (true, EntityRarityType::Elite) => 15,
-        _ => 1,
-    };
-    let scaled_hp = reference.hp.saturating_mul(hp_mult).max(1);
+    // Retain the existing starter protection and 10% roll. Even a party-tagged
+    // template cannot produce a party variant for solo or distribution players.
+    let is_party = sharing && reference.level >= 11
+        && (reference.rarity.is_party() || rand::rng().random_range(0..100) < 10);
+    let rarity = EntityRarity::new(is_party, kind);
     let bundle = MonsterBundle {
         monster: Monster {
             target: None,
             rarity,
         },
-        health: Health::new(scaled_hp),
+        health: monster_health(reference.hp, rarity),
         position: target_location,
         entity: GameEntity {
             ref_id: reference.ref_id(),
@@ -427,5 +468,107 @@ pub(crate) fn collect_monster_deaths(
         };
 
         spawner.decrease_alive();
+    }
+}
+
+#[cfg(test)]
+mod party_tests {
+    use super::*;
+
+    fn point(x: f32) -> Position {
+        Position::new(LocalPosition(25255u16.into(), Vector3::new(x, 0., 200.)).to_global(), Heading(0.))
+    }
+
+    #[test]
+    fn only_a_close_xp_pair_qualifies_a_nearby_spawn() {
+        let mut world = World::new();
+        let a = world.spawn_empty().id();
+        let b = world.spawn_empty().id();
+        let (one, two, far) = (point(10.), point(760.), point(761.));
+        for settings in 0..=7 {
+            let party = Parties::for_test(&[a, b], settings);
+            assert!(sharing_pairs(&party, [(a, &one)].into_iter()).is_empty());
+            assert!(sharing_pairs(&party, [(a, &one), (b, &far)].into_iter()).is_empty());
+            let pairs = sharing_pairs(&party, [(a, &one), (b, &two)].into_iter());
+            assert_eq!(near_sharing_party(&two, &pairs), settings & 1 != 0);
+            assert!(!near_sharing_party(&far, &pairs));
+        }
+    }
+
+    #[test]
+    fn party_tagged_nest_respects_the_party_and_starter_rules_on_spawn() {
+        let mut world = World::new();
+        let nest = world.spawn_empty().id();
+        let a = world.spawn_empty().id();
+        let b = world.spawn_empty().id();
+        let (one, two) = (point(100.), point(600.));
+        // A tagged template makes the eligible result deterministic without changing the roll.
+        for (level, settings, x, expected) in [
+            (10, 5, 200., false),
+            (11, 4, 200., false),
+            (11, 6, 200., false),
+            (11, 5, 851., false),
+            (11, 5, 850., true),
+        ] {
+            let mut mob = crate::game::exp::tests::test_mob(level, 1000);
+            mob.rarity = EntityRarity::new(true, EntityRarityType::Champion);
+            let party = Parties::for_test(&[a, b], settings);
+            let pairs = sharing_pairs(&party, [(a, &one), (b, &two)].into_iter());
+            let at = point(x);
+            let near = near_sharing_party(&at, &pairs);
+            spawn_monster(nest, &mob, 42, at, &one, None, near, &mut world.commands());
+            world.flush();
+            let (id, monster, hp) = world.query::<(Entity, &Monster, &Health)>().single(&world).unwrap();
+            assert_eq!(monster.rarity.is_party(), expected);
+            assert_eq!(hp.current_health, hp.max_health);
+            assert_eq!(hp.max_health, if expected { 2000 } else { 200 });
+            world.despawn(id);
+        }
+    }
+
+    #[test]
+    #[ignore = "manual sampling of natural party rolls, run with --nocapture"]
+    fn sample_natural_party_spawns() {
+        let mut world = World::new();
+        let nest = world.spawn_empty().id();
+        let a = world.spawn_empty().id();
+        let b = world.spawn_empty().id();
+        let (one, two) = (point(100.), point(600.));
+        let mob = crate::game::exp::tests::test_mob(14, 329);
+        let mut query = world.query::<(Entity, &Monster, &Health)>();
+        for (settings, x) in [(4, 200.), (6, 200.), (5, 851.), (5, 850.)] {
+            let party = Parties::for_test(&[a, b], settings);
+            let pairs = sharing_pairs(&party, [(a, &one), (b, &two)].into_iter());
+            let at = point(x);
+            let near = near_sharing_party(&at, &pairs);
+            let mut count = 0;
+            for uid in 1..=10_000 {
+                spawn_monster(nest, &mob, uid, at, &one, None, near, &mut world.commands());
+                world.flush();
+                let (id, monster, hp) = query.single(&world).unwrap();
+                assert_eq!(hp.current_health, hp.max_health);
+                if monster.rarity.is_party() {
+                    assert_eq!(hp.max_health, mob.hp * 10);
+                    count += 1;
+                }
+                world.despawn(id);
+            }
+            println!("settings={settings} x={x} party={count}/10000");
+            if settings == 5 && x == 850. {
+                assert!((700..=1300).contains(&count));
+            } else {
+                assert_eq!(count, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn party_targets_start_full_at_the_displayed_maximum() {
+        use EntityRarityType::*;
+        for (rank, factor) in [(Normal, 10), (Champion, 20), (Giant, 200), (Elite, 40)] {
+            let hp = monster_health(121, EntityRarity::new(true, rank));
+            assert_eq!((hp.current_health, hp.max_health), (121 * factor, 121 * factor));
+        }
+        assert_eq!(monster_health(u32::MAX, EntityRarity::new(true, Giant)).current_health, u32::MAX);
     }
 }

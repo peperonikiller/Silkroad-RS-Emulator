@@ -6,7 +6,7 @@ use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
 use super::raid::Raid;
 use super::*;
 use crate::agent::component::Agent;
-use crate::agent::system::{may_pick_up, receive_pickup, PARTY_PICKUP_RANGE_SQUARED};
+use crate::agent::system::{may_pick_up, receive_pickup};
 use crate::comp::drop::Drop;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
@@ -421,7 +421,7 @@ fn collect(
     (writes, vitals, tasks, pool): Saves,
     commands: &mut Commands,
 ) -> Result<(), u16> {
-    let (mut drop, place) = drops.get_mut(job.drop).map_err(|_| GONE)?;
+    let (mut drop, _) = drops.get_mut(job.drop).map_err(|_| GONE)?;
     if drop.claimed {
         return Err(GONE);
     }
@@ -468,12 +468,13 @@ fn collect(
             if parties.loot_party(entity) != Some(party) {
                 return Err(CANNOT_BE_PICKED);
             }
+            let origin = *owner.position;
             let received = parties.assign_shared_item(party, |member| {
                 let Ok(mut member_row) = players.get_mut(member) else { return false };
                 if member_row.player.character.state != SpawningState::Finished
                     || member_row.health.is_dead()
                     || member_row.inventory.busy()
-                    || place.distance_to(member_row.position) > PARTY_PICKUP_RANGE_SQUARED
+                    || !crate::game::party::in_range(&origin, member_row.position)
                 {
                     return false;
                 }

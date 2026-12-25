@@ -21,6 +21,41 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
+// The engine measures ground distance in decimetres. The boundary is inclusive.
+pub(crate) const PARTY_RANGE_SQUARED: f32 = 750.0 * 750.0;
+const DISTRIBUTION: u8 = 4; // Individual XP and drops, members may invite.
+
+pub(crate) fn world_layer(position: &Position) -> u32 {
+    let world = super::fortress::catalog::world_at(position.location().region()).unwrap_or(1);
+    0x0001_0000 | u32::from(world)
+}
+
+pub(crate) fn in_range(a: &Position, b: &Position) -> bool {
+    a.distance_to(b) <= PARTY_RANGE_SQUARED && world_layer(a) == world_layer(b)
+}
+
+fn roster_position(position: &Position) -> PartyPosition {
+    let p = position.as_protocol();
+    let dungeon = p.region & 0x8000 != 0;
+    // 1.696 DB5E50 and C2D850 use the first and third coordinates on the map.
+    let xyz = [p.pos_x, p.pos_y, p.pos_z];
+    PartyPosition {
+        region: p.region,
+        outdoor: (!dungeon).then(|| xyz.map(|n| n.round() as i16)),
+        dungeon: dungeon.then(|| xyz.map(|n| n.round() as i32)),
+        world_layer: world_layer(position),
+    }
+}
+
+// The official party panel tests the complete login world ID before its own
+// (wider) distance check. Preserve the real map point for distant members.
+fn for_viewer(mut point: PartyPosition, member: &Position, viewer: &Position, settings: u8) -> PartyPosition {
+    if settings & 1 != 0 && !in_range(member, viewer) {
+        point.world_layer = 0;
+    }
+    point
+}
+
 const INVITE_TIMEOUT: Duration = Duration::from_secs(30);
 const INVITE_DECLINED: u16 = 0x2c0c;
 const JOIN_DECLINED: u16 = 0x2c17;
@@ -54,7 +89,7 @@ struct Party {
     settings: u8,
     // The first connected member is the leader. Remaining entries are in join order.
     members: Vec<Entity>,
-    displays: HashMap<Entity, MemberDisplay>,
+    displays: HashMap<(Entity, Entity), MemberDisplay>,
     last_item_recipient: Option<Entity>,
 }
 
@@ -188,7 +223,10 @@ impl Parties {
         if !self.can_invite(inviter, group) {
             return None;
         }
-        let Some(id) = group else { return create.filter(|settings| settings & !7 == 0) };
+        let Some(id) = group else {
+            // A bare invite (7062) can arrive before the player configures a party.
+            return Some(create.unwrap_or(DISTRIBUTION)).filter(|settings| settings & !7 == 0);
+        };
         let party = self.groups.get(&id)?;
         if create.is_some_and(|requested| party.formed() || requested != party.settings) {
             return None;
@@ -268,9 +306,6 @@ impl PartyPeerItem<'_, '_> {
     }
 
     pub(super) fn display(&self, guilds: &Directory) -> MemberDisplay {
-        let location = self.position.as_protocol();
-        let [x, z, y] = [location.pos_x, location.pos_z, location.pos_y];
-        let dungeon = location.region & 0x8000 != 0;
         let tenths =
             |current: u32, maximum: u32| (u64::from(current.min(maximum)) * 10 / u64::from(maximum.max(1))) as u8;
         MemberDisplay {
@@ -279,12 +314,7 @@ impl PartyPeerItem<'_, '_> {
             level: self.level.current_level(),
             vitals: tenths(self.health.current_health, self.health.max_health)
                 | (tenths(self.mana.current_mana, self.mana.max_mana) << 4),
-            position: PartyPosition {
-                region: location.region,
-                outdoor: (!dungeon).then_some([x as i16, z as i16, y as i16]),
-                dungeon: dungeon.then_some([x as i32, z as i32, y as i32]),
-                world_layer: 1,
-            },
+            position: roster_position(self.position),
         }
     }
 
@@ -455,9 +485,16 @@ pub(crate) fn invitations(
     }
 }
 
-fn snapshot(id: u32, party: &Party, players: &Query<PartyPeer>, guilds: &Directory) -> Option<PartySnapshot> {
+fn snapshot(
+    id: u32, party: &Party, players: &Query<PartyPeer>, guilds: &Directory, viewer: &Position,
+) -> Option<PartySnapshot> {
     let members = party.members.iter()
-        .map(|&entity| players.get(entity).ok().map(|peer| peer.member(guilds)))
+        .map(|&entity| {
+            let peer = players.get(entity).ok()?;
+            let mut member = peer.member(guilds);
+            member.position = for_viewer(member.position, peer.position, viewer, party.settings);
+            Some(member)
+        })
         .collect::<Option<Vec<_>>>()?;
     Some(PartySnapshot {
         mask: 3,
@@ -485,23 +522,23 @@ fn attach_member(
     }
     joiner.client.send(PartyJoinResponse::Success { own_uid: joiner.object.unique_id });
     if !becoming_formed {
-        let update = GroupUpdate::from(PartyUpdate::Add { member: joiner.member(guilds) });
         for peer in party.members.iter().filter_map(|&member| players.get(member).ok()) {
             if peer.player.character.state == SpawningState::Finished {
-                peer.client.send(update.clone());
+                let mut member = joiner.member(guilds);
+                member.position = for_viewer(member.position, joiner.position, peer.position, party.settings);
+                peer.client.send(GroupUpdate::from(PartyUpdate::Add { member }));
             }
         }
     }
     party.members.push(entity);
     if becoming_formed {
-        party.displays.insert(leader.entity, leader.display(guilds));
+        if let Some(roster) = snapshot(id, party, players, guilds, leader.position) {
+            leader.client.send(roster);
+        }
     }
-    party.displays.insert(entity, joiner.display(guilds));
-    let Some(snapshot) = snapshot(id, party, players, guilds) else { return };
-    if becoming_formed {
-        leader.client.send(snapshot.clone());
+    if let Some(roster) = snapshot(id, party, players, guilds, joiner.position) {
+        joiner.client.send(roster);
     }
-    joiner.client.send(snapshot);
 }
 
 fn eligible_match(parties: &Parties, listing: u32, applicant: Entity, level: u8) -> Option<Entity> {
@@ -854,7 +891,7 @@ fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed: Entity, re
         party.last_item_recipient = (previous != index).then_some(party.members[previous]);
     }
     party.members.retain(|&member| member != removed);
-    party.displays.remove(&removed);
+    party.displays.retain(|&(viewer, member), _| viewer != removed && member != removed);
     if party.members.len() < 2 {
         for member in party.members.iter().copied().chain([removed]) {
             parties.memberships.remove(&member);
@@ -935,7 +972,7 @@ pub(crate) fn refresh(
             continue;
         }
         if let Some(id) = parties.memberships.get(&entity).copied().filter(|id| parties.groups[id].formed()) {
-            if let Some(roster) = snapshot(id, &parties.groups[&id], &players, &guilds) {
+            if let Some(roster) = snapshot(id, &parties.groups[&id], &players, &guilds, player.position) {
                 player.client.send(roster);
             }
         } else if disband {
@@ -952,41 +989,31 @@ pub(crate) fn refresh(
         if !party.formed() {
             continue;
         }
-        let mut full_update = false;
-        let mut changes = Vec::new();
-        for &entity in &party.members {
-            let Ok(player) = players.get(entity) else { continue };
-            if player.player.character.state != SpawningState::Finished {
-                continue;
-            }
-            let display = player.display(&guilds);
-            if let Some(prior) = party.displays.insert(entity, display) {
-                if prior == display {
-                    continue;
+        // Moving the viewer can also change the state of a stationary teammate.
+        let ready: Vec<_> = party.members.iter().filter_map(|&entity| {
+            let peer = players.get(entity).ok()?;
+            (peer.player.character.state == SpawningState::Finished).then(|| {
+                (entity, peer.client, peer.position, peer.display(&guilds), peer.object.unique_id)
+            })
+        }).collect();
+        for &(viewer, client, origin, _, _) in &ready {
+            let mut full_update = false;
+            let mut changes = Vec::new();
+            for &(entity, _, point, mut display, uid) in &ready {
+                display.position = for_viewer(display.position, point, origin, party.settings);
+                if let Some(prior) = party.displays.insert((viewer, entity), display) {
+                    if prior == display { continue; }
+                    full_update |= display.needs_snapshot(&prior);
                 }
-                full_update |= display.needs_snapshot(&prior);
+                changes.push(GroupUpdate::from(PartyUpdate::Refresh {
+                    uid, mask: 0x26, level: display.level, vitals: display.vitals, position: display.position,
+                }));
             }
-            changes.push(GroupUpdate::from(PartyUpdate::Refresh {
-                uid: player.object.unique_id,
-                mask: 0x26,
-                level: display.level,
-                vitals: display.vitals,
-                position: display.position,
-            }));
-        }
-        if changes.is_empty() {
-            continue;
-        }
-        let roster = full_update.then(|| snapshot(id, party, &players, &guilds)).flatten();
-        for other in party.members.iter().filter_map(|&entity| players.get(entity).ok()) {
-            if other.player.character.state != SpawningState::Finished {
-                continue;
-            }
-            if let Some(snapshot) = &roster {
-                other.client.send(snapshot.clone());
+            if let Some(roster) = full_update.then(|| snapshot(id, party, &players, &guilds, origin)).flatten() {
+                client.send(roster);
             } else {
-                for packet in &changes {
-                    other.client.send(packet.clone());
+                for packet in changes {
+                    client.send(packet);
                 }
             }
         }
@@ -996,6 +1023,24 @@ pub(crate) fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn party_panel_matches_login_layer_and_tracks_the_viewer_at_75_metres() {
+        use silkroad_game_base::{Heading, LocalPosition};
+        let at = |x| Position::new(
+            LocalPosition(25255u16.into(), cgmath::Vector3::new(x, -24., 1290.)).to_global(), Heading(0.)
+        );
+        let point = at(850.);
+        let packet = roster_position(&point);
+        assert_eq!(packet.outdoor, Some([850, -24, 1290]));
+        assert_eq!(packet.world_layer, 0x0001_0001);
+        assert_eq!(for_viewer(packet, &point, &at(100.), 1), packet);
+        assert_eq!(for_viewer(packet, &point, &at(99.), 1).world_layer, 0);
+        assert_eq!(for_viewer(packet, &point, &at(99.), 4), packet);
+        let copy = point.inside(crate::comp::pos::Copied::new(1.try_into().unwrap(), point.position()));
+        assert!(!in_range(&point, &copy));
+        assert_eq!(for_viewer(packet, &point, &copy, 3).world_layer, 0);
+    }
 
     #[test]
     fn repeated_list_requests_are_answered_once_with_the_last_page() {
@@ -1012,7 +1057,10 @@ mod tests {
         let mut world = World::new();
         let leader = world.spawn_empty().id();
         let member = world.spawn_empty().id();
-        assert_eq!(parties.direct_invite_settings(leader, None, None), None);
+        assert_eq!(parties.direct_invite_settings(leader, None, None), Some(4));
+        for settings in 0..=7 {
+            assert_eq!(parties.direct_invite_settings(leader, None, Some(settings)), Some(settings));
+        }
         assert_eq!(parties.direct_invite_settings(leader, None, Some(8)), None);
         let id = parties.create(leader, 3);
         assert_eq!(parties.members(leader), None);
