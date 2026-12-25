@@ -11,6 +11,7 @@ Claude · In progress · Priority: official-client compatibility, items sold in 
 ## Changes
 
 - Set effects from `refsetitemgroup.txt` and `refmagicoptgroup.txt`: extra enhancement levels for the pieces of the set, and resistance against all bad statuses. Only the highest step that is reached counts. See [set effects](../docs/systems/set-effects.md).
+- Awakening Enhancement Scroll 39738: 1 to 10 extra levels for three hours on an awakened spirit in the bag, up to +10. The scroll and the spirit are stored in one transaction. The levels live in the first socket word of the spirit, so there is no migration. See [Devil's Spirit](../docs/devil-spirit.md).
 
 ## Verification
 

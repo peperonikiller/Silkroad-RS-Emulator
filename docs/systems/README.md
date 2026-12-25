@@ -20,7 +20,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Events | [Overview](events.md) |
 | Not built, layouts only | [Mercenaries](mercenaries.md), [Egypt temple](egypt-temple.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
 | Single requests | [Request identification](request-identification.md) |
-| Item effects | [Set effects](set-effects.md) |
+| Item effects | [Set effects](set-effects.md), [Devil's Spirit and its scrolls](../devil-spirit.md) |
 
 ## How sure a layout is
 

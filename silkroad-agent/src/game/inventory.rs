@@ -912,6 +912,22 @@ pub(crate) fn handle_item_use_input(
             }
             continue;
         }
+        if super::devil::boost::handles(reference.common.type_id) {
+            let mut draft = checkout::Draft::new(&inventory, *gold);
+            let used = if player.character.state != silkroad_game_base::SpawningState::Finished
+                || channeling || pending_return_point || status.is_action_blocked() {
+                Err(0x181e)
+            } else {
+                super::devil::boost::use_scroll(&mut draft.inventory, &event.input, level.current_level(),
+                    chrono::Utc::now().timestamp().max(0) as u64, |most| rand::random_range(1..=most))
+            };
+            match used {
+                Ok((reply, update)) => store.submit(event.player, &player, &mut inventory, draft,
+                    checkout::Receipt::SpiritBoost(reply, update), client),
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            }
+            continue;
+        }
         // Check both sides before dispatching any other use (including mounts).
         // A stale hammer confirmation must not consume a replacement item.
         if concerns_hammer(&event.input, reference.common.type_id.to_packed_le_bytes()) {

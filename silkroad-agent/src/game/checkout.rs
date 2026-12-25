@@ -14,6 +14,7 @@ use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
+use silkroad_protocol::companions::BagItemUpdate;
 use storage::StorageEdit;
 use tokio::sync::oneshot::error::TryRecvError;
 
@@ -27,6 +28,7 @@ pub(in crate::game) enum Receipt {
         reveal_at: Duration,
     },
     Spirit(ItemUseResponse),
+    SpiritBoost(ItemUseResponse, BagItemUpdate),
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
@@ -63,6 +65,10 @@ impl Receipt {
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
+            Self::SpiritBoost(used, update) => {
+                client.send(used);
+                client.send(update);
+            },
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
                 client.send(InventoryOperationResult::Success(reply));
@@ -94,7 +100,7 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Spirit(_) | Self::Hammer { .. } => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
+            Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
         }
     }
 }

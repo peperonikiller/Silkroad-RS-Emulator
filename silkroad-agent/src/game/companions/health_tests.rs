@@ -123,7 +123,7 @@ fn seen(peer: &DetachedPeer) -> Vec<Seen> {
                 all.push(Seen::Died(state.unique_id));
             }
         } else if let Some(scroll) = packet.as_packet::<PetScrollUpdate>() {
-            all.push(Seen::Scroll(scroll.state));
+            all.extend(scroll.scroll_state.map(Seen::Scroll));
         } else if let Some(update) = packet.as_packet::<CompanionUpdate>() {
             if matches!(update.change, CompanionChange::Removed) {
                 all.push(Seen::Closed);
