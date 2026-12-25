@@ -52,7 +52,11 @@ pub(crate) fn do_spawn_mobs(
                 target: None,
                 rarity: effective_rarity,
             },
-            health: Health::new(character_def.hp),
+            health: if effective_rarity.is_party() {
+                crate::world::spawning::monster_health(character_def.hp, effective_rarity)
+            } else {
+                Health::new(character_def.hp)
+            },
             position: {
                 let heading = Heading(rng.random_range(0.0..360.0));
                 event.beside.map_or(Position::new(position, heading), |near| near.beside(position, heading))

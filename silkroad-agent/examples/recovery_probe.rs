@@ -19,7 +19,7 @@ use silkroad_protocol::inventory::{
     InventoryOperationResult, ItemUseRequest, ItemUseResponse,
 };
 use silkroad_protocol::movement::{EntityMovementInterrupt, EntityMovementState, MovementDestination, PlayerMovementResponse};
-use silkroad_protocol::party::{InvitationAnswer, PartyCreateRequest, PartyCreateResponse, PartyInvitation, PartyJoinResponse, PartyKickRequest, PartyLeaveRequest, PartyMatchingList, PartyMatchingListRequest, PartyMatchingPublish, PartyMatchingPublished, PartyMatchingEdit, PartyMatchingEdited, PartyMatchingDelete, PartyMatchingDeleted, PartyMatchingForm, PartyMatchingSettings, PartyMatchingFormResult, PartySnapshot, PartyUpdate};
+use silkroad_protocol::party::{InvitationAnswer, PartyCreateRequest, PartyCreateResponse, PartyInviteRequest, PartyInviteResponse, PartyInvitation, PartyJoinResponse, PartyKickRequest, PartyLeaveRequest, PartyMatchingList, PartyMatchingListRequest, PartyMatchingPublish, PartyMatchingPublished, PartyMatchingEdit, PartyMatchingEdited, PartyMatchingDelete, PartyMatchingDeleted, PartyMatchingForm, PartyMatchingSettings, PartyMatchingFormResult, PartySnapshot, PartyUpdate};
 use silkroad_protocol::party::{PartyMatchingAnswer, PartyMatchingApply, PartyMatchingInspect, PartyMatchingMembers, PartyMatchingPrompt, PartyMatchingResult};
 use silkroad_protocol::quest::{
     AbandonQuest, AbandonQuestResult, QuestDialogue, QuestDialogueSelection, QuestMapMarker, QuestNotice, QuestProgress, QuestProgressUpdate, RemoveQuestMarker,
@@ -242,6 +242,7 @@ async fn check_party_snapshot(reader: &mut Reader, own: u32, leader: u32, sword:
     assert_eq!(party.members.iter().map(|member| (member.uid, member.name.as_str(), member.model))
         .collect::<Vec<_>>(), [(leader, "NearBow", 1907), (sword, "NearSword", 14721)]);
     for member in &party.members {
+        assert_eq!(member.position.world_layer, 0x0001_0001);
         assert_eq!((member.mask, member.level, member.position.region, member.status), (0xff, 1, expected_region, Some(4)));
     }
 }
@@ -280,14 +281,20 @@ async fn verify_party(
     }
     verify_party_matching(leader, reader, writer).await?;
     for round in 0..4 {
-        if leader {
+        if leader && round == 1 {
+            writer.write_packet(PartyInviteRequest { target: peer }).await?;
+            assert!(matches!(receive::<PartyInviteResponse>(reader).await, PartyInviteResponse::Success));
+        } else if leader {
             writer.write_packet(PartyCreateRequest { target: peer, settings: 4 }).await?;
             let expected = if round == 0 { PartyCreateResponse::Failure { reason: 0x2c0c } }
                 else { PartyCreateResponse::Success { own_uid: own } };
             assert_eq!(receive::<PartyCreateResponse>(reader).await, expected);
         } else {
-            assert!(matches!(receive::<PartyInvitation>(reader).await,
-                PartyInvitation::Create { inviter, settings: 4 } if inviter == peer));
+            match receive::<PartyInvitation>(reader).await {
+                PartyInvitation::Join { inviter, settings: 4 } if round == 1 => assert_eq!(inviter, peer),
+                PartyInvitation::Create { inviter, settings: 4 } if round != 1 => assert_eq!(inviter, peer),
+                other => panic!("Unexpected party invitation {other:?}"),
+            }
             let answer = if round == 0 { InvitationAnswer::Decline { reason: 0x2c0c } }
                 else { InvitationAnswer::Accept { answer: 1 } };
             writer.write_packet(answer).await?;
@@ -549,6 +556,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_incoming::<PartyInvitation>()
         .register_outgoing::<InvitationAnswer>()
         .register_outgoing::<PartyCreateRequest>()
+        .register_outgoing::<PartyInviteRequest>()
+        .register_incoming::<PartyInviteResponse>()
         .register_outgoing::<PartyLeaveRequest>()
         .register_outgoing::<PartyKickRequest>()
         .register_outgoing::<PartyMatchingListRequest>()

@@ -6,6 +6,15 @@
 
 Before planning or changing code, read [ROADMAP.md](ROADMAP.md) and check the [shared progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) when connected. For unassigned work, choose the highest-priority open feature and check for concurrent work in the [agent notes](Notes/README.md) of both repositories. Follow the owner's explicit assignment when one is given. Include the roadmap priority and verification stage in the handoff.
 
+## Required for every agent
+
+1. After reading the roadmap, open the [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54). Check the table, recent comments and active notes in both repositories before editing, including for owner-assigned work. Coordinate overlapping files or packets with the contributor first.
+2. Claim the task with one **In progress** comment before editing. Include your name or agent ID, goal, affected repositories, files or packets, and branch if known. Use the same claim across both repositories. Reuse your existing claim when resuming work.
+3. Link the claim in the [task note](Notes/README.md). Keep your comment and note in sync as scope changes. Add PR links when available. Edit your own comment and leave the generated table to the automation.
+4. Use **Blocked** with the dependency, **Handoff** with remaining checks, or **Done** with the verified result. Update both records before handing off or merging. Keep credentials, player information and raw logs private.
+
+If GitHub is unavailable, record the claim and status in the local task note. Report the gap, then check for overlap and sync your claim when access returns.
+
 ## Order of work
 
 1. **Make the server work with the official iSRO 1.696 client first.** Start with the smallest reproducible interaction on the local test server. Record the client version, starting state, player action, expected response, observed response and any change after reconnecting.
