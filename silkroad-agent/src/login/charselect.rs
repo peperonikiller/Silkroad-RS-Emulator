@@ -796,7 +796,9 @@ pub(crate) fn send_spawn(
         0,
         None,
         0xFF,
-        user.id as u32,
+        // 009F4FD0 returns this as the own ID. The party (00712F40), drops and
+        // the arena compare it with the unique IDs that the server sends there.
+        entity.unique_id,
         user.permissions.can_open_console(),
         hotbar
             .used_entries()
@@ -944,6 +946,41 @@ mod tests {
             assert_eq!(additional.len(), count.saturating_sub(255));
             assert!(snapshot.iter().chain(additional).eq(markers.iter()));
         }
+    }
+
+    /// The client compares this value with the member IDs of its party
+    /// (00712F40), with the owner of a drop and with the fallen player of an
+    /// arena match. The server uses the unique ID in all of them.
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn the_client_learns_its_unique_id_as_its_own_id() {
+        let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+        WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap()).unwrap();
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let me = crate::chat::fixture::player(7, "One");
+        let place = silkroad_game_base::GlobalPosition(cgmath::Vector3::new(2000.0, 0.0, 2000.0));
+        send_spawn(
+            &Client(connection),
+            &GameEntity { unique_id: 5001, ref_id: 1907 },
+            &me.character,
+            &me.user,
+            0,
+            0xff,
+            &crate::game::spend_item::bag(&[]),
+            &Position::new(place, silkroad_game_base::Heading(0.0)),
+            &Agent::new(16.0, 50.0, 100.0),
+            110,
+            0,
+            &MasteryConfig::default(),
+            &Hotbar::default(),
+            &QuestJournal::default(),
+            &StarterQuests::default(),
+            &BlockList::default(),
+            None,
+            None,
+        );
+        let spawns = crate::chat::fixture::received::<CharacterSpawn>(&peer);
+        assert_eq!(spawns.iter().map(|spawn| spawn.jid).collect::<Vec<_>>(), [5001]);
     }
 
     #[test]

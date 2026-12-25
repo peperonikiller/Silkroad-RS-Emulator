@@ -10,6 +10,15 @@ Addresses below refer to the local test executable (SHA-256 prefix 52118AAF0758)
 - The 3065 roster and 3864 position updates (mask 20 hex) use DB5E50. The member carries a region, X, height, Z and a 32-bit world ID. The client reads the first and third axes for map distance at C2D850. C2DAC2 checks the full login world ID before the built-in distance check. For the ordinary world this ID is 0x00010001. Sending 1 caused empty blue party portraits even across a few metres.
 - The target panel splits party status from rank at 9E88E3. CE2495 chooses the rank multiplier and CE2DBB applies the party factor. A fresh party normal, champion, giant or elite has respectively 10, 20, 200 or 40 times base HP. Current and maximum health start equal.
 
+## The own ID, leader and join request
+
+Read from the client, fixed after a test with two clients on 25 December 2026.
+
+- `3013` tells the client its own ID (`009F7AFD`, returned by `009F4FD0`). The client calls it JID. `3864` type 9 makes a player the leader if the new leader's ID equals it (`00712F40`). Only then the Banish button appears (`00F3B459`) and Appoint works (`00F38080`). The founder of a party is compared with the ID in `B060` or `B067` instead.
+- The server names party members by their unique ID, so `3013` carries the unique ID as well. It used to carry the account number.
+- The owner of a drop (`00D38280`, `0075BA40`) and the fallen player of a survival match (`00E0CC5E`) are compared with the same value. Drops therefore name the unique ID of a player who may take them.
+- `706D` to the client has one byte before the member. The window shows the guild of the applicant only if it is 0 (`00C09127`). The server sends 1 and no guild for a player in a job outfit. The meaning of the byte is inferred from this effect.
+
 ## Server policy
 
 - Shared XP and skill experience use **75 metres inclusive** from the contributing member, within the same world and instance. Members must be alive and loaded to receive rewards. Contributions with identical eligible member lists are pooled. Shared item rotation measures from the picker or the pet owner.

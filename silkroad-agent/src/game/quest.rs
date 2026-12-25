@@ -157,7 +157,7 @@ mod more_quest_tests;
 #[path = "quest_credit_tests.rs"]
 mod quest_credit_tests;
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub(crate) struct StarterQuests(Vec<StarterQuest>);
 
 struct StarterQuest {
