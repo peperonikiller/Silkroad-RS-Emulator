@@ -14,7 +14,7 @@ use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::game::combat_stats::build_character_stats_message;
 use crate::game::exp::LevelUpEvent;
 use crate::game::recovery::Recovery;
-use crate::sync::{SynchronizationCollector, Update};
+use crate::sync::{SelfUpdate, SynchronizationCollector, Update};
 use bevy::prelude::*;
 use silkroad_game_base::{Heading, LocalPosition, MovementSpeed};
 use silkroad_protocol::character::CharacterStatsMessage;
@@ -25,9 +25,17 @@ use silkroad_protocol::movement::{
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
     AliveState, BodyState, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
-    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, UpdatedState,
+    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, TimedItemBuffAdded, UpdatedState,
 };
 use std::ops::Deref;
+
+/// This client already got the buff in this frame, in a spawn message or in the
+/// list after loading. The official client makes a new icon for each B0BD, even
+/// for a token that it knows. The first icon then never ends, and the client
+/// damages its memory once its character disappears (00DCDA90, 010535D0, 01053910).
+fn announced(view: &Visibility, buff: &TimedItemBuffAdded) -> bool {
+    view.announced_buffs.contains(&buff.token)
+}
 
 pub(crate) fn synchronize_updates(
     mut update_collector: ResMut<SynchronizationCollector>,
@@ -38,7 +46,14 @@ pub(crate) fn synchronize_updates(
         if let Ok((client, visibility, identity)) = source_query.get(update.source) {
             if let Some(client) = client {
                 if let Some(self_packet) = update.change_self {
-                    client.send(self_packet);
+                    // `load_finished` lists the own buffs, in this frame or later.
+                    let listed = matches!(&self_packet, SelfUpdate::TimedItemBuffAdded(buff)
+                        if others.get(update.source).is_ok_and(|(_, player, view)| {
+                            player.character.state != silkroad_game_base::SpawningState::Finished || announced(view, buff)
+                        }));
+                    if !listed {
+                        client.send(self_packet);
+                    }
                 }
             }
 
@@ -64,6 +79,9 @@ pub(crate) fn synchronize_updates(
                         continue;
                     }
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
+                        continue;
+                    }
+                    if matches!(&other_packet, OtherUpdate::TimedItemBuffAdded(buff) if announced(view, buff)) {
                         continue;
                     }
                     client.send(other_packet.clone());

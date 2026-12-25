@@ -59,7 +59,7 @@ pub(crate) struct PendingBuff {
 }
 enum Support { Players(support::Cast), Revive(super::revival::Cast) }
 
-fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
+pub(super) fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
               buff: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
     let packet = TimedItemBuffAdded {
         entity: source, skill_id: buff.skill_id, token: buff.token,
