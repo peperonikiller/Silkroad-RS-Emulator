@@ -29,7 +29,7 @@ Everything about the client is read from its code. That `34C6` and `750E` arrive
 - `cargo check --locked --workspace` passes. Agent 702 passed and 116 skipped by default, protocol 173, persistence 12.
 - `3020`: every login and arrival in the recovery scenarios now requires it directly behind `34A6`, with the right ID. This fails on the old order. The default run (gate, scroll, revival), `-ReturnItems`, `-Closed`, `-Proximity` and `-Market` pass. `-CityTravel` could not run, because its route file is outside the repository and missing here.
 - Full run on `d9fa0da`: 1,023 regular tests, 125 opt-in tests with PostgreSQL and the client data, 19 control panel tests and 11 scenarios pass.
-- Official client, two clients: registering right after a fresh start and after a new sign-in, the shown deposit, the amount after two purchases, taking back, an offline sale. One gate, one return scroll and one revival arrive correctly, and registering works after them. Rust client: not run. Its code reads `3020` in any state.
+- Official client, two clients: registering right after a fresh start and after a new sign-in, the shown deposit, the amount after two purchases, taking back, an offline sale. One gate, one return scroll and one revival arrive correctly, and registering works after the revival. After one of two revivals the first click did not walk (only 7074 Stop in the log), cause unknown. Rust client: not run. Its code reads `3020` in any state.
 
 ## Next
 
