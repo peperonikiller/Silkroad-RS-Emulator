@@ -28,6 +28,8 @@ use std::sync::{mpsc, Mutex};
 use system::{collect_movement_starts, collect_movement_transitions};
 
 mod equipment;
+#[cfg(test)]
+mod registry_tests;
 mod reset;
 mod system;
 
