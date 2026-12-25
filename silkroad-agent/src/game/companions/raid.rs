@@ -150,7 +150,7 @@ pub(super) fn carts(
     }
 }
 
-fn scattered(place: &Position) -> Position {
+pub(crate) fn scattered(place: &Position) -> Position {
     let spot = place.location().0.random_in_radius(SCATTER).with_height(place.position().y);
     place.beside(GlobalPosition(spot), place.rotation())
 }

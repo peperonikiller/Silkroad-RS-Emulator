@@ -2,13 +2,18 @@
 //! Pack from slot zero, keeping one count independent of equipment and pets.
 use super::{job_type, Career, Error, JobType, Player, PlayerInventory};
 use crate::comp::{drop::Drop, net::Client, skill::SkillBook};
-use crate::event::ClientDisconnectedEvent;
+use crate::comp::{pos::Position, GameEntity, Health};
+use crate::event::{ClientDisconnectedEvent, EntityDeath};
+use crate::ext::DbPool;
+use crate::game::drop::SpawnDrop;
+use crate::persistence::{retry_rolled_back, ProgressionWrites};
+use crate::tasks::TaskCreator;
 use crate::game::recovery::Recovery;
 use crate::persistence::{BalanceWrite, HeldForReload, WriteOutcome};
 use crate::world::WorldData;
 use bevy::prelude::*;
 use silkroad_data::skilldata::SkillParam;
-use silkroad_game_base::SpawningState;
+use silkroad_game_base::{Item, ItemTypeData, SpawningState};
 use silkroad_protocol::inventory::{
     BagContent, ExpendableItemContentData, InventoryItemData, InventoryOperationResponseData as Reply,
     InventoryOperationResult as ResultPacket, ItemContentData, ItemInfo, RentInfo,
@@ -67,6 +72,7 @@ pub(crate) struct Pickup {
     job: i16,
     before: u16,
     after: u16,
+    lost_on_death: bool,
 }
 
 fn added(before: u16, amount: u16, slots: u8) -> Result<u16, Error> {
@@ -88,7 +94,7 @@ impl Pickup {
         let after = added(career.boxes, amount, career.capacity(job, book.entries()))?;
         Ok(Self {
             player, target, account: owner.user.id, character: owner.character.id,
-            job, before: career.boxes, after,
+            job, before: career.boxes, after, lost_on_death: false,
         })
     }
 
@@ -121,11 +127,144 @@ impl Pickup {
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct Pending(Vec<(Pickup, BalanceWrite<WriteOutcome, 1>, Option<WriteOutcome>)>);
+pub(crate) struct Pending {
+    pickups: Vec<(Pickup, BalanceWrite<WriteOutcome, 1>, Option<WriteOutcome>)>,
+    deaths: Vec<DeathDrop>,
+}
+
+struct DeathDrop {
+    player: Entity,
+    character: u32,
+    origin: Position,
+    item: Item,
+    result: tokio::sync::oneshot::Receiver<Option<i16>>,
+}
 
 impl Pending {
+    pub(crate) fn dropping(&self, entity: Entity) -> bool {
+        self.deaths.iter().any(|d| d.player == entity)
+    }
+
     pub(crate) fn push(&mut self, change: Pickup, result: BalanceWrite<WriteOutcome, 1>) {
-        self.0.push((change, result, None));
+        self.pickups.push((change, result, None));
+    }
+}
+
+// A pickup can have committed just before death without its reply having been
+// processed. Join the same account queue and take exactly the stored quantity.
+// A stale count or a replay must never clear arbitrary new goods.
+async fn empty_sack(pool: sqlx::PgPool, account: i32, character: u32, before: u16, possible: u16) -> Option<i16> {
+    let result = retry_rolled_back(|| {
+        sqlx::query_scalar::<_, i16>(
+            "WITH victim AS (
+                 SELECT id, specialty_boxes FROM characters
+                 WHERE id = $1 AND user_id = $2 AND deletion_end IS NULL
+                   AND specialty_boxes IN ($3, $4) FOR UPDATE
+             )
+             UPDATE characters c SET specialty_boxes = 0 FROM victim v
+             WHERE c.id = v.id RETURNING v.specialty_boxes",
+        )
+        .bind(character as i32)
+        .bind(account)
+        .bind(before as i16)
+        .bind(possible as i16)
+        .fetch_optional(&pool)
+    }).await;
+    match result {
+        Ok(count) => count,
+        Err(error) => {
+            tracing::error!(%error, character, "Failed to clear Trader Sack on death");
+            None
+        },
+    }
+}
+
+pub(super) fn fall(
+    mut events: MessageReader<EntityDeath>,
+    mut players: Query<(&GameEntity, &Player, &Health, &Position, &mut Career)>,
+    mut pending: ResMut<Pending>,
+    mut writes: ResMut<ProgressionWrites>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+) {
+    for death in events.read() {
+        let entity = death.died.0;
+        let Ok((object, player, hp, place, mut career)) = players.get_mut(entity) else { continue };
+        if object.unique_id != death.died.1.unique_id || !hp.is_dead() || pending.dropping(entity) {
+            continue;
+        }
+        let character = player.character.id;
+        let pickup = pending.pickups.iter_mut().map(|p| &mut p.0)
+            .find(|p| p.player == entity && p.character == character && !p.lost_on_death);
+        if career.boxes == 0 && pickup.is_none() {
+            continue;
+        }
+        let Some(reference) = WorldData::items().find_id(SPECIAL_BOX) else {
+            tracing::error!("Missing specialty box reference, retaining Trader Sack contents");
+            continue;
+        };
+        let possible = pickup.map(|p| {
+            p.lost_on_death = true;
+            p.after
+        }).unwrap_or(career.boxes);
+        // Reserve the contents now so even immediate revival uses an empty
+        // 3013 bag. A failed or ambiguous write requires a fresh load.
+        let before = std::mem::take(&mut career.boxes);
+        let account = player.user.id;
+        let result = writes.enqueue(&tasks, account, empty_sack((**pool).clone(), account, character, before, possible));
+        pending.deaths.push(DeathDrop {
+            player: entity, character, origin: *place, result,
+            item: Item {
+                magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None,
+                type_data: ItemTypeData::Consumable { amount: 1 },
+            },
+        });
+    }
+}
+
+fn stacks(total: u16) -> impl Iterator<Item = u16> {
+    (0..total).step_by(usize::from(STACK)).map(move |start| (total - start).min(STACK))
+}
+
+// Keep the death position even after the victim revives or disconnects.
+pub(super) fn release(
+    mut pending: ResMut<Pending>,
+    mut drops: MessageWriter<SpawnDrop>,
+    players: Query<&Player>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+) {
+    pending.deaths.retain_mut(|death| {
+        let count = match death.result.try_recv() {
+            Err(TryRecvError::Empty) => return true,
+            Ok(Some(count)) => count as u16,
+            _ => {
+                tracing::warn!(character = death.character, "Reload required after Trader Sack death write");
+                if players.get(death.player).is_ok_and(|p| p.character.id == death.character) {
+                    disconnect.write(ClientDisconnectedEvent(death.player));
+                }
+                return false;
+            },
+        };
+        for amount in stacks(count) {
+            let item = Item { type_data: ItemTypeData::Consumable { amount }, ..death.item };
+            let origin = crate::game::companions::raid::scattered(&death.origin);
+            drops.write(SpawnDrop {
+                fallback_y: death.origin.position().y,
+                ..SpawnDrop::new(item, &origin, None)
+            });
+        }
+        tracing::info!(character = death.character, boxes = count, "Trader Sack dropped on death");
+        false
+    });
+}
+
+#[test]
+fn death_stacks_are_lossless() {
+    for total in 0..=120 {
+        let amounts: Vec<_> = stacks(total).collect();
+        assert_eq!(amounts.iter().sum::<u16>(), total);
+        assert_eq!(amounts.len(), total.div_ceil(STACK) as usize);
+        assert!(amounts.iter().all(|n| (1..=STACK).contains(n)));
     }
 }
 
@@ -138,7 +277,7 @@ pub(super) fn settle(
     mut commands: Commands,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
-    for (change, mut result, mut outcome) in std::mem::take(&mut pending.0) {
+    for (change, mut result, mut outcome) in std::mem::take(&mut pending.pickups) {
         if outcome.is_none() {
             outcome = match result.result.try_recv() {
                 Err(TryRecvError::Empty) => None,
@@ -149,7 +288,7 @@ pub(super) fn settle(
         if outcome.is_none() || player.as_ref().is_some_and(|(p, _, _, _, recovering)| {
             *recovering || p.character.state != SpawningState::Finished
         }) {
-            pending.0.push((change, result, outcome));
+            pending.pickups.push((change, result, outcome));
             continue;
         }
         let outcome = outcome.unwrap();
@@ -167,6 +306,10 @@ pub(super) fn settle(
             continue;
         }
         bag.quest_pending = false;
+        if change.lost_on_death {
+            // Recovery already projects an empty sack. A late pickup reply must not refill it.
+            continue;
+        }
         if outcome == WriteOutcome::Stored {
             career.boxes = change.after;
             for packet in change.updates() {

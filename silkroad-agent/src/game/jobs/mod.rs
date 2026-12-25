@@ -53,7 +53,8 @@ const THIEF_OPTION: u64 = 1 << 0x13;
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.jobs;
     app.init_resource::<sack::Pending>()
-        .add_systems(Update, sack::settle)
+        .add_systems(Update, (sack::settle, sack::release).chain())
+        .add_systems(PostUpdate, sack::fall.run_if(robbery_enabled))
         .init_resource::<kills::Rewards>()
         .add_message::<crate::event::EntityDeath>()
         .add_systems(PostUpdate, (

@@ -244,6 +244,10 @@ pub(crate) fn pickup(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::RequiresSpecialtyBag));
                     continue;
                 };
+                if pending.dropping(entity) {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
                 let change = match sack::Pickup::new(
                     entity, pickup.parameter.target, player, learned.get(entity).ok(), drop.item.stack_size(),
                 ) {

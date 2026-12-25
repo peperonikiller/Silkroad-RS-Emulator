@@ -775,4 +775,83 @@ fn specialty_sack_matches_media_and_persists_pickups() {
     let reloaded = game.runtime.block_on(load(&pool, 1)).unwrap();
     assert_eq!(reloaded.boxes, 12);
     assert_eq!(reloaded.specialty_bag(1, [(985, 1)].into_iter()).items.unwrap().inner.len(), 3);
+
+    // A second login sees the saved boxes. Only a real death may spill
+    // them, and only once even if the victim disconnects in the same frame.
+    use crate::event::EntityDeath;
+    use crate::game::drop::SpawnDrop;
+    game.app.add_message::<EntityDeath>().add_message::<SpawnDrop>()
+        .add_systems(PostUpdate, sack::fall)
+        .add_systems(Update, sack::release.after(sack::settle));
+    let (victim, _peer) = game.join(1, &[]);
+    game.app.world_mut().entity_mut(victim).insert((reloaded, SkillBook::new(&[(985, 1)])));
+    let died = EntityReference(victim, *game.get::<GameEntity>(victim));
+    let death = || EntityDeath { died, killer: None };
+    game.app.world_mut().write_message(death());
+    game.app.update();
+    assert_eq!(game.get::<Career>(victim).boxes, 12);
+    game.app.world_mut().get_mut::<Health>(victim).unwrap().current_health = 0;
+    let mut stale = death();
+    stale.died.1.unique_id += 1;
+    game.app.world_mut().write_message(stale);
+    game.app.update();
+    assert_eq!(game.get::<Career>(victim).boxes, 12);
+    let wait_for_drops = |app: &mut App, owner| {
+        for _ in 0..300 {
+            app.update();
+            if !app.world().resource::<sack::Pending>().dropping(owner) {
+                return app.world_mut().resource_mut::<Messages<SpawnDrop>>().drain().collect::<Vec<_>>();
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("sack death did not settle");
+    };
+    for _ in 0..2 { game.app.world_mut().write_message(death()); }
+    game.app.update();
+    assert_eq!(game.get::<Career>(victim).boxes, 0);
+    assert!(game.app.world().resource::<Messages<SpawnDrop>>().is_empty());
+    game.app.world_mut().despawn(victim);
+    let drops = wait_for_drops(&mut game.app, victim);
+    assert_eq!(drops.iter().map(|d| d.item.stack_size()).collect::<Vec<_>>(), [5, 5, 2]);
+    for d in &drops {
+        assert_eq!(d.item.reference.common.ref_id, sack::SPECIAL_BOX);
+        assert!(d.owner.is_none() && d.trader.is_none() && d.shared_party.is_none() && d.quest_id.is_none());
+        assert!(d.origin.distance_to(&place(1000.0)) <= 40.1 * 40.1);
+    }
+    assert_eq!(game.runtime.block_on(load(&pool, 1)).unwrap().boxes, 0);
+
+    // A different player collects one stack and dies before the pickup
+    // reply. The death must include it without re-populating the revived sack.
+    game.runtime.block_on(sqlx::raw_sql(
+        "INSERT INTO characters(id,user_id,server_id) VALUES (2,2,1);
+         INSERT INTO user_servers VALUES (2,1,1);"
+    ).execute(&pool)).unwrap();
+    let (other, receiver) = game.join(2, &[]);
+    game.app.world_mut().entity_mut(other).insert(SkillBook::new(&[(985, 1)]));
+    let target = drop(&mut game.app, drops[0].item);
+    game.app.world_mut().entity_mut(other).insert(PickingUp::new(PickupParameter { target }));
+    game.app.update();
+    let died = EntityReference(other, *game.get::<GameEntity>(other));
+    game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 0;
+    game.app.world_mut().write_message(EntityDeath { died, killer: None });
+    game.app.update();
+    game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 100;
+    game.app.world_mut().entity_mut(other).insert(place(5000.0));
+    let again = wait_for_drops(&mut game.app, other);
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].item.stack_size(), 5);
+    assert!(again[0].origin.distance_to(&place(1000.0)) <= 40.1 * 40.1);
+    assert_eq!(game.runtime.block_on(load(&pool, 2)).unwrap().boxes, 0);
+    assert_eq!(game.get::<Career>(other).boxes, 0);
+    assert!(game.app.world().get::<Drop>(target).is_none());
+    std::mem::drop(receiver);
+
+    // Saved count changed under the victim. Do not overwrite it or mint items.
+    game.app.world_mut().get_mut::<Career>(other).unwrap().boxes = 3;
+    game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 0;
+    game.app.world_mut().write_message(EntityDeath { died, killer: None });
+    game.app.update();
+    assert!(wait_for_drops(&mut game.app, other).is_empty());
+    assert_eq!(game.runtime.block_on(load(&pool, 2)).unwrap().boxes, 0);
+    assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 1);
 }
