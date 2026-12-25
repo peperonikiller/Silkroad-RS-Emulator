@@ -24,11 +24,11 @@ Claude · Handoff · Priority: official-client compatibility, items sold in shop
 - A client-data test walks all 42 sets piece by piece, another all spirits with their levels.
 - With the set lines and the use of the extra levels taken out for a trial, the three tests of real stats, extra levels and the end of the time fail.
 - Scenarios `-Closed` and `-ReturnItems` pass on an isolated server. They start the agent but use neither sets nor the scroll.
-- Official client and Rust client: not tested.
+- Official client, in a build with the other open branches: a heavy set piece by piece, a broken and a repaired piece, the scroll from +0 to +4, its refusals and its end (end time moved forward in the database) work. The tooltip still counts a broken piece. Not tried: other sets, accessory sets, a sign-in with six intact pieces. Rust client: not tested.
 
 ## Next
 
-- Live checks with the official client, listed in [set effects](../docs/systems/set-effects.md) and [Devil's Spirit](../docs/devil-spirit.md). Restart the agent. No migration and no matched revision.
+- The other live checks are listed in [set effects](../docs/systems/set-effects.md) and [Devil's Spirit](../docs/devil-spirit.md). Restart the agent. No migration and no matched revision.
 - `fix/live-findings` has a `BagItemUpdate` for 3040 too, with an amount. Merging conflicts in `companions.rs` and `health_tests.rs`. Keep both fields, with `bindings` between `amount` and `remaining_seconds`, `bindings: None` in its constructor and no `Copy`.
 - Merges with `feature/avatars` and `fix/world-gates-uniques` have no text conflict. The merged trees were not built.
 - Open: what the original server does with a second scroll, with the sum above +10, and at the end of the three hours while the client is open.
@@ -36,4 +36,4 @@ Claude · Handoff · Priority: official-client compatibility, items sold in shop
 
 ## Full check
 
-On commit 46bc31b: 1,018 regular tests, 132 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. The check with the official client is still open.
+On commit 46bc31b: 1,018 regular tests, 132 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed.
