@@ -311,7 +311,7 @@ fn settle_one(
             } else {
                 PetScrollState::Dismissed(state)
             };
-            owner.client.send(BagItemUpdate::from(PetScrollUpdate::new((*scroll).into(), &state)));
+            owner.client.send(PetScrollUpdate::new((*scroll).into(), &state));
         },
         Effect::Feed { slot, remaining, type_id } => {
             owner.client.send(ItemUseResponse::Success {

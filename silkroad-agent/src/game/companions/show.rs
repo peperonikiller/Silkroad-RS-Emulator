@@ -72,7 +72,7 @@ pub(super) fn replicate(
         };
         if active.ending {
             if let Some(client) = active.hide_from_owner(entity, &clients) {
-                client.send(BagItemUpdate::from(PetScrollUpdate::new(scroll, &pet.resting_state())));
+                client.send(PetScrollUpdate::new(scroll, &pet.resting_state()));
             }
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
@@ -160,7 +160,7 @@ impl Active {
         if let Some(companion) = self.stale.take() {
             client.send(CompanionUpdate { companion, change: CompanionChange::Removed });
         }
-        client.send(BagItemUpdate::from(PetScrollUpdate::new(scroll_slot, &PetScrollState::Summoned(pet.record()))));
+        client.send(PetScrollUpdate::new(scroll_slot, &PetScrollState::Summoned(pet.record())));
         let items = pet.bag.items().map(|(slot, item)| {
             let mut content = crate::game::chest::build_item_content_data(item);
             if let Some(name) = &mut content.trade_owner {

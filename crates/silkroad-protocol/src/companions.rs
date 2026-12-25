@@ -97,21 +97,8 @@ pub enum PetSettingsResponse {
 }
 
 /// 3040 changes single fields of one bag item (00DC34C0). `flags` names the
-/// fields that follow. Only the two for a pet scroll are modelled.
-#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
-#[packet(opcode = 0x3040)]
-pub struct PetScrollUpdate {
-    kind: u8,
-    pub slot: u8,
-    flags: u16,
-    #[silkroad(when = "flags & 0x0200 != 0")]
-    pub remaining_seconds: Option<u32>,
-    pub state: u8,
-}
-
-/// What the server sends as 3040. The registry has one encoder for each opcode,
-/// so everything that changes a single field of a bag item goes through here.
-/// The client reads the fields from the lowest flag up.
+/// fields that follow, from the lowest flag up. The registry has one encoder for
+/// each opcode, so every use of 3040 has to be a constructor of this type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x3040)]
 pub struct BagItemUpdate {
@@ -133,14 +120,10 @@ impl BagItemUpdate {
     }
 }
 
-impl From<PetScrollUpdate> for BagItemUpdate {
-    fn from(scroll: PetScrollUpdate) -> Self {
-        let PetScrollUpdate { kind, slot, flags, remaining_seconds, state } = scroll;
-        Self { kind, slot, flags, amount: None, remaining_seconds, scroll_state: Some(state) }
-    }
-}
+/// The same message for the scroll of a pet or transport.
+pub type PetScrollUpdate = BagItemUpdate;
 
-impl PetScrollUpdate {
+impl BagItemUpdate {
     const REMAINING_TIME: u16 = 0x0200;
     const SCROLL_STATE: u16 = 0x8000;
 
@@ -153,7 +136,7 @@ impl PetScrollUpdate {
         };
         let remaining_seconds = record.and_then(|record| record.remaining_seconds);
         let time = if remaining_seconds.is_some() { Self::REMAINING_TIME } else { 0 };
-        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, remaining_seconds, state }
+        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, amount: None, remaining_seconds, scroll_state: Some(state) }
     }
 }
 
@@ -188,7 +171,7 @@ pub fn register_agent_packets(
         .register_outgoing::<PetReleaseResponse>()
         .register_outgoing::<PetRenameResponse>()
         .register_outgoing::<PetSettingsResponse>()
-        .register_outgoing::<BagItemUpdate>()
+        .register_outgoing::<PetScrollUpdate>()
 }
 
 #[cfg(test)]
@@ -341,7 +324,7 @@ mod tests {
     fn the_registry_sends_every_kind_of_3040() {
         let registry = super::register_agent_packets(skrillax_stream::registry::PacketRegistry::builder()).build().unwrap();
         let context = SerdeContext::default();
-        assert!(registry.encode(BagItemUpdate::from(PetScrollUpdate::new(17, &PetScrollState::Unused)).into(), &context).is_ok());
+        assert!(registry.encode(PetScrollUpdate::new(17, &PetScrollState::Unused).into(), &context).is_ok());
         assert!(registry.encode(BagItemUpdate::amount(18, 3).into(), &context).is_ok());
     }
 
@@ -358,7 +341,6 @@ mod tests {
         exact(cart, &[0x4f, 0xa8, 0, 0, 2, 0x92, 0x5f, 1, 0]);
         let state = PetScrollState::Dismissed(PetScrollRecord::new(TEST_TRANSPORT, String::new(), 1, 9));
         exact(PetScrollUpdate::new(17, &state), &[0, 17, 0x00, 0x80, 3]);
-        exact(BagItemUpdate::from(PetScrollUpdate::new(17, &state)), &[0, 17, 0x00, 0x80, 3]);
         let mut flute = potion(1);
         flute.res_id = 7488;
         flute.expendable_data = None;
