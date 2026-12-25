@@ -195,7 +195,7 @@ pub(crate) fn handle_list_request(
                 }
                 if !has_user_character_with_name(&character_list, character_name) {
                     client.send(CharacterListResponse::new(
-                        CharacterListAction::Delete,
+                        CharacterListAction::Restore,
                         CharacterListResult::error(CharacterListError::InvalidName),
                     ));
                     continue;
