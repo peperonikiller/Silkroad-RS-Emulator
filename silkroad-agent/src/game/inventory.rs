@@ -9,7 +9,7 @@ use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::monster::{Monster, MonsterBundle, SpawnedBy};
 use crate::comp::net::Client;
 use crate::comp::npc::{NpcMenu, NPC};
-use crate::comp::player::{Buffed, CharacterRace, FlowerBuff, PendingReturnScroll, Player, SpeedDrugBuff};
+use crate::comp::player::{Buffed, CharacterRace, FlowerBuff, PendingReturnScroll, Player, ReturnKind, SpeedDrugBuff};
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
@@ -750,7 +750,7 @@ pub(crate) fn handle_item_use_input(
             &GameEntity,
             &Leveled,
             &mut Player,
-            (Has<ReturnPointSave>,Has<PendingReturnScroll>,Option<&super::companions::PetKeeper>),
+            (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>),
             &mut PlayerInventory,
             (&mut Health, &mut Mana, &ActiveStatusEffects),
             &Agent,
@@ -769,6 +769,9 @@ pub(crate) fn handle_item_use_input(
     real_time: Res<Time<Real>>,
     tokens: Res<ActionIdCounter>,
 ) {
+    // Commands insert the component after this batch. A second 704C can already
+    // be in the same input queue, including an automatic potion request.
+    let mut starting = std::collections::HashSet::new();
     for event in reader.read() {
         use silkroad_protocol::inventory::ReverseTarget;
         let extra = &event.input.extra;
@@ -787,7 +790,7 @@ pub(crate) fn handle_item_use_input(
             game_entity,
             level,
             mut player,
-            (pending_return_point,channeling,keeper),
+            (pending_return_point,pending,keeper),
             mut inventory,
             (mut health, mut mana, status),
             agent,
@@ -832,6 +835,19 @@ pub(crate) fn handle_item_use_input(
         let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|it.reference) else{
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
+        let town_return = starting.contains(&event.player) || pending.is_some_and(PendingReturnScroll::town);
+        let channeling = town_return || pending.is_some();
+        // Determine the family from the actual inventory slot, even when the
+        // client sets the automatic-use flag or supplies a different item word.
+        if town_return && matches!(ObjectType::from_type_id(&reference.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Consumable(
+                ObjectConsumable::Recovery(_) | ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff)
+                | ObjectConsumable::Scroll(ObjectConsumableScroll::Return | ObjectConsumableScroll::Reverse)
+            ))))
+        {
+            client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+            continue;
+        }
         if keeper.is_some_and(super::companions::PetKeeper::has_cargo)
             && matches!(ObjectType::from_type_id(&reference.common.type_id),
                 Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(
@@ -1066,6 +1082,7 @@ pub(crate) fn handle_item_use_input(
                 let cast_ms = params[0].max(0) as u64;
                 if cast_ms > 0 {
                     // Start official Silkroad return scroll cast bar + magic circle aura (0x30BF Scroll=1).
+                    starting.insert(event.player);
                     goals.reset();
                     state_queue.clear();
                     collector.send_update(Update::update_all(
@@ -1078,8 +1095,7 @@ pub(crate) fn handle_item_use_input(
                     cmd.entity(event.player).try_insert(PendingReturnScroll {
                         destination: target,
                         expires_at: time.elapsed() + Duration::from_millis(cast_ms),
-                        record_recall: true,
-                        start_hp: health.current_health,
+                        kind: ReturnKind::Town,
                     });
                 } else {
                     player.reverse.recall(*position);
@@ -1119,8 +1135,7 @@ pub(crate) fn handle_item_use_input(
                     cmd.entity(event.player).try_insert(PendingReturnScroll {
                         destination: target,
                         expires_at: time.elapsed() + Duration::from_millis(cast_ms),
-                        record_recall: false,
-                        start_hp: health.current_health,
+                        kind: ReturnKind::Recall { start_hp: health.current_health },
                     });
                 } else {
                     start_scroll_teleport(
@@ -1318,7 +1333,9 @@ pub(crate) fn tick_pending_return_scrolls(
     {
         // A transport can come after the scroll was used.
         let cargo = keeper.is_some_and(super::companions::PetKeeper::has_cargo);
-        let interrupted = cargo || is_moving || is_casting || is_dead || health.current_health < scroll.start_hp;
+        let broken_recall = matches!(scroll.kind, ReturnKind::Recall { start_hp }
+            if is_moving || health.current_health < start_hp);
+        let interrupted = cargo || is_casting || is_dead || health.is_dead() || broken_recall;
         if interrupted {
             collector.send_update(Update::update_all(
                 entity,
@@ -1330,6 +1347,12 @@ pub(crate) fn tick_pending_return_scrolls(
             cmd.entity(entity).try_remove::<PendingReturnScroll>();
             continue;
         }
+        if scroll.town() && is_moving {
+            goals.reset();
+            state_queue.clear();
+            use crate::agent::state::{AgentState, Transition};
+            state_queue.push(Transition::force(AgentState::Idle));
+        }
         if now >= scroll.expires_at {
             collector.send_update(Update::update_all(
                 entity,
@@ -1338,7 +1361,7 @@ pub(crate) fn tick_pending_return_scrolls(
                     update: UpdatedState::Scroll(0),
                 },
             ));
-            if scroll.record_recall {
+            if scroll.town() {
                 player.reverse.recall(*position);
             }
             let destination = scroll.destination;

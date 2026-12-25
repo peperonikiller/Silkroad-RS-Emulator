@@ -66,9 +66,9 @@ The agent handles reinforcement, stones, tablet fusion, material processing, dis
 
 The [alchemy notes](docs/alchemy.md) distinguish the rates in 1.696 Media from local balance choices. The loopback test uses disposable gear. Confirm the official Y window on a separate test account before enabling destructive rolls on a shared server.
 
-## Monthly attendance
+## Attendance rewards
 
-Accounts can check in once per UTC day. The local reward schedule uses 1, 3, 5, 7, 14, 21 and 28 distinct check-ins within the month. Players may claim unlocked milestones in any order before the next UTC month. Each successful claim delivers one reward stack to the account's Item Chest. Regular days count toward progress without creating extra gifts.
+Accounts can check in once per UTC day. Every other Monday at 00:00 UTC a new 14-day rotation starts. Days 1, 3, 5, 7 and 14 award increasingly valuable `ITEM_MALL_` packages ranked by Silk price in Media.pk2. Claim unlocked rewards in any order before the rotation ends. Each claim delivers one stack to the account’s Item Chest. The calendar still displays monthly check-in history.
 
 The iSRO 1.696 calendar uses the event ID from character spawn to ask for the available choices. The shared packet still calls this field `page` for compatibility. See [attendance behavior and verification](docs/attendance.md) for the packet sequence and test procedure.
 

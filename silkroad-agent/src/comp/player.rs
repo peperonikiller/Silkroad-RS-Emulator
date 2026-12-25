@@ -158,8 +158,20 @@ pub(crate) struct SpeedDrugBuff {
 pub(crate) struct PendingReturnScroll {
     pub(crate) destination: Position,
     pub(crate) expires_at: Duration,
-    pub(crate) record_recall: bool,
-    pub(crate) start_hp: u32,
+    pub(crate) kind: ReturnKind,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ReturnKind {
+    Town,
+    // Reverse returns and guild recalls retain their separate interruption rules.
+    Recall { start_hp: u32 },
+}
+
+impl PendingReturnScroll {
+    pub(crate) fn town(&self) -> bool {
+        matches!(self.kind, ReturnKind::Town)
+    }
 }
 
 pub(crate) struct FlowerBuff {

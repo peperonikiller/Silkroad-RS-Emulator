@@ -34,6 +34,8 @@ use silkroad_protocol::world::{
 };
 use silkroad_protocol::IdentityInformation;
 use silkroad_protocol::KeepAlive;
+use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest};
+use silkroad_protocol::world::{CancelReturn, CancelReturnResult};
 use skrillax_packet::Packet;
 use skrillax_stream::handshake::{HandshakePacketRegistryExt, PassiveSecuritySetup};
 use skrillax_stream::registry::PacketRegistry;
@@ -469,7 +471,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         scenario.as_str(),
         "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
             | "macro-save" | "macro-relog" | "proximity-hold" | "proximity-join" | "party-hold" | "party-join" | "attendance-relog"
-            | "scroll" | "scroll-closed" | "travel" | "travel-denied" | "travel-abort" | "travel-relog"
+            | "scroll" | "scroll-closed" | "scroll-lock" | "travel" | "travel-denied" | "travel-abort" | "travel-relog"
             | "quest-offer" | "quest-hunt" | "quest-finish" | "quest-relog" | "quest-closed" | "quest-hold" | "quest-duplicate"
             | "quest-follow-offer" | "quest-follow-partial" | "quest-follow-hunt" | "quest-follow-abandon"
             | "quest-follow-finish" | "quest-follow-relog"
@@ -599,6 +601,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<GateTravel>()
         .register::<GateTravelResult>()
         .register::<ItemUseRequest>()
+        .register::<CancelReturn>()
+        .register::<CancelReturnResult>()
+        .register::<PlayerMovementRequest>()
         .register::<ItemUseResponse>()
         .register::<EntityMovementInterrupt>()
         .register::<PerformActionUpdate>()
@@ -659,6 +664,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         writer.write_packet(FinishLoading).await?;
         receive::<CharacterFinished>(&mut reader).await;
         verify_attendance(&mut reader, &mut writer, true).await?;
+        let events = &spawn.attendance_events;
+        assert_eq!(events.iter().map(|m| m.required_days).collect::<Vec<_>>(), [1, 3, 5, 7, 14]);
+        let gift = events[0].id;
+        writer.write_packet(AttendanceRequest::Rewards).await?;
+        assert!(matches!(receive::<AttendanceResponse>(&mut reader).await,
+            AttendanceResponse::Rewards { items } if items == [gift]));
+        writer.write_packet(AttendanceRequest::GiftList { page: gift }).await?;
+        let AttendanceResponse::GiftList { gifts } = receive::<AttendanceResponse>(&mut reader).await else {
+            panic!("Missing day-one gift list");
+        };
+        assert_eq!(gifts.len(), 1);
+        assert!(gifts[0].name.starts_with("ITEM_MALL_") && gifts[0].value > 0);
+        for expected in [1, 3] {
+            writer.write_packet(AttendanceRequest::ClaimGift { gift, selection: 1 }).await?;
+            assert!(matches!(receive::<AttendanceResponse>(&mut reader).await,
+                AttendanceResponse::GiftResult { result } if result == expected));
+        }
+        println!("PASS five milestones, claimed {} x{} once after reconnect", gifts[0].name, gifts[0].value);
         return Ok(());
     }
     if scenario.starts_with("macro-") {
@@ -817,9 +840,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(spawn.position.region, corpse_region);
         let request = ItemUseRequest {
             slot: 18,
-            type_id: [3, 3, 3, 1],
+            type_id: [0x30, 0x0c, 3, 1],
             extra: vec![],
         };
+        let potion = |slot| ItemUseRequest { slot, type_id: [0x30, 0x0c, 1, 1], extra: vec![] };
+        if scenario == "scroll-lock" {
+            writer.write_packet(request.clone()).await?;
+            for slot in [19, 19 | 0x80] {
+                writer.write_packet(potion(slot)).await?;
+            }
+            assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Success { remaining_amount: 2, .. }));
+            for _ in 0..2 {
+                assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Failure { .. }));
+            }
+            writer.write_packet(CancelReturn).await?;
+            assert_eq!(receive::<CancelReturnResult>(&mut reader).await, CancelReturnResult::Success);
+            writer.write_packet(potion(19)).await?;
+            assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Success { remaining_amount: 3, .. }));
+            tokio::time::sleep(Duration::from_millis(1300)).await;
+        }
         writer.write_packet(request).await?;
         let response = receive::<ItemUseResponse>(&mut reader).await;
         if scenario == "scroll-closed" {
@@ -828,6 +867,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("PASS Return Scroll refused a closed saved destination");
         } else {
             assert!(matches!(response, ItemUseResponse::Success { remaining_amount: 1, .. }));
+            let started = std::time::Instant::now();
+            if scenario == "scroll-lock" {
+                for kind in [MovementTarget::direction(1, 0), MovementTarget::targetlocation(corpse_region, 1062, -35, 30)] {
+                    writer.write_packet(PlayerMovementRequest { kind }).await?;
+                }
+                for slot in [19, 19 | 0x80] {
+                    writer.write_packet(potion(slot)).await?;
+                    assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Failure { .. }));
+                }
+            }
             // The scroll needs its casting time. A client pings while it waits.
             let reset = {
                 let waiting = receive_for::<WorldReset>(&mut reader, Duration::from_secs(45));
@@ -845,6 +894,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!((arrived.unique_id, arrived.position.region), (spawn.unique_id, destination));
             writer.write_packet(FinishLoading).await?;
             receive::<CharacterFinished>(&mut reader).await;
+            if scenario == "scroll-lock" {
+                writer.write_packet(potion(19 | 0x80)).await?;
+                assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Success { remaining_amount: 2, .. }));
+                println!("PASS return lock, cancel, manual & automatic herb counts 4/3/2, elapsed {:?}", started.elapsed());
+            }
             println!("PASS Return Scroll used the persisted gate and consumed one item");
         }
         return Ok(());

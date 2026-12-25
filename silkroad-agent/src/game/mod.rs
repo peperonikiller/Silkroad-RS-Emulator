@@ -177,12 +177,9 @@ impl Plugin for GamePlugin {
                     (inventory::checkout::finish, handle_inventory_input, alchemy::handle).chain().after(open_npc_shop),
                     (reverse::handle.before(handle_item_use_input), chest::handle_storage_open_request),
                     (handle_repair_input, inventory::handle_buyback_input).chain().after(handle_inventory_input),
-                    #[cfg(feature = "riding-horses")]
-                    handle_item_use_input.before(handle_action),
-                    #[cfg(not(feature = "riding-horses"))]
                     handle_item_use_input,
                     scroll::cancel_return.after(handle_item_use_input),
-                    tick_pending_return_scrolls.after(scroll::cancel_return),
+                    tick_pending_return_scrolls.after(scroll::cancel_return).before(handle_action),
                     (macro_settings::finish_writes, macro_settings::handle_input).chain(),
                     increase_stats_int,
                     increase_stats_str,
