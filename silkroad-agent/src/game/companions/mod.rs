@@ -2,6 +2,8 @@
 //! their lifetime. Transports: their cargo and the trade in goods.
 //! Runs only with the `companions` switch. See docs/systems/companions.md.
 mod cargo;
+mod quotes;
+pub(in crate::game) use quotes::specialty_quotes;
 mod combat;
 mod commands;
 mod defence;

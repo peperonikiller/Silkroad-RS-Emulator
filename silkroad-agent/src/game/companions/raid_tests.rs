@@ -430,6 +430,72 @@ impl Game {
     }
 }
 
+fn purchase(pet: u32, tab: u8, slot: u8) -> InventoryOperation {
+    InventoryOperation { data: Operation::BuyCargo { pet, tab, slot, amount: 1, npc_unique_id: SHOP } }
+}
+
+#[test]
+fn only_a_zero_id_purchase_can_select_the_owners_transport_implicitly() {
+    let mut game = road(true);
+    let (other, _other_peer) = game.leader(1, HUNTER, &[]);
+    let (buyer, peer) = game.join(2, &[]);
+    game.send(buyer, purchase(0, 0, 0));
+    assert_eq!(failures(&peer), named(&[Error::NoTransport]));
+
+    let (buyer, peer) = game.leader(3, HUNTER, &[]);
+    game.merchant(robbery::BUYER_OF_STOLEN_GOODS, buyer);
+    for id in [game.cart(other).unwrap(), u32::MAX] {
+        game.send(buyer, purchase(id, 0, 0));
+        assert_eq!(failures(&peer), named(&[Error::NoTransport]));
+    }
+    // Both forms reach the same shop eligibility check.
+    for id in [0, game.cart(buyer).unwrap()] {
+        game.send(buyer, purchase(id, 0, 0));
+        assert_eq!(failures(&peer), named(&[Error::NoTradeGoodsDealer]));
+    }
+    let data = Operation::SellCargo { pet: 0, slot: 0, amount: 1, npc_unique_id: SHOP };
+    game.send(buyer, InventoryOperation { data });
+    assert_eq!(failures(&peer), named(&[Error::NoTransport]));
+    assert_eq!(game.pending(), 0);
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn official_cargo_purchase_replies_with_the_summoned_transport_id() {
+    use crate::world::{WorldData, BLOWFISH_KEY};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), BLOWFISH_KEY,
+    ).unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let (tab, slot) = (0..16).flat_map(|tab| (0..100).map(move |slot| (tab, slot)))
+        .find(|&(tab, slot)| WorldData::get_npc_shop_item(42909, tab, slot).is_some_and(|o| o.item_id == 43106))
+        .unwrap();
+    let mut game = road(true);
+    let (buyer, peer) = game.leader(1, HUNTER, &[]);
+    let uid = game.cart(buyer).unwrap();
+    assert_ne!(uid, 0);
+    game.merchant(2059, buyer);
+    game.app.world_mut().entity_mut(buyer).insert(GoldPouch::new(50_000));
+    game.send(buyer, purchase(0, tab, slot));
+    assert_eq!(game.pending(), 1);
+    game.send(buyer, purchase(0, tab, slot));
+    assert_eq!((game.pending(), failures(&peer)), (1, named(&[Error::Busy])));
+    game.answer(WriteOutcome::Rejected);
+    assert_eq!(failures(&peer), named(&[Error::Busy]));
+    assert_eq!((game.gold(buyer), game.cargo(buyer)), (50_000, vec![]));
+
+    for (request, total) in [(0, 1u16), (uid, 2)] {
+        game.send(buyer, purchase(request, tab, slot));
+        assert_eq!(game.pending(), 1);
+        game.answer(WriteOutcome::Stored);
+        assert_eq!(game.gold(buyer), 50_000 - 10_000 * u64::from(total));
+        assert_eq!(game.cargo(buyer), [(0, 43106, total)]);
+        assert!(sent(&peer).iter().any(|m| matches!(m,
+            Sent::Bag(Ok(Reply::BuyCargo { pet, amount, .. })) if *pet == uid && *amount == total
+        )));
+    }
+}
+
 #[test]
 fn thieves_sell_to_their_own_buyer_and_nobody_else_does() {
     let mut game = road(true);

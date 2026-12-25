@@ -786,7 +786,16 @@ pub(super) fn bag_operations(
     mut store: Store,
 ) {
     for event in requests.read() {
-        let operation = event.input.data;
+        let mut operation = event.input.data;
+        // The 1.696 shop can leave the transport ID at zero for 7034/13.
+        // Resolve it before validation so B034/13 names the actual animal.
+        if let Operation::BuyCargo { pet, .. } = &mut operation {
+            if *pet == 0 {
+                if let Some((id, _)) = companions.usable_transport(event.player) {
+                    *pet = companions.shown_pet(event.player, id).unwrap_or(0);
+                }
+            }
+        }
         let Some(uid) = operation.companion() else { continue };
         let shares = match operation {
             Operation::SellCargo { amount, .. } if settings.systems.job_progress =>
@@ -820,9 +829,9 @@ pub(super) fn bag_operations(
                     _ => None,
                 };
                 let Deal { pet, gold, reply } = if fence {
-                    cargo::sell(pet, before, operation)?
+                    cargo::sell(pet, before, operation, shop)?
                 } else {
-                    cargo::plan(pet, before, operation, |tab, slot| {
+                    cargo::plan(pet, before, operation, shop, |tab, slot| {
                         let offer = WorldData::get_npc_shop_item(shop, tab, slot)?;
                         Some((offer, WorldData::items().find_id(offer.item_id)?))
                     })?

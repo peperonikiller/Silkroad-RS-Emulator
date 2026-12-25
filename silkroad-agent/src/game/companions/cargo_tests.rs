@@ -72,22 +72,42 @@ pub(super) fn stacks(pet: &Pet) -> Vec<(u8, u32, u16)> {
 #[test]
 fn goods_fill_a_stack_and_cost_what_the_shop_says() {
     let shop = shop();
-    let Deal { pet, gold, reply } = plan(cart(2), 1_000_000, buy(0, 25), &shop).ok().unwrap();
+    let Deal { pet, gold, reply } = plan(cart(2), 1_000_000, buy(0, 25), 0, &shop).ok().unwrap();
     assert_eq!((gold, stacks(&pet)), (750_000, vec![(0, 30, 25)]));
     assert!(matches!(reply, Reply::BuyCargo { amount: 25, ref destinations, .. } if destinations[..] == [0]));
     // The answer names the final count. The price is only for the new ones.
-    let Deal { pet, gold, reply } = plan(pet, gold, buy(0, 15), &shop).ok().unwrap();
+    let Deal { pet, gold, reply } = plan(pet, gold, buy(0, 15), 0, &shop).ok().unwrap();
     assert_eq!((gold, stacks(&pet)), (600_000, vec![(0, 30, 40)]));
     assert!(matches!(reply, Reply::BuyCargo { amount: 40, ref destinations, .. } if destinations[..] == [0]));
-    let Deal { pet, gold, .. } = plan(pet, gold, buy(1, 1), &shop).ok().unwrap();
+    let Deal { pet, gold, .. } = plan(pet, gold, buy(1, 1), 0, &shop).ok().unwrap();
     assert_eq!(stacks(&pet), [(0, 30, 40), (1, 31, 1)]);
-    assert!(matches!(plan(pet.clone(), gold, buy(0, 1), &shop), Err(Error::CompanionBagFull)));
+    assert!(matches!(plan(pet.clone(), gold, buy(0, 1), 0, &shop), Err(Error::CompanionBagFull)));
 
-    let Deal { pet, gold, reply } = plan(pet, 0, sell(0, 10), &shop).ok().map(|deal| { assert!(gold > 0); deal }).unwrap();
+    let Deal { pet, gold, reply } = plan(pet, 0, sell(0, 10), 0, &shop).ok().map(|deal| { assert!(gold > 0); deal }).unwrap();
     assert_eq!((gold, stacks(&pet)), (50_000, vec![(0, 30, 30), (1, 31, 1)]));
     assert!(matches!(reply, Reply::SellCargo { slot: 0, amount: 10, npc_unique_id: 9, .. }));
-    let Deal { pet, .. } = plan(pet, 0, sell(0, 30), &shop).ok().unwrap();
+    let Deal { pet, .. } = plan(pet, 0, sell(0, 30), 0, &shop).ok().unwrap();
     assert_eq!(stacks(&pet), [(1, 31, 1)]);
+}
+
+#[test]
+fn donwhang_settles_only_delivered_jangan_units_at_the_displayed_price() {
+    let mut loaded = cart(2);
+    loaded.bag.set(0, Some(goods(43102, 30)));
+    let shop = shop();
+    let sell_here = |pet, gold, n| plan(pet, gold, sell(0, n), 42909, &shop);
+    let first = sell_here(loaded.clone(), 600_000, 10).ok().unwrap();
+    assert_eq!(first.gold, 724_000);
+    assert_eq!(stacks(&first.pet), [(0, 43102, 20)]);
+    let last = sell_here(first.pet, first.gold, 20).ok().unwrap();
+    assert_eq!(last.gold, 972_000);
+    assert!(stacks(&last.pet).is_empty());
+    assert!(sell_here(last.pet, last.gold, 20).is_err());
+    assert!(sell_here(loaded.clone(), i64::MAX as u64 - 12_399, 1).is_err());
+    assert!(sell_here(loaded.clone(), 0, 31).is_err());
+    let fence = super::cargo::sell(loaded.clone(), 0, sell(0, 30), 42914).ok().unwrap();
+    assert_eq!(fence.gold, 150_000);
+    assert_eq!(stacks(&loaded), [(0, 43102, 30)]);
 }
 
 #[test]
@@ -107,11 +127,11 @@ fn bad_trades_change_nothing() {
         (0, sell(200, 1)),
         (i64::MAX as u64, sell(1, 1)),
     ] {
-        assert!(plan(loaded.clone(), gold, operation, &shop).is_err(), "{operation:?}");
+        assert!(plan(loaded.clone(), gold, operation, 0, &shop).is_err(), "{operation:?}");
     }
-    assert!(matches!(plan(loaded.clone(), 0, sell(1, 1), |_, _| None), Err(Error::NoTradeGoodsDealer)));
+    assert!(matches!(plan(loaded.clone(), 0, sell(1, 1), 0, |_, _| None), Err(Error::NoTradeGoodsDealer)));
     let pickup = Pet::new(1, 14, Kind::Pickup, model(), i64::MAX);
-    assert!(matches!(plan(pickup, u64::MAX, buy(0, 1), &shop), Err(Error::NoTransport)));
+    assert!(matches!(plan(pickup, u64::MAX, buy(0, 1), 0, &shop), Err(Error::NoTransport)));
 }
 
 #[test]
@@ -205,7 +225,7 @@ fn a_trade_is_applied_after_its_commit() {
         assert!(game.cart(owner).is_some());
         sent(&peer);
         game.finish_summon_save(owner, Kind::Transport);
-        let Deal { pet, gold, reply } = plan(cart(3), 50_000, buy(0, 2), shop()).ok().unwrap();
+        let Deal { pet, gold, reply } = plan(cart(3), 50_000, buy(0, 2), 0, shop()).ok().unwrap();
         let (answer, wait) = tokio::sync::oneshot::channel::<()>();
         let work = async move {
             let _ = wait.await;
@@ -261,6 +281,7 @@ fn transports_and_goods_of_the_client_data_can_be_traded() {
     WorldData::load_data_from(&media).unwrap();
     let item = |id| WorldData::items().find_id(id).unwrap();
     let (mut scrolls, mut merchants) = (0, 0);
+    let (mut sales, mut profitable) = (0, 0);
     for npc in 42_904..=42_913 {
         for (tab, slot) in (0..8).flat_map(|tab| (0..60).map(move |slot| (tab, slot))) {
             let Some(offer) = WorldData::get_npc_shop_item(npc, tab, slot) else { continue };
@@ -277,15 +298,30 @@ fn transports_and_goods_of_the_client_data_can_be_traded() {
                 assert!(may_buy(true, npc, &request).is_err() && may_buy(false, npc, &request).is_err());
                 let shop = |tab, slot| WorldData::get_npc_shop_item(npc, tab, slot).map(|offer| (offer, item(offer.item_id)));
                 let request = Operation::BuyCargo { pet: 1, tab, slot, amount: 40, npc_unique_id: 9 };
-                let deal = plan(cart(3), 1_000_000, request, shop).ok().unwrap();
+                let deal = plan(cart(3), 1_000_000, request, npc, shop).ok().unwrap();
                 assert_eq!(deal.gold, 600_000);
-                assert_eq!(plan(deal.pet, 0, sell(0, 40), shop).ok().unwrap().gold, 200_000);
+                for destination in 42907..=42913 {
+                    let buyer = |tab, slot| WorldData::get_npc_shop_item(destination, tab, slot)
+                        .map(|offer| (offer, item(offer.item_id)));
+                    let quotes = specialty_quotes(destination).unwrap().quotes;
+                    let unit = quotes.iter().find(|q| q.item_id == offer.item_id).unwrap().unit_gold;
+                    let sale = plan(deal.pet.clone(), deal.gold, sell(0, 40), destination, buyer).ok().unwrap();
+                    assert_eq!(sale.gold, deal.gold + 40 * u64::from(unit));
+                    assert!(stacks(&sale.pet).is_empty());
+                    sales += usize::from(destination != npc);
+                    if super::cargo::sold_here(destination, offer.item_id) {
+                        assert_eq!(sale.gold, 800_000);
+                    } else {
+                        assert!(sale.gold > 1_000_000);
+                        profitable += 1;
+                    }
+                }
                 merchants += 1;
             }
         }
     }
     println!("{scrolls} transport scrolls, {merchants} goods");
-    assert_eq!((scrolls, merchants), (45, 28));
+    assert_eq!((scrolls, merchants, sales, profitable), (45, 28, 168, 160));
 }
 
 #[test]
