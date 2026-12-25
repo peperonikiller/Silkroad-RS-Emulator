@@ -33,3 +33,7 @@ Claude · Handoff · Priority: official-client compatibility, items sold in shop
 - Merges with `feature/avatars` and `fix/world-gates-uniques` have no text conflict. The merged trees were not built.
 - Open: what the original server does with a second scroll, with the sum above +10, and at the end of the three hours while the client is open.
 - Energy of life waits for the store for running effects and for the message that fills the separate item list.
+
+## Full check
+
+On commit 46bc31b: 1,018 regular tests, 132 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. The check with the official client is still open.
