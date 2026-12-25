@@ -2,7 +2,7 @@
 
 Claude · Handoff · Assigned by the owner, official-client priority, before the live check. Fix nine defects of an audit against the 1.696 client.
 
-**Branch and pull request:** `fix/world-gates-uniques`, no pull request yet. [Claim on the contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060660069)
+**Branch and pull request:** `fix/world-gates-uniques`, [draft PR 66](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/66). [Claim on the contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060660069)
 
 **Matching work in the other repository:** none
 
