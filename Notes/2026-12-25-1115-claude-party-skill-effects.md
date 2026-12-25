@@ -2,7 +2,7 @@
 
 Claude · Handoff · Official-client compatibility, assigned by the coordinator of the night run of 2026-12-25. Give songs, dances, party links and the ice and fire walls the effect that the 1.696 client describes.
 
-**Branch and pull request:** `feature/party-skill-effects`, based on `fix/skill-effects` (draft PR 67), pull request to be opened by the coordinator · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8069844490)
+**Branch and pull request:** `feature/party-skill-effects`, based on `fix/skill-effects` (draft PR 67), [draft PR 75](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/75) · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8069844490)
 
 **Matching work in the other repository:** needed before the Rust client moves to this revision, see "Next".
 
