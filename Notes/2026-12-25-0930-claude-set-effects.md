@@ -2,7 +2,7 @@
 
 Claude · Handoff · Priority: official-client compatibility, items sold in shops without an effect. Assigned by the owner through the coordinator. Worn sets get their effect, scroll 39738 raises an awakened spirit for three hours, and the Energy of life items are described.
 
-**Branch and pull request:** `feature/set-effects`, no pull request yet. Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8069844204
+**Branch and pull request:** `feature/set-effects`, [draft PR 76](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/76). Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8069844204
 
 **Matching work in the other repository:** none
 
