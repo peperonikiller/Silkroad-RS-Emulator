@@ -809,6 +809,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.companions && super::companions::claims_item_use(&inventory, &event.input, settings.systems.pet_extras) {
             continue;
         }
+        if crate::chat::global_chat::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.guild_extras && crate::chat::guild_extras::claims_item_use(&inventory, &event.input) {
             continue;
         }
