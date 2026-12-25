@@ -35,7 +35,7 @@ pub struct NetworkPlugin {
     runtime: Arc<Runtime>,
 }
 
-fn agent_packet_registry() -> PacketRegistry {
+pub(crate) fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::party::register_agent_packets(PacketRegistry::builder());
     #[cfg(feature = "player-exchange")]
     let packets = silkroad_protocol::exchange::register_agent_packets(packets);

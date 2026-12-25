@@ -67,6 +67,18 @@ Not built:
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
+### When a curse lands
+
+A skill without damage on an enemy runs like a support skill: B070, B071 when the preparation and cast time are over, then B074. The state, the entry as an attacker and the threat on a monster come with B071. Until December 25, 2026 the state came at once and B071 was missing, so the caster stayed in the casting pose.
+
+The client only leaves the wait animation of a skill for B071: flag 1 plays the shot (00A29A80), flag 2 cancels (00A222A0). B074 does not end it. Read from the client. That the state lands with B071 is inferred, attacks deal their damage there too.
+
+The server checks again at the release. B071 with flag 2 and no effect follows when the caster is dead, stunned, walking or travelling, or cancels, and when the target is dead, gone, travelling, out of reach, in town or no longer an opponent. MP and cooldown are not returned, as for support skills.
+
+The data holds 597 skills of this kind. 287 have a cast time and 180 of those have a wait animation, all European. The 310 without a cast time have none, so B070 and B074 are enough for them. Among all other support skills without a cast time only the dashes have a wait animation, and their movement ends it.
+
+An imbue rolls each of its states on its own chance. Ice imbue 91 freezes at 5% and gives frostbite at 25%. Only the first state was rolled before.
+
 ### Attack passives and the mastery
 
 Every Chinese attack asks for a value MAAT that no passive sets. It is probably the mastery bonus. European skills ask for their own names instead, so in the original the passive may replace the mastery bonus. This server gives the mastery percentage to everybody. Half of the passive is added to it (`PASSIVE_ATTACK_SHARE`, a local decision), so nobody becomes weaker: at level 120 the factor goes from 2.2 to 2.8.
