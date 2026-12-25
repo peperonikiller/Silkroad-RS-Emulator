@@ -13,9 +13,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use silkroad_data::{characterdata::RefCharacterData, itemdata::RefItemData, DataEntry, DataMap};
-use silkroad_definitions::type_id::{
-    ObjectConsumable, ObjectConsumableScroll, ObjectEntity, ObjectItem, ObjectNonPlayer, ObjectPet, ObjectType,
-};
+use silkroad_definitions::TypeId;
 use silkroad_game_base::{Inventory, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::{
     companions::{CompanionChange, CompanionUpdate, PetReleaseRequest, PetReleaseResponse},
@@ -42,6 +40,19 @@ pub(crate) fn install(app: &mut App) {
 
 const INVALID: u16 = 0x1803;
 const LEVEL: u16 = 0x1810;
+/// "The selected item is unusable." (00CDE6F9). `INVALID` has no text.
+const UNUSABLE: u16 = 0x183e;
+
+const SCROLL: TypeId = TypeId(3, 3, 3, 2);
+const RIDDEN: TypeId = TypeId(1, 2, 3, 1);
+
+/// The mule and the camels. The text data has them and no shop sells them, but
+/// Data.pk2 holds no `res/cos/c_donkey.bsr` or `c_camel1.bsr` to `c_camel3.bsr`.
+/// Nobody could see them, and what the client does without the file is unknown.
+const NOT_IN_CLIENT: [&str; 4] = ["COS_C_DONKEY", "COS_C_CAMEL1", "COS_C_CAMEL2", "COS_C_CAMEL3"];
+
+/// The levels in column 121 of every scroll whose animal grows with its rider.
+const STAGES: [u8; 10] = [5, 10, 20, 30, 45, 60, 75, 90, 105, 120];
 
 #[derive(Clone, Copy)]
 struct Horse {
@@ -60,39 +71,23 @@ struct Ride {
 #[derive(Resource, Default)]
 pub(crate) struct Rides(HashMap<Entity, Ride>);
 
-fn resolve<'a>(item: &RefItemData, vehicles: &'a DataMap<RefCharacterData>) -> Option<&'a RefCharacterData> {
-    if !item.common.service
-        || !matches!(
-            ObjectType::from_type_id(&item.common.type_id),
-            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(
-                ObjectConsumableScroll::Transport
-            ))))
-        )
-    {
+/// The animal that a scroll calls. Some scrolls of the same item type call an
+/// animal for trade, which has another vehicle type. See `companions`.
+fn resolve<'a>(item: &RefItemData, level: u8, models: &'a DataMap<RefCharacterData>) -> Option<&'a RefCharacterData> {
+    if !item.common.service || item.common.type_id != SCROLL {
         return None;
     }
-    // Verified riding links in 1.696 itemdata column 119. Never interpret a
-    // trade transport as a single-seat ride, even if the item type matches.
-    let code = match (item.ref_id(), item.code()) {
-        (2137, "ITEM_COS_C_HORSE1") | (39012, "ITEM_COS_LEVEL_C_HORSE1") => "COS_C_HORSE1",
-        (2138, "ITEM_COS_C_HORSE2") | (39013, "ITEM_COS_LEVEL_C_HORSE2") => "COS_C_HORSE2",
-        (2139, "ITEM_COS_C_HORSE3") | (39014, "ITEM_COS_LEVEL_C_HORSE3") => "COS_C_HORSE3",
-        (3909, "ITEM_COS_C_DHORSE1") | (39015, "ITEM_COS_LEVEL_C_DHORSE1") => "COS_C_DHORSE1",
-        (3910, "ITEM_COS_C_DHORSE2") => "COS_C_DHORSE2",
-        (3911, "ITEM_COS_C_DHORSE3") => "COS_C_DHORSE3",
-        _ => return None,
-    };
-    let model = vehicles.find_code(code)?;
-    (model.common.service
-        && model.hp > 0
-        && model.run_speed > 0
-        && matches!(
-            ObjectType::from_type_id(&model.common.type_id),
-            Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(
-                ObjectPet::Vehicle
-            ))))
-        ))
-    .then_some(model)
+    // Column 119. Other kinds of scrolls name a trade animal or a monster there.
+    let code = item.linked_skill.as_deref().filter(|code| code.starts_with("COS_C_"))?;
+    if NOT_IN_CLIENT.contains(&code) {
+        return None;
+    }
+    // Some name only the kind, and column 121 lists the levels of its animals.
+    // That the rider gets the highest one within reach is inferred.
+    let model = models.find_code(code).or_else(|| {
+        STAGES.iter().rev().filter(|&&stage| stage <= level).find_map(|stage| models.find_code(&format!("{code}_{stage}")))
+    })?;
+    (model.common.service && model.hp > 0 && model.run_speed > 0 && model.common.type_id == RIDDEN).then_some(model)
 }
 
 impl Rides {
@@ -139,10 +134,10 @@ impl Rides {
         if !matches!(item.type_data, ItemTypeData::Consumable { amount: 1.. }) {
             return Err(INVALID);
         }
-        let model = resolve(item.reference, vehicles).ok_or(INVALID)?;
-        if item.reference.required_level.is_none_or(|min| level < min.get()) {
+        if item.reference.required_level.is_some_and(|min| level < min.get()) {
             return Err(LEVEL);
         }
+        let model = resolve(item.reference, level, vehicles).ok_or(UNUSABLE)?;
         let uid = ids.request_id().ok_or(INVALID)?;
         let horse = Horse {
             object: GameEntity {
@@ -347,7 +342,7 @@ fn riding_scroll_consumption_and_control() {
         ref_id: 1907,
     };
     let mut ids = EntityIdPool::default();
-    assert!(resolve(items.find_id(62).unwrap(), &models).is_none());
+    assert!(resolve(items.find_id(62).unwrap(), 110, &models).is_none());
     for (id, level, model) in [
         (2137, 10, 2191), (2138, 30, 2192), (2139, 45, 2193),
         (3909, 60, 3918), (3910, 75, 3919), (3911, 90, 3920),
@@ -394,5 +389,83 @@ fn riding_scroll_consumption_and_control() {
         rides.controlled(owner, horse.unique_id).unwrap().ending = true;
         assert!(rides.controlled(owner, horse.unique_id).is_none());
         assert!(rides.has_vehicle(owner, horse.unique_id) && !rides.has_vehicle(Entity::from_bits(6), horse.unique_id));
+    }
+}
+
+/// Which animal every riding scroll of the client data calls, and what the
+/// owner and another player are shown.
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2 for 1.696"]
+fn every_riding_scroll_shows_its_animal_to_everybody() {
+    let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    let archive = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
+    let models = silkroad_data::characterdata::load_character_map(&archive).unwrap();
+    let items = crate::world::packed_test_items();
+    for (scroll, level, expected) in [
+        (22622, 4, Err(LEVEL)),
+        (22622, 5, Ok("COS_C_OSTRICH_5")),
+        (22622, 9, Ok("COS_C_OSTRICH_5")),
+        (22622, 10, Ok("COS_C_OSTRICH_10")),
+        (22623, 110, Ok("COS_C_PEGASUS_105")),
+        (23320, 44, Ok("COS_C_TIGER_30")),
+        (23321, 45, Ok("COS_C_WILDPIG_45")),
+        (23322, 60, Ok("COS_C_SCARABAEUS_60")),
+        (35588, 75, Ok("COS_C_OSTRICH_75")),
+        (19571, 5, Ok("COS_C_RUDOLPH")),
+        (22631, 5, Ok("COS_C_UNICORN")),
+        (24343, 5, Ok("COS_C_DRACO")),
+        // Not in the files of the client: mule, camels, sea horse.
+        (2136, 110, Err(0x183e)),
+        (2140, 110, Err(0x183e)),
+        (2141, 110, Err(0x183e)),
+        (2142, 110, Err(0x183e)),
+        (35594, 110, Err(0x183e)),
+        // Animals for trade, and a monster.
+        (2129, 110, Err(0x183e)),
+        (22624, 110, Err(0x183e)),
+        (3664, 110, Err(0x183e)),
+    ] {
+        let mut app = App::new();
+        app.init_resource::<Rides>().init_resource::<EntityIdPool>().add_systems(Update, replicate);
+        let rider = GameEntity { unique_id: 500, ref_id: 1907 };
+        let place = Position::new(silkroad_game_base::GlobalPosition(cgmath::Vector3::new(2000., 0., 2000.)), silkroad_game_base::Heading(0.));
+        let (own, own_peer) = skrillax_server::Connection::detached();
+        let (other, other_peer) = skrillax_server::Connection::detached();
+        let owner = app.world_mut()
+            .spawn((Player::for_test("rider"), Client(own), place, Health::new(100), rider, Visibility::with_radius(100.))).id();
+        let mut view = Visibility::with_radius(100.);
+        view.entities_in_radius.insert(EntityReference(owner, rider));
+        app.world_mut().spawn((Client(other), view));
+
+        let mut bag = Inventory::new(45);
+        let slot = bag.slot_from_raw(17).unwrap();
+        let reference = items.find_id(scroll).unwrap();
+        let type_data = ItemTypeData::Consumable { amount: 1 };
+        bag.set_item(slot, silkroad_game_base::Item {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None, type_data,
+        }).unwrap();
+        let mut ids = app.world_mut().remove_resource::<EntityIdPool>().unwrap();
+        let result = app.world_mut().resource_mut::<Rides>()
+            .summon(owner, rider, &mut bag, slot, level, &models, &mut ids);
+        app.insert_resource(ids);
+        app.update();
+        let shown = |peer: &skrillax_server::DetachedPeer| {
+            crate::chat::fixture::received::<EntitySpawn>(peer).iter().map(|spawn| match spawn.data {
+                EntityTypeSpawnData::RidingHorse { ref_id, .. } => ref_id,
+                _ => panic!("not an animal to ride"),
+            }).collect::<Vec<_>>()
+        };
+        let seen = [shown(&own_peer), shown(&other_peer)];
+        match expected {
+            Ok(code) => {
+                assert_eq!(result, Ok(0), "{scroll}");
+                let model = models.find_code(code).unwrap().ref_id();
+                assert_eq!(seen, [[model], [model]], "{scroll} at level {level}");
+            },
+            Err(reason) => {
+                assert_eq!(result, Err(reason), "{scroll}");
+                assert!(seen.iter().all(Vec::is_empty) && bag.get_item_at(slot).is_some(), "{scroll} is kept");
+            },
+        }
     }
 }

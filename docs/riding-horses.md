@@ -25,6 +25,20 @@ The server checks the actual slot, item code, type, level and vehicle data befor
 | Silverclad | 3910 | 3919 | 75 |
 | Goldclad | 3911 | 3920 | 90 |
 
+Every scroll of type 3/3/3/2 names its animal in column 119 of `itemdata`. The server follows that name and accepts only vehicles of type 1/2/3/1. Trade animals have type 1/2/3/2 and belong to [companions](systems/companions.md).
+
+| Riding scroll | Item IDs | Animal | Sold by |
+| --- | --- | --- | --- |
+| Ostrich, Pegasus, tiger, scarab | 22622, 22623, 23320, 23322, the event, premium and support copies | `COS_C_*_5` to `_120`, by the level of the rider | Item Mall |
+| Wild pig | 23321, 35182, 35591 | `COS_C_WILDPIG_5` to `_120` | Nobody in the client data |
+| Rudolph, unicorn, Draco | 19571, 35185, 22631, 35186, 24343, 35593 | One model each | Nobody in the client data |
+| Mule, camels | 2136, 2140 to 2142 | Refused | Nobody in the client data |
+| Sea horse | 35594 | Refused, no model in the data | Nobody |
+
+- The scrolls of the first two rows list the levels 5, 10, 20, 30, 45, 60, 75, 90, 105 and 120. That the rider gets the highest stage within their own level is inferred. All stages run at speed 150 and differ in health.
+- The local Data.pk2 has no `res/cos/c_donkey.bsr` and no `c_camel1.bsr` to `c_camel3.bsr`. What the client does without them is unknown, and every player in view would be affected. So the server refuses these scrolls with `183E` "The selected item is unusable." (`00CDE6F9`). They stay in the bag. `1803` shows no text.
+- Every other scroll that calls no animal to ride gets the same refusal.
+
 The 1.696 stable sells Ironclad at zero-based slot 3 on its first tab. A level 110 character bought item 3909 but could not summon it with the original three-scroll list. The saved item was still present. The local Data archive contains the Ironclad resource and the shared armored rig. Individual Silverclad and Goldclad wrappers are absent from this pack and those two scrolls are absent from the standard stable. Their official rendering remains unverified.
 
 ## Verification
