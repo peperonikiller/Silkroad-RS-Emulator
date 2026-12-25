@@ -20,7 +20,7 @@ With two official 1.696 clients the name was missing above the character until a
 
 - A new test checks that the founder gets `30FF` with the guild name after `B0F0`.
 - 982 regular tests, 123 opt-in tests with PostgreSQL and the client files and 19 control panel tests pass. All ten 1.696 scenarios pass, run on main e3174b7.
-- Official client: pending.
+- Official client 1.696, 25 December 2026: a level 20 character founded a guild at the guild manager in Jangan. The name stood above the founder at once, without another member. A second client standing nearby saw it too.
 
 ## Also confirmed with the official client on 25 December 2026
 
@@ -28,5 +28,5 @@ Creating a guild, a guild invitation that was accepted, two quests completed and
 
 ## Next
 
-- Found a guild in the official client and look for the name at once.
+- Check the same in the Rust client.
 - No migration. Restart the agent.
