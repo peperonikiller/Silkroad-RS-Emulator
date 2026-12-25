@@ -33,8 +33,10 @@ pub(super) fn reflect(
             (fighters.get(event.target.0), fighters.get(event.source.0)) else { continue };
         let magical = event.attack.skill.is_magical_attack();
         // Only what arrives goes back.
+        let mut wall = status.buffs.iter().find_map(|buff| buff.origin.wall);
         let dealt: u32 = event.hits.iter().filter(|hit| !hit.is_blocked)
-            .map(|hit| status.after_absorption(hit.amount, magical)).sum();
+            .map(|hit| wall.as_mut().map_or(hit.amount, |wall| wall.hold(hit.amount, magical)))
+            .map(|amount| status.after_absorption(amount, magical)).sum();
         if dealt == 0 || health.is_dead() || dealt >= health.current_health
             || *victim != event.target.1 || *attacker != event.source.1
             || !allowed.allowed(event.source.0, event.target.0)

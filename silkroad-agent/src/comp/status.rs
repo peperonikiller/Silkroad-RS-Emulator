@@ -2,7 +2,7 @@ use crate::{game::{alchemy::stones::BlueBonuses, links::Link}, sync::Update};
 use bevy::prelude::*;
 use silkroad_data::{itemdata::RefItemData, skilldata::RefSkillData};
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
-use silkroad_game_base::{BadStatusState, BadStatusType, CombatStatModifiers, Stats};
+use silkroad_game_base::{balance::wall_loss, BadStatusState, BadStatusType, CombatStatModifiers, Stats};
 use silkroad_protocol::world::BuffAdded;
 
 /// Time left of a buff that stays until something ends it.
@@ -24,6 +24,34 @@ pub(crate) struct Origin {
     /// Token of the song or dance of another player that gives this effect.
     pub source: Option<u32>,
     pub link: Option<Link>,
+    pub wall: Option<Wall>,
+}
+
+/// An ice or fire wall (`pw`). It takes the hits of its kinds of damage until
+/// its own health is gone.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wall {
+    /// 4 physical, 8 magical.
+    pub kinds: u8,
+    pub health: u32,
+    pub absorption: u32,
+}
+
+impl Wall {
+    /// Returns the damage that gets past.
+    pub(crate) fn hold(&mut self, hit: u32, magical: bool) -> u32 {
+        if self.kinds & if magical { 8 } else { 4 } == 0 {
+            return hit;
+        }
+        let loss = wall_loss(hit, self.absorption);
+        let past = if loss <= self.health {
+            0
+        } else {
+            (u64::from(hit) * u64::from(loss - self.health) / u64::from(loss)) as u32
+        };
+        self.health = self.health.saturating_sub(loss);
+        past
+    }
 }
 
 impl std::fmt::Debug for Origin {
@@ -34,6 +62,7 @@ impl std::fmt::Debug for Origin {
             .field("upkeep", &self.upkeep)
             .field("source", &self.source)
             .field("link", &self.link)
+            .field("wall", &self.wall)
             .finish()
     }
 }
@@ -246,6 +275,11 @@ impl ActiveStatusEffects {
 
     pub(crate) fn active_imbue(&self) -> Option<&ActiveSkillBuff> {
         self.buffs.iter().find(|b| b.is_imbue)
+    }
+
+    /// The wall of this player, of which there is only one at a time.
+    pub(crate) fn wall(&mut self) -> Option<&mut Wall> {
+        self.buffs.iter_mut().find_map(|buff| buff.origin.wall.as_mut())
     }
 
     /// Damage of this kind that is left. Each absorption counts on its own.

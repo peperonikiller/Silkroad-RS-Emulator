@@ -193,6 +193,10 @@ pub(crate) fn handle_damage(
                 hit.amount
             };
 
+            let raw_amount = match target_status.wall() {
+                Some(wall) if raw_amount > 0 => wall.hold(raw_amount, magical),
+                _ => raw_amount,
+            };
             let raw_amount = shares.divide(target_status.after_absorption(raw_amount, magical));
             let amount = if raw_amount > 0 {
                 let snow_pct = target_status.snow_shield_pct();
@@ -269,6 +273,7 @@ pub(crate) fn handle_damage(
         let removed = hp_before.saturating_sub(health.current_health);
         receiver.record_damage_with_threat(attacker_entity.unique_id, u64::from(removed), damage_event.threat_pct);
 
+        super::toggles::end_broken_wall(damage_event.target.0, &mut target_status, &collector);
         if !indirect && removed > 0 && !health.is_dead() {
             super::toggles::was_hit(damage_event.target.0, &mut target_status, &collector);
         }

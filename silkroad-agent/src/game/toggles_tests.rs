@@ -357,6 +357,90 @@ fn an_absorbed_hit_goes_back_without_the_absorbed_part() {
     assert_eq!((hp(&app, bard), hp(&app, monster)), (80, 90));
 }
 
+fn wall(kinds: u8, health: u32, level: u8) -> &'static RefSkillData {
+    let mut skill = dummy_skill(SkillType::Action, vec![
+        SkillParam::ConsumeMana { duration: 5_000, amount: 40 },
+        SkillParam::CreateWall { unknown: kinds, unknown_2: health, empty: 0, level },
+    ]);
+    (skill.ref_id, skill.group, skill.buff_interference) = (1168, 246, 0x0b);
+    fixed(skill)
+}
+
+#[test]
+fn a_wall_takes_hits_of_its_kind_until_it_breaks() {
+    let magic = || strike(vec![SkillParam::Attack { kind: 10, phys: 0, min: 1, max: 1, mag: 0 }]);
+    for (kinds, own_kind, other) in [(7, strike(vec![]), magic()), (11, magic(), strike(vec![]))] {
+        let mut app = stage();
+        let (mage, own) = player(&mut app, 1, 0, field(0.));
+        let (friend, near) = player(&mut app, 2, 0, field(0.));
+        let monster = mob(&mut app, 3, field(0.));
+        group(&mut app, &[mage, friend]);
+        see(&mut app, mage, &[friend]);
+        switch_on(&mut app, mage, wall(kinds, 30, 100), 50);
+        step(&mut app, 10);
+        assert_eq!(effects(&app, friend), [], "around oneself");
+        assert!(toggles::refusal(wall(11, 5, 5), status(&app, mage)).is_some(), "one wall at a time");
+        hit(&mut app, monster, friend, 10, own_kind);
+        hit(&mut app, monster, mage, 10, other);
+        hit(&mut app, monster, mage, 40, own_kind);
+        step(&mut app, 10);
+        assert_eq!((hp(&app, mage), hp(&app, friend)), (90, 90));
+        assert_eq!(status(&app, mage).buffs[0].origin.wall.unwrap().health, 10);
+        // Ten health hold twenty of the next forty.
+        hit(&mut app, monster, mage, 40, own_kind);
+        step(&mut app, 10);
+        assert_eq!((hp(&app, mage), effects(&app, mage)), (70, vec![]));
+        for peer in [&own, &near] {
+            assert_eq!(shown(peer), [(1, 1168, true), (0, 0, false)]);
+        }
+    }
+}
+
+#[test]
+fn a_wall_needs_mp_and_goes_with_its_owner_and_returns_nothing() {
+    use crate::game::reflect::reflect;
+    let mut app = stage();
+    app.add_systems(Update, reflect.before(handle_damage));
+    let (mage, _p) = player(&mut app, 1, 0, field(0.));
+    let monster = mob(&mut app, 2, field(0.));
+    switch_on(&mut app, mage, wall(7, 1_000, 0), 50);
+    let mirror = dummy_skill(SkillType::Action, vec![SkillParam::Duration(60_000), ext("dmgr", &[100, 100, 0, 100])]);
+    let mirror = crate::game::status::build_skill_buff(&mirror, 9, 100, 100);
+    app.world_mut().get_mut::<ActiveStatusEffects>(mage.0).unwrap().buffs.push(mirror);
+    hit(&mut app, monster, mage, 40, strike(vec![]));
+    step(&mut app, 10);
+    step(&mut app, 10);
+    assert_eq!((hp(&app, mage), hp(&app, monster)), (100, 100));
+    step(&mut app, 10_000);
+    assert_eq!((mp(&app, mage), effects(&app, mage).len()), (20, 2));
+    step(&mut app, 5_000);
+    assert_eq!((mp(&app, mage), effects(&app, mage)), (20, vec![(9001, false)]));
+    switch_on(&mut app, mage, wall(7, 1_000, 0), 51);
+    put(&mut app, mage, Dead);
+    step(&mut app, 10);
+    assert_eq!(effects(&app, mage), [(9001, false)]);
+}
+
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_walls_hold_one_kind_of_damage() {
+    let mut counts = (0, 0);
+    for skill in crate::world::packed_test_skills().iter() {
+        let Some((kinds, health, level)) = skill.params.iter().find_map(|p| match *p {
+            SkillParam::CreateWall { unknown, unknown_2, level, .. } => Some((unknown, unknown_2, level)),
+            _ => None,
+        }) else { continue };
+        let ice = skill.id.contains("_COLD_BINGBYEOK_");
+        assert!(ice || skill.id.contains("_FIRE_HWABYEOK_"), "{}", skill.id);
+        assert_eq!(kinds & 12, if ice { 4 } else { 8 }, "{}", skill.id);
+        assert!(health >= 824 && (11..=123).contains(&level), "{}", skill.id);
+        let (_, upkeep) = toggles::upkeep(skill).unwrap();
+        assert!(upkeep > 0 && upkeep <= skill.consumed_mp / 4 + 1, "{}", skill.id);
+        if ice { counts.0 += 1 } else { counts.1 += 1 }
+    }
+    assert_eq!(counts, (35, 30));
+}
+
 /// Every rank of the bard's songs and dances with the packed numbers.
 #[test]
 #[ignore = "requires local Media.pk2"]

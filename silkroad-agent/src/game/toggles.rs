@@ -8,7 +8,7 @@ use crate::{
     agent::state::Dead,
     comp::{
         inventory::PlayerInventory, player::Player, pos::Position,
-        status::{ActiveSkillBuff, ActiveStatusEffects, Origin, Upkeep, ENDLESS},
+        status::{ActiveSkillBuff, ActiveStatusEffects, Origin, Upkeep, Wall, ENDLESS},
         GameEntity, Health, Mana,
     },
     ext::{ActionIdCounter, Navmesh},
@@ -197,7 +197,7 @@ pub(super) fn start(
     let Some((every, _)) = upkeep(skill) else { return };
     let mut buff = super::status::build_skill_buff(skill, token, limits.0, limits.1);
     buff.remaining_ms = ENDLESS;
-    buff.origin = Origin { caster: uid, skill: Some(skill), upkeep: Some(Upkeep { left_ms: every }), ..default() };
+    buff.origin = Origin { caster: uid, skill: Some(skill), upkeep: Some(Upkeep { left_ms: every }), wall: wall(skill), ..default() };
     // A lower rank of the same skill, and the same effect from another bard.
     let layer = layer(&buff);
     let old = end(status, |old| {
@@ -206,6 +206,23 @@ pub(super) fn start(
     ended(entity, old, collector);
     collector.send_update(buff.shown_on(entity, uid));
     status.buffs.push(buff);
+}
+
+/// "Absorbs the physical attack by creating the wall of ice", or the magical
+/// attack with fire. The mask has 1 and 2 set on both.
+fn wall(skill: &RefSkillData) -> Option<Wall> {
+    skill.params.iter().find_map(|param| match *param {
+        SkillParam::CreateWall { unknown: kinds, unknown_2: health, level, .. } => {
+            Some(Wall { kinds, health, absorption: level.into() })
+        },
+        _ => None,
+    })
+}
+
+/// A wall without health is gone.
+pub(super) fn end_broken_wall(entity: Entity, status: &mut ActiveStatusEffects, collector: &SynchronizationCollector) {
+    let over = end(status, |buff| buff.origin.wall.is_some_and(|wall| wall.health == 0));
+    ended(entity, over, collector);
 }
 
 /// "Cannot be used simultaneously with other skills" is in the text of every dance.

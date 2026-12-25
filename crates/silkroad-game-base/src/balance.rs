@@ -23,6 +23,13 @@ pub const PASSIVE_ATTACK_SHARE: f32 = 0.5;
 /// the radius. A shorter time would make the icon of a member on the edge flicker.
 pub const PARTY_AURA_CHECK_MS: u32 = 1_000;
 
+/// Health that a hit costs an ice or fire wall. The client prints the last
+/// number of `pw` as absorption, but it goes up to 123, so it cannot be a plain
+/// percentage. Here 100 points halve the loss.
+pub fn wall_loss(hit: u32, absorption: u32) -> u32 {
+    (u64::from(hit) * 100).div_ceil(100 + u64::from(absorption)) as u32
+}
+
 /// Returns what to multiply an attack by that already contains the mastery.
 pub fn passive_attack_factor(mastery_level: u8, passive_pct: f32) -> f32 {
     1.0 + passive_pct * PASSIVE_ATTACK_SHARE / (100.0 + f32::from(mastery_level))
