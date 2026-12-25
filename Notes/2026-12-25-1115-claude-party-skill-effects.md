@@ -29,11 +29,12 @@ Windows, packed 1.696 data, based on 25440b2:
 - `silkroad-protocol` 175, `silkroad-data` and `silkroad-game-base` 58 passed, 1 ignored.
 - With five single lines undone (role byte, upkeep, moved damage, wall, cancel by token), 13 of the new tests fail.
 - Recovery scenarios `-Closed`, `-Party` and `-MonsterSync` pass. `-Party` now also casts the first ice wall on the real server: its caster and a second client both read B0BD with timer mode 1, and B072 after the cancel. The others do not use the new skills.
-- Official client: not checked. Rust client: not built and not tested.
+- Full run on `eafb404`: 1,055 regular tests, 140 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios pass.
+- Official client, three clients, in a build with the other open branches: songs, dances, Awesome World, a fence, a damage quota and an ice wall work. A player who signs in next to a playing bard sees the icon but not the music effect. Not tried: links and walls against monsters, Protect, Mana Switch, a hit that ends a song. Rust client: not built and not tested.
 
 ## Next
 
-1. Live check, steps at the end of "Party skills" in `docs/skill-parity.md`.
+1. The music effect for a player who arrives later. The other live steps are at the end of "Party skills" in `docs/skill-parity.md`.
 2. The Rust client has to add `NoMusic` (0x32) and `NoOwnMusic` (0x57) to `attack_error` in `src/fight.rs`. The match there has no default, so it does not compile with this revision otherwise. It should also show a buff with timer mode 1 without a countdown.
 3. `feature/stealth` conflicts in three places. `action.rs`: keep `stealth::end` and spend `price`. `join.rs`: `tell(buff.added(game_entity.unique_id))`. `support.rs`: keep both lines. Its documentation calls `skc` unknown. For songs and dances the third number is read here as the chance that a hit ends them. `fix/cure-pills` merges without conflicts.
 4. Decide on the local numbers: `wall_loss` and `PARTY_AURA_CHECK_MS` in `crates/silkroad-game-base/src/balance.rs`.
