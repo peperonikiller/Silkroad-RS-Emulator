@@ -206,7 +206,8 @@ fn nothing_is_lost_without_an_effect_and_no_timer_starts() {
     ] {
         let mut ward = Ward::new(&[(SLOT, pill)]);
         ward.suffer(&ill);
-        assert_eq!(ward.take(SLOT), [Err(INVALID)]);
+        // Text only without any state, because the automatic cure repeats its request.
+        assert_eq!(ward.take(SLOT), [Err(if ill.is_empty() { 0x187a } else { INVALID })]);
         assert_eq!((ward.left(), ward.amount(SLOT), ward.changed_slots()), (states(&ill).bitmask_u32(), 5, 0));
         ward.suffer(&[(Burn, 1), (Bleed, 1)]);
         assert_eq!(ward.take(SLOT), [Ok(4)]);

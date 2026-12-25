@@ -68,7 +68,7 @@ The interval of 2 seconds and the duration of 10 seconds are local values.
 
 - The first number of an elemental skill effect is the strength that the points are compared with. Both use one scale. Equal strength is enough. The server stores up to 255.
 - The random state is chosen among those that the pill is strong enough for.
-- An item without an effect is refused with `1803` and kept. The client shows no text for that code, which matters because the automatic cure repeats its request.
+- An item without an effect is refused and kept. A healthy player reads "The item cannot be used at the moment." (`187A`). While a state is left the code is `1803`, which shows no text, because the automatic cure repeats its request.
 - A frozen or sleeping player may use a cure. The automatic cure asks for these states too.
 
 ## Server rules

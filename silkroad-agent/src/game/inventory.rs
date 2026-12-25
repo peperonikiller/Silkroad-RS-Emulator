@@ -74,6 +74,8 @@ use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
 const INVALID_ITEM: u16 = 0x1803;
+/// "The item cannot be used at the moment." (00CDE38C)
+const NOTHING_TO_CURE: u16 = 0x187A;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 /// "Wrong place" in the list at 00CDE110.
 const WRONG_PLACE: u16 = 0x1905;
@@ -964,11 +966,13 @@ pub(crate) fn handle_item_use_input(
             client.send(ItemUseResponse::Failure { error_code: WRONG_PLACE });
             continue;
         }
-        // A cure is kept when there is nothing that it could end. `1803` shows no
-        // text, and automatic cures come again while any state is left.
+        // A cure is kept when there is nothing that it could end. The client has a
+        // text for that, but automatic cures come again while any state is left,
+        // so the text only comes to a healthy player.
         let ending = Cure::of(reference).map(|cure| cure.ending(&status.bad_status));
         if ending.as_ref().is_some_and(Vec::is_empty) {
-            client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+            let error_code = if status.bad_status.bitmask_u32() == 0 { NOTHING_TO_CURE } else { INVALID_ITEM };
+            client.send(ItemUseResponse::Failure { error_code });
             continue;
         }
         let (item, effect, remaining_amount) = match take_usable_item(
