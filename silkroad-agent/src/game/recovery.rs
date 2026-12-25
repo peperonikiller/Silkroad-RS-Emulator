@@ -462,10 +462,16 @@ pub(crate) fn begin_recovery(
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
     time: Res<Time<Real>>,
+    risen: Query<Entity, With<super::boosters::Risen>>,
     mut commands: Commands,
 ) {
     use super::revival::{Restore, RevivalEffect};
-    for (entity,req,answer) in requests.read().map(|r|(r.player,Some(&r.input),None))
+    for entity in &risen {
+        commands.entity(entity).try_remove::<super::boosters::Risen>();
+    }
+    // A paid scroll comes first. The other ways need no payment.
+    for (entity,req,answer) in risen.iter().map(|player|(player,None,None))
+        .chain(requests.read().map(|r|(r.player,Some(&r.input),None)))
         .chain(answers.read().filter(|r| r.owner == super::prompts::Owner::Revival).map(|r|(r.player,None,Some(r.input)))) {
         let Ok((client,mut player,health,level,position,mut visibility))=players.get_mut(entity) else{continue};
         if !health.is_dead() || player.character.state!=SpawningState::Finished {continue;}
@@ -474,6 +480,8 @@ pub(crate) fn begin_recovery(
             (req.mode == RebirthRequest::PRESENT_POINT, RevivalEffect { vitals: Restore(0,100,0,0), followup: None })
         }else if let Some(restore)=answer.and_then(|reply|offers.answer(entity,game_time.elapsed(),reply)){
             (true,restore)
+        }else if risen.contains(entity) && answer.is_none() {
+            (true,super::boosters::RISEN)
         }else{continue};
         let destination = if present {
             *position

@@ -55,6 +55,7 @@ pub(crate) mod social;
 pub(crate) mod drop;
 pub(crate) mod exp;
 pub(crate) mod events;
+pub(crate) mod boosters;
 pub(crate) mod hwan;
 mod hotbar;
 pub(crate) mod devil;
@@ -128,6 +129,7 @@ impl Plugin for GamePlugin {
         crafting::install(app);
         instance::install(app);
         item_exchange::install(app);
+        boosters::install(app);
         events::install(app);
         avatar_options::install(app);
         arena::install(app);

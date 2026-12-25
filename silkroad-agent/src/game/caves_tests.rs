@@ -512,16 +512,22 @@ fn a_dead_player_in_a_cave_rises_there_or_in_town() {
     let spot = recovery::gate_position(10, navmesh).unwrap();
     let town = recovery::player_return_point(Race::Chinese, None, navmesh).unwrap();
     // The client offers the spot itself only up to level 10. Above that it takes a skill.
-    for (level, mode, expected) in [
-        (60, RebirthRequest::RETURN_POINT, Some(town)),
-        (60, RebirthRequest::PRESENT_POINT, None),
-        (10, RebirthRequest::PRESENT_POINT, Some(spot)),
+    for (level, mode, scroll, expected) in [
+        (60, RebirthRequest::RETURN_POINT, false, Some(town)),
+        (60, RebirthRequest::PRESENT_POINT, false, None),
+        (10, RebirthRequest::PRESENT_POINT, false, Some(spot)),
+        // A paid resurrection scroll, also against a click on the return point at the same moment.
+        (60, RebirthRequest::RETURN_POINT, true, Some(spot)),
     ] {
         let (player, peer) = join(&mut app, level, spot);
         app.world_mut().get_mut::<Health>(player).unwrap().current_health = 0;
         app.world_mut().entity_mut(player).remove::<Idle>().insert(crate::agent::state::Dead);
+        if scroll {
+            app.world_mut().entity_mut(player).insert(crate::game::boosters::Risen);
+        }
         app.world_mut().write_message(crate::input::PlayerInputEvent::new(player, RebirthRequest { mode }));
         tick(&mut app, 16);
+        assert!(!app.world().entity(player).contains::<crate::game::boosters::Risen>());
         let destination = app.world().get::<Recovery>(player).and_then(Recovery::destination);
         assert_eq!(destination.map(|p| local(&p)), expected.map(|p| local(&p)));
         assert_eq!(sent::<WorldReset>(&peer), usize::from(expected.is_some()));

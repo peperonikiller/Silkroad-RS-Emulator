@@ -41,6 +41,7 @@ pub(in crate::game) enum Receipt {
     ItemExchange(silkroad_protocol::item_exchange::ItemExchangeReply),
     Event(crate::game::events::Reply),
     Avatar(crate::game::avatar_options::Reply),
+    Scroll(crate::game::boosters::Reply),
 }
 
 impl Receipt {
@@ -62,6 +63,7 @@ impl Receipt {
             Self::ItemExchange(reply) => client.send(reply),
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
+            Self::Scroll(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
@@ -91,6 +93,7 @@ impl Receipt {
             Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
             Self::Event(reply) => reply.reject(client),
             Self::Avatar(reply) => reply.reject(client),
+            Self::Scroll(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -543,6 +546,9 @@ pub(crate) fn finish(
                 }
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
+                }
+                if matches!(receipt, Receipt::Scroll(crate::game::boosters::Reply::Rise { .. })) {
+                    cmd.entity(entity).try_insert(crate::game::boosters::Risen);
                 }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts);
