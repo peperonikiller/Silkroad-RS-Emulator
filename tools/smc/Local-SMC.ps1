@@ -1,6 +1,7 @@
-# Start or stop the dashboard only. The dashboard offers a separate idle agent restart.
+# Start or stop the dashboard only. Timed restarts are opt-in.
 [CmdletBinding()]
-param([switch]$Stop, [switch]$Open, [ValidateRange(1,65535)][int]$Port=17888)
+param([switch]$Stop, [switch]$Open, [ValidateRange(1,65535)][int]$Port=17888,
+    [string]$ServerRoot=(Join-Path $PSScriptRoot '..\..'))
 $ErrorActionPreference = 'Stop'
 $entry = Join-Path $PSScriptRoot 'server.mjs'
 $dir = Join-Path $env:LOCALAPPDATA 'SilkyRoad\SMC'
@@ -31,7 +32,11 @@ if (!$panel) {
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
     $exe = if ($node) { $node.Source } else { Join-Path $env:ProgramFiles 'nodejs\node.exe' }
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $child = Start-Process -FilePath $exe -ArgumentList ('"' + $entry + '"'),'--local','--port',"$Port" -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput "$dir\panel.log" -RedirectStandardError "$dir\panel.err"
+    $previousRoot = $env:SILKROAD_SMC_ROOT
+    try {
+        $env:SILKROAD_SMC_ROOT = (Resolve-Path -LiteralPath $ServerRoot).Path
+        $child = Start-Process -FilePath $exe -ArgumentList ('"' + $entry + '"'),'--local','--port',"$Port" -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput "$dir\panel.log" -RedirectStandardError "$dir\panel.err"
+    } finally { $env:SILKROAD_SMC_ROOT = $previousRoot }
     for ($i=0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 350
         if ($child.HasExited) { throw "Dashboard failed. Check $dir\panel.err" }

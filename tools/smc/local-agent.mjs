@@ -12,7 +12,7 @@ const run = promisify(execFile);
 const script = fileURLToPath(new URL("./Restart-LocalAgent.ps1", import.meta.url));
 async function restartAgent(pid) {
     if (process.platform !== "win32") throw new Error("Windows required");
-    const cwd = fileURLToPath(new URL("../../", import.meta.url));
+    const cwd = process.env.SILKROAD_SMC_ROOT || fileURLToPath(new URL("../../", import.meta.url));
     const dir = join(process.env.LOCALAPPDATA, "SilkyRoad", "SMC");
     const settings = join(dir, "smc-settings.json");
     JSON.parse(readFileSync(settings, "utf8"));
@@ -58,6 +58,18 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
     return {
         get restarting() { return restarting; },
         get state() { return { restarting, last }; },
+        // Internal timer only. The browser's manual restart always requires idle.
+        async scheduledRestart(run) {
+            if (changes || restarting) return "busy";
+            restarting = true;
+            try {
+                const current = await status();
+                if (!current?.agent || !current.database || !current.gateway ||
+                    !current.rpc?.healthy || !current.rpc.accepting ||
+                    !(Math.abs(Date.now() - current.checked) < 10000)) return "blocked";
+                return await run(current.pids.agent);
+            } finally { restarting = false; }
+        },
         async call(action, body, revision) {
             if (restarting) return error(409, "The game agent is restarting.");
             if (action === "restart") {

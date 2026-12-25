@@ -2,6 +2,7 @@
 param([Parameter(Mandatory=$true)][int]$AgentPid)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if ($env:SILKROAD_SMC_ROOT) { $root = (Resolve-Path -LiteralPath $env:SILKROAD_SMC_ROOT).Path }
 $exe = (Resolve-Path (Join-Path $root 'target\debug\silkroad-agent.exe')).Path
 $dir = Join-Path $env:LOCALAPPDATA 'SilkyRoad\SMC'
 function Test-AgentPorts([int]$Expected) {

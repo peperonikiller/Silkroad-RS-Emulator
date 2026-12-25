@@ -15,6 +15,17 @@ function credentials(file) {
     return token;
 }
 
+export function shardAdmin(file, request = fetch) {
+    const headers = { Authorization: "Bearer " + credentials(file), "Content-Type": "application/json" };
+    return async (path, options) => {
+        const res = await request("http://127.0.0.1:15900/admin/" + path, {
+            ...options, headers, redirect: "error", signal: AbortSignal.timeout(3200),
+        });
+        if (!res.ok) throw new Error("Shard rejected request.");
+        return res.json();
+    };
+}
+
 export function noticeSender(file, audit, request = fetch) {
     const used = new Set();
     let busy = false;
@@ -32,14 +43,7 @@ export function noticeSender(file, audit, request = fetch) {
         busy = true;
         let submitted = false;
         try {
-            const headers = { Authorization: "Bearer " + credentials(file), "Content-Type": "application/json" };
-            const call = async (path, options) => {
-                const res = await request("http://127.0.0.1:15900/admin/" + path, {
-                    ...options, headers, redirect: "error", signal: AbortSignal.timeout(3200),
-                });
-                if (!res.ok) throw new Error("Shard rejected request.");
-                return res.json();
-            };
+            const call = shardAdmin(file, request);
             const cluster = await call("cluster/status", { method: "GET" });
             if (!cluster.nodes.some(node => node.node_kind === "Agent")) {
                 return error(503, "The game agent is offline. Nothing was sent.");

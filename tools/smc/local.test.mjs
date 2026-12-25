@@ -34,6 +34,7 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.equal(home.status, 200);
     const html = await home.text();
     assert.match(html, /Server notices/);
+    assert.match(html, /Scheduled restarts/);
     assert.doesNotMatch(html, /Open-Silkroad-Admin/);
     assert.equal((await fetch(base + "/api/config")).status, 401);
     assert.equal((await fetch(base + "/api/notice", { method: "POST", body: "{}" })).status, 401);
@@ -56,6 +57,21 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.match(key, /^[a-f0-9]{64}$/);
     assert.equal(String(output[0]).includes(key) || html.includes(key), false);
     const headers = { Authorization: "Bearer " + key, Origin: base, "Content-Type": "application/json" };
+    const savePlan = (h, data) => fetch(base + "/api/schedule", {
+        method: "PUT", headers: h, body: JSON.stringify(data),
+    });
+    assert.equal((await savePlan({}, {})).status, 401);
+    assert.equal((await savePlan({ ...headers, Origin: "https://elsewhere.invalid" }, {})).status, 403);
+    assert.equal((await (await fetch(base + "/api/overview")).json()).schedule, undefined);
+    const { schedule } = await (await fetch(base + "/api/overview", { headers })).json();
+    assert.equal(schedule.enabled, false);
+    const plan = { enabled: false, time: "04:30", days: [1,3], revision: schedule.revision };
+    assert.equal((await savePlan(headers, { ...plan, time: "25:00" })).status, 400);
+    assert.equal((await savePlan(headers, plan)).status, 200);
+    assert.equal((await savePlan(headers, plan)).status, 409);
+    const savedPlan = (await (await fetch(base + "/api/overview", { headers })).json()).schedule;
+    assert.equal(savedPlan.time, "04:30");
+    assert.deepEqual(savedPlan.days, [1,3]);
     for (const name of ["players", "items", "change", "restart"]) {
         const url = base + "/api/" + name;
         assert.equal((await fetch(url, { method: "POST", body: "{}" })).status, 401);

@@ -10,6 +10,8 @@ import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
 import { noticeSender } from "./notices.mjs";
 import { agentKey, localAgent } from "./local-agent.mjs";
+import { scheduler } from "./scheduler.mjs";
+import { scheduledWorldRestart } from "./world-restart.mjs";
 import { agentStatus, checkEndpoint, localListeners, Supervisor } from "./supervisor.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -151,8 +153,14 @@ if (settingsDir) {
 const supervisor = managed && new Supervisor(managed, overlayPath, audit);
 const observedStatus = observed && statusOf(observed);
 const managedStatus = managed && statusOf(managed);
-const sendNotice = args.local && noticeSender(join(repo, "configs", "cluster", "shard.toml"), audit);
+const localRoot = process.env.SILKROAD_SMC_ROOT || repo;
+const sendNotice = args.local && noticeSender(join(localRoot, "configs", "cluster", "shard.toml"), audit);
 const agent = args.local && localAgent(agentKey(localDir), observedStatus, audit);
+const schedule = args.local && scheduler({
+    file: join(localDir, "restart-" + Number(args.port) + ".json"),
+    audit, notice: sendNotice,
+    restart: at => agent.scheduledRestart(pid => scheduledWorldRestart(localRoot, localDir, pid, at)),
+});
 
 const secret = randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
@@ -230,10 +238,17 @@ const server = createServer(async (request, response) => {
         if (args.local && request.method === "GET" && route === "/api/overview") {
             const current = await observedStatus();
             const admin = authorized(request);
-            return reply(response, 200, { current, admin, agent: admin ? agent.state : undefined });
+            return reply(response, 200, { current, admin, agent: admin ? agent.state : undefined,
+                schedule: admin ? schedule.view() : undefined });
         }
         if (!authorized(request)) return reply(response, 401, { error: args.local
             ? "Dashboard session expired. Refresh the page and try again." : "افتح رابط اللوحة من نافذة التشغيل." });
+        if (schedule && route === "/api/schedule" && request.method === "PUT") {
+            const body = await jsonBody(request);
+            if (agent.restarting) return reply(response, 409, { error: "Restart already in progress." });
+            const [code, result] = schedule.save(body);
+            return reply(response, code, result);
+        }
         if (agent && request.method === "POST" && ["/api/players", "/api/items", "/api/change", "/api/restart"].includes(route)) {
             const [code, result] = await agent.call(route.slice(5), await jsonBody(request), settings.revision);
             return reply(response, code, result);
@@ -290,6 +305,10 @@ const server = createServer(async (request, response) => {
     }
 });
 server.listen(Number(args.port), "127.0.0.1", () => {
+    if (schedule) {
+        schedule.tick();
+        setInterval(schedule.tick, 2000).unref();
+    }
     const url = args.local ? "http://localhost:" + Number(args.port) + "/" : "http://" + host + "/#" + secret;
     console.log(args.local ? "Silkroad SMC ready on " + url : url);
     if (args.open && process.platform === "win32") {

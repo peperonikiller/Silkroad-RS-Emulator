@@ -165,6 +165,7 @@ async function refresh() {
         const result = await api("overview");
         current = result.current;
         remoteRestart = !!result.agent?.restarting;
+        if (result.schedule) showSchedule(result.schedule);
         showStatus(current);
         if (!result.admin && key) {
             key = null;
@@ -178,9 +179,83 @@ async function refresh() {
 let player;
 let item;
 let restartResult = "";
+let scheduleRevision;
+let editingSchedule = false;
+let savingSchedule = false;
+let scheduleBusy = false;
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const scheduleDays = [1,2,3,4,5,6,0].map(day => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    Object.assign(input, { type: "checkbox", value: day });
+    const span = document.createElement("span");
+    span.textContent = weekdays[day];
+    label.append(input, span);
+    $("scheduleDays").append(label);
+    return input;
+});
+
+function showSchedule(plan) {
+    scheduleBusy = plan.busy;
+    if (!editingSchedule && !savingSchedule) {
+        scheduleRevision = plan.revision;
+        $("scheduleEnabled").checked = plan.enabled;
+        $("scheduleTime").value = plan.time;
+        for (const day of scheduleDays) day.checked = plan.days.includes(Number(day.value));
+    }
+    const format = date => new Date(date).toLocaleString("en-US", {
+        timeZone: plan.zone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    });
+    text("scheduleBadge", plan.fault ? "Paused" : plan.enabled ? "Enabled" : "Off");
+    $("scheduleBadge").className = plan.fault ? "error" : plan.enabled ? "live" : "";
+    text("scheduleNext", plan.fault ? "Paused" : plan.next ? format(plan.next) : "No restart scheduled");
+    text("scheduleZone", plan.zone.replaceAll("_", " "));
+    text("scheduleNotice", plan.warning ? plan.warning.minutes + " min warning " +
+        (plan.warning.accepted ? "accepted" : plan.busy ? "pending" : "unconfirmed") : "The in-game countdown follows.");
+    const results = { success: "Back online", missed: "Skipped · time missed", unwarned: "Skipped · final notice failed",
+        blocked: "Skipped · check services", busy: "Skipped · console busy", running: "Restarting…",
+        unconfirmed: "Check services and logs" };
+    text("scheduleLast", results[plan.last?.status] || "No runs yet");
+    text("scheduleDate", plan.last ? format(plan.last.at) : "");
+    if (plan.fault) {
+        text("scheduleMessage", plan.fault);
+        editingSchedule = true;
+    }
+}
+
+$("scheduleForm").oninput = () => {
+    editingSchedule = true;
+    text("scheduleMessage", "Unsaved schedule");
+    updateControls();
+};
+$("scheduleForm").onsubmit = async event => {
+    event.preventDefault();
+    if ($("scheduleSave").disabled) return;
+    const days = scheduleDays.filter(day => day.checked).map(day => Number(day.value));
+    if (!days.length) return text("scheduleMessage", "Choose at least one day.");
+    const enabled = $("scheduleEnabled").checked;
+    const time = $("scheduleTime").value;
+    const repeat = days.length === 7 ? "Every day" : days.map(day => weekdays[day]).join(", ");
+    savingSchedule = true;
+    updateControls();
+    try {
+        if (enabled && !await confirmChange("Enable scheduled restarts?",
+            repeat + " at " + time + " (" + $("scheduleZone").textContent + ").\n\nPlayers will receive advance notices and be disconnected after the countdown. Times less than a minute away are skipped.",
+            "Save schedule")) return;
+        const saved = await api("schedule", "PUT", { revision: scheduleRevision, enabled, time, days });
+        editingSchedule = savingSchedule = false;
+        showSchedule(saved);
+        text("scheduleMessage", enabled ? "Schedule saved" : "Automatic restarts off");
+    } catch (e) { text("scheduleMessage", e.message); }
+    finally { savingSchedule = false; updateControls(); }
+};
+
 function updateControls() {
     const rpc = current?.rpc;
     const busy = restarting || remoteRestart;
+    $("scheduleCard").hidden = !admin || !scheduleRevision;
+    $("scheduleForm").querySelectorAll("input").forEach(el => el.disabled = busy || savingSchedule);
+    $("scheduleSave").disabled = !admin || busy || scheduleBusy || savingSchedule || !editingSchedule;
     const reason = busy ? "Restarting the game agent…" :
         !admin || !current?.agent || !current?.database || !rpc?.healthy || !rpc.accepting ? "Agent unavailable" :
         rpc.sessions !== 0 || rpc.reservations !== 0 ? "Waiting for players and logins to clear" :
