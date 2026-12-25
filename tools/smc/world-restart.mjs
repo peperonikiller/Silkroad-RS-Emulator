@@ -2,6 +2,7 @@ import { spawn, execFile } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, openSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { isIPv4 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -16,9 +17,19 @@ const executable = (root, service) => join(root, "target", "debug", "silkroad-" 
 
 // The shard broadcasts shutdown to every registered game node, including
 // gateways. Support only the two-node loopback layout the console can restore.
-export function localPair(nodes) {
+// The node may advertise its public NAT address while both local ports
+// still belong to our agent. Never use that address to contact a service.
+export function advertisedAgent(config) {
+    const top = config.replace(/^\uFEFF/, "").split(/^\s*\[/m, 1)[0];
+    const match = top.match(/^\s*external-address\s*=\s*"([0-9.]+):15780"\s*(?:#.*)?$/m);
+    if (match && isIPv4(match[1]) && /^\s*listen-address\s*=\s*"127\.0\.0\.1"\s*(?:#.*)?$/m.test(top)
+        && /^\s*listen-port\s*=\s*15780\s*(?:#.*)?$/m.test(top)) return match[1] + ":15780";
+    return address(15780);
+}
+
+export function localPair(nodes, advertised = address(15780)) {
     return Array.isArray(nodes) && nodes.length === 2 &&
-        nodes.some(n => n.node_kind === "Agent" && n.service_addr === address(15780)) &&
+        nodes.some(n => n.node_kind === "Agent" && [address(15780), advertised].includes(n.service_addr)) &&
         nodes.some(n => n.node_kind === "GameServer" && n.service_addr === address(16001));
 }
 
@@ -46,10 +57,11 @@ export async function inspectWorld(root, dir, agent) {
     }
     const call = shardAdmin(join(root, "configs", "cluster", "shard.toml"));
     const status = await rpc();
-    if (!status?.healthy || !status.accepting || !localPair((await call("cluster/status")).nodes)) {
+    const advertised = advertisedAgent(readFileSync(join(root, "configs", "agent_server.toml"), "utf8"));
+    if (!status?.healthy || !status.accepting || !localPair((await call("cluster/status")).nodes, advertised)) {
         throw new Error("Unexpected cluster");
     }
-    return { pids, call };
+    return { pids, call, advertised };
 }
 
 function active(pid) {
@@ -80,7 +92,7 @@ async function start(root, dir, name) {
     } finally { closeSync(log); }
 }
 
-export async function restartPair({ pids, call, launch, alive = active, ports = localListeners, health = rpc, wait = until }) {
+export async function restartPair({ pids, call, advertised, launch, alive = active, ports = localListeners, health = rpc, wait = until }) {
     // A lost HTTP reply can still mean shutdown was delivered. Never resend it.
     try {
         await call("shutdown", { method: "POST", body: JSON.stringify({ reason: "Scheduled server restart" }) });
@@ -105,7 +117,7 @@ export async function restartPair({ pids, call, launch, alive = active, ports = 
         if (!state?.healthy || !state.accepting) return false;
         const owners = await ports();
         return owners?.get(address(15337)) === agent && owners.get(address(15780)) === agent &&
-            owners.get(address(16001)) === world && localPair((await call("cluster/status")).nodes);
+            owners.get(address(16001)) === world && localPair((await call("cluster/status")).nodes, advertised);
     }, 95000);
     return stopped && healthy ? "success" : "unconfirmed";
 }

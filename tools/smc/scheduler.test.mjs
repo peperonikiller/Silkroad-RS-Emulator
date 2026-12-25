@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { scheduler, nextStart } from "./scheduler.mjs";
 import { localAgent } from "./local-agent.mjs";
-import { localPair, restartPair } from "./world-restart.mjs";
+import { advertisedAgent, localPair, restartPair } from "./world-restart.mjs";
 
 const minute = 60000;
 const due = +new Date(2026, 10, 9, 4);
@@ -128,6 +128,17 @@ test("shutdown requires the exact local agent and world pair", () => {
     assert.ok(!localPair([...nodes, { node_kind: "Gateway" }]));
     assert.ok(!localPair([nodes[0], { ...nodes[1], service_addr: "other:16001" }]));
     assert.ok(!localPair([nodes[0]]));
+});
+
+test("an agent can advertise only the configured address behind a local listener", () => {
+    const config = 'listen-address = "127.0.0.1"\r\nlisten-port = 15780\r\nexternal-address = "192.0.2.17:15780"\r\n[game]';
+    const published = [{ ...nodes[0], service_addr: "192.0.2.17:15780" }, nodes[1]];
+    assert.ok(localPair(published, advertisedAgent(config)));
+    assert.ok(localPair(nodes, advertisedAgent(config)));
+    for (const bad of [config.replace("127.0.0.1","0.0.0.0"), config.replace(".17:",".18:"),
+        config.replace(":15780",":8888"), "[other]\n" + config, ""]) {
+        assert.ok(!localPair(published, advertisedAgent(bad)));
+    }
 });
 
 test("lost shutdown response still restores world before agent, checks health and never retries shutdown", async () => {
