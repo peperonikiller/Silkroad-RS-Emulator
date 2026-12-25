@@ -23,7 +23,8 @@ Claude · Handoff · Playtest fault. A player who changes the job outfit no long
 - `dress_tests`: four tests. All four fail without the fix and pass with it.
 - Two tests in `free_pvp_tests.rs` had viewers who did not know the source. They now see each other.
 - Scenario `-Outfit` (new, two connections and a scratch database): on the old build the watcher got a 3038 right after the despawn. It passes with the fix. `-Proximity` and `-Closed` pass.
-- `cargo check --locked --workspace` passes. Agent 701 passed and 116 skipped by default, protocol 171, persistence 12.
+- One opt-in test of the Ghost Walk had an observer without a `Visibility`. It has one now.
+- 1,020 regular tests, 125 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten older recovery scenarios passed on `ca9c9a0`.
 - Official client: pending. Rust client: not run.
 
 ## Next

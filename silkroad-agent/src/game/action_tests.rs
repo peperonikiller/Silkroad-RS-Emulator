@@ -177,6 +177,9 @@ fn ghost_walk_dash_reaches_caster_and_observer_without_a_position_snap() {
             (Health::new(100_000), Mana::with_max(100_000), SkillBook::new(&[(skill.group, skill.level)]),
                 PlayerInventory::for_test(20), MovementState::default_player()),
         )).id();
+        let mut known = Visibility::with_radius(500.);
+        known.entities_in_radius.insert(EntityReference(caster, GameEntity { unique_id: 1, ref_id: 1907 }));
+        app.world_mut().entity_mut(witness).insert(known);
         if count % 2 == 0 {
             app.world_mut().entity_mut(caster).insert(Moving::new(MovementTarget::Direction(Heading(90.))));
         } else {
