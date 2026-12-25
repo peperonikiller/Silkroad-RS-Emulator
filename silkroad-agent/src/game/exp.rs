@@ -59,10 +59,10 @@ pub(crate) fn calculate_exp_and_sp(
 
 // A sharing party owns one contribution, even if every member dealt damage.
 // Pool damage before applying the existing 5% floor, mastery gap, and rounding.
-fn damage_pools(
+fn damage_pools<K: Eq + std::hash::Hash>(
     distribution: &DamageReceiver,
-    mut owner: impl FnMut(u32) -> Option<Entity>,
-) -> HashMap<Entity, u64> {
+    mut owner: impl FnMut(u32) -> Option<K>,
+) -> HashMap<K, u64> {
     let mut pools = HashMap::new();
     for uid in distribution.all_attackers() {
         let damage = distribution.total_damage_of(uid);
@@ -121,30 +121,29 @@ pub(crate) fn distribute_experience(
         let total_damage = damage_distribution.total_damage().max(1) as f32;
         let pools = damage_pools(damage_distribution, |uid| {
             let attacker = lookup.get_entity_for_id(uid)?;
-            let (_, _, player, _, _, _) = receiver_query.get(attacker).ok()?;
-            if player.character.state != SpawningState::Finished {
+            let (_, origin, player, _, _, _) = receiver_query.get(attacker).ok()?;
+            if player.character.state != SpawningState::Finished
+                || death_location.distance_to(origin) > EXP_RECEIVE_RANGE_SQUARED
+            {
                 return None;
             }
-            Some(parties.exp_share_members(attacker).map_or(attacker, |members| members[0]))
-        });
-        for (owner, damage) in pools {
-            let members = parties.exp_share_members(owner).unwrap_or(std::slice::from_ref(&owner));
-            let eligible: Vec<_> = members
-                .iter()
-                .filter_map(|&entity| {
-                    let (ge, pos, player, level, hp, masteries) = receiver_query.get(entity).ok()?;
-                    if player.character.state != SpawningState::Finished
-                        || hp.is_dead()
-                        || death_location.distance_to(pos) > EXP_RECEIVE_RANGE_SQUARED
-                    {
-                        return None;
-                    }
-                    Some((entity, *ge, level.current_level(), highest_mastery_level(masteries)))
+            // Pool only hits with the same recipients. Two distant attackers can
+            // share a roster without being eligible for each other's damage.
+            let members = parties.exp_share_members(attacker).unwrap_or(std::slice::from_ref(&attacker));
+            let eligible: Vec<_> = members.iter().copied().filter(|&entity| {
+                receiver_query.get(entity).is_ok_and(|(_, pos, peer, _, hp, _)| {
+                    peer.character.state == SpawningState::Finished && !hp.is_dead()
+                        && super::party::in_range(origin, pos)
                 })
-                .collect();
+            }).collect();
+            (!eligible.is_empty()).then_some(eligible)
+        });
+        for (eligible, damage) in pools {
             let count = eligible.len() as u64;
             let party_bonus = 1.0 + 0.10 * (count as f32 - 1.0);
-            for (index, (entity, object, level, mastery)) in eligible.into_iter().enumerate() {
+            for (index, entity) in eligible.into_iter().enumerate() {
+                let (object, _, _, level, _, masteries) = receiver_query.get(entity).unwrap();
+                let (object, level, mastery) = (*object, level.current_level(), highest_mastery_level(masteries));
                 // Compute each member's effective pool at their own level/mastery.
                 let (exp, sp) = calculate_exp_and_sp(
                     monster_data,
@@ -268,12 +267,12 @@ pub(crate) fn update_max_hp_mp_on_stat_change(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_definitions::TypeId;
 
-    fn test_mob(level: u8, exp: u32) -> RefCharacterData {
+    pub(crate) fn test_mob(level: u8, exp: u32) -> RefCharacterData {
         RefCharacterData {
             common: RefCommon {
                 service: true,
@@ -298,6 +297,52 @@ mod tests {
             pickup_range: None,
             aggressive: false,
             skills: vec![],
+        }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to the 1.696 Media.pk2"]
+    fn party_kill_rewards_follow_the_contributor_at_the_range_boundary() {
+        use silkroad_game_base::{Heading, LocalPosition};
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841",
+        ).unwrap();
+        WorldData::load_data_from(&media).unwrap();
+        let data = WorldData::characters();
+        let mob = data.iter().find(|m| m.level == 20 && m.exp >= 100 && m.common.type_id.1 == 2).unwrap();
+        let at = |x| Position::new(
+            LocalPosition(25255u16.into(), cgmath::Vector3::new(x, 0., 200.)).to_global(), Heading(0.)
+        );
+        for (settings, x, shares) in [(4, 101., false), (6, 101., false), (5, 850., true), (7, 851., false)] {
+            let mut app = App::new();
+            app.init_resource::<GameConfig>()
+                .init_resource::<EntityLookup>()
+                .add_message::<EntityDeath>()
+                .add_message::<ReceiveExperienceEvent>()
+                .add_systems(Update, distribute_experience);
+            let world = app.world_mut();
+            let [attacker, peer] = [(1, 100.), (2, x)].map(|(uid, pos)| {
+                let id = GameEntity { unique_id: uid, ref_id: 1 };
+                world.spawn((id, Player::for_test("member"), at(pos), Leveled::new(20, 110), Health::new(100))).id()
+            });
+            world.resource_mut::<EntityLookup>().add_entity(1, attacker);
+            world.insert_resource(Parties::for_test(&[attacker, peer], settings));
+            let mut hits = DamageReceiver::default();
+            hits.record_damage(1, 100);
+            let dead = world.spawn((hits, at(120.))).id();
+            let id = GameEntity { unique_id: 3, ref_id: mob.common.ref_id };
+            world.write_message(EntityDeath { died: EntityReference(dead, id), killer: None });
+            app.update();
+            let rewards = app.world_mut().resource_mut::<Messages<ReceiveExperienceEvent>>()
+                .drain().map(|e| (e.target.0, e.exp, e.sp)).collect::<Vec<_>>();
+            assert_eq!(rewards.len(), if shares { 2 } else { 1 });
+            assert_eq!(rewards[0].0, attacker);
+            assert!(rewards[0].1 > 0 && rewards[0].2 > 0);
+            if shares {
+                assert_eq!(rewards[1].0, peer);
+                assert!(rewards[0].1.abs_diff(rewards[1].1) <= 1);
+                assert!(rewards[0].2.abs_diff(rewards[1].2) <= 1);
+            }
         }
     }
 

@@ -47,7 +47,6 @@ use std::time::Duration;
 use tracing::debug;
 
 const EPSYLON: f32 = 1.0;
-pub(crate) const PARTY_PICKUP_RANGE_SQUARED: f32 = 1000.0 * 1000.0;
 
 pub(crate) fn movement_mode(
     mut query: Query<&mut MovementState, With<Client>>,
@@ -257,13 +256,14 @@ pub(crate) fn pickup(
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
                     continue;
                 }
+                let origin = *stands;
                 parties.assign_shared_item(party, |member| {
                     let Ok((player, recipient, recipient_position, health, mut inventory, _, _)) = players.get_mut(member)
                     else { return false };
                     player.character.state == SpawningState::Finished
                         && !health.is_dead()
                         && !inventory.busy()
-                        && position.distance_to(recipient_position) <= PARTY_PICKUP_RANGE_SQUARED
+                        && crate::game::party::in_range(&origin, recipient_position)
                         && receive_pickup(recipient, &mut inventory, drop.item)
                 })
             } else {
