@@ -236,12 +236,12 @@ async fn crest_and_item_are_stored_together() -> Result<(), sqlx::Error> {
     let pool = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap()).await?;
     let mut tx = pool.begin().await?;
     sqlx::raw_sql(
-        "CREATE TEMP TABLE local_guild (id integer PRIMARY KEY, name varchar(16));
+        "CREATE TEMP TABLE local_guild (id integer PRIMARY KEY, name varchar(16), level smallint DEFAULT 3);
          CREATE TEMP TABLE local_guild_member (character_id integer PRIMARY KEY, guild_id integer, grade smallint);
          CREATE TEMP TABLE local_alliance (id integer PRIMARY KEY, leader integer);
          CREATE TEMP TABLE local_alliance_guild (guild_id integer PRIMARY KEY, alliance_id integer);
          CREATE TEMP TABLE character_items (character_id integer, slot smallint, item_obj_id integer, amount smallint);
-         INSERT INTO local_guild VALUES (9, 'Dawn'), (10, 'Dusk');
+         INSERT INTO local_guild VALUES (9, 'Dawn', 3), (10, 'Dusk', 5);
          INSERT INTO local_guild_member VALUES (1, 9, 3), (2, 9, 2), (3, 10, 3);
          INSERT INTO local_alliance VALUES (4, 9);
          INSERT INTO local_alliance_guild VALUES (9, 4), (10, 4);
@@ -258,7 +258,11 @@ async fn crest_and_item_are_stored_together() -> Result<(), sqlx::Error> {
     assert_eq!(store::write(&mut tx, 2, 9, &guild, item).await?, Outcome::Refused);
     let alliance = Order { kind: Kind::Alliance, picture };
     assert_eq!(store::write(&mut tx, 3, 10, &alliance, item).await?, Outcome::Refused, "does not lead");
+    assert_eq!(store::write(&mut tx, 1, 9, &guild, item).await?, Outcome::Refused, "level 3");
+    sqlx::query("UPDATE local_guild SET level = 4 WHERE id = 9").execute(&mut *tx).await?;
+    assert_eq!(store::write(&mut tx, 1, 9, &alliance, item).await?, Outcome::Refused, "level 4");
     assert_eq!(store::write(&mut tx, 1, 9, &guild, item).await?, Outcome::Done);
+    sqlx::query("UPDATE local_guild SET level = 5 WHERE id = 9").execute(&mut *tx).await?;
     assert_eq!(store::write(&mut tx, 1, 9, &guild, item).await?, Outcome::Refused, "delete the old one first");
     // The item is gone, so the caller has to roll back.
     assert_eq!(store::write(&mut tx, 1, 9, &alliance, item).await?, Outcome::Reload);
@@ -271,5 +275,13 @@ async fn crest_and_item_are_stored_together() -> Result<(), sqlx::Error> {
     }
     assert!(store::read(&mut tx, Kind::Alliance, 4).await?.is_none(), "4 is the alliance");
     assert!(store::read(&mut tx, Kind::Guild, 10).await?.is_none());
+    // An older crest of a small guild can go.
+    sqlx::raw_sql(
+        "UPDATE local_guild SET level = 1 WHERE id = 9; INSERT INTO character_items VALUES (1, 20, 9268, 1);",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let delete = Order { kind: Kind::Guild, picture: None };
+    assert_eq!(store::write(&mut tx, 1, 9, &delete, item).await?, Outcome::Done);
     tx.rollback().await
 }
