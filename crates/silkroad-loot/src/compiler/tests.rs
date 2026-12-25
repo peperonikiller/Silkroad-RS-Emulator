@@ -823,6 +823,33 @@ fn rejects_plans_exceeding_output_limit() {
     assert!(first_issue(&error).contains("safety limit"), "{}", error);
 }
 
+/// 32 attempts x champion(x2) x party(x2) = 128 drops at the normal rate, which is allowed.
+#[test]
+fn a_high_rate_does_not_stop_the_start() {
+    let catalog = catalog();
+    let dir = tempfile::tempdir().unwrap();
+    let modifiers = "attempts_multiplier: 2, chance_multiplier: 1.0, gold_amount_multiplier: 1.0, \
+                     stack_amount_multiplier: 1.0, equipment_upgrade_bonus: Fixed(0)";
+    write_definitions(
+        dir.path(),
+        &format!(
+            r#"(
+    version: 1,
+    default_profile: Some("default"),
+    pools: [(name: "gold", entries: [(weight: 1, generator: Gold)])],
+    profiles: [(name: "default", rolls: [(pool: "gold", attempts: 32, chance: 1.0)])],
+    rarity_modifiers: [(rarity: Champion, {modifiers})],
+    party_modifier: Some(({modifiers})),
+)"#
+        ),
+    );
+
+    for rate in [1.0, 2.0, 100.0] {
+        let tables = LootTables::load_and_compile(dir.path(), rate, catalog.items, catalog.monsters, catalog.gold);
+        assert!(tables.is_ok(), "rate {rate}: {}", tables.err().unwrap());
+    }
+}
+
 #[test]
 fn unknown_item_code_is_reported() {
     let catalog = catalog();

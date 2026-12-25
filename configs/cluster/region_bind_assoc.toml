@@ -3,6 +3,7 @@
 # 1 = GameServer #1
 # 2 = GameServer #2
 # N = GameServer #N
+# An area that is not listed here is not loaded.
 #
 # In Dev: assign active areas to 1 (single GameServer).
 # In Prod: split heavy continents/fortresses/dungeons across 1, 2, 3, ... with zero code changes!
@@ -20,6 +21,8 @@ SD = 1
 KingsValley = 1
 DELTA = 1
 Pharaoh = 1
+# Home of the thieves, with the buyer of stolen goods.
+"Thief Village" = 1
 
 # --- Classic Dungeons & Caves (Move to GS #2 in production) ---
 TQ = 1
@@ -38,6 +41,7 @@ ARENA_OCCUPY = 1
 ARENA_JOB_WAR = 1
 # Battlefield of Infinity. Without it all eight battlefields stay closed.
 MUHAN = 1
+SURVIVAL_COLOSSEUM = 1
 SURVIVAL_DESERT = 1
 SURVIVAL_PALACE = 1
 EVENT_GHOST = 0

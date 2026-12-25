@@ -229,8 +229,9 @@ impl LootCompiler<'_> {
         }
     }
 
-    /// Rejects configurations whose worst-case output for a single death
-    /// exceeds the safety limit.
+    /// Rejects definitions whose worst-case output for a single death exceeds
+    /// the safety limit. The server's rate does not count here: a high rate
+    /// must not stop the start, and a death never drops more than the limit.
     fn validate_output_limit(
         &self,
         character: &RefCharacterData,
@@ -240,7 +241,7 @@ impl LootCompiler<'_> {
         issues: &mut Vec<LootValidationIssue>,
     ) {
         let factors = WorstCaseFactors::from_modifiers(modifiers);
-        let bound = output_upper_bound(profiles, self.rate, factors);
+        let bound = output_upper_bound(profiles, self.rate.min(1.0), factors);
         if bound > MAX_DROPS_PER_DEATH as u64 {
             issues.push(Self::issue_at(
                 source_or_config(self.directory, source),
