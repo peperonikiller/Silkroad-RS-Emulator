@@ -19,7 +19,7 @@ use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::AccountChest;
 use crate::game::guild_storage::{is_guild_operation, GuildStorage};
-use crate::game::alchemy::stones::{honor_weapon, spend_honor_repair};
+use crate::game::alchemy::stones::{bonuses, honor_weapon, spend_honor_repair};
 use crate::game::drop::SpawnDrop;
 use crate::game::loot::LootResource;
 use crate::game::recovery::{
@@ -405,6 +405,11 @@ fn repair_quote(
     for (location, item) in inventory.items() {
         let slot = u8::from(location);
         if !item.repairable() || !single.map_or(slot < 8 || slot >= 17, |wanted| slot == wanted) {
+            continue;
+        }
+        // Repair-invalid gear still wears and can break. Exclude it only from
+        // restoration, before quoting gold or spending an Honor repair charge.
+        if bonuses(item.magic_options()).repair_invalid {
             continue;
         }
         // Single, Repair All and portable hammers share the same eligibility.
@@ -1566,6 +1571,53 @@ mod item_use_tests {
         assert!(inv.get_item_at(slot).unwrap().magic_options().is_empty());
         assert!(inv.set_durability(slot, 1));
         assert!(repair_quote(&inv, Some(18)).is_err());
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn repair_invalid_skips_payment_and_restoration_even_in_mixed_bags() {
+        crate::game::alchemy::stones::load_test_catalog();
+        let (mut inv, hammer) = hammer_case("ITEM_MALL_REPAIR_HAMMER");
+        let restricted = inv.slot_from_raw(34).unwrap();
+        let normal = inv.slot_from_raw(35).unwrap();
+        let sword = Item {
+            reference: crate::world::packed_test_items().find_id(10775).unwrap(),
+            variance: Some(0),
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            type_data: ItemTypeData::Equipment { upgrade_level: 2, durability: Some(7) },
+        };
+        let mut flagged = sword;
+        flagged.set_magic(&[(1u64 << 32) | 65]);
+        assert_eq!(flagged.max_durability(), 235);
+        inv.set_item(restricted, flagged).unwrap();
+        inv.set_item(normal, sword).unwrap();
+        inv.changes();
+        let mut gold = GoldPouch::new(10_000);
+        let single = ItemRepairRequest { npc_unique_id: 42, repair_type: 0x81, slot: Some(34) };
+        assert!(repair(&mut inv, &mut gold, 95, single).is_err());
+        assert!(inv.changes().is_empty());
+
+        let all = || ItemRepairRequest { npc_unique_id: 42, repair_type: 0x82, slot: None };
+        let (cost, updates) = repair(&mut inv, &mut gold, 95, all()).unwrap();
+        assert_eq!((cost, gold.amount()), (168, 9_832));
+        assert_eq!(updates.len(), 1);
+        assert_eq!((updates[0].slot, updates[0].durability), (35, 47));
+        assert_eq!(inv.get_item_at(normal).unwrap().durability(), 47);
+        assert_eq!(inv.changes().len(), 1);
+        assert!(repair(&mut inv, &mut gold, 95, all()).unwrap().1.is_empty());
+        assert_eq!(gold.amount(), 9_832);
+        assert!(matches!(take_repair_hammer(&mut inv, &hammer, 95), Err(NOTHING_TO_REPAIR)));
+        assert!(inv.changes().is_empty());
+
+        assert!(inv.set_durability(normal, 0));
+        assert!(inv.set_durability(restricted, 0));
+        let (updates, remaining) = take_repair_hammer(&mut inv, &hammer, 95).unwrap();
+        assert_eq!((updates.len(), updates[0].slot, remaining), (1, 35, 1));
+        let broken = inv.get_item_at(restricted).unwrap();
+        assert!(broken.broken());
+        assert_eq!(broken.magic_options(), flagged.magic_options());
     }
 
     #[test]
