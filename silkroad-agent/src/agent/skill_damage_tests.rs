@@ -176,3 +176,28 @@ fn european_passives_raise_the_attack_of_their_own_weapon_only() {
         assert!((after[2] / before[2] - 1.0).abs() < 0.05, "{before:?} {after:?}");
     }
 }
+
+#[test]
+#[ignore = "requires the local 1.696 Media pack"]
+fn some_skills_hit_harder_on_the_ground_and_curses_on_the_rates_shift_the_roll() {
+    use silkroad_data::skilldata::SkillParam;
+    let none = ActiveStatusEffects::default();
+    let down = cursed(BadStatusType::KnockDown, 0);
+    for (level, degree, curse) in [(20, 3, 43.), (101, 11, 94.)] {
+        let mob = mob(level);
+        let player = Fighter::new(level, degree);
+        let (strike, swing) = (skill("SKILL_EU_WARRIOR_ONEHANDA_STRIKE_A_01"), skill("SKILL_EU_SWORD_BASE_01"));
+        assert!(strike.params.iter().any(|p| matches!(p, SkillParam::DownAttack(150))));
+        let row = [player.hits(strike, mob, &none), player.hits(strike, mob, &down)];
+        assert!((row[1] / row[0] - 1.5).abs() < 0.05, "{row:?}");
+        assert!((player.hits(swing, mob, &down) / player.hits(swing, mob, &none) - 1.).abs() < 0.05);
+        let parry = [player.hits(swing, mob, &none),
+            player.hits(swing, mob, &buffed(CombatStatModifiers { parry_rate_flat: -curse, ..Default::default() }))];
+        let hit = [player.is_hit(swing, mob, &none),
+            player.is_hit(swing, mob, &buffed(CombatStatModifiers { hit_rate_flat: -curse, ..Default::default() }))];
+        println!("level {level} {}: strike standing/lying {row:.0?}, parry curse before/after {parry:.0?}, hit curse on the monster {hit:.0?}",
+            mob.common.id);
+        assert!(parry[1] >= parry[0] && parry[1] < parry[0] * 1.5, "{parry:?}");
+        assert!(hit[1] <= hit[0], "{hit:?}");
+    }
+}

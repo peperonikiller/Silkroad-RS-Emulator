@@ -44,6 +44,25 @@ pub struct CombatStatModifiers {
     pub intelligence: (u16, u8),
     /// Extra reach of bows and crossbows, in the unit of the weapon range.
     pub shot_range: f32,
+    pub reflect: Option<Reflection>,
+    pub resistance: Option<StateResistance>,
+}
+
+/// Chance and part of a hit that goes back to an attacker within `radius`. All but the last in percent.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Reflection {
+    pub chance: u32,
+    pub physical: u32,
+    pub magical: u32,
+    pub radius: u32,
+}
+
+/// Lowers the chance of the states in `mask` up to grade `level`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct StateResistance {
+    pub mask: u32,
+    pub percent: u8,
+    pub level: u8,
 }
 
 /// The defence that a curse of this many points leaves.

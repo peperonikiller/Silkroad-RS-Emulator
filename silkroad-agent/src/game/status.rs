@@ -12,7 +12,7 @@ use crate::world::EntityLookup;
 use bevy::prelude::*;
 use rand::RngExt;
 use silkroad_data::skilldata::{RefSkillData, SkillParam, SkillType};
-use silkroad_game_base::{BadStatusType, CombatStatModifiers};
+use silkroad_game_base::{BadStatusType, CombatStatModifiers, Reflection, StateResistance};
 use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, SingleBuffRemoved};
 
 /// Returns true if the skill should be executed as a Buff / Weapon Imbue / Heal / Cure / Debuff
@@ -117,6 +117,12 @@ fn curse_amount(skill: &RefSkillData, kind: BadStatusType) -> u32 {
     }).unwrap_or(0)
 }
 
+/// A timed curse on the hit rate (`thrd`) or the parry rate (`terd`). The client
+/// prints both numbers as a plain decrease in points.
+pub(crate) fn is_timed_curse(skill: &RefSkillData) -> bool {
+    skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "thrd" || tag == "terd"))
+}
+
 /// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
 /// Returns true if the target's BadStatus bitmask changed.
 pub(crate) fn roll_and_apply_debuffs(
@@ -129,6 +135,7 @@ pub(crate) fn roll_and_apply_debuffs(
     let mut changed = false;
 
     for (kind, chance, level, duration_ms, dot_damage) in extract_skill_debuffs(skill) {
+        let chance = target_status.resisted_chance(kind, level, chance);
         let duration_ms = target_status.equipment.duration(kind, duration_ms);
         if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
             if target_status
@@ -220,6 +227,20 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
             // Rogue sprint. The client prints it like `hste`, as percent.
             SkillParam::Extension { ref tag, ref values } if tag == "hst2" => {
                 mods.speed_pct += values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "thrd" => {
+                mods.hit_rate_flat -= values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "terd" => {
+                mods.parry_rate_flat -= values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "dmgr" => {
+                if let [chance, physical, magical, radius] = values[..] {
+                    mods.reflect = Some(Reflection { chance, physical, magical, radius });
+                }
+            },
+            SkillParam::Real { buff_interference: mask, chance: percent, level } => {
+                mods.resistance = Some(StateResistance { mask, percent, level });
             },
             SkillParam::IncreaseStr { amount, unknown } => mods.strength = (amount.into(), unknown),
             SkillParam::IncreaseInt { amount, unknown } => mods.intelligence = (amount.into(), unknown),
@@ -375,15 +396,18 @@ pub(crate) fn tick_status_and_buffs(
         // free PvP off, joined the same team, entered a town, teleported or
         // logged out. Step 4 tells the clients, as for an effect that runs out.
         if !status.player_sources.is_empty() {
-            let ActiveStatusEffects { player_sources, bad_status, .. } = &mut *status;
-            bad_status.end_from(|uid| {
-                player_sources.contains(&uid)
-                    && (recovering
-                        || !lookup.get_entity_for_id(uid).is_some_and(|source| {
-                            !travelling.contains(source) && fighters.duel_allowed(source, entity)
-                        }))
-            });
-            player_sources.retain(|&uid| bad_status.has_source(uid));
+            let over: Vec<u32> = status.player_sources.iter().copied().filter(|&uid| {
+                recovering
+                    || !lookup.get_entity_for_id(uid).is_some_and(|source| {
+                        !travelling.contains(source) && fighters.duel_allowed(source, entity)
+                    })
+            }).collect();
+            for token in status.end_curses_from(|uid| over.contains(&uid)) {
+                collector.send_update(Update::update_all(entity, SingleBuffRemoved { count: 1, token }));
+            }
+            let ActiveStatusEffects { player_sources, bad_status, curses, .. } = &mut *status;
+            bad_status.end_from(|uid| over.contains(&uid));
+            player_sources.retain(|&uid| bad_status.has_source(uid) || curses.iter().any(|&(_, by)| by == uid));
         }
 
         // 2. Tick BadStatus DoTs & durations
@@ -646,6 +670,28 @@ pub(crate) mod tests {
             }
         }
         assert!(counts.0 >= 35 && counts.1 >= 12, "{counts:?}");
+    }
+
+    #[test]
+    fn a_resistance_lowers_the_chance_of_its_states_up_to_its_grade() {
+        let guard = dummy_skill(SkillType::Action, vec![
+            SkillParam::Real { buff_interference: BadStatusType::Stun.bit() | BadStatusType::Bind.bit(), chance: 50, level: 3 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 1, 80), 80);
+        status.add_or_replace_buff(build_skill_buff(&guard, 1, 100, 100));
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 3, 80), 40);
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 4, 80), 80, "a higher grade");
+        assert_eq!(status.resisted_chance(BadStatusType::Sleep, 1, 80), 80, "another state");
+        status.passives.push(build_skill_buff(&guard, 0, 100, 100));
+        assert_eq!(status.resisted_chance(BadStatusType::Bind, 1, 80), 20, "a second source halves the rest");
+        // The roll uses it.
+        let full = dummy_skill(SkillType::Action, vec![
+            SkillParam::Real { buff_interference: BadStatusType::Stun.bit(), chance: 100, level: 3 },
+        ]);
+        status.passives.push(build_skill_buff(&full, 0, 100, 100));
+        let stun = dummy_skill(SkillType::Action, vec![SkillParam::Stun { duration: 5_000, chance: 100, level: 3 }]);
+        assert!(!roll_and_apply_debuffs(&stun, None, 1, &mut status) && status.bad_status.is_empty());
     }
 
     /// Client 007453F0 shows cspd as state 17 and csmd as state 18.

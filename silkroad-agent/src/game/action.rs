@@ -15,7 +15,7 @@ use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, roll_and_apply_debuffs};
+use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, roll_and_apply_debuffs};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
 use crate::persistence::ProgressionWrites;
@@ -69,6 +69,19 @@ fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
         collector.send_update(Update::update_all(actor, SingleBuffRemoved { count: 1, token }));
     }
     collector.send_update(Update::update_all(actor, packet));
+}
+
+/// Everybody sees the curse on its victim, a player or a monster.
+fn apply_curse(victim: Entity, victim_uid: u32, caster: u32, status: &mut ActiveStatusEffects,
+               curse: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
+    let packet = TimedItemBuffAdded {
+        entity: victim_uid, skill_id: curse.skill_id, token: curse.token,
+        timer_mode: 0, remaining_ms: curse.remaining_ms,
+    };
+    for token in status.add_curse(curse, caster) {
+        collector.send_update(Update::update_all(victim, SingleBuffRemoved { count: 1, token }));
+    }
+    collector.send_update(Update::update_all(victim, packet));
 }
 
 fn finish(actor: Entity, collector: &SynchronizationCollector) {
@@ -533,6 +546,11 @@ pub(crate) fn handle_action(
                             if !hp.is_dead() && player.is_some()==opponent {
                                 if opponent {status.note_player_source(caster_uid);}
                                 roll_and_apply_debuffs(skill,None,caster_uid,&mut status);
+                                if is_timed_curse(skill) {
+                                    let token = match action_ids.next() { 0 => action_ids.next(), id => id };
+                                    let curse = build_skill_buff(skill, token, hp.max_health, 0);
+                                    apply_curse(e, victim.unique_id, caster_uid, &mut status, curse, &collector);
+                                }
                                 damage.write(debuff_threat(EntityReference(event.player, caster),
                                     EntityReference(e, *victim), skill, instance));
                             }
