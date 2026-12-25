@@ -2,7 +2,7 @@
 
 Claude · Handoff · Assigned by the owner. Find crashes, hangs, stuck sessions and lost data with many scripted players, abrupt disconnects and hostile input.
 
-**Branch and pull request:** `test/stress-probe`, not pushed
+**Branch and pull request:** `test/stress-probe`, [draft PR 65](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/65) · [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8060616346)
 
 **Matching work in the other repository:** none
 
