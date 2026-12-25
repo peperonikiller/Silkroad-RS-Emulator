@@ -22,7 +22,7 @@ Claude · Handoff · Assigned by the owner, official-client priority, before the
 
 ### After the live test
 
-A dead player used scroll 3782 and nothing happened. The input filter in `input/system.rs` dropped every item use of a dead player before `boosters.rs` saw it. It now lets a resurrection scroll through, if one is really in that slot. The client sends slot with the high bit, the item word and no more. New tests send the exact bytes through the filter to the payment, and check that only a paid scroll raises the player. After this change 560 agent tests passed. Using the scroll while dead has to be tried again in the official client. Refused scrolls are logged at info level as `704C scroll refused` with the code and the length of the rest.
+A dead player used scroll 3782 and nothing happened. The input filter in `input/system.rs` dropped every item use of a dead player before `boosters.rs` saw it. It now lets a resurrection scroll through, if one is really in that slot. The client sends slot with the high bit, the item word and no more. New tests send the exact bytes through the filter to the payment, and check that only a paid scroll raises the player. After this change 560 agent tests passed. With this fix the scroll works in the official client. Refused scrolls are logged at info level as `704C scroll refused` with the code and the length of the rest.
 
 ## Verification
 
@@ -31,8 +31,8 @@ A dead player used scroll 3782 and nothing happened. The input filter in `input/
 - All 64 migrations apply to an empty database.
 - Scenarios `-Closed` and `-MonsterSync`: passed. `-CityTravel` did not run, its `routes.csv` is not on this PC.
 - With the last commit: 1,029 regular tests, 129 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed on `ca9c9a0`.
-- Official 1.696 clients on the local server, in a build together with the other open branches: "Not enough gold" at a gate, a gate on a horse, the ferry with a donkey, leaving refused during a fight, icons of the scrolls (also after a new sign-in and a gate), the second scroll refused, more experience and skill experience, the resurrection scroll refused while alive.
-- Pending in the official client: the resurrection scroll while dead with the last fix, a town gate with a transport, the 60 seconds with trade goods, temple gates, notices of uniques, the returning generals. Rust client: not tested.
+- Official 1.696 clients on the local server, in a build together with the other open branches: "Not enough gold" at a gate, a gate on a horse, the ferry with a donkey, leaving refused during a fight, icons of the scrolls (also after a new sign-in and a gate), the second scroll refused, more experience and skill experience, the resurrection scroll refused while alive and working while dead with the last fix, a town gate refused with a transport.
+- Pending in the official client: the 60 seconds with trade goods, temple gates, notices of uniques, the returning generals. Rust client: not tested.
 
 ## Next
 
