@@ -2,7 +2,7 @@
 
 Claude · Handoff · Eleven faults that a tester found with two iSRO 1.696 clients: recovery, return scrolls, party leader, join requests, walls outdoors, guild names and grades, gate prices, letters and alchemy texts.
 
-**Branch and pull request:** `fix/live-findings`, not pushed yet
+**Branch and pull request:** `fix/live-findings`, [draft PR 72](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/72)
 
 **Matching work in the other repository:** none yet. See "Rust client" below
 
