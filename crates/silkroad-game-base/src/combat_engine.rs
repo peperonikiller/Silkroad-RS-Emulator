@@ -38,6 +38,12 @@ pub struct CombatStatModifiers {
     pub damage_dealt_pct: f32,
     /// Division: every hit on this target deals this much more.
     pub damage_taken_pct: f32,
+    /// Blessings: points, and the most that they may add in percent of the
+    /// target's own points (0 means no limit).
+    pub strength: (u16, u8),
+    pub intelligence: (u16, u8),
+    /// Extra reach of bows and crossbows, in the unit of the weapon range.
+    pub shot_range: f32,
 }
 
 /// The defence that a curse of this many points leaves.

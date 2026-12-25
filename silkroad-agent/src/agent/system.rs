@@ -495,7 +495,8 @@ pub(crate) fn action(
                 }
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
-                    AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference)) + 20.0;
+                    AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference))
+                        + attacker_status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference))) + 20.0;
                 let monster_combat = monster || target_monster;
                 if position.distance_to(target_pos) > range * range
                     || (monster_combat
@@ -913,7 +914,7 @@ fn compute_combat_damage(
             let lvl = attacker_level.map_or(1, Leveled::current_level);
             let default_stats = StatPoints::new(silkroad_game_base::Stats::new_preallocated(20, 20), 0);
             let stats = attacker_stats.unwrap_or(&default_stats);
-            let effective = crate::game::combat_stats::equipment_bonuses(attacker_inventory).stats(stats.stats());
+            let effective = crate::game::combat_stats::effective_stats(stats, attacker_inventory, attacker_status);
             let computed = compute_player_combat_stats(
                 lvl,
                 stats,

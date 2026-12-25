@@ -1,5 +1,8 @@
+use crate::game::alchemy::stones::BlueBonuses;
 use bevy::prelude::*;
-use silkroad_game_base::{BadStatusState, BadStatusType, CombatStatModifiers};
+use silkroad_data::itemdata::RefItemData;
+use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
+use silkroad_game_base::{BadStatusState, BadStatusType, CombatStatModifiers, Stats};
 
 /// Active skill buff or weapon imbue on an entity (Player or Monster).
 #[derive(Clone, Debug)]
@@ -118,9 +121,35 @@ impl ActiveStatusEffects {
                 mods.snow_shield_absorb_pct = buff.mods.snow_shield_absorb_pct;
             }
             mods.berserk_bonus += buff.mods.berserk_bonus;
+            mods.shot_range += buff.mods.shot_range;
         }
         self.bad_status.apply_modifiers(&mut mods);
         mods
+    }
+
+    /// Adds the STR and INT of blessings to what the equipment gives. The client
+    /// calls the second number the "maximum of target ability's %d%%".
+    pub(crate) fn blessed(&self, mut gear: BlueBonuses, own: Stats) -> BlueBonuses {
+        let gain = |(points, limit): (u16, u8), own: u16| match limit {
+            0 => points,
+            limit => points.min((u32::from(own) * u32::from(limit) / 100).min(u16::MAX.into()) as u16),
+        };
+        for buff in &self.buffs {
+            gear.strength = gear.strength.saturating_add(gain(buff.mods.strength, own.strength()));
+            gear.intelligence = gear.intelligence.saturating_add(gain(buff.mods.intelligence, own.intelligence()));
+        }
+        gear
+    }
+
+    /// Extra reach of a shot with this weapon. A blade gains nothing from a bow skill.
+    pub(crate) fn shot_range(&self, weapon: Option<&RefItemData>) -> f32 {
+        let shoots = weapon.is_some_and(|weapon| matches!(
+            ObjectType::from_type_id(&weapon.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Weapon(
+                ObjectWeaponType::Bow | ObjectWeaponType::Crossbow
+            ))))
+        ));
+        if shoots { self.buffs.iter().chain(&self.passives).map(|b| b.mods.shot_range).sum() } else { 0.0 }
     }
 
     pub(crate) fn active_imbue(&self) -> Option<&ActiveSkillBuff> {

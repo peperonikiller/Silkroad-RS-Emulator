@@ -217,6 +217,13 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
             SkillParam::IncreaseSpeed(pct) => {
                 mods.speed_pct += pct as f32;
             },
+            // Rogue sprint. The client prints it like `hste`, as percent.
+            SkillParam::Extension { ref tag, ref values } if tag == "hst2" => {
+                mods.speed_pct += values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::IncreaseStr { amount, unknown } => mods.strength = (amount.into(), unknown),
+            SkillParam::IncreaseInt { amount, unknown } => mods.intelligence = (amount.into(), unknown),
+            SkillParam::IncreaseRange(extra) => mods.shot_range += f32::from(extra),
             SkillParam::IncreaseBerserk(val) => {
                 is_berserk = true;
                 mods.berserk_bonus += f32::from(val) / 100.0;
@@ -557,6 +564,88 @@ pub(crate) mod tests {
         assert_eq!(effective_run_speed(50., &status, 0), 73.5);
         status.tick_buffs(1);
         assert_eq!(effective_run_speed(50., &status, 0), 50.);
+    }
+
+    #[test]
+    fn a_rogue_sprint_runs_faster_and_a_slow_state_slows_the_rest() {
+        let sprint = dummy_skill(SkillType::Action, vec![
+            SkillParam::Duration(15_000),
+            SkillParam::Extension { tag: "hst2".into(), values: vec![48] },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        status.add_or_replace_buff(build_skill_buff(&sprint, 1, 100, 100));
+        assert_eq!(effective_run_speed(50., &status, 0), 74.);
+        assert_eq!(effective_run_speed(50., &status, 100), 100., "the better of skill and drug counts");
+        status.bad_status.apply(BadStatusType::Dull, 5_000, 0, 1, 1);
+        assert_eq!(effective_run_speed(50., &status, 100), 65.);
+        status.tick_buffs(15_000);
+        status.bad_status.cure(BadStatusType::Dull);
+        assert_eq!(effective_run_speed(50., &status, 0), 50.);
+    }
+
+    #[test]
+    fn a_blessing_adds_points_up_to_its_share_and_ends_with_the_buff() {
+        use crate::comp::player::StatPoints;
+        use crate::game::combat_stats::{build_character_stats_message, effective_stats};
+        use silkroad_game_base::Stats;
+        let points = StatPoints::new(Stats::new_preallocated(60, 30), 0);
+        let mut strength = dummy_skill(SkillType::Action, vec![SkillParam::IncreaseStr { amount: 25, unknown: 50 }]);
+        strength.group = 1;
+        let mut mind = dummy_skill(SkillType::Action, vec![SkillParam::IncreaseInt { amount: 25, unknown: 50 }]);
+        (mind.ref_id, mind.group) = (9002, 2);
+        let window = |status: &ActiveStatusEffects| {
+            let stats = build_character_stats_message(20, &points, None, None, Some(status));
+            (stats.strength, stats.intelligence, stats.max_hp, stats.max_mp, stats.phys_attack_max)
+        };
+        let mut status = ActiveStatusEffects::default();
+        let plain = window(&status);
+        status.add_or_replace_buff(build_skill_buff(&strength, 1, 100, 100));
+        status.add_or_replace_buff(build_skill_buff(&mind, 2, 100, 100));
+        let blessed = window(&status);
+        // 25 INT is more than half of 30, so only 15 count.
+        assert_eq!((blessed.0, blessed.1), (85, 45));
+        let whole = Stats::new(85, 45);
+        assert_eq!((blessed.2, blessed.3), (whole.max_health(20), whole.max_mana(20)));
+        assert!(blessed.4 > plain.4);
+        let fight = effective_stats(&points, None, Some(&status));
+        assert_eq!((fight.strength(), fight.intelligence()), (85, 45), "the fight uses the same values");
+        status.cancel_buff(1).unwrap();
+        status.cancel_buff(2).unwrap();
+        assert_eq!(window(&status), plain);
+    }
+
+    #[test]
+    #[ignore = "requires the local 1.696 Media pack"]
+    fn packed_bow_skills_lengthen_shots_and_only_shots() {
+        use silkroad_game_base::AttackSkill;
+        let skill = |code: &str| crate::world::packed_test_skills().iter().find(|s| s.id == code).unwrap();
+        let item = |code: &str| Some(crate::world::packed_test_items().iter().find(|i| i.common.id == code).unwrap());
+        let (bow, crossbow, sword) = (item("ITEM_CH_BOW_03_A"), item("ITEM_EU_CROSSBOW_03_A"), item("ITEM_CH_SWORD_03_A"));
+        let mut status = ActiveStatusEffects::default();
+        assert_eq!(status.shot_range(bow), 0.);
+        status.add_or_replace_buff(build_skill_buff(skill("SKILL_CH_BOW_NORMAL_A_01"), 1, 100, 100));
+        assert_eq!((status.shot_range(bow), status.shot_range(sword), status.shot_range(None)), (20., 0., 0.));
+        let reach = |code: &str, weapon: Option<&silkroad_data::itemdata::RefItemData>| {
+            AttackSkill::get_range_for_attack(skill(code), weapon) - f32::from(skill(code).range)
+                - f32::from(weapon.unwrap().range.unwrap().get())
+        };
+        assert_eq!(reach("SKILL_EU_ROG_BOWA_FAST_A_01", crossbow), 150.);
+        assert_eq!(reach("SKILL_EU_ROG_BOWA_RANGE_A_12", crossbow), 70.);
+        assert_eq!(reach("SKILL_CH_BOW_NORMAL_A_01", bow), 0., "casting the buff reaches no further");
+        // Every blessing and sprint of the data has an effect.
+        let mut counts = (0, 0);
+        for skill in crate::world::packed_test_skills().iter() {
+            let mods = build_skill_buff(skill, 1, 100, 100).mods;
+            if skill.id.starts_with("SKILL_EU_CLERIC_BLESSA_") && (skill.id.contains("_STR_") || skill.id.contains("_INT_")) {
+                assert!(mods.strength.0 + mods.intelligence.0 > 0, "{}", skill.id);
+                counts.0 += 1;
+            }
+            if skill.id.starts_with("SKILL_EU_ROG_DAGGERA_SPEED_") {
+                assert!(mods.speed_pct >= 48., "{}", skill.id);
+                counts.1 += 1;
+            }
+        }
+        assert!(counts.0 >= 35 && counts.1 >= 12, "{counts:?}");
     }
 
     /// Client 007453F0 shows cspd as state 17 and csmd as state 18.
