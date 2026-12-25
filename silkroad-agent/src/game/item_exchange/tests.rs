@@ -112,6 +112,47 @@ fn a_group_with_one_unknown_row_is_left_out() {
 }
 
 #[test]
+fn checkout_tracks_the_gift_and_the_coupon_together() {
+    use silkroad_game_base::InventoryChange;
+
+    for (request, stack) in [(ask(20, 18, Some(BOW)), false), (ask(10, 17, None), false), (ask(10, 17, None), true)] {
+        let mut bag = stocked(40);
+        if stack {
+            // Either draw must increase an existing stack.
+            put(&mut bag, 20, ELIXIR_A, 3);
+            put(&mut bag, 21, ELIXIR_B, 3);
+        }
+        let (mut draft, _) = tried(&bag, request).unwrap();
+        let changes = draft.inventory.changes();
+        assert_eq!(changes.len(), 2, "checkout needs both the reward and the debit");
+        let mut gift = false;
+        let mut debit = false;
+        for change in changes {
+            match change {
+                InventoryChange::AddItem { slot, item } => {
+                    let id = item.reference.common.ref_id;
+                    if request.wanted.is_some() {
+                        assert_eq!(id, BOW);
+                        assert!(matches!(item.type_data, ItemTypeData::Equipment { upgrade_level: 7, .. }));
+                    } else {
+                        assert!(matches!(id, ELIXIR_A | ELIXIR_B));
+                    }
+                    let count = if stack { 4 } else { 1 };
+                    assert_eq!(item.stack_size(), count);
+                    assert_eq!(held(&draft.inventory, slot.as_raw()), Some((id, count)));
+                    gift = true;
+                },
+                InventoryChange::RemoveItem { slot } if request.wanted.is_some() => debit = slot.as_raw() == 18,
+                InventoryChange::ChangeTypeData { slot, new_item: ItemTypeData::Consumable { amount: 1 }, .. }
+                    if request.wanted.is_none() => debit = slot.as_raw() == 17,
+                _ => panic!("unexpected coupon change"),
+            }
+        }
+        assert!(gift && debit);
+    }
+}
+
+#[test]
 fn a_choice_brings_the_named_item_and_uses_one_coupon() {
     let bag = stocked(40);
     let (draft, reply) = tried(&bag, ask(20, 18, Some(BOW))).unwrap();
