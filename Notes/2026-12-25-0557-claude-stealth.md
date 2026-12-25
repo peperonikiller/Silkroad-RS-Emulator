@@ -40,4 +40,4 @@ Official client: hiding, walking, chat, a weak and a strong potion, the 15 secon
 
 ## Full check
 
-On commit 72ca1b6: 1,053 regular tests, 137 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios passed. Still open: the curse fix of `fix/skill-effects` has to come in with `|| !sight.can_see(c.caster.0, c.target.0)` in the release check of `Support::Curse`, and together with pull request 60 `handle_action` needs a `ParamSet` for `Summons` and `Obstacles`.
+On commit 72ca1b6: 1,053 regular tests, 137 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios passed. The curse fix of `fix/skill-effects` came in after that, with a check that the caster still sees the target at the release. Still open: together with pull request 60 `handle_action` needs a `ParamSet` for `Summons` and `Obstacles`.
