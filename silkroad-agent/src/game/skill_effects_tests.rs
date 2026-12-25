@@ -48,14 +48,14 @@ fn frostbite_and_dull_slow_players_and_monsters_until_they_end() {
 fn everybody_near_sees_a_flower_buff_start_change_and_end_once() {
     use crate::comp::player::{Buffed, FlowerBuff};
     use crate::game::inventory::{expire_flower_buffs, start_flower_buff};
-    use silkroad_protocol::world::{SingleBuffRemoved, TimedItemBuffAdded};
+    use silkroad_protocol::world::{BuffAdded, SingleBuffRemoved};
     // The token, and the time left of a buff that starts.
     let told = |peer: &DetachedPeer| -> Vec<(u32, Option<u32>)> {
         std::iter::from_fn(|| peer.sent())
-            .filter_map(|packet| match packet.as_packet::<TimedItemBuffAdded>() {
+            .filter_map(|packet| match packet.as_packet::<BuffAdded>() {
                 Some(added) => {
                     assert_eq!((added.entity, added.skill_id), (1, 77));
-                    Some((added.token, Some(added.remaining_ms)))
+                    Some((added.token, added.remaining_ms))
                 },
                 None => packet.as_packet::<SingleBuffRemoved>().map(|gone| (gone.token, None)),
             })

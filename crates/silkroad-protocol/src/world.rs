@@ -1427,7 +1427,10 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<crate::quest::QuestMapMarker>()
             .register::<crate::quest::RemoveQuestMarker>()
             .register::<crate::quest::QuestNotice>()
-            .register::<TimedItemBuffAdded>()
+            // One encoder for each opcode: the server sends `BuffAdded`, and a
+            // client reads the older type.
+            .register_outgoing::<BuffAdded>()
+            .register_incoming::<TimedItemBuffAdded>()
             .register::<SingleBuffRemoved>()
             .register::<RebirthRequest>()
             .register::<WorldReset>()

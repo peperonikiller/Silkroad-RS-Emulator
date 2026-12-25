@@ -18,6 +18,8 @@ One commit each. `docs/skill-parity.md`, section "Party skills", lists every rul
 - Ice and fire walls hold physical or magical hits until their own health is gone.
 - `odar` absorbs damage instead of taking MP like Snow Shield.
 
+- A first version sent buffs as the new type `BuffAdded`, which had no encoder in the registry. A real server dropped every B0BD. The registry now sends `BuffAdded` and reads `TimedItemBuffAdded`, so the Rust client keeps its type. `every_update_has_an_encoder_of_its_own_type` covers every packet of `SelfUpdate` and `OtherUpdate`.
+
 ## Verification
 
 Windows, packed 1.696 data, based on 25440b2:
@@ -26,7 +28,7 @@ Windows, packed 1.696 data, based on 25440b2:
 - Agent, all tests in one process with `--include-ignored`: 831 passed, 25 failed. 21 had no `DATABASE_URL`. They pass on a disposable PostgreSQL cluster (321 of 322 in that run). The other four (two in `more_quest_tests`, `late_things_vanish_after_the_last_copy_closed`, `the_shipped_gates_lead_into_their_fortress`) pass when run alone. They share global game data with other tests of the process. That these four also fail together without this branch was not checked.
 - `silkroad-protocol` 175, `silkroad-data` and `silkroad-game-base` 58 passed, 1 ignored.
 - With five single lines undone (role byte, upkeep, moved damage, wall, cancel by token), 13 of the new tests fail.
-- Recovery scenarios `-Closed`, `-Party` and `-MonsterSync` pass. They do not use the new skills.
+- Recovery scenarios `-Closed`, `-Party` and `-MonsterSync` pass. `-Party` now also casts the first ice wall on the real server: its caster and a second client both read B0BD with timer mode 1, and B072 after the cancel. The others do not use the new skills.
 - Official client: not checked. Rust client: not built and not tested.
 
 ## Next

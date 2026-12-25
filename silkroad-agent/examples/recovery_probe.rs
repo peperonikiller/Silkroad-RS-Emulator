@@ -29,7 +29,7 @@ use silkroad_protocol::spawn::{
     GroupEntitySpawnEnd, GroupEntitySpawnStart, GroupSpawnDataContent, GroupSpawnType,
 };
 use silkroad_protocol::world::{
-    AliveState, CharacterFinished, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
+    AliveState, CharacterFinished, SingleBuffRemoved, TimedItemBuffAdded, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
     TargetEntity, TargetEntityResponse, TargetEntityResult, UpdatedState, UnTargetEntityResponse, WorldReset, WorldResetReady,
 };
 use silkroad_protocol::IdentityInformation;
@@ -263,6 +263,7 @@ async fn verify_party(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let peer = verify_proximity(scenario, name, reader, writer).await?;
     let leader = scenario == "party-hold";
+    verify_wall(leader, if leader { own } else { peer }, reader, writer).await?;
     if leader {
         writer.write_packet(PerformAction::Do(DoActionType::Trace { target: ActionTarget::Entity(peer) })).await?;
         assert!(matches!(receive::<PerformActionResponse>(reader).await, PerformActionResponse::Do(DoActionResponseCode::Success)));
@@ -326,6 +327,25 @@ async fn verify_party(
         }
     }
     println!("PASS {name} party invite, reject, roster, chat, leave, kick and disconnect cleanup");
+    Ok(())
+}
+
+/// The first ice wall (99) stays on until its caster switches it off. Both
+/// players see it start and end.
+async fn verify_wall(
+    casts: bool, caster: u32, reader: &mut Reader, writer: &mut Writer,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if casts {
+        writer.write_packet(PerformAction::Do(DoActionType::UseSkill { ref_id: 99, target: ActionTarget::None })).await?;
+    }
+    let wall = receive::<TimedItemBuffAdded>(reader).await;
+    assert_eq!((wall.entity, wall.skill_id, wall.timer_mode), (caster, 99, 1));
+    if casts {
+        writer.write_packet(PerformAction::Do(DoActionType::CancelBuff { ref_id: 99, target: ActionTarget::None })).await?;
+    }
+    let ended = receive::<SingleBuffRemoved>(reader).await;
+    assert_eq!((ended.count, ended.token), (1, wall.token));
+    println!("PASS B0BD and B072 show the ice wall of {}", if casts { "its caster" } else { "somebody else" });
     Ok(())
 }
 
@@ -616,6 +636,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<ItemUseResponse>()
         .register::<EntityMovementInterrupt>()
         .register::<PerformActionUpdate>()
+        .register::<TimedItemBuffAdded>()
+        .register::<SingleBuffRemoved>()
         .register::<KeepAlive>()
         .register::<UnTargetEntityResponse>()
         .register::<MacroStatus>()
