@@ -47,6 +47,14 @@ const CARE_PAUSE: Duration = Duration::from_secs(1);
 /// Local choice: extensions stop adding up at one year ahead.
 const LONGEST_LIFETIME: i64 = 365 * 24 * 60 * 60;
 
+#[derive(Clone, Copy)]
+pub(super) struct Escort {
+    entity: Entity,
+    account: i32,
+    character: u32,
+    gain: Gain,
+}
+
 pub(super) enum Effect {
     /// The first use of a scroll. It brings the pet into the world.
     Summon { slot: u8, type_id: [u8; 4] },
@@ -60,9 +68,9 @@ pub(super) enum Effect {
     /// A cure for an attack pet or a kit for a transport.
     Care { slot: u8, remaining: u16, type_id: [u8; 4], care: Care },
     /// Goods bought or sold. The answer already names slot and count.
-    Trade { payment: Payment, gain: Option<Gain>, reply: Reply },
+    Trade { payment: Payment, gain: Option<Gain>, escorts: Vec<Escort>, reply: Reply },
     /// A destroyed transport loses its goods. They appear once that is stored.
-    Raid { spoils: Vec<SpawnDrop> },
+    Raid { spoils: Vec<SpawnDrop>, rewards: Vec<Escort> },
     /// Goods from the ground for the bag of a transport. The drop is claimed
     /// until the answer.
     Haul { drop: Option<Entity>, stacks: Vec<(u8, Item)> },
@@ -106,6 +114,42 @@ pub(crate) struct Store<'w> {
 }
 
 impl Store<'_> {
+    /// Lock an eligible attacker's progression only if the cargo write was queued.
+    pub(super) fn submit_raid(
+        &mut self, owners: &mut Query<Owner>, trader: Entity, killer: Option<Entity>,
+        pet: Pet, spoils: Vec<SpawnDrop>,
+    ) {
+        let Ok(victim) = owners.get(trader) else { return };
+        let mut rewards = Vec::new();
+        if let Some(entity) = killer {
+            if let Ok(attacker) = owners.get(entity) {
+                if let Some(career) = attacker.career.filter(|c| c.alias().is_some()) {
+                    let opposing = attacker.player.user.id != victim.player.user.id
+                        && side_of(attacker.inventory) == Some(JobType::Thief)
+                        && side_of(victim.inventory) == Some(JobType::Hunter)
+                        && !attacker.recovering && attacker.player.character.state == SpawningState::Finished;
+                    if opposing {
+                        if attacker.inventory.busy() { return; }
+                        if let Some(gain) = crate::game::jobs::for_transport(career, attacker.level.current_level()) {
+                            rewards.push(Escort { entity, account: attacker.player.user.id,
+                                character: attacker.player.character.id, gain });
+                        }
+                    }
+                }
+            }
+        }
+        let mut owner = owners.get_mut(trader).expect("checked owner");
+        let next = self.pending.0.len();
+        self.submit(trader, &mut owner, vec![], pet, Effect::Raid { spoils, rewards });
+        if let Some(Change { effect: Effect::Raid { rewards, .. }, .. }) = self.pending.0.get(next) {
+            for reward in rewards {
+                if let Ok(mut peer) = owners.get_mut(reward.entity) {
+                    peer.inventory.quest_pending = true;
+                }
+            }
+        }
+    }
+
     pub(super) fn submit(&mut self, entity: Entity, owner: &mut OwnerItem, bag: Vec<InventoryChange>, mut pet: Pet, effect: Effect) {
         let Some(keeper) = owner.keeper.as_deref_mut() else { return };
         flush_inventory(&mut self.writes, &self.tasks, &self.pool, owner.player, &mut owner.inventory);
@@ -113,10 +157,17 @@ impl Store<'_> {
         let write = PetWrite::of(owner.player.character.id, &mut pet);
         let (pool, stored) = ((**self.pool).clone(), bag.clone());
         let account = owner.player.user.id;
-        let result = if let Effect::Trade { payment, gain, .. } = &effect {
-            let (payment, gain, character) = (*payment, *gain, owner.player.character.id);
-            let work = async move { store::commit(&pool, &write, &stored, Some(payment), gain).await };
-            let Some(write) = self.writes.enqueue_wallet(&mut self.vitals, &self.tasks, account, character, work) else {
+        let settlement = match &effect {
+            Effect::Trade { payment, gain, escorts, .. } => Some((Some(*payment), *gain, escorts)),
+            Effect::Raid { rewards, .. } if !rewards.is_empty() => Some((None, None, rewards)),
+            _ => None,
+        };
+        let result = if let Some((payment, gain, escorts)) = settlement {
+            let character = owner.player.character.id;
+            let accounts = std::iter::once(account).chain(escorts.iter().map(|e| e.account)).collect();
+            let shares: Vec<_> = escorts.iter().map(|e| (e.character, e.gain)).collect();
+            let work = async move { store::commit_sale(&pool, &write, &stored, payment, gain, &shares).await };
+            let Some(write) = self.writes.enqueue_sale(&mut self.vitals, &self.tasks, accounts, character, work) else {
                 refuse(owner.client, &effect);
                 return;
             };
@@ -198,7 +249,7 @@ pub(super) fn settle(
 ) {
     let waiting = std::mem::take(&mut pending.0);
     for mut change in waiting {
-        if settle_one(&mut change, &mut owners, &mut companions, &mut ids, (&mut drops, &mut ground, &mut commands)) {
+        if settle_one(&mut change, &mut owners, &mut companions, &mut ids, (&mut drops, &mut ground, &mut commands), &mut disconnect) {
             pending.0.push(change);
         } else if change.outcome == Some(WriteOutcome::Uncertain)
             && owners.get(change.player).is_ok_and(|owner| owner.player.character.id == change.character)
@@ -219,6 +270,7 @@ fn settle_one(
     companions: &mut Companions,
     ids: &mut EntityIdPool,
     (drops, ground, commands): (&mut MessageWriter<SpawnDrop>, &mut Query<&mut Drop>, &mut Commands),
+    disconnect: &mut MessageWriter<ClientDisconnectedEvent>,
 ) -> bool {
     if change.outcome.is_none() {
         change.outcome = match change.result.try_recv() {
@@ -227,6 +279,23 @@ fn settle_one(
         };
     }
     let outcome = change.outcome.unwrap_or(WriteOutcome::Uncertain);
+    // Resolve each escort once, even if the seller logged out or is teleporting.
+    if let Effect::Trade { escorts, .. } | Effect::Raid { rewards: escorts, .. } = &mut change.effect {
+        for escort in escorts.drain(..) {
+            let Ok(mut peer) = owners.get_mut(escort.entity) else { continue };
+            if peer.player.character.id != escort.character { continue; }
+            if outcome == WriteOutcome::Uncertain || (outcome == WriteOutcome::Stored && !peer.present()) {
+                disconnect.write(ClientDisconnectedEvent(escort.entity));
+                continue;
+            }
+            peer.inventory.quest_pending = false;
+            if outcome == WriteOutcome::Stored {
+                if let Some(career) = peer.career.as_deref_mut() {
+                    peer.client.send(career.grown(escort.gain));
+                }
+            }
+        }
+    }
     if outcome == WriteOutcome::Stored {
         // A committed drop exists even if its former owner is gone.
         if let Effect::Drop { spawn, .. } = &mut change.effect {
@@ -234,7 +303,7 @@ fn settle_one(
                 drops.write(spawn);
             }
         }
-        if let Effect::Raid { spoils } = &mut change.effect {
+        if let Effect::Raid { spoils, .. } = &mut change.effect {
             drops.write_batch(std::mem::take(spoils));
         }
     }
@@ -340,7 +409,7 @@ fn settle_one(
                 active.treat(*care);
             }
         },
-        Effect::Trade { payment, gain, reply } => {
+        Effect::Trade { payment, gain, reply, .. } => {
             *owner.gold = GoldPouch::new(payment.after);
             owner.client.send(InventoryOperationResult::Success(reply.clone()));
             if let Some((career, gain)) = owner.career.as_deref_mut().zip(*gain) {
@@ -641,12 +710,26 @@ fn plan_use<'a>(
     Ok(Use::Store { bag: bag.take_final_slots(), pet, effect })
 }
 
-/// Only a hunter or thief in the outfit leads a transport, and a thief not from
-/// a town. The level of a transport scroll is a job level: requirement type 6
-/// is on these scrolls and on nothing else.
+// Local rule: a Thief can bring a saved load back to the village buyer.
+// This exception does not change the town's protection against attacks.
+fn town_blocks_transport(side: JobType, region: silkroad_definitions::Region) -> bool {
+    side == JobType::Thief && is_town(region) && crate::world::monster_data::town_name(region) != Some("Town_Thief")
+}
+
+#[test]
+fn only_thief_village_allows_thieves_to_summon_in_town() {
+    assert!(is_town(24758u16.into()));
+    assert!(!town_blocks_transport(JobType::Thief, 24758u16.into()));
+    assert!(town_blocks_transport(JobType::Thief, 26265u16.into()));
+    assert!(!town_blocks_transport(JobType::Hunter, 26265u16.into()));
+    assert!(!town_blocks_transport(JobType::Thief, 26009u16.into()));
+}
+
+/// Only a hunter or thief in the outfit leads a transport.
+/// The level of a transport scroll is a job level (requirement type 6).
 fn may_lead(owner: &OwnerItem, reference: &RefItemData) -> Result<(), u16> {
     let side = owner.side().ok_or(TRANSPORT_NOT_USABLE)?;
-    if side == JobType::Thief && is_town(owner.position.location().region()) {
+    if town_blocks_transport(side, owner.position.location().region()) {
         return Err(TRANSPORT_NOT_USABLE);
     }
     let level = owner.career.as_deref().map_or(0, Career::level);
@@ -662,7 +745,37 @@ pub(super) fn extended(expires_at: i64, now: i64, minutes: i64) -> Option<i64> {
     (until - now <= LONGEST_LIFETIME).then_some(until)
 }
 
+/// A dressed Hunter carrying goods is the trader in 1.696. Award other
+/// active Hunters within 50 metres in town, regardless of monster EXP settings.
+fn escorts_for_sale(
+    owners: &Query<Owner>, parties: Option<&crate::game::party::Parties>, seller: Entity, units: u16,
+) -> Result<Vec<Escort>, Error> {
+    let mut shares = Vec::new();
+    let Some(members) = parties.and_then(|p| p.members(seller)) else { return Ok(shares) };
+    let Ok(trader) = owners.get(seller) else { return Ok(shares) };
+    if !is_town(trader.position.location().region()) || side_of(trader.inventory) != Some(JobType::Hunter) {
+        return Ok(shares);
+    }
+    for &entity in members {
+        let Ok(peer) = owners.get(entity) else { continue };
+        let Some(career) = peer.career else { continue };
+        if peer.player.user.id == trader.player.user.id
+            || shares.iter().any(|e: &Escort| e.account == peer.player.user.id)
+            || peer.recovering || peer.health.is_dead() || peer.player.character.state != SpawningState::Finished
+            || !is_town(peer.position.location().region())
+            || peer.position.gap_to(trader.position) >= crate::game::target::MAX_TARGET_DISTANCE
+            || side_of(peer.inventory) != Some(JobType::Hunter) || career.alias().is_none()
+        { continue; }
+        if let Some(gain) = for_goods(career, units, peer.level.current_level(), false) {
+            if peer.inventory.busy() { return Err(Error::Busy); }
+            shares.push(Escort { entity, account: peer.player.user.id, character: peer.player.character.id, gain });
+        }
+    }
+    Ok(shares)
+}
+
 pub(super) fn bag_operations(
+    parties: Option<Res<crate::game::party::Parties>>,
     mut requests: MessageReader<PlayerInputEvent<InventoryOperation>>,
     mut owners: Query<Owner>,
     exchanges: Res<Exchanges>,
@@ -675,6 +788,11 @@ pub(super) fn bag_operations(
     for event in requests.read() {
         let operation = event.input.data;
         let Some(uid) = operation.companion() else { continue };
+        let shares = match operation {
+            Operation::SellCargo { amount, .. } if settings.systems.job_progress =>
+                escorts_for_sale(&owners, parties.as_deref(), event.player, amount),
+            _ => Ok(vec![]),
+        };
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
         let pet = companions.shown_to_owner(event.player, uid);
         let pet = pet.and_then(|id| owner.keeper.as_ref()?.get(id).cloned());
@@ -709,17 +827,27 @@ pub(super) fn bag_operations(
                         Some((offer, WorldData::items().find_id(offer.item_id)?))
                     })?
                 };
-                let gain = sold
-                    .filter(|(goods, _)| settings.systems.job_progress && !cargo::sold_here(shop, *goods))
-                    .zip(owner.career.as_deref())
-                    .and_then(|((_, units), career)| for_goods(career, units, owner.level.current_level()));
-                Ok((vec![], pet, Effect::Trade { payment: Payment { before, after: gold }, gain, reply }))
+                let eligible = sold.filter(|(goods, _)| settings.systems.job_progress && !cargo::sold_here(shop, *goods));
+                let gain = eligible.zip(owner.career.as_deref())
+                    .and_then(|((_, units), career)| for_goods(career, units, owner.level.current_level(), fence));
+                let escorts = if eligible.is_some() && side == JobType::Hunter { shares? } else { vec![] };
+                Ok((vec![], pet, Effect::Trade { payment: Payment { before, after: gold }, gain, escorts, reply }))
             })
         } else {
             pet.ok_or(Error::InvalidTarget).and_then(|pet| plan_operation(&owner.inventory, *owner.position, pet, operation))
         };
         match result {
-            Ok((bag, pet, effect)) => store.submit(event.player, &mut owner, bag, pet, effect),
+            Ok((bag, pet, effect)) => {
+                let next = store.pending.0.len();
+                store.submit(event.player, &mut owner, bag, pet, effect);
+                if let Some(Change { effect: Effect::Trade { escorts, .. }, .. }) = store.pending.0.get(next) {
+                    for escort in escorts {
+                        if let Ok(mut peer) = owners.get_mut(escort.entity) {
+                            peer.inventory.quest_pending = true;
+                        }
+                    }
+                }
+            },
             Err(error) => owner.client.send(InventoryOperationResult::Failure(error)),
         }
     }
@@ -796,4 +924,45 @@ fn replace(bag: &mut PlayerInventory, slot: MainInventorySlot, item: Option<Item
             Ok(())
         },
     }
+}
+
+#[test]
+#[ignore = "requires local 1.696 Media.pk2"]
+fn town_sale_rewards_only_present_hunter_escorts_once() {
+    use super::tests::Game;
+    use crate::game::jobs::{dress_for_test, load_tables};
+    use crate::game::party::Parties;
+    use bevy::ecs::system::RunSystemOnce;
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
+        .unwrap();
+    load_tables(&media).unwrap();
+    let mut game = Game::bare();
+    let (trader, _a) = game.join(1, &[]);
+    let (escort, _b) = game.join(2, &[]);
+    let (far, _c) = game.join(3, &[]);
+    let (thief, _d) = game.join(4, &[]);
+    let (idle, _e) = game.join(5, &[]);
+    let (outsider, _f) = game.join(6, &[]);
+    let world = game.app.world_mut();
+    let party = Parties::for_test(&[trader, escort, far, thief, idle], 0);
+    for e in [trader, escort, far, thief, idle, outsider] {
+        let x = if e == far { 1600. } else { 500. };
+        let town = silkroad_game_base::LocalPosition(25000.into(), cgmath::Vector3::new(x, 0., 500.)).to_global();
+        world
+            .entity_mut(e)
+            .insert(Position::new(town, silkroad_game_base::Heading(0.)));
+        if e != idle {
+            dress_for_test(world, e, if e == thief { 2 } else { 7 });
+        }
+    }
+    world
+        .run_system_once(move |owners: Query<Owner>| {
+            let shares = escorts_for_sale(&owners, Some(&party), trader, 10).unwrap();
+            assert_eq!(shares.len(), 1);
+            assert_eq!(shares[0].entity, escort);
+            assert_eq!(shares[0].gain.after, (2, 101));
+            assert!(escorts_for_sale(&owners, None, trader, 10).unwrap().is_empty());
+            assert!(escorts_for_sale(&owners, Some(&party), thief, 10).unwrap().is_empty());
+        })
+        .unwrap();
 }

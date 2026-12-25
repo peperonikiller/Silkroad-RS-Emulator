@@ -366,6 +366,16 @@ async fn a_pet_and_its_bag_are_stored_together() {
     assert_eq!(sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap(), 40);
     assert!(store::commit(&pool, &write, &[], pay(40, 60), gain((1, 0), (3, 1))).await == WriteOutcome::Stored);
     let job: (i16, i64) = sqlx::query_as("SELECT level, exp FROM character_jobs").fetch_one(&pool).await.unwrap();
+    // A stale escort must roll back the entire payment, including seller XP.
+    sqlx::query("INSERT INTO character_jobs(character_id,server_id,alias) VALUES (2,1,'Guard')").execute(&pool).await.unwrap();
+    let read_jobs="SELECT level,exp FROM character_jobs ORDER BY character_id";
+    let guards = [(2, gain((1,0),(2,101)).unwrap())];
+    let trade = gain((3,1),(3,161));
+    let stale = [(2,gain((1,9),(2,110)).unwrap())];
+    assert!(store::commit_sale(&pool,&write,&[],pay(60,80),trade,&stale).await == WriteOutcome::Uncertain);
+    assert_eq!(sqlx::query_as::<_,(i16,i64)>(read_jobs).fetch_all(&pool).await.unwrap(),[(3,1),(1,0)]);
+    assert!(store::commit_sale(&pool,&write,&[],pay(60,60),trade,&guards).await == WriteOutcome::Stored);
+    assert_eq!(sqlx::query_as::<_,(i16,i64)>(read_jobs).fetch_all(&pool).await.unwrap(),[(3,161),(2,101)]);
     assert_eq!((job, sqlx::query_scalar::<_, i64>(gold).fetch_one(&pool).await.unwrap()), ((3, 1), 60));
 }
 

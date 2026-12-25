@@ -2,6 +2,7 @@
 //! character behind its alias. The job itself is chosen on the character list
 //! (login/jobs.rs). See docs/systems/jobs.md.
 mod commands;
+mod kills;
 pub(crate) mod merchants;
 mod progress;
 pub(crate) mod robbery;
@@ -10,6 +11,11 @@ mod store;
 mod tests;
 
 pub(crate) use progress::{for_goods, for_quest, Gain};
+
+/// Local rule for an opposing, loaded transport. Use the same cap as a sale.
+pub(crate) fn for_transport(career: &Career, character_level: u8) -> Option<Gain> {
+    TABLES.get()?.grow(career, 80, character_level)
+}
 pub(crate) use robbery::BUYER_OF_STOLEN_GOODS;
 pub(crate) use store::load;
 
@@ -45,7 +51,13 @@ const THIEF_OPTION: u64 = 1 << 0x13;
 
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.jobs;
-    app.init_resource::<commands::Pending>()
+    app.init_resource::<kills::Rewards>()
+        .add_message::<crate::event::EntityDeath>()
+        .add_systems(PostUpdate, (
+            kills::credit.run_if(|cfg: Res<GameConfig>| cfg.systems.jobs && cfg.systems.job_progress && cfg.systems.job_robbery),
+            kills::flush,
+        ).chain())
+        .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<JobRequest>>()
         .add_systems(
             Update,

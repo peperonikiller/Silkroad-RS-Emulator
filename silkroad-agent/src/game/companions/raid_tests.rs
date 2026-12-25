@@ -620,3 +620,31 @@ fn a_move_in_a_transport_that_never_returns_ends_the_wait() {
         assert_eq!(game.keeper(hunter).locked, reloads == 1 || game.pending() == 1);
     }
 }
+
+#[test]
+#[ignore = "requires local 1.696 Media.pk2"]
+fn loaded_cart_kill_pays_only_after_stored_loss() {
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841",
+    ).unwrap();
+    crate::game::jobs::load_tables(&media).unwrap();
+    for outcome in [WriteOutcome::Stored, WriteOutcome::Rejected, WriteOutcome::Uncertain] {
+        let mut game = road(true);
+        game.app.world_mut().resource_mut::<GameConfig>().systems.job_progress = true;
+        let (hunter, _h) = game.leader(1, HUNTER, &load());
+        let (thief, peer) = game.leader(2, THIEF, &[]);
+        game.strike(thief, hunter, 1_000);
+        game.app.update();
+        assert_eq!(game.pending(), 1);
+        assert!(game.app.world().get::<PlayerInventory>(thief).unwrap().quest_pending);
+        assert_eq!(game.app.world().get::<Career>(thief).unwrap().level(), 1);
+        sent(&peer);
+        game.answer(outcome);
+        game.app.update();
+        let news: Vec<_> = std::iter::from_fn(|| peer.sent())
+            .filter_map(|packet| packet.into_packet::<JobProgress>().ok()).collect();
+        let stored = outcome == WriteOutcome::Stored;
+        assert_eq!(news, if stored { vec![JobProgress::new(2, 21)] } else { vec![] });
+        assert_eq!(game.ground().len(), if stored { 2 } else { 0 });
+    }
+}

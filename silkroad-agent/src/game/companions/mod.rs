@@ -64,6 +64,7 @@ pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.companions;
     let extras = |settings: Res<GameConfig>| settings.systems.pet_extras;
     app.init_resource::<world::Companions>()
+        .add_message::<crate::event::EntityDeath>()
         .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
         .add_message::<PlayerInputEvent<DismissPet>>()

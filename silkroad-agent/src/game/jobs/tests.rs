@@ -362,6 +362,46 @@ fn a_new_dress_replaces_the_character_for_everybody_who_sees_it() {
 }
 
 #[test]
+fn changing_outfit_refreshes_only_the_wearers_merchant_and_closes_the_old_shop() {
+    use crate::game::target::OpenShop;
+
+    let mut game = Game::new();
+    let (hunter, _first) = game.join(1, &[]);
+    let (other, _second) = game.join(2, &[]);
+    let dealer = EntityReference(game.npc, GameEntity { ref_id: 2010, unique_id: NPC_UID });
+    game.app.update();
+    for player in [hunter, other] {
+        let mut entity = game.app.world_mut().entity_mut(player);
+        entity.insert(OpenShop(game.npc));
+        entity.get_mut::<Visibility>().unwrap().entities_in_radius.insert(dealer);
+    }
+
+    for bag in [main_bag(&[(8, outfit(7))]), main_bag(&[])] {
+        game.app.world_mut().entity_mut(hunter).insert(bag);
+        game.app.update();
+        assert!(game.app.world().get::<OpenShop>(hunter).is_none());
+        let view = game.get::<Visibility>(hunter);
+        assert!(!view.entities_in_radius.contains(&dealer));
+        assert_eq!(view.removed_entities.len(), 1);
+        assert_eq!(view.removed_entities[0].0, game.npc);
+        assert_eq!(game.get::<OpenShop>(other).0, game.npc);
+        let unaffected = game.get::<Visibility>(other);
+        assert!(unaffected.entities_in_radius.contains(&dealer));
+        assert!(unaffected.removed_entities.is_empty());
+
+        // Simulate the next visibility pass and reopening the new catalog.
+        let mut entity = game.app.world_mut().entity_mut(hunter);
+        entity.insert(OpenShop(game.npc));
+        let mut view = entity.get_mut::<Visibility>().unwrap();
+        view.removed_entities.clear();
+        view.entities_in_radius.insert(dealer);
+        game.app.update();
+        assert_eq!(game.get::<OpenShop>(hunter).0, game.npc);
+        assert!(game.get::<Visibility>(hunter).removed_entities.is_empty());
+    }
+}
+
+#[test]
 fn own_spawn_data_is_empty_without_a_job() {
     let career = Career { level: 41, exp: 9, rank: 1, ..career(Some("Al")) };
     let shown = Career::information(Some(&career), 2);
@@ -477,4 +517,92 @@ fn party_compatibility_follows_the_worn_side_not_the_registered_job() {
     assert!(!sides.same(hunter, carried));
     assert!(!sides.same(civilian, thief));
     assert_eq!(OUTFIT, slot(8));
+}
+
+#[test]
+#[ignore = "temporary PostgreSQL table and 1.696 Media.pk2"]
+fn both_jobs_receive_fixed_xp_once_per_death_including_repeat_opponents() {
+    use crate::comp::exp::Leveled;
+    use crate::event::EntityDeath;
+    use silkroad_protocol::jobs::JobProgress;
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
+        .unwrap();
+    load_tables(&media).unwrap();
+    let mut game = Game::new();
+    let pool = game.runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|c, _| {
+                Box::pin(async move {
+                    sqlx::query("SET search_path TO pg_temp").execute(c).await?;
+                    Ok(())
+                })
+            })
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE character_jobs(character_id int PRIMARY KEY, level smallint, exp bigint);
+            INSERT INTO character_jobs VALUES(1,1,0),(2,1,0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool
+    });
+    game.app
+        .insert_resource::<DbPool>(pool.clone().into())
+        .init_resource::<kills::Rewards>()
+        .add_message::<EntityDeath>()
+        .add_systems(Update, robbery::take_sides)
+        .add_systems(PostUpdate, (kills::credit, kills::flush).chain());
+    let (hunter, h) = game.join(1, &[(8, outfit(7))]);
+    let (thief, t) = game.join(2, &[(8, outfit(2))]);
+    for (player, job) in [(hunter, 1), (thief, 2)] {
+        game.app.world_mut().get_mut::<Player>(player).unwrap().user.job = job;
+        game.app.world_mut().entity_mut(player).insert(Leveled::new(65, 65));
+    }
+    let reference = |game: &Game, e| EntityReference(e, *game.app.world().get::<GameEntity>(e).unwrap());
+    let mut expected = [0u64; 2];
+    for (who, other, peer, index) in [
+        (hunter, thief, &h, 0usize),
+        (thief, hunter, &t, 1),
+        (hunter, thief, &h, 0),
+    ] {
+        for e in [who, other] {
+            game.app.world_mut().get_mut::<Health>(e).unwrap().current_health = 100;
+        }
+        game.app.update();
+        let died = reference(&game, other);
+        let killer = Some(reference(&game, who));
+        game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 0;
+        for _ in 0..2 {
+            game.app.world_mut().write_message(EntityDeath { died, killer });
+        }
+        expected[index] += 160;
+        let (level, exp) = if expected[index] == 160 { (2, 101) } else { (3, 26) };
+        let mut news = Vec::new();
+        for _ in 0..200 {
+            game.app.update();
+            while let Some(packet) = peer.sent() {
+                if let Ok(p) = packet.into_packet::<JobProgress>() {
+                    news.push(p);
+                }
+            }
+            if !news.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(news, vec![JobProgress::new(level, exp)]);
+        let saved: (i16, i64) = game
+            .runtime
+            .block_on(
+                sqlx::query_as("SELECT level,exp FROM character_jobs WHERE character_id=$1")
+                    .bind(index as i32 + 1)
+                    .fetch_one(&pool),
+            )
+            .unwrap();
+        assert_eq!(saved, (level as i16, exp as i64));
+    }
 }

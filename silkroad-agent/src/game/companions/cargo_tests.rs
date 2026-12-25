@@ -215,7 +215,7 @@ fn a_trade_is_applied_after_its_commit() {
         world.resource_scope(|world, mut writes: Mut<ProgressionWrites>| {
             world.resource_scope(|world, mut vitals: Mut<VitalWrites>| {
                 let write = writes.enqueue_wallet(&mut vitals, world.resource::<TaskCreator>(), 1, 1, work).unwrap();
-                let effect = Effect::Trade { payment: Payment { before: 50_000, after: gold }, gain: None, reply };
+                let effect = Effect::Trade { payment: Payment { before: 50_000, after: gold }, gain: None, escorts: vec![], reply };
                 let result = Ticket::Wallet(write);
                 let change =
                     Change { player: owner, character: 1, result, outcome: None, bag: vec![].into(), pet, effect };

@@ -44,12 +44,13 @@ pub(super) struct Raid {
     retry: Option<Duration>,
     /// The health that its body had last.
     seen: u32,
+    killer: Option<Entity>,
 }
 
 impl Raid {
     pub fn new(pet: &Pet) -> Self {
         let full_hp = pet.full_hp();
-        Self { hp: full_hp, full_hp, level: pet.model.level, pinned: None, retry: None, seen: 0 }
+        Self { hp: full_hp, full_hp, level: pet.model.level, pinned: None, retry: None, seen: 0, killer: None }
     }
 
     /// The kit is paid. The transport was hurt meanwhile, so the gain counts
@@ -81,11 +82,22 @@ type Body<'a> = (Entity, &'a GameEntity, &'a mut Cart, &'a mut Position, &'a mut
 pub(super) fn carts(
     mut companions: ResMut<Companions>,
     mut bodies: Query<Body>,
+    mut deaths: MessageReader<crate::event::EntityDeath>,
     owners: Query<&Position, (With<Player>, Without<Cart>)>,
     clients: Query<&Client>,
     time: Res<Time>,
     mut commands: Commands,
 ) {
+    // Read the lethal hit before the cart body despawns. Keep it across storage retries.
+    for death in deaths.read() {
+        let Ok((_, object, cart, _, hp, _)) = bodies.get(death.died.0) else { continue };
+        if *object != death.died.1 || cart.in_town || !hp.is_dead() { continue; }
+        if let Some(active) = companions.get_mut(cart.owner, Kind::Transport) {
+            if active.object == *object && active.raid.hp > 0 {
+                active.raid.killer = death.killer.map(|source| source.0);
+            }
+        }
+    }
     let mut alive = HashSet::new();
     for (entity, object, mut cart, mut position, mut health, mut status) in &mut bodies {
         let active = companions.get_mut(cart.owner, Kind::Transport);
@@ -150,12 +162,12 @@ pub(crate) fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
 
 /// A destroyed transport loses everything it carries, and leaves. Its scroll
 /// stays. If the owner logs out before the loss is stored, nothing was lost.
-pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>, mut store: Store, time: Res<Time>) {
+pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>, mut store: Store, time: Res<Time>, settings: Res<GameConfig>) {
     for (&(entity, _), active) in companions.of_kind(Kind::Transport) {
         if active.raid.hp > 0 || active.ending || active.raid.retry.is_some_and(|retry| time.elapsed() < retry) {
             continue;
         }
-        let Ok(mut owner) = owners.get_mut(entity) else { continue };
+        let Ok(owner) = owners.get_mut(entity) else { continue };
         // Another change of these goods is on its way, such as a sale.
         if owner.inventory.busy() {
             continue;
@@ -179,7 +191,8 @@ pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>,
         });
         let spoils = spoils.collect();
         active.raid.retry = Some(time.elapsed() + RETRY);
-        store.submit(entity, &mut owner, vec![], pet, Effect::Raid { spoils });
+        let killer = active.raid.killer.filter(|_| settings.systems.jobs && settings.systems.job_progress);
+        store.submit_raid(&mut owners, entity, killer, pet, spoils);
     }
 }
 
