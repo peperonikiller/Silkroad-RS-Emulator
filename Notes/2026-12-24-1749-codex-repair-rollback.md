@@ -1,8 +1,8 @@
 # Paid Repair All rollback
 
-Codex · In progress · Roadmap priority 1, stage 2. Check both damaged items and gold after a rejected debit.
+Codex · Handoff · Roadmap priority 1, stage 2. Check both damaged items and gold after a rejected debit.
 
-**Branch and pull request** `test/repair-all-debit-rollback`
+**Branch and pull request** [test/repair-all-debit-rollback, #43](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/43)
 
 **Matching client work** None required.
 
@@ -12,11 +12,11 @@ Codex · In progress · Roadmap priority 1, stage 2. Check both damaged items an
 
 Force a database failure on a 62 gold Repair All with a worn equipped sword and bag dagger. Check saved values, then retry from the original inventory.
 
-Also check an intervening durability change at an unchanged balance, before accepting a fresh quote.
+An intervening dagger repair with unchanged gold forces a reload. The stale quote leaves the sword worn and both saved rows and gold unchanged.
 
 ## Verification
 
-Workspace check passed. Default server suites passed 833 tests with 106 ignored. Separate checkout, merchant and equipment run passed 46 tests, including the rollback, fresh retry and stale write rejection, using isolated PostgreSQL 16 temporary tables and local 1.696 data. Used an offline vendored workspace with the current main checkout test file. Official and Rust live UI and reconnect pending. No migration, restart or client change required.
+Workspace check passed. Default server suites passed 833 tests with 106 ignored. Separate checkout, merchant and equipment run passed 46 tests, including the unchanged-balance conflict, rollback, fresh retry and stale write rejection, using isolated PostgreSQL 16 temporary tables and local 1.696 data. Used an offline vendored workspace with the current main checkout test file. Official and Rust live UI and reconnect pending. No migration, restart or client change required.
 
 ## Next
 

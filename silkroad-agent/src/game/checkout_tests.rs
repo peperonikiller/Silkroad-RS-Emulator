@@ -500,6 +500,20 @@ async fn npc_repair_cutoff_persists_free_and_paid_gear() -> Result<(), sqlx::Err
             .fetch_all(&pool)
         };
         if highest == 74 {
+            // A concurrent repair of just the bag dagger leaves the wallet unchanged.
+            // The stale quote must not charge for either item or repair the sword.
+            let mut stale = Draft::new(&bag, gold);
+            let (cost, updates) = repair(&mut stale.inventory, &mut stale.gold, highest, request(None)).unwrap();
+            assert_eq!((cost, updates.len()), (62, 2));
+            let plan = Commit::prepare(1, u32::from(highest), &bag, &mut stale).unwrap();
+            sqlx::query("UPDATE character_items SET durability=NULL WHERE character_id=74 AND slot=17")
+                .execute(&pool).await?;
+            assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+            assert_eq!(stored().await?, [(62, 6, 3, Some(40)), (62, 17, 2, None)]);
+
+            // Reset the fixture for the independent debit failure.
+            sqlx::query("UPDATE character_items SET durability=56 WHERE character_id=74 AND slot=17")
+                .execute(&pool).await?;
             // Reject the debit after the item writes, then retry from the untouched live state.
             sqlx::query("ALTER TABLE pg_temp.characters ADD CONSTRAINT reject_repair_debit CHECK (id <> 74 OR gold = 62)")
                 .execute(&pool).await?;
