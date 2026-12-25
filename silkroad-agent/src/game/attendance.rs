@@ -3,7 +3,6 @@ use crate::comp::player::Player;
 use crate::ext::DbPool;
 use crate::input::PlayerInputEvent;
 use crate::tasks::TaskCreator;
-use crate::world::WorldData;
 use bevy::prelude::*;
 use chrono::{Datelike, NaiveDate, Utc};
 use silkroad_game_base::SpawningState;
@@ -12,91 +11,26 @@ use silkroad_protocol::item_chest::{ItemChestNotify, ITEM_CHEST_SOURCE_EVENT};
 use silkroad_protocol::spawn::AttendanceEventEntry;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
-struct AttendanceMilestone {
-    id: u32,
-    required_days: u32,
-    item_code: &'static str,
-    amount: u16,
-    name_key: &'static str,
-    icon_path: &'static str,
-}
-
-/// Local monthly schedule using iSRO 1.696 item and icon codes.
-/// Sent in `0x3013` (`CharacterSpawn::attendance_events`) so `sro_client.exe` automatically shows
-/// the Attendance HUD icon (`0xA9`) and populates the Attendance Calendar window (`0xAA`).
-const ATTENDANCE_MILESTONES: &[AttendanceMilestone] = &[
-    AttendanceMilestone {
-        id: 1,
-        required_days: 1,
-        item_code: "ITEM_ETC_HP_POTION_02",
-        amount: 50,
-        name_key: "SN_ITEM_ETC_HP_POTION_02",
-        icon_path: r"item\etc\hp_potion_02.ddj",
-    },
-    AttendanceMilestone {
-        id: 2,
-        required_days: 3,
-        item_code: "ITEM_ETC_MP_POTION_02",
-        amount: 50,
-        name_key: "SN_ITEM_ETC_MP_POTION_02",
-        icon_path: r"item\etc\mp_potion_02.ddj",
-    },
-    AttendanceMilestone {
-        id: 3,
-        required_days: 5,
-        item_code: "ITEM_ETC_ARCHEMY_POTION_SPEED_11",
-        amount: 10,
-        name_key: "SN_ITEM_ETC_ARCHEMY_POTION_SPEED_11",
-        icon_path: r"item\etc\archemy_potion_speed.ddj",
-    },
-    AttendanceMilestone {
-        id: 4,
-        required_days: 7,
-        item_code: "ITEM_ETC_SCROLL_RETURN_03",
-        amount: 20,
-        name_key: "SN_ITEM_ETC_SCROLL_RETURN_03",
-        icon_path: r"item\etc\scroll_return_03.ddj",
-    },
-    AttendanceMilestone {
-        id: 5,
-        required_days: 14,
-        item_code: "ITEM_MALL_REVERSE_RETURN_SCROLL",
-        amount: 5,
-        name_key: "SN_ITEM_MALL_REVERSE_RETURN_SCROLL",
-        icon_path: r"item\etc\mall_reverse_return_scroll.ddj",
-    },
-    AttendanceMilestone {
-        id: 6,
-        required_days: 21,
-        item_code: "ITEM_MALL_REPAIR_HAMMER",
-        amount: 5,
-        name_key: "SN_ITEM_MALL_REPAIR_HAMMER",
-        icon_path: r"item\etc\mall_repair_hammer.ddj",
-    },
-    AttendanceMilestone {
-        id: 7,
-        required_days: 28,
-        item_code: "ITEM_MALL_SKILLPOINT_SCROLL",
-        amount: 2,
-        name_key: "SN_ITEM_MALL_SKILLPOINT_SCROLL",
-        icon_path: r"item\etc\mall_skillpoint_scroll.ddj",
-    },
-];
+mod rewards;
+pub(crate) use rewards::load;
+use rewards::{Rotation, DAYS};
 
 pub(crate) fn active_events(today: NaiveDate) -> Vec<AttendanceEventEntry> {
-    let start_date = format!("{}-01-01", today.year());
-    let end_date = format!("{}-12-31", today.year());
-    ATTENDANCE_MILESTONES
-        .iter()
-        .map(|m| AttendanceEventEntry {
-            id: m.id,
-            required_days: m.required_days,
-            active: 1,
-            kind: 0,
-            start_date: start_date.clone(),
-            end_date: end_date.clone(),
-            name_key: m.name_key.to_string(),
-            icon_path: m.icon_path.to_string(),
+    let cycle = Rotation::on(today);
+    DAYS.iter()
+        .enumerate()
+        .filter_map(|(index, &required_days)| {
+            let reward = cycle.reward(index)?;
+            Some(AttendanceEventEntry {
+                id: cycle.id(index),
+                required_days,
+                active: 1,
+                kind: 0,
+                start_date: cycle.start.to_string(),
+                end_date: (cycle.start + chrono::Days::new(13)).to_string(),
+                name_key: reward.name.clone(),
+                icon_path: reward.icon.clone(),
+            })
         })
         .collect()
 }
@@ -117,16 +51,11 @@ pub(crate) struct PendingAttendance(Vec<(Entity, AttendanceRequest, AttendanceQu
 
 // 1.696 ea7330 passes the event ID, not a page number. ea5b10 numbers
 // the choices within that event from 1. Each local event offers one choice.
-fn event(id: u32) -> Option<&'static AttendanceMilestone> {
-    ATTENDANCE_MILESTONES.iter().find(|m| m.id == id)
-}
-
-async fn check_in(
-    pool: &sqlx::PgPool,
-    user: i32,
-    today: NaiveDate,
-    resolve: impl FnOnce(&str) -> Option<(u32, u16)>,
-) -> Result<u8, sqlx::Error> {
+async fn check_in(pool: &sqlx::PgPool, user: i32, today: NaiveDate) -> Result<u8, sqlx::Error> {
+    let cycle = Rotation::on(today);
+    if cycle.reward(0).is_none() {
+        return Ok(3);
+    }
     let mut tx = pool.begin().await?;
     let insert =
         sqlx::query("INSERT INTO account_attendance (user_id, attended_on) VALUES ($1, $2) ON CONFLICT DO NOTHING")
@@ -142,28 +71,22 @@ async fn check_in(
         "SELECT COUNT(*) FROM account_attendance WHERE user_id=$1 AND attended_on BETWEEN $2 AND $3",
     )
     .bind(user)
-    .bind(today.with_day(1).unwrap())
+    .bind(cycle.start)
     .bind(today)
     .fetch_one(&mut *tx)
     .await?;
-    if let Some(m) = ATTENDANCE_MILESTONES
-        .iter()
-        .find(|m| i64::from(m.required_days) == count)
-    {
-        let Some((id, _)) = resolve(m.item_code).filter(|(_, limit)| *limit >= m.amount) else {
-            tracing::error!(event = m.id, "Invalid attendance reward, rolling back check-in");
-            tx.rollback().await?;
-            return Ok(3);
-        };
+    if let Some(index) = DAYS.iter().position(|&day| i64::from(day) == count) {
+        let reward = cycle.reward(index).unwrap();
+        let id = reward.ref_id;
         sqlx::query(
             "INSERT INTO account_attendance_gifts (user_id, day_number, item_code, item_ref_id, amount, earned_on)
              VALUES ($1,$2,$3,$4,$5,$6)",
         )
         .bind(user)
         .bind(count as i16)
-        .bind(m.item_code)
+        .bind(&reward.code)
         .bind(id as i32)
-        .bind(m.amount as i16)
+        .bind(reward.amount as i16)
         .bind(today)
         .execute(&mut *tx)
         .await?;
@@ -173,22 +96,25 @@ async fn check_in(
 }
 
 async fn available(pool: &sqlx::PgPool, user: i32, today: NaiveDate) -> Result<Vec<u32>, sqlx::Error> {
+    let cycle = Rotation::on(today);
     let rows: Vec<(i16, String)> = sqlx::query_as(
         "SELECT day_number,item_code FROM account_attendance_gifts
          WHERE user_id=$1 AND claimed_at IS NULL AND earned_on BETWEEN $2 AND $3",
     )
     .bind(user)
-    .bind(today.with_day(1).unwrap())
+    .bind(cycle.start)
     .bind(today)
     .fetch_all(pool)
     .await?;
-    Ok(ATTENDANCE_MILESTONES
+    Ok(DAYS
         .iter()
-        .filter(|m| {
+        .enumerate()
+        .filter_map(|(index, &day)| {
+            let reward = cycle.reward(index)?;
             rows.iter()
-                .any(|(day, code)| *day as u32 == m.required_days && code == m.item_code)
+                .any(|(n, code)| *n as u32 == day && code == &reward.code)
+                .then(|| cycle.id(index))
         })
-        .map(|m| m.id)
         .collect())
 }
 
@@ -201,7 +127,13 @@ async fn reward_request(
 ) -> Result<AttendanceOutcome, sqlx::Error> {
     let denied = || AttendanceOutcome::Response(AttendanceResponse::GiftResult { result: 3 });
     let empty = || AttendanceOutcome::Response(AttendanceResponse::GiftList { gifts: vec![] });
-    let Some(m) = event(id) else {
+    let cycle = Rotation::on(today);
+    let Some((index, reward)) = DAYS
+        .iter()
+        .enumerate()
+        .find(|(i, _)| cycle.id(*i) == id)
+        .and_then(|(i, _)| cycle.reward(i).map(|r| (i, r)))
+    else {
         return Ok(if selection.is_some() { denied() } else { empty() });
     };
     let mut tx = pool.begin().await?;
@@ -212,9 +144,9 @@ async fn reward_request(
          AND claimed_at IS NULL AND amount>0 ORDER BY id LIMIT 1 FOR UPDATE",
     )
     .bind(user)
-    .bind(m.required_days as i16)
-    .bind(m.item_code)
-    .bind(today.with_day(1).unwrap())
+    .bind(DAYS[index] as i16)
+    .bind(&reward.code)
+    .bind(cycle.start)
     .bind(today)
     .fetch_optional(&mut *tx)
     .await?;
@@ -223,7 +155,7 @@ async fn reward_request(
         let gifts = row
             .into_iter()
             .map(|(_, _, amount)| AttendanceGift {
-                name: m.item_code.to_owned(),
+                name: reward.code.clone(),
                 value: amount as u32,
             })
             .collect();
@@ -244,7 +176,7 @@ async fn reward_request(
     )
     .bind(user)
     .bind(item_ref_id)
-    .bind(m.item_code)
+    .bind(&reward.code)
     .bind(i32::from(amount))
     .bind(ITEM_CHEST_SOURCE_EVENT as i32)
     .execute(&mut *tx)
@@ -317,11 +249,7 @@ async fn handle(pool: sqlx::PgPool, user: i32, request: AttendanceRequest) -> Re
             Ok(AttendanceOutcome::Response(AttendanceResponse::Rewards { items }))
         },
         AttendanceRequest::CheckIn => {
-            let result = check_in(&pool, user, today, |code| {
-                let item = WorldData::items().find_code(code)?;
-                Some((item.common.ref_id, item.max_stack_size))
-            })
-            .await?;
+            let result = check_in(&pool, user, today).await?;
             Ok(AttendanceOutcome::Response(AttendanceResponse::CheckIn { result }))
         },
         AttendanceRequest::GiftList { page: id } => reward_request(&pool, user, today, id, None).await,
@@ -374,9 +302,63 @@ pub(crate) fn finish(mut pending: ResMut<PendingAttendance>, players: Query<(&Cl
 mod tests {
     use super::*;
 
+    fn load_local_pack() {
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+            crate::world::BLOWFISH_KEY,
+        )
+        .unwrap();
+        load(&media, crate::world::packed_test_items());
+    }
+
+    #[test]
+    fn fortnight_crosses_year_and_leap_day_without_resetting() {
+        for date in [
+            NaiveDate::from_ymd_opt(2028, 2, 29).unwrap(),
+            NaiveDate::from_ymd_opt(2027, 12, 31).unwrap(),
+        ] {
+            let rotation = Rotation::on(date);
+            let last = rotation.start + chrono::Days::new(13);
+            assert!(date >= rotation.start && date <= last);
+            assert_eq!(Rotation::on(last).id(4), rotation.id(4));
+            assert_ne!(Rotation::on(last.succ_opt().unwrap()).id(0), rotation.id(0));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn rotating_prices() {
+        load_local_pack();
+        let start = Rotation::on(Utc::now().date_naive()).start;
+        let mut previous = vec![];
+        for n in 0..12 {
+            let cycle = Rotation::on(start + chrono::Days::new(n * 14));
+            let events = active_events(cycle.start);
+            assert_eq!(events.len(), 5);
+            let mut last = 0;
+            let mut codes = vec![];
+            for (i, event) in events.iter().enumerate() {
+                let reward = cycle.reward(i).unwrap();
+                assert!(reward.code.starts_with("ITEM_MALL_") && reward.silk > last);
+                assert_eq!(event.required_days, DAYS[i]);
+                assert_eq!(event.id, cycle.id(i));
+                if n < 2 {
+                    println!(
+                        "{} day {} {} x{} {} Silk",
+                        cycle.start, DAYS[i], reward.code, reward.amount, reward.silk
+                    );
+                }
+                last = reward.silk;
+                codes.push(&reward.code);
+            }
+            assert!(previous.iter().zip(&codes).all(|(old, new)| old != new));
+            previous = codes;
+        }
+    }
+
     #[tokio::test]
-    #[ignore = "requires DATABASE_URL, single connection with temporary tables"]
-    async fn monthly_check_ins_and_claims() -> Result<(), sqlx::Error> {
+    #[ignore = "requires SILKROAD_MEDIA_PK2 and DATABASE_URL, single connection with temporary tables"]
+    async fn fortnight_check_ins_and_claims() -> Result<(), sqlx::Error> {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
             .connect(&std::env::var("DATABASE_URL").unwrap())
@@ -392,28 +374,31 @@ mod tests {
         )
         .execute(&pool)
         .await?;
-        let start = NaiveDate::from_ymd_opt(2028, 2, 1).unwrap();
-        assert_eq!(check_in(&pool, 11, start, |_| None).await?, 3);
-        for i in 0..28 {
-            let d = start + chrono::Days::new(i);
-            assert_eq!(check_in(&pool, 11, d, |_| Some((123, 50))).await?, 1);
-            assert_eq!(check_in(&pool, 11, d, |_| None).await?, 2);
-            let expected: Vec<_> = ATTENDANCE_MILESTONES
+        load_local_pack();
+        let cycle = Rotation::on(NaiveDate::from_ymd_opt(2028, 2, 29).unwrap());
+        let today = cycle.start + chrono::Days::new(13);
+        for i in 0..14 {
+            let d = cycle.start + chrono::Days::new(i);
+            assert_eq!(check_in(&pool, 11, d).await?, 1);
+            assert_eq!(check_in(&pool, 11, d).await?, 2);
+            let expected: Vec<_> = DAYS
                 .iter()
-                .filter(|m| m.required_days <= d.day())
-                .map(|m| m.id)
+                .enumerate()
+                .filter(|(_, day)| **day <= i as u32 + 1)
+                .map(|(i, _)| cycle.id(i))
                 .collect();
             assert_eq!(available(&pool, 11, d).await?, expected);
         }
-        let today = start.with_day(29).unwrap();
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM account_attendance_gifts")
-                .fetch_one(&pool)
-                .await?,
-            7
-        );
         use AttendanceOutcome::{ClaimedGift, Response};
-        for (user, id, choice) in [(11, 0, 1), (11, 8, 1), (12, 7, 1), (11, 7, 0), (11, 7, 2)] {
+        let last = cycle.id(4);
+        let next = today.succ_opt().unwrap();
+        for (user, id, choice) in [
+            (11, 0, 1),
+            (11, Rotation::on(next).id(0), 1),
+            (12, last, 1),
+            (11, last, 0),
+            (11, last, 2),
+        ] {
             assert!(matches!(
                 reward_request(&pool, user, today, id, Some(choice)).await?,
                 Response(AttendanceResponse::GiftResult { result: 3 })
@@ -422,19 +407,20 @@ mod tests {
         sqlx::query("ALTER TABLE account_item_chest ADD CONSTRAINT refuse CHECK (amount < 0)")
             .execute(&pool)
             .await?;
-        assert!(reward_request(&pool, 11, today, 7, Some(1)).await.is_err());
+        assert!(reward_request(&pool, 11, today, last, Some(1)).await.is_err());
         sqlx::query("ALTER TABLE account_item_chest DROP CONSTRAINT refuse")
             .execute(&pool)
             .await?;
-        for id in [7, 2, 6, 3, 4, 5, 1] {
-            let m = event(id).unwrap();
+        for index in [4, 1, 2, 3, 0] {
+            let id = cycle.id(index);
+            let reward = cycle.reward(index).unwrap();
             let Response(AttendanceResponse::GiftList { gifts }) = reward_request(&pool, 11, today, id, None).await?
             else {
                 panic!("missing list")
             };
             assert_eq!(
-                (gifts.len(), gifts[0].name.as_str(), gifts[0].value),
-                (1, m.item_code, m.amount as u32)
+                (gifts.len(), &gifts[0].name, gifts[0].value),
+                (1, &reward.code, reward.amount as u32)
             );
             assert!(matches!(
                 reward_request(&pool, 11, today, id, Some(1)).await?,
@@ -450,11 +436,10 @@ mod tests {
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM account_item_chest WHERE user_id=11")
                 .fetch_one(&pool)
                 .await?,
-            7
+            5
         );
-        let march = today.succ_opt().unwrap();
-        assert_eq!(check_in(&pool, 11, march, |_| Some((123, 50))).await?, 1);
-        assert_eq!(available(&pool, 11, march).await?, vec![1]);
+        assert_eq!(check_in(&pool, 11, next).await?, 1);
+        assert_eq!(available(&pool, 11, next).await?, vec![Rotation::on(next).id(0)]);
         assert!(available(&pool, 11, today).await?.is_empty());
         Ok(())
     }

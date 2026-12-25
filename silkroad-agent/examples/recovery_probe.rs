@@ -664,6 +664,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         writer.write_packet(FinishLoading).await?;
         receive::<CharacterFinished>(&mut reader).await;
         verify_attendance(&mut reader, &mut writer, true).await?;
+        let events = &spawn.attendance_events;
+        assert_eq!(events.iter().map(|m| m.required_days).collect::<Vec<_>>(), [1, 3, 5, 7, 14]);
+        let gift = events[0].id;
+        writer.write_packet(AttendanceRequest::Rewards).await?;
+        assert!(matches!(receive::<AttendanceResponse>(&mut reader).await,
+            AttendanceResponse::Rewards { items } if items == [gift]));
+        writer.write_packet(AttendanceRequest::GiftList { page: gift }).await?;
+        let AttendanceResponse::GiftList { gifts } = receive::<AttendanceResponse>(&mut reader).await else {
+            panic!("Missing day-one gift list");
+        };
+        assert_eq!(gifts.len(), 1);
+        assert!(gifts[0].name.starts_with("ITEM_MALL_") && gifts[0].value > 0);
+        for expected in [1, 3] {
+            writer.write_packet(AttendanceRequest::ClaimGift { gift, selection: 1 }).await?;
+            assert!(matches!(receive::<AttendanceResponse>(&mut reader).await,
+                AttendanceResponse::GiftResult { result } if result == expected));
+        }
+        println!("PASS five milestones, claimed {} x{} once after reconnect", gifts[0].name, gifts[0].value);
         return Ok(());
     }
     if scenario.starts_with("macro-") {

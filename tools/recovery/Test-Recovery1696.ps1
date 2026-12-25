@@ -539,6 +539,8 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
             Probe NearBow attendance-relog $region $region
             $saved = & psql @opts -U recovery_fixture -c "SELECT count(*) FROM account_attendance a JOIN users u ON a.user_id=u.id WHERE u.username='near_bow'"
             if ($saved -ne '1') { throw 'Attendance unique daily row was not persisted' }
+            $claims = & psql @opts -U recovery_fixture -c "SELECT count(*) FROM account_item_chest c JOIN users u ON c.user_id=u.id JOIN account_attendance_gifts g ON g.user_id=u.id AND g.item_ref_id=c.item_ref_id AND g.item_code=c.item_code AND g.amount=c.amount WHERE u.username='near_bow' AND g.claimed_at IS NOT NULL AND c.source_type=3"
+            if ($claims -ne '1') { throw 'Expected one matching Item Chest delivery' }
         }
     } elseif ($Macro) {
         Probe CnCombat macro-save 25254 25254

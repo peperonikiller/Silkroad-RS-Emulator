@@ -1,4 +1,4 @@
-# Monthly attendance in iSRO 1.696
+# Attendance in iSRO 1.696
 
 ## Observed client contract
 
@@ -16,11 +16,25 @@ The reply handler is at `00E05640`. Choice construction at `00EA5B10` increments
 
 ## Server policy
 
-The seven items and thresholds are local configuration in `silkroad-agent/src/game/attendance.rs`. They are independent of the UI format. Each event currently offers one item stack. Check-in and creation of an earned reward share a transaction. A claim locks the account's matching unclaimed row for the current UTC month. Item Chest insertion and marking the row as claimed commit together. Old non-milestone rows remain in storage but are excluded from the event list. The change uses the existing attendance, gift and Item Chest tables.
+All accounts share 14-day periods starting every other Monday at 00:00 UTC, anchored to 1970-01-05. The date ranges cross month and year boundaries. The calendar keeps monthly date masks. The server counts distinct check-ins within the current period. Day 14 requires all 14 days. Reconnect after rollover to refresh the five event rows. Each period gets new event IDs so an old dialog cannot spend a new reward.
+
+At startup the agent joins the active rows in `refpricepolicyofitem` (positive Silk price, payment type 2), `refscrapofpackageitem` (contents and quantity) and `refpackageitem` (name and icon) in Media.pk2. It checks the item definition, stack size and icon. Each prize contains the full single-item package, with a minimum quantity of one. A duplicate item uses its cheapest eligible package. Mixed bundles, unknown prices and disabled items are excluded. No Silk is spent.
+
+| Check-ins | Package value in Silk |
+| --- | --- |
+| 1 | 1–11 |
+| 3 | 12–19 |
+| 5 | 20–39 |
+| 7 | 40–69 |
+| 14 | 70 or more |
+
+The pool uses `ITEM_MALL_` recovery supplies, ammunition, town and reverse returns, repair hammers and Devil’s Spirit extensions. Other types need their grant and use behavior verified first. Each tier rotates in item-code order, one position per period. Keep the same Media.pk2 throughout a period. A missing price tier disables check-ins and logs an error at startup.
+
+Check-in and creation of an earned reward share a transaction. A claim locks the matching unclaimed row. Item Chest insertion and marking the row as claimed commit together. When upgrading, apply `20261230000001_attendance_rotation.sql` with the old agent stopped. This transfers eligible unclaimed monthly gifts to the Item Chest once, excluding expired rewards. Existing check-in dates within the period count toward subsequent milestones. Earlier days are not re-awarded.
 
 ## Reproduction
 
-Use a migrated development database for the ignored PostgreSQL test. It creates connection-local temporary tables with independent identities.
+Set `SILKROAD_MEDIA_PK2` to a local 1.696 Media.pk2 and `DATABASE_URL` to a migrated development database. The ignored PostgreSQL test creates connection-local temporary tables with independent identities. Run `tools/recovery/Test-Recovery1696.ps1 -Party -Attendance` for the separate protocol check, including reconnect and duplicate redemption.
 
 ```powershell
 cargo test --locked -p silkroad-protocol --lib attendance
