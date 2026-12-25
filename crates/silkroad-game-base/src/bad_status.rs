@@ -1,6 +1,7 @@
 //! Complete 25-slot BadStatus (Debuffs, DoTs, Hard CC, Zombie Potion Inversion) engine
 //! recovered from SR_GameServer.exe (Phase 1G / Phase 1W-E `PHASE_1W_E_BADSTATUS_22_TABLE.csv`).
 
+use crate::balance::SLOWED_SPEED_SHARE;
 use crate::combat_engine::CombatStatModifiers;
 use std::collections::BTreeMap;
 
@@ -172,6 +173,15 @@ impl BadStatusState {
         self.is_action_blocked() || self.has(BadStatusType::Bind)
     }
 
+    /// Part of the walking and running speed that is left. Two slowing states do not add up.
+    pub fn speed_share(&self) -> f32 {
+        if self.has(BadStatusType::Frostbite) || self.has(BadStatusType::Dull) {
+            SLOWED_SPEED_SHARE
+        } else {
+            1.0
+        }
+    }
+
     /// Receiving direct damage breaks Sleep. Returns true if bitmask changed.
     pub fn on_damage_received(&mut self) -> bool {
         self.cure(BadStatusType::Sleep)
@@ -222,9 +232,6 @@ impl BadStatusState {
         mods.damage_dealt_pct -= self.amount(BadStatusType::Impotent);
         if self.has(BadStatusType::ElectricShock) {
             mods.parry_rate_pct -= 20.0;
-        }
-        if self.has(BadStatusType::Frostbite) || self.has(BadStatusType::Dull) {
-            mods.speed_pct -= 35.0;
         }
         if self.has(BadStatusType::Panic) {
             mods.phy_atk_pct -= 10.0;

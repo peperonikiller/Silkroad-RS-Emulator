@@ -265,26 +265,36 @@ fn effective_run_speed(base: f32, effects: &ActiveStatusEffects, drug_percent: u
     // Always recompute from the unmodified rate so replacement and expiry are reversible.
     let bonus = effects.buffs.iter().map(|buff| buff.mods.speed_pct)
         .fold(drug_percent as f32, f32::max);
-    base * (1.0 + bonus / 100.0)
+    base * (1.0 + bonus / 100.0) * effects.bad_status.speed_share()
 }
 
+/// Players and monsters. Only a player has a berserk speed that follows the running speed.
 pub(crate) fn sync_run_speed(
     mut players: Query<(Entity, &GameEntity, &mut crate::agent::component::Agent,
-        &ActiveStatusEffects, Option<&crate::comp::player::Buffed>), With<crate::comp::net::Client>>,
+        &ActiveStatusEffects, Option<&crate::comp::player::Buffed>, Has<crate::comp::monster::Monster>, &Health),
+        Or<(With<crate::comp::net::Client>, With<crate::comp::monster::Monster>)>>,
     collector: Res<SynchronizationCollector>,
 ) {
-    for (entity, actor, mut agent, effects, items) in &mut players {
+    for (entity, actor, mut agent, effects, items, monster, health) in &mut players {
+        // Death clears the states. A corpse needs no speed.
+        if monster && health.is_dead() {
+            continue;
+        }
         let drug = items.and_then(|b| b.speed_drug.as_ref()).map_or(0, |d| d.bonus_percent);
         let speed = effective_run_speed(agent.base_run_speed, effects, drug);
-        if speed == agent.running_speed {
+        let walk = agent.base_walk_speed * effects.bad_status.speed_share();
+        if speed == agent.running_speed && walk == agent.walking_speed {
             continue;
         }
         agent.running_speed = speed;
-        agent.berserk_speed = speed * 2.0;
+        agent.walking_speed = walk;
+        if !monster {
+            agent.berserk_speed = speed * 2.0;
+        }
         tracing::info!(source = actor.unique_id, speed, drug, "30D0 run speed changed");
         collector.send_update(Update::update_all(entity, silkroad_protocol::movement::ChangeSpeed {
             entity: actor.unique_id,
-            walk_speed: agent.walking_speed,
+            walk_speed: walk,
             running_speed: speed,
         }));
     }

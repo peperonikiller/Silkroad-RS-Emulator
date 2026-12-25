@@ -21,6 +21,9 @@ use bevy::ecs::system::RunSystemOnce;
 use silkroad_protocol::combat::PerformAction;
 use skrillax_server::{Connection, DetachedPeer};
 
+#[path = "skill_effects_tests.rs"]
+mod skill_effects;
+
 fn field(x: f32) -> Position {
     Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.))
 }

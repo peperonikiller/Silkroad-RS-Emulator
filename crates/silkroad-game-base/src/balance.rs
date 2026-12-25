@@ -8,3 +8,7 @@ pub const CURSE_MAX_DEFENSE_SHARE: f32 = 0.3;
 // Impotent and Division change the finished damage by their percentage. Taken
 // from the attack or the defence instead, 35 percent would cost a level 101
 // monster more than 80 percent of its damage, because defence is subtracted.
+
+/// Speed that Frostbite or Dull leaves. The client text only says that
+/// "movement speed and attack speed will decrease", without a number.
+pub const SLOWED_SPEED_SHARE: f32 = 0.65;
