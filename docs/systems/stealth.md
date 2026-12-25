@@ -2,7 +2,7 @@
 
 A rogue in stealth and a wizard who is invisible disappear for everybody who cannot find them. The original server probably sent hidden players to every client and let the client hide them: the client has all the rules for it. This server applies the same rules itself and does not send a player to somebody who may not see them. The code is in `silkroad-agent/src/game/stealth.rs`.
 
-No test with the official client has been done yet.
+Three official clients confirmed hiding, walking, chat, a weak and a strong potion, the view of the party, an attack that ends hiding and a monster that loses its target (2026-12-25).
 
 ## Skills and items
 
@@ -60,6 +60,18 @@ An attack ends hiding before its first message, so everybody near sees who attac
 
 The texts say that hidden players are slower, without a number. The third number of `hide` is always 50 and the client does not print it. The server takes it as 50% less speed (inferred). The passive `STSP` takes 10 to 50 points off that, its increase in speed is read.
 
+## Hits around the moment of hiding
+
+The server books the damage of a monster when its swing starts and sends it at once. The client ties the new health to the blow that is still running (`010530A0`, called for `3057` from `00DD4E00`) and probably shows it at the impact. A player who hides in between keeps the hit and stays hidden, although it looks as if they were hit while hidden. A hit that is booked after hiding began does reveal them.
+
+One such case was seen: the health fell about 0.9 s after the magic points for Stealth, which takes 0.14 s to cast. That this was a swing from before is inferred, because the server log does not name hits of monsters.
+
+## Buffs and spawn messages
+
+The spawn message lists the buffs of a character with their tokens. The client makes a new icon for every `B0BD` and does not check whether it knows the token (`00DCDA90`, `010535D0`). A second message for the same token leaves the first icon without an owner: `B072` ends only the second one. When the client later removes the character, it takes the token out of its list a second time and damages its memory (`01053910`, read, not reproduced). A `B072` for an unknown token does nothing.
+
+So each client gets each token once. If a buff starts in the frame of a spawn message, only the spawn message names it. This concerns every buff and every viewer who walks into sight, not only stealth. The same holds for the own buffs, which a player gets as a list after loading. The rule is in `sync/system.rs`, `BuffsTold`.
+
 ## Detection
 
 Marks do no damage and need no free PvP. They skip the caster and the party, cannot be cancelled by the player who carries them, and a weaker mark does not replace a stronger one (local choice).
@@ -86,3 +98,4 @@ Every frame looks at each pair of players that can be in reach, as before. The e
 6. Form a party and repeat step 1. The rogue stays visible, half transparent.
 7. The rogue hides while a monster attacks. The monster turns away.
 8. Repeat step 1 with the wizard skill Invisible. The first step ends it.
+9. The rogue sprints out of stealth. The other client shows the sprint icon once, and it goes away after 15 seconds.

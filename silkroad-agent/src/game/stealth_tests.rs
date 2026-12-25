@@ -786,3 +786,181 @@ fn packed_data_has_the_documented_shape() {
     println!("{hiding} skills hide, {detecting} detect, {marking} mark");
     assert!(hiding >= 43 && detecting >= 20 && marking >= 46);
 }
+
+/// What the buff list of one client holds after these messages. The official
+/// client keeps one object for each token (010535D0). A second message for the
+/// same token leaves an icon that nothing can remove any more.
+fn icons(lines: &[String], known: &mut Vec<u32>) {
+    let tokens = |line: &str, before: &str| -> Vec<u32> {
+        line.split(before).skip(1)
+            .map(|rest| rest.split("token: ").nth(1).unwrap().split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap())
+            .collect()
+    };
+    for line in lines {
+        for token in tokens(line, "ActiveBuffData {").into_iter().chain(tokens(line, "TimedItemBuffAdded {")) {
+            assert!(!known.contains(&token), "the buff {token} comes twice: {lines:#?}");
+            known.push(token);
+        }
+        for token in tokens(line, "SingleBuffRemoved {") {
+            known.retain(|&old| old != token);
+        }
+    }
+}
+
+fn plain(group: u32) -> RefSkillData {
+    let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::Duration(500)]);
+    skill.group = group;
+    skill
+}
+
+#[test]
+fn a_buff_that_ends_hiding_reaches_the_viewer_once() {
+    let (mut world, rogue, stranger) = pair(5);
+    world.step(10);
+    let mut known = Vec::new();
+    told(&stranger.peer);
+    // The sprint of the rogue: the same frame starts the buff and ends hiding.
+    world.buff(rogue.entity, &plain(5), 7002);
+    world.status(rogue.entity).end_hiding(false);
+    world.step(10);
+    let lines = told(&stranger.peer);
+    assert!(lines.iter().any(|line| line.contains("Spawn {") && line.contains("token: 7002")), "{lines:?}");
+    icons(&lines, &mut known);
+    assert_eq!(known, [7002]);
+    for _ in 0..120 { world.step(10); icons(&told(&stranger.peer), &mut known); }
+    assert_eq!(known, Vec::<u32>::new(), "the icon stays");
+}
+
+#[test]
+fn buffs_that_change_in_the_frame_of_a_spawn_or_despawn_stay_countable() {
+    use crate::comp::player::{FlowerBuff, SpeedDrugBuff};
+    type Change = fn(&mut World_, Entity);
+    let cases: [(&str, Change, &[u32]); 6] = [
+        ("starts", |world, who| world.buff(who, &plain(5), 7002), &[7001, 7002]),
+        ("replaces", |world, who| world.buff(who, &plain(1), 7002), &[7001, 7002]),
+        ("ends", |world, who| {
+            world.status(who).cancel_buff(7001).unwrap();
+            world.app.world().resource::<SynchronizationCollector>()
+                .send_update(Sync::update_all(who, SingleBuffRemoved { count: 1, token: 7001 }));
+        }, &[]),
+        ("starts and ends", |world, who| {
+            world.buff(who, &plain(5), 7002);
+            world.status(who).cancel_buff(7002).unwrap();
+            world.app.world().resource::<SynchronizationCollector>()
+                .send_update(Sync::update_all(who, SingleBuffRemoved { count: 1, token: 7002 }));
+        }, &[7001]),
+        ("flower", |world, who| {
+            let flower = FlowerBuff { token: 7003, skill_id: 9, expires_at: Duration::from_secs(99) };
+            world.app.world_mut().resource_scope(|world, collector: Mut<SynchronizationCollector>| {
+                let Some(mut buffs) = world.get_mut::<Buffed>(who) else { return };
+                super::super::inventory::start_flower_buff(&mut buffs, flower, who, ROGUE, 9_000, &collector);
+            });
+        }, &[7001, 7003]),
+        ("speed scroll", |world, who| {
+            let Some(mut buffs) = world.app.world_mut().get_mut::<Buffed>(who) else { return };
+            buffs.speed_drug = Some(SpeedDrugBuff {
+                skill_id: 9, token: 7004, bonus_percent: 10, duration_ms: 9_000, expires_at: Duration::from_secs(99),
+                expires_at_unix_ms: i64::MAX, base_run_speed: 50.,
+            });
+            world.app.world().resource::<SynchronizationCollector>().send_update(Sync::update_all(who,
+                TimedItemBuffAdded { entity: ROGUE, skill_id: 9, token: 7004, timer_mode: 0, remaining_ms: 9_000 }));
+        }, &[7001, 7004]),
+    ];
+    for (name, change, expected) in cases {
+        for monster in [false, true] {
+            if monster && matches!(name, "flower" | "speed scroll") { continue; }
+            let mut world = world();
+            let bearer = if monster { world.mob(ROGUE, 0.) } else { world.join(ROGUE, 0.).entity };
+            let viewer = world.join(2, 900.);
+            let mut long = plain(1);
+            long.params = vec![SkillParam::Duration(60_000)];
+            world.buff(bearer, &long, 7001);
+            world.step(10);
+            assert!(!world.sees(viewer.entity, bearer));
+            told(&viewer.peer);
+            // The viewer walks into sight in the very frame of the change.
+            *world.app.world_mut().get_mut::<Position>(viewer.entity).unwrap() = at(50.);
+            change(&mut world, bearer);
+            world.step(10);
+            assert!(world.sees(viewer.entity, bearer));
+            let mut known = Vec::new();
+            icons(&told(&viewer.peer), &mut known);
+            known.sort();
+            let still: Vec<u32> = expected.iter().copied()
+                .filter(|token| world.app.world().get::<ActiveStatusEffects>(bearer).unwrap().buffs.iter().any(|b| b.token == *token)
+                    || *token > 7002).collect();
+            assert_eq!(known, still, "{name}, monster {monster}");
+            // And out of sight in the frame of the next change.
+            *world.app.world_mut().get_mut::<Position>(viewer.entity).unwrap() = at(900.);
+            world.buff(bearer, &plain(8), 7009);
+            world.step(10);
+            let lines = told(&viewer.peer);
+            assert!(!lines.iter().any(|line| line.contains("BuffAdded")), "{name}: {lines:?}");
+        }
+    }
+}
+
+/// `load_finished` lists every buff. One that began while the world of its
+/// bearer was loading, or in this very frame, must not come a second time.
+#[test]
+fn a_loading_player_hears_of_each_own_buff_once() {
+    let mut world = world();
+    world.app
+        .insert_resource(crate::game::daylight::DaylightCycle::now())
+        .init_resource::<crate::game::item_chest::PendingItemChest>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::character::FinishLoading>>()
+        .add_systems(PostUpdate, crate::game::join::load_finished.before(SynchronizationStage::Distribution));
+    let player = world.join(ROGUE, 0.);
+    world.app.world_mut().entity_mut(player.entity).insert((
+        crate::comp::player::StatPoints::new(silkroad_game_base::Stats::default(), 0),
+        crate::comp::mastery::MasteryKnowledge::new(&[]),
+    ));
+    world.app.world_mut().get_mut::<Player>(player.entity).unwrap().character.state = SpawningState::Loading;
+    world.buff(player.entity, &plain(5), 7002);
+    world.step(10);
+    let own = || {
+        std::iter::from_fn(|| player.peer.sent())
+            .filter_map(|packet| packet.as_packet::<TimedItemBuffAdded>().map(|added| added.token))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(own(), Vec::<u32>::new());
+    world.buff(player.entity, &plain(6), 7003);
+    world.app.world_mut().write_message(PlayerInputEvent::new(player.entity, silkroad_protocol::character::FinishLoading));
+    world.step(10);
+    assert_eq!(own(), [7002, 7003]);
+    world.buff(player.entity, &plain(7), 7004);
+    world.step(10);
+    assert_eq!(own(), [7004]);
+}
+
+/// The damage of a monster counts when its swing starts. The client shows it at
+/// the impact, up to a second later. So a player can hide in between and then
+/// seem to be hit while hidden. No blow may cost a player health that is
+/// already hidden, unless it reveals them.
+#[test]
+fn a_monster_never_hurts_a_player_who_stays_hidden() {
+    let mut early = 0;
+    for windup in [0, 700] {
+        for start in (0..400).step_by(30) {
+            let mut world = world();
+            let rogue = world.join(ROGUE, 0.);
+            let monster = world.mob(50, 60.);
+            world.app.insert_resource(Navmesh::flat_for_test(at(0.).position().region()));
+            world.step(10);
+            let mut goal = GoalTracker::default();
+            goal.switch_goal(AgentGoal::attacking_with(rogue.entity, swing(windup)));
+            let mut health = 1000;
+            for now in (0..1500).step_by(10) {
+                if now == start { world.app.world_mut().entity_mut(monster).insert(std::mem::take(&mut goal)); }
+                if now == 200 { world.buff(rogue.entity, &hide(STEALTH, 5), 7001); }
+                let before = world.hidden(rogue.entity);
+                world.step(10);
+                let left = world.app.world().get::<Health>(rogue.entity).unwrap().current_health;
+                if left < health && !before { early += 1; }
+                assert!(left == health || !before || !world.hidden(rogue.entity), "windup {windup}, start {start}, at {now}");
+                health = left;
+            }
+        }
+    }
+    assert!(early > 0, "no swing landed at all");
+}

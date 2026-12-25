@@ -16,19 +16,24 @@ Claude · Handoff · Official-client compatibility, assigned by the coordinator 
 - Requests about a hidden player get the answer for an ID that does not exist. Area skills skip them. Free PvP and job rules did not change.
 - Monsters drop a target that hides and do not choose it. Only the player query in `movement.rs` and `damage.rs` changed.
 - A hiding skill stops a running attack.
+- Each client gets the token of a buff only once. A buff that started in the frame of a spawn message came twice, in the spawn message and as B0BD, and its icon stayed for good. This also happens on `main` without stealth, for every viewer who walks into sight in that frame. A player whose world was loading could get an own buff twice too. See `BuffsTold` in `sync/system.rs`, `comp/visibility.rs`, `visibility.rs` and `join.rs`.
 
 The code was written before its tests. With the visibility check switched off, 12 of the 17 stealth tests fail.
 
 ## Verification
 
 - `cargo check --locked --workspace`: passes.
-- 17 stealth tests pass, five of them with the client data. Together with the tests of neighbouring modules 377 pass. 25 more stop at once because they need a test database that was not set. The full suites did not run.
+- 21 stealth tests pass, five of them with the client data. Together with the tests of neighbouring modules 381 pass. 25 more stop at once because they need a test database that was not set. The full suites did not run.
 - `-Proximity`, `-MonsterSync` and `-Closed` pass. None of them uses stealth.
 
-Official client: not tested. Rust client: not tested.
+Three new tests failed before the change to the buff messages: a sprint out of stealth, buffs that change in the frame of a spawn, and own buffs while loading. A fourth checks that no hit of a monster costs a player health who stays hidden.
+
+Official client: hiding, walking, chat, a weak and a strong potion, the 15 second end, the party view, an attack that ends hiding and a monster that loses its target work with three clients. The sprint icon that stayed was seen there. Its fix has not been tested with the client. Rust client: not tested.
 
 ## Next
 
-- Check with two official clients. The steps are at the end of the system page.
+- Sprint out of stealth with a second official client watching (step 9 on the system page).
+- One client stopped with a heap error while two leftover icons were on screen. The client code explains it, but it was not reproduced. How death and rebirth handle leftover icons is read only in part.
+- `fix/job-outfit-crash` (252e8df) changes the same function, `synchronize_updates`. Keep its check and the new one for buffs.
 - Open: the meaning of `skc 12 10 0`, the exact slowdown, the second name list of the client (`00710390`) and whether a blow ended hiding on the original server.
 - No migration. The server needs a restart.

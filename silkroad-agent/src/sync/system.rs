@@ -15,7 +15,8 @@ use crate::game::combat_stats::build_character_stats_message;
 use crate::game::exp::LevelUpEvent;
 use crate::game::recovery::Recovery;
 use crate::game::stealth::{self, Sight};
-use crate::sync::{SynchronizationCollector, Update};
+use crate::sync::{SelfUpdate, SynchronizationCollector, Update};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use silkroad_game_base::{Heading, LocalPosition, MovementSpeed};
 use silkroad_protocol::character::CharacterStatsMessage;
@@ -26,22 +27,48 @@ use silkroad_protocol::movement::{
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
     AliveState, BodyState, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
-    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, UpdatedState,
+    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, TimedItemBuffAdded, UpdatedState,
 };
 use std::ops::Deref;
+
+/// The official client makes a new icon for each B0BD, even for a token that it
+/// knows. The first icon then never ends, and the client damages its memory once
+/// its character disappears (00DCDA90, 010535D0, 01053910).
+#[derive(SystemParam)]
+pub(crate) struct BuffsTold<'w, 's> {
+    clients: Query<'w, 's, (&'static Visibility, &'static Player)>,
+}
+
+impl BuffsTold<'_, '_> {
+    /// This client already got the buff in a spawn message of this frame.
+    fn announced(&self, viewer: Entity, buff: &TimedItemBuffAdded) -> bool {
+        self.clients.get(viewer).is_ok_and(|(view, _)| view.announced_buffs.contains(&buff.token))
+    }
+
+    /// `load_finished` tells a player about their own buffs, in this frame or later.
+    fn listed(&self, owner: Entity, buff: &TimedItemBuffAdded) -> bool {
+        self.announced(owner, buff)
+            || self.clients.get(owner)
+                .is_ok_and(|(_, player)| player.character.state != silkroad_game_base::SpawningState::Finished)
+    }
+}
 
 pub(crate) fn synchronize_updates(
     mut update_collector: ResMut<SynchronizationCollector>,
     source_query: Query<(Option<&Client>, &Visibility), Without<Recovery>>,
     others: Query<(&Client, &Player), Without<Recovery>>,
     sight: Sight,
+    buffs: BuffsTold,
 ) {
     let concealed = sight.concealed();
     for update in update_collector.collect_updates() {
         if let Ok((client, visibility)) = source_query.get(update.source) {
             if let Some(client) = client {
                 if let Some(self_packet) = update.change_self {
-                    client.send(self_packet);
+                    let listed = matches!(&self_packet, SelfUpdate::TimedItemBuffAdded(buff) if buffs.listed(update.source, buff));
+                    if !listed {
+                        client.send(self_packet);
+                    }
                 }
             }
 
@@ -68,6 +95,9 @@ pub(crate) fn synchronize_updates(
                     let Some(packet) = stealth::without_unseen(&other_packet, &concealed, |target| sight.can_see(viewer, target)) else {
                         continue;
                     };
+                    if matches!(&packet, OtherUpdate::TimedItemBuffAdded(buff) if buffs.announced(viewer, buff)) {
+                        continue;
+                    }
                     client.send(packet);
                 }
             }

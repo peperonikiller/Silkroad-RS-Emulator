@@ -133,6 +133,7 @@ pub(crate) fn player_visibility_update(
 ) {
     for (viewer, client, player, account, mut visibility, viewer_dress) in query.iter_mut() {
         let mut spawns = Vec::new();
+        let mut announced = Vec::new();
         let mut appearances = Vec::new();
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
@@ -162,6 +163,7 @@ pub(crate) fn player_visibility_update(
                         if let Some(b)=&items.speed_drug {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
                         if let Some(b)=&items.flower_buff {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
                     }
+                    announced.extend(state.active_buffs.iter().map(|buff| buff.token));
                     if seated && !dead {
                         state.action_state = ActionState::Sitting;
                     }
@@ -207,12 +209,14 @@ pub(crate) fn player_visibility_update(
                     .with_stall(stall.map(|banner| banner.0.clone()))));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();
+                    let state = entity_state_from_agent(agent, dead, status_opt);
+                    announced.extend(state.active_buffs.iter().map(|buff| buff.token));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::monster(
                         entity.ref_id,
                         entity.unique_id,
                         pos.as_protocol(),
                         spawn_motion(),
-                        entity_state_from_agent(agent, dead, status_opt),
+                        state,
                         // Somehow doesn't matter right now *shrug*
                         InteractOptions::None,
                         monster.rarity,
@@ -253,6 +257,7 @@ pub(crate) fn player_visibility_update(
         }
 
         send_group_spawn_packet(client, GroupSpawnType::Spawn, spawns);
+        visibility.announced_buffs.extend(announced);
         // The native client resolves the actor immediately when reading B402.
         for update in appearances {
             client.send(update);
@@ -338,10 +343,13 @@ fn spawndata_from_item(
     }
 }
 
-pub(crate) fn clear_visibility(mut query: Query<&mut Visibility, Without<Player>>) {
-    for mut visibility in query.iter_mut() {
-        visibility.added_entities.clear();
-        visibility.removed_entities.clear();
+pub(crate) fn clear_visibility(mut query: Query<(&mut Visibility, Has<Player>)>) {
+    for (mut visibility, is_player) in query.iter_mut() {
+        visibility.announced_buffs.clear();
+        if !is_player {
+            visibility.added_entities.clear();
+            visibility.removed_entities.clear();
+        }
     }
 }
 
