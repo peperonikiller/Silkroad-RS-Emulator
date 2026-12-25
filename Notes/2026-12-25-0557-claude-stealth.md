@@ -37,3 +37,7 @@ Official client: hiding, walking, chat, a weak and a strong potion, the 15 secon
 - This branch contains `fix/duplicate-buff-icon` and with it `fix/job-outfit-crash` (#68). Merge those two first.
 - Open: the meaning of `skc 12 10 0`, the exact slowdown, the second name list of the client (`00710390`) and whether a blow ended hiding on the original server.
 - No migration. The server needs a restart.
+
+## Full check
+
+On commit 72ca1b6: 1,053 regular tests, 137 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios passed. Still open: the curse fix of `fix/skill-effects` has to come in with `|| !sight.can_see(c.caster.0, c.target.0)` in the release check of `Support::Curse`, and together with pull request 60 `handle_action` needs a `ParamSet` for `Summons` and `Obstacles`.
