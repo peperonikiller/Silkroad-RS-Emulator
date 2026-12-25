@@ -29,7 +29,7 @@ Windows, packed 1.696 data, based on 25440b2:
 - `silkroad-protocol` 175, `silkroad-data` and `silkroad-game-base` 58 passed, 1 ignored.
 - With five single lines undone (role byte, upkeep, moved damage, wall, cancel by token), 13 of the new tests fail.
 - Recovery scenarios `-Closed`, `-Party` and `-MonsterSync` pass. `-Party` now also casts the first ice wall on the real server: its caster and a second client both read B0BD with timer mode 1, and B072 after the cancel. The others do not use the new skills.
-- Full run on `eafb404`: 1,055 regular tests, 140 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios pass.
+- Full run on `aa0a650`: 1,056 regular tests, 140 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios pass.
 - Official client, three clients, in a build with the other open branches: songs, dances, Awesome World, a fence, a damage quota and an ice wall work. A player who signed in next to a playing bard saw the icon but not the music effect. The list of a spawn named every buff as given by somebody else. It now tells whose it is, which is not checked with the client yet. Not tried: links and walls against monsters, Protect, Mana Switch, a hit that ends a song. Rust client: not built and not tested.
 
 ## Next
