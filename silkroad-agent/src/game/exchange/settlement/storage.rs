@@ -34,11 +34,17 @@ impl Stored {
     }
 
     fn matches(&self, item: &OfferedItem) -> bool {
+        // Older portal grants wrote zero even for consumables. Login has
+        // no durability field for those. On gear zero means broken.
+        let durability_matches = match item.data {
+            silkroad_game_base::ItemTypeData::Consumable { .. } => matches!(self.durability, None | Some(0)),
+            _ => self.durability.map(i64::from) == item.data.durability().map(i64::from),
+        };
         self.slot == i16::from(item.raw())
             && u32::try_from(self.item_obj_id).ok() == Some(item.reference)
             && u32::try_from(self.amount).ok() == Some(item.data.amount())
             && self.upgrade_level == i16::from(item.data.upgrade_level().unwrap_or(0))
-            && self.durability.map(i64::from) == item.data.durability().map(i64::from)
+            && durability_matches
             && self.advanced == i16::from(item.advanced)
             && self.sockets == item.sockets
             && self.magic.iter().copied().eq(item.magic.into_iter().take_while(|&v| v != 0).map(|v| v as i64))

@@ -60,6 +60,8 @@ The offer handler checks the native 7034 operation against the inventory and wal
 
 ## Atomic database test
 
+The agent checks all bag slots before moving any rows. Older console grants may store zero durability for consumables, including Premium Gold Time. Login represents that field as absent. The check accepts either representation for consumables only. Equipment still distinguishes a broken item from an item with unspecified durability. The database test also covers a 250-arrow handoff with a premium item outside the offer and a repeated approval.
+
 The isolated settlement test requires a migrated, disposable PostgreSQL service on a non-default loopback port. Set `SILKROAD_TEST_DATABASE_URL` and `SILKROAD_MEDIA_PK2`, then run `cargo test --locked -p silkroad-agent --bins -- exchange_transaction_and_reconnect --ignored`. The test copies the structure of seven tables into an empty, unique schema, uses explicit IDs, limits its search path to that schema and the system catalog, then drops only its own test tables and schema. No migration is required for trading.
 
 The serializable transaction locks characters in ID order, verifies owners, shard, deletion status, balances and every bag cell, then changes both balances and moves each original row by primary key. Neither participant receives the result until commit. On a lost commit acknowledgement, reload both characters before allowing further changes. The handler must serialize with prior saves and prevent conflicting live inventory or gold updates until reconciliation.

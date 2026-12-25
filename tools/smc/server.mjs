@@ -10,6 +10,7 @@ import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
 import { noticeSender } from "./notices.mjs";
 import { agentKey, localAgent } from "./local-agent.mjs";
+import { localAccess } from "./auth.mjs";
 import { scheduler } from "./scheduler.mjs";
 import { scheduledWorldRestart } from "./world-restart.mjs";
 import { agentStatus, checkEndpoint, localListeners, Supervisor } from "./supervisor.mjs";
@@ -162,7 +163,8 @@ const schedule = args.local && scheduler({
     restart: at => agent.scheduledRestart(pid => scheduledWorldRestart(localRoot, localDir, pid, at)),
 });
 
-const secret = randomBytes(32).toString("hex");
+const access = args.local && localAccess(localDir);
+const secret = !args.local && randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
 const staticFiles = new Map([
     ["/", [args.local ? "local.html" : "index.html", "text/html; charset=utf-8"]],
@@ -184,12 +186,13 @@ function reply(response, status, data, type = "application/json; charset=utf-8")
 
 function authorized(request) {
     const header = request.headers.authorization ?? "";
+    if (access) return header.startsWith("Bearer ") && access.authorized(header.slice(7));
     const expected = "Bearer " + secret;
     return header.length === expected.length
         && timingSafeEqual(Buffer.from(header, "latin1"), Buffer.from(expected));
 }
 
-async function jsonBody(request) {
+async function jsonBody(request, limit = 262144) {
     if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
         throw new Error("Expected JSON.");
     }
@@ -197,7 +200,7 @@ async function jsonBody(request) {
     const chunks = [];
     for await (const chunk of request) {
         length += chunk.length;
-        if (length > 262144) throw new Error("Request too large.");
+        if (length > limit) throw new Error("Request too large.");
         chunks.push(chunk);
     }
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -225,24 +228,26 @@ const server = createServer(async (request, response) => {
         if (args.local && request.method === "GET" && route === "/api/health") {
             return reply(response, 200, { service: "silkroad-local-smc", pid: process.pid });
         }
-        // Only the directly served local UI can bootstrap in a browser. This is
-        // a trusted-PC mode; local processes are inside the trust boundary.
         if (args.local && request.method === "POST" && route === "/api/local-session") {
             if (request.headers.origin !== "http://" + authority
                 || request.headers["sec-fetch-site"] !== "same-origin"
                 || request.headers["x-silkroad-console"] !== "local") {
                 return reply(response, 403, { error: "Open the local dashboard in a browser on this PC." });
             }
-            return reply(response, 200, { key: secret });
+            const [status, result] = await access.login(await jsonBody(request, 4096));
+            audit("portal-login", { status });
+            return reply(response, status, result);
+        }
+        if (!authorized(request)) return reply(response, 401, { error: args.local
+            ? "Sign in to the server console." : "افتح رابط اللوحة من نافذة التشغيل." });
+        if (args.local && request.method === "POST" && route === "/api/logout") {
+            access.logout(request.headers.authorization.slice(7));
+            return reply(response, 200, { ok: true });
         }
         if (args.local && request.method === "GET" && route === "/api/overview") {
             const current = await observedStatus();
-            const admin = authorized(request);
-            return reply(response, 200, { current, admin, agent: admin ? agent.state : undefined,
-                schedule: admin ? schedule.view() : undefined });
+            return reply(response, 200, { current, admin: true, agent: agent.state, schedule: schedule.view() });
         }
-        if (!authorized(request)) return reply(response, 401, { error: args.local
-            ? "Dashboard session expired. Refresh the page and try again." : "افتح رابط اللوحة من نافذة التشغيل." });
         if (schedule && route === "/api/schedule" && request.method === "PUT") {
             const body = await jsonBody(request);
             if (agent.restarting) return reply(response, 409, { error: "Restart already in progress." });

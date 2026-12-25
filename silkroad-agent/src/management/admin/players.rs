@@ -1,5 +1,5 @@
 use super::{catalogue, Admin, Failure, Search};
-use crate::{game::quest::inventory_size, world::WorldData};
+use crate::{comp::inventory::PlayerInventory, game::quest::inventory_size, world::WorldData};
 use axum::{extract::State, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -91,6 +91,9 @@ async fn grant(tx: &mut Tx<'_>, server: i32, id: i32, item: i32, quantity: i32) 
             "Not enough empty inventory slots. No items were added.",
         ));
     }
+    let durability = PlayerInventory::uses_equipment_data(model)
+        .ok_or(invalid)?
+        .then(|| model.max_durability(0) as i32);
     let mut left = quantity;
     for slot in &slots {
         let amount = left.min(stack as i32);
@@ -102,7 +105,7 @@ async fn grant(tx: &mut Tx<'_>, server: i32, id: i32, item: i32, quantity: i32) 
         .bind(item)
         .bind(*slot)
         .bind(amount as i16)
-        .bind(model.max_durability(0) as i32)
+        .bind(durability)
         .execute(&mut **tx)
         .await?;
         left -= amount;

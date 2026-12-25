@@ -272,7 +272,52 @@ async fn run(options: PgConnectOptions, schema: String, tasks: TaskCreator) {
     let (balances, final_rows) = snapshot(&check).await;
     assert_eq!(balances, [215, 435]);
     assert_eq!(final_rows, rows);
+    trade_arrows_after_login(&check, ids).await;
     check.close().await;
+}
+
+// A premium consumable outside the offer may have legacy zero durability.
+// Rebuild both bags through the same item conversion used by world join.
+async fn trade_arrows_after_login(db: &PgPool, ids: [Entity; 2]) {
+    use crate::comp::inventory::PlayerInventory;
+    use silkroad_protocol::inventory::InventoryOperationRequest;
+
+    db.execute(
+        "INSERT INTO character_items(id,character_id,slot,item_obj_id,amount,upgrade_level,variance,durability)
+         VALUES (401,22,29,22605,1,0,0,0), (402,11,35,62,250,0,NULL,NULL)",
+    )
+    .await
+    .unwrap();
+    let persistence = CharacterPersistence::new(db.clone());
+    let mut bags = [Inventory::new(49), Inventory::new(49)];
+    for (i, name) in ["TradeLeft", "TradeRight"].iter().enumerate() {
+        let loaded = persistence
+            .world_join(CharacterOwner { user_id: 101 + i as i32, server_id: 5 }, name)
+            .await
+            .unwrap();
+        for row in loaded.items {
+            let reference = crate::world::packed_test_items().find_id(row.reference_id).unwrap();
+            let item = PlayerInventory::stored_item(reference, &row).unwrap();
+            bags[i].set_item(slot(row.slot), item).unwrap();
+        }
+    }
+    let mut sessions = start(ids);
+    sessions
+        .offer_request(ids[1], 85, &bags[1], 215, &InventoryOperationRequest::OfferItem { inventory_slot: 35 })
+        .unwrap();
+    let ticket = sign(&mut sessions, ids);
+    let plan = || ticket.prepare(parties(ids, &bags, [435, 215])).unwrap();
+    // Keep rejecting real changes, even in the slot outside the offer.
+    db.execute("UPDATE character_items SET durability=1 WHERE id=401").await.unwrap();
+    assert!(matches!(plan().commit(db).await, Err(CommitError::Stale)));
+    db.execute("UPDATE character_items SET durability=0 WHERE id=401").await.unwrap();
+    plan().commit(db).await.unwrap();
+    assert!(matches!(plan().commit(db).await, Err(CommitError::Stale)));
+    let (gold, rows) = snapshot(db).await;
+    assert_eq!(gold, [215, 435]);
+    assert!(rows.contains(&(401, 22, 29, 22605, 1, 0, Some(0), Some(0))));
+    assert!(rows.contains(&(402, 22, 17, 62, 250, 0, None, None)));
+    assert_eq!(rows.iter().filter(|r| r.3 == 62).map(|r| r.4).sum::<i16>(), 330);
 }
 
 async fn queued_gold(db: &PgPool, tasks: &TaskCreator, ids: [Entity; 2], applied: [Outcome; 2]) {

@@ -258,18 +258,21 @@ impl PlayerInventory {
         })
     }
 
+    pub(crate) fn uses_equipment_data(ref_data: &RefItemData) -> Option<bool> {
+        let ObjectType::Item(kind) = ObjectType::from_type_id(&ref_data.common.type_id)? else {
+            return None;
+        };
+        Some(matches!(kind, ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Trade(_)))
+    }
+
     fn item_type_data_for(ref_data: &RefItemData, item: &CharacterWorldItem) -> Option<ItemTypeData> {
-        let obj_type = ObjectType::from_type_id(&ref_data.common.type_id)?;
-        if let ObjectType::Item(item_type) = obj_type {
-            Some(match item_type {
-                ObjectItem::Equippable(_) | ObjectItem::Pet(_) | ObjectItem::Trade(_) => ItemTypeData::Equipment {
-                    durability: item.durability,
-                    upgrade_level: item.upgrade_level,
-                },
-                _ => ItemTypeData::Consumable { amount: item.amount },
+        if Self::uses_equipment_data(ref_data)? {
+            Some(ItemTypeData::Equipment {
+                durability: item.durability,
+                upgrade_level: item.upgrade_level,
             })
         } else {
-            None
+            Some(ItemTypeData::Consumable { amount: item.amount })
         }
     }
 

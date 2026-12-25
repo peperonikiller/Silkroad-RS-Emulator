@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const text = (id, value) => { $(id).textContent = value ?? "—"; };
-// Strip obsolete shortcut URLs. Keep the new, per-run key only in memory.
+// Strip obsolete shortcut URLs. Keep the signed-in session only in this tab's memory.
 if (/^#[a-f0-9]{64}$/.test(location.hash)) history.replaceState(null, "", "/");
 let key;
 let admin = false;
@@ -21,7 +21,7 @@ async function api(path, method = "GET", value) {
         method, headers, body: JSON.stringify(value), redirect: "error",
         signal: AbortSignal.timeout(path === "restart" ? 235000 : 35000),
     });
-    if (res.status === 401) key = null;
+    if (res.status === 401 && key) location.replace("/");
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || "Request failed.");
     return result;
@@ -144,22 +144,52 @@ $("composer").onsubmit = async event => {
         controls();
     }
 };
+$("login").onsubmit = async event => {
+    event.preventDefault();
+    if ($("signIn").disabled) return;
+    $("signIn").disabled = true;
+    text("loginError", "");
+    try {
+        const session = await api("local-session", "POST", {
+            username: $("username").value, password: $("password").value,
+        });
+        key = session.key;
+        text("role", session.username);
+        $("loginPanel").hidden = true;
+        $("logout").hidden = false;
+        $("dashboard").hidden = false;
+        refresh();
+    } catch (error) {
+        text("loginError", error.message);
+        $("password").focus();
+    } finally {
+        $("password").value = "";
+        $("signIn").disabled = false;
+    }
+};
+$("logout").onclick = async () => {
+    $("dashboard").hidden = true;
+    $("logout").disabled = true;
+    try { await api("logout", "POST"); }
+    finally { location.replace("/"); }
+};
+window.addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+});
 async function connect() {
     try {
-        if (!key) key = (await api("local-session", "POST")).key;
-        if (!revision) await loadSettings();
+        await loadSettings();
         admin = true;
     } catch (error) {
         admin = false;
         text("access", error.message + " Retrying…");
     }
     controls();
-    text("role", admin ? "Administrator" : "Connecting");
     $("access").hidden = admin;
     $("tuning").hidden = !admin;
 }
 async function refresh() {
-    if (!admin || !key) await connect();
+    if (!admin) await connect();
     // Polling must not reset edited fields or replay a notice after a restart.
     try {
         const result = await api("overview");
@@ -167,10 +197,6 @@ async function refresh() {
         remoteRestart = !!result.agent?.restarting;
         if (result.schedule) showSchedule(result.schedule);
         showStatus(current);
-        if (!result.admin && key) {
-            key = null;
-            await connect();
-        }
     } catch { current = null; showStatus(null); }
     updateControls();
     setTimeout(refresh, 5000);
@@ -440,4 +466,3 @@ $("grant").onsubmit = e => {
     changePlayer({ kind: "Give", item: item.id, quantity }, "Give " + quantity + " × " + item.name + " (#" + item.id +
         ")?\n" + item.code + "\n\nRequires " + Math.ceil(quantity / item.stack) + " empty inventory slot(s).");
 };
-refresh();
