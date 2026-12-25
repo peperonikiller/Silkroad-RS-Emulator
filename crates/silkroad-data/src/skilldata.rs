@@ -118,6 +118,11 @@ impl DataEntry for RefSkillData {
 }
 
 impl RefSkillData {
+    /// Kinds 8 to 10 of `att` are magical damage.
+    pub fn is_magical_attack(&self) -> bool {
+        self.params.iter().any(|p| matches!(p, SkillParam::Attack { kind: 8..=10, .. }))
+    }
+
     /// Sustained Grass Walk ranks can be activated during travel. The same
     /// Lightning tree also contains targeted teleports, which move separately.
     pub fn is_grass_walk_speed_buff(&self) -> bool {

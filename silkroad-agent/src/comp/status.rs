@@ -1,8 +1,40 @@
-use crate::game::alchemy::stones::BlueBonuses;
+use crate::{game::alchemy::stones::BlueBonuses, sync::Update};
 use bevy::prelude::*;
-use silkroad_data::itemdata::RefItemData;
+use silkroad_data::{itemdata::RefItemData, skilldata::RefSkillData};
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
 use silkroad_game_base::{BadStatusState, BadStatusType, CombatStatModifiers, Stats};
+use silkroad_protocol::world::BuffAdded;
+
+/// Time left of a buff that stays until something ends it.
+pub(crate) const ENDLESS: u32 = u32::MAX;
+
+/// The caster pays for this buff again when the time is over.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Upkeep {
+    pub left_ms: u32,
+}
+
+/// Where a buff comes from. Buffs that nobody asks about leave it empty.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Origin {
+    pub caster: u32,
+    pub skill: Option<&'static RefSkillData>,
+    /// On the caster of a skill that stays on.
+    pub upkeep: Option<Upkeep>,
+    /// Token of the song or dance of another player that gives this effect.
+    pub source: Option<u32>,
+}
+
+impl std::fmt::Debug for Origin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Origin")
+            .field("caster", &self.caster)
+            .field("skill", &self.skill.map(|skill| skill.ref_id))
+            .field("upkeep", &self.upkeep)
+            .field("source", &self.source)
+            .finish()
+    }
+}
 
 /// Active skill buff or weapon imbue on an entity (Player or Monster).
 #[derive(Clone, Debug)]
@@ -10,6 +42,7 @@ pub(crate) struct ActiveSkillBuff {
     pub skill_id: u32,
     pub group_id: u32,
     pub token: u32,
+    pub origin: Origin,
     pub buff_interference: u32,
     pub remaining_ms: u32,
     pub mods: CombatStatModifiers,
@@ -20,6 +53,23 @@ pub(crate) struct ActiveSkillBuff {
     pub is_berserk: bool,
     pub bonus_hp: u32,
     pub bonus_mp: u32,
+}
+
+impl ActiveSkillBuff {
+    pub(crate) fn added(&self, bearer: u32) -> BuffAdded {
+        BuffAdded {
+            entity: bearer,
+            skill_id: self.skill_id,
+            token: self.token,
+            own: self.origin.caster == bearer,
+            remaining_ms: (self.remaining_ms != ENDLESS).then_some(self.remaining_ms),
+        }
+    }
+
+    /// Tells the bearer and everybody who sees them.
+    pub(crate) fn shown_on(&self, entity: Entity, bearer: u32) -> Update {
+        Update::update_all(entity, self.added(bearer))
+    }
 }
 
 /// Unified BadStatus (25-slot debuffs/DoTs/CC) + Active Skill Buffs/Imbues component
@@ -98,11 +148,13 @@ impl ActiveStatusEffects {
     }
 
     /// Cancels a buff matching either `skill_id` or `token` (used by `0x7074 CancelBuff`).
+    /// The song of another player ends with that player, or by walking away.
     pub(crate) fn cancel_buff(&mut self, ref_id_or_token: u32) -> Option<ActiveSkillBuff> {
         let pos = self
             .buffs
             .iter()
             .position(|b| (b.skill_id == ref_id_or_token || b.token == ref_id_or_token)
+                && b.origin.source.is_none()
                 && !self.curses.iter().any(|&(token, _)| token == b.token))?;
         Some(self.buffs.remove(pos))
     }
@@ -115,7 +167,9 @@ impl ActiveStatusEffects {
         let mut expired = Vec::new();
         let mut idx = 0;
         while idx < self.buffs.len() {
-            if self.buffs[idx].remaining_ms <= elapsed_ms {
+            if self.buffs[idx].remaining_ms == ENDLESS {
+                idx += 1;
+            } else if self.buffs[idx].remaining_ms <= elapsed_ms {
                 expired.push(self.buffs.remove(idx));
             } else {
                 self.buffs[idx].remaining_ms -= elapsed_ms;
@@ -156,6 +210,8 @@ impl ActiveStatusEffects {
             }
             mods.berserk_bonus += buff.mods.berserk_bonus;
             mods.shot_range += buff.mods.shot_range;
+            mods.mp_saving_pct = mods.mp_saving_pct.max(buff.mods.mp_saving_pct);
+            mods.heal_received_pct = mods.heal_received_pct.max(buff.mods.heal_received_pct);
         }
         self.bad_status.apply_modifiers(&mut mods);
         mods
@@ -188,6 +244,12 @@ impl ActiveStatusEffects {
 
     pub(crate) fn active_imbue(&self) -> Option<&ActiveSkillBuff> {
         self.buffs.iter().find(|b| b.is_imbue)
+    }
+
+    /// Damage of this kind that is left. Each absorption counts on its own.
+    pub(crate) fn after_absorption(&self, damage: u32, magical: bool) -> u32 {
+        let share = |mods: &CombatStatModifiers| if magical { mods.absorb_magical_pct } else { mods.absorb_physical_pct };
+        self.buffs.iter().fold(damage as f32, |left, buff| left * (1.0 - share(&buff.mods).min(100.0) / 100.0)).round() as u32
     }
 
     pub(crate) fn snow_shield_pct(&self) -> f32 {

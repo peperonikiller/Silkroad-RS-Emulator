@@ -110,6 +110,7 @@ fn cursed(kind: BadStatusType, amount: u32) -> ActiveStatusEffects {
 fn buffed(mods: CombatStatModifiers) -> ActiveStatusEffects {
     let mut status = ActiveStatusEffects::default();
     status.passives.push(ActiveSkillBuff {
+        origin: Default::default(),
         skill_id: 1, group_id: 1, token: 1, buff_interference: 0, remaining_ms: 1_000, mods, imbue_min: 0,
         imbue_max: 0, imbue_status: None, is_imbue: false, is_berserk: false, bonus_hp: 0, bonus_mp: 0,
     });

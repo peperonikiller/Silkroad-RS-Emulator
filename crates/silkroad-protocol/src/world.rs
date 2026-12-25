@@ -689,7 +689,26 @@ impl EntityState {
     }
 }
 
-#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
+/// Skills whose buff carries one more byte: did its bearer cast it? The 1.696
+/// client reads that byte in B0BD (00DCDA90) and in the buff list of a spawn
+/// (009DF1F0) when the skill has the parameter `efta`. These are the songs and
+/// dances of the bard and the group recovery of the cleric.
+const ROLE_SKILLS: [std::ops::RangeInclusive<u32>; 15] = [
+    9746..=9766, 9777..=9785, 9932..=9969, 10228..=10241, 36767..=36782,
+    36803..=36824, 37128..=37129, 37132..=37133, 37136..=37137, 37140..=37141,
+    37144..=37145, 37148..=37149, 37152..=37153, 37156..=37157, 37168..=37170,
+];
+
+pub fn buff_has_role(skill_id: u32) -> bool {
+    ROLE_SKILLS.iter().any(|range| range.contains(&skill_id))
+}
+
+/// The client only compares the byte with 1. Without the byte it assumes 2.
+const OWN_BUFF: u8 = 1;
+const RECEIVED_BUFF: u8 = 2;
+
+/// One buff of somebody who comes into sight.
+#[derive(Clone, Copy, Debug)]
 pub struct ActiveBuffData {
     pub id: u32,
     pub token: u32,
@@ -701,9 +720,86 @@ impl ActiveBuffData {
     }
 }
 
-/// The v657 B0BD layout for a timed item buff with cbuf/dura/hste descriptors.
+impl ByteSize for ActiveBuffData {
+    fn byte_size(&self) -> usize {
+        8 + usize::from(buff_has_role(self.id))
+    }
+}
+
+impl Serialize for ActiveBuffData {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.id.write_to(writer, ctx)?;
+        self.token.write_to(writer, ctx)?;
+        if buff_has_role(self.id) {
+            // The client itself writes 2 into the list of another character (00DDE3E2).
+            RECEIVED_BUFF.write_to(writer, ctx)?;
+        }
+        Ok(())
+    }
+}
+
+impl Deserialize for ActiveBuffData {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        let buff = Self::new(u32::read_from(reader, ctx)?, u32::read_from(reader, ctx)?);
+        if buff_has_role(buff.id) {
+            u8::read_from(reader, ctx)?;
+        }
+        Ok(buff)
+    }
+}
+
+/// B0BD as the 1.696 client reads it (00DCDA90): the role byte only for the
+/// skills above, and the time left only with timer mode 0.
 #[cfg(feature = "v657")]
-#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[derive(Clone, Copy, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0xB0BD)]
+pub struct BuffAdded {
+    pub entity: u32,
+    pub skill_id: u32,
+    pub token: u32,
+    /// The bearer cast it. Written only for skills with a role byte.
+    pub own: bool,
+    /// Milliseconds, or `None` for a buff that lasts until it is switched off.
+    pub remaining_ms: Option<u32>,
+}
+
+#[cfg(feature = "v657")]
+impl ByteSize for BuffAdded {
+    fn byte_size(&self) -> usize {
+        13 + usize::from(buff_has_role(self.skill_id)) + self.remaining_ms.map_or(0, |_| 4)
+    }
+}
+
+#[cfg(feature = "v657")]
+impl Serialize for BuffAdded {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        for word in [self.entity, self.skill_id, self.token] {
+            word.write_to(writer, ctx)?;
+        }
+        if buff_has_role(self.skill_id) {
+            (if self.own { OWN_BUFF } else { RECEIVED_BUFF }).write_to(writer, ctx)?;
+        }
+        u8::from(self.remaining_ms.is_none()).write_to(writer, ctx)?;
+        self.remaining_ms.map_or(Ok(()), |left| left.write_to(writer, ctx))
+    }
+}
+
+#[cfg(feature = "v657")]
+impl Deserialize for BuffAdded {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        let (entity, skill_id) = (u32::read_from(reader, ctx)?, u32::read_from(reader, ctx)?);
+        let token = u32::read_from(reader, ctx)?;
+        let own = buff_has_role(skill_id) && u8::read_from(reader, ctx)? == OWN_BUFF;
+        let timed = u8::read_from(reader, ctx)? == 0;
+        let remaining_ms = if timed { Some(u32::read_from(reader, ctx)?) } else { None };
+        Ok(Self { entity, skill_id, token, own, remaining_ms })
+    }
+}
+
+/// The same packet for a buff that runs out. It is also what a reader of B0BD
+/// gets: an endless buff arrives with timer mode 1 and no time left.
+#[cfg(feature = "v657")]
+#[derive(Clone, Copy, Packet, Debug)]
 #[packet(opcode = 0xB0BD)]
 pub struct TimedItemBuffAdded {
     pub entity: u32,
@@ -713,6 +809,42 @@ pub struct TimedItemBuffAdded {
     /// Remaining duration in milliseconds (`0` = full duration).
     /// `sro_client.exe` computes `elapsed = total_ms - remaining_ms` when non-zero.
     pub remaining_ms: u32,
+}
+
+#[cfg(feature = "v657")]
+impl From<TimedItemBuffAdded> for BuffAdded {
+    fn from(buff: TimedItemBuffAdded) -> Self {
+        let TimedItemBuffAdded { entity, skill_id, token, timer_mode, remaining_ms } = buff;
+        Self { entity, skill_id, token, own: false, remaining_ms: (timer_mode == 0).then_some(remaining_ms) }
+    }
+}
+
+#[cfg(feature = "v657")]
+impl ByteSize for TimedItemBuffAdded {
+    fn byte_size(&self) -> usize {
+        BuffAdded::from(*self).byte_size()
+    }
+}
+
+#[cfg(feature = "v657")]
+impl Serialize for TimedItemBuffAdded {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        BuffAdded::from(*self).write_to(writer, ctx)
+    }
+}
+
+#[cfg(feature = "v657")]
+impl Deserialize for TimedItemBuffAdded {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        let BuffAdded { entity, skill_id, token, remaining_ms, .. } = BuffAdded::read_from(reader, ctx)?;
+        Ok(Self {
+            entity,
+            skill_id,
+            token,
+            timer_mode: remaining_ms.is_none().into(),
+            remaining_ms: remaining_ms.unwrap_or(0),
+        })
+    }
 }
 
 #[cfg(feature = "v657")]
@@ -1414,6 +1546,68 @@ mod tests {
         bytes.clear();
         SingleBuffRemoved { count: 1, token: 123 }.write_to(&mut bytes, &context).unwrap();
         assert_eq!(bytes.as_ref(), &[1, 123, 0, 0, 0]);
+    }
+
+    /// Reads B0BD in the order of 00DCDA90 and returns (role, timer mode, time left).
+    #[cfg(feature = "v657")]
+    fn as_the_client_reads(bytes: &[u8]) -> (Option<u8>, u8, Option<u32>) {
+        let skill = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        let (role, rest) = if buff_has_role(skill) { (Some(bytes[12]), &bytes[13..]) } else { (None, &bytes[12..]) };
+        let left = (rest[0] == 0).then(|| u32::from_le_bytes(rest[1..5].try_into().unwrap()));
+        assert_eq!(rest.len(), if left.is_some() { 5 } else { 1 }, "bytes left over or missing");
+        (role, rest[0], left)
+    }
+
+    #[cfg(feature = "v657")]
+    #[test]
+    fn songs_tell_the_client_whose_they_are_and_endless_buffs_have_no_time() {
+        let context = SerdeContext::default();
+        // skill, own, time left, bytes behind the token
+        for (skill_id, own, remaining_ms, tail) in [
+            (9746, true, None, vec![1, 1]),
+            (9746, false, None, vec![2, 1]),
+            (10228, true, Some(300_000), vec![1, 0, 0xe0, 0x93, 4, 0]),
+            (10228, false, Some(300_000), vec![2, 0, 0xe0, 0x93, 4, 0]),
+            (1168, true, None, vec![1]),
+            (7212, true, Some(300_000), vec![0, 0xe0, 0x93, 4, 0]),
+        ] {
+            let sent = BuffAdded { entity: 1, skill_id, token: 3, own, remaining_ms };
+            let mut bytes = BytesMut::new();
+            sent.write_to(&mut bytes, &context).unwrap();
+            assert_eq!((&bytes[12..], sent.byte_size()), (&tail[..], bytes.len()), "{skill_id}");
+            let (role, _, left) = as_the_client_reads(&bytes);
+            assert_eq!((role, left), (buff_has_role(skill_id).then_some(if own { 1 } else { 2 }), remaining_ms));
+            let read = TimedItemBuffAdded::read_from(&mut Cursor::new(&bytes), &context).unwrap();
+            assert_eq!((read.skill_id, read.token), (skill_id, 3));
+            assert_eq!((read.timer_mode, read.remaining_ms), (remaining_ms.is_none().into(), remaining_ms.unwrap_or(0)));
+        }
+    }
+
+    /// Without the role byte the client takes the timer mode for the role and
+    /// the low byte of the time left for the timer mode.
+    #[cfg(feature = "v657")]
+    #[test]
+    fn a_song_without_the_role_byte_was_misread() {
+        let left = 30_000u32.to_le_bytes();
+        let old = [&[1, 0, 0, 0, 0x12, 0x26, 0, 0, 3, 0, 0, 0, 0][..], &left].concat();
+        assert!(buff_has_role(9746));
+        assert_eq!((old[12], old[13]), (0, 0x30), "role 0, timer mode 0x30: no time is read");
+    }
+
+    #[test]
+    fn a_spawn_lists_songs_with_their_role_byte() {
+        let context = SerdeContext::default();
+        let mut bytes = BytesMut::new();
+        for (id, token) in [(9746, 5), (7212, 6)] {
+            let buff = ActiveBuffData::new(id, token);
+            let before = bytes.len();
+            buff.write_to(&mut bytes, &context).unwrap();
+            assert_eq!(bytes.len() - before, buff.byte_size());
+        }
+        assert_eq!(bytes.as_ref(), [0x12, 0x26, 0, 0, 5, 0, 0, 0, 2, 0x2c, 0x1c, 0, 0, 6, 0, 0, 0]);
+        let mut rest = Cursor::new(&bytes);
+        let read: Vec<_> = (0..2).map(|_| ActiveBuffData::read_from(&mut rest, &context).unwrap()).map(|b| (b.id, b.token)).collect();
+        assert_eq!(read, [(9746, 5), (7212, 6)]);
     }
 
     #[test]

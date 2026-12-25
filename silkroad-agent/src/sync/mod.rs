@@ -21,7 +21,7 @@ use silkroad_protocol::movement::{EntityMovementInterrupt, PlayerMovementRespons
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
     CharacterEquipmentRemove, CharacterEquipmentUpdate, CharacterPointsUpdate, EntityBarsUpdate, EntityUpdateState,
-    LevelUpEffect, PlayerPickupAnimation, SingleBuffRemoved, TimedItemBuffAdded,
+    LevelUpEffect, PlayerPickupAnimation, SingleBuffRemoved, TimedItemBuffAdded, BuffAdded,
 };
 use skrillax_stream::stream::DynamicPacket;
 use std::sync::{mpsc, Mutex};
@@ -92,6 +92,7 @@ pub(crate) enum SelfUpdate {
     PerformActionResponse(PerformActionResponse),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
     TimedItemBuffAdded(TimedItemBuffAdded),
+    BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
     FreePvpReply(FreePvpReply),
     CountdownStart(CountdownStart),
@@ -118,6 +119,7 @@ impl Into<DynamicPacket> for SelfUpdate {
             SelfUpdate::PerformActionResponse(p) => p.into(),
             SelfUpdate::ChangeSpeed(p) => p.into(),
             SelfUpdate::TimedItemBuffAdded(p) => p.into(),
+            SelfUpdate::BuffAdded(p) => p.into(),
             SelfUpdate::SingleBuffRemoved(p) => p.into(),
             SelfUpdate::FreePvpReply(p) => p.into(),
             SelfUpdate::CountdownStart(p) => p.into(),
@@ -140,6 +142,7 @@ pub(crate) enum OtherUpdate {
     SkillRelease(SkillRelease),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
     TimedItemBuffAdded(TimedItemBuffAdded),
+    BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
     FreePvpReply(FreePvpReply),
     CountdownStart(CountdownStart),
@@ -161,6 +164,7 @@ impl Into<DynamicPacket> for OtherUpdate {
             OtherUpdate::SkillRelease(p) => p.into(),
             OtherUpdate::ChangeSpeed(p) => p.into(),
             OtherUpdate::TimedItemBuffAdded(p) => p.into(),
+            OtherUpdate::BuffAdded(p) => p.into(),
             OtherUpdate::SingleBuffRemoved(p) => p.into(),
             OtherUpdate::FreePvpReply(p) => p.into(),
             OtherUpdate::CountdownStart(p) => p.into(),

@@ -4,6 +4,7 @@ use super::*;
 use crate::game::{
     party::Parties,
     pulses::{Cycle, Pulses},
+    toggles,
     revival::Restore,
 };
 use silkroad_data::skilldata::{RefSkillData, TargetOption as T};
@@ -19,6 +20,10 @@ fn permitted(flags: &T, requires: bool, same: bool, grouped: bool) -> bool {
     } else {
         flags.contains(T::ALLY) || grouped && flags.contains(T::PARTY)
     }
+}
+/// Radius and most members of a skill for the party.
+pub(in crate::game) fn party_area(skill: &RefSkillData) -> Option<(u16, u8)> {
+    area(skill).map(|(radius, limit, _)| (radius, limit))
 }
 fn area(skill: &RefSkillData) -> Option<(u16, u8, u32)> {
     skill.params.iter().find_map(|p| match *p {
@@ -92,6 +97,11 @@ impl Cast {
         if hp.is_dead() || id.unique_id != self.target {
             return Err(invalid);
         }
+        // It starts on its caster. The members in reach follow from there.
+        if toggles::upkeep(self.skill).is_some() {
+            let refusal = actors.get(actor).ok().and_then(|(_, _, _, _, _, _, _, status, ..)| toggles::refusal(self.skill, status));
+            return refusal.map_or(Ok(vec![(actor, 100)]), Err);
+        }
         let (Ok(from), Ok(center)) = (positions.get(actor), positions.get(self.main)) else {
             return Err(invalid);
         };
@@ -138,6 +148,14 @@ impl Cast {
         pulses: &mut Pulses,
     ) {
         let skill = self.skill;
+        let caster = actors.get(actor).map_or(0, |(_, id, ..)| id.unique_id);
+        if toggles::upkeep(skill).is_some() {
+            if let Ok((_, id, _, _, _, hp, mp, mut status, ..)) = actors.get_mut(actor) {
+                let limits = (hp.max_health, mp.map_or(0, |mp| mp.max_mana));
+                toggles::start(actor, id.unique_id, skill, &mut status, toggles::next_token(ids), limits, collector);
+            }
+            return;
+        }
         let cycle = Cycle::new(skill);
         let timed = skill
             .params
@@ -165,7 +183,7 @@ impl Cast {
                         };
                         let h = points(hp_abs, hp_percentage, hp.max_health);
                         if h > 0 {
-                            hp.regenerate(h);
+                            hp.regenerate(toggles::heal_received(&status, h));
                         }
                         if let Some(m) = mp.as_mut() {
                             let gain = points(mp_abs, mp_percentage, m.max_mana);
@@ -186,10 +204,11 @@ impl Cast {
                     0 => ids.next(),
                     id => id,
                 };
-                let buff = build_skill_buff(skill, token, hp.max_health, mp.as_deref().map_or(0, |m| m.max_mana));
+                let mut buff = build_skill_buff(skill, token, hp.max_health, mp.as_deref().map_or(0, |m| m.max_mana));
                 if let Some(c) = &cycle {
                     pulses.heal(actor, e, scale, token, buff.remaining_ms, c);
                 }
+                buff.origin.caster = caster;
                 apply_buff(e, entity.unique_id, &mut status, buff, collector);
             }
         }

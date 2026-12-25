@@ -173,6 +173,7 @@ pub(crate) fn handle_damage(
         let mut any_knockdown = false;
         let mut hit_parts = Vec::with_capacity(damage_event.hits.len().max(1));
 
+        let magical = damage_event.attack.skill.is_magical_attack();
         for hit in &damage_event.hits {
             if health.is_dead() {
                 hit_parts.push(SkillPartDamage::Default(DamageValue::new(DamageKind::Standard, 0)));
@@ -184,6 +185,7 @@ pub(crate) fn handle_damage(
                 hit.amount
             };
 
+            let raw_amount = target_status.after_absorption(raw_amount, magical);
             let amount = if raw_amount > 0 {
                 let snow_pct = target_status.snow_shield_pct();
                 if snow_pct > 0.0 {
@@ -258,6 +260,10 @@ pub(crate) fn handle_damage(
         // Only HP that was actually lost counts. Overkill would inflate the last hitter's EXP share.
         let removed = hp_before.saturating_sub(health.current_health);
         receiver.record_damage_with_threat(attacker_entity.unique_id, u64::from(removed), damage_event.threat_pct);
+
+        if !indirect && removed > 0 && !health.is_dead() {
+            super::toggles::was_hit(damage_event.target.0, &mut target_status, &collector);
+        }
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets
         if !indirect && any_non_blocked && !health.is_dead() {
@@ -370,6 +376,11 @@ pub(crate) fn handle_damage(
             });
             controller.clear();
             controller.push(Transition::force(AgentState::Dead));
+        }
+        if !indirect && !secondary && attacker_is_player {
+            if let Ok((_, _, _, _, mut status, ..)) = entities.get_mut(damage_event.source.0) {
+                super::toggles::attacked_somebody(damage_event.source.0, &mut status, &collector);
+            }
         }
         // Bard damage transfer only credits actual HP loss, excluding overkill and shields.
         if removed > 0 && damage_event.attack.skill.directed_damage().is_some() {

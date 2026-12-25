@@ -228,6 +228,12 @@ pub enum PerformActionError {
     Untargetable,
     #[silkroad(value = 0x13)]
     InsufficientHP,
+    /// "Can only be used within music play area" (client 00CDD5A0, code 0x3032).
+    #[silkroad(value = 0x32)]
+    NoMusic,
+    /// "It can be used only while a player plays music" (code 0x3057).
+    #[silkroad(value = 0x57)]
+    NoOwnMusic,
 }
 
 #[derive(Serialize, ByteSize, Deserialize, Clone, Debug)]

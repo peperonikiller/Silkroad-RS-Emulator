@@ -5,7 +5,6 @@ use crate::event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDef
 use crate::ext::ActionIdCounter;
 use bevy::prelude::*;
 use rand::RngExt;
-use silkroad_data::skilldata::SkillParam;
 use silkroad_game_base::Reflection;
 
 /// Runs before the damage is applied, so that a returned hit can only follow a
@@ -32,14 +31,16 @@ pub(super) fn reflect(
         }
         let (Ok((victim, here, health, status)), Ok((attacker, there, ..))) =
             (fighters.get(event.target.0), fighters.get(event.source.0)) else { continue };
-        let dealt: u32 = event.hits.iter().filter(|hit| !hit.is_blocked).map(|hit| hit.amount).sum();
+        let magical = event.attack.skill.is_magical_attack();
+        // Only what arrives goes back.
+        let dealt: u32 = event.hits.iter().filter(|hit| !hit.is_blocked)
+            .map(|hit| status.after_absorption(hit.amount, magical)).sum();
         if dealt == 0 || health.is_dead() || dealt >= health.current_health
             || *victim != event.target.1 || *attacker != event.source.1
             || !allowed.allowed(event.source.0, event.target.0)
         {
             continue;
         }
-        let magical = event.attack.skill.params.iter().any(|p| matches!(p, SkillParam::Attack { kind: 8..=10, .. }));
         let distance = here.distance_to(there);
         for reflection in status.buffs.iter().chain(&status.passives).filter_map(|buff| buff.mods.reflect) {
             let amount = returned(&reflection, dealt, magical, distance);

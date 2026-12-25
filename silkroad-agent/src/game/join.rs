@@ -121,13 +121,7 @@ pub(crate) fn load_finished(
         // A world reset clears the local timers. Reuse the live tokens and time left,
         // including any resurrection follow-up added after consent.
         for buff in &status.buffs {
-            client.send(TimedItemBuffAdded {
-                entity: game_entity.unique_id,
-                skill_id: buff.skill_id,
-                token: buff.token,
-                timer_mode: 0,
-                remaining_ms: buff.remaining_ms,
-            });
+            client.send(buff.added(game_entity.unique_id));
         }
         if let Some(flower) = buffs.flower_buff.as_ref().filter(|b| b.expires_at > game_time.elapsed()) {
             client.send(TimedItemBuffAdded {

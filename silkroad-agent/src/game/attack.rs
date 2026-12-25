@@ -1,6 +1,6 @@
 use crate::comp::inventory::PlayerInventory;
 use bevy::prelude::Entity;
-use crate::comp::{GameEntity, Health, Mana};
+use crate::comp::{status::ActiveStatusEffects, GameEntity, Health, Mana};
 use crate::world::WorldData;
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
 use silkroad_definitions::type_id::{
@@ -134,6 +134,14 @@ impl Cost {
             mp: skill.consumed_mp,
             ammo,
         }
+    }
+
+    /// The MP after everything that makes skills cheaper for this fighter.
+    pub(crate) fn reduced(mut self, status: Option<&ActiveStatusEffects>, skill: &RefSkillData) -> Self {
+        if let Some(status) = status {
+            self.mp = super::toggles::mp_cost(status, skill, self.mp);
+        }
+        self
     }
 
     pub(crate) fn uses_ammo(self) -> bool {

@@ -34,6 +34,7 @@ use tracing::warn;
 
 #[path="support.rs"]
 mod support;
+pub(super) use support::party_area;
 #[cfg(test)]
 #[path="action_tests.rs"]
 mod tests;
@@ -61,10 +62,7 @@ enum Support { Players(support::Cast), Revive(super::revival::Cast) }
 
 fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
               buff: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
-    let packet = TimedItemBuffAdded {
-        entity: source, skill_id: buff.skill_id, token: buff.token,
-        timer_mode: 0, remaining_ms: buff.remaining_ms,
-    };
+    let packet = buff.added(source);
     for token in status.add_or_replace_buff(buff) {
         collector.send_update(Update::update_all(actor, SingleBuffRemoved { count: 1, token }));
     }
@@ -455,7 +453,7 @@ pub(crate) fn handle_action(
                 }
                 let mut result = ActionType::None;
                 let (caster, resolved_target_uid) = {
-                    let Ok((Some(client), game_entity, mind, _, Some(_), mut health, mut mana, status, _, queue)) =
+                    let Ok((Some(client), game_entity, mind, _, Some(_), mut health, mut mana, mut status, _, queue)) =
                         actors.get_mut(event.player)
                     else {
                         continue;
@@ -483,8 +481,9 @@ pub(crate) fn handle_action(
                         };
                         Some(dest)
                     } else { None };
-                    if skill.consumed_mp > 0
-                        && !mana.as_ref().is_some_and(|mana| mana.current_mana >= skill.consumed_mp)
+                    let price = super::toggles::mp_cost(&status, skill, skill.consumed_mp);
+                    if price > 0
+                        && !mana.as_ref().is_some_and(|mana| mana.current_mana >= price)
                     {
                         client.reject_action(PerformActionError::InsufficientMP);
                         continue;
@@ -497,9 +496,10 @@ pub(crate) fn handle_action(
                         }
                         continue;
                     }
-                    if let Some(mana) = mana.as_mut().filter(|_| skill.consumed_mp > 0) {
-                        mana.spend(skill.consumed_mp);
+                    if let Some(mana) = mana.as_mut().filter(|_| price > 0) {
+                        mana.spend(price);
                     }
+                    super::toggles::used_another_skill(event.player, &mut status, &collector);
                     if skill.consumed_hp > 0 {
                         health.reduce(skill.consumed_hp);
                     }

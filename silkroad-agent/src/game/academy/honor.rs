@@ -89,6 +89,7 @@ fn buff(id: u32, token: u32) -> ActiveSkillBuff {
         skill_id: id,
         group_id: group(id),
         token,
+        origin: Default::default(),
         buff_interference: 0,
         remaining_ms: 86_400_000,
         mods,

@@ -19,6 +19,10 @@ pub const SLOWED_SPEED_SHARE: f32 = 0.65;
 /// everybody has the mastery percentage already. Half of the passive goes on top.
 pub const PASSIVE_ATTACK_SHARE: f32 = 0.5;
 
+/// How often the reach of a song or dance is measured. The client only knows
+/// the radius. A shorter time would make the icon of a member on the edge flicker.
+pub const PARTY_AURA_CHECK_MS: u32 = 1_000;
+
 /// Returns what to multiply an attack by that already contains the mastery.
 pub fn passive_attack_factor(mastery_level: u8, passive_pct: f32) -> f32 {
     1.0 + passive_pct * PASSIVE_ATTACK_SHARE / (100.0 + f32::from(mastery_level))
