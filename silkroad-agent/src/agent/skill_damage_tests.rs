@@ -29,6 +29,7 @@ fn mob(level: u8) -> &'static RefCharacterData {
 pub(super) struct Fighter {
     level: Leveled,
     points: StatPoints,
+    mastery: MasteryKnowledge,
     bag: PlayerInventory,
     id: GameEntity,
     pub status: ActiveStatusEffects,
@@ -60,6 +61,7 @@ impl Fighter {
         Self {
             level: Leveled::new(level, level),
             points,
+            mastery: MasteryKnowledge::new(&[(1, level)]),
             bag,
             id: GameEntity { unique_id: 1, ref_id: 14875 },
             status: ActiveStatusEffects::default(),
@@ -69,7 +71,8 @@ impl Fighter {
     pub fn hits(&self, skill: &RefSkillData, target: &RefCharacterData, status: &ActiveStatusEffects) -> f64 {
         let strength = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
         average(|| compute_combat_damage(
-            &self.id, skill, Some(&self.bag), None, Some(&self.level), Some(&self.points), None, Some(&self.status),
+            &self.id, skill, Some(&self.bag), None, Some(&self.level), Some(&self.points), Some(&self.mastery),
+            Some(&self.status),
             &GameEntity { unique_id: 2, ref_id: target.common.ref_id }, Some(&strength), None, None, None, None,
             Some(status),
         ))
@@ -79,10 +82,18 @@ impl Fighter {
         let strength = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
         average(|| compute_combat_damage(
             &GameEntity { unique_id: 2, ref_id: source.common.ref_id }, skill, None, Some(&strength), None, None, None,
-            Some(status), &self.id, None, Some(&self.level), Some(&self.points), Some(&self.bag), None,
+            Some(status), &self.id, None, Some(&self.level), Some(&self.points), Some(&self.bag), Some(&self.mastery),
             Some(&self.status),
         ))
     }
+}
+
+/// Learns the best rank of a passive for this level.
+fn learn(player: &mut Fighter, code: &str, value: u32) {
+    use silkroad_data::skilldata::SkillParam;
+    let passive = packed_test_skills().iter().find(|s| s.id.starts_with(code)
+        && s.params.iter().any(|p| matches!(p, SkillParam::SetValue { value: v, .. } if *v == value))).unwrap();
+    player.status.attack_values = crate::game::passive::attack_values([passive].into_iter());
 }
 
 fn average(mut hit: impl FnMut() -> ComputedHit) -> f64 {
@@ -142,5 +153,26 @@ fn curses_keep_fights_reasonable() {
         assert!((weak / taken - 0.65).abs() < 0.03, "{weak} {taken}");
         assert!(decay > taken && decay < taken * 1.6, "{taken} {decay}");
         assert!((division / taken - 1.3).abs() < 0.05, "{division} {taken}");
+    }
+}
+
+#[test]
+#[ignore = "requires the local 1.696 Media pack"]
+fn european_passives_raise_the_attack_of_their_own_weapon_only() {
+    let none = ActiveStatusEffects::default();
+    let swing = skill("SKILL_EU_SWORD_BASE_01");
+    let strike = skill("SKILL_EU_WARRIOR_ONEHANDA_STRIKE_A_01");
+    let chinese = skill("SKILL_CH_SWORD_BASE_01");
+    for (level, degree, value) in [(20, 3, 20), (101, 11, 100)] {
+        let mob = mob(level);
+        let mut player = Fighter::new(level, degree);
+        let before = [swing, strike, chinese].map(|skill| player.hits(skill, mob, &none));
+        learn(&mut player, "SKILL_EU_WARRIOR_SHIELDP_ATTACK_A_", value);
+        assert_eq!(player.status.attack_values.get("E1SA"), Some(&value));
+        let after = [swing, strike, chinese].map(|skill| player.hits(skill, mob, &none));
+        println!("level {level} with E1SA {value} hits {} (hp {}): swing, strike, chinese before {before:.0?} after {after:.0?}",
+            mob.common.id, mob.hp);
+        assert!(after[0] > before[0] * 1.1 && after[1] > before[1] * 1.1, "{before:?} {after:?}");
+        assert!((after[2] / before[2] - 1.0).abs() < 0.05, "{before:?} {after:?}");
     }
 }

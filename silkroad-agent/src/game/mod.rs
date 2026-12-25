@@ -85,7 +85,7 @@ pub(crate) mod revival;
 pub(crate) mod prompts;
 pub(crate) mod exchange;
 mod hawk;
-mod passive;
+pub(crate) mod passive;
 mod pulses;
 pub(crate) mod player_activity;
 pub(crate) mod quest;

@@ -939,7 +939,10 @@ fn compute_combat_damage(
 
             let ratio = calc_attack_parry_ratio(computed.hit_rate, target_parry, i32::from(lvl), target_lvl);
             let jitter = rng.random_range(0.95f32..=1.05f32);
-            let mut rolled = (atk_min + (atk_max - atk_min) * ratio) * jitter;
+            let passive = attacker_status.map_or(0.0, |s| crate::game::passive::attack_bonus(s, skill, is_magical));
+            let mastery = crate::game::combat_stats::highest_mastery_level(attacker_masteries);
+            let mut rolled = (atk_min + (atk_max - atk_min) * ratio) * jitter
+                * silkroad_game_base::balance::passive_attack_factor(mastery, passive);
 
             // Add active Weapon Imbue bonus damage (Cold/Lightning/Fire)
             if let Some(imbue) = attacker_status.and_then(ActiveStatusEffects::active_imbue) {

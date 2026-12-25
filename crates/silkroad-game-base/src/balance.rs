@@ -12,3 +12,22 @@ pub const CURSE_MAX_DEFENSE_SHARE: f32 = 0.3;
 /// Speed that Frostbite or Dull leaves. The client text only says that
 /// "movement speed and attack speed will decrease", without a number.
 pub const SLOWED_SPEED_SHARE: f32 = 0.65;
+
+/// The passives of European weapons and magic raise the attack by a percentage
+/// that equals their level. European skills never ask for the mastery value
+/// (MAAT), so in the original this probably stands in place of the mastery. Here
+/// everybody has the mastery percentage already. Half of the passive goes on top.
+pub const PASSIVE_ATTACK_SHARE: f32 = 0.5;
+
+/// Returns what to multiply an attack by that already contains the mastery.
+pub fn passive_attack_factor(mastery_level: u8, passive_pct: f32) -> f32 {
+    1.0 + passive_pct * PASSIVE_ATTACK_SHARE / (100.0 + f32::from(mastery_level))
+}
+
+#[test]
+fn a_passive_adds_to_the_mastery_and_does_not_multiply_it() {
+    assert_eq!(passive_attack_factor(0, 0.0), 1.0);
+    assert_eq!(passive_attack_factor(0, 20.0), 1.0 + 0.2 * PASSIVE_ATTACK_SHARE);
+    // 120 percent of the mastery and the share of 120 percent of the passive.
+    assert!((2.2 * passive_attack_factor(120, 120.0) - (2.2 + 1.2 * PASSIVE_ATTACK_SHARE)).abs() < 0.001);
+}

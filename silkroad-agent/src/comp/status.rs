@@ -31,6 +31,8 @@ pub(crate) struct ActiveStatusEffects {
     pub bad_status: BadStatusState,
     pub buffs: Vec<ActiveSkillBuff>,
     pub passives: Vec<ActiveSkillBuff>,
+    /// Attack values that learned passives set for skills which ask for them by name.
+    pub attack_values: std::collections::HashMap<String, u32>,
     pub last_sent_bad_status_mask: u32,
     /// Players whose debuffs landed under the free PvP rule. Everything
     /// they caused must end with the fight, also after they logged out.
