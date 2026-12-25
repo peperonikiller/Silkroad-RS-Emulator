@@ -1,8 +1,8 @@
 # Consignment entry in the NPC menu
 
-Claude · Handoff · Playtest fault. The consignment merchant offers the market again, and the own list survives the loading screen. The live check is pending
+Claude Â· Handoff Â· Playtest fault. The consignment merchant offers the market again, and the own list survives the loading screen. The live check is pending
 
-**Branch and pull request:** `fix/consignment-menu`, not opened yet
+**Branch and pull request:** `fix/consignment-menu`, not opened yet. Claim: [contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8071070311)
 
 **Matching work in the other repository:** none
 
