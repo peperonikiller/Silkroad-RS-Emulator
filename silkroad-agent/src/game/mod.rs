@@ -106,6 +106,7 @@ mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
 pub(crate) mod links;
+pub(crate) mod hostility;
 pub(crate) mod titles;
 pub(crate) mod toggles;
 pub(crate) mod academy;
@@ -154,6 +155,7 @@ impl Plugin for GamePlugin {
         target_support::install(app);
         titles::install(app);
         stealth::install(app);
+        hostility::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

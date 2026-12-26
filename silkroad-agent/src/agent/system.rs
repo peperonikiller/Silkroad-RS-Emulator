@@ -880,7 +880,7 @@ fn compute_combat_damage(
     for param in &skill.params {
         match *param {
             SkillParam::IncreaseTaunt { aggro_percent, .. } => {
-                threat_pct = threat_pct.saturating_add(u64::from(aggro_percent.max(50)));
+                threat_pct = threat_pct.saturating_add(u64::from(aggro_percent));
             },
             SkillParam::Knockdown { chance, .. } => kd_chance = kd_chance.max(chance),
             SkillParam::Knockback { chance, .. } => kb_chance = kb_chance.max(chance),
@@ -1052,7 +1052,8 @@ fn compute_combat_damage(
             })
             .sum::<f32>();
     let evade_critical = target_status.map_or(0, |s| s.equipment.evade_critical).min(100);
-    let crit_ratio = crit_ratio * (1. - f32::from(evade_critical) / 100.);
+    let trained = target_status.map_or(0.0, |s| s.aggregate_modifiers().critical_evasion);
+    let crit_ratio = crit_ratio * (1. - ((f32::from(evade_critical) + trained) / 100.).min(1.));
     let is_crit = !is_magical && rng.random_range(0.0f32..100.0f32) < crit_ratio.clamp(0.0, 90.0);
     let mut flags = HIT_FLAG_NONE;
     if is_crit {

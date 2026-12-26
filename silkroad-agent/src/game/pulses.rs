@@ -29,11 +29,12 @@ pub(super) struct Cycle {
     skill: &'static RefSkillData,
 }
 impl Cycle {
-    pub fn new(skill: &'static RefSkillData) -> Option<Self> {
+    /// `weapon` is what the weapon of the caster adds to HP and MP each time.
+    pub fn new(skill: &'static RefSkillData, weapon: (u32, u32)) -> Option<Self> {
         let (step, ticks) = schedule(skill)?;
         let amount = skill.params.iter().find_map(|p| match *p {
             SkillParam::Heal { hp_abs, hp_percentage, mp_abs, mp_percentage } =>
-                Some(Restore(hp_abs, hp_percentage, mp_abs, mp_percentage)),
+                Some(Restore(hp_abs.saturating_add(weapon.0), hp_percentage, mp_abs.saturating_add(weapon.1), mp_percentage)),
             _ => None,
         })?;
         Some(Self { step, ticks, skill, amount })

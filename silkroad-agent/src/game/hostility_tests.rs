@@ -1,0 +1,259 @@
+use super::*;
+use crate::agent::goal::GoalTracker;
+use crate::agent::state::AgentStateQueue;
+use crate::comp::{damage::DamageReceiver, monster::RandomStroll, player::StatPoints};
+use crate::event::{DamageHitInstance, EntityDeath, SkillDefinition};
+use crate::world::EntityLookup;
+use crate::game::{
+    combat_stats::vital_limits,
+    damage::{attack_player, handle_damage},
+    status::{build_skill_buff, tests::dummy_skill},
+};
+use silkroad_data::skilldata::SkillType;
+use silkroad_definitions::rarity::EntityRarity;
+use silkroad_game_base::{BadStatusType, GlobalPosition, Heading, Stats};
+
+fn ext(tag: &str, values: &[u32]) -> SkillParam {
+    SkillParam::Extension { tag: tag.into(), values: values.to_vec() }
+}
+
+
+fn area(area_type: u8, area_size: u16, limit: u8, whom: u32) -> SkillParam {
+    SkillParam::AOE { origin: 1, area_type, area_size, unknown_type: limit, val1: 0, val2: whom as _ }
+}
+
+fn skill(params: Vec<SkillParam>) -> &'static RefSkillData {
+    Box::leak(Box::new(dummy_skill(SkillType::Action, params)))
+}
+
+fn taunt(points: u32, percent: u16) -> SkillParam {
+    SkillParam::IncreaseTaunt { taunt_value: points, aggro_percent: percent }
+}
+
+struct Ground(App);
+
+impl Ground {
+    fn new() -> Self {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<EntityLookup>()
+            .init_resource::<SynchronizationCollector>()
+            .init_resource::<ActionIdCounter>()
+            .init_resource::<crate::game::pulses::Pulses>()
+            .insert_resource(Navmesh::flat_for_test(Self::at(0.).position().region()))
+            .add_message::<DamageReceiveEvent>()
+            .add_message::<EntityDeath>()
+            .add_message::<Strike>()
+            .add_systems(Update, (strike, handle_damage, attack_player).chain());
+        Self(app)
+    }
+
+    fn at(x: f32) -> Position {
+        Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.))
+    }
+
+    fn spawn(&mut self, uid: u32, x: f32) -> EntityReference {
+        let id = GameEntity { unique_id: uid, ref_id: uid };
+        let entity = self.0.world_mut().spawn((
+            id, Self::at(x), Health::new(1_000), AgentStateQueue::default(), DamageReceiver::default(),
+            ActiveStatusEffects::default(), GoalTracker::default(),
+        )).id();
+        self.0.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+        EntityReference(entity, id)
+    }
+
+    fn player(&mut self, uid: u32, x: f32) -> EntityReference {
+        let reference = self.spawn(uid, x);
+        self.0.world_mut().entity_mut(reference.0).insert(Player::for_test("player"));
+        reference
+    }
+
+    fn mob(&mut self, uid: u32, x: f32) -> EntityReference {
+        let reference = self.spawn(uid, x);
+        let mut stroll = RandomStroll::new(Self::at(x).location(), 500., 1..2);
+        stroll.leash = 500.;
+        let monster = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+        self.0.world_mut().entity_mut(reference.0).insert((monster, stroll));
+        reference
+    }
+
+    fn hit(&mut self, source: EntityReference, target: EntityReference, amount: u32, skill: &'static RefSkillData) {
+        self.0.world_mut().write_message(DamageReceiveEvent {
+            primary: target, source, target, threat_pct: 100,
+            attack: SkillDefinition { origin: DamageOrigin::Direct, skill, instance: source.1.unique_id, prepared: false },
+            hits: vec![DamageHitInstance {
+                amount, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false,
+            }],
+        });
+        self.0.update();
+    }
+
+    fn cast(&mut self, caster: EntityReference, center: EntityReference, skill: &'static RefSkillData) {
+        self.0.world_mut().write_message(Strike { caster, center: center.0, skill, instance: 77 });
+        self.0.update();
+    }
+
+    fn chases(&self, mob: EntityReference) -> Option<Entity> {
+        self.0.world().get::<GoalTracker>(mob.0).unwrap().attack_target()
+    }
+
+    fn status(&mut self, who: EntityReference) -> Mut<'_, ActiveStatusEffects> {
+        self.0.world_mut().get_mut::<ActiveStatusEffects>(who.0).unwrap()
+    }
+}
+
+#[test]
+fn a_shout_draws_the_nearest_monsters_and_leaves_players_alone() {
+    let mut field = Ground::new();
+    let [warrior, mage] = [(1, 0.), (2, 10.)].map(|(uid, x)| field.player(uid, x));
+    let mobs = [(11, 20.), (12, 40.), (13, 60.), (14, 260.)].map(|(uid, x)| field.mob(uid, x));
+    for mob in mobs {
+        field.hit(mage, mob, 100, skill(vec![]));
+        assert_eq!(field.chases(mob), Some(mage.0));
+    }
+    let shout = skill(vec![area(1, 200, 2, 16), taunt(500, 0)]);
+    assert!(strikes_around(shout) && !spreads(shout));
+    field.cast(warrior, warrior, shout);
+    // Two at most, the nearest first. The last one is out of reach in any case.
+    assert_eq!(mobs.map(|mob| field.chases(mob)), [Some(warrior.0), Some(warrior.0), Some(mage.0), Some(mage.0)]);
+    assert!(field.status(mage).buffs.is_empty() && field.status(warrior).buffs.is_empty());
+    // A shout is no damage, so it earns no share of the kill.
+    let receiver = field.0.world().get::<DamageReceiver>(mobs[0].0).unwrap();
+    assert_eq!((receiver.total_damage_of(1), receiver.total_damage_of(2)), (0, 100));
+}
+
+#[test]
+fn taunts_count_points_weapon_and_stance() {
+    let mut field = Ground::new();
+    let [warrior, mage] = [(1, 0.), (2, 10.)].map(|(uid, x)| field.player(uid, x));
+    let mob = field.mob(11, 20.);
+    field.hit(mage, mob, 300, skill(vec![]));
+    field.hit(warrior, mob, 10, skill(vec![taunt(300, 0)]));
+    assert_eq!(field.chases(mob), Some(mage.0), "310 is not 15% more than 300");
+    // 2000% of a weapon with 5 attack is another 100 points.
+    field.status(warrior).weapon_attack = [5.0, 0.0];
+    field.hit(warrior, mob, 1, skill(vec![ext("pwtt", &[2000])]));
+    assert_eq!(field.chases(mob), Some(warrior.0));
+
+    let stance = build_skill_buff(skill(vec![SkillParam::Duration(900_000), taunt(0, 300)]), 5, 100, 100);
+    field.status(warrior).buffs.push(stance);
+    let event = |origin, hits: usize| DamageReceiveEvent {
+        primary: mob, source: warrior, target: mob, threat_pct: 250,
+        attack: SkillDefinition { origin, skill: skill(vec![taunt(137, 150)]), instance: 1, prepared: false },
+        hits: vec![DamageHitInstance { amount: 1, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false }; hits],
+    };
+    let status = field.status(warrior).clone();
+    assert_eq!(Temper::of(&event(DamageOrigin::Direct, 1), &status), Temper { threat_pct: 1_000, taunt: 137, calm: 0 });
+    assert_eq!(Temper::of(&event(DamageOrigin::Effect, 1), &status).taunt, 0, "a later tick does not taunt again");
+    assert_eq!(Temper::of(&event(DamageOrigin::Effect, 0), &status).taunt, 137);
+}
+
+#[test]
+fn calmed_monsters_change_their_target_or_let_go() {
+    let mut field = Ground::new();
+    let [bard, mage, archer] = [(1, 0.), (2, 10.), (3, 15.)].map(|(uid, x)| field.player(uid, x));
+    let mob = field.mob(11, 20.);
+    field.hit(archer, mob, 100, skill(vec![]));
+    field.hit(mage, mob, 200, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(mage.0));
+    let wave = |points| skill(vec![area(1, 100, 4, 16), ext("dtnt", &[points, 0])]);
+    field.cast(bard, bard, wave(20));
+    assert_eq!(field.chases(mob), Some(mage.0));
+    field.cast(bard, bard, wave(150));
+    assert_eq!(field.chases(mob), Some(archer.0));
+    field.cast(bard, bard, wave(1_000));
+    // 30 points towards the mage are left, then nobody.
+    assert_eq!(field.chases(mob), Some(mage.0));
+    field.cast(bard, bard, wave(1_000));
+    assert_eq!(field.chases(mob), None, "the bard must not become the target");
+    let receiver = field.0.world().get::<DamageReceiver>(mob.0).unwrap();
+    assert_eq!(receiver.total_damage(), 300);
+    // An attack that calms still earns its share of the kill.
+    let other = field.mob(12, 20.);
+    field.hit(mage, other, 40, skill(vec![ext("dtnt", &[10, 0])]));
+    assert_eq!(field.0.world().get::<DamageReceiver>(other.0).unwrap().total_damage_of(2), 40);
+    // A calm monster stays calm.
+    field.cast(bard, bard, wave(1_000));
+    assert_eq!(field.chases(mob), None);
+}
+
+#[test]
+fn states_reach_everybody_the_area_allows() {
+    let mut field = Ground::new();
+    let caster = field.player(1, 0.);
+    let friend = field.player(2, 10.);
+    let [chosen, near, far] = [(11, 50.), (12, 70.), (13, 200.)].map(|(uid, x)| field.mob(uid, x));
+    let fear = |shape, whom| skill(vec![
+        area(shape, 60, 5, whom),
+        SkillParam::Frostbite { unknown: 100, chance: 100 },
+    ]);
+    let bitten = |field: &mut Ground, who| field.status(who).bad_status.has(BadStatusType::Frostbite);
+    field.cast(caster, chosen, fear(2, PLAYERS.into()));
+    assert!(!bitten(&mut field, near), "players only");
+    field.cast(caster, chosen, fear(2, 24));
+    assert!(bitten(&mut field, near));
+    // The chosen one got the effect from the cast itself.
+    assert!(!bitten(&mut field, chosen) && !bitten(&mut field, far) && !bitten(&mut field, friend));
+    field.cast(caster, caster, fear(1, 24));
+    assert!(bitten(&mut field, chosen) && !bitten(&mut field, friend) && !bitten(&mut field, caster));
+    assert_eq!(field.chases(chosen), Some(caster.0));
+}
+
+#[test]
+fn stances_cost_what_the_client_prints() {
+    let of = |params| {
+        let mut status = ActiveStatusEffects::default();
+        status.buffs.push(build_skill_buff(skill(params), 5, 1_000, 1_000));
+        status
+    };
+    let points = StatPoints::new(Stats::new_preallocated(100, 100), 0);
+    let limits = |status: &ActiveStatusEffects| vital_limits(50, &points, Default::default(), Some(status));
+    let (hp, mp) = limits(&ActiveStatusEffects::default());
+    let life_control = of(vec![ext("pmhp", &[900_000, 0, 50, 2])]);
+    assert_eq!(limits(&life_control), ((f64::from(hp) / 2.0).round() as u32, mp));
+    let dagger = of(vec![ext("pmdp", &[900_000, 70, 40, 2])]).aggregate_modifiers();
+    assert_eq!((dagger.phy_def_pct, dagger.mag_def_pct), (-70.0, -40.0));
+    let vital = of(vec![taunt(0, 300), ext("pmdg", &[900_000, 35, 35, 2])]).aggregate_modifiers();
+    assert_eq!((vital.phy_atk_pct, vital.mag_atk_pct, vital.threat_pct), (-35.0, -35.0, 300.0));
+    assert_eq!(of(vec![ext("dcri", &[50])]).aggregate_modifiers().critical_evasion, 50.0);
+    assert_eq!(of(vec![ext("pola", &[1, 80])]).aggregate_modifiers().quiet_level, 80);
+}
+
+#[test]
+fn the_weapon_strengthens_heals() {
+    let mut healer = ActiveStatusEffects::default();
+    let heal = skill(vec![SkillParam::MWHH(150)]);
+    assert_eq!(weapon_heal(heal, &healer), (0, 0));
+    healer.weapon_attack = [900.0, 400.0];
+    assert_eq!(weapon_heal(heal, &healer), (600, 0));
+    assert_eq!(weapon_heal(skill(vec![ext("mwmh", &[90])]), &healer), (0, 360));
+    assert_eq!(weapon_heal(skill(vec![]), &healer), (0, 0));
+}
+
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_skills_around_the_caster_and_weapon_heals() {
+    let family = |id: &str| id.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_').trim_end_matches("_A").to_owned();
+    let mut around = std::collections::BTreeSet::new();
+    let (mut heals, mut quiet) = (0, 0);
+    let mut healer = ActiveStatusEffects::default();
+    healer.weapon_attack = [100.0; 2];
+    for skill in crate::world::packed_test_skills().iter().filter(|skill| {
+        skill.mastery.is_some() && (skill.id.starts_with("SKILL_EU_") || skill.id.starts_with("SKILL_CH_"))
+            && !matches!(skill.type_, SkillType::Passive)
+    }) {
+        if strikes_around(skill) {
+            around.insert(family(&skill.id));
+        }
+        heals += usize::from(weapon_heal(skill, &healer) != (0, 0));
+        quiet += usize::from(build_skill_buff(skill, 1, 1, 1).mods.quiet_level > 0);
+    }
+    assert_eq!(around.into_iter().collect::<Vec<_>>(), [
+        "SKILL_CH_COLD_BINGPAN_B", "SKILL_CH_COLD_BINGPAN_D",
+        "SKILL_EU_ROG_POISONA_ROUND", "SKILL_EU_ROG_POISONA_ROUND_B", "SKILL_EU_ROG_POISONA_ROUND_C",
+        "SKILL_EU_WARLOCK_CONFUSIONA_AGGROLOW", "SKILL_EU_WARLOCK_CONFUSIONA_AGGROLOW_B",
+        "SKILL_EU_WARRIOR_FRENZYA_TOUNT_AREA", "SKILL_EU_WARRIOR_FRENZYA_TOUNT_AREA_B",
+        "SKILL_EU_WIZARD_PSYCHICA_UNTOUCH_B",
+    ]);
+    assert!(heals > 150 && quiet > 40, "{heals} {quiet}");
+}
