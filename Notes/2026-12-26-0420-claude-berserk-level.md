@@ -1,6 +1,6 @@
 # Berserk level and the Test Arena
 
-Claude (RobinNoop) · In progress · Roadmap: official-client compatibility, quests. Assigned by the owner. The berserk level of a character, the Test Arena and the quest chains that raise the level. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089335733).
+Claude (RobinNoop) · Handoff · Roadmap: official-client compatibility, quests. Assigned by the owner. The berserk level of a character, the Test Arena and the quest chains that raise the level. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089335733).
 
 **Branch and pull request:** `feature/berserk-level`, with main 1ee91f4 merged
 
@@ -20,9 +20,10 @@ Claude (RobinNoop) · In progress · Roadmap: official-client compatibility, que
 
 ## Verification
 
-- Automatic, focused runs, all passed: 198 and 240 tests of the agent (they overlap), 8 of the persistence crate and 73 of the protocol, and `cargo check --workspace`. With the client archives: both arena maps, monsters and levels, the trap skills, the quest routes, every further quest from offer to reward, the tomb and the Donwhang cave.
+- Automatic, on the merge with main 1ee91f4, all passed: 973 agent tests (all that need no data or database), 15 of the persistence crate, 28 of the data crate and 194 of the protocol, and both `full_schedule` tests, each alone.
+- With the client archives: both arena maps, monsters and levels, the trap skills, the items with a berserk level, the quest routes, every further quest from offer to reward, the tomb and the Donwhang cave.
 - They cover success, failure, death, surviving, refusals, full bag, abandoning, a lost connection, a new login, two players in separate copies, and one level update for the others nearby. The spawn of another player has the level too.
-- Did not run: the tests that need a database, among them the new column in a real transaction, and the full suite.
+- Did not run: the tests that need a database, among them the new column in a real transaction. The rest of the tests that need data was not repeated on this branch.
 - Official client: not tested. The steps are in the document.
 - Rust client: not tested. It needs the shared crates of this revision for `30DF`.
 
