@@ -88,6 +88,7 @@ fn a_song_reaches_the_party_in_range_and_everybody_near_sees_whose_it_is() {
     group(&mut app, &[bard, near, far]);
     see(&mut app, bard, &[near, bystander]);
     see(&mut app, near, &[bard, bystander]);
+    see(&mut app, bystander, &[bard, near]);
     switch_on(&mut app, bard, fixed(guard(20)), 50);
     step(&mut app, 10);
     assert_eq!(effects(&app, bard), [(9746, false)]);
@@ -402,6 +403,7 @@ fn a_wall_takes_hits_of_its_kind_until_it_breaks() {
         let monster = mob(&mut app, 3, field(0.));
         group(&mut app, &[mage, friend]);
         see(&mut app, mage, &[friend]);
+        see(&mut app, friend, &[mage]);
         switch_on(&mut app, mage, wall(kinds, 30, 100), 50);
         step(&mut app, 10);
         assert_eq!(effects(&app, friend), [], "around oneself");

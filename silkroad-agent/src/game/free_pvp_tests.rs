@@ -416,6 +416,7 @@ fn burn_details_precede_first_owner_mask_and_are_private() {
     let (victim, own) = player(&mut app, 2, 2, field(0.));
     let (viewer, near) = player(&mut app, 3, 0, field(0.));
     see(&mut app, victim, &[viewer]);
+    see(&mut app, viewer, &[victim]);
     let mut status = ActiveStatusEffects::default();
     status.bad_status.apply(BadStatusType::Burn, 6000, 100, 3, 99);
     put(&mut app, victim, status);

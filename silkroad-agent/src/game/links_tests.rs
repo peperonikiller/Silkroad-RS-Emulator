@@ -59,6 +59,7 @@ fn both_sides_and_a_bystander_see_a_link_start_and_end() {
     group(&mut app, &[guard, ward]);
     see(&mut app, guard, &[ward, bystander]);
     see(&mut app, ward, &[guard, bystander]);
+    see(&mut app, bystander, &[guard, ward]);
     tie(&mut app, fence(), guard, ward);
     step(&mut app, 10);
     let told = |peer: &DetachedPeer| {
