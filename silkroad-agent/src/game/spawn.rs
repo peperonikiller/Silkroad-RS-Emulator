@@ -77,10 +77,13 @@ pub(crate) fn do_spawn_mobs(
         let mut stroll = RandomStroll::new(position.to_location(), 300., 10..60);
         // Without its floor a monster in a dungeon would not find the way home.
         stroll.home_floor = Some(position.0.y).filter(|_| position.region().is_dungeon());
-        spawning.insert(MonsterAiBundle {
-            stroll,
-            goal: GoalTracker::default(),
-        });
+        let mut goal = GoalTracker::default();
+        if let Some(SpawnedBy::Ambush { owner, cart, target }) = event.spawner {
+            goal.switch_goal(crate::agent::goal::AgentGoal::attacking(target));
+            // The shipment's visibility and lifetime govern pursuit, not a fixed clock.
+            spawning.insert(super::companions::ambush::Raider { owner, cart });
+        }
+        spawning.insert(MonsterAiBundle { stroll, goal });
         if effective_rarity.kind() == EntityRarityType::Unique {
             spawning.insert(UniqueSummonState::default());
         }

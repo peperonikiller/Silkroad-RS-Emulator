@@ -8,9 +8,9 @@ Switches under `[game.systems]`, all on by default:
 | `job_progress` | Job experience for opposing kills and sold goods, and the answers to investment and target trade | `jobs`, `companions` |
 | `job_robbery` | Fights between the sides, hits on transports, goods on the ground, the buyer of stolen goods | `jobs`, `companions` |
 
-Apply `20261227000004_jobs.sql` and `20261229000031_specialty_sack.sql`. See `silkroad-agent/src/game/jobs/`, `silkroad-agent/src/game/companions/` (`raid.rs`, `cargo.rs`) and `crates/silkroad-protocol/src/jobs.rs`.
+Apply `20261227000004_jobs.sql`, `20261229000031_specialty_sack.sql` and `20261231000001_job_trade_runs.sql`. See `silkroad-agent/src/game/jobs/`, `silkroad-agent/src/game/companions/` (`raid.rs`, `cargo.rs`) and `crates/silkroad-protocol/src/jobs.rs`.
 
-A hunter or thief can take an alias, wear the job outfit, be promoted and leave the job. While the outfit is worn, nearby players and party members see `*alias`. The job record retains the unprefixed alias. Selling trade goods gives job experience. Thieves and hunters may fight outside towns, and a destroyed transport drops its goods. Investments and target trades are refused.
+A hunter or thief can take an alias, wear the job outfit, be promoted and leave the job. While the outfit is worn, nearby players and party members see `*alias`. The job record retains the unprefixed alias. Selling trade goods gives job experience. Thieves and hunters may fight outside towns, and a destroyed transport drops its goods. See the shipment rules below for investments and target trades.
 
 See the dated task notes for the scope of official-client testing.
 
@@ -25,11 +25,11 @@ See the dated task notes for the scope of official-client testing.
 | 1 | Leave the job. The client then clears its job | None | None | 00D41510 | Built |
 | 2 | Create the alias | Alias, text | Alias, text | 00D413B0 | Built. Refused with 5 if there is an alias |
 | 3 | Promotion | None | New rank u8 | 00D412E0 | Built |
-| 4 | Open the investment window | None | None | 00D41050 | Refused with 9048 |
-| 5 | Invest | Slot u8 | None | 00D41120 | Refused with 9048 |
-| 6 | Settle the investment | None | None | 00D41210 | Refused with 905A |
-| 7 | Start a target trade | None | None | 00D415E0 | 9034 without boxes, 0005 while no event is available |
-| 8 | Finish a target trade | None | None | 00D416B0 | Refused with 9036 |
+| 4 | Open the investment window | None | None | 00D41050 | Matching commerce manager required |
+| 5 | Invest | Slot u8 | None | 00D41120 | Consign the entire sack |
+| 6 | Settle the investment | None | None | 00D41210 | Collect matured proceeds |
+| 7 | Start a target trade | None | None | 00D415E0 | Seal the loaded sack at a departure manager |
+| 8 | Finish a target trade | None | None | 00D416B0 | Finish in Hotan |
 
 Actions 4 to 8 are refused with 9009 without the outfit. With `job_progress = false` they get no answer. The codes are in the client's list 00CDAAB1. Any code outside that list stops the client.
 
@@ -37,7 +37,7 @@ Actions 4 to 8 are refused with 9009 without the outfit. With `job_progress = fa
 | --- | --- | --- | --- | --- |
 | 3013 part | update | Alias, class u8, tier u8, job u8, level u8, experience u64, rank u8. Then PvP state u8, transport flag u8 and more | Read | 00A114E0 |
 | 3015 player | update | With a job outfit three more u8 follow the name: job class, job tier and character level. The guild block is absent | Read. Class and tier go through the same setters as in 3013. The level is inferred: the client compares it with its own character level and shows it in the target window | 00A11850, 00A1187C, 00A118C4, 00A13970, 00A13B30, 00A0DE68, 00CE47C0, 00A0D2B0 |
-| 3541 | update | Form 1 is level u8 and experience u64. The experience counts from the last level. The client works out the gain itself. Form 2 is player u32, class u8 and tier u8. Form 3 says that a target trade failed. Only form 1 is sent | Read | 00DC9270 |
+| 3541 | update | Form 1 is level u8 and experience u64. The experience counts from the last level. The client works out the gain itself. Form 2 is player u32, class u8 and tier u8. Form 3 says that a target trade failed. Forms 1 and 3 are sent | Read | 00DC9270 |
 | 3015 item | update | Trade goods and quest items carry the name of an owner as text, between the item and the world ID | Read. Quest items on the ground were sent without it before. They now have an empty name | 00D38280, 0075C1F0, 00AF3960 |
 | B045 | reply | For a transport: world ID u32, mask u8 = 1, HP u32, menu options u64 = 0. A monster has one more u32 after its HP. A last u16 follows only for objects of a fortress town. The client takes that town from column 56 of the character data and looks it up in `siegefortress.txt`. All 65 transport models have `xxx` there, so nothing follows | Read | 00DC6520, 0072D940 |
 | 3057 | update | Health of a transport for everybody who sees it | Read | 00DD4E00 |
@@ -97,9 +97,9 @@ The owner decided on 2026-12-23 that it is allowed. Two sides: hunters, who are 
 - A transport can be hit by the other side only. The transport, its owner and the attacker must be outside towns. Free PvP and other contests do not open a transport. Area attacks, monsters and pets do not touch it. Poison, stun and similar effects do not work on it.
 - **Safe Mode.** A player on a job quest in Safe Mode takes no part in these fights, unless the transport carries goods. That exception is a local choice. See [further quests](../npc-quests.md#further-quests).
 - **Destroyed.** Its goods fall to the ground around it, one drop for each stack, and it leaves. A Thief dealing the killing blow to a loaded Hunter transport earns 80 Job EXP (local rule). The bag loss and reward commit together before the drops appear. Empty transports earn nothing. The scroll stays and calls a new, whole and empty transport.
-- **Taking goods.** Anybody in an outfit with a transport of their own near the drop can take them by hand. The whole stack must fit. Without a transport the answer is 1861, with a full one 18B4. The former owner may take them back.
+- **Taking goods.** Anybody in an outfit with a transport of their own near the drop can take them by hand. The whole stack must fit. Without a transport the answer is 1861, with a full one 18B4. The former owner may take them back on foot or riding a job transport. Both scroll transports and the two skill calls (Merchant Pipe and Caravan Bugle) accept loose goods. A skill call can buy and sell ordinary goods through the appropriate dealer. Skill calls share one cargo bag per character across dismissals and reconnects. Its storage key is i64::MAX − u32::MAX + character ID with scroll_ref 0. The called animal itself never resumes automatically. Empty the bag before starting a sealed target shipment.
 - **Selling.** Thieves sell only to the buyer of stolen goods (42914), and only thieves can. Thieves cannot buy or sell at the merchants for trade goods. The fence still pays 5000 gold per unit.
-- For 20 seconds after a hit the owner cannot send the transport away (`181E`).
+- For 20 seconds after a hit the owner cannot send the transport away (`181E`). Boarding is blocked for 20 seconds after the latest combat hit involving the rider or damage to the cart (`B0CB` failure `E40B`). Dismounting remains available.
 
 How goods stay single:
 
@@ -116,13 +116,17 @@ Keep the NPCs from `npcpos.txt`. The server never places a second trade merchant
 
 Ghidra confirmed the union president names `NPC_SD_M_AREA_HUNTER` and `NPC_SD_T_AREA_THIEF` in the 1.696 menu code at 00D1C8DC. The alias sender at 00D413B0 uses action 2 of 7533. The local REA resource report identifies the matching executable. It does not establish menu behavior.
 
-The local 1.696 shop groups bind different products to different model references. The server chooses a shop model for each viewer and uses the same mapping for checkout. This mapping is a local compatibility choice pending live verification.
+The normal 1.696 view always uses the placed NPC's model, including in job clothes. The 1.696 commerce managers keep their names and job options. The separate specialty catalogs are unplaced models whose English name is literally *0*. The placement check covers the Hunter manager, Thief manager and specialty seller in each of Hotan and Jangan, plus all 24 catalog mappings. Do not add a second NPC or edit the client pack.
 
-| Existing NPC | Without a suit | With a matching suit |
+While leading an unsealed job transport, a suited player automatically gets the relevant specialty seller or stolen-goods catalog. Merchant Pipe and Caravan Bugle can buy, recover and sell ordinary cargo. A sealed run cannot mix in shop purchases. The native NPC model returns when the transport leaves. The 1.696 goods model may display the name *0*. No second NPC is spawned.
+
+The optional `.jobshops on` command in local All chat also exposes older transport shops until `.jobshops off` or logout. It is unnecessary for normal goods purchases. The server consumes it privately.
+
+| Placed NPC | Without a transport | With matching suit and transport or optional shop mode |
 | --- | --- | --- |
 | Hunter and Thief outfit merchants | Original outfit catalog | 42905 for Hunter or 42906 for Thief |
-| Seven regional specialty merchants | Ordinary dialogue | Local goods catalog 42907–42913 for Hunters |
-| Three buyers in thief areas | Ordinary dialogue | Stolen goods buyer 42914 for Thieves with robbery enabled |
+| Seven regional specialty merchants | Original dialogue | Automatic catalog 42907–42913 for Hunters leading a transport |
+| Three buyers in thief areas | Original dialogue | Automatic buyer 42914 for Thieves leading a transport with robbery enabled |
 
 When robbery is disabled, Thieves can use the specialty merchants. The character record supports Hunter and Thief. Trading is a merchant activity. The old Trader model 42904 and legacy Trader suits remain excluded.
 
@@ -149,10 +153,38 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 | Goods on the ground | Free for everybody at once. They scatter up to 40 units |
 | Distance for taking goods | The transport within 200 units of the drop |
 
+## Leading a transport
+
+On foot the owner may travel up to 100 metres horizontally from the current transport position. This is a local rule. At the edge the server stops the owner and corrects the predicted movement for everyone. The owner can turn back immediately or continue once the cart catches up. The same limit applies to automatic approaches. Ghost Walk beyond the limit is refused before spending resources. Warrior Charge still lands its hit but skips movement, as for an obstructed charge. An already separated owner can move closer.
+
+The cart walks to catch up, keeping its identity and cargo. Ordinary pets still use their own 70-metre catch-up rule. Riding the transport moves both together.
+
+## Road encounters and shipments
+
+Use [SROCodex trade runs](https://srocodex.com/guide/tutorials/trade-run) as the implementation rules. Follow the installed iSRO 1.696 client where the versions differ. Separate client values from inferred server rates. See also [job mechanics](https://srocodex.com/mechanics/jobs).
+
+| Guide rule | 1.696 check and server behavior |
+| --- | --- |
+| Choose a job from level 20 and use an alias | UIIT_MSG_JOBGUILD_JOIN_ERR_LEVEL and outfits 35723 and 35729 give 20. The menu and character record use Hunter and Thief. Hunter covers trading and escorting. The client also retains older Trader catalog entries. |
+| Town change, no party or mount, ten minutes before wearing again | Existing checks cover town, alias, party and riding. The ten-minute limit is session-local. UIIT_MSG_JOBITEM_WEAR_ERR_CHAO also blocks murderers. The server currently sends no murder status. Recheck the cooldown after reconnect. The native 3041 job timer (kind 2, actions 1 and 2) precedes the slot move. Revalidate and submit the move at 10 seconds. Only a successful save changes the outfit, starts any removal cooldown and reloads at the current town portal. UIIT_MSG_STRGERR_WAIT_FOR_JOBCHANGE_COMPLETE mentions a ten-second unequip lock. Using that duration in both directions is a local choice. Verify the yellow bar, alias and removal on screen. |
+| Leave for 12 hours and retain progress | Conflict. UIIT_MSG_JOBGUILD_JOIN_ERR_EXPIRE and UIIT_STT_JOBGUILD_WITHD_WINDOW say seven days and reset. Account-wide withdrawal has separate text. Do not infer an active timer from a legacy string. Our withdrawal clears job data and charges 10 million. Rejoin policy needs live evidence. |
+| Restrict stalls, whispers, mixed parties and city gates | UIIT_MSG_WHISPER_NOTUSE_JOB and UIIT_MSG_INTERACTION_FAIL_OUT_OF_REQUIRED_JOB_FOR_TELEPORT support blocking outgoing whispers and town-to-town portals. Keep ferry, airship, temple and soldier links subject to their own fares, level and transport rules. No blanket 500-gold override. |
+| Horse versus camel or ox | Legacy COS_T scrolls match levels 20/30/45/60/75. Active CART scrolls 43088–43093 and 43095–43100 require job levels 30/70/80/90/100/120 at 1200/2100/3000/3600/4300/5000 gold. RefShopGoods assigns them to job shops. Character rows agree for horse and camel run speeds 48 and 36 (4.8 and 3.6 m/s). Example HP values 6571, 21552, 13141 and 113036 all match. The listed CART horses are absent from the ordinary stable tabs. |
+| Capacity and cost | Specialty item 43102 has stack 40 and base price 10000, conflicting with 383 gold. Model slot values 33/47/60/74/88 and 44/62/81/99/117 match the level 30–90 examples. A player-level scaling formula and the level 20 limits of 24/32 are unconfirmed. The server uses the model limit. Never resize a loaded bag from that table. |
+| Load stars and roadside danger | Use the guide boundaries below. Prices ignore stars. Exact wave timing, level offset, optional safe-trade credits and attacker counts cannot be established from client data. Safe-trade credits are not implemented. |
+| Stay near the cart, defend it, recover dropped goods and share rewards | Cart checks, loss and escort rules are server-side. Local eligibility, payout and XP values need live comparison. |
+| Sale and stock | See [unit prices](companions.md#specialty-prices). 30E3 carries absolute prices. Only three listed routes map to nominal town pairs. Bandit and Niya sources need separate verified catalogs. Stock pressure per 150–250 units and ten-minute recovery remain pending. |
+
+Local balance assumptions and shipment rules follow.
+
+* A natural monster within nine levels has a 1% chance to drop a specialty box for an unsuited killer with room in a learned sack. Temporary summons and road attackers do not supply these boxes.
+* With robbery enabled, a loaded transport in the open world attracts the opposing side. The first wave is due after 45 seconds, then every 90 seconds while eligible. Towns, copies and dungeons are excluded. One to five stars use load boundaries of 14%, 32%, 50% and 75%. Capacity is 40 units per cargo slot or 120 boxes for the sealed shipment. A wave is between one and two enemies per star, at character level plus stars minus one, capped at 140. A raider can pursue its shipment or its owner. The raider follows the same shipment within the owner’s visibility radius, even after a failed path. It leaves when the owner moves out of view, the run ends or either side enters town. There is no fixed expiry, ordinary loot or combat XP.
+* With job progression on, talk in the matching outfit to a commerce manager. The 1.696 consignment box (`ITEM_TRADE_SPECIAL_BOX`, 35024) comes from hunting. Consigning it costs no gold. The 28 separate legacy `ITEM_TRADE_SPECIALTY_*` offers have zero gold package overrides, so our shop importer uses their 10,000 gold item base price per unit. This fallback does not establish a live retail price. Actions 4–6 consign the whole specialty sack and later collect a stone per box. The investment selector byte does not identify a backpack slot. One batch per character matures after 30 minutes of database time. This is a timed settlement. There is no physical consignment caravan or server quota yet.
+* For actions 7–8, reach promotion rank 2, disable Safe Mode, call the Caravan Bugle and start at Jangan, Donwhang, Constantinople or Samarkand. Finish at the matching Hotan manager with the Bugle transport for two stones per box. The sack stays sealed while traveling. Reconnecting retains the shipment and requires calling the temporary transport again. With robbery enabled a wreck or player death spills the stored quantity once. The target run has no time limit.
+* Either path pays blue stones (35025) for Hunter or black stones (35026) for Thief to the account chest in stacks of up to 50. The shipment update and chest insertion commit together. Collect before leaving the career. Only one shipment of either type may be active per character.
+
 ## Not built
 
-- **Investment.** It takes special goods boxes (35024). The help describes hunting and caravan attacks. No verified drop rate, schedule, quota or return is available.
-- **Target trade.** The client data has the transports 35752 to 35754 and asks for rank 2, special boxes and a finish in Hotan. The time limit, start conditions and reward remain unverified.
 - **Class and tier in 3541.** Nothing says how a class is earned.
 - **Twenty seconds after a fight.** The client has a message for it (`1848`). The server does not record when a fight ended.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0, for the own character and for others.
@@ -186,7 +218,7 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 | Should a trade earn gold? | The owner authorized [local estimates](companions.md#specialty-prices) pending verified quotes. The two shops that share a catalog have no premium between them |
 | Can an owner save the goods by logging out before the transport falls? | The countdown of a minute gives the attacker time. Closing the window still saves the goods |
 | Should a destroyed transport come back at once? | Yes. It returns empty |
-| When do investments and target trades open, and what do they pay? | Leave them closed |
+| When do investments and target trades open, and what do they pay? | See estimated shipment rules above |
 
 ### Learning a Job skill in iSRO 1.696
 
@@ -257,13 +289,12 @@ Run specialty_sack_matches_media_and_persists_pickups alone with the local
 1.696 SILKROAD_MEDIA_PK2 and DATABASE_URL. It creates temporary tables on
 one connection. Use one character with skill 33057 and another without
 it. Check one saved box on entry, normal cargo, missing-skill rejection,
-stack rollover and a second login. No new drop frequency or reward is set.
+stack rollover and a second login. The pickup test does not roll the hunting drop.
 
 ## Merchant Pipe and Caravan Bugle in iSRO 1.696
 
 Use 7074 with a learned self skill while alive, dressed for the registered
-job, outside a dungeon, with no current transport. Apply the same town rule
-as scrolls for thieves. Accept one cast, start the normal reuse timer and
+job, outside a dungeon, with no current transport. The Bugle may be summoned in departure towns. The Pipe follows the town rule for Thief scrolls. Accept one cast, start the normal reuse timer and
 open the vehicle window only for its owner. Nearby players get a transport
 spawn. Rejection must leave the existing animal and its goods intact.
 
@@ -277,8 +308,7 @@ quest and target models with the corresponding skill ranks. Both have 28
 slots. Local implementation uses a temporary, empty transport without a
 scroll. Release, defeat and logout do not change a saved animal. No town
 purchases, ordinary stolen goods, item care, automatic sack transfers or
-saved cargo are enabled for these vehicles. Quest loading and target trade
-contracts require their own interactions. The actual vehicle lifetime and
+saved cargo are enabled for these vehicles. The Bugle shipment uses the sealed sack. Pipe quest cargo remains pending. The actual vehicle lifetime and
 transfer workflow need official evidence.
 
 Run job_transport_skills_match_media_and_preserve_scroll_cargo by itself

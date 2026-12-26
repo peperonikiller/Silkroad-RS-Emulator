@@ -32,6 +32,10 @@ pub(crate) struct PetDefence<'w, 's> {
 }
 
 impl PetDefence<'_, '_> {
+    pub(in crate::game) fn charge_in_range(&self, owner: Entity, from: &Position, end: silkroad_game_base::GlobalLocation) -> bool {
+        self.active.as_deref().is_none_or(|pets| pets.tether_limit(owner, from, end).is_none())
+    }
+
     /// Local threat policy. A wolf trading blows with this monster can tank it.
     /// If it disengages or the bag is locked the original target takes the hit.
     pub fn retaliate(&mut self, event: &DamageReceiveEvent, owner: &Player) -> bool {

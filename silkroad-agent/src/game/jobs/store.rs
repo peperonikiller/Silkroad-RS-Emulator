@@ -9,17 +9,18 @@ use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::Arc;
 
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Career, sqlx::Error> {
-    let row: (Option<String>, i16, i64, i16, i16) =
+    let row: (Option<String>, i16, i64, i16, i16, bool) =
         sqlx::query_as("SELECT j.alias, COALESCE(j.level,1)::smallint, COALESCE(j.exp,0), COALESCE(j.rank,0)::smallint,
-                               c.specialty_boxes FROM characters c LEFT JOIN character_jobs j ON j.character_id = c.id
+                               c.specialty_boxes, c.job_target_trade FROM characters c LEFT JOIN character_jobs j ON j.character_id = c.id
                         WHERE c.id = $1")
             .bind(character as i32)
             .fetch_one(pool)
             .await?;
-    let (alias, level, exp, rank, boxes) = row;
+    let (alias, level, exp, rank, boxes, target_trade) = row;
     let invalid = |_| sqlx::Error::Decode(format!("invalid job data of character {character}").into());
     Ok(Career {
         alias,
+        target_trade,
         boxes: boxes.try_into().map_err(invalid)?,
         level: level.try_into().map_err(invalid)?,
         exp: exp.try_into().map_err(invalid)?,
@@ -41,6 +42,7 @@ pub(super) struct Actor {
 pub(super) enum Write {
     Leave { fee: u64, outfits: Arc<[i32]>, goods: Arc<[i32]> },
     Alias(String),
+    Trade(super::runs::Trade),
     Promote { level: u8, from: u8, to: u8, fee: u64, bag: Arc<[InventoryChange]> },
 }
 
@@ -93,6 +95,7 @@ async fn apply(tx: &mut Transaction<'_, Postgres>, actor: Actor, write: &Write) 
     .await?;
     let Some(server) = server else { return Ok(Outcome::Reload) };
     match write {
+        Write::Trade(order) => return order.apply(tx, actor).await,
         Write::Alias(alias) => {
             // Name changes hold the same lock while they check names.
             sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(crate::game::renaming::LOCK).execute(&mut **tx).await?;
@@ -122,6 +125,13 @@ async fn apply(tx: &mut Transaction<'_, Postgres>, actor: Actor, write: &Write) 
             }
         },
         Write::Leave { fee, outfits, goods } => {
+            let active: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM characters WHERE user_id = $1 AND server_id = $2
+                 AND (job_target_trade OR job_consign_count > 0))",
+            ).bind(actor.account).bind(server).fetch_one(&mut **tx).await?;
+            if active {
+                return Ok(Outcome::Refused(JobError::TradeUnfinished));
+            }
             let worn: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM character_items i JOIN characters c ON c.id = i.character_id
                  WHERE c.user_id = $1 AND c.server_id = $2 AND i.slot = $3 AND i.item_obj_id = ANY($4))",

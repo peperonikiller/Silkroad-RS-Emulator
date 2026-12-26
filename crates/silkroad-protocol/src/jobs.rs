@@ -97,16 +97,16 @@ pub enum JobError {
 /// for a failed target trade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x3541)]
-pub struct JobProgress {
-    form: u8,
-    pub level: u8,
-    /// Since the last level.
-    pub experience: u64,
+pub enum JobProgress {
+    #[silkroad(value = 1)]
+    Experience { level: u8, experience: u64 },
+    #[silkroad(value = 3)]
+    TargetFailed,
 }
 
 impl JobProgress {
     pub fn new(level: u8, experience: u64) -> Self {
-        Self { form: 1, level, experience }
+        Self::Experience { level, experience }
     }
 }
 
@@ -123,6 +123,12 @@ pub struct JobResponse {
 }
 
 impl JobResponse {
+    /// 00DC89C0 consumes only action and result for these four operations and the window.
+    pub fn trade(request: &JobRequest) -> Self {
+        debug_assert!((4..=8).contains(&request.action()));
+        Self { action: request.action(), result: 1, alias: None, rank: None }
+    }
+
     pub fn left() -> Self {
         Self { action: 1, result: 1, alias: None, rank: None }
     }
@@ -180,6 +186,20 @@ mod tests {
         let mut bytes = bytes::BytesMut::new();
         JobProgress::new(7, 0x0102_0304_0506_0708).write_to(&mut bytes, &ctx).unwrap();
         assert_eq!(&bytes[..], &[1, 7, 8, 7, 6, 5, 4, 3, 2, 1]);
+        bytes.clear();
+        JobProgress::TargetFailed.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[3]);
+        for request in [
+            JobRequest::OpenInvestment { npc: 100 },
+            JobRequest::Invest { npc: 100, slot: 1 },
+            JobRequest::SettleInvestment { npc: 100 },
+            JobRequest::StartTargetTrade { npc: 100 },
+            JobRequest::FinishTargetTrade { npc: 100 },
+        ] {
+            bytes.clear();
+            JobResponse::trade(&request).write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(&bytes[..], &[request.action(), 1, 0]);
+        }
     }
 
     #[test]

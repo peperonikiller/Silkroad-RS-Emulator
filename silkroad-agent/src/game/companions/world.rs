@@ -24,7 +24,7 @@ use crate::world::EntityLookup;
 use bevy::ecs::query::QueryData;
 use cgmath::{InnerSpace, Vector2};
 use silkroad_data::DataEntry;
-use silkroad_game_base::{GlobalPosition, Heading, ItemTypeData, SpawningState};
+use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, ItemTypeData, SpawningState};
 use silkroad_protocol::inventory::{
     InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData,
 };
@@ -92,6 +92,44 @@ pub(super) struct Active {
 pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
+    /// Clip a step to the 100 m circle around the actual cart. An owner already
+    /// outside (e.g. after displacement) can always move closer. Ignore elevation.
+    pub(crate) fn tether_limit(&self, owner: Entity, from: &Position, next: GlobalLocation) -> Option<GlobalLocation> {
+        const RADIUS: f32 = 1000.0; // ten world units per metre
+        let cart = self.0.get(&(owner, Kind::Transport))?;
+        if cart.hidden || cart.ending || cart.farewell || cart.wrecked()
+            || cart.position.copy_number() != from.copy_number()
+        {
+            return None;
+        }
+        let here = from.location();
+        let center = cart.position.location().0;
+        let offset = here.0 - center;
+        let start_sq = offset.magnitude2();
+        let end_sq = (next.0 - center).magnitude2();
+        if end_sq <= RADIUS * RADIUS || end_sq < start_sq {
+            return None;
+        }
+        let step = next.0 - here.0;
+        let len_sq = step.magnitude2();
+        if start_sq >= RADIUS * RADIUS || len_sq < f32::EPSILON {
+            return Some(here);
+        }
+        // Intersect the path, keeping the original direction even for diagonal clicks.
+        let dot = offset.dot(step);
+        let t = ((dot * dot + len_sq * (RADIUS * RADIUS - start_sq)).sqrt() - dot) / len_sq;
+        Some(here + step * t.clamp(0.0, 1.0))
+    }
+
+    /// A target shipment requires the owner's actual visible transport.
+    pub(crate) fn bugle_near(&self, owner: Entity, manager: &Position) -> bool {
+        self.0.get(&(owner, Kind::Transport)).is_some_and(|cart| {
+            cart.pet == super::summons::CALLED && matches!(cart.object.ref_id, 35752..=35754)
+                && !cart.hidden && !cart.ending && !cart.wrecked() && cart.viewers.contains(&owner)
+                && apart(&cart.position, manager) <= super::cargo::TRADE_RANGE
+        })
+    }
+
     /// A pet or transport of this player is in the world.
     pub(crate) fn accompany(&self, owner: Entity) -> bool {
         Kind::ALL.into_iter().any(|kind| self.0.contains_key(&(owner, kind)))
@@ -130,8 +168,14 @@ impl Companions {
 
     /// The transport that a player leads, if it can still carry something.
     pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
-        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && active.pet != summons::CALLED && !active.wrecked());
-        known.next().map(|active| (active.pet, active.position))
+        self.known(owner)
+            .find(|active| active.kind == Kind::Transport && !active.hidden && !active.farewell && !active.wrecked())
+            .map(|active| (active.pet, active.position))
+    }
+
+    #[cfg(feature = "riding-horses")]
+    pub(crate) fn boarding_blocked(&self, owner: Entity, uid: u32, now: std::time::Duration) -> bool {
+        self.shown_active(owner, uid).and_then(|cart| cart.raid.pinned).is_some_and(|until| now < until)
     }
 
     /// Hit a short time ago, so it cannot be sent away.
@@ -372,7 +416,8 @@ pub(super) fn advance(
             active.destination = None;
             continue;
         }
-        if apart(&active.position, &owner_position) > LOST {
+        // A trade cart stays on the road. Only ordinary pets catch up by respawning.
+        if active.kind != Kind::Transport && apart(&active.position, &owner_position) > LOST {
             active.lost = true;
         }
         active.step(time.delta_secs());

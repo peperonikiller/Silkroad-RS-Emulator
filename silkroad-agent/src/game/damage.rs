@@ -125,7 +125,9 @@ pub(crate) fn handle_damage(
         };
         let charge = match (entities.get(damage_event.source.0), entities.get(damage_event.target.0), nav.as_deref()) {
             (Ok(source), Ok(target), Some(nav)) if !indirect && !secondary && source.8.is_some() =>
-                super::action::charge(damage_event.attack.skill, source.6, target.6, nav),
+                super::action::charge(damage_event.attack.skill, source.6, target.6, nav)
+                    // As with an obstructed charge, keep the hit without moving the attacker.
+                    .filter(|end| pets.charge_in_range(damage_event.source.0, source.6, end.to_location())),
             _ => None,
         };
         let mut shares = entities.get(damage_event.target.0).map(|(_, _, _, _, status, ..)| {

@@ -19,6 +19,8 @@ const WITH_GOODS_SECS: u8 = 60;
 const IN_COMBAT: u16 = 0x0801;
 /// A local choice. The client does not say how long after a blow a combat lasts.
 const COMBAT: Duration = Duration::from_secs(10);
+/// UIIT_MSG_COS_CAN_NOT_RIDE_BATTLE. Independent of the logout lock.
+const BOARDING: Duration = Duration::from_secs(20);
 
 pub(crate) enum ExitCommand {
     Begin(LogoutMode),
@@ -44,6 +46,11 @@ impl Logout {
 pub(crate) struct Combats(HashMap<Entity, Duration>);
 
 impl Combats {
+    #[cfg(feature = "riding-horses")]
+    pub(super) fn boarding_blocked(&self, player: Entity, now: Duration) -> bool {
+        self.0.get(&player).is_some_and(|blow| now.saturating_sub(*blow) < BOARDING)
+    }
+
     fn fighting(&self, player: Entity, now: Duration) -> bool {
         self.0.get(&player).is_some_and(|blow| now.saturating_sub(*blow) < COMBAT)
     }
@@ -56,7 +63,7 @@ pub(crate) fn note_combat(
     mut combats: ResMut<Combats>,
 ) {
     let now = time.elapsed();
-    combats.0.retain(|_, blow| now.saturating_sub(*blow) < COMBAT);
+    combats.0.retain(|_, blow| now.saturating_sub(*blow) < COMBAT.max(BOARDING));
     for blow in blows.read().filter(|blow| fighters.allowed(blow.source.0, blow.target.0)) {
         for fighter in [blow.source.0, blow.target.0] {
             if fighters.is_player(fighter) {
@@ -208,6 +215,13 @@ mod tests {
             assert_eq!(leave(&mut app, other, &other_peer), Ok(5), "only who fights is held");
             app.world_mut().entity_mut(other).remove::<Logout>();
             assert!(!closed(&mut app, COMBAT.as_secs()));
+            #[cfg(feature = "riding-horses")]
+            {
+                let now = app.world().resource::<Time>().elapsed();
+                let combats = app.world().resource::<Combats>();
+                assert!(combats.boarding_blocked(player, now));
+                assert!(!combats.boarding_blocked(other, now));
+            }
             assert_eq!(leave(&mut app, player, &peer), Ok(5));
             app.world_mut().entity_mut(player).remove::<Logout>();
         }

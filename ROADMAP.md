@@ -48,7 +48,7 @@ Follow the [development order](#development-order). Start each check on the serv
 
 ### Trade routes and Academy
 
-- **10 · [Job trading](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/jobs.md).** Buy goods at the origin NPC and sell them at the destination. Check each shop's catalog, prices, cargo and gold. Record where and when NPC thieves spawn and whom they attack. Repeat the route solo and with a Hunter escort. Compare job XP for the seller and each Hunter in the party, including one out of range, and verify saved totals.
+- **10 · [Job trading](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/jobs.md).** Buy goods at the origin NPC and sell them at the destination. Check each shop's catalog, prices, cargo and gold. Verify [road encounters and shipments](docs/systems/jobs.md#road-encounters-and-shipments) on 1.696. Check NPC targeting, town safety, sack refresh, Bugle loss and reconnect, and collect each payout once. Repeat the route solo and with a Hunter escort. Compare job XP for the seller and each Hunter in the party, including one out of range, and verify saved totals.
 - **11 · [Academy](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/academy.md).** Create and list an Academy, recruit an apprentice through matching, test guardian and assistant permissions, and complete graduation. Check honor points and rewards on both sides, including a repeat claim after reconnecting.
 
 ### World encounters and matchmaking
