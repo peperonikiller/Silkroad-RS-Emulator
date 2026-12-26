@@ -43,3 +43,9 @@ The third row holds an abnormal state potion. The client sends it as an ordinary
 Run the protocol and agent suites. With a disposable migrated database, run the ignored potion_settings_database_round_trip test. It uses temporary tables to verify both save orders, owner checks, character isolation and the login projection.
 
 For live verification save different HP and MP thresholds in 1.696, enable the master switch and reconnect with the Rust client. Change one value there, teleport, then reconnect with 1.696. Check the other row and additional native settings. Turn the master switch off, reconnect and confirm that both configured rows remain intact. Static inspection and packet tests do not establish live UI behavior.
+
+### Auto-Potion stack changes
+
+With Auto-Potion enabled, the agent checks the saved HP and MP rules when the last unit of a recovery stack is used. For a checked item with an identical reserve, the normal use receipt is followed by a whole-stack inventory move from the lowest matching bag slot into the empty slot. This also applies to manual use of a configured potion while automation is enabled. The move changes the two bag slots and leaves the reuse deadline intact. A different potion size, a disabled rule or an empty reserve does not trigger a move.
+
+To check the transition, leave one small MP potion in the first stack and a full matching stack in another bag slot. Start below the threshold by more than a single dose. Check that the first slot is refilled, the reserve slot empties, and only later successful item uses reduce the new count. Compare both slots after reconnect. Test buying new supplies after completely running out separately.

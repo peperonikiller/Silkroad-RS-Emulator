@@ -385,9 +385,13 @@ pub(crate) fn collect_movement_starts(
 
 pub(crate) fn collect_movement_update(
     collector: Res<SynchronizationCollector>,
-    mut query: Query<(Entity, &GameEntity, &Position), (Changed<Position>, With<Idle>)>,
+    query: Query<(Entity, &GameEntity, &Position, Has<Idle>, Has<crate::comp::monster::Monster>), Changed<Position>>,
 ) {
-    for (entity, game_entity, pos) in query.iter_mut() {
+    for (entity, game_entity, pos, idle, monster) in &query {
+        // A knockback may land during a monster's attack animation.
+        if !idle && !(monster && pos.needs_correction()) {
+            continue;
+        }
         if pos.dashed() {
             continue;
         }
