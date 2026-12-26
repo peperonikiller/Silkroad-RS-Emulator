@@ -12,6 +12,7 @@ use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::ext::{EntityIdPool, Navmesh, NpcPositionList};
 use crate::game::caves;
+use crate::game::instance;
 use crate::comp::player::Player;
 use crate::game::party::{in_range, Parties};
 use crate::game::player_activity::PlayerActivity;
@@ -61,10 +62,14 @@ fn npc_headings() -> HashMap<NpcSpawnKey, u16> {
 
 pub(crate) fn spawn_return_gates(
     navmesh: Res<Navmesh>,
+    settings: Res<GameConfig>,
     mut commands: Commands,
     mut id_pool: ResMut<EntityIdPool>,
 ) {
     for (gate, building, has_tax) in WorldData::return_gates() {
+        if gate.ref_id == instance::TOMB_GATE && !settings.systems.pharaoh_tomb {
+            continue;
+        }
         let other_use = gate.respawn_point || WorldData::city_gate(&gate.code);
         if !navmesh.has_region(building.region) || !other_use && caves::is_entrance(gate) && !caves::is_open(gate, &navmesh) {
             continue;
@@ -179,7 +184,8 @@ pub(crate) fn spawn_npcs(
                 option_mask,
                 Agent::from_character_data(character_data),
             ));
-        } else if is_nest(spawn, character_data) {
+        } else if is_nest(spawn, character_data) && !instance::in_tomb(spawn.region.into()) {
+            // The monsters of the tomb only stand in its copies.
             let pos = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             let position = Position::new(pos, Heading(0.0));
             let key = nest_key(spawn.npc_id, spawn.region, spawn.x, spawn.y, spawn.z);
@@ -234,15 +240,16 @@ pub(crate) fn spawn_monsters(
             .then_some((id, position))
     }));
     let delta = time.delta();
-    let active_regions: HashSet<Region> = activity
+    // A player in a copy of a map wakes nothing in the open world or in another copy.
+    let active_regions: HashSet<(u32, Region)> = activity
         .active_regions()
-        .flat_map(|region| region.with_grid_neighbours())
+        .flat_map(|(copy, region)| region.with_grid_neighbours().map(move |region| (copy, region)))
         .collect();
 
     for (entity, mut spawner, position) in query.iter_mut() {
         let region = position.position().region();
-        let near = active_regions.contains(&region)
-            && (!region.is_dungeon() || activity.is_dungeon_part_active(position.location(), spawner.active));
+        let near = active_regions.contains(&(position.copy_number(), region))
+            && (!region.is_dungeon() || activity.is_dungeon_part_active(position, spawner.active));
         let should_be_active = settings.spawner.amount > 0 && near;
         if !spawner.active && should_be_active {
             trace!(spawner = ?entity, "Activating spawner");
@@ -293,6 +300,9 @@ fn spawn_n_monsters(
                 .find_map(|_| to_position(generate_position(position, spawner.radius), navmesh, disabled_regions))
         })
         .map(|pos| {
+            let pos = position.beside(pos.position(), pos.rotation());
+            // PARTYMONSTER_SPAWN is off in the only copies with nests, those of the Pharaoh's Tomb.
+            let sharing = position.copy_number() == 0 && near_sharing_party(&pos, pairs);
             spawn_monster(
                 spawner_entity,
                 spawner.reference,
@@ -300,7 +310,7 @@ fn spawn_n_monsters(
                 pos,
                 position,
                 spawner.nest,
-                near_sharing_party(&pos, pairs),
+                sharing,
                 commands,
             );
         }).count()

@@ -124,8 +124,10 @@ impl Ward {
 
     /// The clients know these states already.
     fn suffer(&mut self, list: &[(BadStatusType, u8)]) {
-        let bad_status = states(list);
+        let mut bad_status = states(list);
         let last_sent_bad_status_mask = bad_status.bitmask_u32();
+        // This fixture starts after both the public mask and the owner timers were sent.
+        bad_status.take_applications();
         self.put(ActiveStatusEffects { bad_status, last_sent_bad_status_mask, ..Default::default() });
     }
 

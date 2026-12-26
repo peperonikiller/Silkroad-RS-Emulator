@@ -2,6 +2,12 @@
 
 Local client and server, December 22, 2026. This report covers the 1.696 data installed here. The F10 mall is still reserved for a later pass.
 
+## Player debuff timers in 1.696
+
+The owner's `0x30D2` table comes before the public `0x3057` status mask. Each set bit in ascending order has a 32-bit total duration, 16-bit elapsed time and 16-bit effect value. The client multiplies both times by 100 ms at `00DDC89B` and `00DDC8A6`. The icon stores them at offsets 8 and 24, advances the second and subtracts it from the first (`00B83C48`, `00B871C9`). A six-second burn after 100 ms therefore sends 60 and 1. Reapplying the same effect starts a new timer even when the mask stays the same.
+
+To verify, take a timed hit and watch the icon. Get hit again with the same effect before expiry. Check the timer restarts, a different effect keeps its own time and curing clears the icon. A nearby observer should see the status without receiving the owner's timing table.
+
 ## Movement during buffs
 
 The 1.696 data has 32 sustained Grass Walk ranks in groups 260, 262 and 769. Their Lightning movement skill codes and speed modifier identify them at runtime. The agent keeps the active movement goal and its queue when the cast succeeds and sends the speed change to the caster and observers. The 20 teleport ranks in groups 261 and 768 still use their own destination. Ordinary support casts such as Concentration still stop the caster. Rejections leave travel unchanged.
@@ -61,12 +67,13 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 | `hwir` | The berserk gain of a kill with a skill that asks for the value of the warlock passive (DTDR) is 200 to 300% of the usual one. This server gives points by chance, so the chance grows | "increase N% berserk gain" read, and that it is for "skills from the Dark Mentalist Line". Taking 300 as the new total and not as an addition is a local decision, as for the 120 of the crown |
 | `real` | Lowers the chance of the states in its mask up to its grade | Chance, grade and mask read. The percentage is taken from the chance (80% becomes 40%), inferred. Two sources multiply |
 
+`reqc` bit 1: the down attacks of the Chinese sword need a target on the ground (170 levels in the data). The client offers them only then, and the server checks it when the attack begins. If the target got up meanwhile, the attack is refused and the player goes on with ordinary blows (local choice). A blow that has begun lands.
+
 Not built:
 
 - `reat` lowers the strength ("Effect reduced") of the states in its mask by 18 to 272 points. That is the scale of the strength that a state brings along and that cures are measured by. No number says what a freeze of 40 does less than one of 60, and `reat` never stands without `real`, which works. So it stays out.
 - `hwir` of the VIP buff 37576. Nothing on this server grants that buff.
 - Kinds 5 to 7 of `msch` and the skills of a monster for a transformed player. Everything else about `hntp`, `msch` and `mcap` is in [transformations](systems/transformations.md).
-- `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
 ### The buff after a special resurrection

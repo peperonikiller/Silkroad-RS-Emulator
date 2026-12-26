@@ -54,6 +54,10 @@ SPEECHES = {
     '136': TALK,
     '559-573 579-584 590-597': {},
     '603 605 606 718 758 785 800': TALK,
+    # The Pharaoh's Tomb and what follows it.
+    '540-544 546-550 574-578 585-589 598-602 644-650 652-658': {},
+    '545 551 643 651 659 661 663 665': TALK,
+    '660 662 664 666': PARCEL,
     '413': dict(full=5, turn=6, ready=7),
     '414': dict(full=5, turn=6, ready=13),
     '416': dict(full=5, turn=11, ready=31),
@@ -66,8 +70,14 @@ SPEECHES = {
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
 NAMED = {256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 135: 90}
+# Links of QuestContentsData to quests outside of this file. 359 and 373 end the
+# Test Arena chains, which have no rules, so 659 and 663 stay locked and with
+# them everything up to 666.
+AFTER = {540: 539, 659: 359, 663: 373}
 # Which of several items a quest uses, if it is not each of them in order.
 ITEMS = {
+    549: ['2'],  # The objective counts Akeru samples. 1 is a Mhont Killer sample.
+    550: ['1'],  # The objective counts Devil Worm samples. 2 is a Hyke sample.
     44: [],  # A hunt. Its item is not mentioned anywhere.
     46: ['01'],  # One objective. The other two items have no use in the texts.
     269: ['01'],  # 02 is the reward.
@@ -88,12 +98,23 @@ ERRANDS = {
                    (['NPC_RM_SLAVE2'], ['01'], ['02'], [0, 1], 10, 11, 18, 12, None)], ['02', '03']),
     416: ([], [(GUILD_MANAGERS, [], [], [0], 8, 31, 31, 8, None)], []),
 }
+# The quest table names the tomb, not the monsters. They are in the texts: the
+# objective names the god, and the speeches of 644 to 649 name the monsters.
+TOMB_ZONES = {'SN_ZONE_21836_10': '', 'SN_ZONE_21836_11': '_2', 'SN_ZONE_21836_12': '_3'}
+GODS = ['SPHINX', 'SEKHMET', 'NEPHTHYS', 'HORUS', 'OSIRIS']
+OSTRACONS = [['LLIGHTINGKHEPRI', 'DEMONBUG'], ['MONT', 'KEISAS'], ['HERON'], ['TELBASTA', 'BASTET', 'BAST'],
+             ['SAND_HYENA', 'CHIEF_HYENA'], ['MUMMY_RAGE', 'MUMMY_HUBRIS'], GODS]
+TOMB_HUNTS = {first + n: [god] for first in (540, 574, 585, 598) for n, god in enumerate(GODS)}
+TOMB_HUNTS |= {first + n: names for first in (644, 652) for n, names in enumerate(OSTRACONS)}
+# Speech 7 sends everybody away who is not in a party with shared experience and items.
+PARTY_ONLY = '540-544 574-578 585-589 598-602'
 # The task text of these two belongs to another level. The name, the level and
 # the reward table of the quest agree with each other.
 WRONG_BAND = {827: (1, 9), 828: (10, 19)}
 # The quest table has a code that does not exist. The text sends the player to
 # WalYoung in the Wealthy Village, and that is where this NPC stands.
-RENAMED = {'NPC_TQ_MOONSHADOW': 'NPC_CH_MOONSHADOW'}
+# The other one is misspelled: the texts of 663 to 666 name General Ratchel.
+RENAMED = {'NPC_TQ_MOONSHADOW': 'NPC_CH_MOONSHADOW', 'NPC_EU_GENARAL': 'NPC_EU_GENERAL'}
 DEEDS = {413: 'AcademyMatching', 414: 'FriendRequest', 417: 'Dismantling', 419: 'AcademyFounding'}
 JOB_ONLY = {605: 'Hunter', 606: 'Thief'}
 # Places that players can reach: the fields, the tomb up to its fourth floor and the temple.
@@ -143,7 +164,7 @@ def repeats(data, row):
         return 'Daily'
     if re.search(r'Can be repeat|Unlimited Repeatable', note):
         return 'Unlimited'
-    match = re.search(r'Available (\d+) Times?', note)
+    match = re.search(r'(?:Available )?(\d+) [Tt]imes?', note)
     if match and int(match[1]) > 1:
         return f'Times({match[1]})'
     require(match or re.search(r'Available Once|One-time Quest', note), (row[2], note))
@@ -167,6 +188,10 @@ def bits(objectives):
     return sum(1 << n for n in objectives)
 
 
+def tomb_monsters(data, i, zone):
+    return [f'MOB_SD_{name}{TOMB_ZONES[zone]}' for name in TOMB_HUNTS[i]]
+
+
 def generate(data):
     speech = {}
     for quests, lines in SPEECHES.items():
@@ -183,7 +208,13 @@ def generate(data):
         name = data.texts[data.quests[first][5]]
         require(name.lower().rstrip('s') in data.texts[data.quests[i][10]].lower(), (i, name))
         previous[i] = [first]
-    order, done = [], set()
+    for i, before in AFTER.items():
+        links = data.contents[data.quests[before][2]][3].split(',')
+        require(data.quests[i][2] in links and not previous[i], (i, before))
+        previous[i] = [before]
+    for i in ids(PARTY_ONLY):
+        require('party with Auto EXP/Item Sharing' in data.texts[f'SN_TALK_{data.quests[i][2]}_07'], i)
+    order, done = [], set(AFTER.values())
     while len(order) < len(speech):
         ready = [i for i in sorted(speech) if i not in done and set(previous[i]) <= done]
         require(ready, 'circular links')
@@ -210,6 +241,9 @@ def generate(data):
     yield 'const MORE: &[More] = &['
     yield from out
     yield '];'
+    yield '/// Offered only in a party that shares experience and items. The others hear speech 7.'
+    yield '#[rustfmt::skip]'
+    yield f'const PARTY_ONLY: &[u32] = {rust(ids(PARTY_ONLY))};'
 
 
 def quest(data, i, lines, previous, bands, daily):
@@ -263,7 +297,7 @@ def quest(data, i, lines, previous, bands, daily):
     elif code.startswith('QNO_TRADE_') and '_B_' in code or not any(counts):
         require(len(texts) == 1 and not data.mobs.get(code, ['xxx'])[0].startswith('MOB_'), (code, texts))
         monsters, packages = [(0, 1)], chosen
-        require(bool(packages) == texts[0].startswith('Deliver ') or i == 262, (code, texts))
+        require(bool(packages) == texts[0].startswith(('Deliver ', 'Delivering ')) or i == 262, (code, texts))
     else:
         require(all(counts), (code, texts))
         amounts = [int(m[2]) for m in counts]
@@ -279,12 +313,13 @@ def quest(data, i, lines, previous, bands, daily):
             monsters = [(band(data, low, high)[0], amounts[0])]
             collection = f'Some(CollectionDefinition {{ items: {rust(chosen)}, sources: {name} }})'
         else:
-            sources = [actor[name] for name in data.mobs[code]]
+            names = tomb_monsters(data, i, *data.mobs[code]) if i in TOMB_HUNTS else data.mobs[code]
+            sources = [actor[name] for name in names]
             require(all(reachable(data, n) for n in sources), code)
             if counts[0][1].startswith('Collect'):
                 require(len(chosen) == len(amounts), (code, chosen, texts))
-                # One monster has every item, or several monsters have the same one.
-                if len(chosen) > 1:
+                # One monster has every item, several have the same one, or each has its own.
+                if len(chosen) > 1 and len(sources) != len(chosen):
                     require(len(sources) == 1, (code, sources))
                     sources *= len(chosen)
                 monsters = list(zip(sources, amounts))

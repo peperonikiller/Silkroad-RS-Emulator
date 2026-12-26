@@ -74,3 +74,10 @@ fn the_vicious_shadows() {
     exact(0x366a, ShadowsNotice::ClosesIn { minutes: 5 }, &[0x16, 5, 0, 0, 0]);
     exact(0x366a, ShadowsNotice::Closed, &[0x17]);
 }
+
+#[test]
+fn the_depth_of_the_tomb_is_a_world_number() {
+    let mut bytes = bytes::BytesMut::new();
+    GameNotification::TombDepthChosen { world: 57 }.write_to(&mut bytes, &SerdeContext::default()).unwrap(); // 00DA089E
+    assert_eq!(&bytes[..], &[0x1b, 0x0c, 57, 0]);
+}

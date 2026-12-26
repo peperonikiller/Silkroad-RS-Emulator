@@ -43,10 +43,10 @@ def export(directory, report, output):
             info = contents[row[2]]
             status = blocked.get(qid, "AVAILABLE" if qid in supported else "NO_RULE")
             counts[status] += 1
-            why = reason(qid, int(row[3])) if status == "NO_RULE" else ""
+            why = reason(qid, int(row[3])) if status in ("NO_RULE", "REQUIRES") else ""
             out.writerow([qid, row[2], row[3], names.get(row[5], row[5]), status, info[17], info[18],
                           ", ".join(x for x in info[5:13] if x not in ("xxx", "0", "")), rewards[qid], why])
-    left_out = {q for q in reasons() if q in supported}
+    left_out = {q for q in reasons() if q in supported and q not in blocked}
     if left_out:
         raise ValueError(("Offered in spite of a reason", left_out))
     print(len(quests), dict(counts))

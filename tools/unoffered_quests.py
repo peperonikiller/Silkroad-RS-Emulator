@@ -6,9 +6,9 @@ or what the client data does not say.
 LEVEL_CAP = 110
 TEST_ARENA = "Starts in the Test Arena, an instance the server does not have"
 AFTER_ARENA = "Follows the Test Arena quest, and the client has no reward row for it"
-TOMB = "Needs the instances of the Pharaoh's Tomb"
+SHRINES = "Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data"
+ARENA_CHAIN = "Has a rule, but the chain starts after the Test Arena quests 359 and 373"
 SHRINE = "Pays points of the temple contest between the job unions, which the server does not have"
-ZENITH = "The text presumes the Blue Berserk of the Test Arena quests, but the client data names no condition"
 WORLD = "Needs the Forgotten World, which is closed"
 MARKET = "Opens a trade market for merchants only. The server has no merchant job, and the texts do not say what opens"
 LAMP = "The reward is a random draw, and the client has no chances for it"
@@ -49,13 +49,10 @@ REASONS = {
     "377-384": EXCHANGE,
     "418": "Asks to use an item in front of the Donwhang cave. The exact place is not in the texts",
     "420-423": WEEKEND,
-    "540-544 552-557": TOMB,
-    "545-551 558": "Follows a quest that needs the instances of the Pharaoh's Tomb",
-    "574-578 585-589 598-602": TOMB,
+    "552-557": SHRINES,
+    "558": "Follows quest 557",
     "613-617 619-623 631-635 637-641": SHRINE,
-    "643 651 660-662 664-666": "Belongs to a chain that needs the instances of the Pharaoh's Tomb",
-    "644-650 652-658": TOMB,
-    "659 663": ZENITH,
+    "643-666": ARENA_CHAIN,
     "717 720-757 759-784 786-799 801-814": WORLD,
     "826 876": "The monsters of level 111 and above stand in places that are closed",
     "1116 1122": "A tutorial step without a reward, and the client has no speech for it",

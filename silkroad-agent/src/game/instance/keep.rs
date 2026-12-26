@@ -1,5 +1,4 @@
 //! Ends copies and sends home whoever may not be in one.
-use super::data::on_the_map;
 use super::door::Door;
 use super::MapCopy;
 use crate::comp::player::Player;
@@ -15,13 +14,15 @@ const EMPTY_TIME: Duration = Duration::from_secs(5 * 60);
 /// How long to look for late things and old calls after the last copy closed.
 const SWEEP_TIME: Duration = Duration::from_secs(60);
 /// GAMEWORLD_DISAPPEARANCE_TIME of these worlds in the game data.
-const WARNINGS: [u8; 4] = [30, 20, 10, 5];
+const BATTLEFIELD_WARNINGS: &[u8] = &[30, 20, 10, 5];
+const TOMB_WARNINGS: &[u8] = &[30, 10, 5];
 
 impl MapCopy {
     fn warning(&mut self, now: Duration) -> Option<u8> {
         let left = self.closes_at.saturating_sub(now);
         // The shortest one that is due, so that nobody reads four at once.
-        let due = WARNINGS.into_iter().rfind(|&minutes| left <= Duration::from_secs(u64::from(minutes) * 60))?;
+        let warnings = if self.arena.tomb.is_some() { TOMB_WARNINGS } else { BATTLEFIELD_WARNINGS };
+        let due = warnings.iter().copied().rfind(|&minutes| left <= Duration::from_secs(u64::from(minutes) * 60))?;
         (u64::from(due) < self.warned).then(|| {
             self.warned = due.into();
             due
@@ -46,7 +47,8 @@ pub(super) fn keep(
     for row in &door.players {
         let number = row.position.copy_number();
         if number != 0 {
-            inside.entry(number).or_default().push((row.entity, row.recovering, on_the_map(row.position)));
+            let on_the_map = door.instances.copies.get(&number).is_none_or(|copy| copy.arena.holds(row.position));
+            inside.entry(number).or_default().push((row.entity, row.recovering, on_the_map));
         }
     }
     if !door.instances.copies.is_empty() {
@@ -81,7 +83,8 @@ pub(super) fn keep(
             match door.instances.copies.get(&number) {
                 Some(copy) if !copy.stranger(player, &door.parties) => {
                     if !on_the_map {
-                        door.send_to_entrance(player);
+                        let arena = copy.arena;
+                        door.send_to_entrance(player, arena);
                     }
                 },
                 _ => door.send_home(player, |_| {}),
