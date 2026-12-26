@@ -565,6 +565,8 @@ enum ItemUseEffect {
     },
 }
 
+const BERSERK_REFILL_TYPE: [u8; 4] = [0x30, 0x0c, 1, 8];
+
 fn usable_slot(inventory: &Inventory, request: &ItemUseRequest, level: u8) -> Result<(MainInventorySlot, Item), u16> {
     let raw_slot = request.slot & 0x7f;
     let slot = inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM)?;
@@ -912,6 +914,22 @@ pub(crate) fn handle_item_use_input(
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
             continue;
         };
+        if reference.common.type_id.to_packed_le_bytes() == BERSERK_REFILL_TYPE || event.input.kind() == BERSERK_REFILL_TYPE {
+            if health.is_dead() || channeling || status.is_action_blocked() || status.is_berserk()
+                || player.character.state != silkroad_game_base::SpawningState::Finished
+            {
+                client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+                continue;
+            }
+            match checkout::Draft::berserk_refill(
+                &inventory, *gold, &event.input, level.current_level(), player.character.berserk_points,
+                game_entity.unique_id, (family, ms),
+            ) {
+                Ok((draft, receipt)) => store.submit(event.player, &player, &mut inventory, draft, receipt, client),
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            }
+            continue;
+        }
         #[cfg(feature = "riding-horses")]
         if matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Transport))))) {
@@ -1521,6 +1539,42 @@ mod item_use_tests {
         assert!(inv.changes().is_empty());
         assert_eq!(answered_word(&request, transport), flagged);
         assert_eq!(answered_word(&request, REPAIR_HAMMER_TYPE), REPAIR_HAMMER_TYPE);
+    }
+
+    #[test]
+    fn berserk_refill_checks_the_real_stack_before_preparing_a_dose() {
+        let (bag, slot) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::Berserk));
+        let mut item = *bag.get_item_at(slot).unwrap();
+        let mut reference = item.reference.clone();
+        reference.common.ref_id = 24778;
+        reference.common.id = "ITEM_EVENT_HWAN_POTION".into();
+        reference.params = [5, -1, -1, -1];
+        reference.required_level = std::num::NonZeroU8::new(20);
+        item.reference = Box::leak(Box::new(reference));
+        let mut inventory = PlayerInventory::for_test(49);
+        let request = use_request(slot, [0x31, 12, 1, 8]);
+        let plan = |inv: &PlayerInventory, level, points| {
+            checkout::Draft::berserk_refill(inv, GoldPouch::new(0), &request, level, points, 77, (1, 1000))
+        };
+        for amount in [0, 21, 1] {
+            item.type_data = ItemTypeData::Consumable { amount };
+            inventory.set_item(slot, item).unwrap();
+            inventory.changes();
+            assert!(plan(&inventory, 19, 0).is_err());
+            assert!(plan(&inventory, 20, 5).is_err());
+            let result = plan(&inventory, 20, 4);
+            if amount == 1 {
+                let (draft, receipt) = result.unwrap();
+                assert!(draft.inventory.get_item_at(slot).is_none());
+                assert!(matches!(receipt, checkout::Receipt::Berserk {
+                    used: ItemUseResponse::Success { slot: 17, remaining_amount: 0, type_id: [0x31, 12, 1, 8] }, ..
+                }));
+            } else {
+                assert!(result.is_err());
+            }
+            assert_eq!(inventory.get_item_at(slot).unwrap().stack_size(), amount);
+            assert!(inventory.changes().is_empty());
+        }
     }
 
     fn hammer_case(code: &str) -> (Inventory, ItemUseRequest) {
