@@ -109,12 +109,17 @@ impl ItemCombatStats {
     }
 }
 
+/// Kind of the first two requirements of a scroll that names a lowest and a highest level.
+const LEVEL_SPAN: &str = "1025";
+
 /// Equipment checks in 1.696 read four (kind, minimum) pairs. Character
 /// level is mandatory, while a single matching combat mastery suffices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EquipmentRequirements {
     pub level: u8,
     masteries: [(u16, u8); 4],
+    /// Highest level that may use a scroll, from its second requirement ("1~49Lv").
+    pub up_to: Option<NonZeroU8>,
 }
 
 impl EquipmentRequirements {
@@ -331,6 +336,10 @@ impl FromStr for RefItemData {
             // Preserve the character-level check on ammunition.
             EquipmentRequirements {
                 level: required_level,
+                up_to: match (elements.get(32), elements.get(34), elements.get(35)) {
+                    (Some(&LEVEL_SPAN), Some(&LEVEL_SPAN), Some(highest)) => NonZeroU8::new(highest.parse()?),
+                    _ => None,
+                },
                 ..Default::default()
             }
         };

@@ -1,10 +1,24 @@
+use super::companions::PetKeeper;
+use super::free_pvp::Fighters;
+use super::jobs::side_of;
+use crate::agent::state::Dead;
+use crate::comp::inventory::PlayerInventory;
 use crate::comp::net::Client;
 use crate::config::GameConfig;
-use crate::event::ClientDisconnectedEvent;
+use crate::event::{ClientDisconnectedEvent, DamageReceiveEvent};
 use crate::input::PlayerInputEvent;
 use bevy::prelude::*;
 use silkroad_protocol::auth::{CancelLogoutResponse, LogoutFinished, LogoutMode, LogoutResponse, LogoutResult};
+use std::collections::HashMap;
 use std::time::Duration;
+
+/// "Logging out after putting on the Merchant outfit and loading trade items activates the
+/// 1-minute logout countdown." (SRO_MSGTIP_85)
+const WITH_GOODS_SECS: u8 = 60;
+/// "Cannot close the game during combat." The client shows it for this code in B005 (00CD88DF).
+const IN_COMBAT: u16 = 0x0801;
+/// A local choice. The client does not say how long after a blow a combat lasts.
+const COMBAT: Duration = Duration::from_secs(10);
 
 pub(crate) enum ExitCommand {
     Begin(LogoutMode),
@@ -25,24 +39,62 @@ impl Logout {
     }
 }
 
+/// When each player last gave or took a blow. Damage over time is no blow.
+#[derive(Resource, Default)]
+pub(crate) struct Combats(HashMap<Entity, Duration>);
+
+impl Combats {
+    fn fighting(&self, player: Entity, now: Duration) -> bool {
+        self.0.get(&player).is_some_and(|blow| now.saturating_sub(*blow) < COMBAT)
+    }
+}
+
+pub(crate) fn note_combat(
+    mut blows: MessageReader<DamageReceiveEvent>,
+    fighters: Fighters,
+    time: Res<Time>,
+    mut combats: ResMut<Combats>,
+) {
+    let now = time.elapsed();
+    combats.0.retain(|_, blow| now.saturating_sub(*blow) < COMBAT);
+    for blow in blows.read().filter(|blow| fighters.allowed(blow.source.0, blow.target.0)) {
+        for fighter in [blow.source.0, blow.target.0] {
+            if fighters.is_player(fighter) {
+                combats.0.insert(fighter, now);
+            }
+        }
+    }
+}
+
+/// Seconds until the game closes.
+fn countdown(settings: &GameConfig, bag: Option<&PlayerInventory>, pets: Option<&PetKeeper>) -> u8 {
+    if bag.is_some_and(|bag| side_of(bag).is_some()) && pets.is_some_and(PetKeeper::has_goods) {
+        settings.logout_duration.max(WITH_GOODS_SECS)
+    } else {
+        settings.logout_duration
+    }
+}
+
 pub(crate) fn handle_logout(
-    query: Query<(Entity, &Client)>,
+    query: Query<(Entity, &Client, Option<&PlayerInventory>, Option<&PetKeeper>, Has<Dead>)>,
     settings: Res<GameConfig>,
+    combats: Res<Combats>,
+    time: Res<Time>,
     mut cmd: Commands,
     mut reader: MessageReader<PlayerInputEvent<ExitCommand>>,
 ) {
     for event in reader.read() {
-        let Ok((entity, client)) = query.get(event.player) else {
+        let Ok((entity, client, bag, pets, dead)) = query.get(event.player) else {
             continue;
         };
         match event.input {
+            ExitCommand::Begin(_) if !dead && combats.fighting(entity, time.elapsed()) => {
+                client.send(LogoutResponse::new(LogoutResult::error(IN_COMBAT)));
+            }
             ExitCommand::Begin(mode) => {
-                client.send(LogoutResponse::new(LogoutResult::success(
-                    settings.logout_duration as u32,
-                    mode,
-                )));
-                cmd.entity(entity)
-                    .try_insert(Logout::from_seconds(settings.logout_duration as u64));
+                let seconds = countdown(&settings, bag, pets);
+                client.send(LogoutResponse::new(LogoutResult::success(seconds.into(), mode)));
+                cmd.entity(entity).try_insert(Logout::from_seconds(seconds.into()));
             }
             ExitCommand::Cancel => {
                 // Idempotent, including when both requests are still deferred.
@@ -65,5 +117,105 @@ pub(crate) fn tick_logout(
             client.send(LogoutFinished);
             writer.write(ClientDisconnectedEvent(entity));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::comp::monster::Monster;
+    use crate::comp::player::Player;
+    use crate::comp::{EntityReference, GameEntity};
+    use crate::event::{DamageOrigin, SkillDefinition};
+    use silkroad_definitions::rarity::EntityRarityType;
+    use skrillax_server::{Connection, DetachedPeer};
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(GameConfig { logout_duration: 5, ..Default::default() })
+            .init_resource::<Time>()
+            .init_resource::<Combats>()
+            .add_message::<PlayerInputEvent<ExitCommand>>()
+            .add_message::<DamageReceiveEvent>()
+            .add_message::<ClientDisconnectedEvent>()
+            .add_systems(Update, (note_combat, handle_logout, tick_logout).chain());
+        app
+    }
+
+    fn join(app: &mut App) -> (Entity, DetachedPeer) {
+        let (connection, peer) = Connection::detached();
+        let bag = PlayerInventory::for_test(20);
+        (app.world_mut().spawn((Client(connection), Player::for_test("Trader"), bag)).id(), peer)
+    }
+
+    /// Seconds of the countdown, or the reason against it.
+    fn leave(app: &mut App, player: Entity, peer: &DetachedPeer) -> Result<u32, u16> {
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::ZERO);
+        app.world_mut().write_message(PlayerInputEvent::new(player, ExitCommand::Begin(LogoutMode::Logout)));
+        app.update();
+        let answers = crate::chat::fixture::received::<LogoutResponse>(peer);
+        assert_eq!(answers.len(), 1);
+        match answers[0].result {
+            LogoutResult::Success { seconds_to_logout, .. } => Ok(seconds_to_logout),
+            LogoutResult::Failure { error } => Err(error),
+        }
+    }
+
+    fn closed(app: &mut App, seconds: u64) -> bool {
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(seconds));
+        app.update();
+        app.world_mut().resource_mut::<Messages<ClientDisconnectedEvent>>().drain().count() > 0
+    }
+
+    #[test]
+    fn goods_and_an_outfit_together_make_the_countdown_a_minute() {
+        for (outfit, goods, seconds) in [(false, false, 5), (true, false, 5), (false, true, 5), (true, true, 60)] {
+            let mut app = app();
+            let (player, peer) = join(&mut app);
+            if outfit {
+                crate::game::jobs::dress_for_test(app.world_mut(), player, 3);
+            }
+            let pets = if goods { PetKeeper::loaded_for_test() } else { PetKeeper::leading_for_test() };
+            app.world_mut().entity_mut(player).insert(pets);
+            assert_eq!(leave(&mut app, player, &peer), Ok(seconds));
+            assert!(!closed(&mut app, u64::from(seconds) - 1));
+            assert!(closed(&mut app, 1));
+        }
+    }
+
+    #[test]
+    fn nobody_leaves_during_a_fight() {
+        let mut app = app();
+        let (player, peer) = join(&mut app);
+        let (other, other_peer) = join(&mut app);
+        let mob = app.world_mut().spawn(Monster { target: None, rarity: EntityRarityType::Normal.into() }).id();
+        let blow = |app: &mut App, source: Entity, target: Entity| {
+            let of = |entity| EntityReference(entity, GameEntity { unique_id: 1, ref_id: 1 });
+            let skill = Box::leak(Box::new(crate::game::status::tests::dummy_skill(silkroad_data::skilldata::SkillType::Action, vec![])));
+            app.world_mut().write_message(DamageReceiveEvent {
+                primary: of(target),
+                source: of(source),
+                target: of(target),
+                attack: SkillDefinition { origin: DamageOrigin::Direct, skill, instance: 1, prepared: false },
+                hits: vec![],
+                threat_pct: 100,
+            });
+        };
+        for (source, target) in [(mob, player), (player, mob)] {
+            blow(&mut app, source, target);
+            assert_eq!(leave(&mut app, player, &peer), Err(IN_COMBAT));
+            assert!(app.world().get::<Logout>(player).is_none());
+            assert_eq!(leave(&mut app, other, &other_peer), Ok(5), "only who fights is held");
+            app.world_mut().entity_mut(other).remove::<Logout>();
+            assert!(!closed(&mut app, COMBAT.as_secs()));
+            assert_eq!(leave(&mut app, player, &peer), Ok(5));
+            app.world_mut().entity_mut(player).remove::<Logout>();
+        }
+        // A blow that is not allowed holds nobody, and the dead may always leave.
+        blow(&mut app, other, player);
+        assert_eq!(leave(&mut app, player, &peer), Ok(5));
+        app.world_mut().entity_mut(player).remove::<Logout>().insert(Dead);
+        blow(&mut app, mob, player);
+        assert_eq!(leave(&mut app, player, &peer), Ok(5));
     }
 }

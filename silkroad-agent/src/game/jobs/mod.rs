@@ -9,6 +9,8 @@ pub(crate) mod robbery;
 pub(crate) mod sack;
 mod store;
 #[cfg(test)]
+mod dress_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use progress::{for_goods, for_quest, Gain};

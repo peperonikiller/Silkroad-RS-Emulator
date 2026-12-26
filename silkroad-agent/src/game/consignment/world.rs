@@ -3,7 +3,7 @@
 use super::{
     catalog,
     store::{self, Change, Done, Failure, Filter, Offer, Party},
-    Command, DEPOSIT_PERCENT, FEE_PERCENT, LISTING_LIMIT, PRICE_LIMIT, SELLING_SECONDS,
+    Command, DEPOSIT_PERCENT, FEE_PERCENT, LISTING_LIMIT, PRICE_LIMIT, RATES, SELLING_SECONDS,
 };
 use crate::{
     comp::{
@@ -37,6 +37,7 @@ use silkroad_protocol::consignment::*;
 use silkroad_protocol::inventory::{
     ConsignmentErrorCode, ConsignmentList, ConsignmentResponse, ConsignmentResult,
 };
+use silkroad_protocol::world::CharacterPointsUpdate;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -69,6 +70,9 @@ pub(super) enum Answer {
 pub(super) struct Pending {
     pub writes: Vec<(Entity, Kind, Operation)>,
     reads: Vec<(Entity, Receiver<Answer>)>,
+    /// The client asks for its own list once per loading screen, right after
+    /// 34C6 (00FF5497, 00FF557D). The request can arrive before the player is ready.
+    lists: HashSet<Entity>,
     /// The last search by name, because a page turn names only the page.
     names: HashMap<Entity, Vec<u32>>,
 }
@@ -202,7 +206,7 @@ pub(super) fn serve(
     mut requests: MessageReader<PlayerInputEvent<Command>>,
 ) {
     let Store { tasks, pool, server, writes, vitals, pending } = &mut store;
-    let Pending { writes: jobs, reads, names } = &mut **pending;
+    let Pending { writes: jobs, reads, lists: asked, names } = &mut **pending;
     names.retain(|&player, _| traders.contains(player));
     let server = i32::from(server.0);
     let finished = |player: Entity| {
@@ -220,11 +224,17 @@ pub(super) fn serve(
         reads.push((player, result));
     };
 
-    for request in lists.read() {
-        let Some(trader) = finished(request.player) else { continue };
+    asked.extend(lists.read().map(|request| request.player));
+    asked.retain(|&player| traders.contains(player));
+    let ready: Vec<_> = asked.iter().copied().filter(|&player| finished(player).is_some()).collect();
+    for player in ready {
+        asked.remove(&player);
+        let Some(trader) = finished(player) else { continue };
+        // Without the rates the client shows a deposit of 0.
+        trader.client.send(RATES);
         let (pool, seller) = ((***pool).clone(), trader.player.character.id as i32);
         read(
-            request.player,
+            player,
             Box::pin(async move {
                 Answer::List(ConsignmentResponse::new(match store::own(&pool, server, seller, now()).await {
                     Ok(items) => ConsignmentResult::success(items),
@@ -438,7 +448,12 @@ pub(super) fn reconcile(
                 if let Ok((_, found, mut bag, mut wallet)) = players.get_mut(entity) {
                     bag.apply_quest_inventory(outcome.inventory);
                     bag.market_held = false;
-                    *wallet = GoldPouch::new(outcome.gold);
+                    // The client reads its own gold when B50A arrives (00F1FA00), so the
+                    // new amount goes first and is not sent a second time by the sync.
+                    *wallet.bypass_change_detection() = GoldPouch::new(outcome.gold);
+                    if let Some(client) = found {
+                        client.send(CharacterPointsUpdate::Gold { amount: outcome.gold, display: true });
+                    }
                     client = found;
                 }
                 report(client, done)

@@ -50,6 +50,25 @@ Two kinds of gate exist.
 
 The server checks each use: the player stands in the zone, is alive and has finished loading, the link exists, the level fits and the arrival has a floor. Refusals use `B05A` with the client's own texts: `1C15` level too low, `1C30` riding, `1C10` with a loaded transport, `1C0B` busy. The client shows them for its own request. Whether it also shows one that it did not ask for is not tested. Whoever was refused, or arrives inside a zone, has to leave it before it works.
 
+### Why a building refuses
+
+`B05A` answers 2 and a code. The texts are those of `00CD8030`, all **read**.
+
+| Code | Text of the client | When the server sends it |
+| --- | --- | --- |
+| 0 | Invalid object | No open way leads there |
+| 4 | The object is too far | Too far from the gate |
+| `1C07` | Not enough gold | |
+| `1C0B` | Busy | Stall, trade, another journey |
+| `1C10` | Cannot teleport while utilizing a transport | The link has restriction kind 2 and a transport is out or stored goods wait |
+| `1C13` | Cannot use a riverside ferry. Too far from the dock | Too far from a ferry |
+| `1C15` | The level is too low | |
+| `1C2E` | Not wearing a job suit | A temple gate without a suit |
+| `1C2F` | Has no right to move on | A temple gate with the suit of the other side |
+
+- **Transports.** Kind 2 stands on every gate of a town, a fortress and the temple, and on no ferry, airship or tunnel. The client says "Cannot teleport in the case of having already summoned a transport. (Can use a ferry)". So a ferry takes the transport along. That kind 2 means this rule is **inferred** from the pattern.
+- **Job suit.** `ENTER_LIMIT_CONDITION_JOB_CLOTHES_PUT_ON` is on for the temple. The guard at 171 says "Only Merchants/Hunters may enter", the one at 172 "Only Thieves may enter". The way out asks for no suit. With `jobs = false` nobody is asked. Scrolls and guild recalls into the temple do not check the suit. The limit on the balance of the two sides (70 percent, from 30 players on) is not built.
+
 ## Layouts
 
 A field region keeps its short coordinates. All of these bytes are unchanged. A dungeon counts from its middle and has signed values.
@@ -72,6 +91,7 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 - **Scrolls.** Return scrolls and guild recall work from inside. Reverse scrolls can save a point in an open cave and lead to one. The client's own table has four such places (Donwhang cave, tomb levels 2 to 4). A scroll into a cave needs the level of its gates. The client has a text for exactly that rule.
 - **Vehicles.** Horses and transports cannot be called in a dungeon (`1879`). Nobody rides in.
 - **Entering the game.** A place in a dungeon counts only if the dungeon loads, a gate leads to it and a floor lies within 50 units. Otherwise the player starts in the return town.
+- **Bosses of the tomb.** The eight generals (14825 to 14832, rarity 8) stand on levels 1 to 3. Each returns 30 to 60 minutes after its death, from the spawn data. The timer does not depend on players nearby, and the first one also waits that long after a start of the server. The same list has Apis (32751) in the field, 3 to 6 hours. They are not announced: the client could show it for any monster, and nothing says that the original does.
 - **Quests.** 1206 to 1235 have their targets in the Donwhang cave and are now offered. See [NPC quests](../npc-quests.md).
 
 ## Local choices

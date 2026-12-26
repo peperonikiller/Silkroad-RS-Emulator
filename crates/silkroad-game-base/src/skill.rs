@@ -1,6 +1,6 @@
 use crate::Item;
 use silkroad_data::itemdata::RefItemData;
-use silkroad_data::skilldata::RefSkillData;
+use silkroad_data::skilldata::{RefSkillData, SkillParam};
 use silkroad_data::DataMap;
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
 use thiserror::Error;
@@ -15,7 +15,14 @@ impl AttackSkill {
         let item_range: f32 = weapon.map_or(0.0, |item| {
             item.range.map(|non_zero| non_zero.get().into()).unwrap_or(0.0)
         });
-        skill_range + item_range
+        // Several crossbow attacks bring their own extra reach. On a buff the
+        // same parameter lengthens the shots that follow, not the buff.
+        let attack = skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. }));
+        let extra: f32 = skill.params.iter().find_map(|p| match *p {
+            SkillParam::IncreaseRange(extra) if attack => Some(f32::from(extra)),
+            _ => None,
+        }).unwrap_or(0.0);
+        skill_range + item_range + extra
     }
 
     pub fn get_attack_skill<'a>(

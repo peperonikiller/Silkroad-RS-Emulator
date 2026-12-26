@@ -493,7 +493,7 @@ fn collect(
                 return Err(CANNOT_BE_PICKED);
             }
             let origin = *owner.position;
-            let received = parties.assign_shared_item(party, |member| {
+            let recipient = parties.assign_shared_item(party, |member| {
                 let Ok(mut member_row) = players.get_mut(member) else { return false };
                 if member_row.player.character.state != SpawningState::Finished
                     || member_row.health.is_dead()
@@ -508,9 +508,11 @@ fn collect(
                     receive_pickup(member_row.client, &mut member_row.inventory, item)
                 }
             });
-            if !received {
-                return Err(PET_BAG_FULL);
-            }
+            let Some(recipient) = recipient else { return Err(PET_BAG_FULL) };
+            parties.tell_loot(recipient, &item, |member| {
+                let row = players.get(member).ok()?;
+                (row.player.character.state == SpawningState::Finished).then_some((row.client, row.entity.unique_id))
+            });
         } else if !receive(&mut owner) {
             return Err(PET_BAG_FULL);
         }

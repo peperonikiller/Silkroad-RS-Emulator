@@ -2,67 +2,195 @@ use super::*;
 use silkroad_definitions::rarity::EntityRarity;
 use std::sync::Arc;
 
+const FIELD: (f32, f32) = (10_000., 10_000.);
+
+fn at((x, z): (f32, f32)) -> Position {
+    Position::new(silkroad_game_base::GlobalPosition(Vector3::new(x, 0., z)), silkroad_game_base::Heading(0.))
+}
+
+struct Hunt {
+    app: App,
+    definition: &'static HuntDefinition,
+    _runtime: Arc<tokio::runtime::Runtime>,
+}
+
+impl Hunt {
+    fn new(quest: u32) -> Self {
+        let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let _guard = runtime.enter();
+        // Nothing listens there. Only the queue of the player is looked at.
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let definition = HUNTS.iter().chain(EGYPT).find(|q| q.id == quest).unwrap();
+        let data: &'static QuestDefinition = Box::leak(Box::new(QuestDefinition {
+            id: quest,
+            code: definition.code.into(),
+            level: 1,
+            category: QuestCategory::Normal,
+            name_key: String::new(),
+            reward_key: String::new(),
+            objective_keys: vec![],
+            npc_codes: [None, None],
+            reward: None,
+        }));
+        let objectives = match &definition.collection {
+            Some(collection) => collection
+                .items
+                .iter()
+                .map(|&item| HuntObjective { monster: item, needed: 5, text_key: "", marker: None })
+                .collect(),
+            None => definition
+                .monsters
+                .iter()
+                .map(|&(monster, needed)| HuntObjective { monster, needed, text_key: "", marker: None })
+                .collect(),
+        };
+        let mut app = App::new();
+        app.insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<CharacterPersistenceResource>(
+                silkroad_agent_persistence::CharacterPersistence::new(pool.clone()).into(),
+            )
+            .insert_resource::<DbPool>(pool.clone().into())
+            .insert_resource(ServerId(1))
+            .init_resource::<ProgressionWrites>()
+            .init_resource::<VitalWrites>()
+            .init_resource::<Parties>()
+            .insert_resource(StarterQuests(vec![StarterQuest {
+                definition,
+                more: None,
+                data,
+                objectives,
+                offer_marker: None,
+                turn_in_marker: None,
+            }]))
+            .add_message::<EntityDeath>()
+            .add_message::<SpawnDrop>()
+            .add_systems(Update, credit_kills);
+        drop(_guard);
+        Self { app, definition, _runtime: runtime }
+    }
+
+    /// A living player next to the monster, who may have the quest.
+    fn player(&mut self, id: u32, hunting: bool) -> Entity {
+        let mut journal = QuestJournal::default();
+        if hunting {
+            let row = StoredQuest::new(self.definition.id, QuestState::Hunting);
+            let targets = self.app.world().resource::<StarterQuests>().0[0].objectives.len();
+            journal.quests.insert(self.definition.id, StoredQuest { objective_counts: vec![0; targets], ..row });
+        }
+        let mut player = Player::for_test("hunter");
+        player.character.id = id;
+        player.user.id = id as i32;
+        player.character.state = SpawningState::Finished;
+        let actor = GameEntity { unique_id: id, ref_id: 1907 };
+        self.app
+            .world_mut()
+            .spawn((player, actor, journal, QuestSession::default(), at(FIELD), Health::new(100)))
+            .id()
+    }
+
+    fn kill(&mut self, killer: EntityReference, rarity: EntityRarity) {
+        let monster = match &self.definition.collection {
+            Some(collection) => collection.sources[0].0,
+            None => self.definition.monsters[0].0,
+        };
+        let mob = GameEntity { unique_id: 900, ref_id: monster };
+        let target = self.app.world_mut().spawn((Monster { target: None, rarity }, mob, at(FIELD))).id();
+        self.app.world_mut().write_message(EntityDeath { died: EntityReference(target, mob), killer: Some(killer) });
+        self.app.update();
+    }
+
+    fn killed_by(&mut self, killer: Entity) {
+        let actor = *self.app.world().get::<GameEntity>(killer).unwrap();
+        self.kill(EntityReference(killer, actor), EntityRarityType::Normal.into());
+    }
+
+    fn credits(&self, player: Entity) -> usize {
+        self.app.world().get::<QuestSession>(player).unwrap().pending.len()
+    }
+
+    /// The owners of the quest items that fell since the last call.
+    fn owners(&mut self) -> Vec<Entity> {
+        let mut drops = self.app.world_mut().resource_mut::<Messages<SpawnDrop>>();
+        drops.drain().map(|drop| drop.owner.unwrap().0).collect()
+    }
+}
+
 /// How many credits one kill of the first target of a quest is worth.
 fn credited(quest: u32, rarity: EntityRarity, killer_model: u32) -> usize {
-    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
-    let _guard = runtime.enter();
-    // Nothing listens there. Only the queue of the player is looked at.
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
-    let definition = HUNTS.iter().chain(EGYPT).find(|q| q.id == quest).unwrap();
-    let data: &'static QuestDefinition = Box::leak(Box::new(QuestDefinition {
-        id: quest,
-        code: definition.code.into(),
-        level: 1,
-        category: QuestCategory::Normal,
-        name_key: String::new(),
-        reward_key: String::new(),
-        objective_keys: vec![],
-        npc_codes: [None, None],
-        reward: None,
-    }));
-    let objectives = definition
-        .monsters
-        .iter()
-        .map(|&(monster, needed)| HuntObjective { monster, needed, text_key: "", marker: None })
-        .collect();
-    let mut app = App::new();
-    app.insert_resource(TaskCreator::from(runtime.clone()))
-        .insert_resource::<CharacterPersistenceResource>(
-            silkroad_agent_persistence::CharacterPersistence::new(pool.clone()).into(),
-        )
-        .insert_resource::<DbPool>(pool.clone().into())
-        .insert_resource(ServerId(1))
-        .init_resource::<ProgressionWrites>()
-        .init_resource::<VitalWrites>()
-        .insert_resource(StarterQuests(vec![StarterQuest {
-            definition,
-            more: None,
-            data,
-            objectives,
-            offer_marker: None,
-            turn_in_marker: None,
-        }]))
-        .add_message::<EntityDeath>()
-        .add_message::<SpawnDrop>()
-        .add_systems(Update, credit_kills);
-    let actor = GameEntity { unique_id: 1, ref_id: 1907 };
-    let mut journal = QuestJournal::default();
-    journal.quests.insert(
-        quest,
-        StoredQuest { objective_counts: vec![0; definition.monsters.len()], ..StoredQuest::new(quest, QuestState::Hunting) },
-    );
-    let player = app.world_mut().spawn((Player::for_test("hunter"), actor, journal, QuestSession::default())).id();
-    let mob = GameEntity { unique_id: 2, ref_id: definition.monsters[0].0 };
-    let at = Position::new(
-        silkroad_game_base::GlobalPosition(Vector3::new(10_000., 0., 10_000.)),
-        silkroad_game_base::Heading(0.),
-    );
-    let target = app.world_mut().spawn((Monster { target: None, rarity }, mob, at)).id();
-    let killer = EntityReference(player, GameEntity { unique_id: 1, ref_id: killer_model });
-    app.world_mut().write_message(EntityDeath { died: EntityReference(target, mob), killer: Some(killer) });
-    app.update();
-    app.world().get::<QuestSession>(player).unwrap().pending.len()
+    let mut hunt = Hunt::new(quest);
+    let player = hunt.player(1, true);
+    hunt.kill(EntityReference(player, GameEntity { unique_id: 1, ref_id: killer_model }), rarity);
+    hunt.credits(player)
+}
+
+#[test]
+fn a_sharing_party_shares_kills_with_everybody_near() {
+    let mut hunt = Hunt::new(1129);
+    let [helper, near, dead, far, loading, stranger, other] = [1, 2, 3, 4, 5, 6, 7].map(|id| hunt.player(id, id != 1));
+    let world = hunt.app.world_mut();
+    world.get_mut::<Health>(dead).unwrap().reduce(1000);
+    // The range of the party is 75 metres from the killer.
+    *world.get_mut::<Position>(near).unwrap() = at((FIELD.0 + 750., FIELD.1));
+    *world.get_mut::<Position>(far).unwrap() = at((FIELD.0 - 751., FIELD.1));
+    world.get_mut::<Player>(loading).unwrap().character.state = SpawningState::Loading;
+    let members = [helper, near, dead, far, loading];
+    // Both kinds of sharing are needed. Without them only the killer counts.
+    for settings in [0, 1, 2] {
+        hunt.app.insert_resource(Parties::for_test(&members, settings));
+        hunt.killed_by(helper);
+        assert_eq!(hunt.credits(near), 0, "{settings}");
+    }
+    hunt.app.insert_resource(Parties::for_test(&members, 3));
+    hunt.killed_by(helper);
+    let credits = |hunt: &Hunt| [helper, near, dead, far, loading, stranger, other].map(|player| hunt.credits(player));
+    assert_eq!(credits(&hunt), [0, 1, 0, 0, 0, 0, 0]);
+    // The own kill counts once.
+    hunt.killed_by(near);
+    hunt.killed_by(stranger);
+    assert_eq!(credits(&hunt), [0, 2, 0, 0, 0, 1, 0]);
+}
+
+/// Needs the client data for the item. One item falls for a kill, never more.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn members_take_turns_with_quest_items() {
+    let media = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(media, "169841").unwrap()).unwrap();
+    let quest = HUNTS.iter().chain(EGYPT).find(|quest| quest.collection.is_some()).unwrap().id;
+    let mut hunt = Hunt::new(quest);
+    let [helper, one, two, done] = [1, 2, 3, 4].map(|id| hunt.player(id, id != 1));
+    hunt.app.world_mut().get_mut::<QuestJournal>(done).unwrap().quests.get_mut(&quest).unwrap().objective_counts.fill(5);
+    hunt.app.insert_resource(Parties::for_test(&[helper, one, two, done], 3));
+    let mut fell = Vec::new();
+    for round in 0..400 {
+        // Whoever kills has no advantage.
+        hunt.killed_by([helper, one][round % 2]);
+        let owners = hunt.owners();
+        assert!(owners.len() <= 1);
+        fell.extend(owners);
+    }
+    assert!(fell.len() > 3, "{}", fell.len());
+    for (turn, owner) in fell.iter().enumerate() {
+        assert_eq!(*owner, [one, two][turn % 2]);
+    }
+    hunt.app.insert_resource(Parties::for_test(&[helper, one, two, done], 1));
+    for _ in 0..50 {
+        hunt.killed_by(helper);
+    }
+    assert!(hunt.owners().is_empty(), "items are not shared");
+}
+
+#[test]
+fn a_turn_skips_those_who_need_nothing() {
+    let [a, b, c] = [1, 2, 3].map(|n| Entity::from_raw_u32(n).unwrap());
+    let all = [a, b, c];
+    assert_eq!(next_in_turn(&all, &all, None), Some(a));
+    assert_eq!(next_in_turn(&all, &all, Some(c)), Some(a));
+    assert_eq!(next_in_turn(&all, &[a, c], Some(a)), Some(c));
+    assert_eq!(next_in_turn(&all, &[b], Some(b)), Some(b), "alone again");
+    assert_eq!(next_in_turn(&[a, b], &[b], Some(c)), Some(b), "the last one left the party");
+    assert_eq!(next_in_turn(&all, &[], None), None);
 }
 
 #[test]

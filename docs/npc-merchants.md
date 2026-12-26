@@ -144,6 +144,8 @@ These checks used the native protocol against a local agent. Live 1.696 and Rust
 
 ### Portable Repair Hammer
 
+For a legacy console grant, use a disposable character with a damaged weapon and three hammers (3784). Before login set only the hammer stack’s saved durability to zero. Confirm one hammer use. Expect two hammers, full condition on eligible gear, unchanged gold and no disconnect. Check those values again after reconnecting. The character inventory comparison accepts zero or `NULL` on consumables only. On equipment, zero is broken and `NULL` is full. The database regression is `portable_repair_packed_transaction`.
+
 The hammer is a bag consumable. Use it while away from a merchant with a damaged weapon equipped and a damaged piece in the bag. Both should return to their rolled maximum at the cost of one hammer and zero gold. Check the remaining count and durability after reconnecting. Repeat with only damaged bag gear, with all items intact and with a broken weapon.
 
 REA identified the same 1.696 executable as the request review and the message key `UIIT_MSG_STRGERR_THERE_IS_NO_ITEM_TO_REPAIR` at file offset `0108A540`. Focused read-only Ghidra inspection found the following behavior.
