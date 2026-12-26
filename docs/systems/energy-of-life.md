@@ -40,5 +40,5 @@ The macro does not look at the uses left. It asks again while the player has few
 
 ## Open
 
-- **The 769 requirement.** Columns 34 and 35 hold a requirement next to the level, most likely a berserk level of 1 to 4: error 18F7 reads "Insufficient ... Berserk Level". The server has no berserk level, so it does not ask for one.
+- **The 769 requirement.** Columns 34 and 35 hold a requirement next to the level, most likely a berserk level of 1 to 4: error 18F7 reads "Insufficient ... Berserk Level". The client does not check it before it sends the request, so the server has to. The server has no berserk level yet, so it does not ask for one. Once `feature/berserk-level` is merged, a level that is too low must be refused with `18F7`.
 - **The A in the first part.** It is A in every package.

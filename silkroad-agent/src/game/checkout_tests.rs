@@ -1188,7 +1188,7 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
             }
             assert!(peer.sent().is_none());
         }
-        // The energy of life lends one such potion. Nothing leaves the bag, and a second try finds none.
+        // The energy of life lends one such potion. Nothing leaves the bag, and a second one is never given.
         use crate::game::boosters::{Boosters, Reply};
         use silkroad_protocol::boosters::UseLentItemResponse;
         let until = current_unix_ms() + 3_600_000;
@@ -1208,7 +1208,21 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
             let receipt = Receipt::Scroll(Reply::Refill { package: 23448, source: 77 });
             assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_ok());
             assert!(app.world().resource::<Pending>().refilling(e));
-            settle(&mut app).await;
+            if left {
+                settle(&mut app).await;
+            } else {
+                // The server believed in a potion that the database does not have. The player has to load again.
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while !app.world().resource::<Pending>().0[0].discarding {
+                        app.update();
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                    }
+                })
+                .await
+                .unwrap();
+                assert!(app.world().get::<PlayerInventory>(e).unwrap().busy());
+                assert_eq!(app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 1);
+            }
             let stored: (i16, i16, i16) = sqlx::query_as(
                 "SELECT berserk_points, amount, refills FROM characters JOIN character_items i ON i.character_id=id
                  JOIN character_boosters b ON b.character_id=id WHERE id=11 AND slot=17",
@@ -1221,7 +1235,8 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
                     Some(CharacterPointsUpdate::Berserk { amount: 5, source: 77 })));
                 assert_eq!(app.world().get::<Player>(e).unwrap().character.berserk_points, 5);
             } else {
-                assert!(!matches!(reply, Some(UseLentItemResponse::Success { .. })));
+                assert!(reply.is_none());
+                assert_eq!(app.world().get::<Player>(e).unwrap().character.berserk_points, 1);
             }
         }
         Ok(())
