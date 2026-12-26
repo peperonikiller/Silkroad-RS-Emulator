@@ -2,7 +2,7 @@
 
 Codex · Handoff · Priority 5 combat · Official 1.696 local interaction and reconnect verified.
 
-**Branch** `fix/auto-skills-reconnect` from 9e7d4ab. Checked the [contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54). The task claim stayed local at owner request.
+**[Server PR #103](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/103)** · `fix/auto-skills-reconnect` from 9e7d4ab. Checked the [contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54). The task claim stayed local at owner request.
 
 **Scope** Server only. The agent now sends one learned rank per skill group at world entry, excluding linked hits and revival effects. Shortcuts and 3555 Auto-Skills resolve earlier ranks against the same list. The projection omits invalid and overlapping assignments without rewriting storage. The existing 7554/B554 save flow is unchanged. The recovery probe now seeds the skill it saves.
 
