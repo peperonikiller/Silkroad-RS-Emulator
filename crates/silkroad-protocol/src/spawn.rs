@@ -1464,6 +1464,12 @@ pub(crate) mod tests {
         )
     }
 
+    fn connection() -> SerdeContext {
+        let context = SerdeContext::default();
+        WireEntityCatalog::install(&context);
+        context
+    }
+
     /// The reader of the client: 009CDA30, inside it 009DF1F0 and 009DEDB0.
     fn part_as_the_client_reads_it(unique_id: u32, state: u16) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -1493,7 +1499,7 @@ pub(crate) mod tests {
     #[test]
     fn a_structure_has_the_layout_of_the_client() {
         ensure_test_ref_ids();
-        let context = SerdeContext::default();
+        let context = connection();
         let mut bytes = bytes::BytesMut::new();
         let packet = EntitySpawn::new(part_of_a_fortress(77, STRUCTURE_OPEN));
         packet.write_to(&mut bytes, &context).unwrap();
@@ -1502,7 +1508,7 @@ pub(crate) mod tests {
         assert_eq!(bytes[..], expected[..]);
         assert_eq!(packet.byte_size(), expected.len());
         let mut cursor = std::io::Cursor::new(bytes.as_ref());
-        let read = EntitySpawn::read_from(&mut cursor, &SerdeContext::default()).unwrap();
+        let read = EntitySpawn::read_from(&mut cursor, &connection()).unwrap();
         assert_eq!(cursor.position() as usize, expected.len());
         assert!(matches!(
             read.data,
@@ -1513,7 +1519,7 @@ pub(crate) mod tests {
     #[test]
     fn what_follows_a_structure_in_a_group_keeps_its_place() {
         ensure_test_ref_ids();
-        let context = SerdeContext::default();
+        let context = connection();
         let mut start = bytes::BytesMut::new();
         GroupEntitySpawnStart::new(GroupSpawnType::Spawn, 3).write_to(&mut start, &context).unwrap();
         let gold = || EntityTypeSpawnData::gold(1, 250, 1001, Position::new(17486, 1.0, 2.0, 3.0, 0), None, 0);
@@ -1525,13 +1531,13 @@ pub(crate) mod tests {
         let mut bytes = bytes::BytesMut::new();
         group.write_to(&mut bytes, &context).unwrap();
         let mut last = bytes::BytesMut::new();
-        gold().write_to(&mut last, &SerdeContext::default()).unwrap();
+        gold().write_to(&mut last, &connection()).unwrap();
         let expected =
             [part_as_the_client_reads_it(77, 1), part_as_the_client_reads_it(78, 0), last.to_vec()].concat();
         assert_eq!(bytes[..], expected[..]);
         assert_eq!(group.byte_size(), expected.len());
 
-        let reader = SerdeContext::default();
+        let reader = connection();
         GroupEntitySpawnStart::read_from(&mut std::io::Cursor::new(start.as_ref()), &reader).unwrap();
         let mut cursor = std::io::Cursor::new(bytes.as_ref());
         let read = GroupEntitySpawnData::read_from(&mut cursor, &reader).unwrap();
