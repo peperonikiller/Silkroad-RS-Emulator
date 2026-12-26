@@ -9,6 +9,7 @@ use super::*;
 use crate::comp::net::Client;
 use crate::comp::status::ActiveStatusEffects;
 use crate::ext::DbPool;
+use crate::game::cures::ended_by_points;
 use crate::game::recovery::Recovery;
 use crate::game::status::roll_and_apply_debuffs;
 use crate::persistence::ProgressionWrites;
@@ -16,16 +17,6 @@ use crate::tasks::TaskCreator;
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_game_base::{BadStatusType, SpawningState};
 use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate};
-
-/// The states that a cure item names, in the order of its parameters.
-const CURABLE: [BadStatusType; 6] = [
-    BadStatusType::Freezing,
-    BadStatusType::Frostbite,
-    BadStatusType::Burn,
-    BadStatusType::ElectricShock,
-    BadStatusType::Poison,
-    BadStatusType::Zombie,
-];
 
 /// What a paid item does to the companion in the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,17 +60,7 @@ impl Body {
     }
 
     fn curable(&self, points: &[i32; 6]) -> Vec<BadStatusType> {
-        let states = &self.status.bad_status;
-        // Levels are listed in the order of the bits.
-        let bits = (0..u32::BITS).filter(|bit| states.bitmask_u32() & (1 << bit) != 0);
-        let levels: Vec<_> = bits.zip(states.active_levels()).collect();
-        let level = |kind: BadStatusType| levels.iter().find(|(bit, _)| 1 << bit == kind.bit()).map(|(_, level)| *level);
-        CURABLE
-            .into_iter()
-            .zip(points)
-            .filter(|&(kind, &points)| level(kind).is_some_and(|level| i32::from(level) <= points))
-            .map(|(kind, _)| kind)
-            .collect()
+        ended_by_points(&self.status.bad_status, points)
     }
 
     #[cfg(test)]

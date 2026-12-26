@@ -18,6 +18,7 @@ use crate::ext::{ActionIdCounter, DbPool, EntityIdPool, Navmesh};
 use crate::agent::state::{Dead, Moving, PerformingSkill};
 use crate::sync::{SynchronizationCollector, Update};
 use crate::game::chest::AccountChest;
+use crate::game::cures::Cure;
 use crate::game::guild_storage::{is_guild_operation, GuildStorage};
 use crate::game::alchemy::stones::{bonuses, honor_weapon, spend_honor_repair};
 use crate::game::drop::SpawnDrop;
@@ -74,6 +75,8 @@ use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
 const INVALID_ITEM: u16 = 0x1803;
+/// "The item cannot be used at the moment." (00CDE38C)
+const NOTHING_TO_CURE: u16 = 0x187A;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 const MAX_SHOP_INTERACTION_DISTANCE_SQ: f32 = 500.0 * 500.0;
 
@@ -565,6 +568,8 @@ enum ItemUseEffect {
     ReverseReturn(Position),
     SkillPoints,
     MacroTicket,
+    /// The handler knows which states end. Only it sees them.
+    Cure,
     FlowerSummon {
         flower_index: u8,
         duration_ms: u32,
@@ -652,6 +657,7 @@ fn take_usable_item(
                 | ObjectConsumableRecovery::MP
                 | ObjectConsumableRecovery::Vigor),
             ) => ItemUseEffect::Recovery(recovery),
+            ObjectConsumable::Cure(_) if Cure::of(item.reference).is_some() => ItemUseEffect::Cure,
             // Only the admitted battlefield path below can use this recovery subtype.
             ObjectConsumable::Recovery(ObjectConsumableRecovery::Unknown)
                 if item.reference.common.ref_id == BATTLE_NOSTRUM
@@ -867,14 +873,14 @@ pub(crate) fn handle_item_use_input(
             continue;
         }
         let raw_slot = event.input.slot & 0x7F;
-        let destination = if pending_return_point {
-            None
-        } else {
-            player_return_point(player.character.race, player.return_teleport_id, &navmesh)
-        };
         let Some(reference)=inventory.slot_from_raw(raw_slot).ok().and_then(|slot|inventory.get_item_at(slot)).map(|it|it.reference) else{
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });continue
         };
+        let returns = matches!(ObjectType::from_type_id(&reference.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Return)))));
+        let destination = (returns && !pending_return_point)
+            .then(|| player_return_point(player.character.race, player.return_teleport_id, &navmesh))
+            .flatten();
         let town_return = starting.contains(&event.player) || pending.is_some_and(PendingReturnScroll::town);
         let channeling = town_return || pending.is_some();
         if reference.common.ref_id == BATTLE_NOSTRUM || event.input.kind() == NOSTRUM_TYPE {
@@ -893,7 +899,7 @@ pub(crate) fn handle_item_use_input(
         // client sets the automatic-use flag or supplies a different item word.
         if town_return && matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(
-                ObjectConsumable::Recovery(_) | ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff)
+                ObjectConsumable::Recovery(_) | ObjectConsumable::Cure(_) | ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff)
                 | ObjectConsumable::Scroll(ObjectConsumableScroll::Return | ObjectConsumableScroll::Reverse)
             ))))
         {
@@ -1033,6 +1039,15 @@ pub(crate) fn handle_item_use_input(
                     client.send(ItemUseResponse::Failure { error_code });
                 }
             }
+            continue;
+        }
+        // A cure is kept when there is nothing that it could end. The client has a
+        // text for that, but automatic cures come again while any state is left,
+        // so the text only comes to a healthy player.
+        let ending = Cure::of(reference).map(|cure| cure.ending(&status.bad_status));
+        if ending.as_ref().is_some_and(Vec::is_empty) {
+            let error_code = if status.bad_status.bitmask_u32() == 0 { NOTHING_TO_CURE } else { INVALID_ITEM };
+            client.send(ItemUseResponse::Failure { error_code });
             continue;
         }
         let (item, effect, remaining_amount) = match take_usable_item(
@@ -1250,6 +1265,12 @@ pub(crate) fn handle_item_use_input(
                 }
             },
             ItemUseEffect::SkillPoints => sp.gain(params[0].max(500) as u32),
+            // `tick_status_and_buffs` tells everybody who sees the player.
+            ItemUseEffect::Cure => {
+                for state in ending.into_iter().flatten() {
+                    status.bad_status.cure(state);
+                }
+            },
             ItemUseEffect::MacroTicket => {
                 client.send(MacroStatus::Update(MACRO_POTION | MACRO_SKILL | MACRO_HUNT));
             },

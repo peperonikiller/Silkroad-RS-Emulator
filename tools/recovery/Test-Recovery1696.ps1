@@ -482,7 +482,8 @@ INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
         @'
 UPDATE character_items SET amount=3 WHERE item_obj_id=61 AND slot=18;
 INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
-    SELECT id, 4, 0, 19, 4 FROM characters WHERE charname='CnScroll';
+    SELECT id, 4, 0, 19, 4 FROM characters WHERE charname='CnScroll'
+    UNION ALL SELECT id, 55, 0, 20, 2 FROM characters WHERE charname='CnScroll';
 '@ | & psql @opts -U recovery_admin
         if ($LASTEXITCODE -ne 0) { throw 'Return fixture seed failed' }
     }
@@ -642,9 +643,9 @@ SELECT id,4,17,0,18 FROM characters WHERE charname='MarketA';
         !$s.job -and $s.services.agent.phase -eq 'stopped' -and $s.services.gateway.phase -eq 'stopped'
     } 'graceful shutdown' 45 | Out-Null
     if ($ReturnItems) {
-        $saved = & psql @opts -U recovery_fixture -c "SELECT region,x,y,z,sum(amount) FILTER (WHERE slot=18),sum(amount) FILTER (WHERE slot=19) FROM characters c JOIN character_items i ON i.character_id=c.id WHERE charname='CnScroll' GROUP BY region,x,y,z"
-        if ($saved -ne '26265|957|-80|1508|1|2') { throw "Unexpected return position or counts $saved" }
-        Write-Output "PASS region, XYZ, scrolls, herbs saved: $saved"
+        $saved = & psql @opts -U recovery_fixture -c "SELECT region,x,y,z,sum(amount) FILTER (WHERE slot=18),sum(amount) FILTER (WHERE slot=19),sum(amount) FILTER (WHERE slot=20) FROM characters c JOIN character_items i ON i.character_id=c.id WHERE charname='CnScroll' GROUP BY region,x,y,z"
+        if ($saved -ne '26265|957|-80|1508|1|2|2') { throw "Unexpected return position or counts $saved" }
+        Write-Output "PASS region, XYZ, scrolls, herbs, pills saved: $saved"
         return
     }
     if ($Quests -or $QuestItems) {

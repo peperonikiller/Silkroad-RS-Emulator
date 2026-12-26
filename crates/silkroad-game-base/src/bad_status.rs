@@ -161,6 +161,11 @@ impl BadStatusState {
         self.active.values().map(|s| s.level).collect()
     }
 
+    /// Every active state with its level, by ascending bit.
+    pub fn active(&self) -> impl Iterator<Item = (BadStatusType, u8)> + '_ {
+        self.active.iter().map(|(&kind, entry)| (kind, entry.level))
+    }
+
     /// Status detail records follow ascending mask bits in the owner's snapshot.
     pub fn in_bit_order(&self) -> impl Iterator<Item = &ActiveBadStatus> {
         self.active.values()

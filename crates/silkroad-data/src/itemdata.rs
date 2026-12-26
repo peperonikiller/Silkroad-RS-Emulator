@@ -288,6 +288,10 @@ pub fn reuse_with_status(
             };
             (key, base + penalty, 0)
         }
+        // Purification Pills at 00DAB311. The potions with both effects read their
+        // time from the record (00DAB3AC, 00DAB3C9), which is 2000 in all of them.
+        [0x30, 0x0c, 2, 1] => (key, 20_000, 0),
+        [0x30, 0x0c, 2, 9] => (key, 2000, 0),
         [_, _, 3, 1 | 3] => (0xffff_0001, 1000, params[0].clamp(0, 600_000) as u32),
         _ => (key, 1000, 0),
     }
@@ -522,6 +526,19 @@ mod test {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn each_kind_of_cure_has_its_own_timer_for_both_races() {
+        for (kind, ms) in [(1, 20_000), (6, 1000), (7, 1000), (9, 2000)] {
+            for european in [false, true] {
+                let word = [0x30, 0x0c, 2, kind];
+                assert_eq!(
+                    reuse_with_status(word, [63, 68, 25145280, 3], european, 0x0060_0000),
+                    (u32::from_le_bytes(word), ms, 0)
+                );
             }
         }
     }
