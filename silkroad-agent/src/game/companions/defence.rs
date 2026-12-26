@@ -45,7 +45,7 @@ impl PetDefence<'_, '_> {
             return false;
         };
         let entity = event.target.0;
-        let Some(active) = active.get_mut(entity, Kind::Attack) else {
+        let Some(active) = active.fighter(entity) else {
             return false;
         };
         if active.ending
@@ -82,7 +82,10 @@ impl PetDefence<'_, '_> {
         let uid = active.object.unique_id;
         let mut damage = Vec::new();
         for _ in &event.hits {
-            let hit = hit_pet(&event.source.1, monster, skill, &active.object);
+            let hit = match &pet.fellow {
+                Some(_) => super::fellow::battle::suffered(&event.source.1, monster, skill, pet, active),
+                None => hit_pet(&event.source.1, monster, skill, &active.object),
+            };
             if hit.is_blocked {
                 damage.push(SkillPartDamage::Block);
                 continue;
@@ -101,6 +104,7 @@ impl PetDefence<'_, '_> {
             damage.push(SkillPartDamage::Default(value));
         }
         if pet.hp != previous {
+            super::fellow::gear::wear(uid, pet, false, self.clients.get(entity).ok());
             store::save(writes, tasks, pool, owner, pet);
             if pet.hp > 0 && self.settings.as_ref().is_some_and(|settings| settings.systems.pet_extras) {
                 active.body.suffer_from(skill, event.source.1.unique_id);
@@ -128,6 +132,30 @@ impl PetDefence<'_, '_> {
         }
         show_health(active, pet.hp, EntityBarUpdateSource::Damage, |viewer| self.clients.get(viewer).ok());
         true
+    }
+}
+
+impl PetDefence<'_, '_> {
+    /// What is left of a hit after a fellow pet took its part for its master.
+    pub fn share(&mut self, owner: Entity, player: &Player, amount: u32, magical: bool) -> u32 {
+        let (Some(active), Some(writes), Some(tasks), Some(pool)) =
+            (&mut self.active, &mut self.writes, &self.tasks, &self.pool)
+        else {
+            return amount;
+        };
+        let Some(active) = active.get_mut(owner, Kind::Fellow) else { return amount };
+        let Ok(mut keeper) = self.keepers.get_mut(owner) else { return amount };
+        if keeper.locked || active.ending || active.hidden || active.lost || !active.viewers.contains(&owner) {
+            return amount;
+        }
+        let Some(pet) = keeper.get_mut(active.pet).filter(|pet| pet.hp > 0) else { return amount };
+        let taken = active.fellow.guarded(amount, magical);
+        if taken > 0 {
+            pet.hp = pet.hp.saturating_sub(taken);
+            store::save(writes, tasks, pool, player, pet);
+            show_health(active, pet.hp, EntityBarUpdateSource::Damage, |viewer| self.clients.get(viewer).ok());
+        }
+        amount - taken
     }
 }
 

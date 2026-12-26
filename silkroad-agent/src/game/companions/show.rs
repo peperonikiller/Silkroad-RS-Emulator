@@ -13,7 +13,7 @@ use crate::game::jobs::Dress;
 use crate::game::recovery::Recovery;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::inventory::{InventoryItemData, PetScrollState};
-use silkroad_protocol::mounts::{PetBagItems, PetGrowth, PetInfo, PetSource};
+use silkroad_protocol::mounts::{FellowSource, PetBagItems, PetGrowth, PetInfo, PetSource};
 use silkroad_protocol::movement::{EntityMovementState, MovementType};
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
 use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState, InteractOptions};
@@ -178,18 +178,22 @@ impl Active {
         let named = pet.kind != Kind::Transport;
         let (owner, size) = (self.owner.unique_id, pet.bag.size());
         client.send(RidingInfo {
-            growth: (pet.kind == Kind::Attack).then_some(PetGrowth {
+            growth: pet.kind.fights().then_some(PetGrowth {
                 experience: pet.experience,
-                level: pet.model.level,
-                satiety: pet.hunger,
+                level: pet.level(),
+                satiety: pet.fellow.as_ref().map_or(pet.hunger, |fellow| fellow.satiety),
             }),
+            fellow: pet.fellow.as_ref().map(|fellow| fellow.shown()),
+            fellow_source: scroll_slot.filter(|_| pet.fellow.is_some())
+                .map(|slot| FellowSource { owner, unused: 0, slot }),
             pet: named.then(|| PetInfo { settings: pet.settings, name: pet.name.clone() }),
             inventory_slots: size,
             items: (size != 0).then(|| PetBagItems { items: items.collect() }),
-            source: scroll_slot.filter(|_| named).map(|slot| PetSource { owner, slot }),
+            source: scroll_slot.filter(|_| named && pet.fellow.is_none()).map(|slot| PetSource { owner, slot }),
             cargo_owner: (!named).then_some(owner),
             ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.health(pet), pet.full_hp())
         });
+        self.fellow.opened(client, self.object.unique_id, pet);
     }
 
     fn spawn(&self, pet: &Pet, owner_name: &str) -> EntitySpawn {
@@ -206,7 +210,7 @@ impl Active {
             walk_speed: self.speed.walking_speed,
             run_speed: self.speed.running_speed,
             berserk_speed: self.speed.berserk_speed,
-            active_buffs: vec![],
+            active_buffs: self.fellow.shown_buffs(),
         };
         let GameEntity { ref_id, unique_id } = self.object;
         let position = self.position.as_protocol();
@@ -216,10 +220,10 @@ impl Active {
         let owner = self.owner.unique_id;
         let spawn_event = u8::from(self.fresh);
         EntitySpawn::new(match self.kind {
-            Kind::Pickup | Kind::Attack => EntityTypeSpawnData::Companion {
+            Kind::Pickup | Kind::Attack | Kind::Fellow => EntityTypeSpawnData::Companion {
                 ref_id, unique_id, position, movement, entity_state, interaction_options,
                 name: pet.name.clone(), owner_name, job_type: owner_job,
-                attack_state: (self.kind == Kind::Attack).then_some(0), owner, spawn_event,
+                attack_state: self.kind.fights().then_some(0), owner, spawn_event,
             },
             Kind::Transport => EntityTypeSpawnData::Transport {
                 ref_id, unique_id, position, movement, entity_state, interaction_options,

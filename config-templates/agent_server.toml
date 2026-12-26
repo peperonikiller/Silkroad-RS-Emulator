@@ -134,6 +134,7 @@ data-location = "./Silkroad"
 # job-progress = false
 # job-robbery = false
 # pet-extras = false
+# fellow-pets = false
 # avatar-options = false
 # stall-network = false
 # titles = false

@@ -265,7 +265,7 @@ fn commands(
         };
         let CompanionRequest { vehicle, operation, .. } = request.input;
         // The companion system answers the orders for pets.
-        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP) {
+        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP | COMPANION_SKILL) {
             continue;
         }
         let target = request

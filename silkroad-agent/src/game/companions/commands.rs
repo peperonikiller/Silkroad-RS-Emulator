@@ -74,6 +74,7 @@ pub(super) enum Effect {
     /// Goods from the ground for the bag of a transport. The drop is claimed
     /// until the answer.
     Haul { drop: Option<Entity>, stacks: Vec<(u8, Item)> },
+    Fellow(super::fellow::Act),
 }
 
 pub(super) enum Ticket {
@@ -154,10 +155,15 @@ impl Store<'_> {
         let Some(keeper) = owner.keeper.as_deref_mut() else { return };
         flush_inventory(&mut self.writes, &self.tasks, &self.pool, owner.player, &mut owner.inventory);
         let bag: Arc<[_]> = bag.into();
-        let write = PetWrite::of(owner.player.character.id, &mut pet);
+        let mut write = PetWrite::of(owner.player.character.id, &mut pet);
+        if let Effect::Fellow(act) = &effect {
+            write.also = act.also(owner.player.character.id);
+        }
         let (pool, stored) = ((**self.pool).clone(), bag.clone());
         let account = owner.player.user.id;
+        let nobody = vec![];
         let settlement = match &effect {
+            Effect::Fellow(act) if act.payment().is_some() => Some((act.payment(), None, &nobody)),
             Effect::Trade { payment, gain, escorts, .. } => Some((Some(*payment), *gain, escorts)),
             Effect::Raid { rewards, .. } if !rewards.is_empty() => Some((None, None, rewards)),
             _ => None,
@@ -196,16 +202,18 @@ pub(crate) struct Owner {
     pub(super) client: &'static Client,
     entity: &'static GameEntity,
     pub(super) player: &'static Player,
-    level: &'static Leveled,
-    health: &'static Health,
-    position: &'static Position,
+    pub(super) level: &'static Leveled,
+    pub(super) health: &'static Health,
+    pub(super) position: &'static Position,
     pub(super) inventory: &'static mut PlayerInventory,
-    gold: &'static mut GoldPouch,
+    pub(super) gold: &'static mut GoldPouch,
     career: Option<&'static mut Career>,
-    shop: (Option<&'static Target>, Option<&'static OpenShop>),
+    pub(super) shop: (Option<&'static Target>, Option<&'static OpenShop>),
     pub(super) keeper: Option<&'static mut PetKeeper>,
     recovering: Has<Recovery>,
     status: Option<&'static ActiveStatusEffects>,
+    pub(super) points: Option<&'static mut crate::comp::exp::SP>,
+    pub(super) points_held: super::fellow::Held,
 }
 
 impl OwnerItem<'_, '_> {
@@ -320,7 +328,8 @@ fn settle_one(
     }
     let shown = companions.shown_pet(change.player, change.pet.id);
     let trade = matches!(change.effect, Effect::Trade { .. });
-    let bag_operation = matches!(change.effect, Effect::Move(_) | Effect::Drop { .. });
+    let bag_operation = matches!(change.effect, Effect::Move(_) | Effect::Drop { .. })
+        || matches!(&change.effect, Effect::Fellow(act) if act.moves_gear());
     // The client cannot learn of a change in the bag of a pet that never returns.
     let moved = bag_operation && outcome == WriteOutcome::Stored;
     let gone = moved && !companions.returns(change.player, change.pet.id);
@@ -356,6 +365,7 @@ fn settle_one(
     let state = change.pet.record();
     keeper.put(change.pet.clone());
     match &change.effect {
+        Effect::Fellow(act) => act.settled(&mut owner, companions.get_mut(change.player, Kind::Fellow), &change.pet, shown),
         Effect::Summon { slot, type_id } => {
             let reply = if companions.summon(change.player, *owner.entity, *owner.position, &change.pet, ids) {
                 ItemUseResponse::Success { slot: *slot, remaining_amount: 1, type_id: *type_id }
@@ -440,6 +450,7 @@ fn refuse(client: &Client, effect: &Effect) {
         Effect::Move(_) | Effect::Drop { .. } | Effect::Trade { .. } | Effect::Haul { .. } => {
             client.send(InventoryOperationResult::Failure(Error::Busy));
         },
+        Effect::Fellow(act) => act.refused(client),
         // Tried again by `raid::fall`.
         Effect::Raid { .. } => {},
     }
@@ -482,6 +493,8 @@ fn check_scroll(owner: &OwnerItem, item: &Item, summoned: impl Fn(Kind) -> bool)
         }
     } else if summoned(kind) {
         return Err(INVALID_ITEM);
+    } else if kind.fights() && (summoned(Kind::Attack) || summoned(Kind::Fellow)) {
+        return Err(super::fellow::ONE_FIGHTER);
     } else if reference.required_level.is_some_and(|level| owner.level.current_level() < level.get()) {
         return Err(LEVEL_TOO_LOW);
     }
@@ -494,6 +507,7 @@ pub(super) fn resume_pets(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
     exchanges: Res<Exchanges>,
+    settings: Res<GameConfig>,
     mut store: Store,
 ) {
     for (entity, mut owner) in &mut owners {
@@ -512,6 +526,7 @@ pub(super) fn resume_pets(
                 let busy = |kind| companions.active(entity, kind).is_some();
                 if u8::from(slot) < 17 || pet.expired() || pet.is_dead() || !pet.model.common.service
                     || pet.model.run_speed == 0 || check_scroll(&owner, item, busy) != Ok(pet.kind)
+                    || (pet.kind == Kind::Fellow && !settings.systems.fellow_pets)
                 {
                     return false;
                 }
@@ -546,6 +561,14 @@ pub(super) fn use_items(
         let extras = settings.systems.pet_extras;
         if !claims_item_use(&owner.inventory, &event.input, extras) {
             continue;
+        }
+        if super::fellow::concerns(&owner.inventory, &event.input) {
+            if !settings.systems.fellow_pets {
+                owner.client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+                continue;
+            } else if super::fellow::supplies::claims(&owner.inventory, &event.input) {
+                continue;
+            }
         }
         if !owner.may_change(exchanges.busy(event.player)) {
             owner.client.send(ItemUseResponse::Failure { error_code: BUSY });
@@ -688,6 +711,9 @@ fn plan_use<'a>(
         if pet.is_dead() {
             return Err(PET_IS_DEAD);
         }
+        if let Some(fellow) = &pet.fellow {
+            fellow.may_return(owner.level.current_level())?;
+        }
         // An expired pet only comes back to hand over what it still carries.
         return if pet.expired() && pet.bag.items().next().is_none() { Err(INVALID_ITEM) } else { Ok(Use::Return(pet.id)) };
     }
@@ -698,7 +724,7 @@ fn plan_use<'a>(
     let expires_at = match kind {
         Kind::Pickup => extended(0, unix_now(), reference.params[0] as i64).ok_or(INVALID_ITEM)?,
         // The client shows no time for a transport, so it has no end.
-        Kind::Transport | Kind::Attack => i64::MAX,
+        Kind::Transport | Kind::Attack | Kind::Fellow => i64::MAX,
     };
     // This also replaces a stray number. The new pet starts empty.
     let id = loop {
@@ -707,7 +733,8 @@ fn plan_use<'a>(
             break id;
         }
     };
-    let pet = Pet::new(id, reference.common.ref_id, kind, model, expires_at);
+    let mut pet = Pet::new(id, reference.common.ref_id, kind, model, expires_at);
+    super::fellow::gear::outfit(&mut pet, reference);
     if pet.bag.size() == 0 && kind != Kind::Attack {
         return Err(INVALID_ITEM);
     }
@@ -803,6 +830,10 @@ pub(super) fn bag_operations(
             }
         }
         let Some(uid) = operation.companion() else { continue };
+        // `fellow::gear` answers these.
+        if matches!(operation, Operation::EquipFellow { .. } | Operation::UnequipFellow { .. }) {
+            continue;
+        }
         let shares = match operation {
             Operation::SellCargo { amount, .. } if settings.systems.job_progress =>
                 escorts_for_sale(&owners, parties.as_deref(), event.player, amount),
@@ -886,6 +917,9 @@ pub(super) fn plan_operation(
         Ok(slot @ MainInventorySlot::Bag(_)) => Ok(slot),
         _ => Err(Error::InvalidTarget),
     };
+    if pet.kind == Kind::Fellow {
+        return Err(Error::InvalidTarget);
+    }
     if pet.kind == Kind::Transport && !matches!(operation, Operation::MovePetItem { .. }) {
         // Goods leave a transport only at a merchant.
         return Err(Error::CannotBeStored);

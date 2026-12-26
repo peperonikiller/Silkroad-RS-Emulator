@@ -24,6 +24,7 @@ pub(crate) struct StoredPet {
     hp: Option<i64>,
     pub(super) summoned: bool,
     items: Vec<CharacterWorldItem>,
+    fellow: Option<super::fellow::Fellow>,
 }
 
 type PetRow = (i64, i32, i32, String, i64, i64, i64, i32, Option<i64>, bool);
@@ -69,6 +70,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
             amount: amount.try_into().map_err(|_| invalid())?,
         });
     }
+    let mut fellows = super::fellow::store::load(pool, character).await?;
     Ok(pets
         .into_iter()
         .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp, summoned)| StoredPet {
@@ -83,6 +85,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
             hp,
             summoned,
             items: items.remove(&id).unwrap_or_default(),
+            fellow: fellows.remove(&id),
         })
         .collect())
 }
@@ -117,9 +120,13 @@ fn restore(row: StoredPet) -> Option<Pet> {
     let model = WorldData::characters().find_id(row.model_ref as u32)?;
     let kind = Kind::of_model(model)?;
     let mut pet = Pet::new(row.id as u64, row.scroll_ref as u32, kind, model, row.expires_at);
-    if kind == Kind::Attack {
+    if let Some((fellow, stored)) = pet.fellow.as_mut().zip(row.fellow) {
+        *fellow = stored;
+        pet.hp = pet.full_hp();
+    }
+    if kind.fights() {
         if let Some(hp) = row.hp {
-            pet.hp = u32::try_from(hp).ok()?.min(model.hp.max(1));
+            pet.hp = u32::try_from(hp).ok()?.min(pet.full_hp());
         }
     }
     pet.name = row.name;
@@ -148,6 +155,9 @@ pub(super) struct PetWrite {
     hunger: i32,
     hp: i64,
     slots: Vec<(u8, Option<Item>)>,
+    fellow: Option<super::fellow::Fellow>,
+    /// What else the same action changes.
+    pub(super) also: super::fellow::store::Also,
 }
 
 impl PetWrite {
@@ -164,10 +174,12 @@ impl PetWrite {
             hunger: pet.hunger as i32,
             hp: i64::from(pet.hp),
             slots: pet.bag.take_changes(),
+            fellow: pet.fellow.clone(),
+            also: Default::default(),
         }
     }
 
-    async fn apply(&self, tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), sqlx::Error> {
+    pub(super) async fn apply(&self, tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), sqlx::Error> {
         // RETURNING makes a number that belongs to somebody else an error.
         sqlx::query(
             "INSERT INTO character_pets AS p (id, character_id, scroll_ref, model_ref, name, settings, expires_at,
@@ -191,6 +203,9 @@ impl PetWrite {
         .bind(self.hp)
         .fetch_one(&mut **tx)
         .await?;
+        if let Some(fellow) = &self.fellow {
+            super::fellow::store::save(tx, self.id, fellow).await?;
+        }
         for (slot, item) in &self.slots {
             let Some(item) = item else {
                 sqlx::query("DELETE FROM character_pet_items WHERE pet_id = $1 AND slot = $2")
@@ -276,6 +291,7 @@ pub(super) async fn commit_sale(
                 return Ok(WriteOutcome::Uncertain);
             }
         }
+        pet.also.apply(&mut tx, pet.character).await?;
         pet.apply(&mut tx).await?;
         apply_inventory_tx(&mut tx, pet.character, bag, None).await?;
         // Nothing before the commit can have lasted. Only its answer can be lost.
@@ -290,12 +306,17 @@ pub(super) async fn commit_sale(
 
 /// Queue a change that concerns the pet alone.
 pub(super) fn save(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, pet: &mut Pet) {
-    let write = Arc::new(PetWrite::of(player.character.id, pet));
+    save_write(writes, tasks, pool, player, PetWrite::of(player.character.id, pet));
+}
+
+pub(super) fn save_write(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, write: PetWrite) {
+    let write = Arc::new(write);
     let pool = pool.clone();
     writes.save(tasks, player.user.id, "pet", move || {
         let (write, pool) = (write.clone(), pool.clone());
         async move {
             let mut tx = pool.begin().await?;
+            write.also.apply(&mut tx, write.character).await?;
             write.apply(&mut tx).await?;
             tx.commit().await
         }

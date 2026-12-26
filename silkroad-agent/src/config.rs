@@ -126,6 +126,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) job_progress: bool,
     pub(crate) job_robbery: bool,
     pub(crate) pet_extras: bool,
+    /// Has no effect without `companions`.
+    pub(crate) fellow_pets: bool,
     pub(crate) avatar_options: bool,
     pub(crate) stall_network: bool,
     pub(crate) titles: bool,
@@ -164,6 +166,7 @@ impl SystemsConfig {
             job_progress: on,
             job_robbery: on,
             pet_extras: on,
+            fellow_pets: on,
             avatar_options: on,
             stall_network: on,
             titles: on,

@@ -18,6 +18,7 @@ pub mod mail;
 pub mod combat;
 pub mod community;
 pub mod companions;
+pub mod fellow;
 pub mod consignment;
 pub mod gm;
 pub mod exchange;

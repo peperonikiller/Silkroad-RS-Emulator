@@ -80,6 +80,7 @@ impl WorldData {
         crate::game::titles::catalog::load(media_pk2);
         crate::game::devil::load(media_pk2, &items)?;
         crate::game::sets::load(media_pk2)?;
+        crate::game::companions::load_fellow_growth(media_pk2);
         let mut shop_group = Vec::new();
         media_pk2
             .open_file("/server_dep/silkroad/textdata/refshopgroup.txt")

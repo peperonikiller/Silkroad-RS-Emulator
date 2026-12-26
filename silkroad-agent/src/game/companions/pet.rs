@@ -21,16 +21,23 @@ pub(crate) enum Kind {
     Pickup,
     Transport,
     Attack,
+    Fellow,
 }
 
 impl Kind {
-    pub const ALL: [Self; 3] = [Self::Pickup, Self::Transport, Self::Attack];
+    pub const ALL: [Self; 4] = [Self::Pickup, Self::Transport, Self::Attack, Self::Fellow];
+
+    /// Has health that lasts, and can fight.
+    pub fn fights(self) -> bool {
+        matches!(self, Self::Attack | Self::Fellow)
+    }
 
     pub fn of_model(model: &RefCharacterData) -> Option<Self> {
         match model.common.type_id {
             TypeId(1, 2, 3, 2) => Some(Self::Transport),
             TypeId(1, 2, 3, 3) => Some(Self::Attack),
             TypeId(1, 2, 3, 4) => Some(Self::Pickup),
+            TypeId(1, 2, 3, 9) => Some(Self::Fellow),
             _ => None,
         }
     }
@@ -39,6 +46,7 @@ impl Kind {
         match reference.common.type_id {
             TypeId(3, 2, 1, 1) => Some(Self::Attack),
             TypeId(3, 2, 1, 2) => Some(Self::Pickup),
+            TypeId(3, 2, 1, 3) => Some(Self::Fellow),
             TypeId(3, 2, 1, 4) => Some(Self::Transport),
             _ => None,
         }
@@ -201,15 +209,17 @@ pub(crate) struct Pet {
     pub experience: u64,
     /// Zero is starving.
     pub hunger: u32,
-    /// Zero is a dead attack pet. Only attack pets keep it when they leave.
+    /// Zero is a dead pet. Only pets that fight keep it when they leave.
     pub hp: u32,
+    /// Level, satiety and skills of a fellow pet.
+    pub fellow: Option<super::fellow::Fellow>,
     pub(super) bag: PetBag,
 }
 
 impl Pet {
     pub fn new(id: u64, scroll_ref: u32, kind: Kind, model: &'static RefCharacterData, expires_at: i64) -> Self {
         let largest = if kind == Kind::Transport { MAX_CARGO } else { MAX_PET_BAG };
-        Self {
+        let mut pet = Self {
             id,
             scroll_ref,
             kind,
@@ -220,9 +230,17 @@ impl Pet {
             expires_at,
             experience: 0,
             hunger: FULL_HUNGER,
-            hp: model.hp.max(1),
+            hp: 0,
+            fellow: (kind == Kind::Fellow).then(|| super::fellow::Fellow::new(model)),
             bag: PetBag::new(bag_size(model, largest)),
-        }
+        };
+        pet.hp = pet.full_hp();
+        pet
+    }
+
+    /// The model of a fellow pet stays the same at every level.
+    pub fn level(&self) -> u8 {
+        self.fellow.as_ref().map_or(self.model.level, |fellow| fellow.level)
     }
 
     pub fn resting_state(&self) -> PetScrollState {
@@ -238,16 +256,16 @@ impl Pet {
     }
 
     pub fn full_hp(&self) -> u32 {
-        self.model.hp.max(1)
+        self.fellow.as_ref().map_or(self.model.hp, |fellow| fellow.full_hp(self.model)).max(1)
     }
 
     pub fn is_dead(&self) -> bool {
-        self.kind == Kind::Attack && self.hp == 0
+        self.kind.fights() && self.hp == 0
     }
 
     pub fn record(&self) -> PetScrollRecord {
         let left = (self.expires_at - unix_now()).clamp(0, i64::from(i32::MAX));
-        PetScrollRecord::new(self.model.ref_id(), self.name.clone(), self.model.level, left as u32)
+        PetScrollRecord::new(self.model.ref_id(), self.name.clone(), self.level(), left as u32)
     }
 }
 
