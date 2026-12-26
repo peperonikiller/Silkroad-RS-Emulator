@@ -266,6 +266,29 @@ impl Stored {
     }
 }
 
+struct ExpectedItem {
+    row: Stored,
+    consumable: bool,
+}
+
+impl ExpectedItem {
+    fn at(slot: i16, item: &Item) -> Self {
+        Self {
+            row: Stored::at(slot, item),
+            consumable: matches!(item.type_data, ItemTypeData::Consumable { .. }),
+        }
+    }
+
+    fn matches(&self, mut actual: Stored) -> bool {
+        // Login omits durability on consumables. Older console grants wrote
+        // zero instead of NULL. On equipment zero still means broken.
+        if self.consumable && actual.durability == Some(0) {
+            actual.durability = None;
+        }
+        self.row == actual
+    }
+}
+
 struct Commit {
     account: i32,
     character: u32,
@@ -276,7 +299,7 @@ struct Commit {
     bill: Option<Bill>,
     tax: Option<crate::game::fortress::Tax>,
     slots: Vec<i16>,
-    expected: Vec<Stored>,
+    expected: Vec<ExpectedItem>,
     changes: Vec<InventoryChange>,
     progress: Option<Progress>,
 }
@@ -301,7 +324,7 @@ impl Commit {
             let raw = i16::from(storage_slot(u8::from(slot)));
             slots
                 .entry(raw)
-                .or_insert_with(|| live.get_item_at(slot).map(|item| Stored::at(raw, item)));
+                .or_insert_with(|| live.get_item_at(slot).map(|item| ExpectedItem::at(raw, item)));
         };
         for change in &changes {
             match *change {
@@ -394,7 +417,9 @@ impl Commit {
             .bind(&self.slots)
             .fetch_all(&mut *tx)
             .await?;
-            if actual != self.expected {
+            if actual.len() != self.expected.len()
+                || !self.expected.iter().zip(actual).all(|(expected, row)| expected.matches(row))
+            {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }
