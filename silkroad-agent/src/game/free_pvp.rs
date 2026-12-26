@@ -124,7 +124,9 @@ impl Fighters<'_, '_> {
         self.sight.can_see(viewer, target)
     }
 
-    fn rule_allows(&self, source: Entity, target: Entity) -> bool {
+    /// Also asked for damage that a link moves: nobody aims at the carrier, so
+    /// hiding must not free the carrier from it.
+    pub(crate) fn rule_allows(&self, source: Entity, target: Entity) -> bool {
         if let Ok(cart) = self.carts.get(target) {
             return may_raid(self.get(source), target, cart, [source, cart.owner].map(|player| self.contests.get(player).ok()));
         }

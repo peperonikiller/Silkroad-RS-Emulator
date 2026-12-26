@@ -220,6 +220,18 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
             SkillParam::BlockRatio { percent, .. } => {
                 mods.block_flat += f32::from(percent);
             },
+            // Snow Shield (`dgmp`) pays with MP. The other one (`odar`) names the
+            // kinds of damage in a mask: 4 physical, 8 magical.
+            SkillParam::AbsorbDamage { level: mask, percent } if mask != 0 => {
+                if mask & 4 != 0 { mods.absorb_physical_pct = mods.absorb_physical_pct.max(f32::from(percent)); }
+                if mask & 8 != 0 { mods.absorb_magical_pct = mods.absorb_magical_pct.max(f32::from(percent)); }
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "dcmp" => {
+                mods.mp_saving_pct = values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "rhru" => {
+                mods.heal_received_pct = values.first().copied().unwrap_or_default() as f32;
+            },
             SkillParam::AbsorbDamage { percent, .. } => {
                 mods.snow_shield_absorb_pct = mods.snow_shield_absorb_pct.max(f32::from(percent));
             },
@@ -274,6 +286,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         skill_id: skill.ref_id,
         group_id: skill.group,
         token,
+        origin: Default::default(),
         buff_interference: skill.buff_interference,
         remaining_ms: duration_ms.max(1_000),
         mods,
@@ -870,7 +883,7 @@ pub(crate) mod tests {
             SkillType::Action,
             vec![
                 SkillParam::Duration(300_000),
-                SkillParam::AbsorbDamage { level: 1, percent: 45 },
+                SkillParam::AbsorbDamage { level: 0, percent: 45 },
                 SkillParam::IncreaseDefense {
                     phys: 30,
                     mag: 40,

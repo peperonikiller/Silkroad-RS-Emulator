@@ -44,6 +44,13 @@ pub struct CombatStatModifiers {
     pub intelligence: (u16, u8),
     /// Extra reach of bows and crossbows, in the unit of the weapon range.
     pub shot_range: f32,
+    /// Part of a hit that never arrives (`odar`), by the kind of the damage.
+    pub absorb_physical_pct: f32,
+    pub absorb_magical_pct: f32,
+    /// Every use of MP costs this much less (`dcmp`).
+    pub mp_saving_pct: f32,
+    /// Skills heal this much more HP (`rhru`).
+    pub heal_received_pct: f32,
     pub reflect: Option<Reflection>,
     pub resistance: Option<StateResistance>,
 }

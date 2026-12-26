@@ -159,7 +159,7 @@ fn wait(app: &mut App, ms: u32) {
 /// Cast, release and end as this client gets them. Each packet has to pass the
 /// registry of the server. 1 is a release and 2 an interruption.
 fn talk(peer: &skrillax_server::DetachedPeer) -> Vec<&'static str> {
-    use silkroad_protocol::world::TimedItemBuffAdded;
+    use silkroad_protocol::world::BuffAdded;
     let registry = crate::net::agent_packet_registry();
     std::iter::from_fn(|| peer.sent()).filter_map(|packet| {
         let line = if packet.as_packet::<PerformActionUpdate>().is_some() {
@@ -169,7 +169,7 @@ fn talk(peer: &skrillax_server::DetachedPeer) -> Vec<&'static str> {
         } else if let Some(PerformActionResponse::Stop(_)) = packet.as_packet::<PerformActionResponse>() {
             Some("B074")
         } else {
-            packet.as_packet::<TimedItemBuffAdded>().map(|_| "B0BD")
+            packet.as_packet::<BuffAdded>().map(|_| "B0BD")
         };
         registry.encode(packet, &Default::default()).unwrap();
         line
@@ -373,4 +373,150 @@ fn ghost_walk_dash_reaches_caster_and_observer_without_a_position_snap() {
         count += 1;
     }
     assert_eq!(count, 20);
+}
+
+/// Items with which a player can use this skill.
+fn hands_for(skill: &RefSkillData) -> Option<PlayerInventory> {
+    let gear = |wanted: fn(TypeId) -> bool| {
+        let mut rows: Vec<_> = WorldData::items().iter().filter(|item| wanted(item.common.type_id)).collect();
+        rows.sort_by_key(|item| (item.common.type_id.3, item.common.ref_id));
+        rows.dedup_by_key(|item| item.common.type_id.3);
+        rows
+    };
+    std::iter::once(PlayerInventory::for_test(20)).chain(gear(|id| matches!(id, TypeId(3, 1, 6, _))).into_iter().map(|reference| {
+        let mut bag = PlayerInventory::for_test(20);
+        bag.set_item(MainInventorySlot::from_raw(6).unwrap(), Item {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None,
+            type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+        }).unwrap();
+        bag
+    })).find(|bag| super::super::attack::check_hands(skill, bag).is_ok())
+}
+
+/// The requests of the 1.696 client, from the first song to the last cancel.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_bard_switches_songs_and_dances_on_and_off() {
+    use silkroad_protocol::world::BuffAdded;
+    WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap()).unwrap();
+    let skill = |code: &str| WorldData::skills().iter().find(|skill| skill.id == code).unwrap();
+    let song = skill("SKILL_EU_BARD_BATTLAA_GUARD_A_01");
+    let world_skill = skill("SKILL_EU_BARD_DANCEA_WITH_MUSIC_A_01");
+    let dance = skill("SKILL_EU_BARD_DANCEA_WARRIOR_A_01");
+    let halved = skill("SKILL_EU_BARD_DANCEA_WARRIOR_A_DD_01");
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.add_systems(Update, super::super::toggles::run.after(handle_action));
+    let (connection, peer) = Connection::detached();
+    let book = SkillBook::new(&[song, world_skill, dance].map(|skill| (skill.group, skill.level)));
+    let bard = app.world_mut().spawn((
+        (Client(connection), Player::for_test("bard"), GameEntity { unique_id: 1, ref_id: 14875 }, at(0.), GoalTracker::default()),
+        (AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default(), MovementState::default_player()),
+        (Health::new(100), Mana::with_max(1_000), book, hands_for(song).unwrap(), Idle),
+        Visibility::with_radius(500.),
+    )).id();
+    #[derive(Debug, PartialEq)]
+    enum Told { Cast(u32), Buff(u32, bool), Gone, Refused(String) }
+    let ask = |app: &mut App, action| {
+        app.world_mut().write_message(PlayerInputEvent::new(bard, PerformAction::Do(action)));
+        // Dances wind up for 1.5 seconds. No upkeep is due before five.
+        for _ in 0..20 {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+            app.update();
+        }
+        let mut sent = vec![];
+        app.world_mut().run_system_cached(crate::sync::synchronize_updates).unwrap();
+        while let Some(packet) = peer.sent() {
+            if let Some(PerformActionUpdate::Success { skill_id, .. }) = packet.as_packet() {
+                sent.push(Told::Cast(*skill_id));
+            } else if let Some(PerformActionUpdate::Failure(error, _)) = packet.as_packet() {
+                sent.push(Told::Refused(format!("{error:?}")));
+            } else if let Some(buff) = packet.as_packet::<BuffAdded>() {
+                sent.push(Told::Buff(buff.skill_id, buff.own));
+            } else if packet.as_packet::<SingleBuffRemoved>().is_some() {
+                sent.push(Told::Gone);
+            }
+        }
+        sent
+    };
+    let cast = |skill: &RefSkillData| DoActionType::UseSkill { ref_id: skill.ref_id, target: ActionTarget::None };
+    let cancel = |skill: &RefSkillData| DoActionType::CancelBuff { ref_id: skill.ref_id, target: ActionTarget::None };
+    assert_eq!(ask(&mut app, cast(dance)), [Told::Refused("NoMusic".into())]);
+    assert_eq!(ask(&mut app, cast(song)), [Told::Cast(song.ref_id), Told::Buff(song.ref_id, true)]);
+    let left = app.world().get::<Mana>(bard).unwrap().current_mana;
+    assert_eq!(left, 1_000 - song.consumed_mp, "a refused skill costs nothing");
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(1));
+    assert_eq!(ask(&mut app, cast(dance)), [Told::Refused("BuffsIntersect".into())], "own music");
+    assert_eq!(ask(&mut app, cast(world_skill)), [Told::Cast(world_skill.ref_id), Told::Buff(world_skill.ref_id, true)]);
+    assert_eq!(ask(&mut app, cast(dance)), [Told::Cast(dance.ref_id), Told::Buff(halved.ref_id, true)]);
+    assert_eq!(ask(&mut app, cancel(halved)), [Told::Gone]);
+    let spent = song.consumed_mp + world_skill.consumed_mp + dance.consumed_mp;
+    let now = app.world().get::<Mana>(bard).unwrap().current_mana;
+    assert!(now < 1_000 - spent, "upkeep of the song and of Awesome World");
+    // The song takes Awesome World along.
+    assert_eq!(ask(&mut app, cancel(song)), [Told::Gone, Told::Gone]);
+    assert!(app.world().get::<ActiveStatusEffects>(bard).unwrap().buffs.is_empty());
+}
+
+/// A warrior links to a member. The member ends it with the bytes of the client.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_fence_links_two_members_until_one_cancels_with_its_token() {
+    use crate::game::{links, party::Parties};
+    use skrillax_packet::{SerdeContext, TryFromPacket};
+    WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap()).unwrap();
+    let fence = WorldData::skills().iter().find(|skill| skill.id == "SKILL_EU_WARRIOR_GUARDA_PHYSICAL_A_01").unwrap();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.insert_resource(Navmesh::flat_for_test(at(0.).position().region()));
+    app.add_systems(Update, links::run.after(handle_action));
+    let mut peers = vec![];
+    let [warrior, member] = [1, 2].map(|uid| {
+        let (connection, peer) = Connection::detached();
+        peers.push(peer);
+        let entity = app.world_mut().spawn((
+            (Client(connection), Player::for_test("member"), GameEntity { unique_id: uid, ref_id: 14875 }, at(10. * uid as f32)),
+            (GoalTracker::default(), AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default()),
+            (Health::new(100), Mana::with_max(1_000), SkillBook::new(&[(fence.group, fence.level)]), hands_for(fence).unwrap()),
+            (MovementState::default_player(), Idle, Visibility::with_radius(500.)),
+        )).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+        entity
+    });
+    let cast = |target| PerformAction::Do(DoActionType::UseSkill { ref_id: fence.ref_id, target: ActionTarget::Entity(target) });
+    let buffs = |app: &App| [warrior, member].map(|who| app.world().get::<ActiveStatusEffects>(who).unwrap().buffs.len());
+    let mut send = |app: &mut App, who, action: PerformAction| {
+        app.world_mut().write_message(PlayerInputEvent::new(who, action));
+        for _ in 0..40 {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+            app.update();
+        }
+    };
+    let mp = |app: &App| app.world().get::<Mana>(warrior).unwrap().current_mana;
+    send(&mut app, warrior, cast(2));
+    assert_eq!((buffs(&app), mp(&app)), ([0, 0], 1_000), "strangers");
+    app.insert_resource(Parties::for_test(&[warrior, member], 0));
+    send(&mut app, warrior, cast(1));
+    assert_eq!((buffs(&app), mp(&app)), ([0, 0], 1_000), "oneself");
+    send(&mut app, warrior, cast(2));
+    assert_eq!((buffs(&app), mp(&app)), ([1, 1], 1_000 - fence.consumed_mp));
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(60));
+    send(&mut app, warrior, cast(2));
+    assert_eq!((buffs(&app), mp(&app)), ([1, 1], 1_000 - fence.consumed_mp), "a second use");
+    let token = app.world().get::<ActiveStatusEffects>(member).unwrap().buffs[0].token;
+    // A token whose first byte is 1 looks like a target.
+    for named in [token, 0x0301] {
+        if named != token {
+            send(&mut app, warrior, cast(2));
+            app.world_mut().get_mut::<ActiveStatusEffects>(member).unwrap().buffs[0].token = named;
+            app.world_mut().get_mut::<ActiveStatusEffects>(warrior).unwrap().buffs[0].origin.link.as_mut().unwrap().token = named;
+        }
+        assert_eq!(buffs(&app), [1, 1]);
+        let bytes = [&[1, 5][..], &fence.ref_id.to_le_bytes(), &named.to_le_bytes(), &[0]].concat();
+        let (_, cancel) = PerformAction::try_deserialize(&bytes, &SerdeContext::default()).unwrap();
+        send(&mut app, member, cancel);
+        assert_eq!(buffs(&app), [0, 0], "{named:x}");
+    }
 }

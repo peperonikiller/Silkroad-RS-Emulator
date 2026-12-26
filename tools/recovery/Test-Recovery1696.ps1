@@ -398,6 +398,9 @@ UPDATE characters SET level=5, max_level=5 WHERE charname='NearBow';
         & psql @opts -U recovery_admin -c "INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount) SELECT c.id,i.ref,i.slot,0,1 FROM characters c, (VALUES (23289,13),(23293,17),(24154,18),(10144,19),(23290,20)) AS i(ref,slot) WHERE c.charname='NearBow'"
         if ($LASTEXITCODE -ne 0) { throw 'Avatar fixture seed failed' }
     }
+    # The first ice wall costs 165 MP. The party checks expect about 20 MP afterwards.
+    & psql @opts -U recovery_admin -c "INSERT INTO character_skills (character_id,skill_group_id,level) SELECT id,246,1 FROM characters WHERE charname='NearBow'; UPDATE characters SET current_mp=185 WHERE charname='NearBow'"
+    if ($LASTEXITCODE -ne 0) { throw 'Skill fixture seed failed' }
     $region = 25255
     if ($PartyLoot) {
         $region = 25254

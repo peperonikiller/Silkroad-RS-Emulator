@@ -488,7 +488,7 @@ pub(crate) fn action(
         let skill = action.parameter.skill;
         let prepared = client.is_some() && skill.mastery.is_some()
             && (skill.timings.preparation_time > 0 || skill.timings.cast_time > 0);
-        let cost = Cost::for_attack(skill, client.is_some());
+        let cost = Cost::for_attack(skill, client.is_some()).reduced(attacker_status, skill);
         loop {
             let Some(next) = action.progress.next() else {
                 let still_targeting = goal_tracker

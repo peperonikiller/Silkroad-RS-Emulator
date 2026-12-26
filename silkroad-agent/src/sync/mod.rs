@@ -21,13 +21,15 @@ use silkroad_protocol::movement::{EntityMovementInterrupt, PlayerMovementRespons
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
     CharacterEquipmentRemove, CharacterEquipmentUpdate, CharacterPointsUpdate, EntityBarsUpdate, EntityUpdateState,
-    LevelUpEffect, PlayerPickupAnimation, SingleBuffRemoved, TimedItemBuffAdded,
+    LevelUpEffect, PlayerPickupAnimation, SingleBuffRemoved, TimedItemBuffAdded, BuffAdded,
 };
 use skrillax_stream::stream::DynamicPacket;
 use std::sync::{mpsc, Mutex};
 use system::{collect_movement_starts, collect_movement_transitions};
 
 mod equipment;
+#[cfg(test)]
+mod registry_tests;
 mod reset;
 mod system;
 
@@ -92,7 +94,7 @@ pub(crate) enum SelfUpdate {
     SkillRelease(SkillRelease),
     PerformActionResponse(PerformActionResponse),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
-    TimedItemBuffAdded(TimedItemBuffAdded),
+    BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
     FreePvpReply(FreePvpReply),
     CountdownStart(CountdownStart),
@@ -119,7 +121,7 @@ impl Into<DynamicPacket> for SelfUpdate {
             SelfUpdate::SkillRelease(p) => p.into(),
             SelfUpdate::PerformActionResponse(p) => p.into(),
             SelfUpdate::ChangeSpeed(p) => p.into(),
-            SelfUpdate::TimedItemBuffAdded(p) => p.into(),
+            SelfUpdate::BuffAdded(p) => p.into(),
             SelfUpdate::SingleBuffRemoved(p) => p.into(),
             SelfUpdate::FreePvpReply(p) => p.into(),
             SelfUpdate::CountdownStart(p) => p.into(),
@@ -141,7 +143,7 @@ pub(crate) enum OtherUpdate {
     PerformActionUpdate(PerformActionUpdate),
     SkillRelease(SkillRelease),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
-    TimedItemBuffAdded(TimedItemBuffAdded),
+    BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
     FreePvpReply(FreePvpReply),
     CountdownStart(CountdownStart),
@@ -162,12 +164,25 @@ impl Into<DynamicPacket> for OtherUpdate {
             OtherUpdate::PerformActionUpdate(p) => p.into(),
             OtherUpdate::SkillRelease(p) => p.into(),
             OtherUpdate::ChangeSpeed(p) => p.into(),
-            OtherUpdate::TimedItemBuffAdded(p) => p.into(),
+            OtherUpdate::BuffAdded(p) => p.into(),
             OtherUpdate::SingleBuffRemoved(p) => p.into(),
             OtherUpdate::FreePvpReply(p) => p.into(),
             OtherUpdate::CountdownStart(p) => p.into(),
             OtherUpdate::CountdownCancel(p) => p.into(),
         }
+    }
+}
+
+// B0BD has one encoder, and that is the one of `BuffAdded`.
+impl From<TimedItemBuffAdded> for SelfUpdate {
+    fn from(buff: TimedItemBuffAdded) -> Self {
+        BuffAdded::from(buff).into()
+    }
+}
+
+impl From<TimedItemBuffAdded> for OtherUpdate {
+    fn from(buff: TimedItemBuffAdded) -> Self {
+        BuffAdded::from(buff).into()
     }
 }
 

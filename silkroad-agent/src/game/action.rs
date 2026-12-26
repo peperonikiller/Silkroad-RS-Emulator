@@ -35,6 +35,7 @@ use tracing::warn;
 
 #[path="support.rs"]
 mod support;
+pub(super) use support::party_area;
 #[cfg(test)]
 #[path="action_tests.rs"]
 mod tests;
@@ -94,10 +95,7 @@ impl Curse {
 
 pub(super) fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
               buff: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
-    let packet = TimedItemBuffAdded {
-        entity: source, skill_id: buff.skill_id, token: buff.token,
-        timer_mode: 0, remaining_ms: buff.remaining_ms,
-    };
+    let packet = buff.added(source);
     for token in status.add_or_replace_buff(buff) {
         collector.send_update(Update::update_all(actor, SingleBuffRemoved { count: 1, token }));
     }
@@ -562,8 +560,9 @@ pub(crate) fn handle_action(
                         };
                         Some(dest)
                     } else { None };
-                    if skill.consumed_mp > 0
-                        && !mana.as_ref().is_some_and(|mana| mana.current_mana >= skill.consumed_mp)
+                    let price = super::toggles::mp_cost(&status, skill, skill.consumed_mp);
+                    if price > 0
+                        && !mana.as_ref().is_some_and(|mana| mana.current_mana >= price)
                     {
                         client.reject_action(PerformActionError::InsufficientMP);
                         continue;
@@ -579,9 +578,10 @@ pub(crate) fn handle_action(
                     if !hiding {
                         stealth::end(event.player, &mut status, false, &collector);
                     }
-                    if let Some(mana) = mana.as_mut().filter(|_| skill.consumed_mp > 0) {
-                        mana.spend(skill.consumed_mp);
+                    if let Some(mana) = mana.as_mut().filter(|_| price > 0) {
+                        mana.spend(price);
                     }
+                    super::toggles::used_another_skill(event.player, &mut status, &collector);
                     if skill.consumed_hp > 0 {
                         health.reduce(skill.consumed_hp);
                     }
@@ -746,8 +746,14 @@ pub(crate) fn handle_action(
                         },
                     }
                 },
-                DoActionType::CancelBuff { ref_id, .. } => {
-                    if let Some(removed) = status.cancel_buff(*ref_id) {
+                DoActionType::CancelBuff { ref_id, .. } | DoActionType::CancelLink { ref_id, .. } => {
+                    let named = match action {
+                        DoActionType::CancelLink { token, .. } => Some(*token),
+                        DoActionType::CancelBuff { target, .. } => target.link_token(),
+                        _ => None,
+                    }.filter(|&token| status.buffs.iter()
+                        .any(|buff| buff.token == token && buff.skill_id == *ref_id && buff.origin.link.is_some()));
+                    if let Some(removed) = status.cancel_buff(named.unwrap_or(*ref_id)) {
                         collector.send_update(Update::update_all(
                             event.player,
                             SingleBuffRemoved {

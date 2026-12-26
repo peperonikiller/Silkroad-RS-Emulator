@@ -39,20 +39,86 @@ impl ActionTarget {
     pub fn self_target() -> Self {
         ActionTarget::Entity(0)
     }
+
+    /// The token of a link that `DoActionType::read_from` took for a target:
+    /// one whose lowest byte is 1, followed by the closing zero.
+    pub fn link_token(&self) -> Option<u32> {
+        match *self {
+            ActionTarget::Entity(id) if id >> 24 == 0 => Some(id << 8 | 1),
+            _ => None,
+        }
+    }
 }
 
-#[derive(Deserialize, Serialize, ByteSize, Copy, Clone, Debug)]
+/// Written and read by hand, because 5 has two forms.
+#[derive(Copy, Clone, Debug)]
 pub enum DoActionType {
-    #[silkroad(value = 1)]
     Attack { target: ActionTarget },
-    #[silkroad(value = 2)]
     PickupItem { target: ActionTarget },
-    #[silkroad(value = 3)]
     Trace { target: ActionTarget },
-    #[silkroad(value = 4)]
     UseSkill { ref_id: u32, target: ActionTarget },
-    #[silkroad(value = 5)]
     CancelBuff { ref_id: u32, target: ActionTarget },
+    /// The 1.696 client names a link (`lnks`) by the token of its buff and
+    /// closes with a zero (00D3D180, called from 00B82BAC).
+    CancelLink { ref_id: u32, token: u32 },
+}
+
+impl DoActionType {
+    fn parts(&self) -> (u8, Option<u32>, Option<u32>, ActionTarget) {
+        match *self {
+            DoActionType::Attack { target } => (1, None, None, target),
+            DoActionType::PickupItem { target } => (2, None, None, target),
+            DoActionType::Trace { target } => (3, None, None, target),
+            DoActionType::UseSkill { ref_id, target } => (4, Some(ref_id), None, target),
+            DoActionType::CancelBuff { ref_id, target } => (5, Some(ref_id), None, target),
+            DoActionType::CancelLink { ref_id, token } => (5, Some(ref_id), Some(token), ActionTarget::None),
+        }
+    }
+}
+
+impl ByteSize for DoActionType {
+    fn byte_size(&self) -> usize {
+        let (_, ref_id, token, target) = self.parts();
+        1 + 4 * [ref_id, token].iter().flatten().count() + target.byte_size()
+    }
+}
+
+impl Serialize for DoActionType {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        let (kind, ref_id, token, target) = self.parts();
+        kind.write_to(writer, ctx)?;
+        for word in [ref_id, token].into_iter().flatten() {
+            word.write_to(writer, ctx)?;
+        }
+        target.write_to(writer, ctx)
+    }
+}
+
+impl Deserialize for DoActionType {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        Ok(match reader.read_u8()? {
+            1 => DoActionType::Attack { target: ActionTarget::read_from(reader, ctx)? },
+            2 => DoActionType::PickupItem { target: ActionTarget::read_from(reader, ctx)? },
+            3 => DoActionType::Trace { target: ActionTarget::read_from(reader, ctx)? },
+            4 => DoActionType::UseSkill {
+                ref_id: reader.read_u32::<LittleEndian>()?,
+                target: ActionTarget::read_from(reader, ctx)?,
+            },
+            5 => {
+                let ref_id = reader.read_u32::<LittleEndian>()?;
+                // Nothing in the packet tells the two forms apart but the length.
+                let mut rest = Vec::new();
+                reader.take(16).read_to_end(&mut rest)?;
+                match rest[..] {
+                    [a, b, c, d, 0] if a != 1 => {
+                        DoActionType::CancelLink { ref_id, token: u32::from_le_bytes([a, b, c, d]) }
+                    },
+                    _ => DoActionType::CancelBuff { ref_id, target: ActionTarget::read_from(&mut &rest[..], ctx)? },
+                }
+            },
+            unknown => return Err(SerializationError::UnknownVariation(unknown.into(), "DoActionType")),
+        })
+    }
 }
 
 #[derive(Deserialize, Copy, Clone, Packet, Debug, Serialize, ByteSize)]
@@ -228,6 +294,12 @@ pub enum PerformActionError {
     Untargetable,
     #[silkroad(value = 0x13)]
     InsufficientHP,
+    /// "Can only be used within music play area" (client 00CDD5A0, code 0x3032).
+    #[silkroad(value = 0x32)]
+    NoMusic,
+    /// "It can be used only while a player plays music" (code 0x3057).
+    #[silkroad(value = 0x57)]
+    NoOwnMusic,
 }
 
 #[derive(Serialize, ByteSize, Deserialize, Clone, Debug)]
@@ -368,6 +440,47 @@ mod tests {
         assert_eq!(bytes.len(), result.byte_size());
         assert_eq!(bytes[0], 8);
         assert_eq!(&bytes[1..], &wire);
+    }
+
+    #[test]
+    fn a_link_is_cancelled_by_its_token_and_everything_else_by_its_skill() {
+        let ctx = SerdeContext::default();
+        let read = |tail: &[u8]| {
+            let bytes = [&[1, 5, 0x2c, 0x1c, 0, 0][..], tail].concat();
+            let mut input = &bytes[..];
+            let action = PerformAction::read_from(&mut input, &ctx).unwrap();
+            assert!(input.is_empty());
+            match action {
+                PerformAction::Do(action) => action,
+                PerformAction::Stop => unreachable!(),
+            }
+        };
+        use DoActionType::*;
+        assert!(matches!(read(&[0]), CancelBuff { ref_id: 7212, target: ActionTarget::None }));
+        for token in [0x0102u32, 0x0200, 0x45, 0x0304_0506] {
+            let tail = [&token.to_le_bytes()[..], &[0]].concat();
+            assert!(matches!(read(&tail), CancelLink { ref_id: 7212, token: t } if t == token), "{token:x}");
+        }
+        // The Rust client names a target instead. A token can look the same.
+        let CancelBuff { target, .. } = read(&[1, 11, 0, 0, 0]) else { panic!("not a target") };
+        assert!(matches!(target, ActionTarget::Entity(11)));
+        assert_eq!((target.link_token(), ActionTarget::None.link_token()), (Some(0x0b01), None));
+        let mut bytes = BytesMut::new();
+        CancelLink { ref_id: 7212, token: 0x45 }.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(bytes.as_ref(), [5, 0x2c, 0x1c, 0, 0, 0x45, 0, 0, 0, 0]);
+        for (action, wire) in [
+            (Attack { target: ActionTarget::Entity(9) }, &[1, 1, 9, 0, 0, 0][..]),
+            (PickupItem { target: ActionTarget::Entity(9) }, &[2, 1, 9, 0, 0, 0]),
+            (Trace { target: ActionTarget::Entity(9) }, &[3, 1, 9, 0, 0, 0]),
+            (UseSkill { ref_id: 7, target: ActionTarget::None }, &[4, 7, 0, 0, 0, 0]),
+            (CancelBuff { ref_id: 7, target: ActionTarget::Entity(9) }, &[5, 7, 0, 0, 0, 1, 9, 0, 0, 0]),
+        ] {
+            bytes.clear();
+            action.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!((bytes.as_ref(), action.byte_size()), (wire, wire.len()));
+            let read = DoActionType::read_from(&mut &bytes[..], &ctx).unwrap();
+            assert_eq!(format!("{read:?}"), format!("{action:?}"));
+        }
     }
 
     #[test]

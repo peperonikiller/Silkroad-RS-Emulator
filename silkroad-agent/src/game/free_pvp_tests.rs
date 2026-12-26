@@ -21,6 +21,10 @@ use bevy::ecs::system::RunSystemOnce;
 use silkroad_protocol::combat::PerformAction;
 use skrillax_server::{Connection, DetachedPeer};
 
+#[path = "links_tests.rs"]
+mod link_effects;
+#[path = "toggles_tests.rs"]
+mod toggle_effects;
 #[path = "skill_effects_tests.rs"]
 mod skill_effects;
 
