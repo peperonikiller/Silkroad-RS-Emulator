@@ -1,5 +1,6 @@
 mod system;
 mod channels;
+pub(crate) mod global_chat;
 mod mail;
 mod attachment;
 pub(crate) mod limits;
@@ -28,6 +29,7 @@ impl Plugin for ChatPlugin {
         guild_wars::install(app);
         guild_crests::install(app);
         links::install(app);
+        global_chat::install(app);
         app.init_resource::<guild::Directory>().init_resource::<guild::Queue>().init_resource::<attachment::Pending>().add_systems(Update, (attachment::handle, mail::handle, handle_chat, handle_gm_commands, guild::handle.after(crate::game::party::invitations).after(crate::game::union::Invitations)));
     }
 }

@@ -299,7 +299,7 @@ pub(crate) fn pickup(
                     continue;
                 }
                 let origin = *stands;
-                parties.assign_shared_item(party, |member| {
+                let recipient = parties.assign_shared_item(party, |member| {
                     let Ok((player, recipient, recipient_position, health, mut inventory, _, _)) = players.get_mut(member)
                     else { return false };
                     player.character.state == SpawningState::Finished
@@ -307,7 +307,14 @@ pub(crate) fn pickup(
                         && !inventory.busy()
                         && crate::game::party::in_range(&origin, recipient_position)
                         && receive_pickup(recipient, &mut inventory, drop.item)
-                })
+                });
+                if let Some(recipient) = recipient {
+                    parties.tell_loot(recipient, &drop.item, |member| {
+                        let (player, client, .., object) = players.get(member).ok()?;
+                        (player.character.state == SpawningState::Finished).then_some((client, object.unique_id))
+                    });
+                }
+                recipient.is_some()
             } else {
                 receive_pickup(client, &mut inventory, drop.item)
             };

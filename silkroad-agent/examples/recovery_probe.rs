@@ -21,7 +21,7 @@ use silkroad_protocol::inventory::{
     InventoryOperationResult, ItemUseRequest, ItemUseResponse,
 };
 use silkroad_protocol::movement::{EntityMovementInterrupt, EntityMovementState, MovementDestination, PlayerMovementResponse};
-use silkroad_protocol::party::{InvitationAnswer, PartyCreateRequest, PartyCreateResponse, PartyInviteRequest, PartyInviteResponse, PartyInvitation, PartyJoinResponse, PartyKickRequest, PartyLeaveRequest, PartyMatchingList, PartyMatchingListRequest, PartyMatchingPublish, PartyMatchingPublished, PartyMatchingEdit, PartyMatchingEdited, PartyMatchingDelete, PartyMatchingDeleted, PartyMatchingForm, PartyMatchingSettings, PartyMatchingFormResult, PartySnapshot, PartyUpdate};
+use silkroad_protocol::party::{LootAmount, PartyLoot, InvitationAnswer, PartyCreateRequest, PartyCreateResponse, PartyInviteRequest, PartyInviteResponse, PartyInvitation, PartyJoinResponse, PartyKickRequest, PartyLeaveRequest, PartyMatchingList, PartyMatchingListRequest, PartyMatchingPublish, PartyMatchingPublished, PartyMatchingEdit, PartyMatchingEdited, PartyMatchingDelete, PartyMatchingDeleted, PartyMatchingForm, PartyMatchingSettings, PartyMatchingFormResult, PartySnapshot, PartyUpdate};
 use silkroad_protocol::party::{PartyMatchingAnswer, PartyMatchingApply, PartyMatchingInspect, PartyMatchingMembers, PartyMatchingPrompt, PartyMatchingResult};
 use silkroad_protocol::quest::{
     AbandonQuest, AbandonQuestResult, QuestDialogue, QuestDialogueSelection, QuestMapMarker, QuestNotice, QuestProgress, QuestProgressUpdate, RemoveQuestMarker,
@@ -322,7 +322,8 @@ async fn check_party_snapshot(reader: &mut Reader, own: u32, leader: u32, sword:
         .collect::<Vec<_>>(), [(leader, "NearBow", 1907), (sword, "NearSword", 14721)]);
     for member in &party.members {
         assert_eq!(member.position.world_layer, 0x0001_0001);
-        assert_eq!((member.mask, member.level, member.position.region, member.status), (0xff, 1, expected_region, Some(4)));
+        let level = if member.name == "NearBow" { 5 } else { 1 };
+        assert_eq!((member.mask, member.level, member.position.region, member.status), (0xff, level, expected_region, Some(4)));
     }
 }
 
@@ -422,6 +423,10 @@ async fn verify_party(
         if std::env::var_os("SR_VERIFY_ATTENDANCE").is_some() {
             verify_attendance(reader, writer, false).await?;
         }
+    } else {
+        writer.write_packet(PartyCreateRequest { target: peer, settings: 4 }).await?;
+        assert_eq!(receive::<PartyCreateResponse>(reader).await, PartyCreateResponse::Failure { reason: 0x2c0a });
+        println!("PASS a party cannot be founded below level 5");
     }
     verify_party_matching(leader, reader, writer).await?;
     for round in 0..4 {
@@ -531,8 +536,11 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
                     tokio::time::sleep(Duration::from_millis(1100)).await;
                 }
             }
+            let loot = receive_for::<PartyLoot>(reader, Duration::from_secs(8)).await;
+            assert_eq!(loot, PartyLoot { member: approved.applicant_uid, item: 38989, amount: LootAmount::Stack(1) });
             let message = receive_for::<ChatUpdate>(reader, Duration::from_secs(8)).await;
             assert!(matches!(message.source, ChatSource::PrivateMessage { sender } if sender == "NearSword"));
+            println!("PASS the picker reads who got the shared item");
         }
         writer.write_packet(PartyMatchingDelete { listing }).await?;
         assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Success { listing: deleted } if deleted == listing));
@@ -555,7 +563,7 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         assert!(matches!(receive::<PartyMatchingMembers>(reader).await,
             PartyMatchingMembers::Success { members } if members.len() == 1 && members[0].name == "NearBow"));
         writer.write_packet(PartyMatchingDelete { listing }).await?;
-        assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Failure { .. }));
+        assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Failure { reason: 0x2c1d }));
         writer.write_packet(PartyMatchingApply { listing }).await?;
         assert!(matches!(receive::<PartyMatchingResult>(reader).await, PartyMatchingResult::Answered { result: 0 }));
         writer.write_packet(PartyMatchingApply { listing }).await?;
@@ -563,6 +571,9 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         receive::<PartyJoinResponse>(reader).await;
         assert_eq!(receive::<PartySnapshot>(reader).await.members.len(), 2);
         if verify_loot {
+            let loot = receive_for::<PartyLoot>(reader, Duration::from_secs(75)).await;
+            assert_eq!((loot.item, loot.amount), (38989, LootAmount::Stack(1)));
+            println!("PASS the other member reads who got the shared item");
             assert!(matches!(receive_for::<InventoryOperationResult>(reader, Duration::from_secs(75)).await,
                 InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(_))));
             writer.write_packet(ChatMessage { target: ChatTarget::PrivateMessage, index: 20, contains_link: false,
@@ -704,6 +715,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_outgoing::<PartyCreateRequest>()
         .register_outgoing::<PartyInviteRequest>()
         .register_incoming::<PartyInviteResponse>()
+        .register_incoming::<PartyLoot>()
         .register_outgoing::<PartyLeaveRequest>()
         .register_outgoing::<PartyKickRequest>()
         .register_outgoing::<PartyMatchingListRequest>()

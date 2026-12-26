@@ -387,6 +387,8 @@ INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount)
 SELECT c.id,i.ref,i.slot,i.plus,i.amount FROM characters c JOIN (VALUES
     ('NearBow',3636,6,3,1),('NearBow',62,7,0,250),('NearSword',10730,6,2,1)
 ) AS i(name,ref,slot,plus,amount) ON c.charname=i.name;
+-- Level 5 may found a party. A guest can have any level.
+UPDATE characters SET level=5, max_level=5 WHERE charname='NearBow';
 '@ | & psql @opts -U recovery_admin
     if ($LASTEXITCODE -ne 0) { throw 'Proximity fixture seed failed' }
     $region = 25255
