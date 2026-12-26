@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
-:root{color-scheme:dark;--muted:#acbdca;--gold:#f4c786;--line:#2a3b4b;--green:#76e0b2}
-body{margin:0;background:#0b131e;color:#f5f6f6;font:15px/1.5 "Segoe UI",sans-serif}
+:root{color-scheme:dark;--muted:#c2b59e;--gold:#f9ce72;--line:#423821;--green:#76e0b2}
+body{margin:0;background:#060605;color:#f5f6f6;font:15px/1.5 "Segoe UI",sans-serif}
 .wrap{width:min(1110px,94%);margin:auto}
 .row,.brand,.buttons,li{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header{border-bottom:1px solid var(--line);background:#101b28;margin-bottom:25px}
@@ -92,3 +92,35 @@ dialog p{margin:14px 0;white-space:pre-line;overflow-wrap:anywhere;font-size:15p
 .scheduleInfo p{font-size:13px}
 @media(max-width:850px){.scheduleOptions{grid-template-columns:auto 135px;gap:12px}.scheduleOptions fieldset{grid-column:1/-1}.scheduleInfo{grid-template-columns:1fr;gap:12px}}
 @media(max-width:440px){.scheduleOptions{grid-template-columns:1fr}#scheduleDays{gap:3px}#scheduleDays span{font-size:12px}}
+
+:root{--gold:#f5be78}
+body{background:#0e151c;color:#f9efe1}
+header{background:#101821}
+.card{background:#151f29;border-color:#35424d}
+#communityBack{color:var(--gold);font-size:14px}
+#balance{color:#ffd598;font-variant-numeric:tabular-nums}
+#wallet,#itemSearch{border-top:1px solid #394451;padding-top:18px;margin-top:20px}
+#wallet .search{align-items:end;margin-top:12px}
+#wallet label{flex:1;min-width:0}
+#wallet input,#wallet select,.filterRow select,.filterRow input{width:100%;margin-top:5px}
+#players .desk{grid-template-columns:minmax(200px,1fr) minmax(0,2.3fr)}
+.filterRow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:10px}
+.filterRow label{min-width:0}
+#presets{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+#presets button{padding:6px 11px;min-height:30px;font-size:12px}
+#itemResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:7px;max-height:390px}
+#itemResults button{min-width:0;height:100%;overflow-wrap:anywhere}
+#itemResults button span{color:#c2b59e;font-size:11px}
+@media(max-width:850px){#players .desk{grid-template-columns:1fr}#wallet .search{flex-wrap:wrap}#wallet label{min-width:125px}.filterRow{grid-template-columns:1fr 1fr}.filterRow label:first-child{grid-column:span 2}header .row{flex-wrap:wrap}}
+
+body header,body .card,body article,body section.panel,body dialog{background-color:#11110f;border-color:var(--line)}
+body input,body textarea,body select{background:#090908;color:#f3e6ca;border-color:#50402a}
+body .hero{background:linear-gradient(90deg,#0b0a08 10%,#0b0a0888 62%,transparent),url(/community/banner.png) center 45%/cover}
+body .hero svg{display:none}
+
+.adminActions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:12px;margin-top:14px}
+.adminActions a{display:flex;align-items:center;justify-content:center;min-height:44px;background:#282011;border:1px solid #86672f;border-radius:7px;padding:9px;color:var(--gold);text-decoration:none;font-weight:600;text-align:center}
+.adminActions a:hover,.adminActions a:focus-visible{background:var(--gold);color:#181208}
+
+body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/community/banner.png) right center/58% auto no-repeat}
+@media(max-width:760px){body .hero{background-size:cover;background-position:center;background-blend-mode:normal; background-image:linear-gradient(90deg,#000e,#0007),url(/community/banner.png)}}

@@ -1,0 +1,211 @@
+import {schedulePurge} from "./moderation.mjs";
+import {adminHistory} from "./history.mjs";
+import {gameShop} from "./game-shop.mjs";
+import {store} from "./mall.mjs";
+import {extras,markdown} from "./extras.mjs";
+import {download} from "./patch.mjs";
+import pg from "pg";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isIP } from "node:net";
+import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
+import { world } from "./world.mjs";
+import { brevo, protect } from "./mail.mjs";
+
+export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailAdapter,database}) {
+    const host=settings.publicHost;
+    if(!/^[a-z0-9.-]+$/.test(host)||!Number.isInteger(settings.server))throw Error("Invalid community settings");
+    const url=database || await protect(readFileSync(join(dir,"website-db.protected"),"utf8").trim(),true);
+    if(!url)throw Error("Missing portal database");
+    const pool=new pg.Pool({connectionString:url,max:6,connectionTimeoutMillis:4000,statement_timeout:6000,application_name:"rustyroad-web"});
+    pool.on("error",()=>console.error("Community database connection lost"));
+    const {rows:[role]}=await pool.query(`SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls
+        OR has_column_privilege(current_user,'characters','gold','UPDATE')
+        OR has_column_privilege(current_user,'road_accounts','is_admin','UPDATE')
+        OR has_column_privilege(current_user,'road_accounts','is_admin','INSERT') AS elevated
+        FROM pg_roles WHERE rolname=current_user`);
+    if(!role || role.elevated)throw Error("Website requires restricted database permissions");
+    const mail=mailAdapter||brevo(dir,"https://"+host);
+    const history=adminHistory(pool,settings.server);
+    const users=accounts(pool,mail,history);
+    const mall=store(pool,settings.server);
+    const extra=extras({pool,server:settings.server,dir,root,agent});
+    const game=world(pool,settings.server,observe,agent);
+    let faces;
+    async function portrait(id){
+        requireThat(id==="palette"||/^[0-9]{1,8}$/.test(id));
+        if(!faces)faces=agent.call("portraits",{}).then(([status,map])=>{
+            requireThat(status===200,"Portraits unavailable.",503);return map;
+        }).catch(e=>{faces=null;throw e});
+        if(id==="palette")return (await faces).palette;
+        const png=(await faces).faces[id];
+        requireThat(png,"Portrait unavailable.",404);
+        return Buffer.from(png,"base64");
+    }
+    const limits=new Map();
+    function limit(key,n,ms=60000){
+        const now=Date.now();
+        if(limits.size>5000){
+            for(const [k,v] of limits)if(v.until<=now)limits.delete(k);
+            requireThat(limits.size<6000,"Busy. Try again later.",429);
+        }
+        if(!limits.has(key)||limits.get(key).until<=now)limits.set(key,{until:now+ms,count:0});
+        requireThat(++limits.get(key).count<=n,"Please slow down and try again later.",429);
+    }
+    const native=gameShop(host,limit);
+    const escape=s=>s.replace(/[&<>"']/g,ch=>"&#"+ch.charCodeAt(0)+";");
+    async function panel(res){
+        const standalone=await extra.cover();
+        const {rows:[cover]}=await pool.query("SELECT n.id,n.title FROM news n JOIN road_launcher_art a ON n.id=a.id WHERE n.visible ORDER BY n.date DESC,n.id DESC LIMIT 1");
+        const news=await game.read("launcher",null,new URLSearchParams());
+        const entries=news.length?news:[{title:"Welcome to Rusty",excerpt:"Follow the road from Jangan and find your next adventure."}];
+        // Only this scriptless public panel may be embedded by the launcher.
+        res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-cache",
+            "Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"});
+        if(standalone)return res.end('<!doctype html><html><head><title>RustyRoad</title></head><body style="margin:0;background:black"><img width="400" height="300" alt="RustyRoad" src="/community/launcher-image"></body></html>');
+        if(cover)return res.end(`<!doctype html><html lang="en"><title>RustyRoad</title><body style="margin:0;background:black"><img width="400" height="300" alt="${escape(cover.title)}" src="/community/notice-art?id=${cover.id}"></body></html>`);
+        res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>RustyRoad news</title><style>
+        body{margin:0;width:400px;height:300px;background:#000 url('/community/banner.png') right top/100% auto no-repeat;color:#fff;font:14px Arial;overflow:hidden}
+        a{display:block;color:#fff;text-decoration:none;padding:20px;height:260px;background:linear-gradient(transparent,#070604bf 57%,#000)}
+        b{font:26px Georgia;text-shadow:0 2px 4px black}span{color:#ffbf78}h1{font:24px/1.08 Georgia;margin:8px 0}section{position:absolute;bottom:14px;width:360px;overflow-wrap:anywhere}
+        p{margin:6px 0;line-height:1.35}small{letter-spacing:2px;color:#ffca83}</style></head><body>
+        <a target="_blank" rel="noopener noreferrer" href="/#${entries[0].id?"topic/"+entries[0].id:"home"}"><img alt="RustyRoad" width="105" height="35" src="/community/wordmark.png">
+        <section><small>SERVER NEWS</small><h1>${escape(entries[0].title.slice(0,65))}</h1>
+        <p>${escape(entries[0].excerpt.replace(/[*#_]/g,"").slice(0,96))}</p></section></a></body></html>`);
+    }
+    async function endpoint(path,query,req,res,secure){
+        const posted=req.method==="POST";
+        requireThat(posted || req.method==="GET","Unsupported request.",405);
+        const ip=secure?String(req.headers["x-forwarded-for"]).split(",").at(-1).trim():"127.0.0.1";
+        requireThat(isIP(ip),"Unknown client.",400);
+        if(!posted&&path==="mall-icon"){
+            limit("mall-icon:"+ip,1800);
+            return mall.icon(Number(query.get("id")));
+        }
+        limit("req:"+ip,600);
+        const u=await users.current(req,secure);
+        if(!posted){
+            if(path==="portrait")return portrait(query.get("id"));
+            if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
+            if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
+            if(path==="history")return history.read(u,query);
+            if(path==="downloads")return extra.releases();
+            if(path==="launcher-image"){
+                const png=await extra.cover();requireThat(png,"Image unavailable.",404);return png;
+            }
+            if(path==="cover"){requireThat(u?.admin,"Administrator required.",403);return {active:!!(await extra.cover())}}
+            if(path==="notices")return extra.notices(u);
+            if(path==="notice-art")return extra.art(Number(query.get("id")),!!u?.admin);
+            if(path==="look"||path==="item")return extra.gear(path,u,Number(query.get("id")));
+            if(path==="topic"){
+                const topic=await game.read(path,u,query);
+                for(const post of [topic,...topic.replies])post.html=markdown(post.body);
+                return topic;
+            }
+            if(path==="sender"){requireThat(!secure&&u?.admin,"Local administrator only.",403);return mail.info()}
+            return game.read(path,u,query);
+        }
+        if(path==="notices"||path==="cover"){
+            requireThat(u?.admin,"Administrator required.",403);
+            limit("notices:"+u.id,30);
+            const body=await jsonBody(req,675000);
+            const result=await extra[path](u,body);
+            await history.record(u,path==="cover"?(body.remove?"Launcher image removed":"Launcher image saved"):
+                body.remove?"Launcher notice removed":body.id?"Launcher notice edited":"Launcher notice created",
+                body.id?"#"+body.id:null);
+            return result;
+        }
+        const b=await jsonBody(req,20000);
+        requireThat(b && typeof b==="object" && !Array.isArray(b));
+        if(path==="game-link"&&secure)return native.pair(u,b.code,users.gameApproval(req,secure));
+        if(path==="mall"||path==="silk"){
+            requireThat(u,"Sign in first.",401);
+            limit("silk:"+u.id,30);
+            return mall.apply(u,b,path==="silk");
+        }
+        if(["login","signup","reset","password"].includes(path)){
+            limit("hash:"+ip,12);
+            limit("global:hash",50);
+            if(path==="login"||path==="signup")limit("login:"+email(b.email),8);
+            if(path==="signup"&&b.link===true)limit("link:"+field(b.login,3,16).toLowerCase(),8);
+        }
+        if(["signup","resend","forgot"].includes(path)){
+            limit("mail:"+ip,6,600000);
+            limit("global:mail",30,3600000);
+        }
+        if(["profile","thread","reply","moderate","crest"].includes(path)){
+            requireThat(u,"Please sign in.",401);
+            if(path==="crest")limit("crest:"+u.id,5);
+            if(path==="thread" || path==="reply")limit(path+":"+u.id,path==="thread"?4:12,60000);
+            if(path!=="moderate")requireThat(u.verified||!mail.enabled||u.admin,"Confirm your email from Account to post or change a profile.",403);
+            const result=await game.write(path,u,b);
+            if(path==="thread"&&["news","staff"].includes(b.board))await history.record(u,"Published · "+b.board,"#"+result.id);
+            if(path==="reply"&&u.admin)await history.record(u,"Forum reply","#"+b.id);
+            return result;
+        }
+        if(path==="sender"){
+            requireThat(!secure&&u?.admin,"Local administrator only.",403);
+            limit("setup",8);
+            if(b.action==="test"){
+                try{await mail.test(email(b.sender),field(b.key,32,250),u)}
+                catch{throw new InputError(400,"Could not send the setup code. Check the Brevo key, verified sender and account activation.")}
+            }else if(b.action==="enable"){
+                requireThat(mail.enable(field(b.code,10,10).toUpperCase(),u),"Check the setup code or request another one.");
+            }else if(b.action==="disable")mail.disable();
+            else throw new InputError(400,"Unknown operation.");
+            await history.record(u,"Mail setup · "+b.action);
+            return mail.info();
+        }
+        return users.handle(path,b,u,req,res,secure);
+    }
+    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    const stopPurge=schedulePurge(pool);
+    return {host,history,close:()=>{stopPurge();return pool.end()},current:users.current,logout:users.logout,
+        async handle(req,res,secure){
+            const [path,qs]=req.url.split("?");
+            // A short, fixed path fits the official client shortcut. Never forward input.
+            if(path==="/b"&&["GET","HEAD"].includes(req.method)){
+                res.writeHead(303,{"Location":"/#forum/bugs","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
+                res.end();
+                return true;
+            }
+            if(!assets.has(path)&&!path.startsWith("/community/"))return false;
+            try{
+                if(req.method==="GET" && path==="/community/mall-preview"){
+                    // Send web previews to the catalog without forwarding any client query.
+                    res.writeHead(303,{"Location":"/#mall","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
+                    res.end();
+                }else if(req.method==="GET" && path==="/community/gameMallGate.asp"){
+                    limit("mallGate",300);
+                    requireThat(secure,"Use HTTPS.",403);
+                    await mall.gate(new URLSearchParams(qs),res,native);
+                }else if(path==="/community/game-shop"&&secure){
+                    await native.handle(req,res,new URLSearchParams(qs),mall);
+                }else if(req.method==="GET" && path==="/community/download"){
+                    await extra.send(new URLSearchParams(qs).get("file"),res);
+                }else if(req.method==="GET" && path.startsWith("/community/patch/")){
+                    if(!await download(root,path,res))reply(res,404,{error:"File unavailable."});
+                }else if(req.method==="GET" && path==="/community/launcher"){
+                    limit("panel",360);
+                    await panel(res);
+                }else if(req.method==="GET" && assets.has(path)){
+                    const name=assets.get(path),type={html:"text/html",js:"text/javascript",css:"text/css",png:"image/png",svg:"image/svg+xml"}[name.split(".").at(-1)];
+                    reply(res,200,readFileSync(new URL("./"+name,import.meta.url)),type+"; charset=utf-8");
+                }else{
+                    const data=await endpoint(path.slice(11),new URLSearchParams(qs),req,res,secure);
+                    if(path==="/community/mall-icon"){
+                        res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"});
+                        res.end(data);
+                    }else if(Buffer.isBuffer(data))reply(res,200,data,"image/png");else reply(res,200,data);
+                }
+            }catch(err){
+                if(err instanceof InputError)reply(res,err.status,{error:err.message});
+                else if(err.code==="23505")reply(res,409,{error:"Those details are unavailable. Try linking an existing game account."});
+                else if(err instanceof SyntaxError)reply(res,400,{error:"Invalid request."});
+                else {console.error("Community request failed",/^[0-9A-Z]{5}$/.test(err.code)?err.code:"unavailable");reply(res,503,{error:"Service unavailable. Please try again."})}
+            }
+            return true;
+        }
+    };
+}

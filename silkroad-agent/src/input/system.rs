@@ -240,6 +240,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             ItemChestClaimRequest,
             ItemChestHistoryRequest,
             ItemChestClose,
+            silkroad_protocol::boosters::UseLentItem,
             silkroad_protocol::alchemy::ReinforceRequest,
             silkroad_protocol::alchemy::StoneRequest,
             silkroad_protocol::alchemy::ProcessRequest,
