@@ -65,12 +65,13 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 | `dmgr` | Returns part of a direct hit to an attacker in reach. A deadly hit, a drain and returned damage are not returned | Chance, physical percent, magical percent and radius read |
 | `real` | Lowers the chance of the states in its mask up to its grade | Chance, grade and mask read. The percentage is taken from the chance (80% becomes 40%), inferred. Two sources multiply |
 
+`reqc` bit 1: the down attacks of the Chinese sword need a target on the ground (170 levels in the data). The client offers them only then, and the server checks it when the attack begins. If the target got up meanwhile, the attack is refused and the player goes on with ordinary blows (local choice). A blow that has begun lands.
+
 Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
 - `hwir`, more Berserk points while a warlock passive holds.
 - Trace (`hntp`) and the transformations (`msch`, `mcap`).
-- `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
 ### Hostility and heals
