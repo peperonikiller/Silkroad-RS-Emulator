@@ -14,7 +14,7 @@ pub(super) enum StorageEdit {
     Items {
         capacity: u8,
         slots: Vec<i16>,
-        expected: Vec<Stored>,
+        expected: Vec<ExpectedItem>,
         ops: Vec<ChestSlotDbOp>,
         bag_slot: Option<i16>,
         fee: u64,
@@ -140,10 +140,10 @@ impl Draft {
     }
 }
 
-fn observed(chest: &AccountChest, slots: &[i16]) -> Vec<Stored> {
+fn observed(chest: &AccountChest, slots: &[i16]) -> Vec<ExpectedItem> {
     slots
         .iter()
-        .filter_map(|&slot| chest.get_item(slot as u8).map(|item| Stored::at(slot, item)))
+        .filter_map(|&slot| chest.get_item(slot as u8).map(|item| ExpectedItem::at(slot, item)))
         .collect()
 }
 
@@ -208,7 +208,7 @@ impl StorageEdit {
                 .bind(slots)
                 .fetch_all(&mut **tx)
                 .await?;
-                if actual != *expected {
+                if !ExpectedItem::matches_all(expected, actual) {
                     return Ok(false);
                 }
                 apply_chest_slots(tx, vault, ops).await?;
