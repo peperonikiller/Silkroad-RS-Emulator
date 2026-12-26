@@ -23,6 +23,18 @@ struct LastCredentials {
 
 pub(crate) struct Client;
 
+/// Names the outcome only. The answer itself holds the session token.
+fn reservation_label<E>(result: &std::result::Result<ReserveResponse, E>) -> &'static str {
+    match result {
+        Ok(ReserveResponse::Success { .. }) => "success",
+        Ok(ReserveResponse::Duplicate) => "duplicate",
+        Ok(ReserveResponse::Full) => "full",
+        Ok(ReserveResponse::NotFound) => "not found",
+        Ok(ReserveResponse::Error(_)) => "refused with an error",
+        Err(_) => "agent request failed",
+    }
+}
+
 // Local 1.696 sometimes enters character selection during first-time data
 // loading. Both observed crashes were ~10s after 6107. The Rust launcher
 // sends 6102 immediately after its bounded (750ms) ping. This is a timing
@@ -241,6 +253,7 @@ impl Client {
         let result = agent_servers
             .reserve(user_id, &last_credentials.username, last_credentials.shard)
             .await;
+        tracing::info!(result = reservation_label(&result), "Gateway reservation answered");
 
         match result {
             Err(e) => {
@@ -277,6 +290,16 @@ impl Client {
 #[cfg(test)]
 mod handoff_tests {
     use super::*;
+    #[test]
+    fn the_logged_result_never_holds_the_token_or_message() {
+        let token = 123_456_789;
+        let success: std::result::Result<_, ()> = Ok(ReserveResponse::Success { token, alive: 29 });
+        assert_eq!(reservation_label(&success), "success");
+        let refused: std::result::Result<_, ()> = Ok(ReserveResponse::Error("player".into()));
+        assert_eq!(reservation_label(&refused), "refused with an error");
+        assert_eq!(reservation_label(&Err("player")), "agent request failed");
+    }
+
     #[test]
     fn fast_login_and_loaded_sessions_do_not_wait() {
         for ms in [0, 750, 999, 20000, 30000] {
