@@ -29,7 +29,11 @@ pub(crate) struct BalloonConfig {
     pub(crate) daily_limit: u32,
     /// Chance that a pump raises the balloon from level 1 to 2, 2 to 3 and so on.
     pub(crate) chances: Vec<f64>,
-    /// Points for a balloon at the top level.
+    pub(crate) hourly_claims: u32,
+    pub(crate) rubber_chance: f64,
+    pub(crate) level_gap: u8,
+    pub(crate) season: u32,
+    /// Rainbow points. Lower balloons receive successive fifths.
     pub(crate) points: u8,
     /// One list for each level, starting at 1.
     pub(crate) rewards: Vec<Rewards>,
@@ -45,7 +49,11 @@ impl Default for BalloonConfig {
         let scrolls = |amount, chance| Reward::item("ITEM_ETC_SCROLL_RETURN_01", amount, chance);
         let with = |potions: [Reward; 2], scrolls: Reward| [&potions[..], &[scrolls]].concat();
         Self {
-            schedule: Schedule::repeating(60, 10),
+            schedule: Schedule::daily("00:00", "24:00"),
+            hourly_claims: 100,
+            level_gap: 9,
+            rubber_chance: 0.10,
+            season: 1,
             daily_limit: 10,
             chances: vec![0.9, 0.8, 0.7, 0.6, 0.5],
             points: 10,
@@ -118,7 +126,10 @@ fn check_limit(limit: u32) -> Result<(), String> {
 
 impl BalloonConfig {
     fn check(&self, items: &DataMap<RefItemData>) -> Result<(), String> {
-        check_limit(self.daily_limit)?;
+        if self.daily_limit != i32::MAX as u32 { check_limit(self.daily_limit)?; }
+        if self.hourly_claims == 0 || !(0.0..=1.0).contains(&self.rubber_chance) || self.points < 5 {
+            return Err("expected positive hourly-claims, rubber-chance from 0 to 1 and at least 5 points".into());
+        }
         let levels = usize::from(TOP_LEVEL);
         if self.chances.len() != levels - 1 {
             return Err(format!("chances needs {} numbers", levels - 1));

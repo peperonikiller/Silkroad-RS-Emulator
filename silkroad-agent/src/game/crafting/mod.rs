@@ -462,8 +462,11 @@ fn craft(
             draft.debits.push(InventoryOperationResult::success_remove_item(raw));
         }
         let slot = draft.inventory.slot_from_raw(raw).map_err(|_| codes::FAILED)?;
-        let item = draft.inventory.get_item_at(slot).ok_or(codes::FAILED)?;
-        draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(item)));
+        // Placement stages the result without recording a write. Persist it
+        // after any debit, including when it replaces the last material.
+        let item = *draft.inventory.get_item_at(slot).ok_or(codes::FAILED)?;
+        draft.inventory.put_item_at(slot, item).map_err(|_| codes::FAILED)?;
+        draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(&item)));
     }
     let spent = costs
         .iter()

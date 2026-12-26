@@ -31,21 +31,54 @@ pub(crate) struct Claim {
     /// When the day or the opening began.
     period: NaiveDateTime,
     limit: u32,
+    stock: Option<u32>,
+    score: Option<(String, u8)>,
 }
 
 impl Claim {
     pub(crate) fn daily(event: &str, limit: u32, now: NaiveDateTime) -> Self {
-        Self { event: event.into(), period: now.date().and_time(NaiveTime::MIN), limit }
+        Self { event: event.into(), period: now.date().and_time(NaiveTime::MIN), limit, stock: None, score: None }
     }
 
     pub(crate) fn once(event: &str, opening: Opening) -> Self {
-        Self { event: event.into(), period: opening.start, limit: 1 }
+        Self { event: event.into(), period: opening.start, limit: 1, stock: None, score: None }
+    }
+
+    pub(super) fn with_stock(mut self, supply: u32) -> Self {
+        self.stock = Some(supply);
+        self
+    }
+
+    pub(in crate::game) fn limited_supply(&self) -> bool {
+        self.stock.is_some()
+    }
+
+    pub(super) fn with_score(mut self, key: String, points: u8) -> Self {
+        self.score = Some((key, points));
+        self
     }
 
     /// False when the limit is reached, or when the stored period is a later one
     /// because the clock was set back. The caller rolls back then.
     pub(crate) async fn write(&self, tx: &mut sqlx::PgConnection, character: i32) -> Result<bool, sqlx::Error> {
-        self.count(tx, count_use!("character_event_claims", "character_id"), character).await
+        if let Some(stock) = self.stock {
+            // Serialize only the limited giveaway, including simultaneous
+            // claims by different characters for the very last pair.
+            sqlx::query("SELECT pg_advisory_xact_lock(7574, 3573)").execute(&mut *tx).await?;
+            let used: i64 = sqlx::query_scalar("SELECT count(*) FROM character_event_claims WHERE event=$1 AND period=$2")
+                .bind(&self.event).bind(self.period).fetch_one(&mut *tx).await?;
+            if used >= i64::from(stock) { return Ok(false); }
+        }
+        if !self.count(tx, count_use!("character_event_claims", "character_id"), character).await? {
+            return Ok(false);
+        }
+        if let Some((key, points)) = &self.score {
+            sqlx::query("INSERT INTO character_event_claims AS score(character_id,event,period,uses)
+                         VALUES ($1,$2,$3,$4) ON CONFLICT(character_id,event)
+                         DO UPDATE SET uses=score.uses + EXCLUDED.uses")
+                .bind(character).bind(key).bind(self.period).bind(i32::from(*points)).execute(tx).await?;
+        }
+        Ok(true)
     }
 
     /// Like `write`, with one count for all characters of the account.
@@ -77,7 +110,14 @@ impl Claims {
         })
     }
 
+    pub(super) fn points(&self, key: &str) -> u32 {
+        self.0.get(key).map_or(0, |entry| entry.1)
+    }
+
     pub(in crate::game) fn record(&mut self, claim: Claim) {
+        if let Some((key, points)) = claim.score {
+            self.0.entry(key).or_insert((claim.period, 0)).1 += u32::from(points);
+        }
         let entry = self.0.entry(claim.event).or_insert((claim.period, 0));
         if entry.0 < claim.period {
             *entry = (claim.period, 0);
@@ -190,6 +230,19 @@ mod tests {
         assert_eq!(uses, 1);
         // The clock was set back.
         assert!(!today.write(&mut tx, 1).await?);
+        let opening = Opening { start: at("2026-12-24 10:50"), end: at("2026-12-24 11:00") };
+        let pair = Claim::once("balloon-gift", opening).with_stock(2);
+        assert!(pair.write(&mut tx, 1).await?);
+        assert!(!pair.write(&mut tx, 1).await?);
+        assert!(pair.write(&mut tx, 2).await?);
+        assert!(!pair.write(&mut tx, 3).await?);
+        let finish = Claim::daily("balloon-finished", 2, opening.start).with_score("balloon-score-1".into(), 8);
+        assert!(finish.write(&mut tx, 1).await?);
+        assert!(finish.write(&mut tx, 1).await?);
+        assert!(!finish.write(&mut tx, 1).await?);
+        let total: i32 = sqlx::query_scalar("SELECT uses FROM character_event_claims WHERE event='balloon-score-1'")
+            .fetch_one(&mut *tx).await?;
+        assert_eq!(total, 16);
         tx.rollback().await
     }
 

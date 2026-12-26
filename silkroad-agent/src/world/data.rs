@@ -147,19 +147,23 @@ impl WorldData {
     }
 
     pub fn compute_npc_option_mask(has_shop: bool, code_name: &str) -> u64 {
-        if silkroad_protocol::local_guild::is_guild_manager(code_name) {
-            return 5 | silkroad_protocol::local_guild::CREATE_MASK;
-        }
         let is_warehouse = code_name.contains("_WAREHOUSE");
         let is_gacha_machine = code_name.contains("_GACHA_MACHINE");
-        let is_gacha = code_name.contains("_GACHA") || code_name.contains("_LOTTERY");
+        let is_gacha_guide = code_name.ends_with("_GACHA_OPERATOR");
 
         let mut mask = 1u64 << NPC_MENU_BIT_TALK_END;
         // Premium Service Manager. Hidden while renaming is switched off.
         if code_name == "NPC_CH_EVENT_KISAENG2" {
             mask |= silkroad_protocol::renaming::NPC_MENU_MASK;
         }
-        if !is_gacha_machine {
+        if silkroad_protocol::local_guild::is_guild_manager(code_name) {
+            // Guild management and the merchant tabs are independent services.
+            mask |= silkroad_protocol::local_guild::CREATE_MASK;
+        }
+        // No generic quest dialogue for decorations or the arena's state-dependent greeting.
+        if !is_gacha_machine && !matches!(code_name,
+            "NPC_EU_EVENT_CARNIVAL_OBJECT_2011" | "NPC_COS_P_CIRCUSBEAR" | "NPC_SURVIVAL_ARENA_MANAGER"
+        ) {
             mask |= 1u64 << NPC_MENU_BIT_TALK_START;
         }
         if has_shop && !is_warehouse && !is_gacha_machine {
@@ -177,7 +181,11 @@ impl WorldData {
         if is_warehouse {
             mask |= 1u64 << NPC_MENU_BIT_STORAGE;
         }
-        if is_gacha {
+        // Lottery tickets and the Genie have their own dialogue, not a POP machine.
+        if is_gacha_guide {
+            mask |= 1u64 << NPC_MENU_BIT_GACHA_GUIDE;
+        }
+        if is_gacha_machine {
             mask |= (1u64 << NPC_MENU_BIT_GACHA)
                 | (1u64 << NPC_MENU_BIT_GACHA_PRE)
                 | (1u64 << NPC_MENU_BIT_GACHA_GUIDE);
@@ -258,12 +266,24 @@ mod tests {
 
     #[test]
     fn smith_npc_option_mask_matches_client_menu_order() {
-        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_GENARAL_SP"), 0x2005);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_GENARAL_SP"), 0x2007);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_GENARAL_SP"), 0x2005);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_EU_GUILD"), 0x2005);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_QT_GENARAL_SP"), 5);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_SD_GUILD_AGENT3"), 5);
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_SMITH"), 0x4000_0017);
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_SMITH"), 0x4000_0017);
+    }
+
+    #[test]
+    fn jangan_event_roles_do_not_inherit_unrelated_menus() {
+        for code in ["NPC_CH_TICKET", "NPC_CH_LOTTERY", "NPC_GACHA_LAMP_GENIE", "NPC_CH_EVENT_CLOWN_BALLOON"] {
+            assert_eq!(WorldData::compute_npc_option_mask(false, code), 5, "{code}");
+        }
+        for code in ["NPC_COS_P_CIRCUSBEAR", "NPC_EU_EVENT_CARNIVAL_OBJECT_2011"] {
+            assert_eq!(WorldData::compute_npc_option_mask(false, code), 1, "{code}");
+        }
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_GACHA_OPERATOR"), 5 | 1 << 16);
     }
 
     #[test]

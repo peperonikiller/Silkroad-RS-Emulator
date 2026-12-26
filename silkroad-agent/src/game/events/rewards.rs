@@ -86,8 +86,11 @@ impl Reward {
         deposit(&mut draft.inventory, output(items, code)?, self.amount.into(), &mut touched)?;
         for raw in touched {
             let slot = draft.inventory.slot_from_raw(raw).map_err(|_| ProcessError::Invalid)?;
-            let item = draft.inventory.get_item_at(slot).ok_or(ProcessError::Invalid)?;
-            draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(item)));
+            // Alchemy's deposit only stages the final stack using set_item.
+            // Checkout saves tracked changes, including a reused input slot.
+            let item = *draft.inventory.get_item_at(slot).ok_or(ProcessError::Invalid)?;
+            draft.inventory.put_item_at(slot, item).map_err(|_| ProcessError::Invalid)?;
+            draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(&item)));
         }
         Ok(())
     }

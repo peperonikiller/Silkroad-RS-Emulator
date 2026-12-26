@@ -53,7 +53,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 (doors::label, doors::watch, claims::load, talk::open, talk::choose).chain().run_if(any),
-                (balloon::announce, balloon::summon, balloon::press, balloon::settle).chain().run_if(balloon),
+                (balloon::announce, balloon::ranking, balloon::rubber_drops, balloon::summon, balloon::press, balloon::settle).chain().run_if(balloon),
                 (draw::list, draw::enter).chain().run_if(draw),
             )
                 .chain()
@@ -118,6 +118,7 @@ impl Reply {
     /// nearest one that it can show.
     pub(in crate::game) fn reject(&self, client: &Client) {
         match self {
+            Self::Balloon { line } if line.ends_with("_C_1") => talk::say(client, talk::ALREADY_GIVEN),
             Self::Balloon { .. } => talk::say(client, talk::BAG_FULL),
             Self::Settled(BalloonReply::Pump(_)) => client.send(balloon::PUMP_FAILED),
             Self::Settled(BalloonReply::Tack(_)) => client.send(balloon::TACK_FAILED),

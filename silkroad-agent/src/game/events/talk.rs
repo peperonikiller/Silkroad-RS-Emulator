@@ -16,7 +16,7 @@ use silkroad_protocol::world::{NpcTalkRequest, UnTargetEntityResponse, NPC_OPTIO
 use std::time::Duration;
 
 pub(super) const BAG_FULL: &str = "SN_TALK_QEV_CH_EVENT_CLOWN_101216_D";
-const ALREADY_GIVEN: &str = "SN_TALK_QEV_CH_EVENT_CLOWN_101216_E_1";
+pub(super) const ALREADY_GIVEN: &str = "SN_TALK_QEV_CH_EVENT_CLOWN_101216_E_1";
 /// The number that the client sends for the first line of a list (30D4).
 const FIRST_CHOICE: u8 = 5;
 
@@ -40,7 +40,11 @@ pub(super) fn say(client: &Client, line: &str) {
 }
 
 fn ask(client: &Client, line: &str, answer: &str) {
-    let text_keys = vec![answer.into(), "SN_TALK_COMMON_EXIT".into()];
+    let mut text_keys = vec![answer.into()];
+    if answer == "SN_TALK_QEV_CH_EVENT_CLOWN_101216_B_1" {
+        text_keys.push("SN_TALK_QEV_CH_EVENT_CLOWN_101216_B".into());
+    }
+    text_keys.push("SN_TALK_COMMON_EXIT".into());
     client.send(QuestDialogue { kind: 4, text_key: line.into(), choices: Some(QuestDialogueChoices { text_keys }), extra: None });
 }
 
@@ -87,7 +91,9 @@ pub(super) fn choose(
     for event in requests.read() {
         let Ok((client, guest, mut talk, mut bag, gold)) = players.get_mut(event.player) else { continue };
         let here = guest.visits(&npcs).is_some_and(|(npc, _)| npc == talk.npc) && time.elapsed() < talk.expires;
-        let topic = talk.topic.take().filter(|_| here && event.input.selection == FIRST_CHOICE);
+        let exchange = event.input.selection == FIRST_CHOICE + 1;
+        let topic = talk.topic.take().filter(|topic| here &&
+            (event.input.selection == FIRST_CHOICE || (*topic == Topic::Balloon && exchange)));
         if topic != Some(Topic::Balloon) {
             cmd.entity(event.player).try_remove::<Talk>();
             close(client);
@@ -97,19 +103,26 @@ pub(super) fn choose(
             Some(Topic::Draw) => draw::open_window(client, &settings, &doors),
             Some(Topic::Balloon) => {
                 let events = &settings.events.balloon;
-                let claims = guest.claims.zip(doors.balloon).map(|(claims, opening)| (claims, Claim::once(balloon::GIFT, opening)));
-                let Some((claims, gift)) = claims else {
-                    cmd.entity(event.player).try_remove::<Talk>();
-                    close(client);
-                    continue;
-                };
-                let left = claims.allows(&gift) && claims.allows(&balloon::finished_today(events));
-                let mut draft = Draft::new(&bag, *gold);
-                if !left {
-                    say(client, ALREADY_GIVEN);
-                } else if bag.busy() {
+                if doors.balloon.is_none() || guest.claims.is_none() || bag.busy() {
                     say(client, BAG_FULL);
-                } else if let Some(line) = balloon::hand_out(&mut draft, super::goods(), gift, &mut rand::rng()) {
+                    continue;
+                }
+                let mut draft = Draft::new(&bag, *gold);
+                let line = if exchange {
+                    if !balloon::has_rubber(&draft.inventory) {
+                        say(client, "SN_TALK_QEV_CH_EVENT_CLOWN_101216_E");
+                        continue;
+                    }
+                    balloon::exchange(&mut draft, super::goods())
+                } else {
+                    let gift = doors.giveaway.map(|hour| Claim::once(balloon::GIFT, hour).with_stock(events.hourly_claims));
+                    let Some(gift) = gift.filter(|gift| guest.claims.is_some_and(|c| c.allows(gift))) else {
+                        say(client, ALREADY_GIVEN);
+                        continue;
+                    };
+                    balloon::hand_out(&mut draft, super::goods(), gift, &mut rand::rng())
+                };
+                if let Some(line) = line {
                     let receipt = Receipt::Event(Reply::Balloon { line });
                     store.submit(event.player, guest.player, &mut bag, draft, receipt, client);
                 } else {

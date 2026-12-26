@@ -19,7 +19,7 @@ Policy bits 8192, 16384 and 32768 correspond to the three level token tiers. The
 
 Transport scrolls and trade goods are enabled only together with the `companions` switch. Goods go into a transport and never into the bag. See [companions](systems/companions.md).
 
-Unsupported rows include other summon layouts, honor and guild point costs and survival currency. The guild recall scroll is the exception, see [guild extras](systems/guild-extras.md). There is no fallback from a missing currency to gold. The agent accepts sales only from bag slots and checks the amount against the stack.
+Unsupported rows include other summon layouts, honor and guild point costs and survival currency. Five guild goods are supported. The recall scroll and four crest goods cost both gold and guild points. The purchase checks guild level 3 or higher and master rank. See [guild extras](systems/guild-extras.md). There is no fallback from a missing currency to gold. The agent accepts sales only from bag slots and checks the amount against the stack.
 
 ## Fellow Items
 
