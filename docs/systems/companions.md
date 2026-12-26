@@ -262,7 +262,7 @@ With `pet_extras` on, these are added:
 
 ### 715F
 
-It uses an item from a separate item list by its item ID, without a slot in the bag (00B7F3C0, 0088B790). The senders are the macro for the berserk potion (006DBBD0), a question with the choices of a reverse scroll (0087B9C0) and two more (00A6DBE0, 00A7FB80). Layout: item u32, a second u32, and for some items a kind u8 with more data. Kind 8 adds u32, u8 1, u32, u32. Kind 9 adds a u8. B15F (00DF9E80) is 1, u32, item u32, or 2 and a u16 that the client shows as a failed item use. The success removes the item from that list. The server has no such list and never sends one, so the request cannot come.
+Not a pet request. It uses an item that a running package lends, see [energy of life](energy-of-life.md).
 
 ### Fellow pets
 

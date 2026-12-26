@@ -186,7 +186,7 @@ impl Draft {
         let mut draft = Self::new(inventory, gold);
         draft.inventory.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
         let remaining_amount = draft.inventory.get_item_at(slot).map_or(0, Item::stack_size);
-        draft.progress = Some(Progress::Berserk { from });
+        draft.progress = Some(Progress::Berserk { from, lent: false });
         let receipt = Receipt::Berserk {
             used: ItemUseResponse::Success {
                 slot: request.slot & 0x7f,
@@ -537,7 +537,7 @@ pub(crate) struct Pending(Vec<Order>);
 
 impl Pending {
     pub(in crate::game) fn refilling(&self, entity: Entity) -> bool {
-        self.0.iter().any(|job| job.entity == entity && matches!(job.receipt, Receipt::Berserk { .. }))
+        self.0.iter().any(|job| job.entity == entity && matches!(job.draft.progress, Some(Progress::Berserk { .. })))
     }
 }
 

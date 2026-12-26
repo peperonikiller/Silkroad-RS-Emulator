@@ -1188,6 +1188,42 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
             }
             assert!(peer.sent().is_none());
         }
+        // The energy of life lends one such potion. Nothing leaves the bag, and a second try finds none.
+        use crate::game::boosters::{Boosters, Reply};
+        use silkroad_protocol::boosters::UseLentItemResponse;
+        let until = current_unix_ms() + 3_600_000;
+        sqlx::raw_sql(&format!(
+            "CREATE TEMP TABLE character_boosters(character_id int, kind smallint, refills smallint, expires_at_ms bigint);
+             INSERT INTO character_boosters VALUES (11, 3, 1, {until});
+             UPDATE characters SET berserk_points = 1 WHERE id = 11",
+        )).execute(&pool).await?;
+        app.world_mut().entity_mut(e).insert(Boosters::energy_for_test(until));
+        for (left, points) in [(true, 5), (false, 1)] {
+            app.world_mut().get_mut::<Player>(e).unwrap().character.berserk_points = 1;
+            sqlx::query("UPDATE characters SET berserk_points = 1 WHERE id = 11").execute(&pool).await?;
+            let (mut store, mut players) = systems.get_mut(app.world_mut()).unwrap();
+            let mut bag = players.get_mut(e).unwrap();
+            let mut draft = Draft::new(&bag, gold);
+            draft.progress = Some(Progress::Berserk { from: 1, lent: true });
+            let receipt = Receipt::Scroll(Reply::Refill { package: 23448, source: 77 });
+            assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_ok());
+            assert!(app.world().resource::<Pending>().refilling(e));
+            settle(&mut app).await;
+            let stored: (i16, i16, i16) = sqlx::query_as(
+                "SELECT berserk_points, amount, refills FROM characters JOIN character_items i ON i.character_id=id
+                 JOIN character_boosters b ON b.character_id=id WHERE id=11 AND slot=17",
+            ).fetch_one(&pool).await?;
+            assert_eq!(stored, (points, 1, 0));
+            let reply = peer.sent().and_then(|packet| packet.as_packet::<UseLentItemResponse>().copied());
+            if left {
+                assert_eq!(reply, Some(UseLentItemResponse::Success { package: 23448, item: 23441 }));
+                assert!(matches!(peer.sent().unwrap().as_packet::<CharacterPointsUpdate>(),
+                    Some(CharacterPointsUpdate::Berserk { amount: 5, source: 77 })));
+                assert_eq!(app.world().get::<Player>(e).unwrap().character.berserk_points, 5);
+            } else {
+                assert!(!matches!(reply, Some(UseLentItemResponse::Success { .. })));
+            }
+        }
         Ok(())
     })
 }
