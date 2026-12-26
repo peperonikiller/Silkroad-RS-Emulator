@@ -1,19 +1,19 @@
 # Academy roster rank marks
 
-Codex · Handoff · Priority 11. Official iSRO 1.696 Guardian mark repaired locally.
+Codex · Handoff · Priority 11. Unranked Guardian display uses the existing star.
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089846485) · `fix/academy-rank-marks` on bb51993
 
 ## Changes
 
-Traced the native member list. Role and highest level determine the mark. The reference build writes Guardian index 7 at 007145F7 and formats the texture path at 00A527D6. See [Academy](../docs/systems/academy.md#member-list-icons-in-isro-1696). No packet, reward, server runtime or Rust game change.
+The dedicated Guardian row requests the academy honor grade. A fresh official client still showed a white square with a seventh general member texture installed. Observed a request for honor icon 0, absent from both packs. See [Academy](../docs/systems/academy.md#member-list-icons-in-isro-1696).
 
-Local DirectPlay example `academy_marks` checks the pack read-only by default. With the game closed, `--apply` adds the missing mark from the existing crown under an exclusive lock with rollback. The reference pack remains unchanged. No game files in Git.
+Server game/academy/{ranking,publish,tests} and protocol comments. B470, 3C81, 3C80 and B47D use the existing star for unranked Guardians. Keep actual place 0 and all rank thresholds, points and buffs unchanged.
 
 ## Verification
 
-Both installed and reference packs lacked rank 7. Two local tests passed covering repair, repeat application and journal recovery. Reopened the installed pack, validated ranks 1–7 and compared names, lengths and contents of all 29,292 pre-existing entries. The pack hash stayed identical on repeat application.
+Removed the ineffective local texture addition. Verified all 29,292 original entries against the pre-removal contents and restored the original pack size. Added founding, sign-in, matching and grade-loss checks. Passed 935 agent and 191 protocol tests, plus the Academy database test on disposable PostgreSQL 16.
 
 ## Next
 
-Visual check pending in the official client after relaunch. Open the Academy member list and confirm the crown appears beside the Guardian name and other ranks keep their badges.
+Check the first Guardian row after a fresh official sign-in. The star is a local display choice for unranked Guardians.

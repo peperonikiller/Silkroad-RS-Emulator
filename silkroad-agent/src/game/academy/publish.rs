@@ -111,7 +111,7 @@ impl Watch {
         let group = groups.values().find(|group| group.seat(character).is_some())?;
         let online = players.iter().map(|peer| (peer.player.character.id, peer)).collect();
         // A new guardian has no place in the ranking yet.
-        let snapshot = snapshot(group, &online, 0);
+        let snapshot = snapshot(group, &online, ranking::UNRANKED_BADGE);
         self.shown.insert(player, snapshot.clone());
         Some(snapshot)
     }
@@ -200,10 +200,6 @@ fn changes(
 ) -> Option<Vec<AcademyUpdate>> {
     let mut out = Vec::new();
     if old.honor_grade != new.honor_grade {
-        // The message for one grade cannot take it away.
-        if new.honor_grade == 0 {
-            return None;
-        }
         out.push(AcademyUpdate::Grade { grade: new.honor_grade });
     }
     for gone in old.members.iter().filter(|old| new.members.iter().all(|new| new.id != old.id)) {
