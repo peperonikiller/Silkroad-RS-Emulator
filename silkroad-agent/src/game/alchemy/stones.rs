@@ -44,19 +44,32 @@ pub(crate) fn load_test_catalog() {
     load(&archive).unwrap();
 }
 
+pub(crate) fn one_gold_resale(item: &silkroad_game_base::Item) -> bool {
+    let Some(catalog) = CATALOG.get() else { return false };
+    let magic = item.magic_options();
+    // In 1.696 a stored Honor repair value of 1 displays zero remaining.
+    // An absent option returns 0 here and keeps the normal vendor price.
+    catalog.index_of(magic, "MATTR_NOT_REPARABLE").is_some()
+        || (honor_weapon(item) && catalog.value(magic, "MATTR_REPAIR") == 1)
+}
+
 /// Honor weapons use MATTR_REPAIR charges. Ordinary equipment never needs one.
 pub(crate) fn honor_weapon(item: &silkroad_game_base::Item) -> bool {
-    item.reference.common.id.ends_with("_HONOR") && matches!(item.reference.common.type_id, TypeId(3, 1, 6, _))
+    silkroad_data::itemdata::is_honor_weapon(&item.reference.common)
 }
 
 pub(crate) fn spend_honor_repair(item: &mut silkroad_game_base::Item) -> bool {
     let Some(catalog) = CATALOG.get() else { return false };
-    if catalog.value(item.magic_options(), "MATTR_REPAIR") == 0 {
+    // In 1.696 an absent limit allows an ordinary repair. A present
+    // MATTR_REPAIR stores one more than the number shown in the tooltip.
+    let Some(index) = catalog.index_of(item.magic_options(), "MATTR_REPAIR") else {
+        return true;
+    };
+    if item.magic[index] >> 32 <= 1 {
         return false;
     }
-    let mut magic = item.magic_options().to_vec();
-    catalog.spend(&mut magic, "MATTR_REPAIR");
-    item.set_magic(&magic);
+    // Keep the entry at one so an exhausted weapon stays exhausted.
+    item.magic[index] -= 1u64 << 32;
     true
 }
 

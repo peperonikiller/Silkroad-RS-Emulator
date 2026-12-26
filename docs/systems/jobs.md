@@ -4,15 +4,15 @@ Switches under `[game.systems]`, all on by default:
 
 | Switch | What it turns on | Also needs |
 | --- | --- | --- |
-| `jobs` | Alias, outfit, promotion, leaving | |
-| `job_progress` | Job experience for sold goods, and the answers to investment and target trade | `jobs`, `companions` |
+| `jobs` | Alias, outfit, promotion, leaving, specialty sack | |
+| `job_progress` | Job experience for opposing kills and sold goods, and the answers to investment and target trade | `jobs`, `companions` |
 | `job_robbery` | Fights between the sides, hits on transports, goods on the ground, the buyer of stolen goods | `jobs`, `companions` |
 
-Migration: `20261227000004_jobs.sql`. The two later systems need no new one. Code: `silkroad-agent/src/game/jobs/`, `silkroad-agent/src/game/companions/` (`raid.rs`, `cargo.rs`) and `crates/silkroad-protocol/src/jobs.rs`.
+Apply `20261227000004_jobs.sql` and `20261229000031_specialty_sack.sql`. See `silkroad-agent/src/game/jobs/`, `silkroad-agent/src/game/companions/` (`raid.rs`, `cargo.rs`) and `crates/silkroad-protocol/src/jobs.rs`.
 
 A hunter or thief can take an alias, wear the job outfit, be promoted and leave the job. While the outfit is worn, nearby players and party members see `*alias`. The job record retains the unprefixed alias. Selling trade goods gives job experience. Thieves and hunters may fight outside towns, and a destroyed transport drops its goods. Investments and target trades are refused.
 
-Nothing here has been tried with the official client yet.
+See the dated task notes for the scope of official-client testing.
 
 ## Messages
 
@@ -28,7 +28,7 @@ Nothing here has been tried with the official client yet.
 | 4 | Open the investment window | None | None | 00D41050 | Refused with 9048 |
 | 5 | Invest | Slot u8 | None | 00D41120 | Refused with 9048 |
 | 6 | Settle the investment | None | None | 00D41210 | Refused with 905A |
-| 7 | Start a target trade | None | None | 00D415E0 | Refused with 9034 |
+| 7 | Start a target trade | None | None | 00D415E0 | 9034 without boxes, 0005 while no event is available |
 | 8 | Finish a target trade | None | None | 00D416B0 | Refused with 9036 |
 
 Actions 4 to 8 are refused with 9009 without the outfit. With `job_progress = false` they get no answer. The codes are in the client's list 00CDAAB1. Any code outside that list stops the client.
@@ -82,8 +82,10 @@ What the server does:
 - Goods that the same merchant sells give none. They have to be carried somewhere.
 - Thieves gain from a sale to the buyer of stolen goods.
 - Experience carries over to the next levels. At the character level, at a missing promotion and at the end of the table it stops one point below the next level.
-- Goods, wallet and experience are one transaction. The player hears about the experience after the commit.
-- Kills give no job experience. Job quests do, see [further quests](../npc-quests.md#further-quests).
+- The dressed Hunter selling goods fills the Trader role. In town, each other living, dressed Hunter in the same party, in town and within 50 metres, gets the normal rate for their own job level and the units sold. The seller keeps the full gain. Monster EXP sharing settings do not affect it. Bringing goods to a merchant that sells them earns no XP. Stolen goods sold to the buyer by a Thief pay double the ordinary Job EXP, without escort shares. Job EXP depends on delivered units and job level, independently of route prices.
+- The flat amount, range and multiplier are local balancing choices. The 1.696 client receives updated progress via 0x3541. No official per-kill rate was found.
+- Goods, wallet and experience for all recipients are one transaction. The player hears about the experience after the commit.
+- On this local build an opposing player death awards a flat 160 Job EXP to the killer. Both must be active opponents in job outfits outside town in the open world. Same-side kills and ordinary PvP do not qualify. Transports have a separate award below. Each death counts once. Repeat opponents are eligible after revival with no daily limit. Only the killer earns this XP. For quest rewards, see [further quests](../npc-quests.md#further-quests).
 
 ## Robbery
 
@@ -92,9 +94,9 @@ The owner decided on 2026-12-23 that it is allowed. Two sides: hunters, who are 
 - Both must wear the outfit, and both must be outside towns. Nobody else is involved. Nobody loses an item of the bag, gold or experience.
 - A transport can be hit by the other side only. The transport, its owner and the attacker must be outside towns. Free PvP and other contests do not open a transport. Area attacks, monsters and pets do not touch it. Poison, stun and similar effects do not work on it.
 - **Safe Mode.** A player on a job quest in Safe Mode takes no part in these fights, unless the transport carries goods. That exception is a local choice. See [further quests](../npc-quests.md#further-quests).
-- **Destroyed.** Its goods fall to the ground around it, one drop for each stack, and it leaves. The scroll stays and calls a new, whole and empty transport.
+- **Destroyed.** Its goods fall to the ground around it, one drop for each stack, and it leaves. A Thief dealing the killing blow to a loaded Hunter transport earns 80 Job EXP (local rule). The bag loss and reward commit together before the drops appear. Empty transports earn nothing. The scroll stays and calls a new, whole and empty transport.
 - **Taking goods.** Anybody in an outfit with a transport of their own near the drop can take them by hand. The whole stack must fit. Without a transport the answer is 1861, with a full one 18B4. The former owner may take them back.
-- **Selling.** Thieves sell only to the buyer of stolen goods (42914), and only thieves can. Thieves cannot buy or sell at the merchants for trade goods. The price is the same 5000.
+- **Selling.** Thieves sell only to the buyer of stolen goods (42914), and only thieves can. Thieves cannot buy or sell at the merchants for trade goods. The fence still pays 5000 gold per unit.
 - For 20 seconds after a hit the owner cannot send the transport away (`181E`).
 
 How goods stay single:
@@ -137,8 +139,8 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 | NPCs with a job menu | Hunters: all `*_COMMERCE1` and `NPC_SD_M_AREA_HUNTER`. Thieves: all `*_COMMERCE2` and `NPC_SD_T_AREA_THIEF`. The client names the last two. The others sell the gear of that job |
 | Ten minutes after taking the outfit off | Counted in memory. A new login resets it |
 | Outfits of the former traders | Cannot be put on. The client gives them no side |
-| Experience for goods | Ten units count like one collected item of the job quests, at the seller's job level. A full donkey at level 1 gives 160 for ten units |
-| Experience for kills | None, until a daily limit is decided |
+| Experience for goods | Ten units count like one collected item of the job quests, at the seller's job level. At job level 1, ten units give 160 for an ordinary sale and 320 at the stolen goods buyer |
+| Experience for kills | 160 Job EXP for either side. No daily cap or repeat-opponent restriction |
 | Health of a transport | From the character data, full at every summon. It does not heal. Its defence is that of a creature of its level |
 | Kits for a transport | One of a kind per second |
 | Dismissal after a hit | Refused for 20 seconds |
@@ -147,8 +149,8 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 
 ## Not built
 
-- **Investment.** It takes special goods boxes (35024). Nothing in the data says where they come from, when investments are open, how many are allowed or what comes back.
-- **Target trade.** The client data has the transports 35752 to 35754 and asks for rank 2, special boxes and a finish in Hotan. The boxes, the time limit and the reward are missing.
+- **Investment.** It takes special goods boxes (35024). The help describes hunting and caravan attacks. No verified drop rate, schedule, quota or return is available.
+- **Target trade.** The client data has the transports 35752 to 35754 and asks for rank 2, special boxes and a finish in Hotan. The time limit, start conditions and reward remain unverified.
 - **Class and tier in 3541.** Nothing says how a class is earned.
 - **Twenty seconds after a fight.** The client has a message for it (`1848`). The server does not record when a fight ended.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0, for the own character and for others.
@@ -167,7 +169,7 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 8. Set the job level to 40 in the database, log in, and ask for a promotion with too little gold and with enough.
 9. Compare the same merchant from two characters, one dressed and one undressed. Check both catalogs, target UID, transport purchase, local goods, and the buyer in a thief den. Verify one NPC per original location.
 10. Sell the goods in the same town. There is no job experience. Sell some in another town. The job window must show the gain, and the right level after a new login.
-11. As a thief, attack a hunter and then the transport outside a town. Select the transport and check its health bar. Try the same in a town, without the outfit and as another hunter. All three must fail.
+11. For a local single-server test, set `"Thief Village" = 1` in the `[areas]` table of `configs/cluster/region_bind_assoc.toml` before startup so region 24758 loads its NPCs. In Thief Village, try summoning a saved loaded transport in the Thief outfit. This local exception lets the Thief reach the buyer after reconnecting. Donwhang still blocks that summon. Both towns still protect the transport from combat. As a thief, attack a hunter and then the transport outside a town. Select the transport and check its health bar. Try the same in a town, without the outfit and as another hunter. All three must fail.
 12. Destroy the transport. The goods must show the alias of their owner. Take one without a transport and one with a transport. Check the window of the transport and its counts.
 13. Bring the goods to the buyer in a thief den. Try the same buyer as a hunter.
 14. Send a request for an investment and a target trade, if the client offers one. A text must appear.
@@ -178,8 +180,105 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 | Question | Recommended default |
 | --- | --- |
 | Are the amounts of job experience right? | Keep them, they are low |
-| Should kills give job experience? | No, until there is a daily limit |
-| Should a trade earn gold? Goods cost 10000 and sell for 5000 everywhere, so a trade costs money and only a thief earns | Yes, a small profit for long routes. It needs a price table from the owner |
+| Should kills give job experience? | Yes. Fixed XP per opposing player death, including repeat opponents, without a daily limit |
+| Should a trade earn gold? | The owner authorized [local estimates](companions.md#specialty-prices) pending verified quotes. The two shops that share a catalog have no premium between them |
 | Can an owner save the goods by logging out before the transport falls? | Allowed now. A delay for the logout after a hit would close it |
 | Should a destroyed transport come back at once? | Yes. It returns empty |
 | When do investments and target trades open, and what do they pay? | Leave them closed |
+
+### Learning a Job skill in iSRO 1.696
+
+The Job tab displays career level as mastery 1000. The normal mastery upgrade
+request (70A2) cannot buy job levels. For 70A1, require an active career with
+jobs enabled and compare the skill's jobs parameter with the career level.
+The standard skill rank, prerequisites, SP, and pending write checks still apply.
+Save the group and rank in character_skills and reply through B0A1.
+
+At career level 3 try Add on the first pipe, bugle and pocket ranks. Each
+requires job level 1 and costs zero regular SP in the local media. The second
+pipe rank requires level 20. The first defense and speed ranks require level
+15. Verify the learned ranks on reconnect. Learning alone does not establish
+the effects of using a skill or the handling of a later career change.
+
+Run the ignored job_skill_add_uses_career_level_and_keeps_normal_masteries
+test alone with SILKROAD_MEDIA_PK2 set to the installed client media.
+
+### Specialty Goods Sack in 1.696
+
+Press S, choose Job and right-click Trader Sack. The official 1.696 client
+labels this skill Active and opens the Specialty Goods Sack locally. Both
+jobs use group 985. The installed skill
+rows give the minimum job level in jobs and the total slots in bcnt.
+
+| Skill | ID | Job level | Slots | Boxes at five per stack |
+| --- | --- | --- | --- | --- |
+| Trader Sack Lv 1 | 33057 | 1 | 8 | 40 |
+| Trader Sack Lv 2 | 33058 | 41 | 12 | 60 |
+| Trader Sack Lv 3 | 33059 | 71 | 20 | 100 |
+| Trader Sack Lv 4 | 33060 | 101 | 24 | 120 |
+
+Only ITEM_TRADE_SPECIAL_BOX (35024) goes here. The help describes collecting
+boxes while hunting in regular clothing or attacking opposing caravans in
+job clothing. Opening the sack works without a summoned transport.
+Town cargo and stolen cargo stay on transports.
+
+Apply 20261229000031_specialty_sack.sql before starting the agent. The
+character count survives job changes. Unavailable slots stay hidden and
+cannot accept new boxes. Entry sends 3013 specialty_bag, with zero size
+and no item list when unlearned. 00876440 and 00D986B0 route B034 operation
+36 to the trade inventory (CD) with one slot and a full item. Each changed
+slot gets its final amount after the conditional database write. A failed
+write releases the drop, and an ambiguous write requires a fresh login.
+
+#### Local rule for character death
+
+With jobs and job robbery enabled, any player death spills all saved
+specialty boxes regardless of killer or outfit. This is an owner-selected
+rule, unconfirmed for official 1.696 servers. Transport cargo has its own
+death path. Dropping boxes does not award XP.
+
+The agent queues a conditional sack clear behind pending pickups and uses
+the count returned by the database. It publishes public stacks of up to
+five at the death position only after the write succeeds. Each stack uses
+the standard item lifetime and requires space for the entire stack in a
+learned Trader Sack. Revival and login use the existing 3013 bag.
+No additional migration is required. A failed or ambiguous save forces
+a reload without publishing speculative drops. As with transport cargo,
+a server exit after the commit can lose uncollected boxes.
+
+To verify in two official clients, start with one box on the victim and
+an empty learned sack on the other player. Record both transport counts.
+Kill the victim outside town, collect the ground box, then check both
+sacks after revival or reconnect. Repeat empty, with no additional drop.
+
+Run specialty_sack_matches_media_and_persists_pickups alone with the local
+1.696 SILKROAD_MEDIA_PK2 and DATABASE_URL. It creates temporary tables on
+one connection. Use one character with skill 33057 and another without
+it. Check one saved box on entry, normal cargo, missing-skill rejection,
+stack rollover and a second login. No new drop frequency or reward is set.
+
+## Merchant Pipe and Caravan Bugle in iSRO 1.696
+
+Use 7074 with a learned self skill while alive, dressed for the registered
+job, outside a dungeon, with no current transport. Apply the same town rule
+as scrolls for thieves. Accept one cast, start the normal reuse timer and
+open the vehicle window only for its owner. Nearby players get a transport
+spawn. Rejection must leave the existing animal and its goods intact.
+
+| Skill | Skill IDs | Required job levels | csum | Vehicle references | Intended cargo |
+| --- | --- | --- | --- | --- | --- |
+| Merchant Pipe | 33047-33053 | 1, 20, 40, 60, 70, 100, 120 | 1-7 | 35755-35761 | Job quest items, 3.3.9.1 |
+| Caravan Bugle | 33054-33056 | 1, 40, 70 | 8-10 | 35752-35754 | Target trading boxes, 3.3.8.3 |
+
+The skill text identifies the purposes. The mapping pairs the numbered
+quest and target models with the corresponding skill ranks. Both have 28
+slots. Local implementation uses a temporary, empty transport without a
+scroll. Release, defeat and logout do not change a saved animal. No town
+purchases, ordinary stolen goods, item care, automatic sack transfers or
+saved cargo are enabled for these vehicles. Quest loading and target trade
+contracts require their own interactions. The actual vehicle lifetime and
+transfer workflow need official evidence.
+
+Run job_transport_skills_match_media_and_preserve_scroll_cargo by itself
+with SILKROAD_MEDIA_PK2 set to 1.696 media. Test both rank-one casts, a
+repeat while active, release, observer visibility and the stored cargo.
