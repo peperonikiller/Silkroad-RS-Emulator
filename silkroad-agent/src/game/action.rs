@@ -772,7 +772,7 @@ pub(crate) fn handle_action(
             }
         }
 
-        let Ok((Some(client), _, Some(mut mind), _, player, health, _, mut status, mut buffs, _)) =
+        let Ok((Some(client), _, Some(mut mind), _, player, mut health, mut mana, mut status, mut buffs, _)) =
             actors.get_mut(event.player)
         else {
             continue;
@@ -847,6 +847,8 @@ pub(crate) fn handle_action(
                     }.filter(|&token| status.buffs.iter()
                         .any(|buff| buff.token == token && buff.skill_id == *ref_id && buff.origin.link.is_some()));
                     if let Some(removed) = status.cancel_buff(named.unwrap_or(*ref_id)) {
+                        // Otherwise a click would spare the price that running out has.
+                        removed.pay_end(&mut health, mana.as_deref_mut());
                         collector.send_update(Update::update_all(
                             event.player,
                             SingleBuffRemoved {

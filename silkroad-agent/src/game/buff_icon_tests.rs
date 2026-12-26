@@ -263,10 +263,8 @@ fn a_song_of_somebody_else_reaches_an_arriving_viewer_once() {
     }, &[OLD, 1]);
 }
 
-/// `load_finished` lists every own buff, also one that began while the world was
-/// loading or in this very frame.
-#[test]
-fn a_loading_player_hears_of_each_own_buff_once() {
+/// Somebody whose world is loading, with everything that `load_finished` asks for.
+fn loading() -> (App, Entity, DetachedPeer) {
     let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
     let pool = {
         let _guard = runtime.enter();
@@ -291,6 +289,42 @@ fn a_loading_player_hears_of_each_own_buff_once() {
         (StatPoints::new(silkroad_game_base::Stats::default(), 0), MasteryKnowledge::new(&[])),
     ));
     app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
+    (app, player, peer)
+}
+
+/// The special resurrection asks for HP and MP when it ends, so signing out must not end it.
+#[test]
+fn a_buff_with_a_price_at_its_end_comes_back_after_signing_out() {
+    use crate::event::ClientDisconnectedEvent;
+    use crate::game::revival::{keep, Kept};
+    let (mut app, player, peer) = loading();
+    app.init_resource::<Kept>()
+        .insert_resource(crate::ext::ActionIdCounter::default())
+        .add_message::<ClientDisconnectedEvent>()
+        .add_systems(Last, keep);
+    let mut priced = skill_buff(7006, 6);
+    priced.mods.end_loss_pct = (40, 40);
+    let mut status = app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap();
+    status.buffs.extend([priced, skill_buff(7007, 7)]);
+    app.world_mut().write_message(ClientDisconnectedEvent(player));
+    app.update();
+    // The same character signs in again 20 seconds later, with a new body.
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.clear();
+    app.world_mut().resource_mut::<Time<Real>>().advance_by(Duration::from_secs(20));
+    seen(&peer);
+    app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
+    app.update();
+    let status = app.world().get::<ActiveStatusEffects>(player).unwrap();
+    let [back] = &status.buffs[..] else { panic!("only the buff with a price returns: {:?}", status.buffs) };
+    assert_eq!((back.skill_id, back.mods.end_loss_pct, back.remaining_ms), (7006, (40, 40), 40_000));
+    assert_eq!(seen(&peer), [Seen::Start(back.token)]);
+}
+
+/// `load_finished` lists every own buff, also one that began while the world was
+/// loading or in this very frame.
+#[test]
+fn a_loading_player_hears_of_each_own_buff_once() {
+    let (mut app, player, peer) = loading();
     cast(&mut app, player, 7002, 5);
     app.update();
     assert_eq!(seen(&peer), []);

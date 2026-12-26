@@ -166,6 +166,7 @@ impl Plugin for GamePlugin {
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
+            .init_resource::<revival::Kept>()
             .init_resource::<exchange::Exchanges>()
             .init_resource::<inventory::checkout::Pending>()
             .init_resource::<pulses::Pulses>()
@@ -312,6 +313,6 @@ impl Plugin for GamePlugin {
 
             .track_component::<SkillBook>()
             .track_component::<Hotbar>()
-            .add_systems(Last, (clear_visibility, party::departures.before(crate::net::despawn_disconnected)));
+            .add_systems(Last, (clear_visibility, (party::departures, revival::keep).before(crate::net::despawn_disconnected)));
     }
 }

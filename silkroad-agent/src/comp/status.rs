@@ -1,4 +1,4 @@
-use crate::{game::{alchemy::stones::BlueBonuses, links::Link}, sync::Update};
+use crate::{comp::{Health, Mana}, game::{alchemy::stones::BlueBonuses, links::Link}, sync::Update};
 use bevy::prelude::*;
 use silkroad_data::{itemdata::RefItemData, skilldata::RefSkillData};
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
@@ -97,6 +97,20 @@ impl ActiveSkillBuff {
             token: self.token,
             own: self.origin.caster == bearer,
             remaining_ms: (self.remaining_ms != ENDLESS).then_some(self.remaining_ms),
+        }
+    }
+
+    /// What the end of this buff costs (`chcr`, `cmcr`), in percent of what is
+    /// left. It never kills.
+    pub(crate) fn pay_end(&self, health: &mut Health, mana: Option<&mut Mana>) {
+        let share = |of: u32, percent: u8| (u64::from(of) * u64::from(percent) / 100) as u32;
+        let (hp, mp) = self.mods.end_loss_pct;
+        if hp > 0 {
+            let current = health.current_health;
+            health.reduce(share(current, hp).min(current.saturating_sub(1)));
+        }
+        if let Some(mana) = mana.filter(|_| mp > 0) {
+            mana.spend(share(mana.current_mana, mp));
         }
     }
 

@@ -67,6 +67,20 @@ Not built:
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
+### The buff after a special resurrection
+
+The skill names it in `rmut`. Whoever accepts the offer has it for 120 seconds.
+
+| Parameter | Effect on the server | Meaning of the number |
+| --- | --- | --- |
+| `hpi` | 45 to 75% more HP | Read |
+| `odar` | 45 to 75% less damage taken, physical and magical | Read |
+| `pmdg` | Half of the own damage, physical and magical | "Decrease ... %d%%" read |
+| `chcr`, `cmcr` | At the end 20 to 50% of the HP and MP left are gone. It never kills | Read |
+
+- The price is due when the time runs out and also when the player ends the buff with a click. The click is a local decision, because the icon would be a way around it. Death ends the buff without a price.
+- It passes a gate with the time left, and it stays with a character who signs out. The time runs on meanwhile. If it ran out, it ends one second after the return, with its price. Local decision, for the same reason. The agent keeps this in memory, so a restart of the agent forgets it. Other skill buffs still end when a character signs out.
+
 ### Hostility and heals
 
 Until December 26, 2026 these numbers did nothing, or almost nothing. The words in quotes are what the client prints.
