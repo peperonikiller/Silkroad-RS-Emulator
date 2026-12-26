@@ -212,10 +212,10 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     let mut price = item.reference.npc_sell_price
         .filter(|&value| value > 0)
         .ok_or(Error::Indisposable)?;
-    // Both 1.696 dialogs quote one gold for sellable Repair invalid equipment.
+    // Both 1.696 dialogs quote one gold for specific repair restrictions.
     // The buyback list records the actual proceeds, including this adjustment.
     if matches!(item.type_data, ItemTypeData::Equipment { .. })
-        && crate::game::alchemy::stones::repair_invalid(item.magic_options())
+        && crate::game::alchemy::stones::one_gold_resale(item)
     {
         price = 1;
     }
@@ -765,10 +765,16 @@ pub(super) mod tests {
     #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
     fn honor_weapon_sale_and_buyback_preserve_binding_and_repair_options() {
+        crate::game::alchemy::stones::load_test_catalog();
         let data = crate::world::packed_test_items();
         let mut inv = PlayerInventory::for_test(18);
         let mut gold = GoldPouch::new(9_832);
-        for (id, option) in [(23388, (2u64 << 32) | 241), (23388, 0), (19611, 0)] {
+        for (id, option, price) in [
+            (23388, (2u64 << 32) | 241, 1_080_000),
+            (23388, (1u64 << 32) | 241, 1),
+            (23388, 0, 1_080_000),
+            (19611, 0, 1_080_000),
+        ] {
             let mut sword = Item {
                 reference: data.find_id(id).unwrap(),
                 variance: Some(0),
@@ -780,7 +786,7 @@ pub(super) mod tests {
             sword.magic[0] = option;
             bag(&mut inv, 17, sword);
             let sale = sell(&mut inv, &mut gold, 17, 1).unwrap();
-            assert_eq!((sale.1, gold.amount()), (1_080_000, 1_089_832));
+            assert_eq!((sale.1, gold.amount()), (price, 9_832 + price));
             assert_eq!(record_sale(&mut inv, sale), 1);
             assert!(sell(&mut inv, &mut gold, 17, 1).is_err());
             buyback(&mut inv, &mut gold, 0).unwrap();

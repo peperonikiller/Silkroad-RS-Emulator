@@ -44,8 +44,13 @@ pub(crate) fn load_test_catalog() {
     load(&archive).unwrap();
 }
 
-pub(crate) fn repair_invalid(magic: &[u64]) -> bool {
-    CATALOG.get().is_some_and(|catalog| catalog.index_of(magic, "MATTR_NOT_REPARABLE").is_some())
+pub(crate) fn one_gold_resale(item: &silkroad_game_base::Item) -> bool {
+    let Some(catalog) = CATALOG.get() else { return false };
+    let magic = item.magic_options();
+    // In 1.696 a stored Honor repair value of 1 displays zero remaining.
+    // An absent option returns 0 here and keeps the normal vendor price.
+    catalog.index_of(magic, "MATTR_NOT_REPARABLE").is_some()
+        || (honor_weapon(item) && catalog.value(magic, "MATTR_REPAIR") == 1)
 }
 
 /// Honor weapons use MATTR_REPAIR charges. Ordinary equipment never needs one.
