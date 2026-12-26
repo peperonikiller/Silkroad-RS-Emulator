@@ -47,7 +47,7 @@ pub(crate) mod chest;
 pub(crate) mod combat_stats;
 mod damage;
 pub(crate) mod consignment;
-mod daylight;
+pub(crate) mod daylight;
 pub(crate) mod block_list;
 mod friends;
 pub(crate) mod guild_storage;

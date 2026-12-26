@@ -12,6 +12,8 @@ use silkroad_protocol::character::{
     CharacterJoinRequest, CharacterJoinResponse, CharacterJoinResult, FinishLoading, MacroRequest, MacroResponse, MacroStatus,
 };
 use silkroad_protocol::chat::{ChatMessage, ChatMessageResponse, ChatMessageResult, ChatSource, ChatTarget, ChatUpdate};
+use silkroad_protocol::consignment::*;
+use silkroad_protocol::inventory::{ConsignmentItem, ConsignmentList, ConsignmentResponse, ConsignmentResult};
 use silkroad_protocol::combat::{ActionTarget, DoActionResponseCode, DoActionType, PerformAction, PerformActionResponse, PerformActionUpdate, ReceiveExperience};
 use silkroad_protocol::gm::{GmCommand, GmResponse, GmResponseResult};
 use silkroad_protocol::inventory::{
@@ -29,7 +31,7 @@ use silkroad_protocol::spawn::{
     GroupEntitySpawnEnd, GroupEntitySpawnStart, GroupSpawnDataContent, GroupSpawnType,
 };
 use silkroad_protocol::world::{
-    AliveState, CharacterFinished, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
+    AliveState, CelestialUpdate, CharacterFinished, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
     TargetEntity, TargetEntityResponse, TargetEntityResult, UpdatedState, UnTargetEntityResponse, WorldReset, WorldResetReady,
 };
 use silkroad_protocol::IdentityInformation;
@@ -157,7 +159,83 @@ async fn receive_spawn(reader: &mut Reader) -> CharacterSpawn {
     receive::<CharacterSpawnStart>(reader).await;
     let spawn = receive::<CharacterSpawn>(reader).await;
     receive::<CharacterSpawnEnd>(reader).await;
+    // The client builds its windows with the id from 3020, before we hear 34C6.
+    let next = timeout(Duration::from_secs(20), reader.next_packet()).await.expect("nothing behind 34A6");
+    let own = next.expect("3020 has to follow 34A6").into_packet::<CelestialUpdate>().expect("3020 has to follow 34A6");
+    assert_eq!(own.unique_id, spawn.unique_id);
     spawn
+}
+
+/// Follows the official client: the own list behind the loading screen, the
+/// menu of the market NPC, its window, and requests while the NPC stays selected.
+async fn verify_market(relog: bool, reader: &mut Reader, writer: &mut Writer) -> Result<(), Box<dyn std::error::Error>> {
+    const JUEL: u32 = 33343;
+    const POTION: u32 = 4;
+    writer.write_packet(FinishLoading).await?;
+    writer.write_packet(ConsignmentList).await?;
+    let (mut own, mut npc) = (None::<Vec<ConsignmentItem>>, None);
+    let mut shown = 0;
+    timeout(Duration::from_secs(20), async {
+        while own.is_none() || npc.is_none() {
+            let packet = match reader.next_packet().await {
+                Ok(packet) => packet,
+                Err(InStreamError::UnmatchedOpcode(_)) => continue,
+                Err(error) => panic!("waiting for the market: {error}"),
+            };
+            match packet.opcode() {
+                // The client's own sum for a price below one million.
+                ConsignmentRates::ID => shown = 1000 * u64::from(packet.into_packet::<ConsignmentRates>().unwrap().deposit[0]) / 100,
+                ConsignmentResponse::ID => match packet.into_packet::<ConsignmentResponse>().unwrap().result {
+                    ConsignmentResult::Success { items } => own = Some(items),
+                    refused => panic!("own list refused: {refused:?}"),
+                },
+                GroupEntitySpawnData::ID => {
+                    npc = npc.or(packet.into_packet::<GroupEntitySpawnData>().unwrap().content.iter().find_map(|entry| match entry {
+                        GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::NPC { ref_id: JUEL, unique_id, .. } } => {
+                            Some(*unique_id)
+                        },
+                        _ => None,
+                    }));
+                },
+                _ => {},
+            }
+        }
+    })
+    .await?;
+    let (own, unique_id) = (own.unwrap(), npc.unwrap());
+    println!("PASS 750E right behind 34C6 is answered with {} own listings", own.len());
+
+    writer.write_packet(TargetEntity { unique_id }).await?;
+    let TargetEntityResult::Success(target) = receive::<TargetEntityResponse>(reader).await.result else {
+        panic!("market NPC rejected")
+    };
+    assert_eq!(target.standard_npc_menu().unwrap().option_mask, 5 | 1 << NPC_MENU_BIT_MARKET);
+    writer.write_packet(NpcTalkRequest { unique_id, option: NPC_MENU_BIT_MARKET }).await?;
+    assert!(matches!(receive::<NpcTalkResponse>(reader).await, NpcTalkResponse::Success { option: NPC_MENU_BIT_MARKET }));
+    println!("PASS B045 shows menu bit 0x21 and 7046 with option 0x21 opens the window");
+
+    if relog {
+        assert_eq!(own.len(), 1);
+        assert_eq!((own[0].ref_item_id, own[0].sell_count, own[0].price, own[0].status), (POTION, 18, 1000, state::SELLING));
+        writer.write_packet(ConsignmentCancel::One { listing: own[0].personal_id }).await?;
+        let ConsignmentCancelResponse::Success { rows } = receive(reader).await else { panic!("take back refused") };
+        assert_eq!((rows.len(), rows[0].item.content.res_id), (1, POTION));
+        println!("PASS the listing survived the new login and came back");
+    } else {
+        assert!(own.is_empty());
+        let offer = ConsignmentOffer { bag_slot: 17, amount: 18, reference: POTION, category: 0, price: 1000 };
+        writer.write_packet(ConsignmentRegister { offers: vec![offer] }).await?;
+        let ConsignmentRegisterResponse::Success { rows } = receive(reader).await else { panic!("registration refused") };
+        assert_eq!((rows.len(), rows[0].bag_slot, rows[0].deposit, shown), (1, 17, 10, 10));
+        println!("PASS an item is registered while the NPC is selected");
+    }
+    let search = ConsignmentSearch { mode: 1, page: 0, category: 1, degree: 0, text: String::new() };
+    writer.write_packet(search).await?;
+    assert!(matches!(receive::<ConsignmentSearchResponse>(reader).await, ConsignmentSearchResponse::Success { .. }));
+    writer.write_packet(ConsignmentClose).await?;
+    assert_eq!(receive::<ConsignmentCloseResponse>(reader).await, ConsignmentCloseResponse::Success);
+    println!("PASS search and close");
+    Ok(())
 }
 
 async fn verify_proximity(
@@ -542,7 +620,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scenario = std::env::args().nth(2).ok_or("Scenario required")?;
     assert!(matches!(
         scenario.as_str(),
-        "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
+        "market" | "market-relog" | "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
             | "macro-save" | "macro-relog" | "proximity-hold" | "proximity-join" | "party-hold" | "party-join" | "attendance-relog"
             | "outfit-hold" | "outfit-join"
             | "scroll" | "scroll-closed" | "scroll-lock" | "travel" | "travel-denied" | "travel-abort" | "travel-relog"
@@ -613,6 +691,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<CharacterSpawnStart>()
         .register::<CharacterSpawn>()
         .register::<CharacterSpawnEnd>()
+        .register::<CelestialUpdate>()
         .register::<FinishLoading>()
         .register::<CharacterFinished>()
         .register::<EntityUpdateState>()
@@ -652,6 +731,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_incoming::<AttendanceResponse>()
         .register::<InventoryOperation>()
         .register::<InventoryOperationResult>()
+        .register::<ConsignmentList>()
+        .register::<ConsignmentResponse>()
+        .register::<ConsignmentRates>()
+        .register::<ConsignmentSearch>()
+        .register::<ConsignmentSearchResponse>()
+        .register::<ConsignmentRegister>()
+        .register::<ConsignmentRegisterResponse>()
+        .register::<ConsignmentCancel>()
+        .register::<ConsignmentCancelResponse>()
+        .register::<ConsignmentClose>()
+        .register::<ConsignmentCloseResponse>()
         .register::<GroupEntitySpawnStart>()
         .register::<GroupEntitySpawnData>()
         .register::<GroupEntitySpawnEnd>()
@@ -764,6 +854,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("PASS five milestones, claimed {} x{} once after reconnect", gifts[0].name, gifts[0].value);
         return Ok(());
+    }
+    if scenario.starts_with("market") {
+        return verify_market(scenario == "market-relog", &mut reader, &mut writer).await;
     }
     if scenario.starts_with("macro-") {
         verify_macro(&scenario, &mut reader, &mut writer).await?;
