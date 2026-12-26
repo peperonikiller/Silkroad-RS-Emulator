@@ -34,7 +34,7 @@ Windows, packed 1.696 data, based on 25440b2:
 
 ## Next
 
-1. Check the music effect for a player who arrives later (step 9). The live steps are at the end of "Party skills" in `docs/skill-parity.md`.
+1. The music effect for a player who arrives later is confirmed, by signing in and by walking up. The live steps are at the end of "Party skills" in `docs/skill-parity.md`.
 2. The Rust client has to add `NoMusic` (0x32) and `NoOwnMusic` (0x57) to `attack_error` in `src/fight.rs`. The match there has no default, so it does not compile with this revision otherwise. It should also show a buff with timer mode 1 without a countdown. `ActiveBuffData` has the new field `own`, so the patterns in a test of `src/interaction.rs` need `..`.
 3. `feature/stealth` conflicts in three places. `action.rs`: keep `stealth::end` and spend `price`. `join.rs`: `tell(buff.added(game_entity.unique_id))`. `support.rs`: keep both lines. Its documentation calls `skc` unknown. For songs and dances the third number is read here as the chance that a hit ends them. `fix/cure-pills` merges without conflicts.
 4. Decide on the local numbers: `wall_loss` and `PARTY_AURA_CHECK_MS` in `crates/silkroad-game-base/src/balance.rs`.
