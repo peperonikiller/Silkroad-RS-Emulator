@@ -12,7 +12,13 @@ Before the patch, two exits with the same fault occurred during Auto-Skills edit
 
 On the patched local server, use a disposable level 72 Chinese character outside town with Heuksal group 196 rank 9. Open SRO Macro → Auto-Skills → Configure Attack Skills with automation off and no macro weapons assigned. Save attacks 42, 55, 47 and 50 in slots 0–3. Restart to login and reconnect. All four appeared. Dragging the learned skill to the first occupied slot kept the panel open. Click to pick up and place Wolf Bite Spear Lv 9 (94 MP), then Save. Only slot 0 changed. PostgreSQL returned 708, 55, 47 and 50. After a second login the panel showed the four matching icons. Assigning the same skill again and cancelling a subsequent replacement left the saved list intact. Empty-slot placement also worked. No new dump.
 
-A separate login on the existing live server confirmed repeated icons in Acquired Skills alongside four occupied attack slots. The panel was closed without saving. The patched agent was tested against the local database with a synthetic skill book. The live character was not copied or replayed locally, so the precise cause of the native fault remains unconfirmed.
+## Matched local comparison
+
+On a disposable level 72 character at Mt. Roc, match the learned groups, gear, expanded bag, hotkeys and saved macros. Start with both pets, Auto-Potion on, Auto-Skills and Auto-Hunt off, four attack slots and one buff. Leave the macro weapon slots empty. Active quests and exact monster timing were outside this comparison.
+
+- With 9e7d4ab the official 1.696 client received 413 skill entries. Pick up Wolf Bite Spear Lv 9 from the first slot, swap, move and remove attacks, try duplicate and replacement assignments, switch tabs and cancel/reopen. The client exited during this sequence before Save. The read access violation at `sro_client.exe+0x50B981` matched the reported build and seven client stack frames. The exact triggering input remains uncertain.
+- With the patched agent and the same starting data, the client received 45 learned skills and retained all four attacks. Three passes through the edits completed without another dump. The learned icon moved within the list, so the replay selected it by skill.
+- A separate local protocol test swapped the first two attacks and received success for both the save and an identical repeat. PostgreSQL and a new login agreed on the order. The buff, six shortcuts and 31 inventory entries remained present. The earlier smaller fixture covers the official UI reconnect.
 
 ## Checks
 
