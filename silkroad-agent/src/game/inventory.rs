@@ -795,7 +795,8 @@ pub(crate) fn handle_item_use_input(
             &mut Player,
             (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>),
             &mut PlayerInventory,
-            (&mut Health, &mut Mana, &mut ActiveStatusEffects),
+            (&mut Health, &mut Mana, &mut ActiveStatusEffects, Option<&crate::comp::player::StatPoints>,
+                &mut super::potion::PotionRecovery),
             &Agent,
             &mut Buffed,
             &mut Position,
@@ -835,7 +836,7 @@ pub(crate) fn handle_item_use_input(
             mut player,
             (pending_return_point,pending,keeper),
             mut inventory,
-            (mut health, mut mana, mut status),
+            (mut health, mut mana, mut status, points, mut potions),
             agent,
             mut buffs,
             position,
@@ -1090,71 +1091,36 @@ pub(crate) fn handle_item_use_input(
                 super::action::apply_buff(event.player, game_entity.unique_id, &mut status, buff, &collector);
             },
             ItemUseEffect::Recovery(recovery) => {
-                let mut hp_gain = params[0].max(0) as u32;
-                if params[1] > 0 {
-                    hp_gain = hp_gain.saturating_add(
-                        (health.max_health as u64 * params[1] as u64 / 100) as u32,
-                    );
+                let stats = points.map_or(player.character.stats, |points| {
+                    super::combat_stats::effective_stats(points, Some(&inventory), Some(&status))
+                });
+                let inverted = potions.drink(
+                    time.elapsed(), params, level.current_level(), stats, &status, &mut health, &mut mana,
+                );
+                if health.is_dead() {
+                    super::potion::fatal_hit(&mut cmd, &mut state_queue, event.player, *game_entity);
                 }
-                let mut mp_gain = params[2].max(0) as u32;
-                if params[3] > 0 {
-                    mp_gain = mp_gain.saturating_add(
-                        (mana.max_mana as u64 * params[3] as u64 / 100) as u32,
-                    );
-                }
-                if hp_gain == 0 && matches!(recovery, ObjectConsumableRecovery::HP | ObjectConsumableRecovery::Vigor) {
-                    hp_gain = (health.max_health / 4).max(1);
-                }
-                if mp_gain == 0 && matches!(recovery, ObjectConsumableRecovery::MP | ObjectConsumableRecovery::Vigor) {
-                    mp_gain = (mana.max_mana / 4).max(1);
-                }
-                let mut hp_zombie_hit = false;
-                if hp_gain > 0 {
-                    // Mirrors SR_GameServer.exe 0x0055C436 / 0x0056767A:
-                    // Zombie BadStatus inverts HP potion healing into direct HP damage.
-                    let hp_delta = status.bad_status.resolve_hp_potion_delta(hp_gain);
-                    if hp_delta >= 0 {
-                        health.regenerate(hp_delta as u32);
-                    } else {
-                        health.reduce(hp_delta.unsigned_abs());
-                        hp_zombie_hit = true;
-                    }
-                }
-                if mp_gain > 0 {
-                    mana.regenerate(mp_gain);
-                }
-                // Mirrors SR_GameServer.exe 0x0055C43D: always emit 0x3057 with reason 0x0020 (Potion)
-                // so red/blue/purple potion sparkle VFX & sound trigger even if HP/MP was already full.
+                // Show a single use effect even when the bar is full. Later ticks
+                // go through ordinary bar sync. Preserve changes on the other bar.
                 let updates = match recovery {
-                    ObjectConsumableRecovery::HP => EntityBarUpdates::HP {
-                        amount: health.current_health,
+                    ObjectConsumableRecovery::HP => {
+                        health.change = None;
+                        EntityBarUpdates::HP { amount: health.current_health }
                     },
-                    ObjectConsumableRecovery::MP => EntityBarUpdates::MP {
-                        amount: mana.current_mana,
+                    ObjectConsumableRecovery::MP => {
+                        mana.change = None;
+                        EntityBarUpdates::MP { amount: mana.current_mana }
                     },
-                    ObjectConsumableRecovery::Vigor => EntityBarUpdates::Both {
-                        hp: health.current_health,
-                        mp: mana.current_mana,
-                    },
-                    _ => EntityBarUpdates::Both {
-                        hp: health.current_health,
-                        mp: mana.current_mana,
+                    _ => {
+                        health.change = None;
+                        mana.change = None;
+                        EntityBarUpdates::Both { hp: health.current_health, mp: mana.current_mana }
                     },
                 };
-                let source = if hp_zombie_hit {
-                    EntityBarUpdateSource::Damage
-                } else {
-                    EntityBarUpdateSource::Potion
-                };
-                health.change = None;
-                mana.change = None;
+                let source = if inverted { EntityBarUpdateSource::Damage } else { EntityBarUpdateSource::Potion };
                 collector.send_update(Update::update_all(
                     event.player,
-                    EntityBarsUpdate {
-                        unique_id: game_entity.unique_id,
-                        source,
-                        updates,
-                    },
+                    EntityBarsUpdate { unique_id: game_entity.unique_id, source, updates },
                 ));
             },
             ItemUseEffect::Speed { skill_id, duration_ms, bonus_percent } => {

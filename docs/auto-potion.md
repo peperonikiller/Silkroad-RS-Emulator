@@ -9,6 +9,18 @@ The 1.696 client uses two operations on 0x7554. Section zero is auto-potion. The
 
 Apply migration 20261224000001_auto_potion_switch.sql before updating the game agent. Older characters retain their settings with the master switch off until explicitly enabled. The two upserts check ownership and change independent columns, so either packet can arrive first. The client still requests each item use and the agent still validates it.
 
+## Recovery amounts
+
+Manual and automatic uses share the 0x704C handler. A successful use consumes one unit and starts the existing cooldown. The 1.696 Media item parameters supply the amounts. The timing and scaling follow the community [SRO Codex potion reference](https://srocodex.com/mechanics/potions). Exact rounding and timing still need a live comparison against a reference server.
+
+- Flat HP uses Param1 and effective STR. Flat MP uses Param3 and effective INT. The server takes the character's current level and attributes including equipment and blessings once at use time. Vigor computes each side separately.
+- For each bar, the total is `floor(base * (1 + attribute / 416) * 1.02^(level - 1))`. The cumulative amount due after installment `n` is `floor(total * n / 5)`. The first installment is immediate, then four follow a second apart. For example, 120 base MP at level 20 with 30 INT yields 187 MP in steps of 37, 37, 38, 37 and 38.
+- Grains apply Param2 percent of maximum HP and Param4 percent of maximum MP immediately, rounded down. The standard small grains use 25%. There is no level multiplier on top of the percentage.
+- Overlapping doses keep their individual start times. The server discards a new flat contribution on a bar already covered by pending recovery. Reaching the cap clears that bar's remainder. Death, loading and leaving the world discard pending installments. Zombie inverts HP at each installment.
+- The use sends one 0xB04C receipt and one 0x3057 potion effect (damage for inverted HP). Later changes use ordinary bar updates. Natural recovery and skill healing run separately.
+
+To verify, move continuously to exclude passive regeneration. Start well below the cap with auto-use disabled. Compare both bars at use and after each of four seconds. Repeat with a grain, an overlapping dose, Vigor and different STR/INT. Check the stack on rejected use and the bar changes from another character.
+
 ## Recovery item cooldowns
 
 The PC 1.696 item-use receipt handler at `00DAABA0` selects the race delay at `00DAADFC` and `00DAAE08`. A nonzero Param2 or Param4 selects 4,000 ms at `00DAAE99`. The first three entries of the dispatch table at `00DAC594` send link 1, 2 or 3 to `0086B490`. In the standard Media rows these are HP (IDs 4–9), MP (11–16) and Vigor (18–23).
@@ -18,7 +30,7 @@ The PC 1.696 item-use receipt handler at `00DAABA0` selects the race delay at `0
 | Herb or flat potion | 1 s | 15 s |
 | Percentage grain | 4 s | 4 s |
 
-At use time, Panic (status bit 21) adds 4 seconds to HP only. Combustion (bit 22) adds 4 seconds to MP only. Neither affects Vigor. The active deadline belongs to the player and link. Changing stacks, clearing a status or selecting a different size does not change that deadline. The server checks it before consumption and starts a new timer only on success. No changes to healing, saved rules, packet formats or reconnect persistence.
+At use time, Panic (status bit 21) adds 4 seconds to HP only. Combustion (bit 22) adds 4 seconds to MP only. Neither affects Vigor. The active deadline belongs to the player and link. Changing stacks, clearing a status or selecting a different size does not change that deadline. The server checks it before consumption and starts a new timer only on success.
 
 To reproduce, use an HP grain, immediately try a regular HP potion, then use MP and Vigor. Only HP should be locked for the four seconds. Repeat in reverse order with a European character for a 15-second HP lock. Check stack counts on rejected requests. Test the last unit of a stack and clearing Panic mid-countdown. A prior official session used two MP herbs 1.207 seconds apart on a Chinese character. The full timing matrix is covered by static inspection and automated tests, with a new live comparison pending.
 
