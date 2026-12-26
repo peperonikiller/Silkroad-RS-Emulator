@@ -520,6 +520,93 @@ fn the_host_talks_about_the_event_only_while_it_is_open() {
     assert!(app.world().get::<HoldsEvent>(npc).is_none());
 }
 
+// Use the 1.696 quest type, not the generic ticket type used by other fixtures.
+fn quest_drop(id: u32, code: &str, amount: u32) -> Item {
+    let mut item = ticket(id, code, amount);
+    let mut reference = item.reference.clone();
+    reference.common.type_id = silkroad_definitions::TypeId(3, 3, 9, 0);
+    item.reference = Box::leak(Box::new(reference));
+    item
+}
+
+#[test]
+fn carnival_rubber_can_be_picked_by_hand_but_other_quest_items_stay_locked() {
+    use crate::agent::state::{PickingUp, PickupParameter};
+    use crate::comp::drop::Drop;
+    use crate::game::quest::{is_quest_item, QuestPickup};
+    use silkroad_protocol::inventory::InventoryOperationResult;
+
+    let mut fair = Fair::new(Host::CarnivalManager, certain());
+    fair.app.init_resource::<crate::game::party::Parties>()
+        .add_message::<QuestPickup>()
+        .add_systems(Update, crate::agent::system::pickup);
+    let rubber = |n| quest_drop(36260, "ITEM_ETC_E101216_RUBBER", n);
+    let (owner, peer) = fair.join(5, &[(17, rubber(9))]);
+    let (other, _) = fair.join(6, &[]);
+    let world = fair.app.world_mut();
+    let owner_ref = EntityReference(owner, *world.get::<GameEntity>(owner).unwrap());
+    let drop = |item, quest_id| (Drop {
+        owner: Some(owner_ref), owner_character: Some(5), item, shared_party: None,
+        quest_id, trader: None, claimed: false,
+    }, place(JANGAN));
+    let piece = world.spawn(drop(rubber(1), None)).id();
+    let unrelated = world.spawn(drop(quest_drop(77, "QUEST", 1), None)).id();
+    let tracked = world.spawn(drop(rubber(1), Some(77))).id();
+    let mut take = |player: Entity, target: Entity| {
+        fair.app.world_mut().entity_mut(player).insert(PickingUp::new(PickupParameter { target }));
+        fair.app.update();
+        fair.app.world().get::<Drop>(target).is_none()
+    };
+    assert!(is_quest_item(&rubber(1)));
+    assert!(!take(other, piece));
+    assert!(!take(owner, unrelated));
+    assert!(!take(owner, tracked));
+    got::<InventoryOperationResult>(&peer);
+    assert!(take(owner, piece));
+    assert!(matches!(got::<InventoryOperationResult>(&peer).as_slice(), [InventoryOperationResult::Success(_)]));
+    let live = fair.app.world().get::<PlayerInventory>(owner).unwrap();
+    let mut draft = Draft::new(live, GoldPouch::new(0));
+    assert_eq!(held(&draft), [(17, 36260, 10)]);
+    assert!(balloon::exchange(&mut draft, items()).is_some());
+    assert_eq!(held(&draft), [(17, 38362, 1)]);
+}
+
+#[tokio::test]
+#[ignore = "requires 1.696 Media.pk2 and SILKROAD_TEST_DATABASE_URL, uses temporary tables"]
+async fn packed_carnival_rubber_stacks_and_redeems_in_the_same_slot() -> Result<(), sqlx::Error> {
+    use crate::game::alchemy::processing::output;
+    use crate::game::inventory::checkout::persist_test_draft;
+    let catalog = crate::world::packed_test_items();
+    let piece = output(catalog, "ITEM_ETC_E101216_RUBBER").unwrap();
+    assert!(crate::game::quest::is_quest_item(&piece));
+    assert!(balloon::is_carnival_rubber(&piece));
+    assert_eq!(piece.reference.common.ref_id, 36260);
+    let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+        .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await?;
+    sqlx::raw_sql("SET search_path=pg_temp,pg_catalog;
+        CREATE TEMP TABLE characters(id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint);
+        CREATE TEMP TABLE character_items (
+            character_id int, slot smallint, item_obj_id int, upgrade_level smallint,
+            variance bigint, amount smallint, durability int, magic bigint[], advanced smallint,
+            sockets bigint[], PRIMARY KEY(character_id,slot));
+        INSERT INTO characters VALUES(1,5,NULL,100)").execute(&pool).await?;
+    let rows = || sqlx::query_as::<_, (i16, i32, i16)>(
+        "SELECT slot,item_obj_id,amount FROM character_items ORDER BY slot").fetch_all(&pool);
+    let mut live = bag(&[]);
+    let mut pickup = Draft::new(&live, GoldPouch::new(100));
+    for _ in 0..10 {
+        assert_eq!(pickup.inventory.add_pickup(piece).unwrap().count(), 1);
+    }
+    persist_test_draft(&pool, &live, &mut pickup).await?;
+    assert_eq!(rows().await?, [(17, 36260, 10)]);
+    live.accept_merchant(pickup.inventory);
+    let mut trade = Draft::new(&live, GoldPouch::new(100));
+    assert!(balloon::exchange(&mut trade, catalog).is_some());
+    persist_test_draft(&pool, &live, &mut trade).await?;
+    assert_eq!(rows().await?, [(17, 38362, 1)]);
+    Ok(())
+}
+
 #[test]
 fn trade_whole_groups_across_stacks_and_preserve_the_remainder() {
     let pieces = |n| ticket(36260, "ITEM_ETC_E101216_RUBBER", n);

@@ -175,8 +175,13 @@ pub(super) fn rubber_drops(
     }
 }
 
+/// The Carnival counts this quest item in the bag without a journal entry.
+pub(crate) fn is_carnival_rubber(item: &Item) -> bool {
+    item.reference.code() == RUBBER
+}
+
 fn rubber_count(bag: &Inventory) -> u32 {
-    bag.items().filter(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && item.reference.code() == RUBBER)
+    bag.items().filter(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && is_carnival_rubber(item))
         .map(|(_, item)| u32::from(item.stack_size())).sum()
 }
 

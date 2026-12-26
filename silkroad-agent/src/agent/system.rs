@@ -276,7 +276,9 @@ pub(crate) fn pickup(
                 }
                 continue;
             }
-            if crate::game::quest::is_quest_item(&drop.item) {
+            // Tracked drops already went to QuestPickup. Jooa counts Rubber Pieces
+            // directly, so hand pickup needs no active quest for this one item.
+            if crate::game::quest::is_quest_item(&drop.item) && !crate::game::events::is_carnival_rubber(&drop.item) {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
                 continue;
             }
