@@ -32,8 +32,11 @@ pub enum BadStatusType {
     Division = 20,
     Panic = 21,
     Combustion = 22,
-    Hidden = 23,
-    KnockDown = 24,
+    /// Only on the server. The client has no state for this bit (00B7EC14), it
+    /// sees the fall in the hit itself.
+    KnockDown = 23,
+    /// The Bloody Trap of the warlock, `TIME_BOMB` in the client (00B7EC21).
+    TimeBomb = 24,
 }
 
 impl BadStatusType {
@@ -153,12 +156,12 @@ impl BadStatusState {
 
     /// Bitmask serialized into 0x3057 `EntityBarUpdates::Status.effects`.
     pub fn bitmask_u32(&self) -> u32 {
-        self.active.keys().fold(0u32, |mask, &k| mask | k.bit())
+        self.shown().fold(0u32, |mask, state| mask | state.kind.bit())
     }
 
     /// One level for every active state, by ascending bit. 0x3057 carries only some of them.
     pub fn active_levels(&self) -> Vec<u8> {
-        self.active.values().map(|s| s.level).collect()
+        self.shown().map(|state| state.level).collect()
     }
 
     /// Every active state with its level, by ascending bit.
@@ -168,7 +171,11 @@ impl BadStatusState {
 
     /// Status detail records follow ascending mask bits in the owner's snapshot.
     pub fn in_bit_order(&self) -> impl Iterator<Item = &ActiveBadStatus> {
-        self.active.values()
+        self.shown()
+    }
+
+    fn shown(&self) -> impl Iterator<Item = &ActiveBadStatus> {
+        self.active.values().filter(|state| state.kind != BadStatusType::KnockDown)
     }
 
     /// Hard CC that prevents initiating skills or basic attacks.

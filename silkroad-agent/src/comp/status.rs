@@ -119,6 +119,10 @@ pub(crate) struct ActiveStatusEffects {
     pub attack_values: std::collections::HashMap<String, u32>,
     /// Middle of the physical and the magical attack of the weapon in hand.
     pub weapon_attack: [f32; 2],
+    /// The running attack ended hiding.
+    pub ambush: bool,
+    /// The Bloody Trap on this fighter, together with the state `TimeBomb`.
+    pub trap: Option<crate::game::hostility::Trap>,
     pub last_sent_bad_status_mask: u32,
     /// Players whose debuffs landed under the free PvP rule. Everything
     /// they caused must end with the fight, also after they logged out.

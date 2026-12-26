@@ -16,7 +16,7 @@ use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
 use crate::game::{hostility, stealth};
-use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, roll_and_apply_debuffs};
+use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, extract_skill_debuffs, roll_states};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
 use crate::persistence::ProgressionWrites;
@@ -34,7 +34,7 @@ use silkroad_protocol::world::{SingleBuffRemoved, TimedItemBuffAdded};
 use tracing::warn;
 
 #[path="support.rs"]
-mod support;
+pub(super) mod support;
 pub(super) use support::party_area;
 #[cfg(test)]
 #[path="action_tests.rs"]
@@ -75,24 +75,30 @@ impl Curse {
             && kinds.get(target).is_ok_and(|(player, monster, ..)| player || monster)
             && may_attack(caster, target, kinds, positions)
             && super::attack::check_hands(self.skill, bag).is_ok()
-            && debuff_reach(self.skill, bag.weapon().map(|item| item.reference), from, to) == Reach::Ready
+            && debuff_reach(self.skill, bag.weapon().map(|item| item.reference),
+                actors.get(caster).map_or(0.0, |row| super::training::reach(Some(row.7), self.skill)), from, to) == Reach::Ready
     }
 
     fn land(&self, instance: u32, actors: &mut Actors, ids: &ActionIdCounter,
             collector: &SynchronizationCollector, damage: &mut MessageWriter<DamageReceiveEvent>) {
         let caster = self.caster.1.unique_id;
+        let extra = actors.get(self.caster.0).map_or_else(|_| Default::default(), |row| super::training::Extra::of(row.7, self.skill));
         let Ok((_, victim, _, _, player, hp, _, mut status, ..)) = actors.get_mut(self.target.0) else { return };
-        afflict(self.skill, caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, &mut status, ids, collector);
+        afflict(self.skill, self.caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, extra, &mut status, ids, collector);
         damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
     }
 }
 
 /// What a skill without damage does to one enemy.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn afflict(skill: &RefSkillData, caster: u32, (victim, uid): (Entity, u32), player: bool, max_health: u32,
-                      status: &mut ActiveStatusEffects, ids: &ActionIdCounter, collector: &SynchronizationCollector) {
+pub(super) fn afflict(skill: &'static RefSkillData, source: EntityReference, (victim, uid): (Entity, u32), player: bool, max_health: u32,
+                      extra: super::training::Extra, status: &mut ActiveStatusEffects, ids: &ActionIdCounter, collector: &SynchronizationCollector) {
+    let caster = source.1.unique_id;
     if player { status.note_player_source(caster); }
-    roll_and_apply_debuffs(skill, None, caster, status);
+    hostility::Trap::plant(skill, source, extra.trap, status);
+    let mut states = extract_skill_debuffs(skill);
+    extra.mix(&mut states);
+    roll_states(states, skill, caster, status);
     if is_timed_curse(skill) {
         let token = match ids.next() { 0 => ids.next(), id => id };
         let curse = build_skill_buff(skill, token, max_health, 0);
@@ -158,8 +164,8 @@ enum Reach { Ready, Approach, Forbidden }
 
 // Debuffs reach as far as an attack with the same weapon and also stop at town
 // borders. Distance alone makes the player walk closer, as an attack does.
-fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, from: &Position, to: &Position) -> Reach {
-    let range = AttackSkill::get_range_for_attack(skill, weapon) + 20.0;
+fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, more: f32, from: &Position, to: &Position) -> Reach {
+    let range = AttackSkill::get_range_for_attack(skill, weapon) + more + 20.0;
     if is_town(from.location().region()) || is_town(to.location().region()) {
         Reach::Forbidden
     } else if from.distance_to(to) <= range * range {
@@ -218,15 +224,15 @@ fn debuffs_reach_as_far_as_attacks_and_not_into_town() {
     let mut skill = super::status::tests::dummy_skill(SkillType::Action, vec![]);
     skill.range = 100;
     let at = |x: f32| Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.));
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(120.)), Reach::Ready);
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(121.)), Reach::Approach);
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(900.)), Reach::Approach);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(120.)), Reach::Ready);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(121.)), Reach::Approach);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(900.)), Reach::Approach);
     // Jangan, from data/town-regions-1696.tsv.
     let town = LocalPosition(silkroad_definitions::Region::new(25000), cgmath::Vector3::new(500., 0., 500.));
     let town = Position::new(town.to_global(), Heading(0.));
     assert!(is_town(town.location().region()));
-    assert_eq!(debuff_reach(&skill, None, &town, &town), Reach::Forbidden);
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &town), Reach::Forbidden);
+    assert_eq!(debuff_reach(&skill, None, 0., &town, &town), Reach::Forbidden);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &town), Reach::Forbidden);
 }
 
 #[test]
@@ -543,7 +549,8 @@ pub(crate) fn handle_action(
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
-                        match debuff_reach(skill, weapon, from, to) {
+                        let more = actors.get(event.player).map_or(0.0, |row| super::training::reach(Some(row.7), skill));
+                        match debuff_reach(skill, weapon, more, from, to) {
                             Reach::Ready => {},
                             Reach::Approach => approach = Some(main),
                             Reach::Forbidden => {

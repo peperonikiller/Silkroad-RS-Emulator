@@ -82,8 +82,7 @@ A potion is used up only when it works. It is refused, and kept, while a better 
 
 ## Not built
 
-- `DGAA`, the higher dagger attack out of stealth, and `WIMD`, the lower MP cost of the wizard passive.
-- Traps.
+- Traps on the ground.
 - The meaning of `skc` is unknown. No use of it was found in the client.
 
 ## Cost

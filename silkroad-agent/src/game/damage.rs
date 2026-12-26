@@ -92,7 +92,7 @@ pub(crate) fn handle_damage(
             *id == damage_event.primary.1 && !hp.is_dead()
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
-        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper) = {
+        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper, longer) = {
             let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill)) =
                 entities.get(damage_event.source.0)
             else {
@@ -108,6 +108,7 @@ pub(crate) fn handle_damage(
                     .filter_map(|(partner, effect)| Some((partner, entities.get(partner).ok()?.5.unique_id, effect)))
                     .collect::<Vec<_>>(),
                 super::hostility::Temper::of(damage_event, attacker_status),
+                super::training::longer(attacker_status, damage_event.attack.skill),
             )
         };
 
@@ -117,6 +118,10 @@ pub(crate) fn handle_damage(
             Some(entities.get(goal.attack_target()?).ok()?.5.unique_id)
         }).flatten();
         let magical = damage_event.attack.skill.is_magical_attack();
+        let source_distance = match (entities.get(damage_event.source.0), entities.get(damage_event.target.0)) {
+            (Ok(source), Ok(target)) => source.6.distance_to(target.6),
+            _ => f32::INFINITY,
+        };
         let mut shares = entities.get(damage_event.target.0).map(|(_, _, _, _, status, ..)| {
             links.of((damage_event.source.0, damage_event.target.0), status, magical, &fighters,
                 |member| entities.get(member).ok().map(|(health, ..)| health.current_health))
@@ -257,8 +262,13 @@ pub(crate) fn handle_damage(
         }
 
         if !indirect && !health.is_dead() && total_applied>0 && attacker_has_client {
-            pulses.damage(time.elapsed(),damage_event);
+            pulses.damage(time.elapsed(),damage_event,longer);
         }
+        let horror = super::links::received(&target_status).find_map(|(_, effect)| match effect {
+            super::links::Effect::Horror { reach, chance, level, duration_ms }
+                if !indirect && any_non_blocked && source_distance <= (reach as f32).powi(2) => Some((level, chance, duration_ms, target.unique_id)),
+            _ => None,
+        });
         // 3. Record total damage + threat (for 1.15x aggro switching and EXP share)
         // A fight between players costs neither side any item condition.
         if !indirect && !duel && landed != 0 && damage_event.source.0 != damage_event.target.0 {
@@ -416,6 +426,19 @@ pub(crate) fn handle_damage(
             controller.clear();
             controller.push(Transition::force(AgentState::Dead));
         }
+        // The mask of horror stuns whoever strikes its bearer from close by.
+        if let Some((level, chance, duration, bearer)) = horror {
+            if let Ok((_, _, _, _, mut status, _, _, _, player, ..)) = entities.get_mut(damage_event.source.0) {
+                let chance = status.resisted_chance(BadStatusType::Stun, level, chance);
+                let duration = status.equipment.duration(BadStatusType::Stun, duration);
+                if rand::random_range(0u8..100) < chance {
+                    if player.is_some() {
+                        status.note_player_source(bearer);
+                    }
+                    status.bad_status.apply(BadStatusType::Stun, duration, 0, level, bearer);
+                }
+            }
+        }
         // The health bars tell the clients. Nobody hit the carriers.
         for (carrier, _, taken) in shares.carriers.into_iter().filter(|(_, _, taken)| *taken > 0) {
             if let Ok((mut health, ..)) = entities.get_mut(carrier) {
@@ -436,6 +459,7 @@ pub(crate) fn handle_damage(
         if !indirect && !secondary && attacker_is_player {
             if let Ok((_, _, _, _, mut status, ..)) = entities.get_mut(damage_event.source.0) {
                 super::toggles::attacked_somebody(damage_event.source.0, &mut status, &collector);
+                status.ambush = false;
             }
         }
         // Bard damage transfer only credits actual HP loss, excluding overkill and shields.

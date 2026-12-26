@@ -160,7 +160,7 @@ fn asks_for(skill: &RefSkillData, wanted: &str) -> bool {
 /// MP after the dance that saves MP and after Music Life (BDMD) of a bard.
 pub(crate) fn mp_cost(status: &ActiveStatusEffects, skill: &RefSkillData, mp: u32) -> u32 {
     let saved: f32 = status.buffs.iter().map(|buff| buff.mods.mp_saving_pct).fold(0.0, f32::max);
-    let own = if asks_for(skill, "BDMD") { value(status, "BDMD") } else { 0 };
+    let own = if asks_for(skill, "BDMD") { value(status, "BDMD") } else { super::training::saved_mp(status, skill) };
     let left = |mp: u32, percent: u32| (u64::from(mp) * u64::from(100 - percent.min(100)) / 100) as u32;
     left(left(mp, saved as u32), own)
 }

@@ -6,15 +6,17 @@ use super::action::{afflict, debuff_threat};
 use crate::{
     agent::{state::Dead, AgentSet},
     comp::{monster::Monster, player::Player, pos::Position, status::ActiveStatusEffects, EntityReference, GameEntity, Health},
-    event::{DamageOrigin, DamageReceiveEvent},
+    event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition},
     ext::{ActionIdCounter, Navmesh},
-    game::{free_pvp::Fighters, recovery::Recovery},
+    game::{free_pvp::Fighters, recovery::Recovery, training::Extra},
     sync::SynchronizationCollector,
     world::{monster_data::is_town, WorldData},
 };
 use bevy::prelude::*;
+use rand::RngExt;
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
 use silkroad_definitions::rarity::EntityRarityType;
+use silkroad_game_base::{balance::{TRAP_FUSES_MS, TRAP_MOST_OF_A_PLAYER_PCT}, BadStatusType};
 
 /// Bits of the last number of `efr`: whom an area reaches.
 const PLAYERS: u8 = 8;
@@ -31,8 +33,15 @@ fn share(percent: Option<u32>, attack: f32) -> u64 {
     (f64::from(percent.unwrap_or(0)) * f64::from(attack.max(0.0)) / 100.0).round() as u64
 }
 
+/// HP and MP that a heal of this caster gives, without the shares of the target.
+pub(crate) fn heal_amount(skill: &RefSkillData, caster: Option<&ActiveStatusEffects>, hp: u32, mp: u32) -> (u32, u32) {
+    let Some(caster) = caster else { return (hp, mp) };
+    let weapon = weapon_heal(skill, caster);
+    (super::training::heal(caster, skill, hp.saturating_add(weapon.0)), mp.saturating_add(weapon.1))
+}
+
 /// HP and MP that a heal gains from the weapon (`mwhh`, `mwmh`: "Weapon Magical Attack %d%%").
-pub(crate) fn weapon_heal(skill: &RefSkillData, caster: &ActiveStatusEffects) -> (u32, u32) {
+fn weapon_heal(skill: &RefSkillData, caster: &ActiveStatusEffects) -> (u32, u32) {
     let hp = skill.params.iter().find_map(|param| match *param {
         SkillParam::MWHH(percent) => Some(u32::from(percent)),
         _ => None,
@@ -167,10 +176,11 @@ fn strike(
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.unique_id.cmp(&b.1.unique_id)));
         // The chosen victim is one of those that the number allows.
         near.truncate(field.limit - usize::from(cast.center != caster));
+        let extra = victims.get(caster).map_or_else(|_| default(), |row| Extra::of(row.4, cast.skill));
         for (_, identity, entity) in near {
             let Ok((.., health, mut status, monster)) = victims.get_mut(entity) else { continue };
             let max_health = health.max_health;
-            afflict(cast.skill, cast.caster.1.unique_id, (entity, identity.unique_id), !monster, max_health, &mut status, &ids, &collector);
+            afflict(cast.skill, cast.caster, (entity, identity.unique_id), !monster, max_health, extra, &mut status, &ids, &collector);
             damage.write(debuff_threat(cast.caster, EntityReference(entity, identity), cast.skill, cast.instance));
         }
     }
@@ -179,8 +189,98 @@ fn strike(
 pub(super) fn install(app: &mut App) {
     app.add_message::<Strike>().add_systems(
         Update,
-        strike.after(super::action::handle_action).after(AgentSet::Transition).before(AgentSet::Execute),
+        (strike, explode).chain().after(super::action::handle_action).after(AgentSet::Transition).before(AgentSet::Execute),
     );
+}
+
+/// A Bloody Trap (`tb`): a mask, a chance, a level and the damage.
+#[derive(Clone, Copy)]
+pub(crate) struct Trap {
+    source: EntityReference,
+    skill: &'static RefSkillData,
+    damage: u32,
+    left_ms: u32,
+}
+
+impl std::fmt::Debug for Trap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "trap {} of {}: {} in {} ms", self.skill.ref_id, self.source.1.unique_id, self.damage, self.left_ms)
+    }
+}
+
+impl Trap {
+    /// Rolls the trap of this skill, if it has one. A new trap replaces the old one.
+    pub(super) fn plant(skill: &'static RefSkillData, source: EntityReference, more: u32, status: &mut ActiveStatusEffects) {
+        let found = skill.params.iter().find_map(|param| match param {
+            SkillParam::Extension { tag, values } if tag == "tb" => match values[..] {
+                [_, chance, level, damage] => Some((chance.min(100) as u8, level.clamp(1, 255) as u8, damage)),
+                _ => None,
+            },
+            _ => None,
+        });
+        let Some((chance, level, damage)) = found else { return };
+        let mut rng = rand::rng();
+        if rng.random_range(0u8..100) >= status.resisted_chance(BadStatusType::TimeBomb, level, chance) {
+            return;
+        }
+        let left_ms = TRAP_FUSES_MS[rng.random_range(0..TRAP_FUSES_MS.len())];
+        // The state outlives the fuse a little, so that only a cure ends it early.
+        status.bad_status.apply(BadStatusType::TimeBomb, left_ms + 1_000, 0, level, source.1.unique_id);
+        status.trap = Some(Self { source, skill, damage: damage.saturating_add(more), left_ms });
+    }
+}
+
+type Trapped<'w, 's> = Query<'w, 's,
+    (Entity, &'static GameEntity, &'static Position, &'static Health, &'static mut ActiveStatusEffects, Has<Monster>),
+    (Or<(With<Monster>, With<Player>)>, Without<Dead>, Without<Recovery>),
+>;
+
+/// Every trap hurts its bearer alone. The stronger ranks plant several at once.
+fn explode(
+    time: Res<Time>,
+    mut victims: Trapped,
+    fighters: Fighters,
+    ids: Res<ActionIdCounter>,
+    mut damage: MessageWriter<DamageReceiveEvent>,
+) {
+    let dt = time.delta().as_millis().min(u32::MAX.into()) as u32;
+    let mut due = Vec::new();
+    for (entity, identity, place, health, mut status, monster) in &mut victims {
+        let Some(mut trap) = status.trap else { continue };
+        // Cured, or its bearer died in between.
+        if !status.bad_status.has(BadStatusType::TimeBomb) {
+            status.trap = None;
+        } else if trap.left_ms > dt {
+            trap.left_ms -= dt;
+            status.trap = Some(trap);
+        } else {
+            status.trap = None;
+            status.bad_status.cure(BadStatusType::TimeBomb);
+            if health.is_dead() || is_town(place.location().region()) {
+                continue;
+            }
+            let most = (u64::from(health.max_health) * u64::from(TRAP_MOST_OF_A_PLAYER_PCT) / 100) as u32;
+            let amount = if monster { trap.damage } else { trap.damage.min(most) };
+            due.push((EntityReference(entity, *identity), monster, amount, trap));
+        }
+    }
+    for (target, monster, amount, trap) in due {
+        let caster = trap.source.0;
+        // The warlock may have left, come back as somebody else, or made peace.
+        if !victims.get(caster).is_ok_and(|row| row.1.unique_id == trap.source.1.unique_id)
+            || !(monster || fighters.rule_allows(caster, target.0))
+        {
+            continue;
+        }
+        damage.write(DamageReceiveEvent {
+            primary: target,
+            source: trap.source,
+            target,
+            attack: SkillDefinition { origin: DamageOrigin::Effect, skill: trap.skill, instance: ids.next(), prepared: false },
+            hits: vec![DamageHitInstance { amount, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false }],
+            threat_pct: 100,
+        });
+    }
 }
 
 #[cfg(test)]

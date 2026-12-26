@@ -59,6 +59,8 @@ pub struct CombatStatModifiers {
     pub threat_pct: f32,
     /// Monsters up to this level do not start a fight (`pola`).
     pub quiet_level: u32,
+    /// Percent of the HP and MP that are gone when the buff runs out (`chcr`, `cmcr`).
+    pub end_loss_pct: (u8, u8),
     pub reflect: Option<Reflection>,
     pub resistance: Option<StateResistance>,
 }

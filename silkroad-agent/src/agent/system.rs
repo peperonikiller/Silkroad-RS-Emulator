@@ -548,7 +548,8 @@ pub(crate) fn action(
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
                     AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference))
-                        + attacker_status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference))) + 20.0;
+                        + attacker_status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference)))
+                        + crate::game::training::reach(attacker_status, skill) + 20.0;
                 let monster_combat = monster || target_monster;
                 if position.distance_to(target_pos) > range * range
                     || (monster_combat
@@ -860,6 +861,7 @@ fn compute_combat_damage(
 ) -> ComputedHit {
     let mut rng = rand::rng();
     if let Some(amount) = skill.directed_damage() {
+        let amount = amount.saturating_add(crate::game::training::drain(attacker_status, skill));
         return ComputedHit {
             amount, is_crit: false, is_blocked: false, is_knockdown: false,
             is_knockback: false, threat_pct: 100,
@@ -1003,11 +1005,13 @@ fn compute_combat_damage(
                 )
             };
 
-            let ratio = calc_attack_parry_ratio(computed.hit_rate, target_parry, i32::from(lvl), target_lvl);
+            let hit_rate = computed.hit_rate + crate::game::training::hit_rate(attacker_status, skill);
+            let ratio = calc_attack_parry_ratio(hit_rate, target_parry, i32::from(lvl), target_lvl);
             let jitter = rng.random_range(0.95f32..=1.05f32);
             let passive = attacker_status.map_or(0.0, |s| crate::game::passive::attack_bonus(s, skill, is_magical));
             let mastery = crate::game::combat_stats::highest_mastery_level(attacker_masteries);
-            let mut rolled = (atk_min + (atk_max - atk_min) * ratio) * jitter
+            let ambush = if is_magical { 0.0 } else { crate::game::training::ambush(attacker_status, skill) };
+            let mut rolled = (atk_min + (atk_max - atk_min) * ratio + ambush) * jitter
                 * silkroad_game_base::balance::passive_attack_factor(mastery, passive);
 
             // Add active Weapon Imbue bonus damage (Cold/Lightning/Fire)

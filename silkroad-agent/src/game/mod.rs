@@ -107,6 +107,7 @@ pub(crate) mod status;
 pub(crate) mod target;
 pub(crate) mod links;
 pub(crate) mod hostility;
+pub(crate) mod training;
 pub(crate) mod titles;
 pub(crate) mod toggles;
 pub(crate) mod academy;

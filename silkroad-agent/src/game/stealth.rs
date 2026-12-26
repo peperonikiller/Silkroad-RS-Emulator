@@ -160,6 +160,10 @@ pub(crate) fn body_state(status: &ActiveStatusEffects) -> BodyState {
 }
 
 impl ActiveStatusEffects {
+    pub(crate) fn is_hiding(&self) -> bool {
+        self.buffs.iter().any(|buff| hides(buff).is_some())
+    }
+
     /// Takes away every buff that hides, or only those that end by moving.
     /// Returns their tokens.
     pub(crate) fn end_hiding(&mut self, only_still: bool) -> Vec<u32> {
@@ -342,10 +346,16 @@ impl Hiding<'_, '_> {
     /// body state in line with the buffs.
     fn settle(&mut self, fought: &HashSet<Entity>) {
         for (entity, identity, mut status, hidden, detector, attacking, moving, gm_hidden, invincible) in &mut self.players {
+            if status.ambush && !attacking {
+                status.ambush = false;
+            }
             if status.buffs.iter().all(|buff| buff.sight.is_none()) && hidden.is_none() && detector.is_none() {
                 continue;
             }
-            if status.buffs.iter().any(|buff| hides(buff).is_some()) {
+            if status.is_hiding() {
+                if attacking && !fought.contains(&entity) {
+                    status.ambush = true;
+                }
                 if attacking || fought.contains(&entity) || self.obstacles.forbid(entity, &status) {
                     end(entity, &mut status, false, &self.collector);
                 } else if moving {
