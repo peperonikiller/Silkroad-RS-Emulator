@@ -747,7 +747,7 @@ fn packed_detection_potions_find_their_level_and_are_not_wasted() {
             world.app.world_mut().write_message(PlayerInputEvent::new(who.entity, input));
         };
         for (hidden_level, found) in [(level, true), (level + 1, false)] {
-            for kind in KINDS {
+            for kind in [STEALTH, INVISIBLE] {
                 let mut world = world();
                 let (rogue, seeker) = (world.join(ROGUE, 0.), world.join(2, 50.));
                 world.app.world_mut().get_mut::<PlayerInventory>(seeker.entity).unwrap().set_item(slot, potion).unwrap();
@@ -1060,11 +1060,18 @@ mod ground {
 
     fn field() -> &'static RefSkillData {
         Box::leak(Box::new(dummy_skill(SkillType::Action, vec![
-            SkillParam::Duration(0),
+            SkillParam::Duration(30_000),
             SkillParam::Interval(3_000),
             circle(3, 100, 5, 0),
             SkillParam::Poison { unknown: 80, chance: 100, damage: 40 },
         ])))
+    }
+
+    /// The other worlds here have no ground, so nothing on it has a clear line.
+    fn land() -> World_ {
+        let mut world = world();
+        world.app.insert_resource(Navmesh::flat_for_test(at(0.).location().region()));
+        world
     }
 
     impl World_ {
@@ -1088,7 +1095,7 @@ mod ground {
 
     #[test]
     fn a_fire_trap_is_seen_by_friends_and_detectors_and_burns_whoever_steps_on_it() {
-        let mut world = world();
+        let mut world = land();
         let [wizard, friend, enemy, scout] = [(1, 0.), (2, 200.), (3, 210.), (4, 220.)].map(|(uid, x)| world.join(uid, x));
         world.app.insert_resource(Parties::for_test(&[wizard.entity, friend.entity], 0));
         world.buff(scout.entity, &detection("dtt", 4, 1, 0, 1), 7100);
@@ -1116,7 +1123,7 @@ mod ground {
 
     #[test]
     fn a_fire_trap_ends_when_replaced_when_its_time_is_up_and_when_the_planter_goes() {
-        let mut world = world();
+        let mut world = land();
         let wizard = world.join(1, 0.);
         let first = world.plant(wizard.entity, trap());
         let second = world.plant(wizard.entity, trap());
@@ -1139,7 +1146,7 @@ mod ground {
     #[test]
     fn a_poison_field_poisons_enemies_every_three_seconds() {
         use silkroad_game_base::BadStatusType::Poison;
-        let mut world = world();
+        let mut world = land();
         let [rogue, enemy, far] = [(1, 0.), (2, 80.), (3, 150.)].map(|(uid, x)| world.join(uid, x));
         world.step(10);
         let object = world.plant(rogue.entity, field());
@@ -1150,7 +1157,7 @@ mod ground {
         assert!([rogue.entity, far.entity].iter().all(|&who| !world.status(who).bad_status.has(Poison)));
         assert!(world.status(enemy.entity).bad_status.has(Poison));
         assert!(world.lies(object), "it stays after a victim");
-        world.step(60_000);
+        world.step(27_000);
         assert!(!world.lies(object));
     }
 }

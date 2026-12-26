@@ -107,10 +107,10 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
                     out.push((BadStatusType::Combustion, chance.min(100) as u8, strength(level), duration.max(10_000), 0));
                 }
             },
-            // Temptation of the bard. The data holds no duration.
+            // Temptation of the bard.
             SkillParam::Extension { ref tag, ref values } if tag == "ca" => {
                 if let [duration, chance, level] = values[..] {
-                    out.push((BadStatusType::Confusion, chance.min(100) as u8, strength(level), duration.max(10_000), 0));
+                    out.push((BadStatusType::Confusion, chance.min(100) as u8, strength(level), duration, 0));
                 }
             },
             SkillParam::Panic { duration, chance, level, .. } => {
