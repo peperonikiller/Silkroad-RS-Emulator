@@ -56,6 +56,24 @@ The server checks membership, role, level and waiting times in the database, rig
 
 When a deleted character is finally gone, its place is free. If it was the guardian, the assistant who joined first takes over. Without an assistant the academy closes.
 
+## Member list icons in iSRO 1.696
+
+The official client derives the member badge from the role and highest level. The
+rank mark in `ifapprenticeshipslot.txt` requests `interface/ifcommon/com_icon_level_%d.ddj`.
+
+| Role | Highest level | Icon number |
+| --- | --- | --- |
+| Apprentice | 1–10, 11–20, 21–30, 31+ | 1, 2, 3, 4 respectively |
+| Assistant | 40–49, 50+ | 5, 6 respectively |
+| Guardian | 60+ | 7 |
+
+Both inspected packs have only icons 1–6. A white square beside the Guardian
+name indicates a missing texture. The local repair fills only the absent
+`com_icon_level_7.ddj` with the same pack’s `com_honor_level_1.ddj` crown.
+This is a visual fallback. It grants no honor grade or buff. Keep the member
+fields in B470, 3C81 and 3C80 unchanged. Each separate client pack needs its own
+repair. Check the roster after a fresh start to avoid cached textures.
+
 ## Honor points
 
 - A graduate who joined below level 30 brings the guardian 40 minus the joining level, and each assistant a tenth of that. Each apprentice counts once.
