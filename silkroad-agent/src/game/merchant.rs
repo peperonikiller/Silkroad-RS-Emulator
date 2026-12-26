@@ -544,6 +544,26 @@ pub(super) mod tests {
     }
 
     #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn dismissed_wolves_pay_the_scroll_resale_price_without_buyback() {
+        let items = crate::world::packed_test_items();
+        for (id, price) in [(7488, 350_000), (10123, 0)] {
+            let (bag, keeper) = crate::game::companions::tests::shop_wolf(items.find_id(id).unwrap());
+            let mut draft = checkout::Draft::new(&bag, GoldPouch::new(9_832));
+            let active = Companions::default();
+            let reply = trade(
+                &mut draft, 2003,
+                InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 },
+                Some((Entity::PLACEHOLDER, &keeper, &active)),
+            ).unwrap();
+            assert!(matches!(reply, InventoryOperationResponseData::RemovedByServer { slot: 17, .. }));
+            assert_eq!(draft.gold.amount(), 9_832 + price);
+            assert!(draft.pet_sale.is_some());
+            assert!(buyback(&mut draft.inventory, &mut draft.gold, 0).is_err());
+        }
+    }
+
+    #[test]
     fn buyback_preserves_instance_and_does_not_consume_failed_requests() {
         let mut inv = PlayerInventory::for_test(18);
         let mut gold = GoldPouch::new(0);

@@ -281,6 +281,13 @@ pub(in crate::game) fn shop_pet() -> (PlayerInventory, PetKeeper) {
     (main_bag(&[(17, scroll())]), PetKeeper::new([pet()]))
 }
 
+pub(in crate::game) fn shop_wolf(reference: &'static RefItemData) -> (PlayerInventory, PetKeeper) {
+    use super::combat_tests::{wolf, wolf_scroll, WOLF};
+    let pet = Pet::new(WOLF, reference.common.ref_id, Kind::Attack, wolf(1), i64::MAX);
+    let scroll = Item { reference, ..wolf_scroll() };
+    (main_bag(&[(17, scroll)]), PetKeeper::new([pet]))
+}
+
 /// The scrolls of the real game data name their pet, its bag and its time.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]

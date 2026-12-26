@@ -53,6 +53,8 @@ A used pickup or attack pet scroll can be sold only with companions enabled, the
 
 An ordinary free sale takes a normal place in the five-item history. Buyback (`7168`) costs zero and still requires a free slot. Neither operation changes gold. The one-gold adjustment for repair restrictions applies only to positive prices. Transport cargo keeps its separate price checks.
 
+Eligible pet sales use the same per-unit resale field as other items. In the local 1.696 test, the Grey Wolf Summon Scroll (7488) paid 350,000 gold after dismissal. The White Wolf (10123) and Rabbit (10366) each paid zero. None appeared in buyback.
+
 At Balbardo, compare a Lacerta Bronze Staff (10960), bound HP potions (24610), ordinary HP potions (5) and a paid potion (7). Check the quoted price, wallet, stack, sale history and restored item. Try an unused rabbit scroll (10366) and a quest item (10128). Both must remain in the bag without changing the wallet or history. Try two used, dismissed rabbits, one empty and one carrying an item. Only the empty rabbit should disappear. Reconnect and verify the saved items and pet records.
 
 ### Saving purchases, sales, buyback and NPC repairs
