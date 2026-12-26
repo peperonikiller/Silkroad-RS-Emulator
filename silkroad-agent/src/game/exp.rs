@@ -179,6 +179,7 @@ pub(crate) fn receive_experience(
     mut level_up_events: MessageWriter<LevelUpEvent>,
     mut query: Query<(&mut Leveled, &mut Experienced, &mut SP, Option<&Boosters>)>,
     config: Res<GameConfig>,
+    mut training: Option<ResMut<crate::game::academy::training::Training>>,
 ) {
     let now = current_unix_ms();
     for event in experience_events.read() {
@@ -191,12 +192,21 @@ pub(crate) fn receive_experience(
             _ => points,
         };
 
+        let exp = raise(Kind::Experience, event.exp);
+        // The buff of an academy counts monsters. At the highest level it is kept.
+        let shared = match &mut training {
+            Some(training) if event.source.is_some() && level.current_level() < config.max_level => {
+                training.hunted(event.target.0, event.exp)
+            },
+            _ => 0,
+        };
+
         apply_gain(
             &mut level,
             &mut experienced,
             &mut sp,
             config.max_level,
-            raise(Kind::Experience, event.exp),
+            exp.saturating_add(shared),
             raise(Kind::SkillExperience, event.sp),
             event.source,
             |level| {

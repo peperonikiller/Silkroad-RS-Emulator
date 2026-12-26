@@ -136,6 +136,8 @@ pub(in crate::game) struct Draft {
     /// Character progress that changes together with the bag and gold.
     pub(in crate::game) progress: Option<Progress>,
     pub bill: Option<Bill>,
+    /// Honor points of the character.
+    pub honor: u32,
     /// Already part of the change in gold.
     pub tax: Option<crate::game::fortress::Tax>,
 }
@@ -261,6 +263,7 @@ impl Draft {
             guild: None,
             progress: None,
             bill: None,
+            honor: 0,
             tax: None,
             pet_sale: None,
         }
@@ -333,6 +336,7 @@ struct Commit {
     storage: Option<StorageEdit>,
     vault: Vault,
     bill: Option<Bill>,
+    honor: u32,
     tax: Option<crate::game::fortress::Tax>,
     slots: Vec<i16>,
     expected: Vec<ExpectedItem>,
@@ -400,6 +404,7 @@ impl Commit {
                 None => Vault::Account(account),
             },
             bill: draft.bill,
+            honor: draft.honor,
             tax: draft.tax,
             slots: bag,
             expected: slots.into_values().flatten().collect(),
@@ -429,6 +434,13 @@ impl Commit {
         if let Some(bill) = self.bill {
             // First, because every guild command takes this lock before a character.
             if !spend(&mut tx, bill, self.character as i32).await? {
+                tx.rollback().await?;
+                return Ok(Outcome::RolledBack);
+            }
+        }
+        if self.honor > 0 {
+            // Academies are locked before a character in the same way.
+            if !crate::game::academy::spend_honor(&mut tx, self.character as i32, self.honor).await? {
                 tx.rollback().await?;
                 return Ok(Outcome::RolledBack);
             }
@@ -615,6 +627,7 @@ pub(crate) fn finish(
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut cmd: Commands,
     mut spent: Option<ResMut<Spent>>,
+    mut honor: Option<ResMut<crate::game::academy::HonorSpent>>,
 ) {
     for i in (0..pending.0.len()).rev() {
         let job = &mut pending.0[i];
@@ -702,6 +715,9 @@ pub(crate) fn finish(
                 }
                 if let Some(mut player) = player {
                     receipt.start_cooldown(&mut player.timers, time.elapsed());
+                    if let Some(honor) = honor.as_mut().filter(|_| draft.honor > 0) {
+                        honor.0.push((player.character.id, draft.honor));
+                    }
                 }
                 if let Some(client) = client {
                     for packet in draft.debits {

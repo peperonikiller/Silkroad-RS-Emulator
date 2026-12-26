@@ -67,7 +67,8 @@ pub(super) enum Command {
     },
     Leave,
     Ban { name: String },
-    Graduate { level: u8 },
+    /// With the evaluation of the guardian, from 0 to 4.
+    Graduate { level: u8, rating: u8 },
     /// The live level when the member is online.
     ForceGraduate { name: String, level: Option<u8> },
     Notice(AcademyNotice),
@@ -129,11 +130,33 @@ pub(super) async fn execute(db: &mut PgConnection, actor: u32, command: Command,
     Ok(report)
 }
 
+/// Everything that changes an academy waits here first.
+pub(super) async fn lock(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *db).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(db).await?;
+    Ok(())
+}
+
+/// Take the honor points for a purchase. False means that nothing was changed.
+pub(crate) async fn spend_honor(db: &mut PgConnection, character: i32, points: u32) -> Result<bool, sqlx::Error> {
+    lock(db).await?;
+    let academy: Option<i32> = sqlx::query_scalar(
+        "UPDATE local_academy_standing s SET honor=s.honor-$2 FROM local_academy_member m
+          WHERE s.character_id=$1 AND m.character_id=s.character_id AND s.honor>=$2 RETURNING m.academy_id",
+    )
+    .bind(character)
+    .bind(points as i32)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(academy) = academy else { return Ok(false) };
+    grown(db, academy as u32).await?;
+    Ok(true)
+}
+
 /// Lock, then settle what deleted characters left behind. Also returns the
 /// academies that this changed.
 async fn prepare(db: &mut PgConnection) -> Result<(Report, Vec<u32>), sqlx::Error> {
-    sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *db).await?;
-    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *db).await?;
+    lock(db).await?;
     let rows: Vec<(i32, String, Option<i32>)> =
         sqlx::query_as("SELECT affected,outcome,person FROM local_academy_succession()").fetch_all(&mut *db).await?;
     let mut report = Report::default();
@@ -270,6 +293,13 @@ async fn apply(
             if !own.settled {
                 return refuse(reason::LEAVING_LOCKED);
             }
+            if own.role == AcademyRole::Assistant {
+                sqlx::query("UPDATE local_academy_standing SET honor=greatest(honor-$2,0) WHERE character_id=$1")
+                    .bind(actor as i32)
+                    .bind(ASSISTANT_LEAVING_COST)
+                    .execute(&mut *db)
+                    .await?;
+            }
             remove(db, own.academy, actor).await?;
             sqlx::query(
                 "INSERT INTO local_academy_wait(character_id,may_join) VALUES($1,now()+make_interval(hours=>$2))
@@ -282,15 +312,15 @@ async fn apply(
             report.exits.push((actor, Exit::Left));
             return Ok(Ok(Some(own.academy)));
         },
-        Command::Graduate { level } => {
+        Command::Graduate { level, rating } => {
             let Some(own) = place_of(db, actor).await? else { return refuse(reason::NOT_A_MEMBER) };
             match graduation_level(own.role) {
                 None => return refuse(reason::FAILED),
                 Some(needed) if level.max(own.max_level) < needed => return refuse(reason::GRADUATION_LEVEL),
                 Some(_) => {},
             }
-            if rewards && own.role == AcademyRole::Apprentice {
-                report.reward = graduate(db, own.academy, actor).await?;
+            if own.role == AcademyRole::Apprentice {
+                report.reward = graduate(db, own.academy, actor, rating, rewards).await?;
             }
             remove(db, own.academy, actor).await?;
             report.exits.push((actor, Exit::Graduated { forced: false }));
@@ -330,8 +360,9 @@ async fn apply(
             if graduation_level(place.role).is_none_or(|needed| level <= needed) {
                 return refuse(reason::FORCE_LEVEL);
             }
-            if rewards && place.role == AcademyRole::Apprentice {
-                report.reward = graduate(db, own, target).await?;
+            if place.role == AcademyRole::Apprentice {
+                // Nobody has evaluated the guardian.
+                report.reward = graduate(db, own, target, 0, rewards).await?;
             }
             remove(db, own, target).await?;
             report.exits.push((target, Exit::Graduated { forced: true }));
@@ -385,6 +416,15 @@ async fn apply(
             .bind(FOUNDING_DAYS)
             .execute(&mut *db)
             .await?;
+            // The guide: "your honor grade and honor point will be reseted".
+            sqlx::query("UPDATE local_academy_standing SET honor=0,evaluation=0 WHERE character_id=$1")
+                .bind(actor as i32)
+                .execute(&mut *db)
+                .await?;
+            sqlx::query("DELETE FROM local_academy_ranking WHERE character_id=$1")
+                .bind(actor as i32)
+                .execute(&mut *db)
+                .await?;
             report.closed.push(own);
         },
         Command::Look | Command::Leave | Command::Graduate { .. } => {},
@@ -394,7 +434,14 @@ async fn apply(
 
 // The same transaction holds the roster lock, grants Honor, records pending
 // XP and removes the seat. A retry can never publish the award a second time.
-async fn graduate(db: &mut PgConnection, academy: u32, apprentice: u32) -> Result<Option<u32>, sqlx::Error> {
+// Without `xp`, a local test aid, the result is always `None`.
+async fn graduate(
+    db: &mut PgConnection,
+    academy: u32,
+    apprentice: u32,
+    rating: u8,
+    xp: bool,
+) -> Result<Option<u32>, sqlx::Error> {
     let result: Option<(i32, Option<i16>)> = sqlx::query_as(
         "INSERT INTO local_academy_graduation(apprentice, guardian, entry_level, pending_xp)
          SELECT a.character_id,g.character_id,a.entry_level,$3
@@ -404,26 +451,51 @@ async fn graduate(db: &mut PgConnection, academy: u32, apprentice: u32) -> Resul
     )
     .bind(academy as i32)
     .bind(apprentice as i32)
-    .bind(super::graduation::GRADUATION_XP as i32)
+    .bind(if xp { super::graduation::GRADUATION_XP as i32 } else { 0 })
     .fetch_optional(&mut *db)
     .await?;
     let Some((guardian, entry)) = result else { return Ok(None) };
+    standing(db, guardian, 0, rating.into(), 1).await?;
     // No inferred Honor for seats predating recorded enrollment levels.
     if let Some(level) = entry.filter(|level| *level < 30) {
         let points = 40_i16 - level;
-        sqlx::query(
+        let granted: Vec<(i32, i16)> = sqlx::query_as(
             "INSERT INTO local_academy_honor(apprentice,recipient,points)
              SELECT $1,character_id,CASE WHEN character_id=$2 THEN $3::smallint ELSE $3::smallint/10 END
-             FROM local_academy_member WHERE academy_id=$4 AND role IN (0,1)",
+             FROM local_academy_member WHERE academy_id=$4 AND role IN (0,1) RETURNING recipient,points",
         )
         .bind(apprentice as i32)
         .bind(guardian)
         .bind(points)
         .bind(academy as i32)
-        .execute(db)
+        .fetch_all(&mut *db)
         .await?;
+        for (recipient, points) in granted {
+            standing(db, recipient, points.into(), 0, 0).await?;
+        }
     }
-    Ok(Some(apprentice))
+    Ok(xp.then_some(apprentice))
+}
+
+async fn standing(
+    db: &mut PgConnection,
+    character: i32,
+    honor: i32,
+    evaluation: i32,
+    graduates: i32,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO local_academy_standing AS s(character_id,honor,evaluation,graduates) VALUES($1,$2,$3,$4)
+         ON CONFLICT(character_id) DO UPDATE SET honor=s.honor+excluded.honor,
+           evaluation=s.evaluation+excluded.evaluation,graduates=s.graduates+excluded.graduates",
+    )
+    .bind(character)
+    .bind(honor)
+    .bind(evaluation)
+    .bind(graduates)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 async fn list(db: &mut PgConnection, academy: u32, wanted: Option<Recruiting>) -> Result<(), sqlx::Error> {
@@ -576,7 +648,7 @@ pub(super) async fn try_found(
 }
 
 type AcademyRow = (i32, i32, DateTime<Utc>, String, String, Option<i16>, String);
-type SeatRow = (i32, i32, String, i32, i16, i16, i16, DateTime<Utc>, Option<i16>, i64, i64);
+type SeatRow = (i32, i32, String, i32, i16, i16, i16, DateTime<Utc>, Option<i16>, i32, i32);
 
 async fn load(db: &mut PgConnection, ids: &[u32]) -> Result<Vec<Group>, sqlx::Error> {
     if ids.is_empty() {
@@ -591,9 +663,9 @@ async fn load(db: &mut PgConnection, ids: &[u32]) -> Result<Vec<Group>, sqlx::Er
     .await?;
     let seats: Vec<SeatRow> = sqlx::query_as(
         "SELECT m.academy_id,c.id,c.charname,c.character_type::int,m.role,c.level,c.max_level,m.joined,m.entry_level,
-                (SELECT coalesce(sum(points),0) FROM local_academy_honor WHERE recipient=c.id),
-                (SELECT count(*) FROM local_academy_graduation WHERE guardian=c.id)
+                coalesce(s.honor,0),coalesce(s.graduates,0)
            FROM local_academy_member m JOIN characters c ON c.id=m.character_id
+           LEFT JOIN local_academy_standing s ON s.character_id=c.id
           WHERE m.academy_id=ANY($1) ORDER BY m.role=0 DESC,m.joined,c.id",
     )
     .bind(&ids)
@@ -619,8 +691,8 @@ async fn load(db: &mut PgConnection, ids: &[u32]) -> Result<Vec<Group>, sqlx::Er
                     max_level: *max_level as u8,
                     joined: *joined,
                     entry: entry.unwrap_or_default() as u8,
-                    honor: u32::try_from(*points).unwrap_or(u32::MAX),
-                    graduates: u32::try_from(*graduates).unwrap_or(u32::MAX),
+                    honor: *points as u32,
+                    graduates: *graduates as u32,
                 })
                 .collect(),
         })

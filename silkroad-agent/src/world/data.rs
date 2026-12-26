@@ -139,6 +139,11 @@ impl WorldData {
             .and_then(|shops| shops.get(&(npc_ref_id, tab, slot)))
     }
 
+    pub(crate) fn sells_honor_goods(npc_ref_id: u32) -> bool {
+        let sells = |(&(npc, ..), offer): (&(u32, u8, u8), &ShopOffer)| npc == npc_ref_id && offer.honor_points > 0;
+        NPC_SHOP_ITEMS.get().is_some_and(|shops| shops.iter().any(sells))
+    }
+
     pub fn has_npc_shop(ref_id: u32) -> bool {
         SHOP_NPCS
             .get()

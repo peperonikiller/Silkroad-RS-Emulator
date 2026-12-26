@@ -1,5 +1,6 @@
-//! Explicit local leaderboard fixture. No player input or changes to the Honor ledger.
-use super::Academies;
+//! The buffs of ranked guardians. A local leaderboard file can stand in for
+//! the daily ranking, without any change to the Honor ledger.
+use super::{ranking::Ranking, Academies};
 use crate::{
     comp::{
         player::Player,
@@ -80,7 +81,17 @@ pub(crate) fn damage(amount: u32, attacker: Option<&ActiveStatusEffects>, target
     (u64::from(amount) * out * incoming / 10000).min(u64::from(u32::MAX)) as u32
 }
 
-fn buff(id: u32, token: u32) -> ActiveSkillBuff {
+/// The buff lasts until the next ranking has been read. Then it starts again.
+fn until_next_ranking(now: chrono::NaiveTime) -> u32 {
+    use chrono::Timelike;
+    (86_400 - now.num_seconds_from_midnight() + 120) * 1000
+}
+
+/// Read the ranking from configs/local-honor-test.txt.
+#[derive(Resource)]
+pub(super) struct Fixture(pub bool);
+
+fn buff(id: u32, token: u32, remaining_ms: u32) -> ActiveSkillBuff {
     let mut mods = silkroad_game_base::CombatStatModifiers::default();
     if id == SILVER {
         mods.speed_pct = 20.0;
@@ -91,7 +102,7 @@ fn buff(id: u32, token: u32) -> ActiveSkillBuff {
         token,
         origin: Default::default(),
         buff_interference: 0,
-        remaining_ms: 86_400_000,
+        remaining_ms,
         mods,
         imbue_min: 0,
         imbue_max: 0,
@@ -108,6 +119,9 @@ pub(super) fn sync(
     time: Res<Time>,
     mut next: Local<std::time::Duration>,
     directory: Res<Academies>,
+    fixture: Res<Fixture>,
+    ranking: Res<Ranking>,
+    config: Res<crate::config::GameConfig>,
     ids: Res<ActionIdCounter>,
     updates: Res<SynchronizationCollector>,
     mut guardians: Query<(
@@ -122,19 +136,22 @@ pub(super) fn sync(
         return;
     }
     *next = time.elapsed() + std::time::Duration::from_secs(1);
-    let trial = std::fs::read_to_string("configs/local-honor-test.txt")
-        .ok()
-        .and_then(|v| parse(&v));
+    let trial = fixture
+        .0
+        .then(|| std::fs::read_to_string("configs/local-honor-test.txt").ok().and_then(|v| parse(&v)))
+        .flatten();
+    let remaining = until_next_ranking(chrono::Local::now().time());
     for (entity, actor, player, hp, mut status) in &mut guardians {
-        let rank = trial
-            .as_ref()
-            .filter(|t| {
-                t.guardian == player.character.id as u32
-                    && directory.led_by(player.character.id).is_ok_and(|group| group.id == t.academy)
-                    && !hp.is_dead()
-                    && player.character.state == silkroad_game_base::SpawningState::Finished
-            })
-            .map_or(0, |t| t.rank);
+        let character = player.character.id;
+        let ready = !hp.is_dead() && player.character.state == silkroad_game_base::SpawningState::Finished;
+        let academy = directory.led_by(character).ok().filter(|_| ready && config.systems.academy).map(|group| group.id);
+        let rank = match (academy, fixture.0) {
+            (None, _) => 0,
+            (Some(academy), true) => {
+                trial.as_ref().filter(|t| t.guardian == character && t.academy == academy).map_or(0, |t| t.rank)
+            },
+            (Some(_), false) => ranking.rank_of(character),
+        };
         let desired = skills(rank);
         for id in SKILLS {
             let existing = status
@@ -145,10 +162,10 @@ pub(super) fn sync(
                 (Some(i), false) => {
                     let token = status.buffs.remove(i).token;
                     updates.send_update(Update::update_all(entity, SingleBuffRemoved { count: 1, token }));
-                    tracing::info!(rank, id, "Local Honor removed");
+                    tracing::info!(rank, id, "Honor buff removed");
                 },
                 (None, true) => {
-                    let effect = buff(id, ids.next());
+                    let effect = buff(id, ids.next(), remaining);
                     let packet = TimedItemBuffAdded {
                         entity: actor.unique_id,
                         skill_id: id,
@@ -158,7 +175,7 @@ pub(super) fn sync(
                     };
                     status.buffs.push(effect);
                     updates.send_update(Update::update_all(entity, packet));
-                    tracing::info!(rank, id, "Local Honor granted");
+                    tracing::info!(rank, id, "Honor buff granted");
                 },
                 _ => {},
             }
@@ -198,7 +215,7 @@ mod tests {
     fn honor_effects_and_removal() {
         let mut status = ActiveStatusEffects::default();
         for id in skills(1) {
-            status.buffs.push(buff(*id, *id));
+            status.buffs.push(buff(*id, *id, 86_400_000));
         }
         assert_eq!(damage(1000, Some(&status), None), 1050);
         assert_eq!(damage(1000, None, Some(&status)), 950);
@@ -222,7 +239,7 @@ mod tests {
         ] {
             let mut status = ActiveStatusEffects::default();
             for id in skills(rank) {
-                status.buffs.push(buff(*id, *id));
+                status.buffs.push(buff(*id, *id, 86_400_000));
             }
             let stats = crate::game::combat_stats::compute_player_combat_stats(60, &points, None, None, Some(&status));
             assert_eq!(stats.hit_rate, hit);

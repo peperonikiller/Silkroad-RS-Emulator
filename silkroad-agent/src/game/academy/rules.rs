@@ -8,6 +8,11 @@ pub(super) const FOUNDING_LEVEL: u8 = 60;
 pub(super) const FOUNDING_DAYS: i32 = 7;
 pub(super) const APPRENTICE_REJOIN_HOURS: i32 = 24;
 pub(super) const ASSISTANT_REJOIN_HOURS: i32 = 72;
+/// Honor points that an assistant loses by leaving.
+pub(super) const ASSISTANT_LEAVING_COST: i32 = 10;
+/// The best of the five answers in the evaluation window. The answer is also
+/// the number of evaluation points, which is a local choice.
+pub(super) const BEST_RATING: u8 = 4;
 /// The edit field of the client takes no more.
 pub(super) const RECRUIT_TEXT_LIMIT: usize = 50;
 /// Local choices, in characters.
