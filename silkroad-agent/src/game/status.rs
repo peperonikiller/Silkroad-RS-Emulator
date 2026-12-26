@@ -256,6 +256,26 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
                     mods.reflect = Some(Reflection { chance, physical, magical, radius });
                 }
             },
+            // The price of a stance. The client prints "Decrease ... %d%%" for each.
+            SkillParam::Extension { ref tag, ref values } if matches!(tag.as_str(), "pmdp" | "pmdg" | "pmhp") => {
+                if let [_, first, second, ..] = values[..] {
+                    let (first, second) = (first.min(100) as f32, second.min(100) as f32);
+                    match tag.as_str() {
+                        "pmdp" => { mods.phy_def_pct -= first; mods.mag_def_pct -= second; },
+                        "pmdg" => { mods.phy_atk_pct -= first; mods.mag_atk_pct -= second; },
+                        // The first number would be points. No skill uses it.
+                        _ => mods.max_hp_loss_pct = mods.max_hp_loss_pct.max(second),
+                    }
+                }
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "dcri" => {
+                mods.critical_evasion += values.first().copied().unwrap_or_default() as f32;
+            },
+            // What the first number (1 or 3) means is unknown. The client prints only the level.
+            SkillParam::Extension { ref tag, ref values } if tag == "pola" => {
+                mods.quiet_level = mods.quiet_level.max(values.get(1).copied().unwrap_or_default());
+            },
+            SkillParam::IncreaseTaunt { aggro_percent, .. } => mods.threat_pct += f32::from(aggro_percent),
             SkillParam::Real { buff_interference: mask, chance: percent, level } => {
                 mods.resistance = Some(StateResistance { mask, percent, level });
             },

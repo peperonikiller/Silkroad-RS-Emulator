@@ -35,6 +35,24 @@ impl DamageReceiver {
         }
     }
 
+    /// A taunt makes `source` more hated without any damage.
+    pub(crate) fn provoke(&mut self, source: u32, amount: u64) {
+        if amount > 0 {
+            let score = self.threat_scores.entry(source).or_default();
+            *score = score.saturating_add(amount);
+        }
+    }
+
+    /// Whoever is no longer hated at all is forgotten. The share of the kill stays.
+    pub(crate) fn calm(&mut self, source: u32, amount: u64) {
+        if let Some(score) = self.threat_scores.get_mut(&source) {
+            *score = score.saturating_sub(amount);
+            if *score == 0 {
+                self.threat_scores.remove(&source);
+            }
+        }
+    }
+
     /// Moves threat to somebody who did no damage. The share of the kill stays.
     pub(crate) fn move_threat(&mut self, from: u32, to: u32, amount: u64) {
         let Some(score) = self.threat_scores.get_mut(&from) else { return };

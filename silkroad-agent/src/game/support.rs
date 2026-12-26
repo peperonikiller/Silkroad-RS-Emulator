@@ -174,7 +174,8 @@ impl Cast {
             }
             return;
         }
-        let cycle = Cycle::new(skill);
+        let weapon = actors.get(actor).map_or((0, 0), |row| super::super::hostility::weapon_heal(skill, row.7));
+        let cycle = Cycle::new(skill, weapon);
         let cure = Cure::of_skill(skill);
         let timed = skill
             .params
@@ -204,12 +205,12 @@ impl Cast {
                         let points = |flat, pct, max| {
                             (u64::from(Restore::points(flat, pct, max)) * u64::from(scale) / 100) as u32
                         };
-                        let h = points(hp_abs, hp_percentage, hp.max_health);
+                        let h = points(hp_abs.saturating_add(weapon.0), hp_percentage, hp.max_health);
                         if h > 0 {
                             hp.regenerate(toggles::heal_received(&status, h));
                         }
                         if let Some(m) = mp.as_mut() {
-                            let gain = points(mp_abs, mp_percentage, m.max_mana);
+                            let gain = points(mp_abs.saturating_add(weapon.1), mp_percentage, m.max_mana);
                             if gain > 0 {
                                 m.regenerate(gain);
                             }
@@ -469,12 +470,12 @@ mod tests {
         assert_eq!((buff.mods.speed_pct, buff.remaining_ms), (20., 600000));
         let party_heal = skills.find_id(10139).unwrap();
         assert_eq!(area(party_heal), Some((250, 8, 0)));
-        assert!(Cycle::new(party_heal).is_none());
+        assert!(Cycle::new(party_heal, (0, 0)).is_none());
         let direct = skills.find_id(10047).unwrap();
         assert!(permitted(&direct.target, direct.requires_target, false, false));
         assert_eq!(area(direct), None);
         let regen = skills.find_id(10173).unwrap();
-        assert!(Cycle::new(regen).is_some());
+        assert!(Cycle::new(regen, (0, 0)).is_some());
         let mut status = ActiveStatusEffects::default();
         let original = build_skill_buff(regen, 53, 500, 500);
         assert_eq!(original.remaining_ms, 16000);

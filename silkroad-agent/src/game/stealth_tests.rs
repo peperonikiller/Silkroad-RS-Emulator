@@ -113,6 +113,7 @@ fn world() -> World_ {
     app.init_resource::<super::super::mounts::Rides>();
     crate::chat::install_for_test(&mut app);
     install(&mut app);
+    super::super::hostility::install(&mut app);
     World_ { app, _runtime: runtime }
 }
 

@@ -51,6 +51,14 @@ pub struct CombatStatModifiers {
     pub mp_saving_pct: f32,
     /// Skills heal this much more HP (`rhru`).
     pub heal_received_pct: f32,
+    /// Part of the most HP that a stance costs (`pmhp`).
+    pub max_hp_loss_pct: f32,
+    /// Lowers the critical chance of an attacker (`dcri`), as the option of the equipment does.
+    pub critical_evasion: f32,
+    /// Everything this fighter does makes monsters this much angrier (`tnt2` of a buff).
+    pub threat_pct: f32,
+    /// Monsters up to this level do not start a fight (`pola`).
+    pub quiet_level: u32,
     pub reflect: Option<Reflection>,
     pub resistance: Option<StateResistance>,
 }
