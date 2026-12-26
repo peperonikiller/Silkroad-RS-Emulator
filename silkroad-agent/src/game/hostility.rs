@@ -8,7 +8,7 @@ use crate::{
     comp::{monster::Monster, player::Player, pos::Position, status::ActiveStatusEffects, EntityReference, GameEntity, Health},
     event::{DamageOrigin, DamageReceiveEvent},
     ext::{ActionIdCounter, Navmesh},
-    game::{free_pvp::Fighters, recovery::Recovery},
+    game::{free_pvp::Fighters, recovery::Recovery, training::Venom},
     sync::SynchronizationCollector,
     world::{monster_data::is_town, WorldData},
 };
@@ -31,8 +31,15 @@ fn share(percent: Option<u32>, attack: f32) -> u64 {
     (f64::from(percent.unwrap_or(0)) * f64::from(attack.max(0.0)) / 100.0).round() as u64
 }
 
+/// HP and MP that a heal of this caster gives, without the shares of the target.
+pub(crate) fn heal_amount(skill: &RefSkillData, caster: Option<&ActiveStatusEffects>, hp: u32, mp: u32) -> (u32, u32) {
+    let Some(caster) = caster else { return (hp, mp) };
+    let weapon = weapon_heal(skill, caster);
+    (super::training::heal(caster, skill, hp.saturating_add(weapon.0)), mp.saturating_add(weapon.1))
+}
+
 /// HP and MP that a heal gains from the weapon (`mwhh`, `mwmh`: "Weapon Magical Attack %d%%").
-pub(crate) fn weapon_heal(skill: &RefSkillData, caster: &ActiveStatusEffects) -> (u32, u32) {
+fn weapon_heal(skill: &RefSkillData, caster: &ActiveStatusEffects) -> (u32, u32) {
     let hp = skill.params.iter().find_map(|param| match *param {
         SkillParam::MWHH(percent) => Some(u32::from(percent)),
         _ => None,
@@ -167,10 +174,11 @@ fn strike(
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.unique_id.cmp(&b.1.unique_id)));
         // The chosen victim is one of those that the number allows.
         near.truncate(field.limit - usize::from(cast.center != caster));
+        let venom = victims.get(caster).map_or_else(|_| default(), |row| Venom::of(row.4, cast.skill));
         for (_, identity, entity) in near {
             let Ok((.., health, mut status, monster)) = victims.get_mut(entity) else { continue };
             let max_health = health.max_health;
-            afflict(cast.skill, cast.caster.1.unique_id, (entity, identity.unique_id), !monster, max_health, &mut status, &ids, &collector);
+            afflict(cast.skill, cast.caster.1.unique_id, (entity, identity.unique_id), !monster, max_health, venom, &mut status, &ids, &collector);
             damage.write(debuff_threat(cast.caster, EntityReference(entity, identity), cast.skill, cast.instance));
         }
     }

@@ -128,18 +128,16 @@ pub(crate) fn is_timed_curse(skill: &RefSkillData) -> bool {
     skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "thrd" || tag == "terd"))
 }
 
-/// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
-/// Returns true if the target's BadStatus bitmask changed.
-pub(crate) fn roll_and_apply_debuffs(
+/// Rolls each state of `states`, which come from `skill`.
+pub(crate) fn roll_states(
+    states: Vec<(BadStatusType, u8, u8, u32, u32)>,
     skill: &RefSkillData,
-    attacker_imbue: Option<&ActiveSkillBuff>,
     source_uid: u32,
     target_status: &mut ActiveStatusEffects,
 ) -> bool {
     let mut rng = rand::rng();
     let mut changed = false;
-
-    for (kind, chance, level, duration_ms, dot_damage) in extract_skill_debuffs(skill) {
+    for (kind, chance, level, duration_ms, dot_damage) in states {
         let chance = target_status.resisted_chance(kind, level, chance);
         let duration_ms = target_status.equipment.duration(kind, duration_ms);
         if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
@@ -152,6 +150,19 @@ pub(crate) fn roll_and_apply_debuffs(
             target_status.bad_status.set_amount(kind, curse_amount(skill, kind));
         }
     }
+    changed
+}
+
+/// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
+/// Returns true if the target's BadStatus bitmask changed.
+pub(crate) fn roll_and_apply_debuffs(
+    skill: &RefSkillData,
+    attacker_imbue: Option<&ActiveSkillBuff>,
+    source_uid: u32,
+    target_status: &mut ActiveStatusEffects,
+) -> bool {
+    let mut rng = rand::rng();
+    let mut changed = roll_states(extract_skill_debuffs(skill), skill, source_uid, target_status);
 
     if let Some(imbue) = attacker_imbue {
         for &(kind, chance, level, duration_ms, dot_damage) in &imbue.imbue_states {

@@ -92,7 +92,7 @@ pub(crate) fn handle_damage(
             *id == damage_event.primary.1 && !hp.is_dead()
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
-        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper) = {
+        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper, longer) = {
             let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill)) =
                 entities.get(damage_event.source.0)
             else {
@@ -108,6 +108,7 @@ pub(crate) fn handle_damage(
                     .filter_map(|(partner, effect)| Some((partner, entities.get(partner).ok()?.5.unique_id, effect)))
                     .collect::<Vec<_>>(),
                 super::hostility::Temper::of(damage_event, attacker_status),
+                super::training::longer(attacker_status, damage_event.attack.skill),
             )
         };
 
@@ -257,7 +258,7 @@ pub(crate) fn handle_damage(
         }
 
         if !indirect && !health.is_dead() && total_applied>0 && attacker_has_client {
-            pulses.damage(time.elapsed(),damage_event);
+            pulses.damage(time.elapsed(),damage_event,longer);
         }
         // 3. Record total damage + threat (for 1.15x aggro switching and EXP share)
         // A fight between players costs neither side any item condition.
@@ -436,6 +437,7 @@ pub(crate) fn handle_damage(
         if !indirect && !secondary && attacker_is_player {
             if let Ok((_, _, _, _, mut status, ..)) = entities.get_mut(damage_event.source.0) {
                 super::toggles::attacked_somebody(damage_event.source.0, &mut status, &collector);
+                status.ambush = false;
             }
         }
         // Bard damage transfer only credits actual HP loss, excluding overkill and shields.

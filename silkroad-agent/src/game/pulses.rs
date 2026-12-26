@@ -22,6 +22,15 @@ fn schedule(s: &RefSkillData) -> Option<(Duration, u32)> {
     let n = duration.checked_div(step)?;
     (n > 0).then(|| (Duration::from_millis(step.into()), n))
 }
+/// Recovery Division: every step goes to the weakest member in this radius.
+pub(super) fn seeks_weakest(skill: &RefSkillData) -> Option<u16> {
+    schedule(skill)?;
+    let seeks = skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "eshp"));
+    skill.params.iter().find_map(|p| match *p {
+        SkillParam::AOE { area_size, .. } if seeks && area_size > 0 => Some(area_size),
+        _ => None,
+    })
+}
 pub(super) struct Cycle {
     step: Duration,
     ticks: u32,
@@ -29,12 +38,12 @@ pub(super) struct Cycle {
     skill: &'static RefSkillData,
 }
 impl Cycle {
-    /// `weapon` is what the weapon of the caster adds to HP and MP each time.
-    pub fn new(skill: &'static RefSkillData, weapon: (u32, u32)) -> Option<Self> {
+    /// `healed` is the HP and MP of each step, with what the caster adds.
+    pub fn new(skill: &'static RefSkillData, healed: (u32, u32)) -> Option<Self> {
         let (step, ticks) = schedule(skill)?;
         let amount = skill.params.iter().find_map(|p| match *p {
-            SkillParam::Heal { hp_abs, hp_percentage, mp_abs, mp_percentage } =>
-                Some(Restore(hp_abs.saturating_add(weapon.0), hp_percentage, mp_abs.saturating_add(weapon.1), mp_percentage)),
+            SkillParam::Heal { hp_percentage, mp_percentage, .. } =>
+                Some(Restore(healed.0, hp_percentage, healed.1, mp_percentage)),
             _ => None,
         })?;
         Some(Self { step, ticks, skill, amount })
@@ -54,12 +63,14 @@ struct Pulse {
 #[derive(Resource, Default)]
 pub(super) struct Pulses(HashMap<(Entity, Entity, u32), Pulse>);
 impl Pulses {
-    pub fn damage(&mut self, now: Duration, d: &DamageReceiveEvent) {
+    /// `longer` is the percent of time that the passive of the warlock adds.
+    pub fn damage(&mut self, now: Duration, d: &DamageReceiveEvent, longer: u32) {
         let skill = d.attack.skill;
         if !skill.id.starts_with("SKILL_EU_WARLOCK_") {
             return;
         }
         let Some((step, n)) = schedule(skill) else { return };
+        let n = n.saturating_add(n.saturating_mul(longer) / 100);
         if n < 2 {
             return;
         }
@@ -118,6 +129,7 @@ pub(super) fn tick(
         (Without<Dead>, Without<super::recovery::Recovery>),
     >,
     fighters: super::free_pvp::Fighters,
+    (parties, nav): (Res<super::party::Parties>, Res<crate::ext::Navmesh>),
     mut out: MessageWriter<DamageReceiveEvent>,
 ) {
     let now = time.elapsed();
@@ -149,6 +161,21 @@ pub(super) fn tick(
                 p.left -= ticks;
                 if !player {
                     return false;
+                }
+                if ticks == 0 {
+                    return p.left > 0;
+                }
+                if let Some(radius) = seeks_weakest(p.skill) {
+                    let center = *to;
+                    let group = parties.members(target).unwrap_or(std::slice::from_ref(&target));
+                    let weakest = super::action::support::select_members(group, target, radius, 1, 0, true, |member| {
+                        let (_, hp, _, place, true, ..) = q.get(member).ok()? else { return None };
+                        (member == target || nav.clear_segment(&center, place, |_| true))
+                            .then(|| (center.distance_to(place), hp.current_health, hp.max_health))
+                    });
+                    let Some(&(member, _)) = weakest.first() else { return p.left > 0 };
+                    let Ok(row) = q.get_mut(member) else { return p.left > 0 };
+                    (_, hp, mp, _, _, _, status) = row;
                 }
                 let gain = |flat, pct, max| {
                     ((u64::from(Restore::points(flat, pct, max)) * u64::from(scale) * u64::from(ticks)) / 100)
@@ -271,6 +298,7 @@ pub(super) fn auras(
                     _ => {},
                 }
             }
+            amount = amount.saturating_add(super::training::chaos(status, skill));
             if amount == 0 || crossings(duration, buff.remaining_ms, dt, step) == 0 {
                 continue;
             }
