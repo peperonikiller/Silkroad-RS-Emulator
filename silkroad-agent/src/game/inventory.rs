@@ -1943,6 +1943,25 @@ mod item_use_tests {
         let rows: Vec<(i32, i16)> = sqlx::query_as("SELECT character_id, amount FROM pg_temp.character_items")
             .fetch_all(&pool).await?;
         assert_eq!(rows, [(2, 2)]);
+
+        // Legacy grants can store zero for a consumable with no durability field.
+        sqlx::query("UPDATE pg_temp.character_items SET durability=0 WHERE character_id=2")
+            .execute(&pool).await?;
+        assert_eq!(public_drop::commit(&pool, 2, raw, item).await, WriteOutcome::Stored);
+
+        let broken = merchant::tests::weapon(0);
+        let full = Item {
+            type_data: ItemTypeData::Equipment { upgrade_level: 7, durability: None },
+            ..broken
+        };
+        for (saved, stale) in [(full, broken), (broken, full), (broken, merchant::tests::weapon(1))] {
+            let mut bag = Inventory::new(49);
+            bag.add_pickup(saved).unwrap().for_each(drop);
+            save_inventory(&pool, 1, &bag.changes(), None).await?;
+            assert_eq!(public_drop::commit(&pool, 1, raw, stale).await, WriteOutcome::Rejected);
+            assert_eq!(public_drop::commit(&pool, 1, raw, saved).await, WriteOutcome::Stored);
+            assert_eq!(public_drop::commit(&pool, 1, raw, saved).await, WriteOutcome::Rejected);
+        }
         Ok(())
     }
 
