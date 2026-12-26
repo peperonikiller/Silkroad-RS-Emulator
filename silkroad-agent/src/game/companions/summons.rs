@@ -70,12 +70,13 @@ impl Summons<'_, '_> {
             || career.alias().is_none()
             || keeper.locked
             || keeper.leading
+            || (career.target_trade && skill.group != 984)
             || !keeper.resume.is_empty()
             || bag.busy()
             || self.exchanges.busy(entity)
             || pos.copy_number() != 0
             || pos.location().region().is_dungeon()
-            || town_blocks_transport(side, pos.location().region())
+            || (skill.group != 984 && town_blocks_transport(side, pos.location().region()))
         {
             return None;
         }

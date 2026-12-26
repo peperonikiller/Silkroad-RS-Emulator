@@ -3,6 +3,7 @@
 //! (login/jobs.rs). See docs/systems/jobs.md.
 mod commands;
 mod kills;
+mod runs;
 pub(crate) mod merchants;
 mod progress;
 pub(crate) mod robbery;
@@ -184,7 +185,8 @@ impl Tables {
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Career {
     pub(super) alias: Option<String>,
-    boxes: u16,
+    pub(in crate::game) boxes: u16,
+    pub(crate) target_trade: bool,
     level: u8,
     exp: u64,
     rank: u8,
@@ -196,7 +198,7 @@ pub(crate) struct Career {
 
 impl Default for Career {
     fn default() -> Self {
-        Self { alias: None, boxes: 0, level: 1, exp: 0, rank: 0, undressed: None, shown: None }
+        Self { alias: None, boxes: 0, target_trade: false, level: 1, exp: 0, rank: 0, undressed: None, shown: None }
     }
 }
 
@@ -245,7 +247,7 @@ impl Career {
         if scene.party {
             return Err(Error::OutfitInParty);
         }
-        if scene.transport {
+        if scene.transport || self.target_trade {
             return Err(Error::OutfitWithTransport);
         }
         if scene.riding {

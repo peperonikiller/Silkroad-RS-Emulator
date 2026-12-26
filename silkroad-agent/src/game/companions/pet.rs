@@ -269,13 +269,14 @@ pub(crate) struct PetKeeper {
     pub(super) unreadable: HashSet<u64>,
     /// The player has a job and could sell the goods of a transport.
     pub(crate) working: bool,
+    pub(crate) target_trade: bool,
     /// When cures and transport kits of a kind may be used again.
     pub(super) next_care: HashMap<[u8; 4], std::time::Duration>,
 }
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { resume: Vec::new(), pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, next_care: HashMap::new() }
+        Self { resume: Vec::new(), pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, target_trade: false, next_care: HashMap::new() }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {
@@ -310,6 +311,11 @@ impl PetKeeper {
         Self::new([cart])
     }
 
+    pub(crate) fn has_bugle_cart(&self) -> bool {
+        self.leading && !self.locked && self.pets.get(&super::summons::CALLED)
+            .is_some_and(|cart| matches!(cart.model.common.ref_id, 35752..=35754) && !cart.is_dead())
+    }
+
     pub(crate) fn leads_transport(&self) -> bool {
         self.leading
     }
@@ -317,12 +323,12 @@ impl PetKeeper {
     /// Goods must travel by foot. Putting the transport away does not help. A
     /// player without a job cannot get rid of goods, so they block nothing.
     pub(crate) fn has_cargo(&self) -> bool {
-        self.leading || (self.working && self.stores_cargo())
+        self.leading || self.target_trade || (self.working && self.stores_cargo())
     }
 
     /// Goods that robbers could get at.
     pub(crate) fn has_goods(&self) -> bool {
-        self.stores_cargo()
+        self.target_trade || self.stores_cargo()
     }
 
     fn stores_cargo(&self) -> bool {

@@ -31,6 +31,7 @@ pub(crate) fn movement_monster(
         (Without<Dead>, Without<Player>),
     >,
     players: Query<(Entity, &Position, &Health, &Player), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
+    carts: Query<(&super::companions::raid::Cart,&Position,&Health), Without<Monster>>,
     delta: Res<Time>,
     navmesh: Res<Navmesh>,
     settings: Res<crate::config::GameConfig>,
@@ -56,6 +57,12 @@ pub(crate) fn movement_monster(
                     position.copy_number() == pos.copy_number() && p.character.state == silkroad_game_base::SpawningState::Finished
                         && !health.is_dead() && stroll.in_pursuit_area(position.location())
                 });
+            // A road raider pursues the transport body, which has no Player.
+            // Fighters still restricts damage to the assigned shipment.
+            let valid = valid || carts.get(target).is_ok_and(|(cart, place, hp)| {
+                !cart.in_town && !hp.is_dead() && place.copy_number() == pos.copy_number()
+                    && stroll.in_pursuit_area(place.location())
+            });
             if valid && stroll.in_pursuit_area(pos.location()) {
                 if **speed != MovementSpeed::Running {
                     **speed = MovementSpeed::Running;

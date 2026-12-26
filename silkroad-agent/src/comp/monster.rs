@@ -26,6 +26,7 @@ pub enum SpawnedBy {
     Spawner(Entity),
     Player(Entity),
     Monster(Entity),
+    Ambush { owner: Entity, cart: Entity, target: Entity },
     None,
 }
 

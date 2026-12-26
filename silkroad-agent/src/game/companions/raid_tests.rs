@@ -176,6 +176,11 @@ fn only_the_other_side_may_hit_a_transport_and_only_outside_towns() {
     // Monsters leave transports alone, and pets of other fights do not matter.
     let beast = game.app.world_mut().spawn_empty().id();
     assert!(!game.may_attack(beast, cart));
+    let raider = game.app.world_mut().spawn(super::ambush::Raider { owner: hunter, cart }).id();
+    assert!(game.may_attack(raider, cart) && game.may_attack(raider, hunter));
+    for target in [stolen, thief, partner, civilian] {
+        assert!(!game.may_attack(raider, target));
+    }
     // Free PvP and other contests do not open a transport.
     for (index, player) in [hunter, civilian].into_iter().enumerate() {
         game.app.world_mut().entity_mut(player).insert(FreePvp::in_team(index as u8 + 1));
@@ -191,6 +196,7 @@ fn only_the_other_side_may_hit_a_transport_and_only_outside_towns() {
     game.app.world_mut().entity_mut(thief).insert(place(1000.0));
     game.app.world_mut().get_mut::<Cart>(cart).unwrap().in_town = true;
     assert!(!game.may_attack(thief, cart));
+    assert!(!game.may_attack(raider, cart) && !game.may_attack(raider, hunter));
     game.app.world_mut().get_mut::<Cart>(cart).unwrap().in_town = false;
     // Without the outfit nobody takes part any more.
     game.app.world_mut().entity_mut(thief).insert(main_bag(&[]));

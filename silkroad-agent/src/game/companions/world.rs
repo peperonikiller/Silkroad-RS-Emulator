@@ -92,6 +92,15 @@ pub(super) struct Active {
 pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
+    /// A target shipment requires the owner's actual visible transport.
+    pub(crate) fn bugle_near(&self, owner: Entity, manager: &Position) -> bool {
+        self.0.get(&(owner, Kind::Transport)).is_some_and(|cart| {
+            cart.pet == super::summons::CALLED && matches!(cart.object.ref_id, 35752..=35754)
+                && !cart.hidden && !cart.ending && !cart.wrecked() && cart.viewers.contains(&owner)
+                && apart(&cart.position, manager) <= super::cargo::TRADE_RANGE
+        })
+    }
+
     /// A pet or transport of this player is in the world.
     pub(crate) fn accompany(&self, owner: Entity) -> bool {
         Kind::ALL.into_iter().any(|kind| self.0.contains_key(&(owner, kind)))

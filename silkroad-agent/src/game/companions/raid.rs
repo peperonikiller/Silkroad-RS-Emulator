@@ -121,6 +121,9 @@ pub(super) fn carts(
             }
         }
         if active.raid.hp == 0 {
+            if active.pet == super::summons::CALLED && matches!(object.ref_id, 35752..=35754) {
+                commands.entity(cart.owner).try_insert(crate::game::jobs::sack::Wreck(*position));
+            }
             commands.entity(entity).despawn();
             continue;
         }

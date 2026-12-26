@@ -127,6 +127,10 @@ impl Plugin for GamePlugin {
         mounts::install(app);
         companions::install(app);
         jobs::install(app);
+        app.add_systems(Update, companions::ambush::waves.run_if(jobs::robbery_enabled)
+            .run_if(|settings: Res<crate::config::GameConfig>| settings.systems.companions));
+        app.add_systems(PostUpdate, jobs::sack::hunting.run_if(|settings: Res<crate::config::GameConfig>|
+            settings.systems.jobs && settings.systems.job_progress));
         prompts::install(app);
         block_list::install(app);
         union::install(app);

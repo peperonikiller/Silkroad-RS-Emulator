@@ -713,6 +713,8 @@ fn specialty_sack_matches_media_and_persists_pickups() {
             INSERT INTO character_jobs VALUES (1,'Al',3,0,0);").execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!("../../../../migrations/20261229000031_specialty_sack.sql"))
             .execute(&pool).await.unwrap();
+        sqlx::raw_sql(include_str!("../../../../migrations/20261231000001_job_trade_runs.sql"))
+            .execute(&pool).await.unwrap();
         pool
     });
     game.app.insert_resource::<DbPool>(pool.clone().into())
@@ -844,7 +846,28 @@ fn specialty_sack_matches_media_and_persists_pickups() {
     assert_eq!(game.runtime.block_on(load(&pool, 2)).unwrap().boxes, 0);
     assert_eq!(game.get::<Career>(other).boxes, 0);
     assert!(game.app.world().get::<Drop>(target).is_none());
-    std::mem::drop(receiver);
+
+    // A destroyed Bugle transport spills the sealed sack without killing
+    // its owner. A repeated wreck cannot mint another drop.
+    game.runtime.block_on(sqlx::query("UPDATE characters SET specialty_boxes=6, job_target_trade=true WHERE id=2")
+        .execute(&pool)).unwrap();
+    let mut career = game.app.world_mut().get_mut::<Career>(other).unwrap();
+    career.boxes = 6;
+    career.target_trade = true;
+    game.app.world_mut().entity_mut(other).insert(sack::Wreck(place(2000.0)));
+    game.app.update();
+    let wreck = wait_for_drops(&mut game.app, other);
+    assert_eq!(wreck.iter().map(|d| d.item.stack_size()).collect::<Vec<_>>(), [5,1]);
+    assert!(wreck.iter().all(|d| d.origin.distance_to(&place(2000.0)) <= 40.1 * 40.1));
+    assert!(!game.get::<Career>(other).target_trade);
+    let failures = std::iter::from_fn(|| receiver.sent())
+        .filter_map(|p| p.into_packet::<silkroad_protocol::jobs::JobProgress>().ok()).collect::<Vec<_>>();
+    assert_eq!(failures, [silkroad_protocol::jobs::JobProgress::TargetFailed]);
+    let saved = game.runtime.block_on(load(&pool, 2)).unwrap();
+    assert!(!saved.target_trade && saved.boxes == 0);
+    game.app.world_mut().entity_mut(other).insert(sack::Wreck(place(2000.0)));
+    game.app.update();
+    assert!(wait_for_drops(&mut game.app, other).is_empty());
 
     // Saved count changed under the victim. Do not overwrite it or mint items.
     game.app.world_mut().get_mut::<Career>(other).unwrap().boxes = 3;

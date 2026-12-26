@@ -473,6 +473,9 @@ fn check_scroll(owner: &OwnerItem, item: &Item, summoned: impl Fn(Kind) -> bool)
         if owner.position.copy_number() != 0 || owner.position.location().region().is_dungeon() {
             return Err(NO_VEHICLE_IN_DUNGEON);
         }
+        if owner.keeper.as_ref().is_some_and(|keeper| keeper.target_trade) {
+            return Err(TRANSPORT_OUT);
+        }
         may_lead(owner, reference)?;
         if summoned(kind) {
             return Err(TRANSPORT_OUT);
