@@ -30,6 +30,12 @@ pub(in crate::game) enum Receipt {
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
+    Berserk {
+        used: ItemUseResponse,
+        source: u32,
+        family: u32,
+        cooldown: Duration,
+    },
     Hammer {
         used: ItemUseResponse,
         updates: Vec<ItemDurabilityUpdate>,
@@ -49,7 +55,7 @@ impl Receipt {
             // Bound repeated submissions after completion as the wire has no request ID.
             timers.alchemy_until = now + Duration::from_millis(750);
         }
-        if let Self::Hammer { family, cooldown, .. } = self {
+        if let Self::Hammer { family, cooldown, .. } | Self::Berserk { family, cooldown, .. } = self {
             timers.items.insert(*family, now + *cooldown);
         }
     }
@@ -63,6 +69,10 @@ impl Receipt {
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
+            Self::Berserk { used, source, .. } => {
+                client.send(used);
+                client.send(silkroad_protocol::world::CharacterPointsUpdate::Berserk { amount: 5, source });
+            },
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
                 client.send(InventoryOperationResult::Success(reply));
@@ -94,7 +104,9 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Spirit(_) | Self::Hammer { .. } => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
+            Self::Spirit(_) | Self::Hammer { .. } | Self::Berserk { .. } => {
+                client.send(ItemUseResponse::Failure { error_code: 0x181e });
+            },
         }
     }
 }
@@ -107,7 +119,7 @@ pub(in crate::game) struct Draft {
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
     guild: Option<u32>,
-    /// Skill, mastery, recipe or event count that changes together with the bag and gold.
+    /// Character progress that changes together with the bag and gold.
     pub(in crate::game) progress: Option<Progress>,
     pub bill: Option<Bill>,
     /// Already part of the change in gold.
@@ -133,6 +145,43 @@ impl Draft {
         let mut draft = Self::new(inventory, gold);
         draft.storage = Some(StorageEdit::Gold(chest.plan_gold(&mut draft.gold, deposit, amount)?));
         Ok((draft, Receipt::Trade(reply)))
+    }
+
+    pub(super) fn berserk_refill(
+        inventory: &PlayerInventory,
+        gold: GoldPouch,
+        request: &ItemUseRequest,
+        level: u8,
+        from: u8,
+        source: u32,
+        reuse: (u32, u32),
+    ) -> Result<(Self, Receipt), u16> {
+        let (slot, item) = usable_slot(inventory, request, level)?;
+        let reference = item.reference;
+        // The same subtype also contains quest items and a deferred mall item.
+        if from >= 5 || !reference.common.service || reference.params[0] != 5
+            || !matches!(reference.common.ref_id, 23274 | 23441 | 24336 | 24778 | 32897 | 40377 | 40378 | 41617)
+            || request.kind() != BERSERK_REFILL_TYPE || !request.is_for(reference.common.type_id)
+            || !request.extra.is_empty()
+            || !matches!(item.type_data, ItemTypeData::Consumable { amount } if (1..=reference.max_stack_size).contains(&amount))
+        {
+            return Err(INVALID_ITEM);
+        }
+        let mut draft = Self::new(inventory, gold);
+        draft.inventory.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
+        let remaining_amount = draft.inventory.get_item_at(slot).map_or(0, Item::stack_size);
+        draft.progress = Some(Progress::Berserk { from });
+        let receipt = Receipt::Berserk {
+            used: ItemUseResponse::Success {
+                slot: request.slot & 0x7f,
+                remaining_amount,
+                type_id: request.type_id,
+            },
+            source,
+            family: reuse.0,
+            cooldown: Duration::from_millis(reuse.1.into()),
+        };
+        Ok((draft, receipt))
     }
 
     pub(super) fn hammer(
@@ -388,6 +437,12 @@ struct Order {
 #[derive(Resource, Default)]
 pub(crate) struct Pending(Vec<Order>);
 
+impl Pending {
+    pub(in crate::game) fn refilling(&self, entity: Entity) -> bool {
+        self.0.iter().any(|job| job.entity == entity && matches!(job.receipt, Receipt::Berserk { .. }))
+    }
+}
+
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Store<'w> {
     pub(in crate::game) progression: ResMut<'w, ProgressionWrites>,
@@ -517,7 +572,7 @@ pub(crate) fn finish(
         if let (Outcome::Saved, Some(bill), Some(spent)) = (&result, draft.bill, &mut spent) {
             spent.0.push(bill.guild);
         }
-        if let Ok((mut bag, mut wallet, client, player, mut parts, chest, guild_room)) = players.get_mut(entity) {
+        if let Ok((mut bag, mut wallet, client, mut player, mut parts, chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
             // A recipe and an event count have no hold. The one that is there belongs to another transaction.
             if draft.progress.as_ref().is_some_and(Progress::moves_points) {
@@ -545,7 +600,7 @@ pub(crate) fn finish(
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
                 }
                 if let Some(progress) = draft.progress {
-                    progress.apply(&mut parts);
+                    progress.apply(&mut parts, player.as_deref_mut());
                 }
                 if draft.before != draft.gold.amount() {
                     *wallet = draft.gold;

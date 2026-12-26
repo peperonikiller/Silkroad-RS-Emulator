@@ -59,7 +59,9 @@ The restore controls at `00B49F40` and `00B507E0` call `00884C40`. Request `7168
 
 The agent keeps the last five sales per player for the login session, oldest first. The player needs a free bag slot and pays the exact proceeds of the sale. Restoring a sale returns the original item, including quantity, upgrade, variance and wear. Reopening a shop or visiting another merchant retains the list. Price, cross-merchant availability and lifetime are local policy pending official-client tests. A stale index outside the current list is rejected. The wire index carries no item identifier.
 
-The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The item reader `0072D940` fills it from column 31, the NPC resale value. The optional adjustment at `00D1E3F0` and special cases for `MATTR_REPAIR` and `MATTR_NOT_REPARABLE` in `010642B0` still need live comparison.
+The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The item reader `0072D940` fills it from column 31, the NPC resale value. Both the sale and buyback dialogs in 1.696 quote one gold for sellable equipment marked “Repair invalid” (`MATTR_NOT_REPARABLE`). The agent applies this price after checking sale eligibility and records the proceeds for buyback. Other adjustments at `00D1E3F0` and Honor repair charges (`MATTR_REPAIR`) still need live comparison.
+
+At Balbardo, compare two +2 Sagittarius Long Swords (10775) with variance zero and seven durability. Give one option 65 with value 1. Starting with 9,832 gold, sell the restricted sword and check for 9,833. Buy it back and check for 9,832. Repeat with the ordinary sword for 10,259 and then 9,832. Reconnect and check both swords, their upgrades, options and wear. Run the opt-in `repair_invalid_sale_and_buyback` test with the local 1.696 Media archive.
 
 ### Repair and wear
 
@@ -75,9 +77,27 @@ In 1.696, REA identifies `PARAM_REPAIRING_CHARGES` at VA `014876D0`. The single-
 
 For each eligible damaged piece, `010636D0` uses the ordinary repair price divided by maximum durability, with a minimum rate of one. Multiply by the points missing above durability one, then truncate per piece using single-precision arithmetic. Broken gear includes an additional base fee. These prices come from zero-based PK2 fields 27 and 28. The server and Rust client use the same rolled maximum for repair quotes, wear and tooltips.
 
-The 1.696 equipment path from `01060C00` through `0075E730` to `0075EF20`, `00760820` and `00760FB0` interpolates between zero-based PK2 fields 63 and 64 using the low five bits of the item variance. Truncate `low + (high - low) * ((variance & 31) / 31.0f)` after the single-precision calculation. For example, sword 10775 has a range of 47–70. Variance 95 at 63 current durability costs 19 gold to repair. NULL durability reconstructs the rolled maximum on reload. Percentage modifiers from magic options in `01061610` remain outside this calculation until the server models those options.
+The 1.696 equipment path from `01060C00` through `0075E730` to `0075EF20`, `00760820` and `00760FB0` interpolates between zero-based PK2 fields 63 and 64 using the low five bits of the item variance. Truncate `low + (high - low) * ((variance & 31) / 31.0f)` after the single-precision calculation. For example, sword 10775 has a range of 47–70. Variance 95 at 63 current durability costs 19 gold to repair. NULL durability reconstructs the maximum including durability modifiers on reload.
+
+The 1.696 “Repair invalid” option (`MATTR_NOT_REPARABLE`) increases maximum durability by 400% once. The item still wears and can break. Single repair rejects it, and Repair All and portable hammers skip it. If only restricted gear is damaged, no gold, hammer or Honor repair charge is spent.
+
+At Balbardo, use a level 95 character with two +2 Sagittarius Long Swords (10775), variance zero and seven durability each. Give only the first sword option 65 with value 1. The tooltips should show 7/235 and 7/47. With 10,000 gold, Repair All should quote 168 gold, leave 9,832 and restore only the second sword. Try a hammer and reconnect to check the balances and durability. Run the `repair_invalid` tests with `SILKROAD_MEDIA_PK2` and `--include-ignored` for the corresponding archive check.
 
 The server deducts one weapon durability point every 100 direct hits landed on the primary target. Every 100 direct hits received, one eligible armor piece or shield loses one point in rotation. These counters are independent and reset on logout. Periodic ticks, misses and additional splash targets do not increase weapon wear. Broken items lose their stat contribution and broken weapons block attacks. This interval is a local balance setting in `game/damage.rs`.
+
+### Honor weapon repair limits
+
+On Honor weapons, a missing `MATTR_REPAIR` option allows an ordinary repair. When present, the high word stores the displayed count plus one. A stored value of 2 permits one repair. Leave the option at 1 after restoring durability. The client then shows zero remaining repairs and blocks another repair. Single repair, Repair All and portable hammers share this check. Quoting a repair, insufficient funds and requests on intact gear consume no charge.
+
+At Balbardo in 1.696, use a level 95 character with 100,000 gold and three +2 Dame Blades (23388) at 7/78 durability and zero variance. Keep all other gear intact.
+
+| Slot | Option 241 | Single repair | After Repair All |
+| --- | --- | --- | --- |
+| 36 | 2 (one left) | 3,179 gold | 78/78, option 1 |
+| 37 | Absent | 3,179 gold | 78/78, still absent |
+| 38 | 1 (zero left) | Unavailable | 7/78, option 1 |
+
+Check for 93,642 gold and inspect each slot after reconnecting. The old agent charged the same total while repairing slot 38 in place of 37. Run the opt-in `honor_repair` tests with local 1.696 Media for the mixed inventory, a short wallet, repeat requests and the hammer.
 
 ### Reconnect regression
 
@@ -161,4 +181,10 @@ For the network check, use a disposable European character near NPC 7503 in regi
 
 Run the merchant unit tests with `cargo test --locked -p silkroad-agent -p silkroad-data -- merchant`. To check every enabled row against actual packed product and currency types, set `SILKROAD_MEDIA_PK2` to a local Media.pk2 and run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- merchant_catalog_matches_packed_items --ignored`.
 
-For a live check, at NPC 2008 compare tab 1, slot 4 (100 units of item 33237 for 1,000 gold) with slot 7 (100 units for one Monk's Token). Check the bag, wallet, partial token stack and the same character after reconnecting with the other client. Also check equipment purchase and resale at NPC 2003 and an out-of-range or insufficient-funds refusal. The official client's package-count interpretation, currency feedback and sale history still need live confirmation.
+### Talisman of Exorcism
+
+The 1.696 package table lists four offers for item 33237 on the Goods tab. Each contains 100 talismans and costs either 1,000 gold or one of three tokens. On the local server the official client showed only slots 0–3 at Jinjin (2008) and Bajel (7498). The agent omits the four event offers from ordinary shop stock before quoting or taking payment. This leaves existing stacks, other goods and the original tab and slot numbers intact.
+
+To repeat the check, carry five Monk's Tokens and 12 talismans. At Jinjin, try moving cells 4 and 7 (zero-based) to an empty bag slot. Neither should prompt for a purchase. Move the Return Scroll from cell 0 instead. With zero fortress tax it costs 5,000 gold. Check the scroll, wallet and unchanged token and talisman counts after reconnecting. Availability during a ghost event and multi-package purchases remain unverified.
+
+Equipment purchase and resale at NPC 2003, an out-of-range or insufficient-funds refusal, currency feedback and sale history still need live confirmation.
