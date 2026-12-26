@@ -40,4 +40,4 @@ Official client: hiding, walking, chat, a weak and a strong potion, the 15 secon
 
 ## Full check
 
-On commit 72ca1b6: 1,053 regular tests, 137 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios passed. After the merge of `fix/skill-effects`, on 8b8a1f6: 1,054, 139 and 19 tests and all 11 scenarios passed. That merge brought the curse fix, with a check that the caster still sees the target at the release. Still open: together with pull request 60 `handle_action` needs a `ParamSet` for `Summons` and `Obstacles`.
+On commit 72ca1b6: 1,053 regular tests, 137 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios passed. After the merge of `fix/skill-effects`, on 8b8a1f6: 1,054, 139 and 19 tests and all 11 scenarios passed. That merge brought the curse fix, with a check that the caster still sees the target at the release. Main `cb3ff4c` with pull request 60 is merged since then, with one `ParamSet` for `Summons` and `Obstacles` in `handle_action`. On 2fe9c27: 1,067, 146 and 19 tests and all 11 scenarios passed.
