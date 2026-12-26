@@ -36,7 +36,10 @@ export function world(pool,server,observe,agent) {
           LEFT JOIN local_alliance_crest ac ON ac.alliance_id=ag.alliance_id`;
     const badge = `g.id guild_id,g.name guild,gc.number crest,ac.number union_crest`;
     const profile = `LEFT JOIN road_profiles p ON p.character_id=c.id AND p.user_id=c.user_id`;
-    const display = `c.id AS "character",c.charname AS name,c.character_type model,c.level,c.race,p.motto,${badge}`;
+    const gm = async u=>u && (await all(`SELECT id FROM characters WHERE user_id=$1 AND server_id=$2
+        AND deletion_end IS NULL AND gm ORDER BY level DESC,exp DESC,id LIMIT 1`,[u.id,server]))[0]?.id;
+    const display = `c.id AS "character",c.charname AS name,c.character_type model,c.level,c.race,p.motto,m.title AS grant_name,
+      CASE WHEN c.strength>c.intelligence*1.15 THEN 'STR' WHEN c.intelligence>c.strength*1.15 THEN 'INT' ELSE 'Hybrid' END AS build,${badge}`;
     const order = "c.level DESC,c.exp DESC,c.last_logout DESC NULLS LAST,c.id";
     async function ranks(kind){
         requireThat(["level","jobs","guilds"].includes(kind));
@@ -53,7 +56,7 @@ export function world(pool,server,observe,agent) {
     const byline=(a)=>`LEFT JOIN road_accounts account ON account.user_id=${a}.user_id
         LEFT JOIN LATERAL (SELECT ${display} FROM characters c ${profile} ${member} ${crests}
            WHERE c.user_id=${a}.user_id AND c.server_id=$1 AND c.deletion_end IS NULL
-             AND ${a==="t"?"CASE WHEN t.board='staff' AND t.staff_character IS NOT NULL THEN c.id=t.staff_character ELSE coalesce(p.listed,true) END":"coalesce(p.listed,true)"}
+             AND ${a==="t"?"CASE WHEN t.board IN ('news','staff') AND t.staff_character IS NOT NULL THEN c.id=t.staff_character ELSE coalesce(p.listed,true) END":"coalesce(p.listed,true)"}
            ORDER BY ${order} LIMIT 1) author ON TRUE`;
     const identity=`author.*,coalesce(author.name, 'Traveler '||left(account.handle,8),'Former traveler') AS author`;
     async function topics(board,offset,admin=false){
@@ -68,6 +71,7 @@ export function world(pool,server,observe,agent) {
     async function read(path,u,query){
         const offset=Number(query.get("page")||0)*20;
         requireThat(Number.isInteger(offset)&&offset>=0&&offset<=100000);
+        if(path==="publisher")return !!await gm(u);
         if(path==="launcher")return (await topics("news",0)).slice(0,3).map(({title,id,excerpt})=>({title,id,excerpt}));
         if(path==="home")return {stats:await stats(),ranks:(await ranks("level")).slice(0,5),topics:(await topics("all",0)).slice(0,4),news:(await topics("news",0)).slice(0,3)};
         if(path==="stats")return stats();
@@ -91,12 +95,13 @@ export function world(pool,server,observe,agent) {
             // History only belongs to the public display character. Keep alternate characters private.
             const [primary]=await all(`SELECT c.id FROM characters c ${profile} WHERE c.server_id=$1 AND c.user_id=$2
                 AND c.deletion_end IS NULL AND coalesce(p.listed,true) ORDER BY ${order} LIMIT 1`,[server,user_id]);
-            const history=primary?.id!==n?[]:await all(`SELECT * FROM (
+            const history=primary?.id!==n?await all("SELECT id,title,created,board,left(body,260) excerpt,false reply FROM road_topics WHERE board=\x27news\x27 AND staff_character=$1 AND NOT hidden ORDER BY created DESC,id DESC LIMIT 21 OFFSET $2",[n,offset]):await all(`SELECT * FROM (
               SELECT id,title,created,board,left(body,260) excerpt,false reply FROM road_topics
-               WHERE user_id=$1 AND NOT hidden AND board<>'staff'
+               WHERE user_id=$1 AND NOT hidden AND board NOT IN ('staff','news')
+              UNION ALL SELECT id,title,created,board,left(body,260),false FROM road_topics WHERE board='news' AND staff_character=$3 AND NOT hidden
               UNION ALL SELECT t.id,t.title,r.created,t.board,left(r.body,260),true FROM road_replies r JOIN road_topics t ON t.id=r.topic_id
                WHERE r.user_id=$1 AND NOT r.hidden AND NOT t.hidden AND t.board<>'staff'
-            ) posts ORDER BY created DESC,id DESC LIMIT 21 OFFSET $2`,[user_id,offset]);
+            ) posts ORDER BY created DESC,id DESC LIMIT 21 OFFSET $2`,[user_id,offset,n]);
             return {...safe,history};
         }
         if(path==="guild"){
@@ -126,12 +131,12 @@ export function world(pool,server,observe,agent) {
         }
         if(path==="characters"){
             requireThat(u,"Please sign in.",401);
-            return all(`SELECT c.id,c.charname AS name,c.race,c.level,c.exp,c.sp,c.gold,c.strength,c.intelligence,c.stat_points,
+            return all(`SELECT c.id,c.charname AS name,c.race,c.level,c.exp,c.sp,c.gold,c.strength,c.intelligence,c.stat_points,c.scale,
                 c.current_hp,c.current_mp,c.last_logout,c.character_type model,${badge},j.level AS job_level,p.motto,coalesce(p.listed,true) listed,
                 (SELECT count(*) FROM character_pets WHERE character_id=c.id) pets,
                 (SELECT count(*) FROM character_skills WHERE character_id=c.id) skills,
                 (SELECT count(*) FROM character_items WHERE character_id=c.id AND slot>=17 AND slot<253) slots,
-                (SELECT json_agg(json_build_object('name',coalesce(l.name,'Item #'||i.item_obj_id),'plus',i.upgrade_level) ORDER BY i.slot)
+                (SELECT json_agg(json_build_object('slot',i.slot,'id',i.item_obj_id,'name',coalesce(l.name,'Item #'||i.item_obj_id),'plus',i.upgrade_level) ORDER BY i.slot)
                     FROM character_items i LEFT JOIN smc_item_lookup l ON l.server_id=c.server_id AND l.item_id=i.item_obj_id
                     WHERE i.character_id=c.id AND i.slot<17) gear
                 FROM characters c LEFT JOIN road_profiles p ON p.character_id=c.id AND p.user_id=c.user_id
@@ -155,9 +160,16 @@ export function world(pool,server,observe,agent) {
             cached.clear();return {ok:true};
         }
         if(path==="thread"){
-            requireThat(boards.includes(b.board)||u.admin&&["news","staff"].includes(b.board),"Board unavailable.",403);
-            return (await all("INSERT INTO road_topics(board,user_id,title,body) VALUES($1,$2,$3,$4) RETURNING id",
-                [b.board,u.id,field(b.title,3,96),field(b.body,1,4000)]))[0];
+            requireThat(boards.includes(b.board)||b.board==="news"||u.admin&&b.board==="staff","Board unavailable.",403);
+            const args=[b.board,u.id,field(b.title,3,96),field(b.body,1,4000)];
+            if(b.board==="news"){
+                const [created]=await all(`INSERT INTO road_topics(board,user_id,title,body,staff_character)
+                    SELECT $1,$2,$3,$4,id FROM characters WHERE user_id=$2 AND server_id=$5 AND gm
+                    AND deletion_end IS NULL ORDER BY level DESC,exp DESC,id LIMIT 1 RETURNING id`,[...args,server]);
+                requireThat(created,"A GM character is required to publish news.",403);
+                return created;
+            }
+            return (await all("INSERT INTO road_topics(board,user_id,title,body) VALUES($1,$2,$3,$4) RETURNING id",args))[0];
         }
         if(path==="reply"){
             return transaction(pool,async db=>{

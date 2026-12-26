@@ -81,11 +81,18 @@ test("disposable portal account, password reset, forum moderation and character 
     await assert.rejects(game.read("topics",null,query({board:"staff"})),{status:404});
     await assert.rejects(game.write("reply",u,{...staff,body:"Hello"}),{status:409});
     assert.equal((await game.read("topic",admin,query(staff))).board,"staff");
-    const news=await game.write("thread",admin,{...draft,board:"news"});
+    await assert.rejects(game.write("thread",admin,{...draft,board:"news",staff_character:1}),{status:403});
+    const {rows:[owner]}=await pool.query("SELECT user_id id FROM characters WHERE server_id=1 AND gm AND deletion_end IS NULL LIMIT 1");
+    if(owner){
+    const news=await game.write("thread",owner,{...draft,board:"news"});
+    const post=await game.read("topic",null,query(news));
+    assert.ok((await pool.query("SELECT id FROM characters WHERE gm AND id=$1 AND user_id=$2",[post.character,owner.id])).rowCount);
     await game.write("reply",u,{...news,body:"Hello"});
     assert.equal((await game.read("topic",null,query(news))).replies.length,1);
     assert.ok((await game.read("launcher",null,query())).some(item=>item.id===news.id));
     assert.ok((await game.read("topics",admin,query())).every(item=>!["news","staff"].includes(item.board)));
+    await game.write("moderate",admin,{...news,action:"hide"});
+    }
     for(const path of ["player","guild"])await assert.rejects(game.read(path,null,query({id:1})),{status:401});
     const fake=world(pool,1,null,{call:async (action,payload)=>{
         assert.equal(action,"crest");assert.equal(payload.account,u.id);return [200,{}];
@@ -94,7 +101,7 @@ test("disposable portal account, password reset, forum moderation and character 
     await assert.rejects(fake.write("crest",u,{...crest,pixels:[256]}));
     await fake.write("crest",u,crest);
     await game.write("moderate",admin,{...staff,action:"hide"});
-    await game.write("moderate",admin,{...news,action:"hide"});
+
     const next=password+"2";
     async function resetLink(){
         const delivered=new Promise(r=>{resolve=r});
@@ -137,4 +144,11 @@ test("native release serves only indexed archive entries of the correct length",
     assert.equal((await (await fetch(url)).arrayBuffer()).byteLength,20);
     writeFileSync(file,Buffer.alloc(19));
     assert.equal((await fetch(url)).status,404);
+});
+
+test("Markdown rejects executable markup and remote image embeds",async()=>{
+    const {markdown}=await import("./extras.mjs");
+    const html=markdown("## Hello\n\n**Bold** <svg onload=alert(1)> [bad](javascript:alert(1)) ![](https://example.invalid)");
+    assert.match(html,/<h2>Hello/);assert.match(html,/<strong>Bold/);
+    assert.doesNotMatch(html,/<svg|<img|href="javascript:/);
 });

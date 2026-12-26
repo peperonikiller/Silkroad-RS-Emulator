@@ -44,3 +44,10 @@ ALTER TABLE road_topics ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT
     ADD COLUMN IF NOT EXISTS staff_character integer REFERENCES characters(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS road_post_history ON road_replies(user_id,created DESC);
 CREATE INDEX IF NOT EXISTS road_news ON road_topics(board,created DESC) WHERE NOT hidden;
+
+-- Launcher art is already cropped to 400 x 300 and re-encoded as PNG by the portal.
+CREATE TABLE IF NOT EXISTS road_launcher_art (
+    id integer PRIMARY KEY REFERENCES news(id) ON DELETE CASCADE,
+    png bytea NOT NULL CHECK(octet_length(png) BETWEEN 64 AND 600000)
+);
+CREATE INDEX IF NOT EXISTS road_gm_by_account ON characters(user_id,server_id) WHERE gm AND deletion_end IS NULL;

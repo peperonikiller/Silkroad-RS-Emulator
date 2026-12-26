@@ -1,3 +1,4 @@
+import {extras,markdown} from "./extras.mjs";
 import {download} from "./patch.mjs";
 import pg from "pg";
 import { readFileSync } from "node:fs";
@@ -22,6 +23,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     if(!role || role.elevated)throw Error("Website requires restricted database permissions");
     const mail=mailAdapter||brevo(dir,"https://"+host);
     const users=accounts(pool,mail);
+    const extra=extras({pool,server:settings.server,dir,root,agent});
     const game=world(pool,settings.server,observe,agent);
     let faces;
     async function portrait(id){
@@ -46,12 +48,14 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     }
     const escape=s=>s.replace(/[&<>"']/g,ch=>"&#"+ch.charCodeAt(0)+";");
     async function panel(res){
+        const {rows:[cover]}=await pool.query("SELECT n.id,n.title FROM news n JOIN road_launcher_art a ON n.id=a.id WHERE n.visible ORDER BY n.date DESC,n.id DESC LIMIT 1");
         const news=await game.read("launcher",null,new URLSearchParams());
         const entries=news.length?news:[{title:"Welcome to Rusty",excerpt:"Follow the road from Jangan and find your next adventure."}];
         // Only this scriptless public panel may be embedded by the launcher.
         res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=60",
             "Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
             "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"});
+        if(cover)return res.end(`<!doctype html><html lang="en"><title>RustyRoad</title><body style="margin:0;background:black"><img width="400" height="300" alt="${escape(cover.title)}" src="/community/notice-art?id=${cover.id}"></body></html>`);
         res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>RustyRoad news</title><style>
         body{margin:0;width:400px;height:300px;background:#11304a url('/community/valley.svg') center center/cover no-repeat;color:#fff;font:14px Arial;overflow:hidden}
         a{display:block;color:#fff;text-decoration:none;padding:20px;height:260px;background:linear-gradient(transparent,#09121dd9 72%,#09121d)}
@@ -70,9 +74,23 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         const u=await users.current(req,secure);
         if(!posted){
             if(path==="portrait")return portrait(query.get("id"));
-            if(path==="me")return {user:u,mail:mail.enabled,local:!secure};
+            if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
+            if(path==="downloads")return extra.releases();
+            if(path==="notices")return extra.notices(u);
+            if(path==="notice-art")return extra.art(Number(query.get("id")),!!u?.admin);
+            if(path==="look"||path==="item")return extra.gear(path,u,Number(query.get("id")));
+            if(path==="topic"){
+                const topic=await game.read(path,u,query);
+                for(const post of [topic,...topic.replies])post.html=markdown(post.body);
+                return topic;
+            }
             if(path==="sender"){requireThat(!secure&&u?.admin,"Local administrator only.",403);return mail.info()}
             return game.read(path,u,query);
+        }
+        if(path==="notices"){
+            requireThat(u?.admin,"Administrator required.",403);
+            limit("notices:"+u.id,30);
+            return extra.notices(u,await jsonBody(req,675000));
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
@@ -107,19 +125,21 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         return users.handle(path,b,u,req,res,secure);
     }
-    const assets=new Map([["/","index.html"],["/community/site.css","site.css"],["/community/site.js","site.js"],["/community/valley.svg","valley.svg"]]);
+    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/site.css","site.css"],["/community/site.js","site.js"],["/community/valley.svg","valley.svg"]]);
     return {host,close:()=>pool.end(),current:users.current,logout:users.logout,
         async handle(req,res,secure){
             const [path,qs]=req.url.split("?");
             if(!assets.has(path)&&!path.startsWith("/community/"))return false;
             try{
-                if(req.method==="GET" && path.startsWith("/community/patch/")){
+                if(req.method==="GET" && path==="/community/download"){
+                    await extra.send(new URLSearchParams(qs).get("file"),res);
+                }else if(req.method==="GET" && path.startsWith("/community/patch/")){
                     if(!await download(root,path,res))reply(res,404,{error:"File unavailable."});
                 }else if(req.method==="GET" && path==="/community/launcher"){
                     limit("panel",360);
                     await panel(res);
                 }else if(req.method==="GET" && assets.has(path)){
-                    const name=assets.get(path),type={html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml"}[name.split(".").at(-1)];
+                    const name=assets.get(path),type={html:"text/html",js:"text/javascript",css:"text/css",png:"image/png",svg:"image/svg+xml"}[name.split(".").at(-1)];
                     reply(res,200,readFileSync(new URL("./"+name,import.meta.url)),type+"; charset=utf-8");
                 }else{
                     const data=await endpoint(path.slice(11),new URLSearchParams(qs),req,res,secure);
