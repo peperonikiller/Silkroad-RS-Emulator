@@ -438,7 +438,8 @@ async fn check_party_removal(reader: &mut Reader, sword: u32, expected: u8) {
     assert!(matches!(receive::<PartyUpdate>(reader).await, PartyUpdate::Disband { reason: 0 }));
 }
 
-/// The first player puts the hunter outfit on and takes it off again. The second
+/// The first player puts the hunter outfit on and takes it off again. Each change
+/// has a countdown and ends with a new entry into the world. The second
 /// one checks what a client nearby receives, and in which order. The official
 /// client stops on 3038 or 3039 for a character that was just taken away.
 async fn verify_outfit(scenario: &str, name: &str, reader: &mut Reader, writer: &mut Writer) -> Result<(), Box<dyn std::error::Error>> {
@@ -449,8 +450,18 @@ async fn verify_outfit(scenario: &str, name: &str, reader: &mut Reader, writer: 
         tokio::time::sleep(Duration::from_secs(2)).await;
         for (source, target) in [(17, 8), (8, 17)] {
             writer.write_packet(InventoryOperation { data: InventoryOperationRequest::Move { source, target, amount: 1 } }).await?;
-            let result = receive::<InventoryOperationResult>(reader).await;
+            // The answer comes when the countdown of ten seconds ends, never before.
+            let asked = Instant::now();
+            writer.write_packet(KeepAlive).await?;
+            let result = receive_for::<InventoryOperationResult>(reader, Duration::from_secs(15)).await;
             assert!(matches!(result, InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots { .. })), "{result:?}");
+            assert!(asked.elapsed() >= Duration::from_secs(9), "changed after {:?}", asked.elapsed());
+            // Then the character enters the world again.
+            receive::<WorldReset>(reader).await;
+            writer.write_packet(WorldResetReady).await?;
+            receive_spawn(reader).await;
+            writer.write_packet(FinishLoading).await?;
+            receive::<CharacterFinished>(reader).await;
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
         println!("PASS {name} put the outfit on and took it off");
@@ -458,8 +469,16 @@ async fn verify_outfit(scenario: &str, name: &str, reader: &mut Reader, writer: 
     }
     let (mut known, mut spawns) = (true, Vec::new());
     let mut start = None;
+    let (began, mut alive) = (Instant::now(), tokio::time::interval(Duration::from_secs(5)));
     while spawns.len() < 2 {
-        let packet = match timeout(Duration::from_secs(12), reader.next_packet()).await? {
+        let packet = match tokio::select! {
+            packet = reader.next_packet() => packet,
+            _ = alive.tick() => {
+                writer.write_packet(KeepAlive).await?;
+                assert!(began.elapsed() < Duration::from_secs(45), "only saw {spawns:?}");
+                continue;
+            },
+        } {
             Ok(packet) => packet,
             Err(InStreamError::UnmatchedOpcode(_)) => continue,
             Err(error) => panic!("reading outfit traffic: {error}"),
