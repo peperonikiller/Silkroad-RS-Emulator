@@ -40,6 +40,11 @@ data-location = "./Silkroad"
 #     { seconds = 120, monsters = [{ code = "MOB_...", count = 5, x = 800.0, z = 1000.0 }] },
 # ]
 
+# How long a party has in a copy of the Pharaoh's Tomb, 1 to 180. The game data
+# only has the warnings before the end, see docs/systems/pharaoh-tomb.md.
+# [game.dungeons.pharaoh-tomb]
+# minutes = 120
+
 # Battle arena and survival arena. These are the defaults, by the clock of this
 # machine. See docs/systems/battle-arena.md and docs/systems/survival-arena.md.
 # daily-rewards counts the finished matches a day that bring a reward, for all
@@ -146,6 +151,7 @@ data-location = "./Silkroad"
 # battle-arena = false
 # battlefield-of-infinity = false
 # dungeon-calls = false
+# pharaoh-tomb = false
 # fortress-war = false
 # caves = false
 # weather = false

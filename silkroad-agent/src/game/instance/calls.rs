@@ -37,7 +37,8 @@ pub(super) struct List {
 fn led_copy<'a>(door: &'a Door, player: Entity) -> Option<(u32, &'a MapCopy)> {
     let row = door.players.get(player).ok().filter(|row| !row.recovering && !row.health.is_dead())?;
     let number = row.position.copy_number();
-    let copy = door.instances.copies.get(&number)?;
+    // Nobody in the tomb offers a call.
+    let copy = door.instances.copies.get(&number).filter(|copy| copy.fight.is_some())?;
     let (party, members, _) = door.parties.formed(player)?;
     (copy.party == Some(party) && members.first() == Some(&player)).then_some((number, copy))
 }

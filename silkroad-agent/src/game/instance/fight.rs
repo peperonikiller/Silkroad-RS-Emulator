@@ -28,7 +28,8 @@ fn may_begin(door: &Door, player: Entity, number: u32, copy: &MapCopy) -> bool {
 impl MapCopy {
     fn start_wave(&mut self, wave: usize, now: Duration, spawns: &mut MessageWriter<SpawnMonster>) {
         self.stage = Stage::Fighting { wave, since: now };
-        for &(ref_id, location) in self.fight.waves.get(wave).into_iter().flat_map(|wave| &wave.monsters) {
+        let waves = self.fight.as_ref().map_or(&[][..], |fight| &fight.waves);
+        for &(ref_id, location) in waves.get(wave).into_iter().flat_map(|wave| &wave.monsters) {
             spawns.write(SpawnMonster { ref_id, location, beside: Some(self.anchor), spawner: None, rarity: None });
         }
     }
@@ -45,7 +46,8 @@ pub(super) fn requests(
         let now = door.now();
         let Ok(row) = door.players.get(player) else { continue };
         let number = row.position.copy_number();
-        if row.recovering || row.health.is_dead() || left.contains(&player) || !door.instances.copies.contains_key(&number) {
+        let battlefield = door.instances.copies.get(&number).is_some_and(|copy| copy.fight.is_some());
+        if row.recovering || row.health.is_dead() || left.contains(&player) || !battlefield {
             continue;
         }
         match request.input {
@@ -86,14 +88,15 @@ pub(super) fn waves(
         monsters.iter().filter(|(_, health)| !health.is_dead()).map(|(place, _)| place.copy_number()).collect();
     for (number, copy) in &mut instances.copies {
         let Stage::Fighting { wave, since } = copy.stage else { continue };
+        let Some(fight) = &copy.fight else { continue };
         let elapsed = now.saturating_sub(since);
         let won = !alive.contains(number) && elapsed >= APPEARING;
-        if wave + 1 == copy.fight.waves.len() {
+        if wave + 1 == fight.waves.len() {
             if won {
                 copy.stage = Stage::Over;
                 copy.closes_at = copy.closes_at.min(now + TIME_TO_LEAVE);
             }
-        } else if won || elapsed >= copy.fight.waves[wave].time {
+        } else if won || elapsed >= fight.waves[wave].time {
             copy.start_wave(wave + 1, now, &mut spawns);
         }
     }
