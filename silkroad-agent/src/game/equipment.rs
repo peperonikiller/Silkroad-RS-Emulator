@@ -1,7 +1,7 @@
 //! Equipment checks for player inventory moves. Validate both destinations
 //! before mutating either slot or adding to the persistence change stream.
 use crate::comp::mastery::MasteryKnowledge;
-use silkroad_data::itemdata::RefBiologicalType;
+use silkroad_data::{common::RefOrigin, itemdata::RefBiologicalType};
 use silkroad_definitions::inventory::EquipmentSlot;
 use silkroad_definitions::type_id::{
     ObjectClothingType, ObjectConsumable, ObjectConsumableAmmo, ObjectEquippable, ObjectItem, ObjectRace, ObjectType,
@@ -45,7 +45,14 @@ impl<'a> Wearer<'a> {
         if !item_type_matches_equipment_slot(slot, kind) {
             return Err(Error::EquipItemErr);
         }
-        if !item_type_matches_race(self.race, kind) {
+        // The type of avatar clothes does not name a race, their data does.
+        let foreign = matches!(kind, ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Avatar(_))))
+            && match item.reference.common.country {
+                RefOrigin::Chinese => self.race != Race::Chinese,
+                RefOrigin::European => self.race != Race::European,
+                RefOrigin::General => false,
+            };
+        if foreign || !item_type_matches_race(self.race, kind) {
             return Err(Error::DifferentRegion);
         }
         let level_of = |id| self.masteries.and_then(|known| known.level_of(id)).unwrap_or(0);
@@ -175,6 +182,10 @@ pub(super) fn plan_move(
     amount: u16,
 ) -> Result<InventoryOperationResponseData, Error> {
     use MainInventorySlot::{Bag, Equipment};
+    // The avatar window has operations of its own, see `avatars::change`.
+    if [source, target].into_iter().any(|slot| super::avatars::cell(slot).is_some()) {
+        return Err(Error::InvalidTarget);
+    }
     let offhand = Equipment(EquipmentSlot::SecondaryWeapon);
     let weapon_bag = match (source, target) {
         (Equipment(EquipmentSlot::Weapon), bag @ Bag(_)) | (bag @ Bag(_), Equipment(EquipmentSlot::Weapon)) => {

@@ -121,7 +121,7 @@ async fn check_lower(tx: &mut Tx<'_>, id: i32, level: i16) -> Result<(), Failure
             .fetch_one(&mut **tx)
             .await?;
     let gear =
-        sqlx::query_scalar::<_, i32>("SELECT item_obj_id FROM character_items WHERE character_id=$1 AND slot<17")
+        sqlx::query_scalar::<_, i32>("SELECT item_obj_id FROM character_items WHERE character_id=$1 AND (slot<17 OR slot=253)")
             .bind(id)
             .fetch_all(&mut **tx)
             .await?;

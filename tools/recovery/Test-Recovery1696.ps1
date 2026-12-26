@@ -31,10 +31,12 @@ $ports = @()
 foreach ($p in (Get-Random -InputObject (21000..29000) -Count 100)) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $p)
     try { $listener.Start(); $ports += $p } catch {} finally { $listener.Stop() }
-    if ($ports.Count -eq 5) { break }
+    if ($ports.Count -eq 6) { break }
 }
-if ($ports.Count -ne 5) { throw 'Five scratch ports required' }
-$dbPort,$agentPort,$rpcPort,$gatewayPort,$smcPort = $ports
+if ($ports.Count -ne 6) { throw 'Six scratch ports required' }
+$dbPort,$agentPort,$rpcPort,$gatewayPort,$smcPort,$noShardPort = $ports
+# Nothing listens there. The default address belongs to a real local shard.
+$env:SR_SHARD_ADDR = "127.0.0.1:$noShardPort"
 $panel = $null
 $root = "http://127.0.0.1:$smcPort"
 $repoToml = $repo.Replace('\','/')
@@ -391,6 +393,11 @@ SELECT c.id,i.ref,i.slot,i.plus,i.amount FROM characters c JOIN (VALUES
 UPDATE characters SET level=5, max_level=5 WHERE charname='NearBow';
 '@ | & psql @opts -U recovery_admin
     if ($LASTEXITCODE -ne 0) { throw 'Proximity fixture seed failed' }
+    if ($scenario -eq 'proximity') {
+        # A worn hat, then a dress, an attachment, a flag and a hat for women.
+        & psql @opts -U recovery_admin -c "INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount) SELECT c.id,i.ref,i.slot,0,1 FROM characters c, (VALUES (23289,13),(23293,17),(24154,18),(10144,19),(23290,20)) AS i(ref,slot) WHERE c.charname='NearBow'"
+        if ($LASTEXITCODE -ne 0) { throw 'Avatar fixture seed failed' }
+    }
     $region = 25255
     if ($PartyLoot) {
         $region = 25254
@@ -547,6 +554,11 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
         finally {
             if ($Attendance) { Remove-Item Env:SR_VERIFY_ATTENDANCE }
             if ($PartyLoot) { Remove-Item Env:SR_VERIFY_PARTY_LOOT }
+        }
+        if ($Proximity) {
+            $clothes = & psql @opts -U recovery_fixture -c "SELECT i.slot||':'||i.item_obj_id FROM character_items i JOIN characters c ON c.id=i.character_id WHERE c.charname='NearBow' AND i.slot>=13 ORDER BY i.slot"
+            if (($clothes -join ',') -ne '13:23289,17:24154,20:23290,21:23293,253:10144') { throw "Unexpected stored avatar clothes: $clothes" }
+            Write-Output 'PASS avatar clothes are stored once each'
         }
         if ($PartyLoot) {
             $rewards = & psql @opts -U recovery_fixture -c "SELECT c.charname,sum(i.amount) FROM characters c JOIN character_items i ON i.character_id=c.id WHERE c.charname IN ('NearBow','NearSword') AND i.item_obj_id=38989 GROUP BY c.charname ORDER BY c.charname"

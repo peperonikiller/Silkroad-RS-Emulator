@@ -407,7 +407,7 @@ pub(crate) fn handle_character_join_received(
             if *kind == 2 {
                 *kind = HotbarItem::SKILL;
             } else if *kind == 1 {
-                if let Some(item) = loaded.items.iter().find(|it| it.slot >= 17 && it.reference_id == *data) {
+                if let Some(item) = loaded.items.iter().find(|it| (17..=252).contains(&it.slot) && it.reference_id == *data) {
                     *kind = HotbarItem::INVENTORY;
                     *data = u32::from(item.slot);
                 }
@@ -715,7 +715,7 @@ pub(crate) fn send_spawn(
     let mut inventory_items = Vec::new();
     let mut avatar_items = Vec::new();
     for (slot, item) in inventory.items() {
-        let avatar = crate::game::devil::avatar_slot(slot, item);
+        let avatar = crate::game::avatars::cell(slot);
         let mut content_data = crate::game::chest::build_item_content_data(item);
         if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
             content_data.pet_state = Some(state);

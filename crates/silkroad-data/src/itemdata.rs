@@ -47,6 +47,8 @@ impl FromStr for RefBiologicalType {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ItemCombatStats {
     pub item_class: u8,          // col 61
+    /// Row of refsetitemgroup.txt, 0 for items without a set.
+    pub set_id: u8,              // col 62
     pub dur_l: f32,              // col 63
     pub dur_u: f32,              // col 64
     pub pd_l: f32,               // col 65
@@ -95,6 +97,8 @@ pub struct ItemCombatStats {
     pub chr_u: f32,              // col 117
     pub max_sockets: u8,         // col 156
     pub max_magic_options: u8,   // col 158
+    /// Avatar dresses only: an attachment can be worn with it. Column 159.
+    pub allows_attachment: bool,
 }
 
 impl ItemCombatStats {
@@ -369,6 +373,7 @@ impl FromStr for RefItemData {
 
         let combat = ItemCombatStats {
             item_class: col_u8(61),
+            set_id: col_u8(62),
             dur_l: col_f32(63),
             dur_u: col_f32(64),
             pd_l: col_f32(65),
@@ -417,6 +422,7 @@ impl FromStr for RefItemData {
             chr_u: col_f32(117),
             max_sockets: col_u8(156),
             max_magic_options: col_u8(158),
+            allows_attachment: col_u8(159) == 1,
         };
 
         let type_id = common.type_id;

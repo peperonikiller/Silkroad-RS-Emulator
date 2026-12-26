@@ -16,8 +16,15 @@ pub enum EquipmentSlot {
     Necklace = 10,
     LeftRing = 11,
     RightRing = 12,
+    /// Avatar hat, cell 0 of the avatar window.
     Extra13 = 13,
+    /// Avatar dress, cell 1.
     Extra14 = 14,
+    /// Avatar attachment, cell 2.
     Extra15 = 15,
+    /// Devil's Spirit, cell 4.
     Extra16 = 16,
+    /// The other avatar clothes such as flags, cell 3. It lies behind the bag
+    /// because 13 to 16 are taken and saved bags start at 17.
+    AvatarExtra = 0xFD,
 }

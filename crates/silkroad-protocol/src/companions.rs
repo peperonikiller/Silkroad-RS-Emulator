@@ -1,6 +1,6 @@
 //! Native 1.696 pet messages. Every layout was read from the client code named
 //! next to it. See docs/systems/companions.md for what is still missing.
-use crate::inventory::{PetScrollRecord, PetScrollState};
+use crate::inventory::{InventoryItemBindingData, PetScrollRecord, PetScrollState};
 use crate::mounts::{CompanionRequest, CompanionResponse, DismissPet, DismissPetResult, RidingInfo};
 use crate::spawn::{is_ability_pet_ref, is_named_companion_ref};
 use skrillax_packet::Packet;
@@ -114,7 +114,7 @@ pub enum PetSettingsResponse {
 /// 3040 changes single fields of one bag item (00DC34C0). `flags` names the
 /// fields that follow, from the lowest flag up. The registry has one encoder for
 /// each opcode, so every use of 3040 has to be a constructor of this type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
+#[derive(Clone, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x3040)]
 pub struct BagItemUpdate {
     kind: u8,
@@ -123,6 +123,8 @@ pub struct BagItemUpdate {
     /// The client announces a gain only if the amount grows (00DC3B71, 00DC3C73).
     #[silkroad(when = "flags & 0x0002 != 0")]
     pub amount: Option<u16>,
+    #[silkroad(when = "flags & 0x0100 != 0")]
+    pub bindings: Option<ItemBindings>,
     #[silkroad(when = "flags & 0x0200 != 0")]
     pub remaining_seconds: Option<u32>,
     #[silkroad(when = "flags & 0x8000 != 0")]
@@ -131,14 +133,29 @@ pub struct BagItemUpdate {
 
 impl BagItemUpdate {
     pub fn amount(slot: u8, amount: u16) -> Self {
-        Self { kind: 0, slot, flags: 2, amount: Some(amount), remaining_seconds: None, scroll_state: None }
+        Self { kind: 0, slot, flags: 2, amount: Some(amount), bindings: None, remaining_seconds: None, scroll_state: None }
     }
+}
+
+/// The four binding lists of an item (01061B20).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct ItemBindings {
+    pub sockets: InventoryItemBindingData,
+    pub advanced: InventoryItemBindingData,
+    pub timed: InventoryItemBindingData,
+    pub fourth: InventoryItemBindingData,
 }
 
 /// The same message for the scroll of a pet or transport.
 pub type PetScrollUpdate = BagItemUpdate;
 
 impl BagItemUpdate {
+    /// Replaces all four lists. For an awakening item the client then tells the
+    /// player the new level and the time (00DC4644).
+    pub fn bindings(slot: u8, bindings: ItemBindings) -> Self {
+        Self { kind: 0, slot, flags: 0x0100, amount: None, bindings: Some(bindings), remaining_seconds: None, scroll_state: None }
+    }
+
     const REMAINING_TIME: u16 = 0x0200;
     const SCROLL_STATE: u16 = 0x8000;
 
@@ -151,7 +168,7 @@ impl BagItemUpdate {
         };
         let remaining_seconds = record.and_then(|record| record.remaining_seconds);
         let time = if remaining_seconds.is_some() { Self::REMAINING_TIME } else { 0 };
-        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, amount: None, remaining_seconds, scroll_state: Some(state) }
+        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, amount: None, bindings: None, remaining_seconds, scroll_state: Some(state) }
     }
 }
 
@@ -355,6 +372,21 @@ mod tests {
         let context = SerdeContext::default();
         assert!(registry.encode(PetScrollUpdate::new(17, &PetScrollState::Unused).into(), &context).is_ok());
         assert!(registry.encode(BagItemUpdate::amount(18, 3).into(), &context).is_ok());
+    }
+
+    /// The registry has one encoder for each opcode. A second type with the same
+    /// one stops the agent at its start.
+    #[test]
+    fn boosted_spirit_update_has_the_native_bytes_and_an_encoder() {
+        let update = BagItemUpdate::bindings(17, ItemBindings {
+            sockets: InventoryItemBindingData::sockets(&[-((5 << 32) | 1_700_000_000), -1, -1]),
+            advanced: InventoryItemBindingData::advanced(0),
+            timed: InventoryItemBindingData::timed(5, 10_800),
+            fourth: InventoryItemBindingData::new(4, 0),
+        });
+        exact(update.clone(), &[0, 17, 0, 1, 1, 0, 2, 0, 3, 1, 0, 0, 0, 5, 0, 0x30, 0x2a, 0, 0, 4, 0]);
+        let registry = super::register_agent_packets(skrillax_stream::registry::PacketRegistry::builder()).build().unwrap();
+        assert!(registry.encode(update.into(), &SerdeContext::default()).is_ok());
     }
 
     /// 01062B3D to 01062D98: the record depends on the kind of the companion.

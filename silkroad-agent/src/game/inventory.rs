@@ -282,7 +282,7 @@ pub(crate) fn handle_inventory_input(
                 let model_name = WorldData::characters().find_id(model.ref_id).map_or("", |m| m.common.id.as_str());
                 let wearer = super::equipment::Wearer::from_model(level.current_level(), race.inner(), model_name, masteries);
                 let mut draft = checkout::Draft::new(&inventory, *gold);
-                let result = super::devil::move_avatar(&mut draft.inventory, wearer, bag, avatar, equip);
+                let result = super::avatars::change(&mut draft.inventory, wearer, bag, avatar, equip);
                 tracing::info!(bag, avatar, equip, accepted=result.is_ok(), "7034 avatar move");
                 match result {
                     Ok(reply) => store.submit(event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client),
@@ -981,6 +981,22 @@ pub(crate) fn handle_item_use_input(
             match used {
                 Some(reply) => store.submit(event.player, &player, &mut inventory, draft, checkout::Receipt::Spirit(reply), client),
                 None => client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM }),
+            }
+            continue;
+        }
+        if super::devil::boost::handles(reference.common.type_id) {
+            let mut draft = checkout::Draft::new(&inventory, *gold);
+            let used = if player.character.state != silkroad_game_base::SpawningState::Finished
+                || channeling || pending_return_point || status.is_action_blocked() {
+                Err(0x181e)
+            } else {
+                super::devil::boost::use_scroll(&mut draft.inventory, &event.input, level.current_level(),
+                    chrono::Utc::now().timestamp().max(0) as u64, |most| rand::random_range(1..=most))
+            };
+            match used {
+                Ok((reply, update)) => store.submit(event.player, &player, &mut inventory, draft,
+                    checkout::Receipt::SpiritBoost(reply, update), client),
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
             }
             continue;
         }
