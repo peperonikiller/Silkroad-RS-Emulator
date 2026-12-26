@@ -14,6 +14,7 @@ use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::game::combat_stats::build_character_stats_message;
 use crate::game::exp::LevelUpEvent;
 use crate::game::recovery::Recovery;
+use crate::game::stealth::{self, Sight};
 use crate::sync::{SelfUpdate, SynchronizationCollector, Update};
 use bevy::prelude::*;
 use silkroad_game_base::{Heading, LocalPosition, MovementSpeed};
@@ -41,7 +42,9 @@ pub(crate) fn synchronize_updates(
     mut update_collector: ResMut<SynchronizationCollector>,
     source_query: Query<(Option<&Client>, &Visibility, &GameEntity), Without<Recovery>>,
     others: Query<(&Client, &Player, &Visibility), Without<Recovery>>,
+    sight: Sight,
 ) {
+    let concealed = sight.concealed();
     for update in update_collector.collect_updates() {
         if let Ok((client, visibility, identity)) = source_query.get(update.source) {
             if let Some(client) = client {
@@ -66,16 +69,15 @@ pub(crate) fn synchronize_updates(
                     | OtherUpdate::PlayerMovementResponse(_) | OtherUpdate::EntityMovementInterrupt(_) | OtherUpdate::ChangeSpeed(_)
                 );
                 let source = EntityReference(update.source, *identity);
-                for (client, player, view) in visibility
+                for (viewer, client, player, view) in visibility
                     .entities_in_radius
                     .iter()
-                    .map(|reference| others.get(reference.0))
-                    .filter_map(|res| res.ok())
+                    .filter_map(|reference| others.get(reference.0).ok().map(|(client, player, view)| (reference.0, client, player, view)))
                 {
                     // The source sees this player, but may be hidden or just
                     // taken away from their client. 3038 and 3039 for an unknown
                     // character stop the official client (00A0C8AC).
-                    if !view.entities_in_radius.contains(&source) {
+                    if !view.entities_in_radius.contains(&source) || !sight.can_see(viewer, update.source) {
                         continue;
                     }
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
@@ -84,7 +86,10 @@ pub(crate) fn synchronize_updates(
                     if matches!(&other_packet, OtherUpdate::TimedItemBuffAdded(buff) if announced(view, buff)) {
                         continue;
                     }
-                    client.send(other_packet.clone());
+                    let Some(packet) = stealth::without_unseen(&other_packet, &concealed, |target| sight.can_see(viewer, target)) else {
+                        continue;
+                    };
+                    client.send(packet);
                 }
             }
         }
@@ -498,7 +503,7 @@ pub(crate) fn collect_body_states(
     invincible_query: Query<(Entity, &GameEntity), Added<Invincible>>,
     mut visible: RemovedComponents<Invisible>,
     mut vulnerable: RemovedComponents<Invincible>,
-    bodies: Query<(&GameEntity, Option<&Invisible>, Option<&Invincible>)>,
+    bodies: Query<(&GameEntity, Option<&Invisible>, Option<&Invincible>, Option<&ActiveStatusEffects>)>,
 ) {
     for (entity, game_entity) in invisible_query.iter() {
         let update = EntityUpdateState::body(game_entity.unique_id, BodyState::GMInvisible);
@@ -519,13 +524,13 @@ pub(crate) fn collect_body_states(
     }
 
     for entity in visible.read().chain(vulnerable.read()) {
-        if let Ok((game_entity, invisible, invincible)) = bodies.get(entity) {
+        if let Ok((game_entity, invisible, invincible, status)) = bodies.get(entity) {
             let state = if invisible.is_some() {
                 BodyState::GMInvisible
             } else if invincible.is_some() {
                 BodyState::GMInvincible
             } else {
-                BodyState::None
+                status.map_or(BodyState::None, stealth::body_state)
             };
             let update = EntityUpdateState::body(game_entity.unique_id, state);
             let update = if invisible.is_some() {

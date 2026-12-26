@@ -41,6 +41,7 @@ fn world(runtime: &Arc<tokio::runtime::Runtime>) -> App {
         .add_message::<StateTransitionEvent>()
         .add_message::<AgentGoalReachedEvent>()
         .add_message::<DamageReceiveEvent>()
+        .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<PlayerInputEvent<PerformAction>>()
         .add_systems(Update, (handle_action, apply_goal, run_transitions).chain());
     #[cfg(feature = "riding-horses")]
@@ -191,7 +192,7 @@ fn packed_curses_on_a_player_land_at_the_release_or_not_at_all() {
     let instant = WorldData::skills().find_id(157).unwrap();
     assert!(is_timed_curse(instant) && instant.timings.preparation_time + instant.timings.cast_time == 0);
     let cases = ["none", "stun", "caster dead", "walking", "stop", "caster travels", "target dead", "target gone",
-        "target far", "target peaceful", "target travels", "both in town"];
+        "target far", "target peaceful", "target travels", "target hides", "both in town"];
     let mut landings = 0;
     // The fear has a chance of its own, so it is tried more than once.
     for (skill, case) in cases.map(|case| (fear, case)).into_iter().chain([(fear, "none"); 30]).chain([(instant, "none")]) {
@@ -261,6 +262,10 @@ fn packed_curses_on_a_player_land_at_the_release_or_not_at_all() {
                 world.entity_mut(one).insert(Position::new(place.to_global(), Heading(0.)));
             },
             "target peaceful" => { world.entity_mut(victim).insert(FreePvp::default()); },
+            "target hides" => {
+                world.entity_mut(victim).insert(crate::comp::visibility::Invisible::default());
+                world.get_mut::<Visibility>(caster).unwrap().entities_in_radius.clear();
+            },
             "target travels" => { world.entity_mut(victim).insert(crate::game::recovery::Recovery::for_test()); },
             _ => {},
         }

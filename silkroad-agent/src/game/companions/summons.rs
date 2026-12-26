@@ -148,6 +148,7 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
         .init_resource::<crate::game::pulses::Pulses>()
         .add_message::<DamageReceiveEvent>()
         .add_message::<PlayerInputEvent<PerformAction>>()
+        .add_message::<crate::game::stealth::MarkAround>()
         .add_systems(Update, crate::game::action::handle_action);
     let (owner, peer) = game.join(1, &[(17, cart_scroll())]);
     let (viewer, other) = game.join(2, &[]);

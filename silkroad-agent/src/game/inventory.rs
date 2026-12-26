@@ -68,6 +68,7 @@ mod gold_drop;
 #[path = "stack_split.rs"]
 mod stack_split;
 
+use super::stealth::SightEffect;
 use super::target::{OpenShop, Target};
 use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
@@ -558,6 +559,8 @@ pub(crate) fn handle_repair_input(
 enum ItemUseEffect {
     Recovery(ObjectConsumableRecovery),
     Speed { skill_id: u32, duration_ms: u32, bonus_percent: u32 },
+    /// Lets the user see hidden players for a while.
+    Detection(&'static silkroad_data::skilldata::RefSkillData),
     Return(Position),
     ReverseReturn(Position),
     SkillPoints,
@@ -635,6 +638,7 @@ fn take_usable_item(
     level: u8,
     return_destination: Option<Position>,
     reverse_destination: Option<Position>,
+    status: &ActiveStatusEffects,
 ) -> Result<(Item, ItemUseEffect, u16), u16> {
     let (slot, item) = usable_slot(inventory, request, level)?;
     if request.kind() == REPAIR_HAMMER_TYPE {
@@ -662,6 +666,13 @@ fn take_usable_item(
             ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff) => {
                 let skill_code = item.reference.linked_skill.as_deref().ok_or(INVALID_ITEM)?;
                 let skill = WorldData::skills().find_code(skill_code).ok_or(INVALID_ITEM)?;
+                if matches!(SightEffect::of(skill), Some(SightEffect::Detect(_))) {
+                    // The client allows this one in the Survival Arena only, which is not open.
+                    if skill.id.contains("SURVIVAL") || status.detects_better(skill) {
+                        return Err(INVALID_ITEM);
+                    }
+                    return take(inventory, slot, ItemUseEffect::Detection(skill));
+                }
                 let [SkillParam::ItemBuff, SkillParam::Duration(duration_ms), SkillParam::IncreaseSpeed(bonus_percent)] =
                     skill.params.as_slice()
                 else {
@@ -730,6 +741,10 @@ fn take_usable_item(
         _ => return Err(INVALID_ITEM),
     };
 
+    take(inventory, slot, effect)
+}
+
+fn take(inventory: &mut Inventory, slot: MainInventorySlot, effect: ItemUseEffect) -> Result<(Item, ItemUseEffect, u16), u16> {
     let taken = inventory.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;
     let remaining = inventory.get_item_at(slot).map_or(0, Item::stack_size);
     Ok((taken, effect, remaining))
@@ -771,7 +786,7 @@ pub(crate) fn handle_item_use_input(
             &mut Player,
             (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>),
             &mut PlayerInventory,
-            (&mut Health, &mut Mana, &ActiveStatusEffects),
+            (&mut Health, &mut Mana, &mut ActiveStatusEffects),
             &Agent,
             &mut Buffed,
             &mut Position,
@@ -811,7 +826,7 @@ pub(crate) fn handle_item_use_input(
             mut player,
             (pending_return_point,pending,keeper),
             mut inventory,
-            (mut health, mut mana, status),
+            (mut health, mut mana, mut status),
             agent,
             mut buffs,
             position,
@@ -1004,6 +1019,7 @@ pub(crate) fn handle_item_use_input(
             level.current_level(),
             destination,
             reverse_destination,
+            &status,
         ) {
             Ok(usable_item) => usable_item,
             Err(error_code) => {
@@ -1020,7 +1036,19 @@ pub(crate) fn handle_item_use_input(
 
         let params = item.reference.params;
         let code = item.reference.code();
+        // Everybody sees the circle of a scroll and the flower.
+        if matches!(effect, ItemUseEffect::Return(_) | ItemUseEffect::ReverseReturn(_) | ItemUseEffect::FlowerSummon { .. }) {
+            super::stealth::end(event.player, &mut status, false, &collector);
+        }
         match effect {
+            ItemUseEffect::Detection(skill) => {
+                let token = match tokens.next() {
+                    0 => tokens.next(),
+                    token => token,
+                };
+                let buff = super::status::build_skill_buff(skill, token, 0, 0);
+                super::action::apply_buff(event.player, game_entity.unique_id, &mut status, buff, &collector);
+            },
             ItemUseEffect::Recovery(recovery) => {
                 let mut hp_gain = params[0].max(0) as u32;
                 if params[1] > 0 {
@@ -1552,7 +1580,7 @@ mod item_use_tests {
         // The word of a hammer never uses up the potion that took its slot.
         let (mut inv, slot) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
         let stale = use_request(slot, hammer.type_id);
-        assert!(matches!(take_usable_item(&mut inv, &stale, 110, None, None), Err(INVALID_ITEM)));
+        assert!(matches!(take_usable_item(&mut inv, &stale, 110, None, None, &ActiveStatusEffects::default()), Err(INVALID_ITEM)));
         assert!(inv.changes().is_empty());
         assert_eq!(answered_word(&request, transport), flagged);
         assert_eq!(answered_word(&request, REPAIR_HAMMER_TYPE), REPAIR_HAMMER_TYPE);
@@ -1809,10 +1837,10 @@ mod item_use_tests {
         add_worn_gear(&mut quest, 6, 0, 0);
         assert!(matches!(take_repair_hammer(&mut quest, &req, 1), Err(INVALID_ITEM)));
         assert!(matches!(take_repair_hammer(&mut potion, &req, 1), Err(INVALID_ITEM)));
-        assert!(matches!(take_usable_item(&mut potion, &req, 1, None, None), Err(INVALID_ITEM)));
+        assert!(matches!(take_usable_item(&mut potion, &req, 1, None, None, &ActiveStatusEffects::default()), Err(INVALID_ITEM)));
         add_worn_gear(&mut kit, 6, 0, 0);
         let use_kit = use_request(slot, [0x30, 0x0c, 1, 10]);
-        assert!(matches!(take_usable_item(&mut kit, &use_kit, 1, None, None), Err(INVALID_ITEM)));
+        assert!(matches!(take_usable_item(&mut kit, &use_kit, 1, None, None, &ActiveStatusEffects::default()), Err(INVALID_ITEM)));
         assert!(kit.changes().is_empty() && quest.changes().is_empty() && potion.changes().is_empty());
     }
 
@@ -2031,7 +2059,7 @@ mod item_use_tests {
             inventory_with(ObjectConsumable::Scroll(ObjectConsumableScroll::GlobalChat));
 
         assert!(matches!(
-            take_usable_item(&mut inventory, &use_request(slot, [0x30, 0x0c, 3, 1]), 1, None, None),
+            take_usable_item(&mut inventory, &use_request(slot, [0x30, 0x0c, 3, 1]), 1, None, None, &ActiveStatusEffects::default()),
             Err(0x1803)
         ));
         assert_eq!(inventory.get_item_at(slot).unwrap().stack_size(), 2);
@@ -2044,7 +2072,7 @@ mod item_use_tests {
             inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::HP));
 
         let (taken, effect, remaining) =
-            take_usable_item(&mut inventory, &use_request(slot, [0x30, 0x0c, 1, 1]), 1, None, None).unwrap();
+            take_usable_item(&mut inventory, &use_request(slot, [0x30, 0x0c, 1, 1]), 1, None, None, &ActiveStatusEffects::default()).unwrap();
 
         assert!(matches!(effect, ItemUseEffect::Recovery(ObjectConsumableRecovery::HP)));
         assert_eq!(taken.stack_size(), 1);

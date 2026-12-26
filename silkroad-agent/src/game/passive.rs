@@ -31,7 +31,9 @@ pub(crate) fn attack_values<'a>(passives: impl Iterator<Item = &'a RefSkillData>
     let mut values: HashMap<String, u32> = HashMap::new();
     for param in passives.flat_map(|skill| &skill.params) {
         if let SkillParam::SetValue { var, value, .. } = param {
-            if PHYSICAL_VALUES.contains(&var.as_str()) || MAGICAL_VALUES.contains(&var.as_str()) {
+            if PHYSICAL_VALUES.contains(&var.as_str()) || MAGICAL_VALUES.contains(&var.as_str())
+                || super::stealth::VALUES.contains(&var.as_str())
+            {
                 let entry = values.entry(var.clone()).or_default();
                 *entry = (*entry).max(*value);
             }

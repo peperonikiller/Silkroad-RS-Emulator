@@ -437,7 +437,9 @@ pub(crate) fn apply_goal(
                 }
             },
             AgentGoal::Following(args) => {
-                let Ok((target_pos, _, _, _)) = target_query.get(args.target) else {
+                let Some((target_pos, _, _, _)) = target_query.get(args.target).ok()
+                    .filter(|_| fighters.sees(entity, args.target))
+                else {
                     goal.reset();
                     continue;
                 };

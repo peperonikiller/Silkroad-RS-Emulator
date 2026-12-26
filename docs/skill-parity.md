@@ -63,7 +63,7 @@ Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
 - `onff`, the MP that a song or dance costs every five seconds. The cost is read. Songs still end after 30 seconds like any other buff, so they need to become switches first.
-- Attack values other than damage: hit rate (E2AH, DGHR), ranges, MP, duration and the attack that only counts while hidden (DGAA).
+- Attack values other than damage: hit rate (E2AH, DGHR), ranges, MP, duration and the attack that only counts while hidden (DGAA). STDU and STSP do count, see [stealth](systems/stealth.md).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 

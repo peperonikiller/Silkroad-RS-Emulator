@@ -103,6 +103,7 @@ pub(crate) struct Fighters<'w, 's> {
     monsters: Query<'w, 's, (), With<Monster>>,
     carts: Query<'w, 's, &'static Cart>,
     parties: Option<Res<'w, Parties>>,
+    sight: super::stealth::Sight<'w, 's>,
 }
 
 impl Fighters<'_, '_> {
@@ -114,7 +115,16 @@ impl Fighters<'_, '_> {
         self.players.contains(entity)
     }
 
+    /// The rule allows it, and the attacker can see the target.
     pub(crate) fn allowed(&self, source: Entity, target: Entity) -> bool {
+        self.sees(source, target) && self.rule_allows(source, target)
+    }
+
+    pub(crate) fn sees(&self, viewer: Entity, target: Entity) -> bool {
+        self.sight.can_see(viewer, target)
+    }
+
+    fn rule_allows(&self, source: Entity, target: Entity) -> bool {
         if let Ok(cart) = self.carts.get(target) {
             return may_raid(self.get(source), target, cart, [source, cart.owner].map(|player| self.contests.get(player).ok()));
         }
@@ -125,14 +135,15 @@ impl Fighters<'_, '_> {
             && hostile_action_allowed(attacker, victim)
     }
 
-    /// Both are players and may fight.
+    /// Both are players and may fight. Hiding does not end what an opponent already caused.
     pub(crate) fn duel_allowed(&self, source: Entity, target: Entity) -> bool {
-        self.is_player(source) && self.is_player(target) && self.allowed(source, target)
+        self.is_player(source) && self.is_player(target) && self.rule_allows(source, target)
     }
 
     /// Area effects choose their own victims, so they spare the party.
     pub(crate) fn splash_allowed(&self, source: Entity, target: Entity) -> bool {
         self.duel_allowed(source, target)
+            && self.sees(source, target)
             && !self
                 .parties
                 .as_ref()
