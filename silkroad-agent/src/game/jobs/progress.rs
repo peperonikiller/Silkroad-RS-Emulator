@@ -36,8 +36,21 @@ fn worth(level: u8, units: u16) -> u64 {
 }
 
 /// The career after a sale. None if it stays the same.
-pub(crate) fn for_goods(career: &Career, units: u16, character_level: u8) -> Option<Gain> {
-    TABLES.get()?.grow(career, worth(career.level, units), character_level)
+pub(crate) fn for_goods(career: &Career, units: u16, character_level: u8, stolen: bool) -> Option<Gain> {
+    TABLES.get()?.grow(career, sale_exp(career.level, units, stolen), character_level)
+}
+
+// Local rates. Only completed sales at the stolen goods buyer get the premium.
+fn sale_exp(level: u8, units: u16, stolen: bool) -> u64 {
+    worth(level, units) * if stolen { 2 } else { 1 }
+}
+
+#[test]
+fn fence_pays_double_job_experience_for_the_same_stack() {
+    assert_eq!(sale_exp(1, 10, false), 160);
+    assert_eq!(sale_exp(1, 10, true), 320);
+    assert_eq!(sale_exp(60, 10, true), 7_060);
+    assert_eq!(sale_exp(1, 0, true), 0);
 }
 
 /// The career after a job quest. None if it stays the same.

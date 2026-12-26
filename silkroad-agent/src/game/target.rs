@@ -341,6 +341,14 @@ pub(crate) fn open_npc_shop(
                 ClientWindows::trade_shown(&mut cmd, event.player);
             }
             client.send(NpcTalkResponse::Success { option });
+            if option == NPC_SHOP_OPTION {
+                if let (Some(model), Some(config)) = (model, settings.as_deref().filter(|c| c.systems.companions)) {
+                    let shop = super::jobs::merchants::catalog(model.ref_id, dress.side(), config.systems.job_robbery);
+                    if let Some(quotes) = super::companions::specialty_quotes(shop) {
+                        client.send(quotes);
+                    }
+                }
+            }
         }
     }
 }

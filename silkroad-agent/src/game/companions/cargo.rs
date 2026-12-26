@@ -40,7 +40,7 @@ pub(super) struct Deal {
 /// The shop list of the merchant decides about goods and price. A merchant who
 /// sells no goods does not buy any either.
 pub(super) fn plan(
-    mut pet: Pet, gold: u64, operation: Operation, offer: impl Fn(u8, u8) -> Option<(&'static ShopOffer, &'static RefItemData)>,
+    mut pet: Pet, gold: u64, operation: Operation, shop: u32, offer: impl Fn(u8, u8) -> Option<(&'static ShopOffer, &'static RefItemData)>,
 ) -> Result<Deal, Error> {
     if pet.kind != Kind::Transport {
         return Err(Error::NoTransport);
@@ -82,22 +82,28 @@ pub(super) fn plan(
             if !(0..16).any(|tab| (0..100).any(|slot| goods(tab, slot).is_some())) {
                 return Err(Error::NoTradeGoodsDealer);
             }
-            sell(pet, gold, operation)
+            sell(pet, gold, operation, shop)
         },
         _ => Err(Error::InvalidTarget),
     }
 }
 
 /// Take goods out of a transport for a buyer who is known to want them.
-pub(super) fn sell(mut pet: Pet, gold: u64, operation: Operation) -> Result<Deal, Error> {
+pub(super) fn sell(mut pet: Pet, gold: u64, operation: Operation, shop: u32) -> Result<Deal, Error> {
     match operation {
         Operation::SellCargo { pet: uid, slot, amount, npc_unique_id } if pet.kind == Kind::Transport => {
             let held = *pet.bag.get(slot).ok_or(Error::InvalidTarget)?;
             let left = held.stack_size().checked_sub(amount).filter(|_| amount > 0).ok_or(Error::InvalidTarget)?;
-            // Local choice: the sale price of the item data, everywhere.
+            // Resolve the same validated catalog used for the 30E3 preview.
+            // A quote cannot make a non-saleable item saleable.
+            if !is_trade_goods(held.reference) || !held.reference.common.service {
+                return Err(Error::InvalidTarget);
+            }
             let gold = held
                 .reference
                 .npc_sell_price
+                .filter(|&base| base > 0)
+                .map(|base| super::quotes::price(shop, held.reference.common.ref_id).map_or(base, u64::from))
                 .and_then(|price| price.checked_mul(u64::from(amount)))
                 .filter(|&price| price > 0)
                 .and_then(|price| gold.checked_add(price))

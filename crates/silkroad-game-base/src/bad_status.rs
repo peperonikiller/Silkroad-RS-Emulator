@@ -52,6 +52,7 @@ impl BadStatusType {
 pub struct ActiveBadStatus {
     pub kind: BadStatusType,
     pub remaining_ms: u32,
+    pub duration_ms: u32,
     pub tick_damage: u32,
     pub tick_interval_ms: u32,
     pub tick_accum_ms: u32,
@@ -95,6 +96,7 @@ impl BadStatusState {
             ActiveBadStatus {
                 kind,
                 remaining_ms: duration_ms,
+                duration_ms,
                 tick_damage,
                 tick_interval_ms: interval,
                 tick_accum_ms: 0,
@@ -147,6 +149,11 @@ impl BadStatusState {
     /// Every active state with its level, by ascending bit.
     pub fn active(&self) -> impl Iterator<Item = (BadStatusType, u8)> + '_ {
         self.active.iter().map(|(&kind, entry)| (kind, entry.level))
+    }
+
+    /// Status detail records follow ascending mask bits in the owner's snapshot.
+    pub fn in_bit_order(&self) -> impl Iterator<Item = &ActiveBadStatus> {
+        self.active.values()
     }
 
     /// Hard CC that prevents initiating skills or basic attacks.
