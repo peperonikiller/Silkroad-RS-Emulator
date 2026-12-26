@@ -150,8 +150,8 @@ fn a_buff_with_a_price_takes_it_when_it_runs_out() {
 
 #[test]
 fn mana_dry_leaves_the_state_that_slows_mp_potions() {
-    let skill = asks(&[], vec![SkillParam::Extension { tag: "csmp".into(), values: vec![0, 80, 7, 50, 50, 5] }]);
-    assert_eq!(crate::game::status::extract_skill_debuffs(&skill), [(BadStatusType::Combustion, 80, 7, 10_000, 0)]);
+    let skill = asks(&[], vec![SkillParam::Extension { tag: "csmp".into(), values: vec![30_000, 80, 7, 50, 50, 5] }]);
+    assert_eq!(crate::game::status::extract_skill_debuffs(&skill), [(BadStatusType::Combustion, 80, 7, 30_000, 0)]);
 }
 
 /// Every value has a passive that sets it and a skill that asks for it, and the
