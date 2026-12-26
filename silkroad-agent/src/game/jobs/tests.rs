@@ -247,6 +247,9 @@ fn refused_requests_change_nothing_and_name_the_reason() {
     for (request, error) in &trades {
         expect(&mut game, request.clone(), *error);
     }
+    game.app.world_mut().get_mut::<Career>(player).unwrap().boxes = 1;
+    expect(&mut game, JobRequest::StartTargetTrade { npc: NPC_UID }, JobError::InvalidOperation);
+    assert_eq!(game.get::<Career>(player).boxes, 1);
     // With the switch off nobody answers. The other requests stay.
     game.app.world_mut().resource_mut::<GameConfig>().systems.job_progress = false;
     for (request, _) in trades {
@@ -362,6 +365,46 @@ fn a_new_dress_replaces_the_character_for_everybody_who_sees_it() {
 }
 
 #[test]
+fn changing_outfit_refreshes_only_the_wearers_merchant_and_closes_the_old_shop() {
+    use crate::game::target::OpenShop;
+
+    let mut game = Game::new();
+    let (hunter, _first) = game.join(1, &[]);
+    let (other, _second) = game.join(2, &[]);
+    let dealer = EntityReference(game.npc, GameEntity { ref_id: 2010, unique_id: NPC_UID });
+    game.app.update();
+    for player in [hunter, other] {
+        let mut entity = game.app.world_mut().entity_mut(player);
+        entity.insert(OpenShop(game.npc));
+        entity.get_mut::<Visibility>().unwrap().entities_in_radius.insert(dealer);
+    }
+
+    for bag in [main_bag(&[(8, outfit(7))]), main_bag(&[])] {
+        game.app.world_mut().entity_mut(hunter).insert(bag);
+        game.app.update();
+        assert!(game.app.world().get::<OpenShop>(hunter).is_none());
+        let view = game.get::<Visibility>(hunter);
+        assert!(!view.entities_in_radius.contains(&dealer));
+        assert_eq!(view.removed_entities.len(), 1);
+        assert_eq!(view.removed_entities[0].0, game.npc);
+        assert_eq!(game.get::<OpenShop>(other).0, game.npc);
+        let unaffected = game.get::<Visibility>(other);
+        assert!(unaffected.entities_in_radius.contains(&dealer));
+        assert!(unaffected.removed_entities.is_empty());
+
+        // Simulate the next visibility pass and reopening the new catalog.
+        let mut entity = game.app.world_mut().entity_mut(hunter);
+        entity.insert(OpenShop(game.npc));
+        let mut view = entity.get_mut::<Visibility>().unwrap();
+        view.removed_entities.clear();
+        view.entities_in_radius.insert(dealer);
+        game.app.update();
+        assert_eq!(game.get::<OpenShop>(hunter).0, game.npc);
+        assert!(game.get::<Visibility>(hunter).removed_entities.is_empty());
+    }
+}
+
+#[test]
 fn own_spawn_data_is_empty_without_a_job() {
     let career = Career { level: 41, exp: 9, rank: 1, ..career(Some("Al")) };
     let shown = Career::information(Some(&career), 2);
@@ -394,6 +437,8 @@ async fn alias_promotion_and_leaving_are_stored_as_one_step() {
         migration.replace("CREATE TABLE", "CREATE TEMP TABLE")
     );
     sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
+    sqlx::raw_sql("ALTER TABLE characters ADD COLUMN IF NOT EXISTS specialty_boxes smallint NOT NULL DEFAULT 0")
+        .execute(&pool).await.unwrap();
     let one = Actor { account: 1, character: 1, job: 1, gold: 20_000_000 };
     let three = Actor { account: 2, character: 3, job: 2, gold: 0 };
     let named = |name: &str| Write::Alias(name.into());
@@ -477,4 +522,336 @@ fn party_compatibility_follows_the_worn_side_not_the_registered_job() {
     assert!(!sides.same(hunter, carried));
     assert!(!sides.same(civilian, thief));
     assert_eq!(OUTFIT, slot(8));
+}
+
+#[test]
+#[ignore = "temporary PostgreSQL table and 1.696 Media.pk2"]
+fn both_jobs_receive_fixed_xp_once_per_death_including_repeat_opponents() {
+    use crate::comp::exp::Leveled;
+    use crate::event::EntityDeath;
+    use silkroad_protocol::jobs::JobProgress;
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
+        .unwrap();
+    load_tables(&media).unwrap();
+    let mut game = Game::new();
+    let pool = game.runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|c, _| {
+                Box::pin(async move {
+                    sqlx::query("SET search_path TO pg_temp").execute(c).await?;
+                    Ok(())
+                })
+            })
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE character_jobs(character_id int PRIMARY KEY, level smallint, exp bigint);
+            INSERT INTO character_jobs VALUES(1,1,0),(2,1,0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool
+    });
+    game.app
+        .insert_resource::<DbPool>(pool.clone().into())
+        .init_resource::<kills::Rewards>()
+        .add_message::<EntityDeath>()
+        .add_systems(Update, robbery::take_sides)
+        .add_systems(PostUpdate, (kills::credit, kills::flush).chain());
+    let (hunter, h) = game.join(1, &[(8, outfit(7))]);
+    let (thief, t) = game.join(2, &[(8, outfit(2))]);
+    for (player, job) in [(hunter, 1), (thief, 2)] {
+        game.app.world_mut().get_mut::<Player>(player).unwrap().user.job = job;
+        game.app.world_mut().entity_mut(player).insert(Leveled::new(65, 65));
+    }
+    let reference = |game: &Game, e| EntityReference(e, *game.app.world().get::<GameEntity>(e).unwrap());
+    let mut expected = [0u64; 2];
+    for (who, other, peer, index) in [
+        (hunter, thief, &h, 0usize),
+        (thief, hunter, &t, 1),
+        (hunter, thief, &h, 0),
+    ] {
+        for e in [who, other] {
+            game.app.world_mut().get_mut::<Health>(e).unwrap().current_health = 100;
+        }
+        game.app.update();
+        let died = reference(&game, other);
+        let killer = Some(reference(&game, who));
+        game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 0;
+        for _ in 0..2 {
+            game.app.world_mut().write_message(EntityDeath { died, killer });
+        }
+        expected[index] += 160;
+        let (level, exp) = if expected[index] == 160 { (2, 101) } else { (3, 26) };
+        let mut news = Vec::new();
+        for _ in 0..200 {
+            game.app.update();
+            while let Some(packet) = peer.sent() {
+                if let Ok(p) = packet.into_packet::<JobProgress>() {
+                    news.push(p);
+                }
+            }
+            if !news.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(news, vec![JobProgress::new(level, exp)]);
+        let saved: (i16, i64) = game
+            .runtime
+            .block_on(
+                sqlx::query_as("SELECT level,exp FROM character_jobs WHERE character_id=$1")
+                    .bind(index as i32 + 1)
+                    .fetch_one(&pool),
+            )
+            .unwrap();
+        assert_eq!(saved, (level as i16, exp as i64));
+    }
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2 and run alone"]
+fn job_skill_add_uses_career_level_and_keeps_normal_masteries() {
+    use crate::comp::{exp::SP, mastery::MasteryKnowledge, player::CharacterRace, skill::SkillBook};
+    use crate::persistence::ProgressHold;
+    use silkroad_game_base::Race;
+    use silkroad_protocol::skill::{LearnSkill, LearnSkillResponse, LevelUpMastery, LevelUpMasteryResponse};
+
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    crate::world::WorldData::load_data_from(&media).unwrap();
+    let mut game = Game::new();
+    game.app.world_mut().resource_mut::<GameConfig>().systems.jobs = true;
+    game.app.add_message::<PlayerInputEvent<LearnSkill>>()
+        .add_message::<PlayerInputEvent<LevelUpMastery>>()
+        .add_systems(Update, (crate::game::mastery::learn_skill, crate::game::mastery::handle_mastery_levelup).chain());
+    let (who, peer) = game.join(1, &[]);
+    game.app.world_mut().entity_mut(who).insert((
+        SP::new(27), CharacterRace::from(Race::Chinese), MasteryKnowledge::new(&[(258, 65), (277, 45)]),
+        SkillBook::new(&[]), crate::comp::exp::Leveled::new(65, 65),
+    ));
+    game.app.world_mut().get_mut::<Career>(who).unwrap().level = 3;
+    let ask = |game: &mut Game, id: u32, success: bool| {
+        game.app.world_mut().write_message(PlayerInputEvent::new(who, LearnSkill(id)));
+        game.app.update();
+        let packets: Vec<_> = std::iter::from_fn(|| peer.sent())
+            .filter_map(|p| p.into_packet::<LearnSkillResponse>().ok()).collect();
+        assert_eq!(packets.len(), 1, "skill {id}");
+        match packets[0] {
+            LearnSkillResponse::Success(got) => assert!(success && got == id, "unexpected success {got}"),
+            LearnSkillResponse::Failure(_) => assert!(!success, "unexpected rejection {id}"),
+        }
+    };
+    game.app.world_mut().entity_mut(who).insert(ProgressHold::new(&SP::new(27)));
+    ask(&mut game, 33047, false);
+    game.app.world_mut().entity_mut(who).remove::<ProgressHold>();
+    game.app.world_mut().get_mut::<Player>(who).unwrap().user.job = 0;
+    ask(&mut game, 33047, false);
+    game.app.world_mut().get_mut::<Player>(who).unwrap().user.job = 1;
+    for id in [33047, 33054, 33057] {
+        ask(&mut game, id, true);
+        ask(&mut game, id, false);
+    }
+    for id in [33048, 33049, 33061, 33079] {
+        ask(&mut game, id, false);
+    }
+    assert_eq!(game.app.world().get::<SkillBook>(who).unwrap().entries().count(), 3);
+    game.app.world_mut().get_mut::<Player>(who).unwrap().user.job = 2;
+    game.app.world_mut().get_mut::<Career>(who).unwrap().level = 20;
+    ask(&mut game, 33048, true);
+    assert!(game.app.world().get::<SkillBook>(who).unwrap().knows_rank(983, 2));
+    game.app.world_mut().write_message(PlayerInputEvent::new(who, LevelUpMastery { mastery: 1000, amount: 1 }));
+    game.app.update();
+    assert!(matches!(peer.sent().unwrap().into_packet::<LevelUpMasteryResponse>(), Ok(LevelUpMasteryResponse::Failure(_))));
+    assert_eq!(game.app.world().get::<MasteryKnowledge>(who).unwrap().level_of(1000), None);
+    assert_eq!(game.app.world().get::<SP>(who).unwrap().current(), 27);
+    ask(&mut game, 124, true);
+    assert_eq!(game.app.world().get::<SP>(who).unwrap().current(), 26);
+}
+
+
+#[test]
+#[ignore = "run alone with SILKROAD_MEDIA_PK2 and DATABASE_URL. Uses temporary tables only"]
+fn specialty_sack_matches_media_and_persists_pickups() {
+    use crate::agent::state::{PickingUp, PickupParameter};
+    use crate::comp::{drop::Drop, skill::SkillBook};
+    use crate::game::quest::QuestPickup;
+    use crate::world::WorldData;
+    use silkroad_protocol::inventory::{InventoryOperationResult as Packet, InventoryOperationResponseData as Reply};
+
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let reference = WorldData::items().find_id(sack::SPECIAL_BOX).unwrap();
+    assert!(reference.common.type_id == TypeId(3, 3, 8, 3));
+    assert_eq!(reference.max_stack_size, 5);
+    for (rank, level, size) in [(1, 1, 8), (2, 41, 12), (3, 71, 20), (4, 101, 24)] {
+        let mut job = Career { level, boxes: 7, ..Career::default() };
+        let bag = |c: &Career, side| c.specialty_bag(side, [(985, rank)].into_iter());
+        for side in [1, 2] {
+            let view = bag(&job, side);
+            assert_eq!(view.size, size);
+            let contents: Vec<_> = view.items.unwrap().inner.into_iter()
+                .map(|item| (item.slot, item.content_data.res_id, item.content_data.expendable_data.unwrap().stack_size))
+                .collect();
+            assert_eq!(contents, [(0, sack::SPECIAL_BOX, 5), (1, sack::SPECIAL_BOX, 2)]);
+        }
+        assert!(bag(&job, 0).items.is_none());
+        job.level -= 1;
+        assert!(bag(&job, 1).items.is_none());
+    }
+    let mut game = Game::new();
+    let pool = game.runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .connect(&std::env::var("DATABASE_URL").unwrap()).await.unwrap();
+        sqlx::raw_sql("CREATE TEMP TABLE characters(id int PRIMARY KEY, user_id int, server_id int, deletion_end timestamp);
+            CREATE TEMP TABLE user_servers(user_id int, server_id int, job smallint);
+            CREATE TEMP TABLE character_jobs(character_id int, alias text, level smallint, exp bigint, rank smallint);
+            INSERT INTO characters VALUES (1,1,1,NULL);
+            INSERT INTO user_servers VALUES (1,1,1);
+            INSERT INTO character_jobs VALUES (1,'Al',3,0,0);").execute(&pool).await.unwrap();
+        sqlx::raw_sql(include_str!("../../../../migrations/20261229000031_specialty_sack.sql"))
+            .execute(&pool).await.unwrap();
+        pool
+    });
+    game.app.insert_resource::<DbPool>(pool.clone().into())
+        .init_resource::<Time>().init_resource::<Parties>().init_resource::<sack::Pending>()
+        .add_message::<QuestPickup>()
+        .add_systems(Update, (crate::agent::system::pickup, sack::settle).chain());
+    let (who, peer) = game.join(1, &[]);
+    let mut goods = item(sack::SPECIAL_BOX, TypeId(3, 3, 8, 3), 4);
+    goods.reference = reference;
+    let drop = |app: &mut App, item| app.world_mut().spawn((Drop {
+        owner: None, owner_character: None, shared_party: None, item,
+        quest_id: None, trader: None, claimed: false,
+    }, place(1000.0))).id();
+    let take = |app: &mut App, target| {
+        app.world_mut().entity_mut(who).insert(PickingUp::new(PickupParameter { target }));
+        app.update();
+    };
+    let target = drop(&mut game.app, goods);
+    take(&mut game.app, target);
+    assert!(matches!(peer.sent().unwrap().into_packet::<Packet>(), Ok(Packet::Failure(Error::RequiresSpecialtyBag))));
+    assert!(!game.app.world().get::<Drop>(target).unwrap().claimed);
+    game.app.world_mut().entity_mut(who).insert(SkillBook::new(&[(985, 1)]));
+    let first = sack::Pickup::new(who, target, game.app.world().get::<Player>(who).unwrap(),
+        Some((game.app.world().get::<Career>(who).unwrap(), game.app.world().get::<SkillBook>(who).unwrap())), 4).unwrap();
+    for (expected, count) in [(4, 1), (8, 2)] {
+        let target = if expected == 4 { target } else { drop(&mut game.app, goods) };
+        take(&mut game.app, target);
+        for _ in 0..300 {
+            if game.app.world().get::<Drop>(target).is_none() { break; }
+            std::thread::sleep(Duration::from_millis(5));
+            game.app.update();
+        }
+        assert!(game.app.world().get::<Drop>(target).is_none());
+        let saved = game.runtime.block_on(load(&pool, 1)).unwrap();
+        assert_eq!(saved.boxes, expected);
+        assert_eq!(game.runtime.block_on(first.save(pool.clone())), crate::persistence::WriteOutcome::Rejected);
+        assert_eq!(game.runtime.block_on(load(&pool, 1)).unwrap().boxes, expected);
+        assert_eq!(game.app.world().get::<Career>(who).unwrap().boxes, expected);
+        for index in 0..count {
+            let Packet::Success(Reply::PickupSpecialty { slot, item }) = peer.sent().unwrap().into_packet::<Packet>().unwrap()
+                else { panic!("missing sack slot") };
+            assert_eq!(slot, index);
+            assert_eq!(item.content.res_id, sack::SPECIAL_BOX);
+            let amount = (expected - u16::from(index) * 5).min(5);
+            assert_eq!(item.content.expendable_data.unwrap().stack_size, amount);
+        }
+        assert!(peer.sent().is_none());
+    }
+    // Lose the client immediately after the claim. The write must survive and
+    // a reconnect must see 12 boxes across three slots.
+    let last = drop(&mut game.app, goods);
+    take(&mut game.app, last);
+    game.app.world_mut().despawn(who);
+    for _ in 0..300 {
+        if game.app.world().get::<Drop>(last).is_none() { break; }
+        std::thread::sleep(Duration::from_millis(5));
+        game.app.update();
+    }
+    assert!(game.app.world().get::<Drop>(last).is_none());
+    let reloaded = game.runtime.block_on(load(&pool, 1)).unwrap();
+    assert_eq!(reloaded.boxes, 12);
+    assert_eq!(reloaded.specialty_bag(1, [(985, 1)].into_iter()).items.unwrap().inner.len(), 3);
+
+    // A second login sees the saved boxes. Only a real death may spill
+    // them, and only once even if the victim disconnects in the same frame.
+    use crate::event::EntityDeath;
+    use crate::game::drop::SpawnDrop;
+    game.app.add_message::<EntityDeath>().add_message::<SpawnDrop>()
+        .add_systems(PostUpdate, sack::fall)
+        .add_systems(Update, sack::release.after(sack::settle));
+    let (victim, _peer) = game.join(1, &[]);
+    game.app.world_mut().entity_mut(victim).insert((reloaded, SkillBook::new(&[(985, 1)])));
+    let died = EntityReference(victim, *game.get::<GameEntity>(victim));
+    let death = || EntityDeath { died, killer: None };
+    game.app.world_mut().write_message(death());
+    game.app.update();
+    assert_eq!(game.get::<Career>(victim).boxes, 12);
+    game.app.world_mut().get_mut::<Health>(victim).unwrap().current_health = 0;
+    let mut stale = death();
+    stale.died.1.unique_id += 1;
+    game.app.world_mut().write_message(stale);
+    game.app.update();
+    assert_eq!(game.get::<Career>(victim).boxes, 12);
+    let wait_for_drops = |app: &mut App, owner| {
+        for _ in 0..300 {
+            app.update();
+            if !app.world().resource::<sack::Pending>().dropping(owner) {
+                return app.world_mut().resource_mut::<Messages<SpawnDrop>>().drain().collect::<Vec<_>>();
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("sack death did not settle");
+    };
+    for _ in 0..2 { game.app.world_mut().write_message(death()); }
+    game.app.update();
+    assert_eq!(game.get::<Career>(victim).boxes, 0);
+    assert!(game.app.world().resource::<Messages<SpawnDrop>>().is_empty());
+    game.app.world_mut().despawn(victim);
+    let drops = wait_for_drops(&mut game.app, victim);
+    assert_eq!(drops.iter().map(|d| d.item.stack_size()).collect::<Vec<_>>(), [5, 5, 2]);
+    for d in &drops {
+        assert_eq!(d.item.reference.common.ref_id, sack::SPECIAL_BOX);
+        assert!(d.owner.is_none() && d.trader.is_none() && d.shared_party.is_none() && d.quest_id.is_none());
+        assert!(d.origin.distance_to(&place(1000.0)) <= 40.1 * 40.1);
+    }
+    assert_eq!(game.runtime.block_on(load(&pool, 1)).unwrap().boxes, 0);
+
+    // A different player collects one stack and dies before the pickup
+    // reply. The death must include it without re-populating the revived sack.
+    game.runtime.block_on(sqlx::raw_sql(
+        "INSERT INTO characters(id,user_id,server_id) VALUES (2,2,1);
+         INSERT INTO user_servers VALUES (2,1,1);"
+    ).execute(&pool)).unwrap();
+    let (other, receiver) = game.join(2, &[]);
+    game.app.world_mut().entity_mut(other).insert(SkillBook::new(&[(985, 1)]));
+    let target = drop(&mut game.app, drops[0].item);
+    game.app.world_mut().entity_mut(other).insert(PickingUp::new(PickupParameter { target }));
+    game.app.update();
+    let died = EntityReference(other, *game.get::<GameEntity>(other));
+    game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 0;
+    game.app.world_mut().write_message(EntityDeath { died, killer: None });
+    game.app.update();
+    game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 100;
+    game.app.world_mut().entity_mut(other).insert(place(5000.0));
+    let again = wait_for_drops(&mut game.app, other);
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].item.stack_size(), 5);
+    assert!(again[0].origin.distance_to(&place(1000.0)) <= 40.1 * 40.1);
+    assert_eq!(game.runtime.block_on(load(&pool, 2)).unwrap().boxes, 0);
+    assert_eq!(game.get::<Career>(other).boxes, 0);
+    assert!(game.app.world().get::<Drop>(target).is_none());
+    std::mem::drop(receiver);
+
+    // Saved count changed under the victim. Do not overwrite it or mint items.
+    game.app.world_mut().get_mut::<Career>(other).unwrap().boxes = 3;
+    game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 0;
+    game.app.world_mut().write_message(EntityDeath { died, killer: None });
+    game.app.update();
+    assert!(wait_for_drops(&mut game.app, other).is_empty());
+    assert_eq!(game.runtime.block_on(load(&pool, 2)).unwrap().boxes, 0);
+    assert_eq!(game.app.world().resource::<Messages<ClientDisconnectedEvent>>().len(), 1);
 }

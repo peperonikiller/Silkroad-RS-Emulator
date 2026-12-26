@@ -24,6 +24,8 @@ fn world(runtime: &Arc<tokio::runtime::Runtime>) -> App {
     let mut app = App::new();
     app.init_resource::<Time>()
         .init_resource::<GameConfig>()
+        .init_resource::<crate::game::companions::Companions>()
+        .init_resource::<crate::ext::EntityIdPool>()
         .init_resource::<SynchronizationCollector>()
         .init_resource::<ActionIdCounter>()
         .init_resource::<EntityLookup>()

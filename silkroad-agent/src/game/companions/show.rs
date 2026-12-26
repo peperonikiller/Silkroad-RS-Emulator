@@ -25,7 +25,7 @@ type OwnerView<'a> = (
 
 /// Show, hide and remove pets. Loading players see nothing: the client builds
 /// its world first, and the pet follows once loading is finished.
-pub(super) fn replicate(
+pub(in crate::game) fn replicate(
     mut companions: ResMut<Companions>,
     mut ids: ResMut<EntityIdPool>,
     mut owners: Query<OwnerView>,
@@ -46,6 +46,7 @@ pub(super) fn replicate(
             .find(|(_, item)| pet_id(item) == Some(active.pet))
             .map(|(slot, _)| u8::from(slot));
         let transport = kind == Kind::Transport;
+        let called = transport && active.pet == summons::CALLED;
         // Nobody leads a transport without the outfit.
         active.ending |= transport && dress.side().is_none();
         // A destroyed transport never comes back into view. It stays until the
@@ -61,18 +62,21 @@ pub(super) fn replicate(
             active.remembered = remember;
         }
         if let Some(keeper) = keeper.as_deref_mut().filter(|_| transport) {
-            keeper.leading = !active.ending && scroll.is_some();
+            keeper.leading = !active.ending && (called || scroll.is_some());
         }
         let pet = keeper.as_deref().and_then(|keeper| keeper.get(active.pet));
-        let (Some(pet), Some(scroll)) = (pet, scroll) else {
+        let Some(pet) = pet.filter(|_| called || scroll.is_some()) else {
             active.hide_from_owner(entity, &clients);
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
             return false;
         };
         if active.ending {
-            if let Some(client) = active.hide_from_owner(entity, &clients) {
+            if let (Some(client), Some(scroll)) = (active.hide_from_owner(entity, &clients), scroll) {
                 client.send(PetScrollUpdate::new(scroll, &pet.resting_state()));
+            }
+            if let Some(keeper) = keeper.as_deref_mut().filter(|_| called) {
+                keeper.clear_called_transport();
             }
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
@@ -156,11 +160,13 @@ impl Active {
         Some(client)
     }
 
-    fn open_window(&mut self, client: &Client, pet: &Pet, owner: &Player, scroll_slot: u8) {
+    fn open_window(&mut self, client: &Client, pet: &Pet, owner: &Player, scroll_slot: Option<u8>) {
         if let Some(companion) = self.stale.take() {
             client.send(CompanionUpdate { companion, change: CompanionChange::Removed });
         }
-        client.send(PetScrollUpdate::new(scroll_slot, &PetScrollState::Summoned(pet.record())));
+        if let Some(slot) = scroll_slot {
+            client.send(PetScrollUpdate::new(slot, &PetScrollState::Summoned(pet.record())));
+        }
         let items = pet.bag.items().map(|(slot, item)| {
             let mut content = crate::game::chest::build_item_content_data(item);
             if let Some(name) = &mut content.trade_owner {
@@ -180,7 +186,7 @@ impl Active {
             pet: named.then(|| PetInfo { settings: pet.settings, name: pet.name.clone() }),
             inventory_slots: size,
             items: (size != 0).then(|| PetBagItems { items: items.collect() }),
-            source: named.then_some(PetSource { owner, slot: scroll_slot }),
+            source: scroll_slot.filter(|_| named).map(|slot| PetSource { owner, slot }),
             cargo_owner: (!named).then_some(owner),
             ..RidingInfo::vehicle(self.object.unique_id, self.object.ref_id, self.health(pet), pet.full_hp())
         });

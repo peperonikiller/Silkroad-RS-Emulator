@@ -408,6 +408,37 @@ fn a_monster_that_dies_of_damage_over_time_names_its_killer_in_full() {
     assert!(death.died == prey && death.killer == Some(hunter));
 }
 
+#[test]
+fn burn_details_precede_first_owner_mask_and_are_private() {
+    use silkroad_protocol::world::{EntityBarUpdates, EntityBarsUpdate, PersonalStatus};
+    let mut app = arena();
+    app.add_systems(Update, tick_status_and_buffs);
+    let (victim, own) = player(&mut app, 2, 2, field(0.));
+    let (viewer, near) = player(&mut app, 3, 0, field(0.));
+    see(&mut app, victim, &[viewer]);
+    let mut status = ActiveStatusEffects::default();
+    status.bad_status.apply(BadStatusType::Burn, 6000, 100, 3, 99);
+    put(&mut app, victim, status);
+    let packets = |peer: &DetachedPeer| std::iter::from_fn(|| peer.sent()).filter_map(|p| {
+        if let Some(info) = p.as_packet::<PersonalStatus>() {
+            assert_eq!(info.effects, 8);
+            assert_eq!(info.entries.len(), 1);
+            assert_eq!(info.entries[0].duration_ticks, 60);
+            assert_eq!(info.entries[0].remaining_ticks, 59);
+            return Some(0x30d2);
+        }
+        match p.as_packet::<EntityBarsUpdate>()?.updates {
+            EntityBarUpdates::Status { effects: 8, .. } => Some(0x3057),
+            _ => None,
+        }
+    }).collect::<Vec<_>>();
+    step(&mut app, 100);
+    assert_eq!(packets(&own), [0x30d2, 0x3057]);
+    assert_eq!(packets(&near), [0x3057]);
+    step(&mut app, 100);
+    assert!(packets(&own).is_empty() && packets(&near).is_empty());
+}
+
 /// Stun, bind, sleep and slow are effects of the same list as damage over time.
 #[test]
 fn control_effects_of_a_player_end_with_the_fight_and_the_clients_hear_it() {

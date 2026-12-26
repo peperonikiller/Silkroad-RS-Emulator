@@ -25,7 +25,7 @@ macro_rules! check_every {
 #[test]
 fn every_update_has_an_encoder_of_its_own_type() {
     let own = check_every!(SelfUpdate:
-        EntityBarsUpdate, CharacterPointsUpdate, CharacterEquipmentUpdate, CharacterEquipmentRemove, ReceiveExperience,
+        PersonalStatus, EntityBarsUpdate, CharacterPointsUpdate, CharacterEquipmentUpdate, CharacterEquipmentRemove, ReceiveExperience,
         LevelUpEffect, CharacterStatsMessage, EntityMovementInterrupt, PlayerMovementResponse, EntityUpdateState,
         PlayerPickupAnimation, LevelUpMasteryResponse, PerformActionUpdate, SkillRelease, PerformActionResponse,
         ChangeSpeed, BuffAdded, SingleBuffRemoved, FreePvpReply, CountdownStart, CountdownCancel);
