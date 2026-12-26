@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 
 const run = promisify(execFile);
 // Current-user DPAPI. The secret goes through stdin, never arguments, output logs or the repository.
-function protect(value, decrypt=false) {
+export function protect(value, decrypt=false) {
     const operation = decrypt
         ? '[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($line),$null,"CurrentUser"))'
         : '[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($line),$null,"CurrentUser"))';

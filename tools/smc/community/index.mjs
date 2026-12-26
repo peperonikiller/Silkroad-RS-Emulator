@@ -1,19 +1,24 @@
 import pg from "pg";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseEnv } from "node:util";
 import { isIP } from "node:net";
 import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
 import { world } from "./world.mjs";
-import { brevo } from "./mail.mjs";
+import { brevo, protect } from "./mail.mjs";
 
-export function site({settings,root,dir,observe,reply,jsonBody,mailAdapter,database}) {
+export async function site({settings,root,dir,observe,reply,jsonBody,mailAdapter,database}) {
     const host=settings.publicHost;
     if(!/^[a-z0-9.-]+$/.test(host)||!Number.isInteger(settings.server))throw Error("Invalid community settings");
-    const url=database || parseEnv(readFileSync(join(root,".env"),"utf8")).DATABASE_URL;
+    const url=database || await protect(readFileSync(join(dir,"website-db.protected"),"utf8").trim(),true);
     if(!url)throw Error("Missing portal database");
     const pool=new pg.Pool({connectionString:url,max:6,connectionTimeoutMillis:4000,statement_timeout:6000,application_name:"rustyroad-web"});
     pool.on("error",()=>console.error("Community database connection lost"));
+    const {rows:[role]}=await pool.query(`SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls
+        OR has_column_privilege(current_user,'characters','gold','UPDATE')
+        OR has_column_privilege(current_user,'road_accounts','is_admin','UPDATE')
+        OR has_column_privilege(current_user,'road_accounts','is_admin','INSERT') AS elevated
+        FROM pg_roles WHERE rolname=current_user`);
+    if(!role || role.elevated)throw Error("Website requires restricted database permissions");
     const mail=mailAdapter||brevo(dir,"https://"+host);
     const users=accounts(pool,mail);
     const game=world(pool,settings.server,observe);
@@ -44,7 +49,8 @@ export function site({settings,root,dir,observe,reply,jsonBody,mailAdapter,datab
         if(["login","signup","reset","password"].includes(path)){
             limit("hash:"+ip,12);
             limit("global:hash",50);
-            if(path==="login")limit("login:"+email(b.email),8);
+            if(path==="login"||path==="signup")limit("login:"+email(b.email),8);
+            if(path==="signup"&&b.link===true)limit("link:"+field(b.login,3,16).toLowerCase(),8);
         }
         if(["signup","resend","forgot"].includes(path)){
             limit("mail:"+ip,6,600000);

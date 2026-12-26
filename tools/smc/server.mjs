@@ -165,7 +165,7 @@ const schedule = args.local && scheduler({
 
 const access = args.local && localAccess(localDir);
 const siteFile = args.local && join(localDir, "community.json");
-const community = siteFile && existsSync(siteFile) && (await import("./community/index.mjs")).site({
+const community = siteFile && existsSync(siteFile) && await (await import("./community/index.mjs")).site({
     settings: readJson(siteFile), root: localRoot, dir: localDir, observe: observedStatus, reply, jsonBody,
 });
 const secret = !args.local && randomBytes(32).toString("hex");
@@ -181,6 +181,9 @@ function reply(response, status, data, type = "application/json; charset=utf-8")
         "Content-Type": type,
         "Cache-Control": "no-store",
         "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "X-Frame-Options": "DENY",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
         "X-Content-Type-Options": "nosniff",
         "Cross-Origin-Resource-Policy": "same-origin",
         "Referrer-Policy": "no-referrer",

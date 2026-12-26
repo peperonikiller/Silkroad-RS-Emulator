@@ -6,6 +6,11 @@ use skrillax_stream::registry::PacketRegistryBuilder;
 #[derive(Packet, Debug, Clone)]
 #[packet(opcode = 0x7010)]
 pub enum GmCommand {
+    FindUser { name: String },
+    GoTown,
+    WorldStatus,
+    MoveToUser { name: String },
+    Ping,
     BanUser { name: String },
     SpawnMonster {
         ref_id: u32,
@@ -24,7 +29,12 @@ impl GmCommand {
         match self {
             Self::SpawnMonster { .. } => 0x06,
             Self::MakeItem { .. } => 0x07,
-            Self::KillMonster { .. } => 0x0B,
+            Self::KillMonster { .. } => 0x14,
+            Self::FindUser { .. } => 1,
+            Self::GoTown => 2,
+            Self::WorldStatus => 4,
+            Self::MoveToUser { .. } => 8,
+            Self::Ping => 0x48,
             Self::BanUser { .. } => 0x0D,
             Self::Invisible => 0x0E,
             Self::Invincible => 0x0F,
@@ -38,7 +48,8 @@ impl ByteSize for GmCommand {
         2 + match self {
             Self::SpawnMonster { .. } => 6,
             Self::MakeItem { .. } | Self::KillMonster { .. } => 5,
-            Self::BanUser { name } => 2 + name.len(),
+            Self::GoTown | Self::WorldStatus | Self::Ping => 0,
+            Self::MoveToUser { name } | Self::FindUser { name } | Self::BanUser { name } => 2 + name.len(),
             Self::Invisible | Self::Invincible => 0,
             Self::Unsupported { payload, .. } => payload.len(),
         }
@@ -62,7 +73,8 @@ impl Serialize for GmCommand {
                 unique_id.write_to(writer, ctx)?;
                 unknown.write_to(writer, ctx)?;
             },
-            Self::BanUser { name } => {
+            Self::GoTown | Self::WorldStatus | Self::Ping => {},
+            Self::MoveToUser { name } | Self::FindUser { name } | Self::BanUser { name } => {
                 (name.len() as u16).write_to(writer, ctx)?;
                 writer.extend_from_slice(name.as_bytes());
             },
@@ -88,9 +100,22 @@ impl Deserialize for GmCommand {
                 ref_id: u32::read_from(reader, ctx)?,
                 upgrade: u8::read_from(reader, ctx)?,
             },
-            0x0B => Self::KillMonster {
+            0x02 => Self::GoTown,
+            0x04 => Self::WorldStatus,
+            0x48 => Self::Ping,
+            0x14 => Self::KillMonster {
                 unique_id: u32::read_from(reader, ctx)?,
                 unknown: u8::read_from(reader, ctx)?,
+            },
+            id @ (1 | 8) => {
+                let len = usize::from(u16::read_from(reader, ctx)?);
+                if !(1..=12).contains(&len) {
+                    return Err(std::io::Error::from(std::io::ErrorKind::InvalidData).into());
+                }
+                let mut name = vec![0; len];
+                reader.read_exact(&mut name)?;
+                let name = String::from_utf8_lossy(&name).into_owned();
+                if id == 1 { Self::FindUser { name } } else { Self::MoveToUser { name } }
             },
             0x0D => {
                 let len = usize::from(u16::read_from(reader, ctx)?);
@@ -178,6 +203,18 @@ impl GmPacketRegistryExt for PacketRegistryBuilder {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn staff_requests_round_trip_1696() {
+        let ctx=SerdeContext::default();
+        for wire in [&[2u8,0][..], &[4,0], &[0x48,0], &[1,0,3,0,65,66,67], &[8,0,3,0,65,66,67], &[20,0,1,0,0,0,100]] {
+            let cmd=GmCommand::read_from(&mut Cursor::new(wire),&ctx).unwrap();
+            assert!(!matches!(cmd,GmCommand::Unsupported{..}));
+            let mut buf=bytes::BytesMut::new();
+            cmd.write_to(&mut buf,&ctx).unwrap();
+            assert_eq!(buf.as_ref(),wire);
+        }
+    }
 
     #[test]
     fn unimplemented_subcommand_retains_its_payload() {

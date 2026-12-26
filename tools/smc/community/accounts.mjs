@@ -55,9 +55,9 @@ export function accounts(pool,mail){
     async function current(req,secure){
         const key=keyOf(req,secure),s=sessions.get(key);
         if(!s)return null;
-        if(s.secure===secure && s.until>Date.now()){
+        if(s.secure===secure && s.until>Date.now() && (!s.idle || s.idle>Date.now())){
             const {rows:[user]}=await pool.query(credentials+"WHERE u.id=$1",[s.id]);
-            if(user && digest(user.password)===s.hash){delete user.password;return user}
+            if(user && digest(user.password)===s.hash){s.idle=Date.now()+(user.admin?15:60)*60000;delete user.password;return user}
         }
         sessions.delete(key);return null;
     }

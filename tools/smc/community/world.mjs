@@ -88,7 +88,7 @@ export function world(pool,server,observe) {
             const name=field(b.motto,0,100);
             requireThat(typeof b.listed==="boolean"&&typeof b.featured==="boolean");
             await transaction(pool,async db=>{
-                const owned=await db.query("SELECT 1 FROM characters WHERE id=$1 AND server_id=$2 AND user_id=$3 AND deletion_end IS NULL FOR SHARE",[id(b.id),server,u.id]);
+                const owned=await db.query("SELECT 1 FROM characters WHERE id=$1 AND server_id=$2 AND user_id=$3 AND deletion_end IS NULL",[id(b.id),server,u.id]);
                 requireThat(owned.rowCount,"Character unavailable.",404);
                 if(b.featured)await db.query("UPDATE road_profiles SET featured=false WHERE user_id=$1 AND featured",[u.id]);
                 await db.query(`INSERT INTO road_profiles(character_id,user_id,listed,featured,motto) VALUES($1,$2,$3,$4,$5)
