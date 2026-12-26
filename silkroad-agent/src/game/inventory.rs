@@ -165,7 +165,10 @@ pub(crate) fn handle_inventory_input(
             None => reload(entity, character),
         }
     });
-    for event in reader.read() {
+    // Only a server-held move can finish a timer. Replan it against current
+    // equipment, job, town and wallet, never a ten-second-old checkout draft.
+    let ready = wardrobe.completed_countdowns();
+    for (elapsed, event) in ready.iter().map(|e| (true, e)).chain(reader.read().map(|e| (false, e))) {
         let Ok((
             client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room, keeper,
         )) = query.get_mut(event.player)
@@ -173,6 +176,10 @@ pub(crate) fn handle_inventory_input(
             continue;
         };
 
+        if elapsed {
+            commands.entity(event.player).try_remove::<super::jobs::ChangingOutfit>();
+            inventory.quest_pending = false;
+        }
         // The companion system answers operations on a pet bag.
         if event.input.data.companion().is_some() {
             continue;
@@ -338,9 +345,16 @@ pub(crate) fn handle_inventory_input(
                     Ok(reply @ InventoryOperationResponseData::UpdateSlots { amount: 0, .. }) => {
                         client.send(InventoryOperationResult::Success(reply));
                     },
-                    Ok(reply) => store.submit(
-                        event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client,
-                    ),
+                    Ok(reply) => {
+                        if !elapsed && wardrobe.active(event.player) {
+                            if let Some(change) = super::jobs::ChangingOutfit::between(&inventory, &draft.inventory) {
+                                inventory.quest_pending = true;
+                                commands.entity(event.player).try_insert(change.waiting(event.input.data));
+                                continue;
+                            }
+                        }
+                        store.submit(event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client);
+                    },
                 }
             },
             InventoryOperationRequest::BuyItem { npc_unique_id, amount, .. }

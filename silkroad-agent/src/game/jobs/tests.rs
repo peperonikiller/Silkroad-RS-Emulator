@@ -375,7 +375,7 @@ fn regular_outfits_keep_named_merchants_and_legacy_shops_are_per_session() {
         game.app.world_mut().run_system_once(move |players: Query<Dress>| {
             let dress = players.get(entity).unwrap();
             assert_eq!(dress.side(), Some(JobType::Hunter));
-            [35148, 35153, 2010, 35152, 35157, 2077].map(|id| merchants::catalog(id, dress.shop_side(), true))
+            [35148, 35153, 2010, 35152, 35157, 2077].map(|id| merchants::catalog(id, dress.shop_side(id), true))
         }).unwrap()
     };
     let native = [35148, 35153, 2010, 35152, 35157, 2077];

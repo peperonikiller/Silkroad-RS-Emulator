@@ -201,8 +201,7 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
         let uid = pets
             .shown_pet(owner, CALLED)
             .expect("instrument summoned a visible vehicle");
-        assert!(pets.usable_transport(owner).is_none());
-        assert_eq!(pets.recovery_transport(owner).unwrap().0, CALLED);
+        assert_eq!(pets.usable_transport(owner).unwrap().0, CALLED);
         if skill == 33047 {
             let mut keeper = game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap();
             let mut called = keeper.get(CALLED).unwrap().clone();

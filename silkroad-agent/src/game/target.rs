@@ -188,7 +188,7 @@ pub(crate) fn player_update_target(
                         )));
                     },
                     (_, _, Some(npc), _) => {
-                        let mut mask = service_mask(npc.option_mask, model, dress.shop_side(), Some(&settings));
+                        let mut mask = service_mask(npc.option_mask, model, model.and_then(|m| dress.shop_side(m.ref_id)), Some(&settings));
                         if npc.travel.is_some_and(|source| has_city_route(
                             source, level.current_level(), settings.max_level, &navmesh, &settings.disabled_regions,
                         )) {
@@ -326,7 +326,7 @@ pub(crate) fn open_npc_shop(
         if player.character.state != silkroad_game_base::SpawningState::Finished
             || health.is_dead()
             || npc_pos.gap_to(position) >= MAX_TARGET_DISTANCE
-            || !has_option(service_mask(npc.option_mask, model, dress.shop_side(), settings.as_deref()), option)
+            || !has_option(service_mask(npc.option_mask, model, model.and_then(|m| dress.shop_side(m.ref_id)), settings.as_deref()), option)
             || (option == silkroad_protocol::world::NPC_OPTION_TALK_START && quests.is_none_or(QuestSession::busy))
             || (option == NPC_SHOP_OPTION && npc.menu != NpcMenu::Shop)
         {
@@ -356,7 +356,7 @@ pub(crate) fn open_npc_shop(
             client.send(NpcTalkResponse::Success { option });
             if option == NPC_SHOP_OPTION {
                 if let (Some(model), Some(config)) = (model, settings.as_deref().filter(|c| c.systems.companions)) {
-                    let shop = super::jobs::merchants::catalog(model.ref_id, dress.shop_side(), config.systems.job_robbery);
+                    let shop = super::jobs::merchants::catalog(model.ref_id, dress.shop_side(model.ref_id), config.systems.job_robbery);
                     if let Some(quotes) = super::companions::specialty_quotes(shop) {
                         client.send(quotes);
                     }

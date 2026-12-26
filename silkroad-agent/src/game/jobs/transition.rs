@@ -1,4 +1,4 @@
-//! Re-enter through the current town's portal after a committed outfit change.
+//! Count down before submitting the outfit move. Re-enter town only after the write succeeds.
 use super::{side_of, Career, GameConfig, Player, PlayerInventory, Visibility};
 use crate::agent::{
     goal::GoalTracker,
@@ -7,11 +7,15 @@ use crate::agent::{
 use crate::comp::{net::Client, pos::Position, GameEntity, Health};
 use crate::ext::Navmesh;
 use crate::game::recovery::{self, Recovery};
+use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update as Sync};
 use crate::world::{monster_data::town_name, WorldData};
 use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::free_pvp::CountdownStart;
+use silkroad_protocol::inventory::{
+    InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResult,
+};
 use std::time::Duration;
 
 const SECONDS: u8 = 10;
@@ -20,14 +24,34 @@ const SECONDS: u8 = 10;
 pub(crate) struct ChangingOutfit {
     wearing: bool,
     due: Option<Duration>,
+    // None marks the successful checkout, which alone can refresh the alias.
+    request: Option<InventoryOperationRequest>,
+    ready: bool,
 }
 
 impl ChangingOutfit {
+    pub(crate) fn waiting(mut self, request: InventoryOperationRequest) -> Self {
+        self.request = Some(request);
+        self
+    }
+
+    pub(super) fn completed(&self, entity: Entity) -> Option<PlayerInputEvent<InventoryOperation>> {
+        if !self.ready {
+            return None;
+        }
+        Some(PlayerInputEvent::new(
+            entity,
+            InventoryOperation { data: self.request? },
+        ))
+    }
+
     pub(crate) fn between(old: &PlayerInventory, new: &PlayerInventory) -> Option<Self> {
         let next = side_of(new);
         (side_of(old) != next).then_some(Self {
             wearing: next.is_some(),
             due: None,
+            request: None,
+            ready: false,
         })
     }
 }
@@ -53,6 +77,7 @@ pub(super) fn advance(
     mut players: Query<(
         Entity,
         &mut ChangingOutfit,
+        &mut PlayerInventory,
         &GameEntity,
         &Client,
         &mut Player,
@@ -70,8 +95,21 @@ pub(super) fn advance(
     collector: Res<SynchronizationCollector>,
     mut commands: Commands,
 ) {
-    for (entity, mut change, id, client, mut player, hp, place, mut view, mut goals, mut queue, career, loading) in
-        &mut players
+    for (
+        entity,
+        mut change,
+        mut bag,
+        id,
+        client,
+        mut player,
+        hp,
+        place,
+        mut view,
+        mut goals,
+        mut queue,
+        career,
+        loading,
+    ) in &mut players
     {
         let now = time.elapsed();
         let timer = |seconds| CountdownStart::job_outfit(id.unique_id, change.wearing, seconds);
@@ -81,25 +119,30 @@ pub(super) fn advance(
             || hp.is_dead()
             || career.is_none()
         {
+            if change.request.is_some() {
+                bag.quest_pending = false;
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+            }
             if change.due.is_some() && !loading {
                 collector.send_update(Sync::update_all(entity, timer(0)));
             }
             commands.entity(entity).try_remove::<ChangingOutfit>();
             continue;
         }
-        let Some(due) = change.due else {
-            if !change.wearing {
-                career.unwrap().undressed = Some(now);
+        if change.request.is_some() {
+            if let Some(due) = change.due {
+                change.ready = now >= due;
+            } else {
+                goals.reset();
+                queue.clear();
+                commands.entity(entity).try_remove::<Moving>();
+                collector.send_update(Sync::update_all(entity, timer(SECONDS)));
+                change.due = Some(now + Duration::from_secs(SECONDS.into()));
             }
-            goals.reset();
-            queue.clear();
-            commands.entity(entity).try_remove::<Moving>();
-            collector.send_update(Sync::update_all(entity, timer(SECONDS)));
-            change.due = Some(now + Duration::from_secs(SECONDS.into()));
             continue;
-        };
-        if now < due {
-            continue;
+        }
+        if !change.wearing {
+            career.unwrap().undressed = Some(now);
         }
         commands.entity(entity).try_remove::<ChangingOutfit>();
         // The new spawn includes the job block and the actual inventory. Keep
@@ -168,7 +211,12 @@ mod tests {
                         GoalTracker::default(),
                         AgentStateQueue::default(),
                         career(Some("Alias")),
-                        change,
+                        if wearing { ordinary } else { dressed },
+                        change.waiting(InventoryOperationRequest::Move {
+                            source: if wearing { 17 } else { 8 },
+                            target: if wearing { 8 } else { 17 },
+                            amount: 1,
+                        }),
                     ))
                     .id();
                 app.update();
@@ -176,17 +224,45 @@ mod tests {
                     peer.sent().unwrap().as_packet::<CountdownStart>(),
                     Some(&CountdownStart::job_outfit(101, wearing, 10))
                 );
-                assert_eq!(app.world().get::<Career>(actor).unwrap().undressed.is_some(), !wearing);
+                assert!(app.world().get::<Career>(actor).unwrap().undressed.is_none());
                 app.world_mut()
                     .resource_mut::<Time<Real>>()
                     .advance_by(Duration::from_millis(9999));
                 app.update();
                 assert!(peer.sent().is_none());
                 assert!(app.world().get::<Recovery>(actor).is_none());
+                assert!(app
+                    .world()
+                    .get::<ChangingOutfit>(actor)
+                    .unwrap()
+                    .completed(actor)
+                    .is_none());
+                assert_eq!(
+                    side_of(app.world().get::<PlayerInventory>(actor).unwrap()).is_some(),
+                    !wearing
+                );
                 app.world_mut()
                     .resource_mut::<Time<Real>>()
                     .advance_by(Duration::from_millis(1));
                 app.update();
+                assert!(app
+                    .world()
+                    .get::<ChangingOutfit>(actor)
+                    .unwrap()
+                    .completed(actor)
+                    .is_some());
+                assert!(peer.sent().is_none());
+                assert_eq!(
+                    side_of(app.world().get::<PlayerInventory>(actor).unwrap()).is_some(),
+                    !wearing
+                );
+                // Simulate the saved checkout, which can finish after the timer.
+                let next = main_bag(&[(if wearing { 8 } else { 17 }, outfit(kind))]);
+                let committed =
+                    ChangingOutfit::between(app.world().get::<PlayerInventory>(actor).unwrap(), &next).unwrap();
+                app.world_mut().entity_mut(actor).insert((next, committed));
+                app.update();
+                assert_eq!(app.world().get::<Career>(actor).unwrap().undressed.is_some(), !wearing);
                 assert!(peer.sent().unwrap().as_packet::<WorldReset>().is_some());
                 assert!(app.world().get::<Recovery>(actor).is_some());
                 assert!(app.world().get::<ChangingOutfit>(actor).is_none());

@@ -198,13 +198,15 @@ pub(crate) struct Career {
     /// Only a session that explicitly opts into the legacy cart catalogs
     /// may substitute a shop model for the real NPC.
     pub(super) classic_shops: bool,
+    /// Only the specialty seller and fence need a cart catalog during a run.
+    pub(super) cargo_shops: bool,
     /// The outfit that nearby players know about.
     shown: Option<JobType>,
 }
 
 impl Default for Career {
     fn default() -> Self {
-        Self { alias: None, boxes: 0, target_trade: false, level: 1, exp: 0, rank: 0, undressed: None, classic_shops: false, shown: None }
+        Self { alias: None, boxes: 0, target_trade: false, level: 1, exp: 0, rank: 0, undressed: None, classic_shops: false, cargo_shops: false, shown: None }
     }
 }
 
@@ -293,6 +295,7 @@ struct Scene {
 /// Lets the inventory system ask whether the outfit may change.
 #[derive(SystemParam)]
 pub(crate) struct Wardrobe<'w, 's> {
+    changing: Query<'w, 's, (Entity, &'static ChangingOutfit)>,
     careers: Query<'w, 's, &'static Career>,
     parties: Res<'w, Parties>,
     #[cfg(feature = "riding-horses")]
@@ -304,6 +307,10 @@ pub(crate) struct Wardrobe<'w, 's> {
 }
 
 impl Career {
+    pub(crate) fn shop_enabled(&self, npc: u32) -> bool {
+        self.classic_shops || (self.cargo_shops && merchants::additional_shop(npc, true))
+    }
+
     pub(crate) fn alias(&self) -> Option<&str> {
         self.alias.as_deref()
     }
@@ -314,9 +321,17 @@ impl Career {
 }
 
 impl Wardrobe<'_, '_> {
+    pub(crate) fn completed_countdowns(&self) -> Vec<PlayerInputEvent<silkroad_protocol::inventory::InventoryOperation>> {
+        self.changing.iter().filter_map(|(entity, change)| change.completed(entity)).collect()
+    }
+
+    pub(crate) fn active(&self, entity: Entity) -> bool {
+        self.settings.systems.jobs && self.careers.contains(entity)
+    }
+
     /// Whether transports and their goods can be bought.
     pub(crate) fn shop(&self, entity: Entity, bag: &Inventory, npc: u32) -> u32 {
-        if self.companions() && self.careers.get(entity).is_ok_and(|career| career.classic_shops) {
+        if self.companions() && self.careers.get(entity).is_ok_and(|career| career.shop_enabled(npc)) {
             merchants::catalog(npc, side_of(bag), self.settings.systems.job_robbery)
         } else {
             npc
@@ -360,8 +375,8 @@ pub(crate) struct Dress {
 }
 
 impl DressItem<'_, '_> {
-    pub(crate) fn shop_side(&self) -> Option<JobType> {
-        self.career.filter(|career| career.classic_shops).and_then(|_| self.side())
+    pub(crate) fn shop_side(&self, npc: u32) -> Option<JobType> {
+        self.career.filter(|career| career.shop_enabled(npc)).and_then(|_| self.side())
     }
 
     pub(crate) fn side(&self) -> Option<JobType> {
@@ -405,33 +420,40 @@ pub(crate) struct ShopMode(pub bool);
 
 /// Other clients read name and guild only when a character appears. Let it
 /// disappear for them now. The next frame shows it again in its new dress.
-fn show_changed_dress(
-    mut players: Query<(Entity, &PlayerInventory, &mut Career, Option<&ShopMode>)>,
+pub(super) fn show_changed_dress(
+    mut players: Query<(Entity, &PlayerInventory, &mut Career, Option<&ShopMode>, Option<&super::companions::PetKeeper>)>,
     mut viewers: Query<&mut Visibility>,
     mut commands: Commands,
     npcs: Query<(), With<crate::comp::npc::NPC>>,
     settings: Option<Res<GameConfig>>,
 ) {
-    for (entity, bag, mut career, request) in &mut players {
+    for (entity, bag, mut career, request, keeper) in &mut players {
         let side = side_of(bag);
         let changed_dress = career.shown != side;
-        let prior = career.shown.filter(|_| career.classic_shops);
+        let prior = (career.shown, career.classic_shops, career.cargo_shops);
         if let Some(mode) = request {
             commands.entity(entity).try_remove::<ShopMode>();
             career.classic_shops = mode.0;
         }
-        let current = side.filter(|_| career.classic_shops);
-        if !changed_dress && prior == current {
+        let cargo = side.is_some() && !career.target_trade && keeper.is_some_and(|k| k.leads_transport());
+        if prior == (side, career.classic_shops, cargo) {
             continue;
         }
         career.shown = side;
+        career.cargo_shops = cargo;
         if let Some(config) = settings.as_ref().filter(|c| c.systems.companions) {
             // The same client tab/slot may now name a different product.
             commands.entity(entity).remove::<(super::target::OpenShop, super::target::ShopTransition)>();
             if let Ok(mut view) = viewers.get_mut(entity) {
-                let catalog = |id, job| merchants::catalog(id, job, config.systems.job_robbery);
                 let changed: Vec<_> = view.entities_in_radius.iter().copied()
-                    .filter(|r| npcs.contains(r.0) && catalog(r.1.ref_id, prior) != catalog(r.1.ref_id, current))
+                    .filter(|r| {
+                        if !npcs.contains(r.0) { return false; }
+                        let id = r.1.ref_id;
+                        let before = prior.0.filter(|_| prior.1 || (prior.2 && merchants::additional_shop(id, true)));
+                        let after = side.filter(|_| career.shop_enabled(id));
+                        let model = |job| merchants::catalog(id, job, config.systems.job_robbery);
+                        model(before) != model(after)
+                    })
                     .collect();
                 for entry in changed {
                     if view.added_entities.iter().any(|added| added.0 == entry.0) {

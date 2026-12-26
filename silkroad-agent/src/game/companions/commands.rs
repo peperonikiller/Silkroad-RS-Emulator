@@ -810,20 +810,23 @@ pub(super) fn bag_operations(
         };
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
         let pet = companions.shown_to_owner(event.player, uid);
-        let pet = pet.filter(|&id| id != summons::CALLED || matches!(operation, Operation::SellCargo { .. }))
+        let pet = pet.filter(|&id| id != summons::CALLED || matches!(operation, Operation::BuyCargo { .. } | Operation::SellCargo { .. }))
             .and_then(|id| owner.keeper.as_ref()?.get(id).cloned());
         let result = if !owner.may_change(exchanges.busy(event.player)) {
             Err(Error::Busy)
         } else if let Operation::BuyCargo { npc_unique_id, .. } | Operation::SellCargo { npc_unique_id, .. } = operation {
             let place = companions.position(event.player, uid);
             pet.zip(place).ok_or(Error::NoTransport).and_then(|(pet, place)| {
-                if !owner.career.as_ref().is_some_and(|career| career.classic_shops) {
-                    return Err(Error::NoTradeGoodsDealer);
+                if owner.keeper.as_ref().is_some_and(|keeper| keeper.target_trade) {
+                    return Err(Error::Busy);
                 }
                 let side = owner.side().ok_or(Error::NoTransport)?;
                 let context = (owner.health, owner.shop.0, owner.shop.1);
                 let shop = merchant::shop_id(&lookup, &npcs, owner.position, npc_unique_id, context)
                     .ok_or(Error::InvalidTarget)?;
+                if !owner.career.as_ref().is_some_and(|career| !career.target_trade && career.shop_enabled(shop)) {
+                    return Err(Error::NoTradeGoodsDealer);
+                }
                 if apart(&place, owner.position) > TRADE_RANGE {
                     return Err(Error::TransportTooFar);
                 }

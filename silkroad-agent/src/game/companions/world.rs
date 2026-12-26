@@ -139,11 +139,6 @@ impl Companions {
 
     /// The transport that a player leads, if it can still carry something.
     pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
-        self.recovery_transport(owner).filter(|(id, _)| *id != summons::CALLED)
-    }
-
-    /// A job skill can recover a wreck, but cannot buy a new shipment.
-    pub(super) fn recovery_transport(&self, owner: Entity) -> Option<(u64, Position)> {
         self.known(owner)
             .find(|active| active.kind == Kind::Transport && !active.hidden && !active.farewell && !active.wrecked())
             .map(|active| (active.pet, active.position))

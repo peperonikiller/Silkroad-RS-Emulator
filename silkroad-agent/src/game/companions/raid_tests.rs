@@ -508,6 +508,54 @@ fn only_a_zero_id_purchase_can_select_the_owners_transport_implicitly() {
 
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn jangan_specialty_shop_takes_both_job_skills_without_chat_toggle() {
+    use crate::world::{WorldData, BLOWFISH_KEY};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), BLOWFISH_KEY,
+    ).unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let (tab, slot, item) = (0..16).flat_map(|tab| (0..100).map(move |slot| (tab, slot)))
+        .find_map(|(tab, slot)| WorldData::get_npc_shop_item(42907, tab, slot).map(|offer| (tab, slot, offer.item_id)))
+        .unwrap();
+    for model in [35752, 35755] {
+        let mut game = road(true);
+        let (buyer, peer) = game.join(1, &[]);
+        dress_for_test(game.app.world_mut(), buyer, HUNTER);
+        let pet = Pet::new(summons::CALLED, 0, Kind::Transport, WorldData::characters().find_id(model).unwrap(), i64::MAX);
+        let world = game.app.world_mut();
+        let actor = *world.get::<GameEntity>(buyer).unwrap();
+        world.resource_scope(|world, mut pets: Mut<Companions>| {
+            assert!(pets.summon(buyer, actor, place(1000.0), &pet, &mut world.resource_mut::<crate::ext::EntityIdPool>()));
+        });
+        world.entity_mut(buyer).insert((PetKeeper::new([pet]), GoldPouch::new(50_000)));
+        game.app.update();
+        game.app.world_mut().run_system_once(crate::game::jobs::show_changed_dress).unwrap();
+        let uid = game.app.world().resource::<Companions>().shown_pet(buyer, summons::CALLED).unwrap();
+        let career = game.app.world().get::<Career>(buyer).unwrap();
+        assert!(career.shop_enabled(2010) && !career.shop_enabled(35148));
+        assert!(!career.classic_shops);
+        game.merchant(2010, buyer);
+        game.app.world_mut().get_mut::<Career>(buyer).unwrap().classic_shops = false;
+        sent(&peer);
+        for (request, total) in [(0, 1u16), (uid, 2)] {
+            game.send(buyer, purchase(request, tab, slot));
+            assert_eq!(game.pending(), 1);
+            game.answer(WriteOutcome::Stored);
+            assert_eq!(game.gold(buyer), 50_000 - 10_000 * u64::from(total));
+            assert_eq!(stacks(game.keeper(buyer).get(summons::CALLED).unwrap()), [(0, item, total)]);
+            assert!(sent(&peer).iter().any(|m| matches!(m,
+                Sent::Bag(Ok(Reply::BuyCargo { pet, amount, .. })) if *pet == uid && *amount == total
+            )));
+        }
+        game.app.world_mut().get_mut::<PetKeeper>(buyer).unwrap().target_trade = true;
+        game.send(buyer, purchase(uid, tab, slot));
+        assert_eq!(game.pending(), 0);
+        assert_eq!(game.gold(buyer), 30_000);
+    }
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
 fn official_cargo_purchase_replies_with_the_summoned_transport_id() {
     use crate::world::{WorldData, BLOWFISH_KEY};
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(
