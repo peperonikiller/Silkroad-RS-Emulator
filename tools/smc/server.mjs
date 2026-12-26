@@ -272,7 +272,7 @@ const server = createServer(async (request, response) => {
         if (!websiteAdmin && !authorized(request)) return reply(response, 401, { error: args.local
             ? "Sign in to the server console." : "افتح رابط اللوحة من نافذة التشغيل." });
         if (args.local && request.method === "POST" && route === "/api/logout") {
-            if (websiteAdmin) community.logout(request,response,viaHttps);
+            if (websiteAdmin) await community.logout(request,response,viaHttps);
             else access.logout(request.headers.authorization.slice(7));
             return reply(response, 200, { ok: true });
         }

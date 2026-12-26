@@ -1,6 +1,12 @@
 import {requireThat,field} from "./accounts.mjs";
 
 const positive=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
+export function categoryName(tab){
+    const key=tab.replace(/^(PRE_)?MALL_/,"");
+    return ({ARCHEMY_ATHANASIA:"Alchemy Immortal",PREMIUM_NASRUN:"Devil's Spirit",
+        PREMIUM_NASRUN_ETC:"Extension Gear",PREMIUM_PREMIUM:"Premium Tickets"})[key] ??
+        key.replaceAll("ARCHEMY","ALCHEMY").replaceAll("_"," ").toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+}
 export function store(pool,server){
     async function view(u,admin){
         requireThat(u,"Sign in to the Item Mall.",401);
@@ -8,9 +14,9 @@ export function store(pool,server){
         const {rows:[wallet]}=await pool.query(`SELECT hourly,coalesce(normal,0) AS normal,coalesce(premium,0) AS premium,
             coalesce(seconds,0) AS seconds FROM silk_settings LEFT JOIN silk_wallet ON user_id=$1 WHERE singleton`,[u.id]);
         if(admin)return wallet;
-        const {rows:offers}=await pool.query(`SELECT package_id AS id,ref_id AS ref,code,tab,title,premium,price,amount
+        const {rows:offers}=await pool.query(`SELECT package_id AS id,ref_id AS ref,code,tab,title,premium,price,amount,tooltip,icon_png<>'' AS icon
             FROM silk_catalog WHERE server_id=$1 ORDER BY premium,tab,title,package_id`,[server]);
-        return {...wallet,offers};
+        return {...wallet,offers:offers.map(o=>({...o,category:categoryName(o.tab)}))};
     }
 
     async function apply(u,b,admin){
@@ -46,5 +52,11 @@ export function store(pool,server){
         requireThat(result.rows[0].ok,"Reopen the Item Mall in game.",403);
         game.open(result.rows[0].ok,res);
     }
-    return {apply,view,gate};
+    async function icon(id){
+        requireThat(positive(id),"Invalid offer.",404);
+        const {rows:[row]}=await pool.query("SELECT icon_png FROM silk_catalog WHERE server_id=$1 AND package_id=$2",[server,id]);
+        requireThat(row?.icon_png,"Icon unavailable.",404);
+        return Buffer.from(row.icon_png,"base64");
+    }
+    return {apply,view,gate,icon};
 }

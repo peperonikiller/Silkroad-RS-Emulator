@@ -21,6 +21,8 @@ use silkroad_protocol::character::FinishLoading;
 use silkroad_protocol::world::CharacterPointsUpdate;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+#[path="tickets.rs"]
+pub(crate) mod tickets;
 const BOOSTER: TypeId = TypeId(3, 3, 13, 21);
 const EFFECT: TypeId = TypeId(3, 3, 3, 10);
 const PACKAGE: TypeId = TypeId(3, 3, 13, 14);
@@ -69,10 +71,14 @@ pub(crate) enum Kind {
     Experience = 1,
     SkillExperience = 2,
     Berserk = 3,
+    Time = 4,
+    SkillTime = 5,
+    Expert = 6,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) struct Boost {
+    budget: tickets::Budget,
     kind: Kind,
     /// The item whose icon the client shows.
     item: u32,
@@ -89,12 +95,14 @@ pub(in crate::game) struct Boost {
 pub(crate) struct Boosters {
     running: Vec<Boost>,
     announced: bool,
+    last_ticket: i64,
+    next_ticket: i64,
 }
 
 impl Boosters {
     /// The experience of a kill with the scroll of this kind.
     pub(crate) fn raise(&self, kind: Kind, points: u64, now: i64) -> u64 {
-        let percent = self.running.iter().find(|boost| boost.kind == kind && boost.until > now).map_or(0, |b| b.percent);
+        let percent: u32 = self.running.iter().map(|b| b.bonus(kind,now)).sum();
         points.saturating_add((u128::from(points) * u128::from(percent) / 100) as u64)
     }
 
@@ -105,8 +113,8 @@ impl Boosters {
 
     #[cfg(test)]
     pub(in crate::game) fn energy_for_test(until: i64) -> Self {
-        let energy = Boost { kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until };
-        Self { running: vec![energy], announced: true }
+        let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until };
+        Self { running: vec![energy], announced: true, ..Default::default() }
     }
 
     fn energy(&self, now: i64) -> Option<&Boost> {
@@ -127,14 +135,19 @@ impl Boosters {
     /// One of each kind at a time. The client itself refuses the same scroll a second time
     /// (00887C4C), and the item data leaves out that a scroll adds to a booster.
     fn blocks(&self, boosts: &[Boost], now: i64) -> bool {
-        self.running.iter().any(|old| old.until > now && boosts.iter().any(|new| new.kind == old.kind))
+        self.running.iter().any(|old| old.until > now && boosts.iter().any(|new| tickets::incompatible(old,new)))
     }
 }
 
 fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefItemData>, now: i64) -> Vec<Boost> {
+    if let Some(t)=tickets::get(reference.common.ref_id){
+        return vec![Boost{kind:t.kind, budget:Default::default(),item:reference.common.ref_id,
+            percent:t.xp.max(t.sp).max(1),refills:0,until:now+t.period}];
+    }
     let boost = |kind, item: &RefItemData| {
         let (seconds, percent) = (item.params[0], item.params[2]);
         (seconds > 0 && percent > 0).then(|| Boost {
+            budget:Default::default(),
             kind,
             item: item.common.ref_id,
             percent: percent as u32,
@@ -176,6 +189,7 @@ fn icon(boost: &Boost, now: i64, client: &Client) {
 }
 
 fn show(boost: &Boost, reference: &RefItemData, now: i64, client: &Client) {
+    if boost.display(now, client){return}
     let left = (boost.until - now).max(0);
     let seconds = (left as u64).div_ceil(1000) as u32;
     if reference.common.type_id == BOOSTER {
@@ -419,14 +433,17 @@ impl Boost {
         PACKAGES.iter().find(|(_, parts)| self.kind == Kind::Berserk && **parts == [self.item]).map(|(package, _)| *package)
     }
 
-    fn stored((kind, item, percent, refills, until): Row) -> Option<Self> {
+    fn stored((kind, item, percent, refills, until, day, spent, carry, hit): Row) -> Option<Self> {
         let kind = match kind {
             1 => Kind::Experience,
             2 => Kind::SkillExperience,
             3 => Kind::Berserk,
+            4 => Kind::Time,
+            5 => Kind::SkillTime,
+            6 => Kind::Expert,
             _ => return None,
         };
-        Some(Self { kind, item: item as u32, percent: percent as u32, refills: refills as u8, until })
+        Some(Self { budget:tickets::Budget{day,spent,carry,hit},kind, item: item as u32, percent: percent as u32, refills: refills as u8, until })
     }
 
     /// False when the stored one still runs, so that no transaction shortens it.
@@ -440,7 +457,7 @@ impl Boost {
             "INSERT INTO character_boosters AS stored(character_id, kind, item_ref_id, percent, expires_at_ms, refills)
              VALUES ($1, $2, $3, $4, $5, $7)
              ON CONFLICT(character_id, kind) DO UPDATE SET item_ref_id = EXCLUDED.item_ref_id,
-             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms, refills = EXCLUDED.refills WHERE stored.expires_at_ms <= $6",
+             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms, refills = EXCLUDED.refills, ticket_day=0,ticket_spent=0,ticket_carry=0,ticket_hit=0 WHERE stored.expires_at_ms <= $6",
         )
         .bind(character)
         .bind(self.kind as i16)
@@ -474,7 +491,7 @@ pub(in crate::game) async fn write_refill(
 }
 
 /// Kind, item, percent, refills and the end.
-type Row = (i16, i32, i32, i16, i64);
+type Row = (i16, i32, i32, i16, i64, i64, i64, i64, i64);
 
 #[derive(Component)]
 struct Loading(Option<Receiver<Result<Vec<Row>, sqlx::Error>>>);
@@ -492,7 +509,7 @@ fn load(
             // Behind every queued change, from this session or the last.
             let result = writes.enqueue(&tasks, player.user.id, async move {
                 sqlx::query_as(
-                    "SELECT kind, item_ref_id, percent, refills, expires_at_ms FROM character_boosters WHERE character_id = $1",
+                    "SELECT kind, item_ref_id, percent, refills, expires_at_ms, ticket_day,ticket_spent,ticket_carry,ticket_hit FROM character_boosters WHERE character_id = $1",
                 )
                 .bind(character)
                 .fetch_all(&pool)
@@ -507,7 +524,7 @@ fn load(
             Ok(Ok(rows)) => {
                 let now = current_unix_ms();
                 let running = rows.into_iter().filter_map(Boost::stored).filter(|boost| boost.until > now).collect();
-                cmd.entity(entity).try_remove::<Loading>().try_insert(Boosters { running, announced: false });
+                cmd.entity(entity).try_remove::<Loading>().try_insert(Boosters { running, ..Default::default() });
             },
             // Without them every use is refused until the next login.
             failed => {
@@ -549,7 +566,7 @@ pub(super) fn install(app: &mut App) {
     app.add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<PlayerInputEvent<UseLentItem>>()
         .add_systems(Update, (load, use_scroll, use_refill).chain().after(super::inventory::checkout::finish))
-        .add_systems(PostUpdate, announce.after(super::join::load_finished));
+        .add_systems(PostUpdate, (tickets::combat,tickets::maintain,announce).chain().after(super::join::load_finished));
 }
 
 #[cfg(test)]

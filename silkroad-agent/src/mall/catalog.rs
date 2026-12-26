@@ -19,8 +19,34 @@ struct Offer {
     amount: i32,
     premium: bool,
     price: i32,
+    tooltip: String,
+    icon_png: String,
 }
 static CATALOG: OnceLock<Vec<Offer>> = OnceLock::new();
+
+// Tooltip fields may contain literal newlines inside the client markup.
+// Split on records, never on individual lines of a description.
+fn clean(value: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for ch in value.chars() {
+        match ch {
+            '<' => {
+                tag = true;
+                out.push(' ');
+            },
+            '>' => tag = false,
+            _ if !tag => out.push(ch),
+            _ => {},
+        }
+    }
+    out.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(3000)
+        .collect()
+}
 
 fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<Vec<Offer>, FileError> {
     let mut tabs = BTreeMap::new();
@@ -67,18 +93,50 @@ fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<V
     })?;
     let mut names = BTreeMap::new();
     for table in ["textdata_object.txt", "textdata_equip&skill.txt", "textuisystem.txt"] {
-        rows(media, table, |r| {
-            if let (Some(&key), Some(&label)) = (
-                r.get(2),
-                [9, 13, 14]
-                    .into_iter()
-                    .filter_map(|i| r.get(i))
-                    .find(|s| !s.is_empty() && **s != "0"),
-            ) {
-                names.insert(key.to_owned(), label.to_owned());
+        use crate::game::attendance::rewards::text;
+        let list = text(media, table)?;
+        for part in list.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let file = text(media, part)?;
+            let mut record = String::new();
+            for line in file.lines().chain(["0\t"]) {
+                if line.starts_with("1\t") || line.starts_with("0\t") {
+                    if record.starts_with("1\t") {
+                        let cols = record.split('\t').collect::<Vec<_>>();
+                        if let Some(key) = cols.get(2) {
+                            if let Some(label) = [9, 13, 14]
+                                .iter()
+                                .filter_map(|&i| cols.get(i).copied())
+                                .find(|s| !s.is_empty() && *s != "0")
+                            {
+                                names.insert(key.to_string(), clean(label));
+                            }
+                        }
+                    }
+                    record.clear();
+                } else {
+                    record.push(' ');
+                }
+                record.push_str(line);
             }
-        })?;
+        }
     }
+    let mut presentation = BTreeMap::new();
+    let wanted = contents
+        .values()
+        .flatten()
+        .map(|(_, code, _)| code.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    rows(media, "itemdata.txt", |r| {
+        if r.len() > 54 && wanted.contains(r[2]) {
+            let desc = names
+                .get(r[6])
+                .or_else(|| names.get(&format!("{}_TUR", r[6])))
+                .cloned()
+                .unwrap_or_default();
+            let icon = crate::management::admin::catalogue::icon(media, &r[54].replace('\\', "/")).unwrap_or_default();
+            presentation.insert(r[2].to_owned(), (desc, icon));
+        }
+    })?;
     let mut result = vec![];
     rows(media, "refpackageitem.txt", |r| {
         let [_, _, id, key, _, _, name, ..] = r else { return };
@@ -94,7 +152,10 @@ fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<V
             .get(*name)
             .cloned()
             .unwrap_or_else(|| code.trim_start_matches("ITEM_").replace('_', " "));
+        let (tooltip, icon_png) = presentation.get(code).cloned().unwrap_or_default();
         result.push(Offer {
+            tooltip,
+            icon_png,
             package_id,
             tab: tab.clone(),
             title,
@@ -123,7 +184,7 @@ async fn sync(db: &sqlx::PgPool, server: i32, offers: &[Offer]) -> Result<(), sq
         .bind(server)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO silk_catalog SELECT $1,p.* FROM jsonb_to_recordset($2::jsonb) AS p(package_id integer,tab text,title text,code text,ref_id integer,amount integer,premium boolean,price integer)")
+    sqlx::query("INSERT INTO silk_catalog(server_id,package_id,tab,title,code,ref_id,amount,premium,price,tooltip,icon_png) SELECT $1,p.* FROM jsonb_to_recordset($2::jsonb) AS p(package_id integer,tab text,title text,code text,ref_id integer,amount integer,premium boolean,price integer,tooltip text,icon_png text)")
  .bind(server).bind(serde_json::to_string(offers).expect("plain scalar fields")).execute(&mut *tx).await?;
     tx.commit().await
 }
@@ -154,7 +215,15 @@ mod tests {
             table.len(),
             table.iter().filter(|v| v.premium).count()
         );
+        println!(
+            "icons {} descriptions {}",
+            table.iter().filter(|o| !o.icon_png.is_empty()).count(),
+            table.iter().filter(|o| !o.tooltip.is_empty()).count()
+        );
         assert_eq!(table.len(), 837);
+        assert!(table
+            .iter()
+            .all(|o| !o.tooltip.is_empty() && o.icon_png.starts_with("iVBOR")));
         assert_eq!(table.iter().filter(|v| v.premium).count(), 415);
         assert!(table.iter().all(|v| v.price > 0
             && v.amount > 0

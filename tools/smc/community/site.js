@@ -12,7 +12,8 @@ function toast(text){
 async function api(path,body){
     const response=await fetch("/community/"+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},
         mode:"same-origin",referrerPolicy:"same-origin",redirect:"error",body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(26000)});
-    const data=await response.json();
+    if(response.status===413)throw Error("The website rejected the upload size. Ask the administrator to check the image upload limit.");
+    const data=await response.json().catch(()=>{throw Error("The server did not finish the request (HTTP "+response.status+"). Please try again.")});
     if(!response.ok)throw Error(data.error||"Request failed.");
     return data;
 }
@@ -106,7 +107,7 @@ async function guildPage(id){
 }
 async function home(){
     const {stats:s,topics,ranks,news}=await api("home");
-    return `<section class="hero"><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1>Rusty<span>Road</span></h1>
+    return `<section class="hero"><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1><img src="/community/wordmark.png" alt="RustyRoad"></h1>
     <p>Gather your party, escort a caravan across the desert, or take your chances in Pharaoh’s Tomb.</p>
     <div class="buttons">${user?btn("My characters","#account",true):btn("Create account","#signup",true)}${btn("Visit the forum","#forum")}</div>
     </div></section>${metrics(s)}${newsFeed(news)}
@@ -156,7 +157,7 @@ function auth(page,token){
     const options={
         signup:["Create account",emailBox+input("Game login","login","text",'autocomplete="username" pattern="[A-Za-z0-9_]{3,16}"',"3–16 letters, numbers or underscores.")+pass(),"Create account",link("Already playing? Link your game account","#link")],
         link:["Link game account",emailBox+input("Existing game login","login","text",'autocomplete="username"')+pass("password",true),"Link account",link("Sign in with email","#login")],
-        login:["Welcome back",emailBox+input("Password","password","password",'autocomplete="current-password"'),"Sign in",`<div class="spread">${link("Create account","#signup")}${mail?link("Forgot password?","#forgot"):""}</div>${link("Link an existing game account","#link")}`],
+        login:["Welcome back",emailBox+input("Password","password","password",'autocomplete="current-password"')+'<label class="remember"><input name="remember" type="checkbox"> Remember me for 30 days</label>',"Sign in",`<div class="spread">${link("Create account","#signup")}${mail?link("Forgot password?","#forgot"):""}</div>${link("Link an existing game account","#link")}`],
         forgot:["Recover password",emailBox,"Send reset link",link("Back to sign in","#login")],
         reset:["Reset password",hidden("token",token)+pass(),"Update both passwords",""],
         verify:["Confirm email",hidden("token",token),"Confirm email",""]
@@ -249,6 +250,12 @@ document.addEventListener("submit",async ev=>{
             toast(action==="mall"?"Purchased. Open the Item Chest in game.":"Silk settings saved.");
             await render();return;
         }
+        if(action==="login")b.remember=b.remember==="on";
+        if(action==="cover"){
+            const canvas=f.querySelector("canvas");
+            if(!canvas.dataset.loaded)throw Error("Choose a launcher image first.");
+            await api("cover",{crop:cropPixels(canvas)});toast("Launcher image saved.");return render();
+        }
         if(action==="notices"){
             const canvas=f.querySelector("canvas");delete b.cover;b.id=Number(b.id);b.clear=!!b.clear;b.visible=!!b.visible;
             if(canvas.dataset.loaded)b.crop=cropPixels(canvas);
@@ -285,6 +292,10 @@ document.addEventListener("click",async ev=>{
     const b=ev.target.closest("button[data-op]");if(!b)return;
     const action=b.dataset.op;b.disabled=true;
     try{
+        if(action==="clearCover"){
+            if(confirm("Remove the standalone image and use notice artwork or news again?")){await api("cover",{remove:true});await render()}
+            return;
+        }
         if(action==="removeNotice"){if(confirm("Delete this launcher notice and its artwork?")){await api("notices",{id:Number(b.dataset.id),remove:true});go("#notices")}return}
         if(action==="logout"){await api("logout",{});go("#home")}
         else if(action==="resend"){await api("resend",{});toast("Check your inbox. Allow a minute before requesting another message.")}
@@ -364,8 +375,14 @@ function cropPixels(canvas){
     return btoa(s);
 }
 async function notices(id){
+    const cover=await api("cover");
     const list=await api("notices"),a=list.find(v=>v.id===Number(id))||{id:0,visible:true};
-    return heading("Launcher notices","Administration",btn("Admin portal","/admin"))+`<div class="columns"><article class="card">
+    return heading("Launcher notices","Administration",btn("Admin portal","/admin"))+`
+      <article class="card"><div class="spread"><h2>Launcher image</h2>${link("Preview panel","/community/launcher")}</div>
+      <p>Publish an image without posting a notice. This image takes priority over notice artwork until you remove it.</p>
+      <div class="columns"><div>${form("cover",'<label>PNG or JPEG · minimum 400 × 300<input name="cover" type="file" required accept="image/png,image/jpeg"></label><small>Drag or use the arrow keys to crop.</small><canvas hidden class="crop" width="400" height="300" tabindex="0" aria-label="Crop launcher image"></canvas>',"Save launcher image")}</div>
+      <div>${cover.active?'<img class="crop" alt="Current launcher image" src="/community/launcher-image?v='+Date.now()+'"><button class="quiet" data-op="clearCover">Remove image</button>':'<small>Using notice artwork or the latest news.</small>'}</div></div></article>
+      <div class="columns"><article class="card">
       <h2>${a.id?"Edit notice":"New notice"}</h2>
       ${form("notices",hidden("id",a.id)+
       '<label>Category<select name="category">'+["Notice","Updates","Event"].map(k=>'<option '+(a.category===k?"selected":"")+'>'+k+'</option>').join("")+'</select></label>'+
@@ -373,7 +390,7 @@ async function notices(id){
       '<label>Message<textarea name="body" rows="6" required maxlength="2000">'+e(a.body)+'</textarea></label>'+
       '<label><input type="checkbox" name="visible" '+(a.visible?"checked":"")+'> Show in launcher notices</label>'+
       '<label>Panel art · optional PNG or JPEG<input type="file" accept="image/jpeg,image/png" name="cover"></label>'+
-      '<small>Minimum 400 × 300 pixels. Drag the image or use the arrow keys to crop. The newest visible notice with art supplies the website panel.</small>'+
+      '<small>Minimum 400 × 300 pixels. Drag the image or use the arrow keys to crop. Used when there is no standalone image.</small>'+
       (a.art?'<img class="crop" alt="Current panel" src="/community/notice-art?id='+a.id+'"><label><input type="checkbox" name="clear"> Remove current image</label>':'')+
       '<canvas hidden class="crop" width="400" height="300" tabindex="0" aria-label="Drag artwork to crop"></canvas>',"Save notice")}
       </article><article class="card"><div class="spread"><h2>Notices</h2>${btn("New notice","#notices")}</div>
@@ -414,7 +431,7 @@ async function mall(currency="normal",category="all"){
     const premium=currency==="premium",kind=premium?"Premium":"Normal";
     const offers=w.offers.filter(o=>o.premium===premium);
     const categories=[...new Set(offers.map(o=>o.tab))];
-    const label=key=>key.replace(/^(PRE_)?MALL_/,"").replaceAll("_"," ").toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+    const label=key=>offers.find(o=>o.tab===key)?.category||key;
     const href="#mall/"+(premium?"premium":"normal")+"/";
     const tab=categories.includes(category)?category:"all";
     return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
@@ -429,8 +446,8 @@ async function mall(currency="normal",category="all"){
     ${categories.map(t=>'<option value="'+e(href+t)+'" '+(tab===t?'selected':'')+'>'+e(label(t))+'</option>').join("")}</select></label>
     <label class="grow">Search within category<input id="shopFilter" type="search" placeholder="Item name or code"></label></div></section>
     <div class="shopGrid">${offers.filter(o=>tab==="all"||o.tab===tab).map(o=>`<article class="card" data-product="${e(o.title+" "+o.code)}">
-    <small>${e(label(o.tab))}</small><h2>${e(o.title)}${o.amount>1?" × "+num(o.amount):""}</h2>
-    <small>${e(o.code)}</small>
+    <small>${e(o.category)}</small><h2>${o.icon?'<img loading="lazy" alt="" width="32" height="32" src="/community/mall-icon?id='+o.id+'"> ':""}${e(o.title)}${o.amount>1?" × "+num(o.amount):""}</h2>
+    <small>${e(o.tooltip)}</small>
     ${form("mall",hidden("op","purchase")+hidden("request",crypto.randomUUID())+hidden("id",o.id)+hidden("ref",o.ref)+
       hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+kind+" Silk")}</article>`).join("")||'<p>No active offers.</p>'}</div>`;
 }

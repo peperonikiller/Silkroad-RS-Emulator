@@ -6,12 +6,13 @@ const key="__Host-rr-game=";
 const secret=()=>randomBytes(32).toString("hex");
 const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const cookie=req=>(req.headers.cookie||"").split(/;\s*/).find(t=>t.startsWith(key))?.slice(key.length);
-const label=tab=>tab.replace(/^(PRE_)?MALL_/,"").replaceAll("_"," ").toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+import {categoryName as label} from "./mall.mjs";
+const icon=o=>o.icon?`<img width="32" height="32" style="vertical-align:middle;margin-right:6px" alt="" src="/community/mall-icon?id=${o.id}">`:"";
 const link=(title,params={},active=false)=>`<a class="${active?"on":"tab"}" href="${path}?${esc(new URLSearchParams(params))}">${esc(title)}</a>`;
 function page(res,content,status=200){
     res.writeHead(status,{"Cache-Control":"no-store, private","Pragma":"no-cache","X-Frame-Options":"DENY",
         "Content-Type":"text/html; charset=utf-8","X-UA-Compatible":"IE=edge","Referrer-Policy":"no-referrer",
-        "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
         "X-Content-Type-Options":"nosniff"});
     res.end(`<!doctype html><html lang="en"><head><meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta charset="utf-8"><title>RustyRoad Item Mall</title><style>
@@ -85,7 +86,7 @@ export function gameShop(host,limit){
             const tab=tabs.includes(q.get("tab"))?q.get("tab"):"";
             const search=(q.get("search")||"").trim().slice(0,60);
             const filtered=items.filter(o=>(!tab||tab===o.tab)&&(o.title+" "+o.code).toLowerCase().includes(search.toLowerCase()));
-            const size=7,last=Math.max(1,Math.ceil(filtered.length/size));
+            const size=6,last=Math.max(1,Math.ceil(filtered.length/size));
             const n=Math.max(1,Math.min(last,parseInt(q.get("page"),10)||1));
             const params={kind,tab,search,page:n};
             const banner=paired?`<div class="box">Balance &nbsp; <b>${w.normal} Normal Silk</b> &nbsp; &middot; &nbsp; <b>${w.premium} Premium Silk</b> &nbsp; &middot; &nbsp; Purchases go to your Item Chest.</div>`:
@@ -94,12 +95,12 @@ export function gameShop(host,limit){
             if(paired&&pick){
                 const csrf=secret();
                 s.pending={op:"purchase",request:randomUUID(),id:pick.id,ref:pick.ref,premium,units:pick.price,csrf,title:pick.title};
-                return page(res,banner+`<div class="box"><strong>${esc(pick.title)} &times; ${pick.amount}</strong>
-                <p>${esc(pick.code)}</p><p>Spend <b>${pick.price} ${name}</b> from your account?</p>
+                return page(res,banner+`<div class="box">${icon(pick)}<strong>${esc(pick.title)} &times; ${pick.amount}</strong>
+                <p>${esc(pick.tooltip||"")}</p><p>Spend <b>${pick.price} ${name}</b> from your account?</p>
                 <form action="${path}" method="post"><input type="hidden" name="csrf" value="${csrf}">
                 <input class="btn" type="submit" value="Confirm purchase"> ${link("Cancel",params)}</form></div>`);
             }
-            const rows=filtered.slice((n-1)*size,n*size).map(o=>`<tr><td width="52%"><b>${esc(o.title)}</b> &times; ${o.amount}</td>
+            const rows=filtered.slice((n-1)*size,n*size).map(o=>`<tr><td width="52%" title="${esc(o.tooltip||o.title)}">${icon(o)}<b>${esc(o.title)}</b> &times; ${o.amount}</td>
                 <td>${esc(label(o.tab))}</td><td align="right">${o.price} Silk</td>
                 <td align="right">${paired?link("Review",{...params,review:o.id}):""}</td></tr>`).join("");
             page(res,banner+link("Normal Silk",{kind:"normal"},!premium)+" "+link("Premium Silk",{kind:"premium"},premium)+

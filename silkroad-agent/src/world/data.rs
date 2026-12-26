@@ -114,6 +114,7 @@ impl WorldData {
             })
             .collect();
         let skills = load_skill_map(media_pk2)?;
+        crate::game::boosters::tickets::load(media_pk2,&items,&skills)?;
         let masteries = load_mastery_map(media_pk2)?;
         let quests = QuestCatalog::load(media_pk2)?;
         let teleports = load_teleport_map(media_pk2)?;

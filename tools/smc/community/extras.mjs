@@ -88,6 +88,16 @@ export function extras({pool,server,dir,root,agent}){
         res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+f.name+'"',"Content-Length":f.size,"X-Content-Type-Options":"nosniff"});
         await pipeline(createReadStream(join(dir,"downloads",f.name)),res).catch(()=>res.destroy());
     }
+    async function cover(u,b){
+        if(b){
+            requireThat(u?.admin,"Administrator required.",403);
+            if(b.remove===true)await pool.query("DELETE FROM road_launcher_cover WHERE singleton");
+            else await pool.query("INSERT INTO road_launcher_cover(png) VALUES($1) ON CONFLICT(singleton) DO UPDATE SET png=excluded.png",[picture(b.crop)]);
+            return {ok:true};
+        }
+        const {rows:[row]}=await pool.query("SELECT png FROM road_launcher_cover WHERE singleton");
+        return row?.png;
+    }
     async function art(id,all=false){
         const {rows}=await pool.query("SELECT a.png FROM road_launcher_art a JOIN news n ON a.id=n.id WHERE n.id=$1 AND ($2 OR n.visible)",[id,all]);
         requireThat(rows.length,"Image unavailable.",404);
@@ -119,5 +129,5 @@ export function extras({pool,server,dir,root,agent}){
             return row;
         });
     }
-    return {gear,releases,send,art,notices};
+    return {gear,releases,send,art,notices,cover};
 }

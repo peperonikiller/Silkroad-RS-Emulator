@@ -22,3 +22,11 @@ Open `/#mall` in a separate modern browser and sign in to the same account. Expa
 Only the dedicated native checkout can accept legacy forms with missing Origin and Fetch Metadata headers. It requires a separate HTTPS cookie, an active portal approval and a single-use order nonce. Website APIs still require an exact Origin for every POST. Test both the game window and an independent browser with JavaScript disabled.
 
 The global client's Silk Charge link is a separate localized entry in `media.pk2/server_dep/silkroad/textdata/textuisystem_6100.txt` named `UIIT_STT_SILKMALL_BUY_SILK_NEW_LINK_01`. Change the populated URL fields for that entry if the button should open your homepage. Include the table alongside the existing cumulative Media entries. This does not process payments.
+
+## Timed services and artwork
+
+Apply the Silk ledger, community shop, and premium time migrations in timestamp order before starting the updated agent. Start the website with the matching code. Allow the agent to publish the catalog from the server Media pack. Verify the shop shows icons and translated tooltips in both browsers.
+
+Test a time ticket on a disposable character. Check the buff after activation and relog, check the daily allowance after overlapping combat windows, and check removal at expiration. Allowances reset relative to activation and only the previous day's unused time can carry forward. Package perks outside the timed bonuses, including queue priority and special quest access, require separate checks.
+
+In the admin portal, Launcher notices can publish a standalone 400 × 300 image. It takes priority over art attached to notices. Remove it to return to the fallback. See the [proxy example](../../tools/smc/community/portal-routes.caddy) for the two routes that need larger request bodies. See the [optional launcher utility](../../tools/launcher-patcher/README.md) for configuring a compatible launcher.

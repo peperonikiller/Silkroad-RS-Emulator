@@ -49,7 +49,7 @@ impl Rotation {
     }
 }
 
-fn text(pk2: &Pk2<impl Read + Seek>, name: &str) -> Result<String, FileError> {
+pub(crate) fn text(pk2: &Pk2<impl Read + Seek>, name: &str) -> Result<String, FileError> {
     let mut bytes = Vec::new();
     pk2.open_file(&format!("/server_dep/silkroad/textdata/{name}"))?
         .read_to_end(&mut bytes)?;

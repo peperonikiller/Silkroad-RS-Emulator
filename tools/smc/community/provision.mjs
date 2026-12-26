@@ -25,7 +25,8 @@ try{
         await db.query(`GRANT USAGE ON SCHEMA public TO rusty_website;
             GRANT SELECT(gm,scale) ON characters TO rusty_website;
             GRANT INSERT(staff_character) ON road_topics TO rusty_website;
-            GRANT SELECT,INSERT,UPDATE,DELETE ON news,road_launcher_art TO rusty_website;
+            GRANT SELECT,INSERT,UPDATE,DELETE ON news,road_launcher_art,road_launcher_cover TO rusty_website;
+            GRANT SELECT,INSERT,DELETE ON road_remember TO rusty_website;
             GRANT USAGE ON SEQUENCE news_id_seq TO rusty_website;
             GRANT SELECT(character_type) ON characters TO rusty_website;
             GRANT SELECT(grade,title) ON local_guild_member TO rusty_website;
