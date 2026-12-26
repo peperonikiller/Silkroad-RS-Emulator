@@ -2,7 +2,9 @@
 
 Claude (RobinNoop) · Handoff · Assigned by the owner. The official client gets an answer to 7478 and 7483, can spend honor points and can write to allied guild masters. Automated checks only, no official-client test yet.
 
-**Branch and pull request:** `feature/academy-ranking-alliance-mail`, not pushed yet. The owner's coordinating agent claims the task on the Contributor board and adds the link here.
+**Branch and pull request:** `feature/academy-ranking-alliance-mail`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/102
+
+**Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8086131016
 
 **Matching work in the other repository:** none
 
@@ -22,8 +24,9 @@ Layouts, addresses, inferred parts and local choices are in [Academy](../docs/sy
 
 - 208 agent tests and 31 protocol tests passed, with the packed client data and a disposable PostgreSQL database. Filters: `academy honor shop mail schema merchant exp checkout boosters training guild_extras spawn game::inventory`, with `--include-ignored`.
 - Both `full_schedule` tests passed.
-- All migrations applied in order to an empty database, the new one last. It was not tried on a copy of a database with existing academies.
-- The full suite did not run. Nothing was tested with the official client or the Rust client.
+- All migrations applied in order to an empty database, the new one last. It also ran on a throwaway database with older honor records, graduations and letters: all kept, totals right.
+- Full run on ca6242f, with main merged: 1,237 regular tests, 201 opt-in tests with the 1.696 archives and a disposable database, 19 launcher tests and the twelve play scenarios passed. Only this note changed after that.
+- Nothing was tested with the official client or the Rust client.
 
 ## Next
 
