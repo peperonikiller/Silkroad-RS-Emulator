@@ -385,7 +385,10 @@ fn track_entity_spawn(packet: &EntitySpawn, ctx: &SerdeContext) -> Result<(), Se
 }
 
 impl EntitySpawn {
-    pub fn new(spawn_data: EntityTypeSpawnData) -> Self {
+    pub fn new(mut spawn_data: EntityTypeSpawnData) -> Self {
+        if let EntityTypeSpawnData::Structure { spawn_event, .. } = &mut spawn_data {
+            *spawn_event = Some(0);
+        }
         EntitySpawn { data: spawn_data }
     }
 }
@@ -515,7 +518,10 @@ impl GroupSpawnDataContent {
         GroupSpawnDataContent::Despawn { id }
     }
 
-    pub fn spawn(spawn_data: EntityTypeSpawnData) -> Self {
+    pub fn spawn(mut spawn_data: EntityTypeSpawnData) -> Self {
+        if let EntityTypeSpawnData::Structure { spawn_event, .. } = &mut spawn_data {
+            *spawn_event = None;
+        }
         GroupSpawnDataContent::Spawn { data: spawn_data }
     }
 }
@@ -785,6 +791,17 @@ fn is_portal_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+/// Parts of a fortress (type 1.2.5, `CICATStruct`). A camp (1.2.5.5) has the
+/// name of a guild behind it and is not built.
+fn is_structure_ref(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectFortificationStructure;
+    matches!(
+        REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::FortificationStructure(kind))))
+            if *kind != ObjectFortificationStructure::Headquarters
+    )
+}
+
 /// 30B8 sets the same value at +0x539.
 const STALL_FLAG: u8 = 3;
 
@@ -808,6 +825,10 @@ fn wears_job_outfit(equipment: &[CharacterSpawnEquipmentItem]) -> bool {
 pub const SKILL_OBJECT_REF: u32 = u32::MAX;
 /// Bits 4 to 9 must be 5 and bits 10 to 15 must be 2. Anything else ends the client.
 const SKILL_OBJECT_KIND: u32 = 5 << 4 | 2 << 10;
+
+/// State bits of a fortress structure (009CD580 and 009CD6E0).
+pub const STRUCTURE_DESTROYED: u16 = 1;
+pub const STRUCTURE_OPEN: u16 = 2;
 
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 4)]
@@ -960,6 +981,27 @@ pub enum EntityTypeSpawnData {
         entity_state: EntityState,
         interaction_options: InteractOptions,
     },
+    /// 009CDA30. The health stands before the world ID. The client takes the
+    /// maximum from its own data.
+    #[silkroad(when = "is_structure_ref(tag)")]
+    Structure {
+        #[silkroad(tag)]
+        ref_id: u32,
+        health: u32,
+        /// Row of eventzonedata.txt.
+        structure: u32,
+        /// `STRUCTURE_DESTROYED` and `STRUCTURE_OPEN`.
+        state: u16,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        /// Only the single 3015 packet has it (00DDD24B). The constructors of
+        /// the two packets set it.
+        #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
+        spawn_event: Option<u8>,
+    },
     #[silkroad(when = "is_monster_ref(tag)")]
     Monster {
         #[silkroad(tag)]
@@ -1017,6 +1059,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Companion { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Transport { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Structure { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. }
             | EntityTypeSpawnData::SkillObject { ref_id, unique_id, .. } => (*unique_id, *ref_id),
@@ -1122,6 +1165,30 @@ impl EntityTypeSpawnData {
             *stall = sign;
         }
         self
+    }
+
+    pub fn structure(
+        ref_id: u32,
+        health: u32,
+        structure: u32,
+        state: u16,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+    ) -> Self {
+        EntityTypeSpawnData::Structure {
+            ref_id,
+            health,
+            structure,
+            state,
+            unique_id,
+            position,
+            movement,
+            entity_state,
+            interaction_options: InteractOptions::None,
+            spawn_event: None,
+        }
     }
 
     pub fn monster(
@@ -1316,6 +1383,9 @@ pub(crate) mod tests {
     pub(crate) const TEST_TRANSPORT: u32 = 90_002;
     pub(crate) const TEST_ATTACK_PET: u32 = 90_003;
     pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
+    const TEST_HEART: u32 = 22554;
+    const TEST_GATE: u32 = 22507;
+    const TEST_CAMP: u32 = 90_031;
     const TEST_QUEST_ITEM: u32 = 90_022;
     const TEST_OTHER_QUEST_ITEM: u32 = 90_023;
     const TEST_EQUIPPED_GEAR: [u32; 8] = [10955, 12053, 12089, 14501, 12161, 12125, 12017, 12197];
@@ -1373,7 +1443,115 @@ pub(crate) mod tests {
             let ty = silkroad_definitions::type_id::TypeId(3, 1, 7, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
+        for (id, kind) in [(TEST_HEART, 1), (TEST_GATE, 3), (TEST_CAMP, 5)] {
+            let ty = silkroad_definitions::type_id::TypeId(1, 2, 5, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
         register_ref_id(map);
+    }
+
+    fn part_of_a_fortress(unique_id: u32, state: u16) -> EntityTypeSpawnData {
+        use crate::world::{ActionState, AliveState, BodyState};
+        EntityTypeSpawnData::structure(
+            TEST_GATE,
+            464_000,
+            140,
+            state,
+            unique_id,
+            Position::new(17486, 535.8, 1378.6, 96.05, 32702),
+            EntityMovementState::standing(crate::movement::MovementType::Walking, 0, 32702),
+            EntityState::new(AliveState::Alive, ActionState::None, BodyState::None, 0.0, 0.0, 0.0, Vec::new()),
+        )
+    }
+
+    /// The reader of the client: 009CDA30, inside it 009DF1F0 and 009DEDB0.
+    fn part_as_the_client_reads_it(unique_id: u32, state: u16) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for number in [TEST_GATE, 464_000, 140] {
+            bytes.extend(number.to_le_bytes());
+        }
+        bytes.extend(state.to_le_bytes());
+        // 00D363A0
+        bytes.extend(unique_id.to_le_bytes());
+        bytes.extend(17486u16.to_le_bytes());
+        for place in [535.8f32, 1378.6, 96.05] {
+            bytes.extend(place.to_le_bytes());
+        }
+        bytes.extend(32702u16.to_le_bytes());
+        // 009D48B0: no destination, walking, one byte, the angle again
+        bytes.extend([0, 0, 0]);
+        bytes.extend(32702u16.to_le_bytes());
+        // Five single states, three speeds, no buffs
+        bytes.extend([1, 0, 0, 0, 0]);
+        bytes.extend([0; 12]);
+        bytes.push(0);
+        // 009DEDB0
+        bytes.push(0);
+        bytes
+    }
+
+    #[test]
+    fn a_structure_has_the_layout_of_the_client() {
+        ensure_test_ref_ids();
+        let context = SerdeContext::default();
+        let mut bytes = bytes::BytesMut::new();
+        let packet = EntitySpawn::new(part_of_a_fortress(77, STRUCTURE_OPEN));
+        packet.write_to(&mut bytes, &context).unwrap();
+        // 00DDD24B reads the spawn event only here.
+        let expected = [part_as_the_client_reads_it(77, 2), vec![0]].concat();
+        assert_eq!(bytes[..], expected[..]);
+        assert_eq!(packet.byte_size(), expected.len());
+        let mut cursor = std::io::Cursor::new(bytes.as_ref());
+        let read = EntitySpawn::read_from(&mut cursor, &SerdeContext::default()).unwrap();
+        assert_eq!(cursor.position() as usize, expected.len());
+        assert!(matches!(
+            read.data,
+            EntityTypeSpawnData::Structure { unique_id: 77, health: 464_000, structure: 140, spawn_event: Some(0), .. }
+        ));
+    }
+
+    #[test]
+    fn what_follows_a_structure_in_a_group_keeps_its_place() {
+        ensure_test_ref_ids();
+        let context = SerdeContext::default();
+        let mut start = bytes::BytesMut::new();
+        GroupEntitySpawnStart::new(GroupSpawnType::Spawn, 3).write_to(&mut start, &context).unwrap();
+        let gold = || EntityTypeSpawnData::gold(1, 250, 1001, Position::new(17486, 1.0, 2.0, 3.0, 0), None, 0);
+        let group = GroupEntitySpawnData::new(vec![
+            GroupSpawnDataContent::spawn(part_of_a_fortress(77, STRUCTURE_DESTROYED)),
+            GroupSpawnDataContent::spawn(part_of_a_fortress(78, 0)),
+            GroupSpawnDataContent::spawn(gold()),
+        ]);
+        let mut bytes = bytes::BytesMut::new();
+        group.write_to(&mut bytes, &context).unwrap();
+        let mut last = bytes::BytesMut::new();
+        gold().write_to(&mut last, &SerdeContext::default()).unwrap();
+        let expected =
+            [part_as_the_client_reads_it(77, 1), part_as_the_client_reads_it(78, 0), last.to_vec()].concat();
+        assert_eq!(bytes[..], expected[..]);
+        assert_eq!(group.byte_size(), expected.len());
+
+        let reader = SerdeContext::default();
+        GroupEntitySpawnStart::read_from(&mut std::io::Cursor::new(start.as_ref()), &reader).unwrap();
+        let mut cursor = std::io::Cursor::new(bytes.as_ref());
+        let read = GroupEntitySpawnData::read_from(&mut cursor, &reader).unwrap();
+        assert_eq!(cursor.position() as usize, expected.len());
+        assert!(matches!(
+            read.content[..],
+            [
+                GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::Structure { unique_id: 77, spawn_event: None, .. } },
+                GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::Structure { unique_id: 78, .. } },
+                GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::GoldItem { unique_id: 1001, .. } },
+            ]
+        ));
+    }
+
+    /// A camp has two more fields, so it must not be taken for another part.
+    #[test]
+    fn a_camp_is_not_sent() {
+        ensure_test_ref_ids();
+        assert!(is_structure_ref(TEST_HEART) && is_structure_ref(TEST_GATE));
+        assert!(!is_structure_ref(TEST_CAMP) && !is_structure_ref(14717));
     }
 
     #[cfg(feature = "v657")]

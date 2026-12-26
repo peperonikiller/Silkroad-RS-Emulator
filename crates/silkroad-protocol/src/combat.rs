@@ -264,7 +264,7 @@ pub enum SkillPartDamage {
     Abort,
 }
 
-#[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Debug)]
+#[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
 pub enum PerformActionError {
     #[silkroad(value = 0x00)]
     Completed,
@@ -297,6 +297,18 @@ pub enum PerformActionError {
     /// "Can only be used within music play area" (client 00CDD5A0, code 0x3032).
     #[silkroad(value = 0x32)]
     NoMusic,
+    /// Only the structures of the defenders can be attacked, for a defender (code 0x303f).
+    #[silkroad(value = 0x3F)]
+    OwnStructure,
+    /// The towers still stand (code 0x3040).
+    #[silkroad(value = 0x40)]
+    TowersStand,
+    /// Structures can be attacked during the war only (code 0x3041).
+    #[silkroad(value = 0x41)]
+    NotInWar,
+    /// The seal of the heart is not broken yet (code 0x3046).
+    #[silkroad(value = 0x46)]
+    SealHolds,
     /// "It can be used only while a player plays music" (code 0x3057).
     #[silkroad(value = 0x57)]
     NoOwnMusic,
