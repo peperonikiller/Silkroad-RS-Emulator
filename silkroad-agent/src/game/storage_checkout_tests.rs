@@ -292,11 +292,7 @@ fn worn_gear_storage_transaction_and_reload() -> Result<(), sqlx::Error> {
     runtime.block_on(worn_gear_storage(tasks))
 }
 
-async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
-    use crate::comp::inventory::save_inventory;
-    use crate::game::damage::{wear_hit, HITS_PER_POINT};
-
-    let items = crate::world::packed_test_items();
+async fn storage_pool() -> Result<sqlx::PgPool, sqlx::Error> {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .after_connect(|conn, _| {
@@ -323,6 +319,49 @@ async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
     )
     .execute(&pool)
     .await?;
+    Ok(pool)
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_MEDIA_PK2 and disposable SILKROAD_TEST_DATABASE_URL"]
+async fn storage_withdrawal_accepts_legacy_potions_but_checks_the_saved_stack() -> Result<(), sqlx::Error> {
+    let pool = storage_pool().await?;
+    let items = crate::world::packed_test_items();
+    sqlx::query("INSERT INTO account_chest_items VALUES(7,63,4,0,NULL,3,0)")
+        .execute(&pool).await?;
+    let chest = AccountChest::from_loaded_with_items(&load_account_chest(&pool, 7).await?, items);
+    let bag = PlayerInventory::for_test(30);
+    let wallet = GoldPouch::new(100000);
+    let (mut draft, _) = Draft::storage_items(&bag, wallet, &chest, WITHDRAW, 73).unwrap();
+    let plan = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+
+    for (count, durability) in [(2_i16, 0), (3, 1)] {
+        sqlx::query("UPDATE account_chest_items SET amount=$1, durability=$2")
+            .bind(count).bind(durability).execute(&pool).await?;
+        assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+        let saved = load_account_chest(&pool, 7).await?;
+        assert_eq!(saved.items[0].amount, count as u16);
+        assert_eq!(saved.items[0].durability, Some(durability as u32));
+    }
+
+    sqlx::query("UPDATE account_chest_items SET durability=0").execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    assert!(load_account_chest(&pool, 7).await?.items.is_empty());
+    let saved = sqlx::query_as::<_, (i64, i16, i32, i16, Option<i32>)>(
+        "SELECT gold, slot, item_obj_id, amount, durability FROM characters
+         JOIN character_items ON characters.id = character_id",
+    ).fetch_all(&pool).await?;
+    assert_eq!(saved, [(100000, 17, 4, 3, None)]);
+    Ok(())
+}
+
+async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
+    use crate::comp::inventory::save_inventory;
+    use crate::game::damage::{wear_hit, HITS_PER_POINT};
+
+    let items = crate::world::packed_test_items();
+    let pool = storage_pool().await?;
     let reload = || load_account_chest(&pool, 7);
     let state = || {
         sqlx::query_as::<_, (i64, i16, i32, i16, i64, Option<i32>)>(
@@ -472,6 +511,10 @@ async fn worn_gear_storage(tasks: TaskCreator) -> Result<(), sqlx::Error> {
     let chest = AccountChest::from_loaded_with_items(&reload().await?, items);
     let (mut draft, _) = Draft::storage_items(&inv, wallet, &chest, WITHDRAW, 73).unwrap();
     let plan = Commit::prepare(7, 11, &inv, &mut draft).unwrap();
+    // A broken weapon cannot stand in for the worn sword.
+    sqlx::query("UPDATE account_chest_items SET durability=0").execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    sqlx::query("UPDATE account_chest_items SET durability=69").execute(&pool).await?;
     sqlx::query("UPDATE account_chest_items SET variance=96")
         .execute(&pool)
         .await?;

@@ -293,6 +293,7 @@ impl Stored {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
 struct ExpectedItem {
     row: Stored,
     consumable: bool,
@@ -304,6 +305,10 @@ impl ExpectedItem {
             row: Stored::at(slot, item),
             consumable: matches!(item.type_data, ItemTypeData::Consumable { .. }),
         }
+    }
+
+    fn matches_all(expected: &[Self], actual: Vec<Stored>) -> bool {
+        expected.len() == actual.len() && expected.iter().zip(actual).all(|(item, row)| item.matches(row))
     }
 
     fn matches(&self, mut actual: Stored) -> bool {
@@ -444,9 +449,7 @@ impl Commit {
             .bind(&self.slots)
             .fetch_all(&mut *tx)
             .await?;
-            if actual.len() != self.expected.len()
-                || !self.expected.iter().zip(actual).all(|(expected, row)| expected.matches(row))
-            {
+            if !ExpectedItem::matches_all(&self.expected, actual) {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }

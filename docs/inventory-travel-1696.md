@@ -2,6 +2,12 @@
 
 Roadmap priorities 1 and 12. Apply [the reverse points migration](../migrations/20261223000001_reverse_points.sql) before starting this agent. The character loader reads it on world entry. Use the matching protocol and data crates in the sibling Rust client. Do not restart an agent with players connected.
 
+## Withdrawing older consumables from storage
+
+The agent compares locked personal and guild storage rows with the items seen when the move started. A consumable may have zero or no saved durability. Equipment still distinguishes broken (zero) from full (no value). A different count, changed item or newly occupied destination still cancels the transfer.
+
+Run `storage_withdrawal_accepts_legacy_potions_but_checks_the_saved_stack` with local 1.696 Media and a disposable PostgreSQL database. For the pending official-client check, start with three potions (item 4) in personal storage slot 63, saved durability zero, 100,000 gold and bag slot 17 empty. Withdraw the stack, reopen storage and reconnect. Expect exactly three potions in the bag, an empty storage slot and unchanged gold.
+
 ## Dropping gold
 
 REA identified `UIIT_MSG_DROP_WARNING_GOLD` at VA `0146CE9C`. Read-only Ghidra inspection of 1.696 shows the amount dialog at `00B507E0` (action 9) opening a second warning at `00B4C860`. Confirming a positive amount goes through `00B50620` to `00D43300` from inventory 46 hex to ground 0. Operation `7034 0A` and its `B034 01 0A` acknowledgement each carry one little-endian u64 at `00877420`. Send and receive paths `00876300` and `00D97E60` cap this operation at 100,000,000.
