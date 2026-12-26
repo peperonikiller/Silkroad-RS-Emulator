@@ -1,12 +1,14 @@
 "use strict";
+const {t:translate,apply:localize,locale}=roadLanguage;
+const message=(key,...args)=>translate(key).replace(/\{(\d)\}/g,(_,i)=>args[i]);
 const $=id=>document.getElementById(id),main=$("main");
 const e=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const num=v=>v==null?"—":/^-?\d+$/.test(v)?BigInt(v).toLocaleString("en-US"):e(v);
-const when=v=>new Date(v).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+const num=v=>v==null?"—":/^-?\d+$/.test(v)?BigInt(v).toLocaleString(locale):e(v);
+const when=v=>new Date(v).toLocaleString(locale,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
 
 let user,mail,local,sequence=0,toastTimer;
 function toast(text){
-    $("toast").textContent=text;$("toast").hidden=false;clearTimeout(toastTimer);
+    $("toast").textContent=translate(text);$("toast").hidden=false;clearTimeout(toastTimer);
     toastTimer=setTimeout(()=>$("toast").hidden=true,5200);
 }
 async function api(path,body){
@@ -65,27 +67,27 @@ const signature=v=>`<div class="byline">${face(v)}<div><strong>${v.guild?'<span 
 const author=v=>`<div class="byline">${face(v)}<div><strong>${player(v)}</strong>${guild(v)}</div></div>`;
 function ranked(rows,kind="level"){
     return rows.map((r,i)=>`<div class="line"><span class="rank ${i<3?"top":""}">${String(i+1).padStart(2,"0")}</span>
-      <div class="grow">${kind==="guilds"?guild(r):author(r)}<small>${kind==="guilds"?num(r.members)+" members · "+num(r.points)+" GP":e(r.motto||"")}</small></div>
+      <div class="grow">${kind==="guilds"?guild(r):author(r)}<small>${kind==="guilds"?num(r.members)+" members · "+num(r.points)+" GP":'<span translate="no">'+e(r.motto||"")+'</span>'}</small></div>
       <span class="badge">${kind==="jobs"?"Job ":""}Lv. ${num(r.rank_level??r.level)}</span></div>`).join("")||'<p class="empty">No entries yet.</p>';
 }
 function discussions(rows){
     return rows.map(t=>`<div class="line">${face(t)}<div class="grow"><strong>${link((t.pinned?"Pinned · ":"")+t.title,"#topic/"+t.id)}</strong>
-       <small>${e(boards[t.board])} · ${player(t)} · ${when(t.bumped)}</small></div><span class="badge">${t.locked?"Closed":num(t.replies)+(t.replies===1?" reply":" replies")}</span></div>`).join("")||
+       <small>${e(translate(boards[t.board]))} · ${player(t)} · ${when(t.bumped)}</small></div><span class="badge">${t.locked?"Closed":num(t.replies)+(" "+translate(t.replies===1?"reply":"replies"))}</span></div>`).join("")||
         '<p class="empty">No discussions here yet.</p>';
 }
 const excerpt=s=>e(s.replace(/^#{1,6} +|^> +/gm,"").replace(/\*\*|\x60/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1"));
 function newsFeed(news){
     return `<section class="card news"><div class="spread"><h2>News</h2>${user?.publisher?btn("Publish news","#new/news"):""}${link("Archive ↗","#forum/news")}</div>
-    ${news.map(t=>`<article><div class="date"><b>${new Date(t.created).getDate()}</b>${new Date(t.created).toLocaleString("en-US",{month:"short"})}</div>
+    ${news.map(t=>`<article><div class="date"><b>${new Date(t.created).getDate()}</b>${new Date(t.created).toLocaleString(locale,{month:"short"})}</div>
         <div class="grow"><h3>${link(t.title,"#topic/"+t.id)}</h3><p class="post">${excerpt(t.excerpt)}${t.excerpt.length===400?"…":""}</p>
-        <small>${player(t)} · ${link("Read more · "+num(t.replies)+" comments","#topic/"+t.id)}</small></div></article>`).join("")||'<p>Server updates will appear here.</p>'}</section>`;
+        <small>${player(t)} · ${link(translate("Read more")+" · "+num(t.replies)+" "+translate("comments"),"#topic/"+t.id)}</small></div></article>`).join("")||'<p>Server updates will appear here.</p>'}</section>`;
 }
 async function profilePage(id,page=0){
     page=Number(page)||0;
     const v=await api("player?id="+Number(id)+"&page="+page);
     return `<section class="compact">${heading(v.name,"Player profile",face(v))}<div class="card">${guild(v)}
-    <p>Level ${num(v.level)} · ${e(v.race)}</p><p>${e(v.motto)}</p></div><h2>Post history</h2>
-    ${v.history.slice(0,20).map(t=>`<article class="card"><small>${when(t.created)} · ${e(boards[t.board])}</small><h3>${link((t.reply?"Re · ":"")+t.title,"#topic/"+t.id)}</h3><p class="post">${excerpt(t.excerpt)}</p></article>`).join("")||"<p>No public posts yet.</p>"}
+    <p>Level ${num(v.level)} · ${e(v.race)}</p><p translate="no">${e(v.motto)}</p></div><h2>Post history</h2>
+    ${v.history.slice(0,20).map(t=>`<article class="card"><small>${when(t.created)} · ${e(translate(boards[t.board]))}</small><h3>${link((t.reply?"Re · ":"")+t.title,"#topic/"+t.id)}</h3><p class="post">${excerpt(t.excerpt)}</p></article>`).join("")||"<p>No public posts yet.</p>"}
     ${pager("#player/"+v.character,page,v.history.length>20)}</section>`;
 }
 function crestForm(g,union){
@@ -100,7 +102,7 @@ function crestForm(g,union){
 async function guildPage(id){
     const g=await api("guild?id="+Number(id));
     return `<section class="compact"><div class="eyebrow">Guild · Level ${num(g.level)} · ${num(g.points)} GP</div>
-       <h1>${crest(g)} ${e(g.guild)}</h1>
+       <h1 translate="no">${crest(g)} ${e(g.guild)}</h1>
        ${g.allies.length?`<article class="card"><h2>Union</h2>${g.allies.map(v=>guild(v)+(v.guild_id===g.leader?" · Leader":"")).join(" &nbsp; ")}</article>`:""}
        ${g.master?crestForm(g,false)+(g.leader===g.guild_id&&g.allies.length>1?crestForm(g,true):""):""}
        <article class="card"><h2>Members</h2>${g.members.map(v=>`<div class="line">${face(v)}<strong class="grow">${player(v)}</strong>${v.grade===3?"Master":e(v.title||"")}<span class="badge">Lv. ${v.level}</span></div>`).join("")}</article></section>`;
@@ -218,16 +220,16 @@ async function render(){
     let [page,a,b]=(location.hash.slice(1)||"home").split("/");
     try{
         ({user,mail,local}=await api("me"));
-        if(!user&&["account","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
+        if(!user&&["history","account","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
-        access(page);
-        const handlers={mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
+        access(page);localize($("access"));
+        const handlers={history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
-        main.innerHTML=view;badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
+        main.innerHTML=view;if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
     }catch(err){
         if(n!==sequence)return;
-        main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${link("Return home","#home")}</section>`;
+        main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${link("Return home","#home")}</section>`;localize(main);
     }
 }
 function go(hash){if(location.hash===hash)render();else location.hash=hash}
@@ -238,13 +240,13 @@ document.addEventListener("submit",async ev=>{
     button.disabled=true;error.textContent="";
     try{
         if(action==="game-link"){
-            if(!confirm("Allow Silk purchases for 10 minutes on the F10 screen showing "+b.code+"? Only approve a code you see in your own game."))return;
+            if(!confirm(message("Allow Silk purchases for 10 minutes on the F10 screen showing {0}? Only approve a code you see in your own game.",b.code)))return;
             await api(action,b);f.reset();toast("Approved. Click Refresh inside F10.");return;
         }
         if(action==="silk"||action==="mall"){
-            const premium=b.currency==="premium"||b.op==="rate",amount=Number(b.units),cost=num(amount)+(premium?" Premium":" Normal")+" Silk";
+            const premium=b.currency==="premium"||b.op==="rate",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
             const prompt=b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
-                "Spend "+cost+" on "+f.closest("article").querySelector("h2").textContent+" for "+user.username+"?";
+                message("Spend {0} on {1} for {2}?",cost,f.closest("article").querySelector("h2").textContent,user.username);
             if(!confirm(prompt))return;
             await api(action,{...b,units:amount,premium,id:Number(b.id),ref:Number(b.ref)});
             toast(action==="mall"?"Purchased. Open the Item Chest in game.":"Silk settings saved.");
@@ -283,7 +285,7 @@ document.addEventListener("submit",async ev=>{
         else if(action==="reset"){toast("Password updated. Sign in again.");location.replace("#login")}
         else if(action==="verify"){toast("Email confirmed.");location.replace("#account")}
         else{if(action!=="login")toast("Changes saved.");go("#account")}
-    }catch(err){error.textContent=err.message}
+    }catch(err){error.textContent=translate(err.message)}
     finally{button.disabled=false;for(const node of f.querySelectorAll('input[type="password"]'))node.value=""}
 });
 document.addEventListener("click",async ev=>{
@@ -306,6 +308,7 @@ document.addEventListener("click",async ev=>{
 setInterval(async()=>{
     const current=$("metrics");if(document.hidden||!current)return;
     try{current.outerHTML=metrics(await api("stats"))}catch{current.outerHTML=metrics({online:false})}
+    localize($("metrics"));
 },30000);
 addEventListener("hashchange",render);
 addEventListener("pageshow",ev=>{if(ev.persisted)render()});
@@ -341,6 +344,7 @@ document.addEventListener("change",async ev=>{
 async function downloads(){
     const files=await api("downloads");
     const products={
+        "RustyRoad-Press-Kit":["RustyRoad Press Kit","72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark."],
         "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to Pep Media or your own server for updates, notices, website links, game login and the F10 Item Mall."],
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
@@ -448,9 +452,9 @@ async function mall(currency="normal",category="all"){
     const tab=categories.includes(category)?category:"all";
     return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
     <section class="card"><div class="spread"><div class="buttons">
-    ${btn(num(w.normal)+" Normal Silk","#mall/normal",!premium)}${btn(num(w.premium)+" Premium Silk","#mall/premium",premium)}</div>
-    <small>${w.hourly?num(w.hourly)+" Premium Silk / hour · "+Math.floor(w.seconds/60)+" of 60 minutes":"Hourly rewards paused"}</small></div>
-    <details><summary>Connect your in-game F10 shop</summary>
+    ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
+    <small>${w.hourly?num(w.hourly)+" "+translate("Premium Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes"):"Hourly rewards paused"}</small></div>
+    <details open><summary>Connect your in-game F10 shop</summary>
     <p>Only enter a code from your own game. Approval enables purchases for 10 minutes. Sign out to end access sooner.</p>
     ${form("game-link",input("8-digit code from F10","code","text",'pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="off"'),"Approve F10")}</details>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
@@ -461,7 +465,7 @@ async function mall(currency="normal",category="all"){
     <small>${e(o.category)}</small><h2>${o.icon?'<img loading="lazy" alt="" width="32" height="32" src="/community/mall-icon?id='+o.id+'"> ':""}${e(o.title)}${o.amount>1?" × "+num(o.amount):""}</h2>
     <small>${e(o.tooltip)}</small>
     ${form("mall",hidden("op","purchase")+hidden("request",crypto.randomUUID())+hidden("id",o.id)+hidden("ref",o.ref)+
-      hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+kind+" Silk")}</article>`).join("")||'<p>No active offers.</p>'}</div>`;
+      hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+translate(kind+" Silk"))}</article>`).join("")||'<p>No active offers.</p>'}</div>`;
 }
 document.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
 document.addEventListener("input",ev=>{
@@ -469,3 +473,32 @@ document.addEventListener("input",ev=>{
     const term=ev.target.value.trim().toLowerCase();
     for(const card of document.querySelectorAll("[data-product]"))card.hidden=!card.dataset.product.toLowerCase().includes(term);
 });
+
+async function activity(filter="all",number="1"){
+    const large=filter==="large",page=Math.max(1,Number(number)||1);
+    const {entries,more}=await api("history?large="+Number(large)+"&page="+page);
+    const row=r=>{
+        const changes=[];
+        function delta(label,a,b){
+            if(a==null||b==null||a===b)return;
+            const diff=BigInt(b)-BigInt(a);
+            changes.push(`<span>${label}</span> <bdi>${num(a)} → ${num(b)} (${diff>0?"+":""}${num(diff)})</bdi>`);
+        }
+        delta("Gold",r.old_gold,r.new_gold);
+        delta("Level",r.old_level,r.new_level);
+        delta("Skill points",r.old_sp,r.new_sp);
+        if(r.item_id!=null)changes.push("+"+num(r.quantity)+" × "+e(r.item)+" (#"+num(r.item_id)+")");
+        if(r.silk!=null)changes.push((r.kind==="Hourly Silk rate"?"":"+")+num(r.silk));
+        return `<tr${r.flagged?' class="review"':""}><td>${r.flagged?'<strong>Review</strong><br>':""}${when(r.at_time)}</td>
+          <td><bdi>${e(r.operator_name||translate("Not recorded"))}</bdi></td><td><bdi>${e(r.subject||"—")}</bdi></td>
+          <td><strong>${e(r.kind)}</strong><div>${changes.join("<br>")}</div></td></tr>`;
+    };
+    const go=n=>"#history/"+(large?"large":"all")+"/"+n;
+    return heading("Admin history","Administration",btn("Admin portal","/admin"))+
+      tabs({all:"All activity",large:"Flagged changes"},large?"large":"all","history")+
+      `<article class="card"><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly rate change is flagged.</p>
+      <small>Older character receipts may have no recorded operator. Times are local.</small>
+      <div class="auditScroll"><table class="auditTable"><thead><tr><th>Time</th><th>Operator</th><th>Target</th><th>Change</th></tr></thead>
+      <tbody>${entries.map(row).join("")||'<tr><td colspan="4">No activity yet.</td></tr>'}</tbody></table></div>
+      <div class="buttons">${page>1?btn("Previous",go(page-1)):""}${more?btn("Next",go(page+1)):""}</div></article>`;
+}

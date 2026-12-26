@@ -1,3 +1,4 @@
+import {adminHistory} from "./history.mjs";
 import {gameShop} from "./game-shop.mjs";
 import {store} from "./mall.mjs";
 import {extras,markdown} from "./extras.mjs";
@@ -24,7 +25,8 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         FROM pg_roles WHERE rolname=current_user`);
     if(!role || role.elevated)throw Error("Website requires restricted database permissions");
     const mail=mailAdapter||brevo(dir,"https://"+host);
-    const users=accounts(pool,mail);
+    const history=adminHistory(pool,settings.server);
+    const users=accounts(pool,mail,history);
     const mall=store(pool,settings.server);
     const extra=extras({pool,server:settings.server,dir,root,agent});
     const game=world(pool,settings.server,observe,agent);
@@ -86,6 +88,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
+            if(path==="history")return history.read(u,query);
             if(path==="downloads")return extra.releases();
             if(path==="launcher-image"){
                 const png=await extra.cover();requireThat(png,"Image unavailable.",404);return png;
@@ -105,7 +108,12 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         if(path==="notices"||path==="cover"){
             requireThat(u?.admin,"Administrator required.",403);
             limit("notices:"+u.id,30);
-            return extra[path](u,await jsonBody(req,675000));
+            const body=await jsonBody(req,675000);
+            const result=await extra[path](u,body);
+            await history.record(u,path==="cover"?(body.remove?"Launcher image removed":"Launcher image saved"):
+                body.remove?"Launcher notice removed":body.id?"Launcher notice edited":"Launcher notice created",
+                body.id?"#"+body.id:null);
+            return result;
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
@@ -130,7 +138,11 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(path==="crest")limit("crest:"+u.id,5);
             if(path==="thread" || path==="reply")limit(path+":"+u.id,path==="thread"?4:12,60000);
             if(path!=="moderate")requireThat(u.verified||!mail.enabled||u.admin,"Confirm your email from Account to post or change a profile.",403);
-            return game.write(path,u,b);
+            const result=await game.write(path,u,b);
+            if(path==="moderate")await history.record(u,"Moderation · "+b.action,"#"+b.id);
+            if(path==="thread"&&["news","staff"].includes(b.board))await history.record(u,"Published · "+b.board,"#"+result.id);
+            if(path==="reply"&&u.admin)await history.record(u,"Forum reply","#"+b.id);
+            return result;
         }
         if(path==="sender"){
             requireThat(!secure&&u?.admin,"Local administrator only.",403);
@@ -142,12 +154,13 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 requireThat(mail.enable(field(b.code,10,10).toUpperCase(),u),"Check the setup code or request another one.");
             }else if(b.action==="disable")mail.disable();
             else throw new InputError(400,"Unknown operation.");
+            await history.record(u,"Mail setup · "+b.action);
             return mail.info();
         }
         return users.handle(path,b,u,req,res,secure);
     }
-    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/site.js","site.js"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
-    return {host,close:()=>pool.end(),current:users.current,logout:users.logout,
+    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    return {host,history,close:()=>pool.end(),current:users.current,logout:users.logout,
         async handle(req,res,secure){
             const [path,qs]=req.url.split("?");
             if(!assets.has(path)&&!path.startsWith("/community/"))return false;

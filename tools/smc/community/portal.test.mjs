@@ -198,6 +198,8 @@ test("launcher patcher, client and multi-client have independent downloads", asy
     assert.deepEqual(list.map(x=>x.name),["RustyRoad-Launcher-Patcher-1.10.0.zip","Rusty-Multi-client-1.2.0.zip"]);
     assert.equal(list[0].hash,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     await assert.rejects(send("RustyRoad-Launcher-Patcher-1.9.0.zip",{}),/unavailable/);
+    add("RustyRoad-Press-Kit-1.701");
+    assert.equal((await extras({dir}).releases())[2].product,"RustyRoad-Press-Kit");
     add("RustyRoad-1.0");
-    assert.equal((await extras({dir}).releases())[2].name,"RustyRoad-1.0.zip");
+    assert.equal((await extras({dir}).releases())[3].name,"RustyRoad-1.0.zip");
 });

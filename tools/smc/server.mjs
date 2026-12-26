@@ -236,14 +236,16 @@ const server = createServer(async (request, response) => {
             return reply(response, 403, { error: "Open the console directly on this PC." });
         }
         let route = request.url;
-        let websiteAdmin = false;
+        let websiteAdmin = false, operator = null;
         if (community) {
             if (await community.handle(request, response, viaHttps)) return;
             if (viaHttps && ["/api/local-session","/api/health","/operator"].includes(route))
                 return reply(response,404,{error:"Not found"});
             if (route === "/operator" && !viaHttps) route = "/";
-            else if (route !== "/api/health" && route !== "/api/local-session" && (viaHttps || !authorized(request))) {
-                websiteAdmin = (await community.current(request,viaHttps))?.admin === true;
+            else if (route !== "/api/health" && route !== "/api/local-session" && (route === "/admin" || viaHttps || !authorized(request) || request.headers.cookie)) {
+                const session = await community.current(request,viaHttps);
+                websiteAdmin = session?.admin === true;
+                if (websiteAdmin) operator = session;
                 if (route === "/admin") {
                     if (!websiteAdmin) return reply(response,403,{error:"Administrator sign-in required."});
                     route = "/";
@@ -267,12 +269,16 @@ const server = createServer(async (request, response) => {
             }
             const [status, result] = await access.login(await jsonBody(request, 4096));
             audit("portal-login", { status });
+            if (status===200) await community?.history?.record(null,"Local console sign-in");
             return reply(response, status, result);
         }
         if (!websiteAdmin && !authorized(request)) return reply(response, 401, { error: args.local
             ? "Sign in to the server console." : "افتح رابط اللوحة من نافذة التشغيل." });
         if (args.local && request.method === "POST" && route === "/api/logout") {
-            if (websiteAdmin) await community.logout(request,response,viaHttps);
+            if (websiteAdmin) {
+                await community.logout(request,response,viaHttps);
+                await community.history.record(operator,"Admin sign-out");
+            }
             else access.logout(request.headers.authorization.slice(7));
             return reply(response, 200, { ok: true });
         }
@@ -284,14 +290,21 @@ const server = createServer(async (request, response) => {
             const body = await jsonBody(request);
             if (agent.restarting) return reply(response, 409, { error: "Restart already in progress." });
             const [code, result] = schedule.save(body);
+            if (code < 300) await community?.history?.record(operator,"Restart schedule saved",
+                result.enabled ? result.time+" · Sun=0 · "+result.days.join(",") : "Disabled");
             return reply(response, code, result);
         }
         if (agent && request.method === "POST" && ["/api/players", "/api/items", "/api/change", "/api/restart"].includes(route)) {
-            const [code, result] = await agent.call(route.slice(5), await jsonBody(request), settings.revision);
+            const body = await jsonBody(request);
+            if (route === "/api/change") await community?.history?.prepare(operator,body);
+            const [code, result] = await agent.call(route.slice(5), body, settings.revision);
+            if (code===200 && route==="/api/players") await community?.history?.record(operator,"Player lookup");
+            if (code < 300 && route === "/api/restart") await community?.history?.record(operator,"Agent restart requested");
             return reply(response, code, result);
         }
         if (sendNotice && request.method === "POST" && route === "/api/notice") {
             const [code, result] = await sendNotice(await jsonBody(request));
+            if (code < 300) await community?.history?.record(operator,"Server notice sent");
             return reply(response, code, result);
         }
         if (request.method === "GET" && route === "/api/config") {
@@ -322,7 +335,12 @@ const server = createServer(async (request, response) => {
                 return reply(response, 409, { error: "Settings changed or a service is busy. Reload before saving." });
             }
             if (args.local && body.zones?.length !== 0) return reply(response, 400, { error: "Region changes require a managed profile." });
+            const prior=settings.overrides;
             settings = writeSettings(validateSettings(body));
+            for (const {key,label,default:base} of fields) {
+                const before=prior[key]??base, after=settings.overrides[key]??base;
+                if (before!==after) await community?.history?.record(operator,"Game settings saved",label+" · "+before+" → "+after);
+            }
             audit("settings-saved", { revision: settings.revision });
             return reply(response, 200, settings);
         }

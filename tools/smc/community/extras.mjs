@@ -71,9 +71,9 @@ export function extras({pool,server,dir,root,agent}){
             const folder=join(dir,"downloads"),out=[];
             const entries=await readdir(folder,{withFileTypes:true}).catch(e=>{if(e.code==="ENOENT")return [];throw e});
             // The patcher shares the client prefix. Classify it before choosing each version.
-            for(const product of ["RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad"]){
+            for(const product of ["RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad"]){
                 const name=entries.filter(f=>f.isFile()&&f.name.startsWith(product+"-")
-                    &&(product!=="RustyRoad"||!f.name.startsWith("RustyRoad-Launcher-Patcher-"))&&/^[\w.-]+\.zip$/i.test(f.name))
+                    &&(product!=="RustyRoad"||!/^RustyRoad-(Launcher-Patcher|Press-Kit)-/.test(f.name))&&/^[\w.-]+\.zip$/i.test(f.name))
                     .map(f=>f.name).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}))[0];
                 if(!name)continue;
                 const file=join(folder,name),hash=createHash("sha256");

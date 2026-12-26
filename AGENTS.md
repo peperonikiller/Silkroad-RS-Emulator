@@ -54,3 +54,12 @@ cargo test --locked --bin silkroad-rust-client
 ```
 
 For every handoff, use the task's note to state what changed, how to reproduce it, which checks ran, official-client results, Rust-client results and remaining unknowns. Call out any migration, restart, matched revision or manual test that is still required.
+
+## Optional RustyRoad artwork direction
+
+For artwork tasks, recommend this house style and show two or three previews before replacing live assets, unless the owner has already approved the design. Use the Press Kit on [Downloads](https://pepmedia.duckdns.org/#downloads) as a visual reference. Show alternatives at the actual display size, including a narrow or small-icon view when relevant. Keep the original available until approval.
+
+- Start with near-black ink (#080807) and ample negative space. Draw landscapes, tiled roofs, pagodas, pines, figures and caravans as clean, fine warm-white stencil contours. Use a single readable silhouette and a clear horizon. Let contours break where light would fade.
+- Reserve thicker marks for tapered, textured gold brushwork (#ffca58 with touches of #ffeaac). Let the eye follow a bridge, road, sun or one underline. Add restrained amber light along selected white edges and sparse gold flecks. Avoid broad bloom, heavy borders and decorative paint smears.
+- Use the approved white brush-lettered RustyRoad wordmark with its gold underline. Preserve the proportions and clear space. Choose a readable serif for titles and simple sans serif for controls. Keep UI frames unobtrusive. XP fills in gold, HP in red and MP in blue, with brush texture inside the bars.
+- Check launcher panels at 400 × 300, loading art at 1024 × 768, ultrawide wallpapers at 3440 × 1440 and icons down to 16 × 16. Keep gameplay legible, respect reduced motion and preview the real crop. Use original artwork only. Leave private packs and game files out of Git.
