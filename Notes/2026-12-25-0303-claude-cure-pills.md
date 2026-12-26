@@ -18,6 +18,7 @@ Claude · Handoff · Assigned by the owner's overnight run, official-client comp
 ## Verification
 
 - `cargo check --locked --workspace` and the build of all bins and examples pass.
+- Again after merging main `cb3ff4c` (with #60): 1,041 regular tests, 135 opt-in tests, 19 control panel tests and all ten recovery scenarios pass
 - On main `ca9c9a0`: 1,028 regular tests, 128 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. Four of them hit a time limit on a busy PC in the first run and passed when repeated. Every cure record was used against all 25 states one below, at and one above its strength.
 - `Test-Recovery1696.ps1 -ReturnItems` passes. It now also uses a Universal Pill without a state, by hand and as an automatic use, and reads the kept number back from the database. A successful cure is not part of it: the probe has no reproducible way to give a player a state.
 
