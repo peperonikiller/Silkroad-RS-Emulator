@@ -4,7 +4,7 @@ This page lists the event systems. Each has its own page with the messages, rule
 
 | System | Switch | State without any configuration | What the owner enters first |
 | --- | --- | --- | --- |
-| [Balloon event](balloon-event.md) | `balloon-event` | Open for ten minutes in every hour, with small gifts | Nothing. `[game.events.balloon]` changes times, chances and gifts |
+| [Balloon event](balloon-event.md) | `balloon-event` | All day, with free pairs from :50 to the hour | Nothing. `[game.events.balloon]` changes times, chances and gifts |
 | [Prize draw](prize-draw.md) | `prize-draw` | Closed, and the owner decides later whether it opens. Event So-Ok has no line for it | A schedule and at least one offer under `[game.events.prize-draw]` |
 | [Battle arena](battle-arena.md) | `battle-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |
 | [Survival arena](survival-arena.md) | `survival-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |

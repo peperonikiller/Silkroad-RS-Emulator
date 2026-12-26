@@ -466,6 +466,11 @@ impl Commit {
         if let Some(progress) = &self.progress {
             if !progress.write(&mut tx, self.character as i32).await? {
                 tx.rollback().await?;
+                // Losing the final pair in a giveaway changes no character
+                // state. It is an ordinary refusal, not an inventory mismatch.
+                if matches!(progress, Progress::Event(claim) if claim.limited_supply()) {
+                    return Ok(Outcome::RolledBack);
+                }
                 return Ok(Outcome::Reload);
             }
         }
@@ -481,6 +486,16 @@ impl Commit {
             Err(_) => Ok(Outcome::Reload),
         }
     }
+}
+
+/// Exercise the real checkout preconditions and writes from feature tests.
+#[cfg(test)]
+pub(in crate::game) async fn persist_test_draft(
+    pool: &sqlx::PgPool, live: &PlayerInventory, draft: &mut Draft,
+) -> Result<(), sqlx::Error> {
+    let commit = Commit::prepare(5, 1, live, draft).expect("no tracked inventory changes");
+    assert!(matches!(commit.write(pool).await?, Outcome::Saved));
+    Ok(())
 }
 
 struct Order {

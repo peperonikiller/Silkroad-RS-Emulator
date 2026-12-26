@@ -25,6 +25,7 @@ pub(crate) struct HoldsEvent(pub(super) Topic);
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Doors {
     pub(super) balloon: Option<Opening>,
+    pub(super) giveaway: Option<Opening>,
     pub(super) draw: Option<Opening>,
 }
 
@@ -32,8 +33,15 @@ impl Doors {
     pub(super) fn at(settings: &GameConfig, now: NaiveDateTime) -> Self {
         let (systems, events) = (&settings.systems, &settings.events);
         let (balloon, draw) = (&events.balloon, &events.prize_draw);
+        use chrono::Timelike;
+        let balloon = (systems.balloon_event && balloon.planned()).then(|| balloon.schedule.current(now)).flatten();
+        let giveaway = balloon.filter(|_| now.minute() >= 50).map(|window| {
+            let start = now.date().and_hms_opt(now.hour(), 50, 0).unwrap();
+            Opening { start, end: window.end.min(start + chrono::Duration::minutes(10)) }
+        });
         Self {
-            balloon: (systems.balloon_event && balloon.planned()).then(|| balloon.schedule.current(now)).flatten(),
+            balloon,
+            giveaway,
             draw: (systems.prize_draw && draw.planned()).then(|| draw.schedule.current(now)).flatten(),
         }
     }

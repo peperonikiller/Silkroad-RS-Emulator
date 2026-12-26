@@ -38,7 +38,28 @@ pub(crate) struct ShopTransition(Entity, std::time::Duration);
 
 fn transfers_menu(option: u8) -> bool {
     // 1.696 closes the blacksmith dialogue before asking for the avatar window too.
-    matches!(option, NPC_SHOP_OPTION | NPC_OPTION_STORAGE | NPC_MENU_BIT_AVATAR_MAGIC)
+    matches!(option, NPC_SHOP_OPTION | NPC_OPTION_STORAGE | NPC_MENU_BIT_AVATAR_MAGIC
+        | silkroad_protocol::world::NPC_OPTION_WITHDRAW_SKILL)
+}
+
+// The same per-player permissions govern the displayed menu and 7046.
+// Travel and arena registration have separate requests and eligibility checks.
+fn service_mask(
+    mut mask: u64,
+    model: Option<&GameEntity>,
+    side: Option<silkroad_protocol::world::JobType>,
+    settings: Option<&crate::config::GameConfig>,
+) -> u64 {
+    if let Some(model) = model {
+        mask = super::jobs::merchants::menu(mask, model.ref_id, side, settings.is_some_and(|c| c.systems.job_robbery));
+    }
+    if !settings.is_some_and(|c| c.systems.renaming) {
+        mask &= !silkroad_protocol::renaming::NPC_MENU_MASK;
+    }
+    if !settings.is_some_and(|c| c.systems.jobs) {
+        mask &= !(1 << silkroad_protocol::renaming::NPC_MENU_BIT_JOB_ALIAS);
+    }
+    mask
 }
 
 impl ShopTransition {
@@ -167,16 +188,7 @@ pub(crate) fn player_update_target(
                         )));
                     },
                     (_, _, Some(npc), _) => {
-                        let mut mask = npc.option_mask;
-                        if let Some(model) = model {
-                            mask = super::jobs::merchants::menu(mask, model.ref_id, dress.side(), settings.systems.job_robbery);
-                        }
-                        if !settings.systems.renaming {
-                            mask &= !silkroad_protocol::renaming::NPC_MENU_MASK;
-                        }
-                        if !settings.systems.jobs {
-                            mask &= !(1 << silkroad_protocol::renaming::NPC_MENU_BIT_JOB_ALIAS);
-                        }
+                        let mut mask = service_mask(npc.option_mask, model, dress.side(), Some(&settings));
                         if npc.travel.is_some_and(|source| has_city_route(
                             source, level.current_level(), settings.max_level, &navmesh, &settings.disabled_regions,
                         )) {
@@ -314,9 +326,7 @@ pub(crate) fn open_npc_shop(
         if player.character.state != silkroad_game_base::SpawningState::Finished
             || health.is_dead()
             || npc_pos.gap_to(position) >= MAX_TARGET_DISTANCE
-            || !has_option(model.map_or(npc.option_mask, |m| super::jobs::merchants::menu(
-                npc.option_mask, m.ref_id, dress.side(), settings.as_ref().is_some_and(|c| c.systems.job_robbery),
-            )), option)
+            || !has_option(service_mask(npc.option_mask, model, dress.side(), settings.as_deref()), option)
             || (option == silkroad_protocol::world::NPC_OPTION_TALK_START && quests.is_none_or(QuestSession::busy))
             || (option == NPC_SHOP_OPTION && npc.menu != NpcMenu::Shop)
         {
@@ -359,6 +369,7 @@ pub(crate) fn open_npc_shop(
 #[test]
 fn merchant_window_transition_is_short_and_npc_specific() {
     assert!(transfers_menu(NPC_SHOP_OPTION));
+    assert!(transfers_menu(silkroad_protocol::world::NPC_OPTION_WITHDRAW_SKILL));
     assert!(transfers_menu(NPC_MENU_BIT_AVATAR_MAGIC));
     assert!(!has_option(1 << NPC_SHOP_OPTION, NPC_MENU_BIT_AVATAR_MAGIC));
     assert!(has_option(1 << 30, NPC_MENU_BIT_AVATAR_MAGIC));
@@ -373,6 +384,20 @@ fn merchant_window_transition_is_short_and_npc_specific() {
     assert!(!menu.permits(b, Duration::from_millis(1002)));
     assert!(!menu.permits(a, Duration::from_millis(1350)));
     assert!(!menu.permits(a, Duration::ZERO));
+}
+
+#[test]
+fn premium_services_only_accept_visible_choices() {
+    use silkroad_protocol::renaming::*;
+    let mut config = crate::config::GameConfig::default();
+    let all = 5 | NPC_MENU_MASK;
+    config.systems.renaming = false;
+    assert_eq!(service_mask(all, None, None, Some(&config)), 5);
+    config.systems.renaming = true;
+    config.systems.jobs = false;
+    assert_eq!(service_mask(all, None, None, Some(&config)), all & !(1 << NPC_MENU_BIT_JOB_ALIAS));
+    config.systems.jobs = true;
+    assert_eq!(service_mask(all, None, None, Some(&config)), all);
 }
 
 #[test]
