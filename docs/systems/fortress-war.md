@@ -1,28 +1,71 @@
 # Fortress war
 
-Switch: `fortress-war` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply, the fortress gates do not appear and nobody pays taxes.
+Switch: `fortress-war` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply, the fortress gates do not appear, nobody pays taxes and there is no war.
 
-Built: the list of fortresses and owners, the gates, returning to the own fortress, and the taxes with the manager inside. The war is not built, so a fortress gets its owner from the configuration. It needs the migrations `20261229000026_fortress.sql` and `20261229000028_owner_rules.sql`. It has not been tested with the official client or against a database yet.
+Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql` and `20261231030000_fortress_war.sql`. It has not been tested with the official client yet.
 
 ## What works
 
 | Request | State |
 | --- | --- |
 | `705D`, `B05D` | Built |
-| `385F` kinds 0, 7 and `1A` | Built. The list is sent once after login |
+| `385F` kinds 0 to 9, `0A` to `0D`, `0F`, `10`, `1A`, `33`, `34` | Built. The list is sent once after login |
 | `705E` kinds 0, 1 and 2 | Built: tax window, tax rate, levy |
 | `705E` kinds `19` and `1A` | Built: introduction |
 | `705E` kind 3 | Always answers that nobody is employed |
-| `705E` kinds 4, 5, `1B`, `1C`, `1D`, `1E` | Refused with a text, because the manager's menu offers them: employment, schedule, blessing, cave |
-| `705E` kinds 6 to `18`, `1F`, `20` | Unhandled. Their menu entries are not set, so the client cannot send them |
+| `705E` kind 5 | Built: schedule |
+| `705E` kinds 6, 7 and 8 | Built: window of the official, apply, cancel |
+| `705E` kind `15` | Built: gate pulley |
+| `705E` kinds 4, `1B`, `1C`, `1D`, `1E` | Refused with a text, because the manager's menu offers them: employment, history of guild points, blessing, cave |
+| `705E` kinds `0A` to `14`, `16` to `18`, `1F`, `20` | Unhandled. Their menu entries are not set, so the client cannot send them |
 | Every other push | Not sent |
+
+Not built: the camp of the attackers and reviving there, barricades and other structures that players place, tower upgrades and repairs, towers that shoot, guards, siege vehicles, production, blessing, the cave, battle ranks and kill counters (`0E`, `11`), and any reward besides the fortress and its taxes. Only the heart, the towers and the gates of the files stand in a war.
+
+## The war
+
+`[game.fortress]` in the configuration has `schedule` (Sunday 20:00 to 22:00 without it), `fortresses` (only `bandit` without it) and `application-ends-minutes` (30). The other three fortresses have the same data in the server, but nobody tried them, and the gates of Constantinople do not stop anybody on the server.
+
+### Applying
+
+- The official of a fortress that takes part has menu entry `34`. The window shows the next war and the application period. That period begins when the last war is over and ends 30 minutes before the next one.
+- Only a guild master applies. The guild needs level 3 and 7 members, must not own a fortress, must not be in a guild war and can apply for one fortress only. At most 15 guilds apply for the Bandit fortress and 30 for each other one.
+- Allies of the owner may only defend, everybody else may only attack. An attack costs 2,500,000 gold at the Bandit fortress and 5,000,000 at the others. Defending is free. The texts of the client name a fee for the attack only.
+- Fee and application are stored in one transaction. The bag stays locked until the result is known. After a lost answer the player has to log in again and sees what was stored.
+- A guild can cancel in the application period. The fee is not returned, as the texts of the client say.
+- The other members of the guild who are online see `0C` or `0D`.
+
+### In the war
+
+- The war begins when the database has stored it. Without a database there is no war, and the applications stay.
+- The sides are entries in `Contests`. The holder and its allies defend. All other guilds in the war attack. Allied attackers are on one side, all others fight each other too. A guild has a part in the war if it owned the fortress at the beginning, applied to attack, or applied to defend and is still allied with the owner or the holder. Changes of guilds and alliances count within ten seconds.
+- Opponents can fight inside the fortress without free PvP. They lose no items and no experience. A job outfit takes a player out of the war.
+- At the beginning everybody inside goes to their return point, except the guild that owns the fortress. The others come back through the gates in the field.
+- Through a gate come only guilds in the war (`1C1C`), without a job outfit (`1C1A`), and no more than 200 people at the Bandit fortress, 300 elsewhere. A guild that is not allowed in and is inside anyway, for example after leaving the guild or after a login, is sent away after five seconds. Game masters may stay.
+- `705D` is refused during the war with `7C09`. It would be a way around the gates.
+- Somebody who dies inside and asks to revive gets up at the first gate in the field, whichever button was used. Skills and paid scrolls revive at the same place as always.
+- Structures lose HP only through basic attacks of the attackers (help row 83). Skills are refused, and splash, pets and reflected damage do nothing. Nobody gets experience, items or quest credit for them.
+- The heart can be attacked when all towers fell and 180 seconds passed. The client counts these seconds by itself after `0A`.
+- When the heart falls, the guild with the most damage on it holds the fortress. The damage counts for the guild that a player was in at that moment. If that guild is gone, the next one follows. Everybody sees kind 8. All structures stand again, everybody who does not defend goes to the gate in the field, and for five minutes only defenders come in (`1C1E`).
+- The same can happen again until the end. The owner keeps the taxes and the manager until then, but cannot change anything during the war (`2818`).
+- A closed gate stops players on the server. An open or destroyed one does not. The master, the deputies and the battle administrator of the holder open and close it at the pulley. Attackers have to destroy it.
+- At the end the structures disappear. The last holder becomes the owner in one transaction, with a rate of 0, no introduction and no taxes of the old owner. A heart that fell in the last second still counts. All applications for that fortress are deleted. Everybody but the owner and its allies goes to their return point.
+- A fortress without an owner has no defenders at first. The seal works as usual. If nobody destroys the heart, it stays without an owner.
+
+### Interruptions
+
+- `local_fortress_applicant` has the applications and `local_fortress_war` the war that runs, with the guild that holds the fortress. After a restart in the war it goes on: the same holder, all structures whole and the damage forgotten. The people inside keep their places. Nobody pays again.
+- If the server was down at the end, the next start stores the owner. If it was down for a whole war, the applications count for the next one.
+- A guild that disbands loses its application and the fee. If it held the fortress, nobody holds it, and without another conquest it has no owner after the war.
+- A database that does not answer is asked again every five seconds. Until the owner is stored, nobody can apply.
+- A player who logs out inside is there again after the login. If the guild has no part in the war, or the war is over and the fortress belongs to somebody else, the server sends the player away.
 
 ## Rules
 
 - `[game.fortress.owners]` names the first owner of `jangan`, `hotan`, `constantinople` and `bandit` by guild. It counts only for a fortress without an owner, once at the start. A guild owns one fortress at most.
 - A disbanded guild loses its fortress. Taxes that it did not collect are cleared in the same transaction, as the owner decided. A trade that is being stored at that moment is cleared too or pays nobody. The next owner also starts without a rate and an introduction.
-- The gates in the field lead inside only for the owning guild and its allies without a job outfit. The gates inside lead out for everybody.
-- A reverse scroll never leads into a fortress, also not to a party member inside, and no point can be saved there. The scroll does not know guilds, and what the client expects for members is not known. A guild recall starts only in a town, so it cannot lead inside either.
+- Without a war the gates in the field lead inside only for the owning guild and its allies without a job outfit. The gates inside lead out for everybody.
+- A reverse scroll never leads into a fortress, also not to a party member inside, and no point can be saved there. The scroll does not know guilds, and what the client expects for members is not known. A guild recall starts only in a town, so it cannot lead inside either. Both can bring somebody out, also in a war. So can a return scroll. The client has texts that forbid it in a war (`18EB`, `18EE`), which are not used.
 - `705D` brings a member of the owning guild to the first gate inside. It is refused while dead, with a job outfit, with a loaded transport, with a locked bag, while stunned or otherwise unable to act, during a battle or survival arena match, and in the cooldown. A player with an open stall cannot send it.
 - A purchase at a taxed shop costs the tax on top, and a sale pays the tax less. The owning guild and its allies pay nothing. The tax is stored in the transaction of the trade.
 - The tax is rounded down for one package or one sold piece and then multiplied by the count. The windows of the client do the same for a purchase (`00D65320`, `00D68150`) and a sale (`00CA5490`).
@@ -34,12 +77,25 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 
 ## Local choices
 
+- The official server never told how much a basic attack takes from a structure. It is normal damage against the defence of the structure. The files say 0 for that, so the general rule for a level 1 target is used. The heart and the gates of the Bandit fortress have 464,000 HP.
+- Of two guilds with equal damage, the one that had it first holds the fortress.
+- After a conquest all structures are restored, and the towers have to fall again. No text says it.
+- The dead get up outside at the first gate in the field, for both sides and without the wait of 15 seconds. The official game has places inside for the defenders and the camp for attackers.
+- Everybody inside leaves at the beginning, except the owner. Nobody is told to wait.
+- The application period and its end 30 minutes before the war.
+- Defending is free, and allies of the owner cannot attack.
+- A guild in a guild war, and one that comes after the last place is taken, get the general text `2839`. A full fortress says `1C1C`. The client has no text of its own for these.
+- The pulley moves the gate that is nearest to it. No table joins them.
+- Attackers can swing at towers and the heart from 67 units farther away than at monsters, because the client stops at their foot. That value is estimated from the size of the models.
+- On the server only gates stop players. The client also stops at the heart and at towers.
+- The place and size of closed gates come from the walking mesh of their models. For Jangan the mesh of a similar gate is used, and Constantinople has none.
 - The rate goes from 0 to 20 percent. The slider of the client also allows negative rates. Those would pay customers with gold that nobody gave, so they are refused with `2815`.
 - The introduction has at most 100 characters. The limit of the client is not known.
 - Returning has a cooldown of five minutes.
 - The tax period is always open.
 - Only the smith, armor, potion and accessory shops of Jangan, Hotan and Constantinople collect taxes. Dealers of trade goods, ferries, gates and repairs are not taxed. The client is told a rate of 0 there. The Bandit fortress therefore has no income yet.
 - Crest revisions are 0, as in the guild messages.
+- The list at login names the fortress that the own guild applied for only if the guild was loaded by then. The window of the official always has it.
 
 Everything here was read from the official 1.696 client. `u8`, `u16`, `u32` and `u64` are little endian. `ansi` is a u16 byte count and that many bytes. `utf16` is a u16 count of characters and two bytes for each. Order and size of every field below are certain unless the row says something else. The meaning of a field comes from the text or window that uses it.
 
@@ -67,7 +123,7 @@ A request starts with u32 object ID of the NPC and u8 kind. Every kind except 6 
 | 5 | | Two times of five u8 each: month, day, weekday (Sunday 0), hour, minute. First the previous war, then the next one. Then u8: 1 if a guild applied | Schedule |
 | 6 | No fortress at all | Four times of four u8: month, day, hour, minute. War start, war end, application start, application end. Then u8 applied. If not 0: u32 fortress, u8 side | Window of the official |
 | 7 | u8 side: 0 siege, 1 defence | u32 fortress, u8 side | Apply |
-| 8 | | u32 fortress, u8 side | Cancel the application |
+| 8 | u8 side | u32 fortress, u8 side | Cancel the application |
 | 9 | Never sent | Empty | |
 | `0A` | u8 kind, u32 fortress, u32 structure. No NPC in front | u32 fortress, u32 structure | Build a structure |
 | `0B` | u32 structure, u8 upgrade | u32 fortress, u32 structure, u8 upgrade | Upgrade |
@@ -76,15 +132,15 @@ A request starts with u32 object ID of the NPC and u8 kind. Every kind except 6 
 | `0E`, `12` | u32 item, u16 count | u32 fortress, u32 item, u16 count, u64 time | Start production |
 | `0F`, `13` | u32 item | u32 fortress, u32 item | Cancel production |
 | `10`, `14` | u32 item, u16 count | u32 fortress, u32 item, u16 count | Collect |
-| `15` | u16 | u32 fortress, u32 structure, u16 state | Open or close a gate |
+| `15` | u16 state: 2 open, 0 closed | u32 fortress, u32 structure, u16 state | Open or close a gate |
 | `16` | u32 object, u8 kind, u32 fortress | Empty | Dismiss a guard |
 | `17` | u32 object, u8 kind, u32 fortress | u32 structure | Remove a structure |
 | `18` | | u32 fortress, u8 count, count times u32 structure and u32 seconds | Structure times |
 | `19` | | u32 fortress, utf16 introduction | Read the introduction |
 | `1A` | utf16 introduction | Empty | Save it |
-| `1B` | | u8 count, count times u64, ansi, u32, u8 | Shown by `00EB22A0`. The meaning of the fields is open |
+| `1B` | | u8 count, count times u64 time, ansi member, u32 points, u8 purpose: 0 blessing, 1 structures, 2 employment, 3 guards, 4 production, 5 guild growth, 6 guild items, 7 cave, 8 other | History of spent guild points (`00EB22A0`) |
 | `1C` | u32 buff | Empty | Blessing |
-| `1D` | | u8, u8, if the second is 1 another u8, then u8 | Cave of Discipline. Meaning open |
+| `1D` | | u8 number of caves created, u8 created. If that is 1: u8 people inside. Then u8, 0 asks for the cost | Cave of Discipline |
 | `1E`, `1F`, `20` | | Empty for `1E`. No success case for the others | Create, enter and leave the cave |
 
 The fortress in kinds 0 to 5 and 7 upward is the one that the player stands in (`009F4CC0`). The client finds it through the world number in the character data. Without it nothing is sent. Kind 6 works in the towns, because the client takes the fortress from the code of the official.
@@ -103,7 +159,7 @@ u8 kind first.
 | 7 | u32 fortress, u16 rate | New tax rate |
 | 8 | u32 fortress, ansi guild, ansi master, utf16 introduction, u32 guild ID, u32 guild crest, u32 alliance ID, u32 alliance crest | New owner. The client asserts if the fortress was not in the list of kind 0 |
 | `0A` | u32 fortress | Seals broken. Starts a countdown of 180 seconds |
-| `0B` | u32 fortress, u32 object, u32 structure, u16 state. For a camp (type 5) also ansi guild | Structure state. Bit 1 of the state means destroyed |
+| `0B` | u32 fortress, u32 object, u32 structure, u16 state. For a camp (type 5) also ansi guild | Structure state. State 1 means destroyed, 2 open |
 | `0C` | u32 fortress, u8 side | The own guild applied |
 | `0D` | u32 fortress, u8 side | The own guild cancelled |
 | `0E` | u8 own. If 0: ansi name, u8 rank. Otherwise u8 rank | Battle rank |
@@ -140,7 +196,7 @@ An entry in the NPC menu is a bit in `B045`. Read at `00D20DE0` and `00D2F7E0`.
 
 ### Codes
 
-`B05E` (category `1C`): `2806` no fortress, `2807` only the guild master, `2808` not possible in this period, `2809` already employed, `280B` no guild, `280C` guild level, `280D` too few members, `280E` guild points, `280F` gold, `2810` already applied, `2811` already owns a fortress, `2812` alliance, `2813` no application, `2814` not the application period, `2815` rate not allowed, `2817` and `2818` not during the war, `2819` to `281D` smith, `281E` to `2826`, `2831` and `2832` structures, `2827`, `2828` and `283C` may not operate, `282C` to `282F` not allowed, `2830` repair money, `2833` and `2834` level, `2835` and `2836` upgrade money, `2837` upgrade too early, `2838` same rate, `2839` wrong state, `283F` introduction too long, `2840` to `284C` blessing and cave.
+`B05E` (category `1C`): `2806` no fortress, `2807` only the guild master, `2808` not possible in this period, `2809` already employed, `280B` no guild, `280C` guild level, `280D` too few members, `280E` guild points, `280F` gold, `2810` already applied, `2811` already owns a fortress, `2812` alliance, `2813` no application, `2814` not the application period, `2815` rate not allowed, `2817` no permission, `2818` not during the war, `2819` to `281D` smith, `281E` to `2826`, `2831` and `2832` structures, `2827`, `2828` and `283C` may not operate, `282C` to `282F` not allowed, `2830` repair money, `2833` and `2834` level, `2835` and `2836` upgrade money, `2837` upgrade too early, `2838` same rate, `2839` wrong state, `283F` introduction too long, `2840` to `284C` blessing and cave.
 
 `B05D` (category `1D`): `7C06` job uniform, `7C07` no occupied fortress, `7C08` not yet, `7C09` not allowed.
 
@@ -157,19 +213,13 @@ Active fortresses in `siegefortress.txt`:
 | 4 | Constantinople | 5 | `FORT_CT_AREA` | `GATE_EU` | 300 | 30 | 5,000,000 |
 | 6 | Bandit | 7 | `FORT_BJ_AREA` | `GATE_CH` | 200 | 15 | 2,500,000 |
 
-The columns for people, guilds and fee have no names in the file. Their meaning is inferred. World numbers come from `gameworlddata.txt`. Taxed NPCs name their fortress in column 56 of the character data, taxed gates in `teleportbuilding.txt`. The slider of the tax window goes from -20 to 20 percent (`00CE9430`). `siegefortressbattlerank.txt` has six ranks at 45, 75, 135, 210, 300 and 450 points with the skills 20510 to 20515. `siegefortressitemforge.txt` has the production costs. `siegefortressguard.txt` has the guards of each fortress. Positions exist for officials, managers, battle aides, smiths and gate pulleys. The files have none for the heart, the gates, towers, barricades and guards.
+The columns for people, guilds and fee have no names in the file. Their meaning is inferred. World numbers come from `gameworlddata.txt`. Taxed NPCs name their fortress in column 56 of the character data, taxed gates in `teleportbuilding.txt`. The slider of the tax window goes from -20 to 20 percent (`00CE9430`). `siegefortressbattlerank.txt` has six ranks at 45, 75, 135, 210, 300 and 450 points with the skills 20510 to 20515. `siegefortressitemforge.txt` has the production costs. `siegefortressguard.txt` has the guards of each fortress. Positions exist for officials, managers, battle aides, smiths, gate pulleys and also for the heart, the towers and the gates: `eventzonedata.txt` and `objectstring.ifo` have them. `silkroad-agent/data/fortress-structures-1696.tsv` is what the server uses: fortress, structure, kind, reference, region, x, y, z, angle, yaw, and for a gate the least and greatest x and z of its model. The angle is worked out from the reader at `00D3658C`.
 
-## What the war needs
+### Structures
 
-The next step is the war itself. Registration was left out, because a fee for a war that never starts would be wrong. The menu of the official therefore stays without an entry. No war times or rewards were added to the configuration either, because nothing would read them yet.
+A structure (type 1.2.5) in `3015` and `3019` has u32 reference, u32 HP, u32 structure (the row of `eventzonedata.txt`), u16 state and then the same bytes as every character: u32 object, position, movement and state (`009CDAF0`, `009DF1F0`). A camp (1.2.5.5) also has the name of a guild and is not sent. The shared crate has tests with the exact bytes, also for what follows a structure in the same message.
 
-1. Positions of the heart, the inner and outer gates, towers, barricades, camps and guards for each fortress. The client files do not have them. They must come from a recording of the official server or from the owner.
-2. The spawn data of structures. The reader of their class was not read. A wrong length there breaks every later spawn in the same message.
-3. A structure with HP, its states in `385F` kinds `0B` and `0F`, damage only from the enemy sides, and the gates as obstacles for movement on the server.
-4. Rules from the owner: how long the heart must be held, when the gates close, where the dead return, and how many people may enter.
-5. Then registration with kinds 6, 7 and 8 and one transaction for the fee, a check every tick that asks the general schedule whether the war is open (Sunday 20:00 to 22:00), the sides in `Contests` with `ContestKind::Fortress`, and the new owner in one transaction followed by `385F` kind 8.
-
-`Contests` is ready for the sides. `local_fortress` can store a new owner without a change. `Fortresses` reads it within ten seconds, but clients learn it only through kind 8 or the next login.
+A click on one is answered like a click on a transport: object and HP. Refused attacks use category `30`: `303F` only attackers, `3040` the towers still stand, `3041` only during the war, `3046` the seal is not broken yet.
 
 ## Test with the official client
 
@@ -183,6 +233,28 @@ Before anything else, click an ordinary teleporter in a town. `B045` for telepor
 6. As a stranger, buy a potion in Jangan. Compare the gold with the price in the window. Buy ten at once and compare again. Sell something and buy it back.
 7. As a member, buy the same potion. It must cost the plain price.
 8. As the master, open the tax window, take a part of the income and log in again. Gold and income must fit.
-9. Try employment, schedule, blessing and cave. Each must show a text and close normally.
-10. Click a gate pulley in a fortress. A window without a function must open and close normally.
+9. Try employment, history, blessing and cave. Each must show a text and close normally.
+10. Click a gate pulley in the Bandit fortress. Without a war it must say that this is not possible. At another fortress a window without a function must open and close normally.
 11. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
+
+### The war
+
+Two guilds of level 3 with seven members each, and two clients. For the test let the war begin soon, for example:
+
+```toml
+[game.fortress]
+schedule = [{ from = "15:00", to = "16:00" }]
+application-ends-minutes = 5
+```
+
+1. As the master of a guild without a fortress, talk to the clerk of the Bandit fortress in Jangan. The window must show these times. Apply for the attack. 2,500,000 gold must go, and a member online sees a message. Apply again: a text. Log in again: gold and application must fit.
+2. Apply with a guild below level 3, as a normal member, and in the last five minutes. Each must show its own text.
+3. Stand in the fortress as a guest before 15:00. At 15:00 the message comes, and you land at your return point.
+4. Go in through the gate in the field with both guilds. **Watch the first moment inside closely: the client reads the structures here.** The heart, two towers and two gates must stand at their places and look in the right direction, and players and NPCs must appear as usual. If the client closes, note the last message in the log and turn off `fortress-war`.
+5. Walk against a closed gate. The client and the server must stop at the same place. As the master of the holder, open it at the pulley. Both clients must see it open.
+6. As an attacker, hit the heart, use a skill on a tower, and as a defender hit a tower. Each is refused with a text. Then hit a tower with a basic attack. Its HP must go down for both clients.
+7. Attack a player of the other side without a PvP cape. Die, and revive with both buttons. You must stand at the gate in the field without a loss of experience.
+8. Destroy both towers. The countdown of 180 seconds must appear. Destroy the heart after it. To save time, give the attackers strong weapons.
+9. Everybody sees the new holder. The losers stand outside and cannot come in for five minutes. The structures are whole again.
+10. Restart the agent now and log in again. The same guild must hold the fortress.
+11. Wait for the end. The winner owns the fortress in the window, the rate is 0, and a new application is possible.
