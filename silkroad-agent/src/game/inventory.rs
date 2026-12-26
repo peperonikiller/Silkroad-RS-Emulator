@@ -1247,24 +1247,9 @@ pub(crate) fn handle_item_use_input(
                         0 => tokens.next(),
                         token => token,
                     };
-                    if let Some(prev) = buffs.flower_buff.take() {
-                        client.send(SingleBuffRemoved {
-                            count: 1,
-                            token: prev.token,
-                        });
-                    }
-                    buffs.flower_buff = Some(FlowerBuff {
-                        token,
-                        skill_id,
-                        expires_at: time.elapsed() + Duration::from_millis(u64::from(duration_ms)),
-                    });
-                    client.send(TimedItemBuffAdded {
-                        entity: game_entity.unique_id,
-                        skill_id,
-                        token,
-                        timer_mode: 0,
-                        remaining_ms: duration_ms,
-                    });
+                    let expires_at = time.elapsed() + Duration::from_millis(u64::from(duration_ms));
+                    start_flower_buff(&mut buffs, FlowerBuff { token, skill_id, expires_at }, event.player,
+                        game_entity.unique_id, duration_ms, &collector);
                 }
             },
         }
@@ -1448,13 +1433,40 @@ pub(crate) fn expire_speed_drugs(
     }
 }
 
+/// Everybody in sight gets the start and the end. A client that comes later
+/// reads the active flower from the spawn data.
+pub(super) fn start_flower_buff(
+    buffs: &mut Buffed,
+    flower: FlowerBuff,
+    entity: Entity,
+    unique_id: u32,
+    duration_ms: u32,
+    collector: &SynchronizationCollector,
+) {
+    let added = TimedItemBuffAdded {
+        entity: unique_id,
+        skill_id: flower.skill_id,
+        token: flower.token,
+        timer_mode: 0,
+        remaining_ms: duration_ms,
+    };
+    if let Some(previous) = buffs.flower_buff.replace(flower) {
+        collector.send_update(Update::update_all(entity, SingleBuffRemoved { count: 1, token: previous.token }));
+    }
+    collector.send_update(Update::update_all(entity, added));
+}
+
 pub(crate) fn expire_flower_buffs(
-    mut players: Query<(&Client, &mut Buffed)>,
+    mut players: Query<(Entity, &mut Buffed)>,
+    collector: Res<SynchronizationCollector>,
     time: Res<Time>,
 ) {
-    for (client, mut buffs) in &mut players {
+    for (entity, mut buffs) in &mut players {
         if let Some(buff) = buffs.take_expired_flower_buff(time.elapsed()) {
-            client.send(SingleBuffRemoved { count: 1, token: buff.token });
+            collector.send_update(Update::update_all(
+                entity,
+                SingleBuffRemoved { count: 1, token: buff.token },
+            ));
         }
     }
 }

@@ -1,5 +1,8 @@
+use crate::game::alchemy::stones::BlueBonuses;
 use bevy::prelude::*;
-use silkroad_game_base::{BadStatusState, BadStatusType, CombatStatModifiers};
+use silkroad_data::itemdata::RefItemData;
+use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
+use silkroad_game_base::{BadStatusState, BadStatusType, CombatStatModifiers, Stats};
 
 /// Active skill buff or weapon imbue on an entity (Player or Monster).
 #[derive(Clone, Debug)]
@@ -12,7 +15,8 @@ pub(crate) struct ActiveSkillBuff {
     pub mods: CombatStatModifiers,
     pub imbue_min: u32,
     pub imbue_max: u32,
-    pub imbue_status: Option<(BadStatusType, u8, u32, u32)>,
+    /// Kind, chance, level, duration and damage of each state.
+    pub imbue_states: Vec<(BadStatusType, u8, u8, u32, u32)>,
     pub is_imbue: bool,
     pub is_berserk: bool,
     pub bonus_hp: u32,
@@ -28,10 +32,14 @@ pub(crate) struct ActiveStatusEffects {
     pub bad_status: BadStatusState,
     pub buffs: Vec<ActiveSkillBuff>,
     pub passives: Vec<ActiveSkillBuff>,
+    /// Attack values that learned passives set for skills which ask for them by name.
+    pub attack_values: std::collections::HashMap<String, u32>,
     pub last_sent_bad_status_mask: u32,
     /// Players whose debuffs landed under the free PvP rule. Everything
     /// they caused must end with the fight, also after they logged out.
     pub player_sources: Vec<u32>,
+    /// Token and source of the buffs in `buffs` that an enemy put there.
+    pub curses: Vec<(u32, u32)>,
 }
 
 impl ActiveStatusEffects {
@@ -63,12 +71,40 @@ impl ActiveStatusEffects {
         removed_tokens
     }
 
+    /// A timed curse of an enemy. It sits with the buffs, because the client
+    /// shows it there, but its victim cannot switch it off.
+    pub(crate) fn add_curse(&mut self, curse: ActiveSkillBuff, source: u32) -> Vec<u32> {
+        let token = curse.token;
+        let removed = self.add_or_replace_buff(curse);
+        self.curses.retain(|(old, _)| !removed.contains(old));
+        self.curses.push((token, source));
+        removed
+    }
+
+    /// Ends the curses of these sources and returns their tokens.
+    pub(crate) fn end_curses_from(&mut self, ended: impl Fn(u32) -> bool) -> Vec<u32> {
+        let (over, stay): (Vec<_>, Vec<_>) = self.curses.drain(..).partition(|&(_, source)| ended(source));
+        self.curses = stay;
+        let tokens: Vec<u32> = over.into_iter().map(|(token, _)| token).collect();
+        self.buffs.retain(|buff| !tokens.contains(&buff.token));
+        tokens
+    }
+
+    /// Chance in percent that is left for a state of this level. Each resistance counts on its own.
+    pub(crate) fn resisted_chance(&self, kind: BadStatusType, level: u8, chance: u8) -> u8 {
+        let left = self.buffs.iter().chain(&self.passives).filter_map(|buff| buff.mods.resistance)
+            .filter(|r| r.mask & kind.bit() != 0 && level <= r.level)
+            .fold(f32::from(chance.min(100)), |left, r| left * f32::from(100 - r.percent.min(100)) / 100.0);
+        left.round() as u8
+    }
+
     /// Cancels a buff matching either `skill_id` or `token` (used by `0x7074 CancelBuff`).
     pub(crate) fn cancel_buff(&mut self, ref_id_or_token: u32) -> Option<ActiveSkillBuff> {
         let pos = self
             .buffs
             .iter()
-            .position(|b| b.skill_id == ref_id_or_token || b.token == ref_id_or_token)?;
+            .position(|b| (b.skill_id == ref_id_or_token || b.token == ref_id_or_token)
+                && !self.curses.iter().any(|&(token, _)| token == b.token))?;
         Some(self.buffs.remove(pos))
     }
 
@@ -87,6 +123,7 @@ impl ActiveStatusEffects {
                 idx += 1;
             }
         }
+        self.curses.retain(|(token, _)| !expired.iter().any(|buff| buff.token == *token));
         expired
     }
 
@@ -94,6 +131,7 @@ impl ActiveStatusEffects {
     pub(crate) fn clear_all(&mut self) -> (bool, Vec<u32>) {
         let had_bad = self.bad_status.clear_all();
         self.player_sources.clear();
+        self.curses.clear();
         let tokens: Vec<u32> = self.buffs.drain(..).map(|b| b.token).collect();
         (had_bad, tokens)
     }
@@ -118,9 +156,35 @@ impl ActiveStatusEffects {
                 mods.snow_shield_absorb_pct = buff.mods.snow_shield_absorb_pct;
             }
             mods.berserk_bonus += buff.mods.berserk_bonus;
+            mods.shot_range += buff.mods.shot_range;
         }
         self.bad_status.apply_modifiers(&mut mods);
         mods
+    }
+
+    /// Adds the STR and INT of blessings to what the equipment gives. The client
+    /// calls the second number the "maximum of target ability's %d%%".
+    pub(crate) fn blessed(&self, mut gear: BlueBonuses, own: Stats) -> BlueBonuses {
+        let gain = |(points, limit): (u16, u8), own: u16| match limit {
+            0 => points,
+            limit => points.min((u32::from(own) * u32::from(limit) / 100).min(u16::MAX.into()) as u16),
+        };
+        for buff in &self.buffs {
+            gear.strength = gear.strength.saturating_add(gain(buff.mods.strength, own.strength()));
+            gear.intelligence = gear.intelligence.saturating_add(gain(buff.mods.intelligence, own.intelligence()));
+        }
+        gear
+    }
+
+    /// Extra reach of a shot with this weapon. A blade gains nothing from a bow skill.
+    pub(crate) fn shot_range(&self, weapon: Option<&RefItemData>) -> f32 {
+        let shoots = weapon.is_some_and(|weapon| matches!(
+            ObjectType::from_type_id(&weapon.common.type_id),
+            Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Weapon(
+                ObjectWeaponType::Bow | ObjectWeaponType::Crossbow
+            ))))
+        ));
+        if shoots { self.buffs.iter().chain(&self.passives).map(|b| b.mods.shot_range).sum() } else { 0.0 }
     }
 
     pub(crate) fn active_imbue(&self) -> Option<&ActiveSkillBuff> {

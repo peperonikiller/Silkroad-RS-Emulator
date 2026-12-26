@@ -7,7 +7,7 @@ use crate::{
     world::WorldData,
 };
 use bevy::prelude::*;
-use silkroad_data::skilldata::{PassiveGear, RefSkillData, SkillType};
+use silkroad_data::skilldata::{PassiveGear, RefSkillData, SkillParam, SkillType};
 use std::collections::HashMap;
 
 type PassiveIndex = HashMap<(u32, u8), (&'static RefSkillData, PassiveGear)>;
@@ -18,6 +18,35 @@ fn index_skills(skills: &'static silkroad_data::DataMap<RefSkillData>) -> Passiv
         .filter(|s| matches!(s.type_, SkillType::Passive) && s.group != 0)
         .map(|s| ((s.group, s.level), (s, PassiveGear::for_skill(s))))
         .collect()
+}
+
+/// Names that the client prints as "increase physical attack %d%%" (01049370).
+const PHYSICAL_VALUES: [&str; 5] = ["E1SA", "E2SA", "E2AA", "CBAT", "DGAT"];
+/// The same for magical attack.
+const MAGICAL_VALUES: [&str; 8] = ["EAAT", "COAT", "FIAT", "LIAT", "DTAT", "BLAT", "MUAT", "HLAT"];
+
+/// The second family of a passive continues the numbers of the first, so the
+/// highest value counts and not the sum.
+pub(crate) fn attack_values<'a>(passives: impl Iterator<Item = &'a RefSkillData>) -> HashMap<String, u32> {
+    let mut values: HashMap<String, u32> = HashMap::new();
+    for param in passives.flat_map(|skill| &skill.params) {
+        if let SkillParam::SetValue { var, value, .. } = param {
+            if PHYSICAL_VALUES.contains(&var.as_str()) || MAGICAL_VALUES.contains(&var.as_str()) {
+                let entry = values.entry(var.clone()).or_default();
+                *entry = (*entry).max(*value);
+            }
+        }
+    }
+    values
+}
+
+/// Percent that the passives of this fighter add to the attack of `skill`.
+pub(crate) fn attack_bonus(status: &ActiveStatusEffects, skill: &RefSkillData, magical: bool) -> f32 {
+    let names: &[&str] = if magical { &MAGICAL_VALUES } else { &PHYSICAL_VALUES };
+    skill.params.iter().filter_map(|param| match param {
+        SkillParam::GetValue(name) if names.contains(&name.as_str()) => status.attack_values.get(name),
+        _ => None,
+    }).max().map_or(0.0, |&percent| percent as f32)
 }
 
 fn update_passives(
@@ -36,12 +65,14 @@ fn update_passives(
             .filter(|item| !item.broken())
             .map(|item| item.reference.common.type_id)
     };
-    status.passives = book
+    let active: Vec<&RefSkillData> = book
         .entries()
         .filter_map(|key| passives.get(&key))
         .filter(|(_, gear)| gear.matches(equipped))
-        .map(|(s, _)| build_skill_buff(s, 0, hp, mp))
+        .map(|(s, _)| *s)
         .collect();
+    status.attack_values = attack_values(active.iter().copied());
+    status.passives = active.into_iter().map(|s| build_skill_buff(s, 0, hp, mp)).collect();
     // Socket passives follow equipment changes without teaching the skill.
     let mut applied = std::collections::HashSet::new();
     for (_, item) in inv.equipment_items().filter(|(_, item)| !item.broken()) {

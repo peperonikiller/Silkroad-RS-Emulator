@@ -12,7 +12,7 @@ use crate::world::EntityLookup;
 use bevy::prelude::*;
 use rand::RngExt;
 use silkroad_data::skilldata::{RefSkillData, SkillParam, SkillType};
-use silkroad_game_base::{BadStatusType, CombatStatModifiers};
+use silkroad_game_base::{BadStatusType, CombatStatModifiers, Reflection, StateResistance};
 use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, SingleBuffRemoved};
 
 /// Returns true if the skill should be executed as a Buff / Weapon Imbue / Heal / Cure / Debuff
@@ -84,10 +84,10 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
                 out.push((BadStatusType::Darkness, chance, level.max(1), duration.max(8_000), 0));
             },
             SkillParam::DecreaseMagicalDefense { duration, chance, level, .. } => {
-                out.push((BadStatusType::Decay, chance, level.max(1), duration.max(10_000), 0));
+                out.push((BadStatusType::Weaken, chance, level.max(1), duration.max(10_000), 0));
             },
             SkillParam::DecreasePhysicalDefense { duration, chance, level, .. } => {
-                out.push((BadStatusType::Weaken, chance, level.max(1), duration.max(10_000), 0));
+                out.push((BadStatusType::Decay, chance, level.max(1), duration.max(10_000), 0));
             },
             SkillParam::Disease { duration, chance, level, .. } => {
                 out.push((BadStatusType::Disease, chance, level.max(1), duration.max(10_000), 0));
@@ -104,6 +104,25 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
     out
 }
 
+/// How strong a curse of this skill is. The client reads the number but never
+/// prints it. Decay and Weaken grow with the grade and are points of defence.
+/// Impotent and Division stay near 35 on every grade and are percentages.
+fn curse_amount(skill: &RefSkillData, kind: BadStatusType) -> u32 {
+    skill.params.iter().find_map(|param| match (param, kind) {
+        (SkillParam::DecreasePhysicalDefense { value, .. }, BadStatusType::Decay)
+        | (SkillParam::DecreaseMagicalDefense { value, .. }, BadStatusType::Weaken) => Some((*value).into()),
+        (SkillParam::Impotent { unknown, .. }, BadStatusType::Impotent)
+        | (SkillParam::Division { unknown, .. }, BadStatusType::Division) => Some((*unknown).into()),
+        _ => None,
+    }).unwrap_or(0)
+}
+
+/// A timed curse on the hit rate (`thrd`) or the parry rate (`terd`). The client
+/// prints both numbers as a plain decrease in points.
+pub(crate) fn is_timed_curse(skill: &RefSkillData) -> bool {
+    skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "thrd" || tag == "terd"))
+}
+
 /// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
 /// Returns true if the target's BadStatus bitmask changed.
 pub(crate) fn roll_and_apply_debuffs(
@@ -116,6 +135,7 @@ pub(crate) fn roll_and_apply_debuffs(
     let mut changed = false;
 
     for (kind, chance, level, duration_ms, dot_damage) in extract_skill_debuffs(skill) {
+        let chance = target_status.resisted_chance(kind, level, chance);
         let duration_ms = target_status.equipment.duration(kind, duration_ms);
         if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
             if target_status
@@ -124,11 +144,12 @@ pub(crate) fn roll_and_apply_debuffs(
             {
                 changed = true;
             }
+            target_status.bad_status.set_amount(kind, curse_amount(skill, kind));
         }
     }
 
     if let Some(imbue) = attacker_imbue {
-        if let Some((kind, chance, duration_ms, dot_damage)) = imbue.imbue_status {
+        for &(kind, chance, _, duration_ms, dot_damage) in &imbue.imbue_states {
             let duration_ms = target_status.equipment.duration(kind, duration_ms);
             if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
                 if target_status
@@ -203,6 +224,27 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
             SkillParam::IncreaseSpeed(pct) => {
                 mods.speed_pct += pct as f32;
             },
+            // Rogue sprint. The client prints it like `hste`, as percent.
+            SkillParam::Extension { ref tag, ref values } if tag == "hst2" => {
+                mods.speed_pct += values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "thrd" => {
+                mods.hit_rate_flat -= values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "terd" => {
+                mods.parry_rate_flat -= values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "dmgr" => {
+                if let [chance, physical, magical, radius] = values[..] {
+                    mods.reflect = Some(Reflection { chance, physical, magical, radius });
+                }
+            },
+            SkillParam::Real { buff_interference: mask, chance: percent, level } => {
+                mods.resistance = Some(StateResistance { mask, percent, level });
+            },
+            SkillParam::IncreaseStr { amount, unknown } => mods.strength = (amount.into(), unknown),
+            SkillParam::IncreaseInt { amount, unknown } => mods.intelligence = (amount.into(), unknown),
+            SkillParam::IncreaseRange(extra) => mods.shot_range += f32::from(extra),
             SkillParam::IncreaseBerserk(val) => {
                 is_berserk = true;
                 mods.berserk_bonus += f32::from(val) / 100.0;
@@ -221,14 +263,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         }
     }
 
-    let imbue_status = if is_imbue {
-        extract_skill_debuffs(skill)
-            .into_iter()
-            .next()
-            .map(|(kind, chance, _lvl, dur, dot)| (kind, chance, dur, dot))
-    } else {
-        None
-    };
+    let imbue_states = if is_imbue { extract_skill_debuffs(skill) } else { Vec::new() };
 
     ActiveSkillBuff {
         skill_id: skill.ref_id,
@@ -239,7 +274,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         mods,
         imbue_min,
         imbue_max,
-        imbue_status,
+        imbue_states,
         is_imbue,
         is_berserk,
         bonus_hp,
@@ -251,26 +286,36 @@ fn effective_run_speed(base: f32, effects: &ActiveStatusEffects, drug_percent: u
     // Always recompute from the unmodified rate so replacement and expiry are reversible.
     let bonus = effects.buffs.iter().map(|buff| buff.mods.speed_pct)
         .fold(drug_percent as f32, f32::max);
-    base * (1.0 + bonus / 100.0)
+    base * (1.0 + bonus / 100.0) * effects.bad_status.speed_share()
 }
 
+/// Players and monsters. Only a player has a berserk speed that follows the running speed.
 pub(crate) fn sync_run_speed(
     mut players: Query<(Entity, &GameEntity, &mut crate::agent::component::Agent,
-        &ActiveStatusEffects, Option<&crate::comp::player::Buffed>), With<crate::comp::net::Client>>,
+        &ActiveStatusEffects, Option<&crate::comp::player::Buffed>, Has<crate::comp::monster::Monster>, &Health),
+        Or<(With<crate::comp::net::Client>, With<crate::comp::monster::Monster>)>>,
     collector: Res<SynchronizationCollector>,
 ) {
-    for (entity, actor, mut agent, effects, items) in &mut players {
+    for (entity, actor, mut agent, effects, items, monster, health) in &mut players {
+        // Death clears the states. A corpse needs no speed.
+        if monster && health.is_dead() {
+            continue;
+        }
         let drug = items.and_then(|b| b.speed_drug.as_ref()).map_or(0, |d| d.bonus_percent);
         let speed = effective_run_speed(agent.base_run_speed, effects, drug);
-        if speed == agent.running_speed {
+        let walk = agent.base_walk_speed * effects.bad_status.speed_share();
+        if speed == agent.running_speed && walk == agent.walking_speed {
             continue;
         }
         agent.running_speed = speed;
-        agent.berserk_speed = speed * 2.0;
+        agent.walking_speed = walk;
+        if !monster {
+            agent.berserk_speed = speed * 2.0;
+        }
         tracing::info!(source = actor.unique_id, speed, drug, "30D0 run speed changed");
         collector.send_update(Update::update_all(entity, silkroad_protocol::movement::ChangeSpeed {
             entity: actor.unique_id,
-            walk_speed: agent.walking_speed,
+            walk_speed: walk,
             running_speed: speed,
         }));
     }
@@ -344,15 +389,18 @@ pub(crate) fn tick_status_and_buffs(
         // free PvP off, joined the same team, entered a town, teleported or
         // logged out. Step 4 tells the clients, as for an effect that runs out.
         if !status.player_sources.is_empty() {
-            let ActiveStatusEffects { player_sources, bad_status, .. } = &mut *status;
-            bad_status.end_from(|uid| {
-                player_sources.contains(&uid)
-                    && (recovering
-                        || !lookup.get_entity_for_id(uid).is_some_and(|source| {
-                            !travelling.contains(source) && fighters.duel_allowed(source, entity)
-                        }))
-            });
-            player_sources.retain(|&uid| bad_status.has_source(uid));
+            let over: Vec<u32> = status.player_sources.iter().copied().filter(|&uid| {
+                recovering
+                    || !lookup.get_entity_for_id(uid).is_some_and(|source| {
+                        !travelling.contains(source) && fighters.duel_allowed(source, entity)
+                    })
+            }).collect();
+            for token in status.end_curses_from(|uid| over.contains(&uid)) {
+                collector.send_update(Update::update_all(entity, SingleBuffRemoved { count: 1, token }));
+            }
+            let ActiveStatusEffects { player_sources, bad_status, curses, .. } = &mut *status;
+            bad_status.end_from(|uid| over.contains(&uid));
+            player_sources.retain(|&uid| bad_status.has_source(uid) || curses.iter().any(|&(_, by)| by == uid));
         }
 
         // 2. Tick BadStatus DoTs & durations
@@ -552,6 +600,192 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_rogue_sprint_runs_faster_and_a_slow_state_slows_the_rest() {
+        let sprint = dummy_skill(SkillType::Action, vec![
+            SkillParam::Duration(15_000),
+            SkillParam::Extension { tag: "hst2".into(), values: vec![48] },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        status.add_or_replace_buff(build_skill_buff(&sprint, 1, 100, 100));
+        assert_eq!(effective_run_speed(50., &status, 0), 74.);
+        assert_eq!(effective_run_speed(50., &status, 100), 100., "the better of skill and drug counts");
+        status.bad_status.apply(BadStatusType::Dull, 5_000, 0, 1, 1);
+        assert_eq!(effective_run_speed(50., &status, 100), 65.);
+        status.tick_buffs(15_000);
+        status.bad_status.cure(BadStatusType::Dull);
+        assert_eq!(effective_run_speed(50., &status, 0), 50.);
+    }
+
+    #[test]
+    fn a_blessing_adds_points_up_to_its_share_and_ends_with_the_buff() {
+        use crate::comp::player::StatPoints;
+        use crate::game::combat_stats::{build_character_stats_message, effective_stats};
+        use silkroad_game_base::Stats;
+        let points = StatPoints::new(Stats::new_preallocated(60, 30), 0);
+        let mut strength = dummy_skill(SkillType::Action, vec![SkillParam::IncreaseStr { amount: 25, unknown: 50 }]);
+        strength.group = 1;
+        let mut mind = dummy_skill(SkillType::Action, vec![SkillParam::IncreaseInt { amount: 25, unknown: 50 }]);
+        (mind.ref_id, mind.group) = (9002, 2);
+        let window = |status: &ActiveStatusEffects| {
+            let stats = build_character_stats_message(20, &points, None, None, Some(status));
+            (stats.strength, stats.intelligence, stats.max_hp, stats.max_mp, stats.phys_attack_max)
+        };
+        let mut status = ActiveStatusEffects::default();
+        let plain = window(&status);
+        status.add_or_replace_buff(build_skill_buff(&strength, 1, 100, 100));
+        status.add_or_replace_buff(build_skill_buff(&mind, 2, 100, 100));
+        let blessed = window(&status);
+        // 25 INT is more than half of 30, so only 15 count.
+        assert_eq!((blessed.0, blessed.1), (85, 45));
+        let whole = Stats::new(85, 45);
+        assert_eq!((blessed.2, blessed.3), (whole.max_health(20), whole.max_mana(20)));
+        assert!(blessed.4 > plain.4);
+        let fight = effective_stats(&points, None, Some(&status));
+        assert_eq!((fight.strength(), fight.intelligence()), (85, 45), "the fight uses the same values");
+        status.cancel_buff(1).unwrap();
+        status.cancel_buff(2).unwrap();
+        assert_eq!(window(&status), plain);
+    }
+
+    #[test]
+    #[ignore = "requires the local 1.696 Media pack"]
+    fn packed_bow_skills_lengthen_shots_and_only_shots() {
+        use silkroad_game_base::AttackSkill;
+        let skill = |code: &str| crate::world::packed_test_skills().iter().find(|s| s.id == code).unwrap();
+        let item = |code: &str| Some(crate::world::packed_test_items().iter().find(|i| i.common.id == code).unwrap());
+        let (bow, crossbow, sword) = (item("ITEM_CH_BOW_03_A"), item("ITEM_EU_CROSSBOW_03_A"), item("ITEM_CH_SWORD_03_A"));
+        let mut status = ActiveStatusEffects::default();
+        assert_eq!(status.shot_range(bow), 0.);
+        status.add_or_replace_buff(build_skill_buff(skill("SKILL_CH_BOW_NORMAL_A_01"), 1, 100, 100));
+        assert_eq!((status.shot_range(bow), status.shot_range(sword), status.shot_range(None)), (20., 0., 0.));
+        let reach = |code: &str, weapon: Option<&silkroad_data::itemdata::RefItemData>| {
+            AttackSkill::get_range_for_attack(skill(code), weapon) - f32::from(skill(code).range)
+                - f32::from(weapon.unwrap().range.unwrap().get())
+        };
+        assert_eq!(reach("SKILL_EU_ROG_BOWA_FAST_A_01", crossbow), 150.);
+        assert_eq!(reach("SKILL_EU_ROG_BOWA_RANGE_A_12", crossbow), 70.);
+        assert_eq!(reach("SKILL_CH_BOW_NORMAL_A_01", bow), 0., "casting the buff reaches no further");
+        // Every blessing and sprint of the data has an effect.
+        let mut counts = (0, 0);
+        for skill in crate::world::packed_test_skills().iter() {
+            let mods = build_skill_buff(skill, 1, 100, 100).mods;
+            if skill.id.starts_with("SKILL_EU_CLERIC_BLESSA_") && (skill.id.contains("_STR_") || skill.id.contains("_INT_")) {
+                assert!(mods.strength.0 + mods.intelligence.0 > 0, "{}", skill.id);
+                counts.0 += 1;
+            }
+            if skill.id.starts_with("SKILL_EU_ROG_DAGGERA_SPEED_") {
+                assert!(mods.speed_pct >= 48., "{}", skill.id);
+                counts.1 += 1;
+            }
+        }
+        assert!(counts.0 >= 35 && counts.1 >= 12, "{counts:?}");
+    }
+
+    #[test]
+    fn a_resistance_lowers_the_chance_of_its_states_up_to_its_grade() {
+        let guard = dummy_skill(SkillType::Action, vec![
+            SkillParam::Real { buff_interference: BadStatusType::Stun.bit() | BadStatusType::Bind.bit(), chance: 50, level: 3 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 1, 80), 80);
+        status.add_or_replace_buff(build_skill_buff(&guard, 1, 100, 100));
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 3, 80), 40);
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 4, 80), 80, "a higher grade");
+        assert_eq!(status.resisted_chance(BadStatusType::Sleep, 1, 80), 80, "another state");
+        status.passives.push(build_skill_buff(&guard, 0, 100, 100));
+        assert_eq!(status.resisted_chance(BadStatusType::Bind, 1, 80), 20, "a second source halves the rest");
+        // The roll uses it.
+        let full = dummy_skill(SkillType::Action, vec![
+            SkillParam::Real { buff_interference: BadStatusType::Stun.bit(), chance: 100, level: 3 },
+        ]);
+        status.passives.push(build_skill_buff(&full, 0, 100, 100));
+        let stun = dummy_skill(SkillType::Action, vec![SkillParam::Stun { duration: 5_000, chance: 100, level: 3 }]);
+        assert!(!roll_and_apply_debuffs(&stun, None, 1, &mut status) && status.bad_status.is_empty());
+    }
+
+    /// Client 007453F0 shows cspd as state 17 and csmd as state 18.
+    #[test]
+    fn a_curse_shows_its_own_state_and_carries_the_amount_of_the_skill() {
+        let skill = dummy_skill(SkillType::Action, vec![
+            SkillParam::DecreasePhysicalDefense { duration: 30_000, chance: 100, level: 2, value: 17 },
+            SkillParam::DecreaseMagicalDefense { duration: 30_000, chance: 100, level: 2, value: 49 },
+            SkillParam::Impotent { duration: 30_000, chance: 100, level: 2, unknown: 35 },
+            SkillParam::Division { duration: 30_000, chance: 100, level: 2, unknown: 30 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        assert!(roll_and_apply_debuffs(&skill, None, 1, &mut status));
+        assert_eq!(status.bad_status.bitmask_u32(), 0x1E_0000);
+        let mods = status.aggregate_modifiers();
+        assert_eq!((mods.phy_def_curse, mods.mag_def_curse), (17., 49.));
+        assert_eq!((mods.damage_dealt_pct, mods.damage_taken_pct), (-35., 30.));
+        status.bad_status.tick(30_000);
+        let mods = status.aggregate_modifiers();
+        assert_eq!((mods.phy_def_curse, mods.damage_dealt_pct, mods.damage_taken_pct), (0., 0., 0.));
+    }
+
+    #[test]
+    fn a_curse_that_misses_changes_nothing() {
+        let skill = dummy_skill(SkillType::Action, vec![
+            SkillParam::DecreasePhysicalDefense { duration: 30_000, chance: 0, level: 2, value: 17 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        assert!(!roll_and_apply_debuffs(&skill, None, 1, &mut status));
+        assert_eq!(status.aggregate_modifiers().phy_def_curse, 0.);
+    }
+
+    #[test]
+    #[ignore = "requires the local 1.696 Media pack"]
+    fn packed_curses_have_the_state_of_their_description() {
+        let first = |code: &str| {
+            let skill = crate::world::packed_test_skills().iter().find(|s| s.id == code).unwrap();
+            let (kind, ..) = extract_skill_debuffs(skill)[0];
+            (kind, curse_amount(skill, kind))
+        };
+        assert_eq!(first("SKILL_EU_WARLOCK_RAZEA_PHYSICAL_A_01"), (BadStatusType::Decay, 17));
+        assert_eq!(first("SKILL_EU_WARLOCK_RAZEA_MAGICAL_A_01").0, BadStatusType::Weaken);
+        assert_eq!(first("SKILL_EU_WARLOCK_RAZEA_INT_A_08"), (BadStatusType::Division, 35));
+        assert_eq!(first("SKILL_CH_WATER_CANCEL_F_04"), (BadStatusType::Division, 35));
+        assert_eq!(first("SKILL_CH_WATER_CANCEL2_C_02"), (BadStatusType::Impotent, 30));
+        // No curse of a player comes without a strength. Three bosses have an Impotent of 0.
+        let players = |id: &str| id.starts_with("SKILL_CH_") || id.starts_with("SKILL_EU_");
+        for skill in crate::world::packed_test_skills().iter().filter(|s| players(&s.id)) {
+            for (kind, ..) in extract_skill_debuffs(skill) {
+                if matches!(kind, BadStatusType::Decay | BadStatusType::Weaken
+                    | BadStatusType::Impotent | BadStatusType::Division) {
+                    assert!(curse_amount(skill, kind) > 0, "{}", skill.id);
+                }
+            }
+        }
+    }
+
+    /// Ice imbue 91 freezes at 5 % and gives frostbite at 25 %.
+    #[test]
+    fn every_state_of_an_imbue_has_its_own_chance() {
+        let states = |freeze, frostbite| {
+            let imbue = build_skill_buff(&dummy_skill(SkillType::Imbue, vec![
+                SkillParam::Attack { kind: 2, phys: 0, min: 1, max: 1, mag: 100 },
+                SkillParam::Freeze { unknown: 1, chance: freeze },
+                SkillParam::Frostbite { unknown: 1, chance: frostbite },
+            ]), 1, 1, 1);
+            let mut status = ActiveStatusEffects::default();
+            roll_and_apply_debuffs(&dummy_skill(SkillType::Action, vec![]), Some(&imbue), 1, &mut status);
+            [BadStatusType::Freezing, BadStatusType::Frostbite].map(|kind| status.bad_status.has(kind))
+        };
+        assert_eq!(states(100, 0), [true, false]);
+        assert_eq!(states(0, 100), [false, true]);
+        assert_eq!(states(100, 100), [true, true]);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to the local 1.696 Media.pk2"]
+    fn packed_ice_imbue_keeps_both_states() {
+        let skills = crate::world::packed_test_skills();
+        let imbue = build_skill_buff(skills.find_id(91).unwrap(), 1, 1, 1);
+        let states: Vec<_> = imbue.imbue_states.iter().map(|state| (state.0, state.1)).collect();
+        assert_eq!(states, [(BadStatusType::Freezing, 5), (BadStatusType::Frostbite, 25)]);
+    }
+
+    #[test]
     fn imbue_and_snow_shield_buffs_parse_and_replace_cleanly() {
         let fire_imbue = dummy_skill(
             SkillType::Imbue,
@@ -592,7 +826,7 @@ pub(crate) mod tests {
         assert!(b1.is_imbue);
         assert_eq!(b1.imbue_min, 40);
         assert_eq!(b1.imbue_max, 60);
-        assert_eq!(b1.imbue_status.map(|s| s.0), Some(BadStatusType::Burn));
+        assert_eq!(b1.imbue_states.iter().map(|s| s.0).collect::<Vec<_>>(), [BadStatusType::Burn]);
 
         let mut b2 = build_skill_buff(&snow_shield, 20, 1000, 1000);
         b2.skill_id = 9002;

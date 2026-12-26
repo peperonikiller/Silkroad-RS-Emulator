@@ -277,7 +277,8 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
-                let range = AttackSkill::get_range_for_attack(skill, weapon.map(|item| item.reference)) + 15.0;
+                let range = AttackSkill::get_range_for_attack(skill, weapon.map(|item| item.reference))
+                    + status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference))) + 15.0;
                 let range_squared = range.pow(2);
                 let range_to_target = position.distance_to(target_pos);
                 if range_to_target.is_infinite() {
