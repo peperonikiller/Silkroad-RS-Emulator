@@ -25,13 +25,13 @@ use crate::game::jobs::{for_goods, side_of, Career, Gain, BUYER_OF_STOLEN_GOODS}
 use crate::game::recovery::Recovery;
 use crate::game::target::{OpenShop, Target};
 use crate::persistence::{
-    flush_inventory, BalanceWrite, HeldForReload, ProgressionWrites, VitalWrites, WriteOutcome,
+    flush_inventory, flush_progress, BalanceWrite, HeldForReload, ProgressHold, ProgressItem, ProgressionWrites,
+    VitalWrites, WriteOutcome,
 };
 use crate::tasks::TaskCreator;
 use crate::world::{monster_data::is_town, EntityLookup, WorldData};
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
-use rand::RngExt;
 use silkroad_game_base::{InventoryChange, SpawningState};
 use silkroad_protocol::inventory::{
     InventoryOperation, InventoryOperationError as Error, InventoryOperationRequest as Operation,
@@ -115,6 +115,13 @@ pub(crate) struct Store<'w> {
 }
 
 impl Store<'_> {
+    /// Before a change that holds the skill points. See `ProgressHold`.
+    pub(super) fn flush_progress(
+        &mut self, player: &Player, progress: Option<ProgressItem>, masteries: Option<&crate::comp::mastery::MasteryKnowledge>,
+    ) {
+        flush_progress(&mut self.writes, &self.tasks, &self.pool, player, progress, masteries);
+    }
+
     /// Lock an eligible attacker's progression only if the cargo write was queued.
     pub(super) fn submit_raid(
         &mut self, owners: &mut Query<Owner>, trader: Entity, killer: Option<Entity>,
@@ -267,6 +274,10 @@ pub(super) fn settle(
                 commands.entity(change.player).try_insert(HeldForReload(write.into_parts().1));
             }
             disconnect.write(ClientDisconnectedEvent(change.player));
+        } else if change.outcome != Some(WriteOutcome::Uncertain)
+            && matches!(&change.effect, Effect::Fellow(act) if act.holds_points())
+        {
+            commands.entity(change.player).try_remove::<ProgressHold>();
         }
     }
 }
@@ -527,6 +538,7 @@ pub(super) fn resume_pets(
                 if u8::from(slot) < 17 || pet.expired() || pet.is_dead() || !pet.model.common.service
                     || pet.model.run_speed == 0 || check_scroll(&owner, item, busy) != Ok(pet.kind)
                     || (pet.kind == Kind::Fellow && !settings.systems.fellow_pets)
+                    || pet.fellow.as_ref().is_some_and(|fellow| fellow.may_return(owner.level.current_level()).is_err())
                 {
                     return false;
                 }
@@ -727,12 +739,7 @@ fn plan_use<'a>(
         Kind::Transport | Kind::Attack | Kind::Fellow => i64::MAX,
     };
     // This also replaces a stray number. The new pet starts empty.
-    let id = loop {
-        let id = rand::rng().random_range(1..super::store::CALLED_BASE as u64);
-        if keeper.get(id).is_none() && !keeper.unreadable.contains(&id) {
-            break id;
-        }
-    };
+    let id = keeper.fresh_id();
     let mut pet = Pet::new(id, reference.common.ref_id, kind, model, expires_at);
     super::fellow::gear::outfit(&mut pet, reference);
     if pet.bag.size() == 0 && kind != Kind::Attack {

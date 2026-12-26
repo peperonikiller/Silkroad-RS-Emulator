@@ -19,17 +19,18 @@ Addresses are in the 1.696 client.
 | 30C9 | Kind 2: slots u8, count u8, items. Kind 8: experience i64, skill experience i64, stored points u32, source u32. Kind 9: maximum HP u32 | 00DD3CD0 |
 | 7421, B421 | Pet u32, skill u32, on u8. The reply is 1 and the same fields, or 2 and u16 | 00E56D40, 00DD69B0 |
 | 7425, B425 | Pet u32, a u32 of unknown meaning, item slot u8, place u8. The reply is 1, or 2 and u16 | 00E5D5B0, 00DD6930 |
-| 7427, B427 | Kind 1 is evolution (item slot, scroll slot, choice). Kind 2 is a level transfer (item, source and target slot). The gold in the reply is the new balance. The client takes one item away by itself | 00E5BC10, 00E5EFA0, 00DD62C0 |
+| 7427, B427 | Kind 1 is evolution (item slot, scroll slot, choice). Kind 2 is a level transfer (item, source and target slot). The gold in the reply is the new balance. The client takes one item away by itself. For the reply to an evolution see below | 00E5BC10, 00E5EFA0, 00DD62C0 |
 | 7547, B547 | NPC u32, pet u32, slot u32. The reply is 1, or 2 and u16 | 00884D20, 00DDA240 |
 | 7034 kinds 49 and 50 | Put on: pet u32, bag slot u8, pet slot u8. Take off: pet u32, pet slot u8, bag slot u8 | see `inventory.rs` in the protocol crate |
 | 70C5 operation 13 | Skill u32, target u32. An order for one skill | see `mounts.rs` in the protocol crate |
 | 704C | Supplies add the world ID of the pet. A revival item adds the slot of the scroll | 00885220 |
 
 - **Health.** Maximum HP is `1.02^(level-1) * (base + (level-1) * growth * 10)`, cut to a whole number (00742DF0). Base, growth, strength, intelligence and maximum satiety are columns of `chargrowdata.txt`.
-- **Experience.** The columns for pets in `leveldata.txt` hold the need of each level and the most skill points that a pet can store. The rest carries over after a level. The client stops working on a gain of zero, so none is sent.
+- **Experience.** The columns for pets in `leveldata.txt` hold the need of each level and the most skill points that a pet can store. The rest carries over after a level. The client stops working on a gain of zero (kind 8 is checked at 00DD4096 to 00DD4106), so none is sent.
 - **Slots.** Claw 0, charm 1, saddle 2, scale 3, amulet 4, choker 5, tattoos 6 and 7, books 8 to 13. One place for a book opens at level 30 and then one every 30 levels. Column 58 of an item names the line.
 - **Skills.** A model names the first rank of six skills. Bits 0 to 5 of the switches are these, bits 6 to 11 are the books. A rank needs a level of the pet. The `pet2` parameter holds a condition, a value, whom it asks about, and a chance. The help texts in the client explain the conditions. The MP column of a skill is its cost in satiety.
 - **Supplies.** `Param5` is 1 for items of fellow pets. The first two requirements are a span of levels of the pet. The client counts 99 percent satiety as full. Its text says that a pet below 30 percent loses half of its values.
+- **Reply to an evolution.** 00DD62C0 reads kind u8 (00DD62D8), result u8 (00DD62F4), an unused u32 (00DD6359), gold u64 (00DD636B), item slot u8 (00DD637A), scroll slot u8 (00DD6389), scroll u32 (00DD6398) and model u32 (00DD63A7), in this order. The item in the scroll slot takes the first number at offset 0x30 (01065FC0). That is the item number: 01063340 looks the item data up with it. The second goes to 0x34 (01066060), where 30C9 kind 7 also puts the new model of a pet (00DD4787).
 - **Evolution.** The potion names one scroll for each line. Item 41199 writes one name with two underscores, and the server reads it as one.
 
 ## Rules on the server
@@ -39,18 +40,25 @@ Addresses are in the 1.696 client.
 - A level transfer writes both pets in one transaction. An evolution deletes the attack pet, writes the fellow pet and replaces the scroll in one transaction. The attack pet must rest in its scroll, be alive and not have a higher level than its master. The two pets of a transfer must rest and be alive, and the source must have the higher level.
 - Gear needs the right line, slot and level, and must not be broken. Nobody can change gear while riding.
 - A pet attacks only monsters, outside towns, in sight and near its master. Damage and kills count for the master. The pet never hits a player.
+- Skill points on their way to the master are held like those of a guild contribution: a save meanwhile only adds what was gained since. It holds through a loading screen, a disconnect and a commit without an answer.
+- A pet in the saddle keeps its skill points (`4417`). If a pet has to disappear for any reason, everybody gets the end of the ride before the pet leaves.
+- Nobody mounts it in a dungeon or a copy of a map, as with horses. B0CB has no text for `1879`, so the answer is `E408`, "cannot ride it". On its back the owner is not on a job transport: the distance to the own cart and the ban on picking up goods stay.
+- A pet whose row in `character_fellows` is missing counts as damaged. Its scroll stays locked and nothing is overwritten.
 - A dead pet leaves the world. Its scroll needs a revival item for fellow pets.
-- Level, experience, satiety, health, switches, stored points and gear survive a logout. A pet that was out comes back after a login or teleport.
+- Level, experience, satiety, health, switches, stored points and gear survive a logout. A pet that was out comes back after a login or teleport, unless its level is above that of its master.
 
 ## Local choices
 
 - Combat values come from strength, intelligence, level and gear with the formulas of a player. A new pet wears the five pieces that its scroll names in columns 121 to 129. That a scroll means its first gear with them is inferred.
 - The pet loses the amount of column 8 of `chargrowdata.txt` (300 of 36000) every five minutes. The meaning of that column is not known. At zero satiety it neither fights nor earns.
-- It earns from kills of its master and itself, by their share of the damage, with the rates of the server. Its level stops at the level of its master.
+- It earns from kills of its master and itself, by their share of the damage, with the rates of the server. Its level stops at the level of its master. There it still stores skill points. The window shows them when it opens the next time, because the message for them needs a gain in experience.
 - It uses a skill by itself when the switch is on, the condition holds, the chance hits and the skill is ready. Buffs and heals come first, then the attack of the highest rank, then the default attack. It checks buffs once per second. At least one second passes between two skills.
 - `apru` raises the attack of the master in percent. The points of `apau` are compared with the weapon in hand.
 - The protective line takes a part of the damage of its master for a number of hits, as `lkdr` says. Other pets take a direct hit of a monster that they fight, like attack pets.
+- **PvP.** Heals and attack buffs for the master, and the damage that a protective pet takes, also work in free PvP, arenas and other fights between players. The pet itself never hits a player. A pet that dies this way gives nobody experience, loot or a kill.
+- An attack of a fellow pet ends the stealth or invisibility of its master, like the master's own attack. Its heals and buffs do not. The attack of an attack pet does not either, as before.
 - Only charms, scales and tattoos have durability in the client data. A tattoo loses one point after 100 hits given, a charm or scale after 100 hits taken, like the gear of a player. A smith repairs one worn piece at the price of player gear.
+- The five pieces of a new pet are worth nothing at an NPC: their sell price (column 31) is 0. No NPC in the client data sells the scrolls. So a scroll is no source of gold, and the pieces need no mark.
 - Evolution and level transfer cost only their item and always succeed. The evolved pet keeps name and level and starts without experience. After a transfer the source has level 1.
 - Death takes no experience. A revival gives full health.
 - Stored skill points go to the master through the skill of the amulet. The client has no message that lowers the number in the window, so the pet leaves and returns at once.
@@ -71,7 +79,7 @@ Addresses are in the 1.696 client.
 4. Put on another claw and take it off. Try one above the level of the pet and one of another line.
 5. Dismiss the pet and call it at once. The client should show the text about the pause. Try again after 30 seconds.
 6. Use a satiety potion and an HP potion. Let the pet die, use the scroll, then the revival item.
-7. Mount the pet with its saddle and ride. The second player should see it.
+7. Mount the pet with its saddle and ride. The second player should see it, also one who comes later. Try to use the recall skill of step 10 while riding: the client should refuse. Try to mount it in a cave or the Forgotten World.
 8. Fight until a charm, scale or tattoo loses durability, then repair it at a smith from the window of the pet.
 9. Use an evolution potion on a resting attack pet. Move a level between two resting fellow pets.
 10. Wear an amulet that stores skill points, kill monsters and use its recall skill. Compare the skill points of the character before and after, also after a login.

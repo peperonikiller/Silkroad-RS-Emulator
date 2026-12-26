@@ -489,6 +489,7 @@ fn a_saddled_fellow_pet_is_ridden_in_front_of_others() {
         let (viewer, peer) = game.join(id, &[]);
         let mut view = game.app.world_mut().get_mut::<Visibility>(viewer).unwrap();
         view.entities_in_radius.insert(EntityReference(owner, object));
+        game.app.world_mut().entity_mut(viewer).insert(ActiveStatusEffects::default());
         (viewer, peer)
     };
     let (viewer, viewer_peer) = watch(&mut game, 2);

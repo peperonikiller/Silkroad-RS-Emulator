@@ -353,6 +353,7 @@ pub(super) struct Hiding<'w, 's> {
         Has<Invincible>,
     ), With<Player>>,
     obstacles: Obstacles<'w, 's>,
+    pets: Option<Res<'w, super::companions::Companions>>,
     collector: Res<'w, SynchronizationCollector>,
     commands: Commands<'w, 's>,
 }
@@ -415,8 +416,12 @@ pub(super) fn before_blows(mut hiding: Hiding) {
 pub(super) fn after_blows(mut hiding: Hiding, mut blows: MessageReader<DamageReceiveEvent>) {
     let mut fought = HashSet::new();
     for blow in blows.read() {
-        // The pet fights, not its owner.
-        if !matches!(blow.attack.origin, DamageOrigin::Companion(_)) {
+        // An attack pet fights, not its owner. A fellow pet is a weapon of its owner.
+        let own = match blow.attack.origin {
+            DamageOrigin::Companion(uid) => hiding.pets.as_deref().is_some_and(|pets| pets.is_fellow(blow.source.0, uid)),
+            _ => true,
+        };
+        if own {
             fought.insert(blow.source.0);
         }
         if local::BLOWS_REVEAL && blow.hits.iter().any(|hit| hit.amount > 0 && !hit.is_blocked) {

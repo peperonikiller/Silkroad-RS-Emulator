@@ -1,5 +1,6 @@
 use super::{is_companion_scroll, is_trade_goods, pet_id, unix_now};
 use bevy::prelude::Component;
+use rand::RngExt;
 use silkroad_data::characterdata::RefCharacterData;
 use silkroad_data::itemdata::RefItemData;
 use silkroad_data::DataEntry;
@@ -12,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 /// The pet window has five pages. Transports have up to 177 slots in the data.
 const MAX_PET_BAG: u32 = PET_BAG_PAGE as u32 * 5;
 const MAX_CARGO: u32 = 250;
+/// Above are the numbers of called transports.
+pub(super) const NEW_IDS: std::ops::Range<u64> = 1..super::store::CALLED_BASE as u64;
 
 /// The client divides by this to show the hunger of an attack pet (00885220).
 pub(super) const FULL_HUNGER: u32 = 10_000;
@@ -295,6 +298,16 @@ pub(crate) struct PetKeeper {
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
         Self { resume: Vec::new(), pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, target_trade: false, next_care: HashMap::new() }
+    }
+
+    /// A number that no pet of this player has.
+    pub(super) fn fresh_id(&self) -> u64 {
+        loop {
+            let id = rand::rng().random_range(NEW_IDS);
+            if self.get(id).is_none() && !self.unreadable.contains(&id) {
+                return id;
+            }
+        }
     }
 
     pub(super) fn get(&self, id: u64) -> Option<&Pet> {

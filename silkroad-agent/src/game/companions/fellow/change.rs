@@ -6,7 +6,10 @@ use super::super::pet::Pet;
 use super::super::world::Companions;
 use super::super::item_in_bag;
 use super::*;
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::player::Player;
 use crate::game::exchange::Exchanges;
+use crate::persistence::Progress;
 use crate::world::WorldData;
 use silkroad_game_base::{InventoryChange, Item};
 use silkroad_protocol::fellow::FellowGrowthAction;
@@ -61,13 +64,16 @@ fn evolve(owner: &OwnerItem, player: Entity, companions: &Companions, slots: (u8
         return Err(WRONG_STATE);
     }
     let keeper = owner.keeper.as_deref().ok_or(WRONG_STATE)?;
-    let mut pet = Pet::new(fresh_id(keeper), reference.common.ref_id, Kind::Fellow, model, i64::MAX);
+    let mut pet = Pet::new(keeper.fresh_id(), reference.common.ref_id, Kind::Fellow, model, i64::MAX);
     pet.name.clone_from(&old.name);
     if let Some(fellow) = &mut pet.fellow {
         fellow.level = old.level();
     }
     pet.hp = pet.full_hp();
     gear::outfit(&mut pet, reference);
+    if pet.bag.size() == 0 {
+        return Err(WRONG_STATE);
+    }
     let new = Item { reference, variance: Some(pet.id), magic: [0; 11], ..scroll };
     bag.put_item_at(cell, new).map_err(|_| WRONG_STATE)?;
     Ok((bag.take_final_slots(), pet, Act::Evolve { retired: old.id, item_slot, scroll_slot: cell }))
@@ -122,28 +128,44 @@ pub(super) fn is_recall(skill: &RefSkillData) -> bool {
     skills::condition(skill).is_some_and(|rule| rule.attribute == "spgt")
 }
 
+/// While the points are on their way, saves only add what the master gains, and
+/// nothing else may spend them. `commands::settle` ends that.
 pub(super) fn recall(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
-    mut owners: Query<Owner>,
+    mut players: ParamSet<(Query<Owner>, Query<(&Player, Option<Progress>, Option<&MasteryKnowledge>)>)>,
     exchanges: Res<Exchanges>,
     companions: Res<Companions>,
     mut store: Store,
+    mut commands: Commands,
 ) {
     for event in requests.read() {
         let Some((skill, _)) = event.input.skill() else { continue };
         let Some(active) = skills::shown_fellow(&companions, event.player, event.input.vehicle) else { continue };
-        let Ok(mut owner) = owners.get_mut(event.player) else { continue };
+        let mut owners = players.p0();
+        let Ok(owner) = owners.get_mut(event.player) else { continue };
         let pet = owner.keeper.as_deref().and_then(|keeper| keeper.get(active.pet));
         let Some(pet) = pet.filter(|pet| skills::known(pet, skill).is_some_and(|(_, skill)| is_recall(skill))) else { continue };
         let mut pet = pet.clone();
         let gained = pet.fellow.as_mut().map_or(0, |fellow| std::mem::take(&mut fellow.stored_sp));
         let points = owner.points.as_ref().and_then(|points| points.current().checked_add(gained));
         let points = points.filter(|&points| gained > 0 && points <= i32::MAX as u32 && !owner.points_held);
-        match points.filter(|_| owner.may_change(exchanges.busy(event.player))) {
-            Some(points) => {
-                store.submit(event.player, &mut owner, vec![], pet, Effect::Fellow(Act::Recall { gained, points }));
+        let points = points.filter(|_| owner.may_change(exchanges.busy(event.player))).ok_or(CANNOT_CONTROL);
+        // The pet leaves and comes back for the new number, so nobody may sit on it.
+        let points = match points.and_then(|points| if active.fellow.ridden { Err(RIDDEN) } else { Ok(points) }) {
+            Ok(points) => points,
+            Err(reason) => {
+                owner.client.send(battle::refusal(COMPANION_SKILL, event.input.vehicle, reason));
+                continue;
             },
-            None => owner.client.send(battle::refusal(COMPANION_SKILL, event.input.vehicle, CANNOT_CONTROL)),
+        };
+        if let Ok((player, progress, masteries)) = players.p1().get(event.player) {
+            store.flush_progress(player, progress, masteries);
         }
+        let mut owners = players.p0();
+        let Ok(mut owner) = owners.get_mut(event.player) else { continue };
+        if let Some(held) = owner.points.as_deref().map(ProgressHold::new) {
+            commands.entity(event.player).try_insert(held);
+        }
+        store.submit(event.player, &mut owner, vec![], pet, Effect::Fellow(Act::Recall { gained, points }));
     }
 }

@@ -120,8 +120,9 @@ fn restore(row: StoredPet) -> Option<Pet> {
     let model = WorldData::characters().find_id(row.model_ref as u32)?;
     let kind = Kind::of_model(model)?;
     let mut pet = Pet::new(row.id as u64, row.scroll_ref as u32, kind, model, row.expires_at);
-    if let Some((fellow, stored)) = pet.fellow.as_mut().zip(row.fellow) {
-        *fellow = stored;
+    if let Some(fellow) = &mut pet.fellow {
+        // Without its row nobody knows its level. It must not start again.
+        *fellow = row.fellow?;
         pet.hp = pet.full_hp();
     }
     if kind.fights() {
@@ -411,5 +412,13 @@ fn a_fellow_pet_without_its_row_is_damaged_data() {
         let keeper = PetKeeper::from_stored(vec![row]);
         assert_eq!(keeper.get(55).map(Pet::level), whole.then_some(40));
         assert_eq!((keeper.unreadable.contains(&55), keeper.resume.contains(&55)), (!whole, whole));
+    }
+}
+
+#[test]
+fn a_new_pet_never_gets_the_number_of_a_called_transport() {
+    let ids = super::pet::NEW_IDS;
+    for character in [0, 1, u32::MAX] {
+        assert!(!ids.contains(&(called_id(character) as u64)));
     }
 }

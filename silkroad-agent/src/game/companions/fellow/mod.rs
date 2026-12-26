@@ -177,7 +177,8 @@ impl Active {
     pub(super) fn saddled(&self, boarding: Option<&Position>) -> Option<(GameEntity, GameEntity, Agent, u32, &HashSet<Entity>)> {
         let [walk, run] = self.fellow.saddle?;
         let near = |place: &Position| apart(&self.position, place) <= FOLLOW_FROM && !self.body.rooted();
-        if self.hidden || self.ending || boarding.is_some_and(|place| !near(place) || self.fight.prey.is_some()) {
+        // One that is lost comes back with another world ID, so the ride ends before.
+        if self.hidden || self.ending || self.lost || boarding.is_some_and(|place| !near(place) || self.fight.prey.is_some()) {
             return None;
         }
         let speeds = Agent {
@@ -241,16 +242,6 @@ pub(super) fn dismissed(keeper: Option<&mut PetKeeper>, pet: Option<u64>) {
     }
 }
 
-/// A number that no pet of this player has.
-pub(super) fn fresh_id(keeper: &PetKeeper) -> u64 {
-    loop {
-        let id = rand::rng().random_range(1..=i64::MAX as u64);
-        if keeper.get(id).is_none() && !keeper.unreadable.contains(&id) {
-            return id;
-        }
-    }
-}
-
 /// What the client has to hear after a supply was used.
 #[derive(Clone, Copy)]
 pub(super) enum Told {
@@ -276,6 +267,11 @@ pub(super) enum Act {
 impl Act {
     pub fn moves_gear(&self) -> bool {
         matches!(self, Self::Gear(_))
+    }
+
+    /// The points of the master are held until the answer.
+    pub fn holds_points(&self) -> bool {
+        matches!(self, Self::Recall { .. })
     }
 
     pub fn payment(&self) -> Option<Payment> {

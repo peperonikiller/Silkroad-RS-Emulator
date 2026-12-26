@@ -266,12 +266,14 @@ pub(super) fn grow(
         for (experience, sp, source) in live.earned.drain(..) {
             let Some(fellow) = pet.fellow.as_mut() else { continue };
             let amount = fellow.earn(&mut pet.experience, experience, highest, needed) as i64;
-            // The client stops on a gain of zero.
-            if amount == 0 {
-                continue;
-            }
             let most = WorldData::levels().get(&fellow.level).map_or(0, |row| row.pet_stored_sp);
             let kept = storing.and_then(|percent| fellow.store_sp(sp * u64::from(percent.min(100)) / 100, most));
+            // The client stops on a gain of zero (00DD405C). At its last level it
+            // hears of the points when the window opens again.
+            if amount == 0 {
+                store_now |= kept.is_some();
+                continue;
+            }
             changes.push(match kept {
                 Some(sp) => CompanionChange::Growth { amount, skill_amount: sp as i64, stored_sp: fellow.stored_sp, source },
                 None => CompanionChange::Experience { amount, source },

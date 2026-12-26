@@ -170,6 +170,10 @@ impl Companions {
         Some((cart.owner, cart.object, cart.speed, cart.raid.hp, &cart.viewers))
     }
 
+    pub(crate) fn is_fellow(&self, owner: Entity, uid: u32) -> bool {
+        self.0.get(&(owner, Kind::Fellow)).is_some_and(|active| active.object.unique_id == uid)
+    }
+
     /// The transport that a player leads, if it can still carry something.
     pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
         self.known(owner)
