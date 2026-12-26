@@ -4,6 +4,7 @@ use super::*;
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
 use crate::game::chest::Vault;
+use crate::game::exchange::storage::refused;
 use crate::game::guild_storage::{self, GuildStorage};
 #[path = "storage_checkout.rs"]
 mod storage;
@@ -14,6 +15,7 @@ use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
+use silkroad_protocol::companions::BagItemUpdate;
 use storage::StorageEdit;
 use tokio::sync::oneshot::error::TryRecvError;
 
@@ -27,6 +29,7 @@ pub(in crate::game) enum Receipt {
         reveal_at: Duration,
     },
     Spirit(ItemUseResponse),
+    SpiritBoost(ItemUseResponse, BagItemUpdate),
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
@@ -71,6 +74,10 @@ impl Receipt {
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
+            Self::SpiritBoost(used, update) => {
+                client.send(used);
+                client.send(update);
+            },
             Self::Berserk { used, source, .. } => {
                 client.send(used);
                 client.send(silkroad_protocol::world::CharacterPointsUpdate::Berserk { amount: 5, source });
@@ -107,7 +114,7 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Spirit(_) | Self::Hammer { .. } | Self::Berserk { .. } => {
+            Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. } => {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
             },
         }
@@ -380,7 +387,7 @@ impl Commit {
         // result and the same preconditions. Never replay an uncertain commit.
         for _ in 0..2 {
             let result = self.write_once(pool).await;
-            if !matches!(&result, Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("40001")) {
+            if !matches!(&result, Err(error) if refused(error)) {
                 return result;
             }
         }
@@ -450,12 +457,12 @@ impl Commit {
         }
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
-        // A connection loss at COMMIT cannot safely be treated as a rollback.
-        Ok(if tx.commit().await.is_ok() {
-            Outcome::Saved
-        } else {
-            Outcome::Reload
-        })
+        match tx.commit().await {
+            Ok(()) => Ok(Outcome::Saved),
+            Err(error) if refused(&error) => Err(error),
+            // A connection loss at COMMIT cannot safely be treated as a rollback.
+            Err(_) => Ok(Outcome::Reload),
+        }
     }
 }
 

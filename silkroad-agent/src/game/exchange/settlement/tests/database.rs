@@ -207,7 +207,13 @@ async fn run(options: PgConnectOptions, schema: String, tasks: TaskCreator) {
         .unwrap();
 
     // Simulate the same packet being submitted simultaneously on two paths.
-    let (one, two) = tokio::join!(plan().commit(&db), plan().commit(&db));
+    // A save that ends meanwhile makes PostgreSQL refuse both once with 40001.
+    let mut save = db.begin().await.unwrap();
+    save.execute("UPDATE characters SET current_hp=current_hp WHERE id=11").await.unwrap();
+    let (one, two, _) = tokio::join!(plan().commit(&db), plan().commit(&db), async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        save.commit().await.unwrap();
+    });
     assert_ne!(one.is_ok(), two.is_ok());
     let applied = one.or(two).unwrap();
     assert_eq!([applied[0].gold, applied[1].gold], [425, 225]);
@@ -273,7 +279,26 @@ async fn run(options: PgConnectOptions, schema: String, tasks: TaskCreator) {
     assert_eq!(balances, [215, 435]);
     assert_eq!(final_rows, rows);
     trade_arrows_after_login(&check, ids).await;
+    refusal_at_commit(&check).await;
     check.close().await;
+}
+
+// Each transaction reads what the other one writes. PostgreSQL then refuses the
+// second one, and it only says so at COMMIT. Nothing of it was stored.
+async fn refusal_at_commit(db: &PgPool) {
+    use crate::game::exchange::settlement::storage::{finish, serializable};
+    let before = snapshot(db).await;
+    let (mut one, mut two) = (db.begin().await.unwrap(), db.begin().await.unwrap());
+    for tx in [&mut one, &mut two] {
+        serializable(tx).await.unwrap();
+        tx.execute("SELECT gold FROM characters").await.unwrap();
+    }
+    one.execute("UPDATE characters SET gold=gold+1 WHERE id=11").await.unwrap();
+    two.execute("UPDATE characters SET current_hp=current_hp WHERE id=22").await.unwrap();
+    two.commit().await.unwrap();
+    let refused = finish(one, Ok::<_, CommitError>(())).await;
+    assert!(matches!(refused, Err(CommitError::Database(_))), "{refused:?}");
+    assert_eq!(snapshot(db).await, before);
 }
 
 // A premium consumable outside the offer may have legacy zero durability.

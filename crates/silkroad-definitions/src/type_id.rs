@@ -381,8 +381,8 @@ pub enum ObjectTradeGoods {
 #[derive(IntoPrimitive, TryFromPrimitive, Copy, Clone, Eq, PartialOrd, PartialEq)]
 #[repr(u8)]
 pub enum ObjectAvatar {
-    Dress = 1,
-    Hat,
+    Hat = 1,
+    Dress,
     Attachment,
     ETC,
 }

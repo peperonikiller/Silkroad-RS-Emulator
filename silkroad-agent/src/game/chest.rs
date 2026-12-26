@@ -853,7 +853,7 @@ pub(crate) fn build_item_content_data(item: &Item) -> ItemContentData {
                 item.magic_options().iter().map(|&packed| silkroad_protocol::inventory::InventoryItemMagicData { packed }).collect(),
                 InventoryItemBindingData::sockets(&item.sockets),
                 InventoryItemBindingData::advanced(item.advanced),
-                InventoryItemBindingData::new(3, 0),
+                super::devil::boost::binding(item),
                 InventoryItemBindingData::new(4, 0),
             ),
         ),

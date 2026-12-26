@@ -53,6 +53,7 @@ struct CharacterListRow {
     last_logout: Option<DateTime<Utc>>,
 }
 
+#[derive(sqlx::FromRow)]
 struct CharacterListItemRow {
     character_id: i32,
     item_obj_id: i32,
@@ -335,17 +336,15 @@ pub(super) async fn load_character_list(
     let item_rows = if character_ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query_as!(
-            CharacterListItemRow,
-            r#"
-            SELECT character_id, item_obj_id, upgrade_level, slot
-            FROM character_items
-            WHERE character_id = ANY($1)
-              AND slot < 13
-            ORDER BY character_id, slot
-            "#,
-            &character_ids,
+        // Slots 13 to 15 and 253 are worn avatar clothes.
+        sqlx::query_as::<_, CharacterListItemRow>(
+            "SELECT character_id, item_obj_id, upgrade_level, slot
+             FROM character_items
+             WHERE character_id = ANY($1)
+               AND (slot < 16 OR slot = 253)
+             ORDER BY character_id, slot",
         )
+        .bind(&character_ids)
         .fetch_all(&mut *transaction)
         .await?
     };
@@ -666,7 +665,8 @@ fn world_join_character(
                 Ok((
                     checked(id, "hotbar.slot", entry.slot)?,
                     checked(id, "hotbar.kind", entry.kind)?,
-                    checked(id, "hotbar.data", entry.data)?,
+                    // The client chose all 32 bits. The column stores them signed.
+                    u32::from_ne_bytes(entry.data.to_ne_bytes()),
                 ))
             })
             .collect::<Result<_, CharacterReadError>>()?,
@@ -733,5 +733,42 @@ mod tests {
         assert!(matches!(insert_error(sqlx::Error::RowNotFound), CharacterWriteError::Database(_)));
         let migration = include_str!("../../../../migrations/20261226000001_unique_character_names.sql");
         assert!(migration.contains(UNIQUE_NAME_INDEX));
+    }
+
+    // The client chooses these 32 bits, and the column is signed. A character
+    // that could not be read again would be locked out for good.
+    #[test]
+    fn every_quick_slot_value_can_be_read_again() {
+        let row = WorldJoinRow {
+            id: 1,
+            charname: "Player".into(),
+            race: DbRace::Chinese,
+            character_type: 1,
+            scale: 1,
+            level: 1,
+            max_level: 1,
+            exp: 1,
+            sp: 1,
+            sp_exp: 1,
+            strength: 1,
+            intelligence: 1,
+            stat_points: 1,
+            current_hp: 1,
+            current_mp: 1,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            rotation: 1,
+            region: 1,
+            berserk_points: 1,
+            gold: 1,
+            beginner_mark: false,
+            gm: false,
+            deletion_end: None,
+        };
+        let values = [0, 1, i32::MAX as u32, i32::MAX as u32 + 1, u32::MAX];
+        let hotbar = values.iter().map(|&data| HotbarRow { slot: 0, kind: 0x46, data: data as i32 }).collect();
+        let loaded = world_join_character(row, vec![], vec![], vec![], hotbar).unwrap();
+        assert_eq!(loaded.hotbar, values.map(|data| (0, 0x46, data)));
     }
 }

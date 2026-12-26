@@ -1070,12 +1070,13 @@ fn compute_combat_damage(
         flags,
         skill_flat_add,
         target_def,
-        target_abs,
+        target_abs: target_abs + f32::from(target_status.map_or(0, |s| s.equipment.absorb_pct)),
         desc_pct,
         attacker_level: attacker_lvl,
         target_level: target_lvl,
         attacker_balance: balance,
         berserk_bonus_p189: berserk_bonus,
+        avatar_bonus_pct: f32::from(attacker_status.map_or(0, |s| s.equipment.damage_pct)),
         target_coeff: (1.0 + target_status.map_or(0.0, |s| s.aggregate_modifiers().damage_taken_pct) / 100.0)
             * (1.0 + attacker_status.map_or(0.0, |s| s.aggregate_modifiers().damage_dealt_pct) / 100.0).max(0.1)
             * down_attack_factor(skill, target_status),
