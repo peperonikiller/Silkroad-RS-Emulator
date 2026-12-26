@@ -52,6 +52,7 @@ pub(crate) fn load_finished(
         &mut Agent,
         &Buffed,
         Option<&Recovery>,
+        Option<&mut crate::comp::visibility::Visibility>,
     )>,
     mut commands: Commands,
     collector: Res<SynchronizationCollector>,
@@ -74,6 +75,7 @@ pub(crate) fn load_finished(
             mut agent,
             buffs,
             recovery,
+            mut view,
         ) = match query.get_mut(event.player) {
             Ok(data) => data,
             _ => continue,
@@ -120,8 +122,14 @@ pub(crate) fn load_finished(
 
         // A world reset clears the local timers. Reuse the live tokens and time left,
         // including any resurrection follow-up added after consent.
+        let mut tell = |buff: TimedItemBuffAdded| {
+            if let Some(view) = view.as_deref_mut() {
+                view.announced_buffs.insert(buff.token);
+            }
+            client.send(buff);
+        };
         for buff in &status.buffs {
-            client.send(TimedItemBuffAdded {
+            tell(TimedItemBuffAdded {
                 entity: game_entity.unique_id,
                 skill_id: buff.skill_id,
                 token: buff.token,
@@ -130,7 +138,7 @@ pub(crate) fn load_finished(
             });
         }
         if let Some(flower) = buffs.flower_buff.as_ref().filter(|b| b.expires_at > game_time.elapsed()) {
-            client.send(TimedItemBuffAdded {
+            tell(TimedItemBuffAdded {
                 entity: game_entity.unique_id,
                 skill_id: flower.skill_id,
                 token: flower.token,
@@ -146,7 +154,7 @@ pub(crate) fn load_finished(
                 let remaining_ms = (sd.expires_at.saturating_sub(now).as_millis() as u32).clamp(1, sd.duration_ms);
                 let running_speed = sd.base_run_speed * (1.0 + sd.bonus_percent as f32 / 100.0);
                 agent.set_speed(MovementSpeed::Running, running_speed);
-                client.send(TimedItemBuffAdded {
+                tell(TimedItemBuffAdded {
                     entity: game_entity.unique_id,
                     skill_id: sd.skill_id,
                     token: sd.token,

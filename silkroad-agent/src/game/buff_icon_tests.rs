@@ -1,0 +1,258 @@
+//! Each client has to get each buff once. The official client keeps one object
+//! for each token (010535D0). A second message for the same token leaves an
+//! icon that nothing can remove any more.
+use super::*;
+use crate::agent::component::Agent;
+use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::player::{Buffed, FlowerBuff, SpeedDrugBuff, StatPoints};
+use crate::comp::{exp::Leveled, Health};
+use crate::comp::status::ActiveSkillBuff;
+use crate::ext::DbPool;
+use crate::game::action::apply_buff;
+use crate::game::companions::tests::place;
+use crate::game::player_activity::update_player_activity;
+use crate::game::status::{build_skill_buff, tests::dummy_skill};
+use crate::input::PlayerInputEvent;
+use crate::sync::{synchronize_updates, SynchronizationCollector, Update as Sync};
+use crate::tasks::TaskCreator;
+use silkroad_data::skilldata::{SkillParam, SkillType};
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+use silkroad_game_base::SpawningState;
+use silkroad_protocol::character::FinishLoading;
+use silkroad_protocol::world::{SingleBuffRemoved, TimedItemBuffAdded};
+use skrillax_server::{Connection, DetachedPeer};
+use std::sync::Arc;
+use std::time::Duration;
+
+const BEARER: u32 = 5001;
+/// The buff that the bearer has from the start.
+const OLD: u32 = 7001;
+const NEW: u32 = 7002;
+
+fn field() -> App {
+    let mut app = App::new();
+    app.init_resource::<PlayerActivity>()
+        .init_resource::<SynchronizationCollector>()
+        .init_resource::<crate::chat::guild_extras::Plates>()
+        .init_resource::<crate::chat::guild::Directory>()
+        .init_resource::<crate::game::party::Parties>()
+        .add_systems(Update, (update_player_activity, visibility_update).chain())
+        .add_systems(PostUpdate, (player_visibility_update, synchronize_updates).chain())
+        .add_systems(Last, clear_visibility);
+    app
+}
+
+fn body(app: &mut App, uid: u32, x: f32) -> Entity {
+    app.world_mut().spawn((
+        (GameEntity { ref_id: 1907, unique_id: uid }, place(x), Agent::default()),
+        (Visibility::with_radius(500.0), ActiveStatusEffects::default()),
+    )).id()
+}
+
+fn join(app: &mut App, uid: u32, x: f32) -> (Entity, DetachedPeer) {
+    let (connection, peer) = Connection::detached();
+    let entity = body(app, uid, x);
+    let mut player = Player::for_test("Somebody");
+    player.character.state = SpawningState::Finished;
+    app.world_mut().entity_mut(entity).insert((Client(connection), player, Buffed::default()));
+    (entity, peer)
+}
+
+/// `group` decides which older buff this one replaces.
+fn skill_buff(token: u32, group: u32) -> ActiveSkillBuff {
+    let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::Duration(60_000)]);
+    skill.group = group;
+    skill.ref_id = token;
+    build_skill_buff(&skill, token, 100, 100)
+}
+
+/// As a finished cast does it.
+fn cast(app: &mut App, bearer: Entity, token: u32, group: u32) {
+    app.world_mut().resource_scope(|world, collector: Mut<SynchronizationCollector>| {
+        let mut status = world.get_mut::<ActiveStatusEffects>(bearer).unwrap();
+        apply_buff(bearer, BEARER, &mut status, skill_buff(token, group), &collector);
+    });
+}
+
+fn tell_start(app: &mut App, bearer: Entity, token: u32) {
+    let packet = TimedItemBuffAdded { entity: BEARER, skill_id: 9, token, timer_mode: 0, remaining_ms: 9_000 };
+    app.world().resource::<SynchronizationCollector>().send_update(Sync::update_all(bearer, packet));
+}
+
+fn end(app: &mut App, bearer: Entity, token: u32) {
+    app.world_mut().get_mut::<ActiveStatusEffects>(bearer).unwrap().buffs.retain(|buff| buff.token != token);
+    app.world().resource::<SynchronizationCollector>()
+        .send_update(Sync::update_all(bearer, SingleBuffRemoved { count: 1, token }));
+}
+
+/// The tokens of a spawn message, a start and an end of a buff, in their order.
+#[derive(Debug, PartialEq)]
+enum Seen {
+    Spawn(Vec<u32>),
+    Start(u32),
+    End(u32),
+}
+
+fn seen(peer: &DetachedPeer) -> Vec<Seen> {
+    let mut all = Vec::new();
+    while let Some(packet) = peer.sent() {
+        if let Some(group) = packet.as_packet::<GroupEntitySpawnData>() {
+            for entry in &group.content {
+                if let GroupSpawnDataContent::Spawn {
+                    data: EntityTypeSpawnData::Character { entity_state, .. } | EntityTypeSpawnData::Monster { entity_state, .. },
+                } = entry {
+                    all.push(Seen::Spawn(entity_state.active_buffs.iter().map(|buff| buff.token).collect()));
+                }
+            }
+        } else if let Some(start) = packet.as_packet::<TimedItemBuffAdded>() {
+            all.push(Seen::Start(start.token));
+        } else if let Some(end) = packet.as_packet::<SingleBuffRemoved>() {
+            all.push(Seen::End(end.token));
+        }
+    }
+    all
+}
+
+/// The icons that the client shows after these messages.
+fn icons(messages: &[Seen]) -> Vec<u32> {
+    let mut known = Vec::new();
+    for message in messages {
+        let tokens = match message {
+            Seen::Spawn(tokens) => tokens.clone(),
+            Seen::Start(token) => vec![*token],
+            Seen::End(token) => {
+                known.retain(|old| old != token);
+                continue;
+            },
+        };
+        for token in tokens {
+            assert!(!known.contains(&token), "the buff {token} comes twice: {messages:?}");
+            known.push(token);
+        }
+    }
+    known
+}
+
+/// A viewer walks into sight in the very frame of the change, and out of it in
+/// the frame of another one.
+fn walk_into(monster: bool, change: fn(&mut App, Entity), expected: &[u32]) {
+    let mut app = field();
+    // Monsters are only watched where players are.
+    let (bearer, _own) = if monster {
+        let bearer = body(&mut app, BEARER, 1000.0);
+        let monster = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+        app.world_mut().entity_mut(bearer).insert(monster);
+        (bearer, None)
+    } else {
+        let (bearer, own) = join(&mut app, BEARER, 1000.0);
+        (bearer, Some(own))
+    };
+    app.world_mut().get_mut::<ActiveStatusEffects>(bearer).unwrap().buffs.push(skill_buff(OLD, 1));
+    let (viewer, peer) = join(&mut app, 5002, 1900.0);
+    app.update();
+    assert_eq!(seen(&peer), []);
+    *app.world_mut().get_mut::<Position>(viewer).unwrap() = place(1010.0);
+    change(&mut app, bearer);
+    app.update();
+    let messages = seen(&peer);
+    assert!(matches!(messages[0], Seen::Spawn(_)), "{messages:?}");
+    assert_eq!(icons(&messages), expected);
+    // Later changes arrive as before.
+    cast(&mut app, bearer, 7008, 8);
+    app.update();
+    assert_eq!(seen(&peer), [Seen::Start(7008)]);
+    *app.world_mut().get_mut::<Position>(viewer).unwrap() = place(1900.0);
+    cast(&mut app, bearer, 7009, 9);
+    app.update();
+    assert_eq!(seen(&peer), []);
+}
+
+fn starts(app: &mut App, bearer: Entity) {
+    cast(app, bearer, NEW, 5);
+}
+
+#[test]
+fn a_buff_that_starts_on_a_player_reaches_an_arriving_viewer_once() {
+    walk_into(false, starts, &[OLD, NEW]);
+}
+
+#[test]
+fn a_buff_that_starts_on_a_monster_reaches_an_arriving_viewer_once() {
+    walk_into(true, starts, &[OLD, NEW]);
+}
+
+#[test]
+fn a_buff_that_replaces_another_reaches_an_arriving_viewer_once() {
+    for monster in [false, true] {
+        walk_into(monster, |app, bearer| cast(app, bearer, NEW, 1), &[NEW]);
+    }
+}
+
+/// These two were right before. An end for an unknown token does nothing (00DCEB80).
+#[test]
+fn a_buff_that_ends_leaves_no_icon_for_an_arriving_viewer() {
+    for monster in [false, true] {
+        walk_into(monster, |app, bearer| end(app, bearer, OLD), &[]);
+        walk_into(monster, |app, bearer| { cast(app, bearer, NEW, 5); end(app, bearer, NEW); }, &[OLD]);
+    }
+}
+
+#[test]
+fn a_flower_reaches_an_arriving_viewer_once() {
+    walk_into(false, |app, bearer| {
+        app.world_mut().get_mut::<Buffed>(bearer).unwrap().flower_buff =
+            Some(FlowerBuff { token: NEW, skill_id: 9, expires_at: Duration::from_secs(99) });
+        tell_start(app, bearer, NEW);
+    }, &[OLD, NEW]);
+}
+
+#[test]
+fn a_speed_scroll_reaches_an_arriving_viewer_once() {
+    walk_into(false, |app, bearer| {
+        app.world_mut().get_mut::<Buffed>(bearer).unwrap().speed_drug = Some(SpeedDrugBuff {
+            skill_id: 9, token: NEW, bonus_percent: 10, duration_ms: 9_000, expires_at: Duration::from_secs(99),
+            expires_at_unix_ms: i64::MAX, base_run_speed: 50.0,
+        });
+        tell_start(app, bearer, NEW);
+    }, &[OLD, NEW]);
+}
+
+/// `load_finished` lists every own buff, also one that began while the world was
+/// loading or in this very frame.
+#[test]
+fn a_loading_player_hears_of_each_own_buff_once() {
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let pool = {
+        let _guard = runtime.enter();
+        // Nothing listens there. The test must not reach a database.
+        sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1))
+    };
+    let mut app = field();
+    app.init_resource::<crate::config::GameConfig>()
+        .init_resource::<Time>()
+        .init_resource::<Time<Real>>()
+        .init_resource::<crate::game::item_chest::PendingItemChest>()
+        .init_resource::<crate::persistence::ProgressionWrites>()
+        .insert_resource(crate::game::daylight::DaylightCycle::now())
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<PlayerInputEvent<FinishLoading>>()
+        .add_systems(PostUpdate, crate::game::join::load_finished.before(player_visibility_update));
+    let (player, peer) = join(&mut app, BEARER, 1000.0);
+    app.world_mut().entity_mut(player).insert((
+        (Leveled::new(1, 1), Health::new(100), PlayerInventory::for_test(45)),
+        (StatPoints::new(silkroad_game_base::Stats::default(), 0), MasteryKnowledge::new(&[])),
+    ));
+    app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
+    cast(&mut app, player, 7002, 5);
+    app.update();
+    assert_eq!(seen(&peer), []);
+    cast(&mut app, player, 7003, 6);
+    app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
+    app.update();
+    assert_eq!(seen(&peer), [Seen::Start(7002), Seen::Start(7003)]);
+    cast(&mut app, player, 7004, 7);
+    app.update();
+    assert_eq!(seen(&peer), [Seen::Start(7004)]);
+}
