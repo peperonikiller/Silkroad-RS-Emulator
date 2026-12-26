@@ -140,6 +140,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) dungeon_calls: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
+    pub(crate) weather: bool,
 }
 
 impl SystemsConfig {
@@ -177,6 +178,7 @@ impl SystemsConfig {
             dungeon_calls: on,
             fortress_war: on,
             caves: on,
+            weather: on,
         }
     }
 
