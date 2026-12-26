@@ -9,6 +9,7 @@ use crate::game::events::claims::{Claim, Claims};
 /// equals the live state from which the change was planned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Progress {
+    Berserk { from: u8 },
     Skill { group: u32, from: u8, to: u8, refund: u32, sp: u32 },
     Mastery { mastery: u32, to: u8, refund: u32, sp: u32 },
     Recipe { recipe: u32 },
@@ -27,7 +28,7 @@ pub(super) type ProgressParts = (
 
 impl Progress {
     pub(super) fn moves_points(&self) -> bool {
-        !matches!(self, Self::Recipe { .. } | Self::Event(_) | Self::Boost(_))
+        matches!(self, Self::Skill { .. } | Self::Mastery { .. })
     }
 
     /// False when the stored state is not the one that the change was planned for.
@@ -49,6 +50,16 @@ impl Progress {
             return Ok(true);
         }
         let changed = match *self {
+            Self::Berserk { from } => {
+                sqlx::query(
+                    "UPDATE characters SET berserk_points = 5
+                     WHERE id = $1 AND berserk_points = $2 AND berserk_points < 5",
+                )
+                .bind(character)
+                .bind(i16::from(from))
+                .execute(&mut **tx)
+                .await?
+            },
             Self::Skill { group, from, to: 0, .. } => {
                 sqlx::query("DELETE FROM character_skills WHERE character_id = $1 AND skill_group_id = $2 AND level = $3")
                     .bind(character)
@@ -105,8 +116,18 @@ impl Progress {
     }
 
     /// Skill points that the player gained meanwhile stay, so add the refund.
-    pub(super) fn apply(self, (skills, masteries, points, recipes, claims, boosters): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>) {
+    pub(super) fn apply(
+        self,
+        (skills, masteries, points, recipes, claims, boosters): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>,
+        player: Option<&mut Player>,
+    ) {
         let refund = match self {
+            Self::Berserk { .. } => {
+                if let Some(player) = player {
+                    player.character.berserk_points = 5;
+                }
+                return;
+            },
             Self::Skill { group, to, refund, .. } => {
                 if let Some(skills) = skills {
                     skills.set_stored_rank(group, to);
