@@ -62,8 +62,8 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
-- Attack values other than damage: hit rate (E2AH, DGHR), ranges, duration and the attack that only counts while hidden (DGAA). STDU and STSP do count, see [stealth](systems/stealth.md).
-- Passives that change other skills by name: more healing (HLRU), less MP (HLMD, WIMD, RIMD), poison (RPDU, RPTU, RPBU), traps (TRAA), longer curses (DTDR), blood skills (BSHP, SAAA).
+- `hwir`, more Berserk points while a warlock passive holds.
+- Traps on the ground (Fire Trap, Poison Field), Charge, Temptation, Scorn, Trace and the transformations.
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
@@ -83,6 +83,34 @@ Until December 26, 2026 these numbers did nothing, or almost nothing. The words 
 | `pmhp`, `pmdp`, `pmdg` | The price of a stance: half of the most HP (Life Control, Crossbow Extreme), 40 or 70% of the defence (Crossbow Extreme, Desperate Dagger, a Warlock buff), 35% of the damage (Vital Increase) | "Decrease ... %d%%" read |
 
 Skills that need no target and strike everything around the caster did nothing to enemies. They put a buff without effect on the own party. The last number of `efr` says whom an area reaches: 8 players, 16 monsters, 24 both. It concerns Howling Shout, the Warlock's Mirage, the poison cloud of the rogue, the higher ranks of Lightning Shock and the Chinese ice field. A curse on one enemy now also spreads to the others in its area. Players are only reached under the free PvP rule and never in the own party.
+
+### Trained values
+
+A European passive sets a value under a name (`setv`), and a skill asks for it (`getv`). The meaning of each name is read from the tooltip code of the client (01049000 to 0104B800). How the server uses it, `game/training.rs`:
+
+| Name | Effect |
+| --- | --- |
+| HLRU | Heals of the cleric give this percentage more, with the share of the weapon |
+| HLMD, WIMD, RIMD | The skill costs this percentage less MP |
+| HLFS, HLMI, HLBP, HLSM | Blessings of this cleric give more STR, INT, physical or magical defence |
+| WIRU, CBRA | More range |
+| E2AH, DGHR | Points of hit rate for the skill |
+| DGAA | More physical attack for the first dagger strike out of stealth. The client says "only effective under stealth status". The strike ends stealth, so the server remembers it for that one attack, inferred |
+| RPDU, RPTU, RPBU | Poison of the rogue: more damage, more strength, a longer time on the blade |
+| DTDR | Damage over time of the warlock lasts this percentage longer |
+| BSHP | The drain gives this many HP more |
+| SAAA | More damage at every step of the warlock's aura |
+| TRAA | More damage of the Bloody Trap |
+
+Recovery Division (`eshp` with an interval) stays with its cleric. Every five seconds it heals the member in reach who has the smallest share of HP left. Before, it chose one member at the start.
+
+### Bloody Trap, mask of horror and Mana Dry
+
+- `tb` is the Bloody Trap: a mask, a chance, a level and the damage. The client calls the state TIME_BOMB. Its bit is 24 (00B7EC21), the bit that Innocent and the Purification Pill already named. The client knows no state for bit 23. The server used bit 24 for a fall, so everybody who was knocked down had the icon of the trap. The fall is now a mark of the server and is not sent.
+- The trap explodes on its bearer after 5, 10 or 15 seconds. The mask 84545280 holds these three numbers as bytes; that they are seconds, and that chance picks one, is a guess. The stronger ranks plant a trap on each of up to three enemies. A cure removes it, and nothing happens when the warlock is gone. A player loses at most 30% of the full HP, a local decision, because the numbers are made for monsters.
+- `abnb` with `st` is the mask of horror (Scream Mask), a link to one member of the party. Whoever hits the bearer from at most 15 metres is stunned with the chance in the data. "Enemies who are weak lose consciousness" is the text of the client. The server has no other test for weakness than the resistance of the attacker.
+- `csmp` is Mana Dry: the state Combustion, which makes the next MP potion wait four seconds longer. Read from the text. The last three numbers, 50 50 5, are unknown.
+- `chcr` and `cmcr`: this percentage of the HP and MP left is gone when the buff runs out. "Buff end" is read, that it counts from what is left is inferred.
 
 ### When a curse lands
 
