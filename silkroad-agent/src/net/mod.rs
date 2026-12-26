@@ -11,7 +11,7 @@ use tokio::runtime::Runtime;
 mod net;
 mod registry;
 pub(crate) use net::disconnected as despawn_disconnected;
-use registry::agent_packet_registry;
+pub(crate) use registry::agent_packet_registry;
 
 pub struct NetworkPlugin {
     server: SocketAddr,
