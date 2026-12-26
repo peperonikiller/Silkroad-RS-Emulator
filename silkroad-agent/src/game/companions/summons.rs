@@ -167,6 +167,7 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
         .add_message::<PlayerInputEvent<PerformAction>>()
         .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<crate::game::hostility::Strike>()
+        .add_message::<crate::game::ground::Plant>()
         .add_systems(Update, crate::game::action::handle_action);
     #[cfg(feature = "riding-horses")]
     {

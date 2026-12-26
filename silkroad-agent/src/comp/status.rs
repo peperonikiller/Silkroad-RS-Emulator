@@ -170,6 +170,20 @@ impl ActiveStatusEffects {
         removed
     }
 
+    /// Who scorned this player: token of the curse, source and reach.
+    pub(crate) fn scorn(&self) -> Option<(u32, u32, f32)> {
+        self.curses.iter().rev().find_map(|&(token, source)| {
+            let buff = self.buffs.iter().find(|buff| buff.token == token)?;
+            (buff.mods.scorn_reach > 0.0).then_some((token, source, buff.mods.scorn_reach))
+        })
+    }
+
+    /// Ends one curse.
+    pub(crate) fn end_curse(&mut self, token: u32) {
+        self.curses.retain(|&(old, _)| old != token);
+        self.buffs.retain(|buff| buff.token != token);
+    }
+
     /// Ends the curses of these sources and returns their tokens.
     pub(crate) fn end_curses_from(&mut self, ended: impl Fn(u32) -> bool) -> Vec<u32> {
         let (over, stay): (Vec<_>, Vec<_>) = self.curses.drain(..).partition(|&(_, source)| ended(source));

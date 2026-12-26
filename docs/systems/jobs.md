@@ -155,7 +155,7 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 
 ## Leading a transport
 
-On foot the owner may travel up to 100 metres horizontally from the current transport position. This is a local rule. At the edge the server stops the owner and corrects the predicted movement for everyone. The owner can turn back immediately or continue once the cart catches up. The same limit applies to automatic approaches. A dash beyond the limit is refused before spending resources. An already separated owner can move closer.
+On foot the owner may travel up to 100 metres horizontally from the current transport position. This is a local rule. At the edge the server stops the owner and corrects the predicted movement for everyone. The owner can turn back immediately or continue once the cart catches up. The same limit applies to automatic approaches. Ghost Walk beyond the limit is refused before spending resources. Warrior Charge still lands its hit but skips movement, as for an obstructed charge. An already separated owner can move closer.
 
 The cart walks to catch up, keeping its identity and cargo. Ordinary pets still use their own 70-metre catch-up rule. Riding the transport moves both together.
 

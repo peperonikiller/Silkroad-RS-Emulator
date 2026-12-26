@@ -13,7 +13,7 @@ use crate::game::recovery::Recovery;
 use bevy::prelude::*;
 use cgmath::MetricSpace;
 use rand::{rng, RngExt};
-use silkroad_game_base::{GlobalLocation, MovementSpeed, Vector2Ext};
+use silkroad_game_base::{BadStatusType, GlobalLocation, MovementSpeed, Vector2Ext};
 use std::time::Duration;
 
 pub(crate) fn movement_monster(
@@ -28,6 +28,7 @@ pub(crate) fn movement_monster(
             &mut Health,
             &mut DamageReceiver,
             Has<Idle>,
+            Option<&ActiveStatusEffects>,
         ),
         (Without<Dead>, Without<Player>),
     >,
@@ -45,7 +46,11 @@ pub(crate) fn movement_monster(
     if scan {
         *scan_elapsed = Duration::ZERO;
     }
-    for ((entity, pos, identity, raid), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle) in &mut monsters {
+    for ((entity, pos, identity, raid), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle, status) in &mut monsters {
+        // It is after other monsters, see `hostility::tempted`.
+        if status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
+            continue;
+        }
         if let Some(raid) = raid {
             // A caravan can travel arbitrarily far from the spawn. Keep the
             // pathfinder's town exclusion but move the leash with the pursuer.

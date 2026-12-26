@@ -19,6 +19,7 @@ use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBa
 /// rather than a direct physical/magical attack swing.
 pub(crate) fn is_buff_or_imbue_skill(skill: &RefSkillData) -> bool {
     matches!(skill.type_, SkillType::Imbue)
+        || super::ground::lies(skill)
         || (skill.directed_damage().is_none() && !skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. })))
 }
 
@@ -106,6 +107,12 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
                     out.push((BadStatusType::Combustion, chance.min(100) as u8, strength(level), duration.max(10_000), 0));
                 }
             },
+            // Temptation of the bard.
+            SkillParam::Extension { ref tag, ref values } if tag == "ca" => {
+                if let [duration, chance, level] = values[..] {
+                    out.push((BadStatusType::Confusion, chance.min(100) as u8, strength(level), duration, 0));
+                }
+            },
             SkillParam::Panic { duration, chance, level, .. } => {
                 out.push((BadStatusType::Panic, chance, level.max(1), duration.max(10_000), 0));
             },
@@ -128,10 +135,11 @@ fn curse_amount(skill: &RefSkillData, kind: BadStatusType) -> u32 {
     }).unwrap_or(0)
 }
 
-/// A timed curse on the hit rate (`thrd`) or the parry rate (`terd`). The client
+/// A timed curse on the hit rate (`thrd`), the parry rate (`terd`) or the choice
+/// of the target (`hitm`). The client
 /// prints both numbers as a plain decrease in points.
 pub(crate) fn is_timed_curse(skill: &RefSkillData) -> bool {
-    skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "thrd" || tag == "terd"))
+    skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "thrd" || tag == "terd" || tag == "hitm"))
 }
 
 /// Rolls each state of `states`, which come from `skill`.
@@ -284,6 +292,12 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
                         _ => mods.max_hp_loss_pct = mods.max_hp_loss_pct.max(second),
                     }
                 }
+            },
+            SkillParam::Extension { ref tag, .. } if tag == "hitm" => {
+                mods.scorn_reach = skill.params.iter().find_map(|param| match *param {
+                    SkillParam::Linked { distance, .. } => distance.map(|reach| reach.get() as f32),
+                    _ => None,
+                }).unwrap_or(200.0);
             },
             SkillParam::Extension { ref tag, ref values } if tag == "chcr" || tag == "cmcr" => {
                 let percent = values.first().map_or(0, |&percent| percent.min(100) as u8);

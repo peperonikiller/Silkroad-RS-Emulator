@@ -15,7 +15,7 @@ use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::{hostility, stealth};
+use crate::game::{ground, hostility, stealth};
 use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, extract_skill_debuffs, roll_states};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
@@ -149,14 +149,42 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     if length < 1.0 || length > 3840.0 || range == 0 {
         return None;
     }
-    let end = start + delta * (f32::from(range) / length).min(1.0);
-    if region.is_dungeon() {
+    dash(pos, start + delta * (f32::from(range) / length).min(1.0), nav)
+}
+
+/// Where a straight dash to this point ends, if nothing is in the way.
+fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+    if pos.location().region().is_dungeon() {
         return nav.walk(pos, end, |_| true).map(|height| end.with_y(height));
     }
-    if !nav.clear_segment(start, end, |_| true) {
+    if !nav.clear_segment(pos.location(), end, |_| true) {
         return None;
     }
     Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
+}
+
+/// The charge of the warrior (`tel3`) ends this far from its target.
+const CHARGE_GAP: f32 = 20.0;
+
+/// Where the attacker stands after a charge. None without a charge, next to the
+/// target or with something in the way: then it is a plain blow.
+pub(super) fn charge(skill: &RefSkillData, from: &Position, to: &Position, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+    skill.params.iter().find(|param| matches!(param, SkillParam::Extension { tag, .. } if tag == "tel3"))?;
+    let start = from.location();
+    let delta = to.location().0 - start.0;
+    let length = delta.x.hypot(delta.y);
+    if length <= CHARGE_GAP + 1.0 || from.copy_number() != to.copy_number() {
+        return None;
+    }
+    dash(from, start + delta * ((length - CHARGE_GAP) / length), nav)
+}
+
+pub(super) fn skill_point(place: silkroad_game_base::GlobalPosition) -> SkillPoint {
+    let local = place.to_local();
+    SkillPoint {
+        region: local.0.id(), x: local.1.x.round() as i32,
+        y: local.1.y.round() as i32, z: local.1.z.round() as i32,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -284,7 +312,7 @@ pub(crate) fn handle_action(
     // Both look at the pets of a player: one changes them, the other asks for cargo.
     (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
-    (sight, mut marks, mut strikes): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>),
+    (sight, mut marks, mut strikes, mut plants): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>, MessageWriter<ground::Plant>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -329,6 +357,11 @@ pub(crate) fn handle_action(
             match &cast.effect {
                 Support::Players(c) if stealth::SightEffect::is_mark(c.skill) => {
                     marks.write(stealth::MarkAround { caster: cast.actor, skill: c.skill });
+                },
+                Support::Players(c) if ground::lies(c.skill) => {
+                    if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
+                        plants.write(ground::Plant { planter: EntityReference(cast.actor, identity), skill: c.skill });
+                    }
                 },
                 Support::Players(c) if hostility::strikes_around(c.skill) => {
                     if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
@@ -421,7 +454,7 @@ pub(crate) fn handle_action(
             };
 
             // The client may name the selected monster. These need nobody.
-            let target = if hostility::strikes_around(skill) { &ActionTarget::None } else { target };
+            let target = if hostility::strikes_around(skill) || ground::lies(skill) { &ActionTarget::None } else { target };
 
             // Socket ranks are borrowed only while the granting gear is worn.
             let learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level));
@@ -638,11 +671,7 @@ pub(crate) fn handle_action(
                         } else {
                             position.move_to(dest);
                         }
-                        let local = dest.to_local();
-                        result = ActionType::Teleport { destination: SkillPoint {
-                            region: local.0.id(), x: local.1.x.round() as i32,
-                            y: local.1.y.round() as i32, z: local.1.z.round() as i32,
-                        }};
+                        result = ActionType::Teleport { destination: skill_point(dest) };
                     } else if !skill.is_grass_walk_speed_buff() {
                         if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
                             // Otherwise the next swing of a running attack would end hiding at once.
@@ -699,6 +728,8 @@ pub(crate) fn handle_action(
                         }
                         if stealth::SightEffect::is_mark(skill) {
                             marks.write(stealth::MarkAround { caster: event.player, skill });
+                        } else if ground::lies(skill) {
+                            plants.write(ground::Plant { planter: EntityReference(event.player, caster), skill });
                         } else if hostility::strikes_around(skill) {
                             strikes.write(hostility::Strike { caster: EntityReference(event.player, caster), center: event.player, skill, instance });
                         } else {

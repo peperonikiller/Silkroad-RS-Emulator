@@ -63,7 +63,7 @@ Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
 - `hwir`, more Berserk points while a warlock passive holds.
-- Traps on the ground (Fire Trap, Poison Field), Charge, Temptation, Scorn, Trace and the transformations.
+- Trace (`hntp`) and the transformations (`msch`, `mcap`).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
@@ -111,6 +111,22 @@ Recovery Division (`eshp` with an interval) stays with its cleric. Every five se
 - `abnb` with `st` is the mask of horror (Scream Mask), a link to one member of the party. Whoever hits the bearer from at most 15 metres is stunned with the chance in the data. "Enemies who are weak lose consciousness" is the text of the client. The server has no other test for weakness than the resistance of the attacker.
 - `csmp` is Mana Dry: the state Combustion, which makes the next MP potion wait four seconds longer. Read from the text. It lasts the 30 seconds in the data. The last three numbers, 50 50 5, are unknown.
 - `chcr` and `cmcr`: this percentage of the HP and MP left is gone when the buff runs out. "Buff end" is read, that it counts from what is left is inferred.
+
+### Traps and fields
+
+- The client draws them as objects of their own (`CISkillObj`). Where a spawn has the reference number it reads FFFFFFFF (00DDD15C), then a kind (00DDD185), the skill (00D5A600), the runtime ID and the place (00D363A0). The single spawn packet `3015` has one more byte (00D5A970), the group packet `3019` has not. The server only uses the group packet. All of this is read, and not yet seen in the game.
+- `efr` with origin 3 is a circle around the object. The fire trap (`trap`) goes off when an enemy comes within 5 metres and burns up to five enemies within 7 metres. The nearest takes the full damage and the others 35% less. It is as strong as the wizard is at that moment.
+- The trap lies for 120 seconds. It is gone when the wizard is more than 30 metres away (`lnks`, "beyond a certain distance" in the text), dead, or no longer there.
+- `hide 4 1` hides it. The party of the wizard and whoever detects traps (`dtt` with bit 4) see it. Everybody else does not.
+- The poison field poisons up to five enemies in 10 or 12 metres every three seconds, with the chance in the data. Nothing in the data hides it. It lies for the 30 seconds in the data.
+- A character has one trap and one field. A new one replaces the old one, because the last numbers of `lnks` are 1 on every rank. Inferred.
+- Both hurt monsters, and players only where a free PvP fight allows it. Nothing happens in towns. The damage arrives as a change of HP without a number over the head, because no packet for a hit without an attacker is known.
+
+### Charge, Scorn and Temptation
+
+- Charge (`tel3`) hits and moves the warrior next to the target. The client reads the kind of a result as flags: 1 is damage and 8 is a place (00A211A0). Charge sends both. The warrior stops two metres before the target, a local decision, and stays in place when the way is blocked.
+- Scorn (`hitm`) is a curse. Whoever has it attacks only the rogue, until it runs out, the two are too far apart or they may no longer fight. The text names the effect. How the original carries it out is inferred.
+- Temptation (`ca`) makes an ordinary monster attack the monsters around it for the 30 seconds in the data. Champions, giants and uniques are immune. The text names the effect. The choice of the target is a local decision. The number `BDMD` is unused.
 
 ### When a curse lands
 

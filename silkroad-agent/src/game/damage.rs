@@ -72,6 +72,7 @@ pub(crate) fn handle_damage(
         Without<Recovery>,
     >,
     fighters: super::free_pvp::Fighters,
+    nav: Option<Res<crate::ext::Navmesh>>,
     links: super::links::Carriers,
     collector: Res<SynchronizationCollector>,
     mut entity_died: MessageWriter<EntityDeath>,
@@ -121,6 +122,13 @@ pub(crate) fn handle_damage(
         let source_distance = match (entities.get(damage_event.source.0), entities.get(damage_event.target.0)) {
             (Ok(source), Ok(target)) => source.6.distance_to(target.6),
             _ => f32::INFINITY,
+        };
+        let charge = match (entities.get(damage_event.source.0), entities.get(damage_event.target.0), nav.as_deref()) {
+            (Ok(source), Ok(target), Some(nav)) if !indirect && !secondary && source.8.is_some() =>
+                super::action::charge(damage_event.attack.skill, source.6, target.6, nav)
+                    // As with an obstructed charge, keep the hit without moving the attacker.
+                    .filter(|end| pets.charge_in_range(damage_event.source.0, source.6, end.to_location())),
+            _ => None,
         };
         let mut shares = entities.get(damage_event.target.0).map(|(_, _, _, _, status, ..)| {
             links.of((damage_event.source.0, damage_event.target.0), status, magical, &fighters,
@@ -340,10 +348,22 @@ pub(crate) fn handle_damage(
         } else {
             let mut parts = vec![part];
             parts.append(&mut splash);
-            let kind = ActionType::Attack { damage: DamageContent {
+            let damage = DamageContent {
                 damage_instances: parts[0].damage.len().clamp(1,u8::MAX as usize) as u8,
                 entities:parts,
-            }};
+            };
+            let kind = match charge {
+                Some(place) => {
+                    // The packet moves the attacker for everybody, as with Phantom.
+                    cmd.entity(damage_event.source.0).queue_silenced(move |mut attacker: EntityWorldMut| {
+                        if let Some(mut position) = attacker.get_mut::<Position>() {
+                            position.dash_to(place);
+                        }
+                    });
+                    ActionType::Charge { damage, destination: super::action::skill_point(place) }
+                },
+                None => ActionType::Attack { damage },
+            };
             let instance = damage_event.attack.instance;
             if damage_event.attack.prepared {
                 tracing::info!(
@@ -496,6 +516,7 @@ pub(crate) fn attack_player(
             &mut AgentStateQueue,
             &RandomStroll,
             &Position,
+            Option<&ActiveStatusEffects>,
         ),
         (With<Monster>, Without<Dead>),
     >,
@@ -504,10 +525,10 @@ pub(crate) fn attack_player(
     mut events: MessageReader<DamageReceiveEvent>,
 ) {
     for event in events.read() {
-        let Ok((health, receiver, mut goal, mut state, stroll, place)) = query.get_mut(event.target.0) else {
+        let Ok((health, receiver, mut goal, mut state, stroll, place, status)) = query.get_mut(event.target.0) else {
             continue;
         };
-        if health.is_dead() || stroll.returning {
+        if health.is_dead() || stroll.returning || status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
         }
 

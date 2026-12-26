@@ -87,6 +87,7 @@ mod party_guide;
 pub(crate) mod revival;
 pub(crate) mod prompts;
 pub(crate) mod exchange;
+mod ground;
 mod hawk;
 pub(crate) mod natural_recovery;
 pub(crate) mod potion;
@@ -157,6 +158,7 @@ impl Plugin for GamePlugin {
         titles::install(app);
         stealth::install(app);
         hostility::install(app);
+        ground::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
@@ -204,7 +206,7 @@ impl Plugin for GamePlugin {
                     increase_stats_int,
                     increase_stats_str,
                     visibility_update,
-                    movement_monster.before(AgentSet::Transition),
+                    (hostility::tempted, movement_monster).chain().before(AgentSet::Transition),
                     tick_drop,
                     (note_combat, handle_logout, tick_logout).chain(),
                     handle_action.before(AgentSet::Transition),

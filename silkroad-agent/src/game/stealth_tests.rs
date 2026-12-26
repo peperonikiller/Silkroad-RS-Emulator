@@ -114,6 +114,7 @@ fn world() -> World_ {
     crate::chat::install_for_test(&mut app);
     install(&mut app);
     super::super::hostility::install(&mut app);
+    super::super::ground::install(&mut app);
     World_ { app, _runtime: runtime }
 }
 
@@ -328,7 +329,7 @@ fn chat() -> ChatMessage {
 #[test]
 fn detection_needs_the_kind_the_level_and_the_distance() {
     let detect = |kinds, level, radius| Detection { kinds, level, radius };
-    let hidden = |stealth, invisible, marks| Hidden { levels: [stealth, invisible], marks };
+    let hidden = |stealth, invisible, marks| Hidden { levels: [stealth, invisible, 0], marks, planter: None };
     let far = 100.1f32.powi(2);
     for (hidden, detector, distance, found) in [
         (hidden(5, 0, vec![]), None, 0., false),
@@ -746,7 +747,7 @@ fn packed_detection_potions_find_their_level_and_are_not_wasted() {
             world.app.world_mut().write_message(PlayerInputEvent::new(who.entity, input));
         };
         for (hidden_level, found) in [(level, true), (level + 1, false)] {
-            for kind in KINDS {
+            for kind in [STEALTH, INVISIBLE] {
                 let mut world = world();
                 let (rogue, seeker) = (world.join(ROGUE, 0.), world.join(2, 50.));
                 world.app.world_mut().get_mut::<PlayerInventory>(seeker.entity).unwrap().set_item(slot, potion).unwrap();
@@ -1034,4 +1035,129 @@ fn packed_hiding_ends_a_dance_and_keeps_the_song() {
     for _ in 0..200 { world.step(10); }
     assert!(world.hidden(rogue.entity));
     assert_eq!(world.skills(rogue.entity), [9746, hides.ref_id]);
+}
+
+mod ground {
+    use super::*;
+    use crate::game::ground::{GroundSkill, Plant};
+
+    fn circle(origin: u8, radius: u16, limit: u8, loss: u32) -> SkillParam {
+        SkillParam::AOE { origin, area_type: 1, area_size: radius, unknown_type: limit, val1: loss, val2: 24 }
+    }
+
+    fn trap() -> &'static RefSkillData {
+        Box::leak(Box::new(dummy_skill(SkillType::Action, vec![
+            SkillParam::Duration(120_000),
+            SkillParam::Linked { level: 14, distance: std::num::NonZeroU32::new(300), max_links: 1, damage_share: true },
+            SkillParam::Extension { tag: "trap".into(), values: vec![] },
+            circle(3, 50, 1, 0),
+            SkillParam::Attack { kind: 8, phys: 100, min: 50, max: 60, mag: 0 },
+            circle(1, 70, 5, 35),
+            SkillParam::Burn { max: 40, chance: 100, min: 10 },
+            SkillParam::Invisible { kind: 4, level: 1, unknown: 50 },
+        ])))
+    }
+
+    fn field() -> &'static RefSkillData {
+        Box::leak(Box::new(dummy_skill(SkillType::Action, vec![
+            SkillParam::Duration(30_000),
+            SkillParam::Interval(3_000),
+            circle(3, 100, 5, 0),
+            SkillParam::Poison { unknown: 80, chance: 100, damage: 40 },
+        ])))
+    }
+
+    /// The other worlds here have no ground, so nothing on it has a clear line.
+    fn land() -> World_ {
+        let mut world = world();
+        world.app.insert_resource(Navmesh::flat_for_test(at(0.).location().region()));
+        world
+    }
+
+    impl World_ {
+        fn plant(&mut self, who: Entity, skill: &'static RefSkillData) -> Entity {
+            let planter = EntityReference(who, *self.app.world().get::<GameEntity>(who).unwrap());
+            self.app.world_mut().write_message(Plant { planter, skill });
+            self.step(10);
+            self.step(10);
+            let mut objects = self.app.world_mut().query_filtered::<Entity, With<GroundSkill>>();
+            objects.single(self.app.world()).expect("one of a kind lies on the ground")
+        }
+
+        fn lost(&self, who: Entity) -> u32 {
+            1_000 - self.app.world().get::<Health>(who).unwrap().current_health
+        }
+
+        fn lies(&self, object: Entity) -> bool {
+            self.app.world().get_entity(object).is_ok()
+        }
+    }
+
+    #[test]
+    fn a_fire_trap_is_seen_by_friends_and_detectors_and_burns_whoever_steps_on_it() {
+        let mut world = land();
+        let [wizard, friend, enemy, scout] = [(1, 0.), (2, 200.), (3, 210.), (4, 220.)].map(|(uid, x)| world.join(uid, x));
+        world.app.insert_resource(Parties::for_test(&[wizard.entity, friend.entity], 0));
+        world.buff(scout.entity, &detection("dtt", 4, 1, 0, 1), 7100);
+        world.step(10);
+        for person in [&wizard, &friend, &enemy, &scout] {
+            told(&person.peer);
+        }
+        let object = world.plant(wizard.entity, trap());
+        assert_eq!([&wizard, &friend, &enemy, &scout].map(|who| world.sees(who.entity, object)), [true, true, false, true]);
+        assert!(told(&wizard.peer).iter().any(|line| line.contains("SkillObject")));
+        assert!(!told(&enemy.peer).iter().any(|line| line.contains("SkillObject")));
+
+        // The friend walks over it unharmed.
+        *world.app.world_mut().get_mut::<Position>(friend.entity).unwrap() = at(10.);
+        world.step(10);
+        assert!(world.lies(object));
+        *world.app.world_mut().get_mut::<Position>(enemy.entity).unwrap() = at(10.);
+        world.step(10);
+        world.step(10);
+        assert!(!world.lies(object));
+        assert!(world.lost(enemy.entity) > 0 && world.lost(friend.entity) == 0 && world.lost(wizard.entity) == 0);
+        assert!(world.status(enemy.entity).bad_status.has(silkroad_game_base::BadStatusType::Burn));
+        assert!(told(&wizard.peer).iter().any(|line| line.contains("Despawn")));
+    }
+
+    #[test]
+    fn a_fire_trap_ends_when_replaced_when_its_time_is_up_and_when_the_planter_goes() {
+        let mut world = land();
+        let wizard = world.join(1, 0.);
+        let first = world.plant(wizard.entity, trap());
+        let second = world.plant(wizard.entity, trap());
+        assert!(!world.lies(first) && world.lies(second));
+        *world.app.world_mut().get_mut::<Position>(wizard.entity).unwrap() = at(290.);
+        world.step(10);
+        assert!(world.lies(second));
+        *world.app.world_mut().get_mut::<Position>(wizard.entity).unwrap() = at(310.);
+        world.step(10);
+        assert!(!world.lies(second));
+        let third = world.plant(wizard.entity, trap());
+        world.step(120_000);
+        assert!(!world.lies(third));
+        let fourth = world.plant(wizard.entity, trap());
+        world.app.world_mut().despawn(wizard.entity);
+        world.step(10);
+        assert!(!world.lies(fourth));
+    }
+
+    #[test]
+    fn a_poison_field_poisons_enemies_every_three_seconds() {
+        use silkroad_game_base::BadStatusType::Poison;
+        let mut world = land();
+        let [rogue, enemy, far] = [(1, 0.), (2, 80.), (3, 150.)].map(|(uid, x)| world.join(uid, x));
+        world.step(10);
+        let object = world.plant(rogue.entity, field());
+        assert!(world.sees(enemy.entity, object), "nothing in the data hides it");
+        world.step(2_000);
+        assert!(!world.status(enemy.entity).bad_status.has(Poison));
+        world.step(1_000);
+        assert!([rogue.entity, far.entity].iter().all(|&who| !world.status(who).bad_status.has(Poison)));
+        assert!(world.status(enemy.entity).bad_status.has(Poison));
+        assert!(world.lies(object), "it stays after a victim");
+        world.step(27_000);
+        assert!(!world.lies(object));
+    }
 }
