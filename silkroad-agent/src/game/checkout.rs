@@ -1,6 +1,7 @@
 //! Hold inventory moves, merchant, portable repair and storage replies until all changes commit.
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
+use crate::game::companions::{PetKeeper, PetSale};
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
 use crate::game::chest::Vault;
@@ -127,6 +128,7 @@ pub(in crate::game) struct Draft {
     pub debits: Vec<InventoryOperationResult>,
     /// Stacks that only got smaller. Sent after `debits`.
     pub(in crate::game) amounts: Vec<BagItemUpdate>,
+    pub(super) pet_sale: Option<PetSale>,
     before: u64,
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
@@ -260,6 +262,7 @@ impl Draft {
             progress: None,
             bill: None,
             tax: None,
+            pet_sale: None,
         }
     }
 }
@@ -319,6 +322,7 @@ impl ExpectedItem {
 struct Commit {
     account: i32,
     character: u32,
+    pet_sale: Option<PetSale>,
     before: i64,
     after: u64,
     storage: Option<StorageEdit>,
@@ -382,6 +386,7 @@ impl Commit {
         Some(Self {
             account,
             character,
+            pet_sale: draft.pet_sale,
             before: i64::try_from(draft.before).ok()?,
             after: draft.gold.amount(),
             storage: draft.storage.clone(),
@@ -447,6 +452,12 @@ impl Commit {
             if actual.len() != self.expected.len()
                 || !self.expected.iter().zip(actual).all(|(expected, row)| expected.matches(row))
             {
+                tx.rollback().await?;
+                return Ok(Outcome::Reload);
+            }
+        }
+        if let Some(sale) = self.pet_sale {
+            if !sale.write(&mut tx, self.character as i32).await? {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }
@@ -581,6 +592,7 @@ pub(crate) fn finish(
         Option<&mut AccountChest>,
         Option<&mut GuildStorage>,
     )>,
+    mut keepers: Query<&mut PetKeeper>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut cmd: Commands,
@@ -639,6 +651,11 @@ pub(crate) fn finish(
                 cmd.entity(entity).try_remove::<crate::game::crafting::Crafting>();
             }
             if matches!(result, Outcome::Saved) {
+                if let Some(sale) = draft.pet_sale {
+                    if let Ok(mut keeper) = keepers.get_mut(entity) {
+                        sale.apply(&mut keeper);
+                    }
+                }
                 if let Some(transfer) = draft.storage {
                     if matches!(transfer, StorageEdit::Items { bag_slot: Some(_), .. }) {
                         bag.accept_merchant(draft.inventory);

@@ -424,6 +424,54 @@ fn equipment_followups_atomic_swap_stow_and_retry() {
     });
 }
 
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+async fn final_pet_sale_checks_the_saved_bag_before_retiring_the_pet() -> Result<(), sqlx::Error> {
+    use crate::game::companions::{tests::shop_pet, Companions};
+    let pool = merchant_test_pool().await?;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE character_pets (
+             id bigint PRIMARY KEY, character_id int, scroll_ref int, model_ref int, summoned boolean);
+         CREATE TEMP TABLE character_pet_items (pet_id bigint REFERENCES character_pets ON DELETE CASCADE);
+         INSERT INTO characters VALUES (11,1,NULL,0);
+         INSERT INTO character_items VALUES (11,17,14,0,77,1,NULL);
+         INSERT INTO character_pets VALUES (77,11,14,900,false);
+         INSERT INTO character_pet_items VALUES (77)",
+    ).execute(&pool).await?;
+
+    let (bag, mut keeper) = shop_pet();
+    let mut draft = Draft::new(&bag, GoldPouch::new(0));
+    let active = Companions::default();
+    let reply = merchant::trade(
+        &mut draft, 2003,
+        InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 },
+        Some((Entity::PLACEHOLDER, &keeper, &active)),
+    ).unwrap();
+    assert!(matches!(reply, InventoryOperationResponseData::RemovedByServer { slot: 17, reason: 0 }));
+    assert!(merchant::buyback(&mut draft.inventory, &mut draft.gold, 0).is_err());
+    let plan = Commit::prepare(1, 11, &bag, &mut draft).unwrap();
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM character_pet_items")
+        .fetch_one(&pool).await?, 1);
+    sqlx::raw_sql("DELETE FROM character_pet_items; UPDATE character_pets SET summoned=true")
+        .execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    sqlx::query("UPDATE character_pets SET summoned=false, character_id=12").execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    sqlx::query("UPDATE character_pets SET character_id=11").execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    draft.pet_sale.unwrap().apply(&mut keeper);
+    let scroll = bag.get_item_at(bag.slot_from_raw(17).unwrap()).unwrap();
+    assert!(keeper.resting_scroll(scroll).is_none());
+    let state = sqlx::query_as::<_, (i64, i64, i64)>(
+        "SELECT gold,(SELECT count(*) FROM character_items),(SELECT count(*) FROM character_pets)
+         FROM characters WHERE id=11",
+    ).fetch_one(&pool).await?;
+    assert_eq!(state, (5, 0, 0));
+    Ok(())
+}
+
 async fn merchant_test_pool() -> Result<sqlx::PgPool, sqlx::Error> {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
@@ -440,6 +488,48 @@ async fn merchant_test_pool() -> Result<sqlx::PgPool, sqlx::Error> {
     .execute(&pool)
     .await?;
     Ok(pool)
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn zero_gold_sale_and_buyback_still_commit_and_reject_stale_slots() -> Result<(), sqlx::Error> {
+    let pool = merchant_test_pool().await?;
+    let mut bag = PlayerInventory::for_test(18);
+    let gold = GoldPouch::new(0);
+    let staff = Item {
+        reference: crate::world::packed_test_items().find_id(10960).unwrap(),
+        type_data: ItemTypeData::Equipment { upgrade_level: 2, durability: Some(43) },
+        variance: Some(0),
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+    };
+    bag.set_item(MainInventorySlot::from_raw(17).unwrap(), staff).unwrap();
+    sqlx::query("INSERT INTO characters VALUES (11,1,NULL,0)").execute(&pool).await?;
+    sqlx::query("INSERT INTO character_items VALUES (11,17,10960,2,0,1,43)").execute(&pool).await?;
+
+    let mut sale = Draft::new(&bag, gold);
+    merchant::trade(
+        &mut sale, 2003,
+        InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 },
+        None,
+    ).unwrap();
+    let plan = Commit::prepare(1, 11, &bag, &mut sale).unwrap();
+    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    assert_eq!(sale.gold.amount(), 0);
+
+    let mut restore = Draft::new(&sale.inventory, sale.gold);
+    merchant::buyback(&mut restore.inventory, &mut restore.gold, 0).unwrap();
+    let plan = Commit::prepare(1, 11, &sale.inventory, &mut restore).unwrap();
+    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    let saved = sqlx::query_as::<_, (i64, i32, i16, i32)>(
+        "SELECT gold,item_obj_id,upgrade_level,durability FROM characters c
+         JOIN character_items i ON i.character_id=c.id WHERE c.id=11 AND slot=17",
+    ).fetch_one(&pool).await?;
+    assert_eq!(saved, (0, 10960, 2, 43));
+    Ok(())
 }
 
 #[tokio::test]
@@ -475,6 +565,7 @@ async fn six_sales_middle_buyback_rolls_back_and_retries_once() -> Result<(), sq
         let reply = merchant::trade(
             &mut sale, 2003,
             InventoryOperationRequest::SellItem { slot, amount: 1, npc_unique_id: 42 },
+            None,
         ).unwrap();
         assert!(matches!(reply, InventoryOperationResponseData::SellItem { buyback_slot, .. }
             if buyback_slot == (slot - 16).min(5)));
@@ -764,6 +855,7 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
                 amount: 1,
                 npc_unique_id: 42,
             },
+            None,
         )
         .unwrap();
         assert!(store.start(e, 1, 11, &mut inv, sale, Receipt::Trade(reply)).is_ok());

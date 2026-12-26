@@ -286,6 +286,10 @@ impl PetKeeper {
         self.pets.get_mut(&id)
     }
 
+    pub(super) fn retire(&mut self, id: u64) {
+        self.pets.remove(&id);
+    }
+
     pub(super) fn clear_called_transport(&mut self) {
         self.pets.remove(&super::summons::CALLED);
     }
