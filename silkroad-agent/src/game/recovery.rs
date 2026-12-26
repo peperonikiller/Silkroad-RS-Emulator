@@ -478,6 +478,7 @@ pub(crate) fn begin_recovery(
     navmesh: Res<Navmesh>,
     time: Res<Time<Real>>,
     risen: Query<Entity, With<super::boosters::Risen>>,
+    wars: Option<Res<super::fortress::war::Wars>>,
     mut commands: Commands,
 ) {
     use super::revival::{Restore, RevivalEffect};
@@ -498,7 +499,10 @@ pub(crate) fn begin_recovery(
         }else if risen.contains(entity) && answer.is_none() {
             (true,super::boosters::RISEN)
         }else{continue};
-        let destination = if present {
+        let siege = wars.as_ref().filter(|_| req.is_some()).and_then(|wars| wars.way_out(position, &navmesh));
+        let destination = if let Some(gate) = siege {
+            gate
+        } else if present {
             *position
         } else {
             let Some(point) = player_return_point(player.character.race, player.return_teleport_id, &navmesh) else {

@@ -279,7 +279,8 @@ pub(crate) fn apply_goal(
                 }
                 let range = AttackSkill::get_range_for_attack(skill, weapon.map(|item| item.reference))
                     + status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference)))
-                    + crate::game::training::reach(status, skill) + 15.0;
+                    + crate::game::training::reach(status, skill) + 15.0
+                    + fighters.structure(args.target).map_or(0.0, |structure| structure.bulk());
                 let range_squared = range.pow(2);
                 let range_to_target = position.distance_to(target_pos);
                 if range_to_target.is_infinite() {

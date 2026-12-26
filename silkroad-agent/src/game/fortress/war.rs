@@ -1,0 +1,722 @@
+//! The course of a war: its clock, the seal, the conquest, who is inside and
+//! who has to leave. `campaign` stores what must survive a restart.
+use super::campaign;
+use super::catalog::{self, Fortress};
+use super::structures::{self, Kind, Seal, Structure, DEFENDERS};
+use super::{Fortresses, Greeted, Holding, Snapshot};
+use crate::agent::goal::GoalTracker;
+use crate::agent::state::AgentStateQueue;
+use crate::chat::guild::Directory;
+use crate::comp::damage::DamageReceiver;
+use crate::comp::inventory::PlayerInventory;
+use crate::comp::net::Client;
+use crate::comp::player::{PendingReturnScroll, Player};
+use crate::comp::pos::Position;
+use crate::comp::visibility::Visibility;
+use crate::comp::{GameEntity, Health};
+use crate::config::{FortressConfig, GameConfig};
+use crate::ext::{DbPool, EntityIdPool, Navmesh};
+use crate::game::contest::{ContestKind, Contests, Side};
+use crate::game::events::schedule::{self, Opening};
+use crate::game::jobs::side_of;
+use crate::game::recovery::{start_teleport, Recovery, ReturnPointSave};
+#[cfg(not(test))]
+use crate::game::recovery::{gate_position, player_return_point};
+use crate::game::revival::{Restore, RevivalEffect};
+use crate::server_plugin::ServerId;
+use crate::tasks::TaskCreator;
+use crate::world::EntityLookup;
+use bevy::prelude::*;
+use chrono::{Duration as Span, NaiveDateTime};
+use silkroad_game_base::SpawningState;
+use silkroad_protocol::fortress::{codes, FortressNews, APPLICATION_PERIOD, TAX_PERIOD, WAR_PERIOD};
+use silkroad_protocol::spawn::STRUCTURE_DESTROYED;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+
+/// The countdown of the client (00DE8BD8).
+const SEAL: Span = Span::seconds(180);
+/// `UIIT_MSG_FORT_ETC_ERR_CANT_ENTER_5MINBEFORE`.
+const LOCKED: Span = Span::minutes(5);
+const RETRY: Span = Span::seconds(5);
+/// Guilds arrive a moment after the player.
+const STRAY: Span = Span::seconds(5);
+
+type Answer<T> = Receiver<Option<T>>;
+
+/// Something the database has to do, again until it answers.
+struct Errand<T> {
+    answer: Option<Answer<T>>,
+    again: Option<NaiveDateTime>,
+}
+
+impl<T> Default for Errand<T> {
+    fn default() -> Self {
+        Self { answer: None, again: None }
+    }
+}
+
+impl<T> Errand<T> {
+    fn poll(&mut self, now: NaiveDateTime, send: impl FnOnce() -> Answer<T>) -> Option<T> {
+        if let Some(answer) = &mut self.answer {
+            match answer.try_recv() {
+                Err(TryRecvError::Empty) => return None,
+                Ok(Some(value)) => return Some(value),
+                _ => (self.answer, self.again) = (None, Some(now + RETRY)),
+            }
+        }
+        // A clock that went back must not keep it waiting.
+        if self.again.is_none_or(|again| now >= again || again - now > RETRY) {
+            self.answer = Some(send());
+        }
+        None
+    }
+}
+
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Peace,
+    /// The war is due and must be stored before it begins.
+    Opening(Opening, Errand<Snapshot>),
+    Running(Opening),
+    /// The fight is over. The owners must be stored.
+    Closing(Opening, Errand<Snapshot>),
+}
+
+/// Who has to leave at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sweep {
+    /// Everybody but the guild that holds the fortress goes to the town.
+    Begin,
+    /// Everybody but the new holder and its allies goes to the field.
+    Conquest,
+    /// Everybody but the holder and its allies goes to the town.
+    End,
+}
+
+struct Front {
+    /// When the heart can be attacked.
+    seal: Option<NaiveDateTime>,
+    /// Until then only the defenders enter.
+    locked: Option<NaiveDateTime>,
+    tally: Tally,
+    conquest: Option<(Vec<u32>, Errand<(Option<u32>, Snapshot)>)>,
+    people: usize,
+    /// Admitted since `people` was counted.
+    arriving: AtomicUsize,
+}
+
+impl Front {
+    fn new() -> Self {
+        Self {
+            seal: None,
+            locked: None,
+            tally: Tally::default(),
+            conquest: None,
+            people: 0,
+            arriving: AtomicUsize::new(0),
+        }
+    }
+}
+
+/// Damage on the heart by guild.
+#[derive(Default)]
+struct Tally {
+    /// What each attacker had done when it was counted last, and its guild.
+    /// Object numbers are never used twice.
+    attackers: HashMap<u32, (u64, Option<u32>)>,
+    /// Guild to damage and the count at which it got there.
+    guilds: BTreeMap<u32, (u64, u64)>,
+    counts: u64,
+}
+
+impl Tally {
+    fn count(&mut self, attacker: u32, total: u64, guild: Option<u32>) {
+        let (before, last) = self.attackers.entry(attacker).or_default();
+        *last = guild.or(*last);
+        let gained = total.saturating_sub(*before);
+        *before = total;
+        if let Some(guild) = last.filter(|_| gained > 0) {
+            self.counts += 1;
+            let sum = self.guilds.entry(guild).or_default();
+            *sum = (sum.0 + gained, self.counts);
+        }
+    }
+
+    /// The most damage first. Of equal guilds the one that had it earlier.
+    fn ranking(&self) -> Vec<u32> {
+        let mut guilds: Vec<_> = self.guilds.iter().collect();
+        guilds.sort_by_key(|(_, (damage, at))| (std::cmp::Reverse(*damage), *at));
+        guilds.into_iter().map(|(guild, _)| *guild).collect()
+    }
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Wars {
+    phase: Phase,
+    fronts: BTreeMap<u32, Front>,
+    sweeps: BTreeMap<u32, Sweep>,
+    seen: Option<NaiveDateTime>,
+    /// The beginning of the last war that is over.
+    over: Option<NaiveDateTime>,
+    #[cfg(test)]
+    pub(super) clock: Option<NaiveDateTime>,
+}
+
+impl Wars {
+    pub(super) fn now(&self) -> NaiveDateTime {
+        #[cfg(test)]
+        if let Some(clock) = self.clock {
+            return clock;
+        }
+        schedule::now()
+    }
+
+    /// Whether the fight for this fortress goes on.
+    pub(super) fn rages(&self, fortress: u32) -> bool {
+        matches!(self.phase, Phase::Running(_)) && self.fronts.contains_key(&fortress)
+    }
+
+    fn front(&self, fortress: u32) -> Option<&Front> {
+        self.fronts.get(&fortress).filter(|_| self.rages(fortress))
+    }
+
+    /// From the due time until the owners are stored.
+    fn busy(&self) -> bool {
+        !matches!(self.phase, Phase::Peace)
+    }
+
+    /// From the due time until the owner is stored.
+    pub(super) fn settling(&self, fortress: u32) -> bool {
+        self.busy() && self.fronts.contains_key(&fortress)
+    }
+
+    /// The time in which guilds can apply for the next war.
+    pub(super) fn applications(&self, settings: &FortressConfig) -> Option<Opening> {
+        let next = settings.schedule.next(self.now()).filter(|_| !settings.fortresses.is_empty())?;
+        let start = settings.schedule.previous(next.start).map_or(next.start - Span::days(7), |last| last.end);
+        let end = next.start - Span::minutes(settings.application_ends_minutes.into());
+        Some(Opening { start: start.min(end), end })
+    }
+
+    pub(super) fn takes_applications(&self, settings: &FortressConfig) -> bool {
+        let now = self.now();
+        !self.busy() && self.applications(settings).is_some_and(|time| time.start <= now && now < time.end)
+    }
+
+    /// The bits of the list at login. Taxes can always be managed.
+    pub(super) fn state(&self, settings: &FortressConfig) -> u8 {
+        let war = if matches!(self.phase, Phase::Running(_)) { WAR_PERIOD } else { 0 };
+        let time = if self.takes_applications(settings) { APPLICATION_PERIOD } else { 0 };
+        TAX_PERIOD | war | time
+    }
+
+    /// Seconds until an attacker may enter and until the heart may be attacked.
+    pub(super) fn countdowns(&self, fortress: u32) -> (Option<u32>, Option<u32>) {
+        let now = self.now();
+        let left = |end: Option<NaiveDateTime>| {
+            end.map(|end| (end - now).num_seconds()).filter(|left| *left > 0).map(|left| left as u32)
+        };
+        self.front(fortress).map_or((None, None), |front| (left(front.locked), left(front.seal)))
+    }
+
+    /// `None` while there is no war. `side` is the one of the traveller.
+    pub(super) fn entry(&self, fortress: &Fortress, side: Option<u64>) -> Option<Result<(), u16>> {
+        let front = self.front(fortress.id)?;
+        Some(match side {
+            None => Err(codes::GATE_NOT_IN_WAR),
+            Some(side) if side != DEFENDERS && front.locked.is_some_and(|end| self.now() < end) => {
+                Err(codes::GATE_FIVE_MINUTES)
+            },
+            // The client has no text for a full fortress.
+            _ if front.people + front.arriving.load(Ordering::Relaxed) >= fortress.people => {
+                Err(codes::GATE_NOT_IN_WAR)
+            },
+            _ => {
+                front.arriving.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            },
+        })
+    }
+
+    /// Where the dead of a war get up.
+    pub(crate) fn way_out(&self, position: &Position, navmesh: &Navmesh) -> Option<Position> {
+        let fortress = catalog::at(position.location().region())?;
+        self.front(fortress.id)?;
+        field(fortress, navmesh)
+    }
+
+    #[cfg(test)]
+    pub(super) fn rage_for_test(&mut self, fortress: u32) {
+        let now = self.now();
+        self.phase = Phase::Running(Opening { start: now, end: now + Span::hours(2) });
+        self.fronts.insert(fortress, Front::new());
+    }
+
+    #[cfg(test)]
+    pub(super) fn crowd_for_test(&mut self, fortress: u32, people: usize) {
+        self.fronts.get_mut(&fortress).unwrap().people = people;
+    }
+}
+
+#[cfg(not(test))]
+fn field(fortress: &Fortress, navmesh: &Navmesh) -> Option<Position> {
+    gate_position(fortress.field_gate(), navmesh)
+}
+
+#[cfg(not(test))]
+fn home(player: &Player, navmesh: &Navmesh) -> Option<Position> {
+    player_return_point(player.character.race, player.return_teleport_id, navmesh)
+}
+
+/// The tests have no game data.
+#[cfg(test)]
+use tests::{field, home};
+
+/// What the clock says between two ticks. Nothing is told late: neither what
+/// passed before the server started nor what a clock that jumped went over.
+fn notices(last: NaiveDateTime, now: NaiveDateTime, settings: &FortressConfig, war: Option<Opening>) -> Vec<FortressNews> {
+    if now <= last || now - last > Span::minutes(1) || settings.fortresses.is_empty() {
+        return Vec::new();
+    }
+    let passed = |at: NaiveDateTime| last < at && at <= now;
+    let mut news = Vec::new();
+    if let Some(next) = settings.schedule.next(last) {
+        if passed(next.start - Span::minutes(settings.application_ends_minutes.into())) {
+            news.push(FortressNews::ApplicationEnds);
+        }
+        if passed(next.start - Span::minutes(30)) {
+            news.push(FortressNews::WarSoon);
+        }
+    }
+    if let Some(war) = war {
+        for (minutes, text) in [
+            (30, FortressNews::WarEndsIn30),
+            (20, FortressNews::WarEndsIn20),
+            (10, FortressNews::WarEndsIn10),
+            (1, FortressNews::WarEndsIn1),
+        ] {
+            let at = war.end - Span::minutes(minutes);
+            if passed(at) && at > war.start {
+                news.push(text);
+            }
+        }
+    }
+    news
+}
+
+fn new_owner(fortress: u32, holding: &Holding) -> FortressNews {
+    FortressNews::NewOwner {
+        fortress,
+        guild: holding.name.clone(),
+        master: holding.master.clone(),
+        introduction: holding.introduction.clone(),
+        guild_id: holding.guild,
+        crest: 0,
+        alliance: holding.alliance,
+        alliance_crest: 0,
+    }
+}
+
+type Building = (Entity, &'static GameEntity, &'static mut Structure, &'static Health, &'static DamageReceiver);
+
+/// Runs the clock and everything that the structures decide.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run(
+    mut wars: ResMut<Wars>,
+    mut fortresses: ResMut<Fortresses>,
+    settings: Res<GameConfig>,
+    server: Res<ServerId>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+    directory: Res<Directory>,
+    lookup: Option<Res<EntityLookup>>,
+    players: Query<(&Client, &Player, &Position), With<Greeted>>,
+    mut buildings: Query<Building>,
+    mut ids: ResMut<EntityIdPool>,
+    mut commands: Commands,
+) {
+    let wars = &mut *wars;
+    let now = wars.now();
+    let settings = &settings.fortress;
+    let mut told: Vec<(Option<u32>, FortressNews)> = Vec::new();
+    let running = match wars.phase {
+        Phase::Running(opening) => Some(opening),
+        _ => None,
+    };
+    if let Some(last) = wars.seen.replace(now) {
+        told.extend(notices(last, now, settings, running).into_iter().map(|news| (None, news)));
+    }
+    if fortresses.owned.is_none() {
+        // Nobody can tell yet who owns what.
+        return;
+    }
+    fight(wars, now, &directory, lookup.as_deref(), &mut buildings, &mut told);
+    conquests(wars, now, &mut fortresses, (server.0, &tasks, &pool), &buildings, &mut ids, &mut commands, &mut told);
+
+    wars.phase = match std::mem::take(&mut wars.phase) {
+        Phase::Peace => match settings.schedule.current(now) {
+            Some(opening) if wars.over != Some(opening.start) && !settings.fortresses.is_empty() => {
+                Phase::Opening(opening, Errand::default())
+            },
+            _ => Phase::Peace,
+        },
+        Phase::Opening(opening, _) if now >= opening.end => {
+            tracing::error!("The database did not answer for a whole fortress war, so there was none");
+            wars.over = Some(opening.start);
+            Phase::Peace
+        },
+        Phase::Opening(opening, mut errand) => {
+            let fortress: Vec<_> = settings.fortresses.iter().map(|name| *name as u32).collect();
+            let begun = errand.poll(now, || {
+                let (pool, places) = ((**pool).clone(), fortress.clone());
+                let begin = campaign::begin(pool, server.0, places, opening);
+                tasks.create_task(async move { report(begin.await) })
+            });
+            match begun {
+                Some(snapshot) => {
+                    fortresses.adopt(snapshot);
+                    for id in fortress {
+                        wars.fronts.insert(id, Front::new());
+                        wars.sweeps.insert(id, Sweep::Begin);
+                        structures::raise(id, &mut ids, &mut commands);
+                    }
+                    tracing::info!(?opening, "Fortress war begins");
+                    told.push((None, FortressNews::WarBegins));
+                    Phase::Running(opening)
+                },
+                None => Phase::Opening(opening, errand),
+            }
+        },
+        // The clock can also be set back to before the war.
+        Phase::Running(opening) if now >= opening.end || now < opening.start => {
+            for (building, ..) in &buildings {
+                commands.entity(building).despawn();
+            }
+            tracing::info!(?opening, "Fortress war ends");
+            told.push((None, FortressNews::WarEnds));
+            Phase::Closing(opening, Errand::default())
+        },
+        Phase::Running(opening) => Phase::Running(opening),
+        // A heart that fell in the last moment counts.
+        Phase::Closing(opening, errand) if wars.fronts.values().any(|front| front.conquest.is_some()) => {
+            Phase::Closing(opening, errand)
+        },
+        Phase::Closing(opening, mut errand) => {
+            let stored = errand.poll(now, || {
+                let finish = campaign::finish((**pool).clone(), server.0, wars.fronts.keys().copied().collect());
+                tasks.create_task(async move { report(finish.await) })
+            });
+            match stored {
+                Some(snapshot) => {
+                    fortresses.adopt(snapshot);
+                    wars.sweeps = wars.fronts.keys().map(|id| (*id, Sweep::End)).collect();
+                    wars.fronts.clear();
+                    wars.over = Some(opening.start);
+                    if settings.schedule.next(now).is_some() {
+                        told.push((None, FortressNews::ApplicationBegins));
+                    }
+                    Phase::Peace
+                },
+                None => Phase::Closing(opening, errand),
+            }
+        },
+    };
+
+    for (client, player, position) in &players {
+        if player.character.state != SpawningState::Finished {
+            continue;
+        }
+        let inside = catalog::at(position.location().region()).map(|fortress| fortress.id);
+        for (_, news) in told.iter().filter(|(place, _)| place.is_none() || *place == inside) {
+            client.send(news.clone());
+        }
+    }
+}
+
+fn report<T>(result: Result<T, sqlx::Error>) -> Option<T> {
+    result.inspect_err(|error| tracing::error!(%error, "Fortress war not stored, trying again")).ok()
+}
+
+/// Damage, fallen structures and the seal.
+fn fight(
+    wars: &mut Wars,
+    now: NaiveDateTime,
+    directory: &Directory,
+    lookup: Option<&EntityLookup>,
+    buildings: &mut Query<Building>,
+    told: &mut Vec<(Option<u32>, FortressNews)>,
+) {
+    if !matches!(wars.phase, Phase::Running(_)) {
+        return;
+    }
+    for (&fortress, front) in wars.fronts.iter_mut().filter(|(_, front)| front.conquest.is_none()) {
+        let mut towers = 0;
+        for (_, entity, mut structure, health, damage) in buildings.iter_mut() {
+            if structure.fortress != fortress {
+                continue;
+            }
+            if structure.kind == Kind::Heart {
+                let mut attackers: Vec<_> = damage.all_attackers().collect();
+                attackers.sort_unstable();
+                for attacker in attackers {
+                    let player = lookup.and_then(|lookup| lookup.get_entity_for_id(attacker));
+                    let guild = player.and_then(|player| directory.0.get(&player)).map(|guild| guild.0);
+                    front.tally.count(attacker, damage.total_damage_of(attacker), guild);
+                }
+            }
+            if health.is_dead() && structure.stands() {
+                structure.state = STRUCTURE_DESTROYED;
+                let (unique_id, id) = (entity.unique_id, structure.id);
+                let news = FortressNews::Structure { fortress, unique_id, structure: id, state: structure.state };
+                told.push((Some(fortress), news));
+                if structure.kind == Kind::Heart {
+                    front.conquest = Some((front.tally.ranking(), Errand::default()));
+                }
+            }
+            towers += usize::from(structure.kind == Kind::Tower && structure.stands());
+        }
+        let seal = match front.seal {
+            None if towers > 0 => Seal::Towers,
+            None => {
+                // The structures of a new war appear one tick later.
+                if buildings.iter().any(|(_, _, structure, ..)| structure.fortress == fortress) {
+                    front.seal = Some(now + SEAL);
+                    told.push((Some(fortress), FortressNews::SealBroken { fortress }));
+                }
+                Seal::Breaking
+            },
+            Some(end) if now < end => Seal::Breaking,
+            Some(_) => Seal::Broken,
+        };
+        for (_, _, mut structure, ..) in buildings.iter_mut() {
+            if structure.fortress == fortress && structure.kind == Kind::Heart && structure.seal != seal {
+                structure.seal = seal;
+            }
+        }
+    }
+}
+
+/// Stores who took a fortress. Then the fight begins anew.
+#[allow(clippy::too_many_arguments)]
+fn conquests(
+    wars: &mut Wars,
+    now: NaiveDateTime,
+    fortresses: &mut Fortresses,
+    (server, tasks, pool): (u16, &TaskCreator, &DbPool),
+    buildings: &Query<Building>,
+    ids: &mut EntityIdPool,
+    commands: &mut Commands,
+    told: &mut Vec<(Option<u32>, FortressNews)>,
+) {
+    let running = matches!(wars.phase, Phase::Running(_));
+    for (&fortress, front) in &mut wars.fronts {
+        let Some((ranking, errand)) = &mut front.conquest else { continue };
+        let stored = errand.poll(now, || {
+            let conquer = campaign::conquer((**pool).clone(), server, fortress, ranking.clone());
+            tasks.create_task(async move { report(conquer.await) })
+        });
+        let Some((winner, snapshot)) = stored else { continue };
+        fortresses.adopt(snapshot);
+        let people = front.people;
+        *front = Front { people, ..Front::new() };
+        if let Some(holding) = fortresses.holder(fortress).filter(|_| winner.is_some()) {
+            tracing::info!(fortress, ?winner, "Fortress taken");
+            told.push((None, new_owner(fortress, holding)));
+            front.locked = Some(now + LOCKED);
+            wars.sweeps.insert(fortress, Sweep::Conquest);
+        }
+        if running {
+            for (building, _, structure, ..) in buildings {
+                if structure.fortress == fortress {
+                    commands.entity(building).despawn();
+                }
+            }
+            structures::raise(fortress, ids, commands);
+        }
+    }
+}
+
+/// On everybody inside a fortress.
+#[derive(Component, Clone, PartialEq, Debug)]
+pub(super) struct Visitor {
+    fortress: u32,
+    /// The guilds that defend, as this client knows them.
+    defenders: Option<Vec<u32>>,
+    stray: Option<NaiveDateTime>,
+}
+
+/// Has to leave as soon as it is possible.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Evicted {
+    Town,
+    Field,
+}
+
+type Person = (
+    Entity,
+    &'static Client,
+    &'static Player,
+    &'static Position,
+    Option<&'static PlayerInventory>,
+    &'static mut Contests,
+    Option<&'static Recovery>,
+    Has<Greeted>,
+    Option<&'static Visitor>,
+    Has<Evicted>,
+);
+
+/// Sides, places and the people who have no business inside.
+pub(super) fn people(
+    mut wars: ResMut<Wars>,
+    fortresses: Res<Fortresses>,
+    directory: Res<Directory>,
+    settings: Res<GameConfig>,
+    mut players: Query<Person>,
+    buildings: Query<(&Structure, &GameEntity, &Health)>,
+    mut commands: Commands,
+) {
+    let now = wars.now();
+    let mut crowds = HashMap::<u32, usize>::new();
+    let place_of = |position: &Position| {
+        catalog::at(position.location().region()).map(|fortress| fortress.id).filter(|id| settings.fortress.takes_part(*id))
+    };
+    for (entity, client, player, position, bag, mut contests, recovery, greeted, visitor, evicted) in &mut players {
+        // Whoever is on the way has a place already.
+        let destination = recovery.and_then(Recovery::destination);
+        let place = place_of(destination.as_ref().unwrap_or(position));
+        if let Some(place) = place {
+            *crowds.entry(place).or_default() += 1;
+        }
+        let here = place.filter(|_| recovery.is_none() && player.character.state == SpawningState::Finished);
+        let Some(fortress) = here else {
+            contests.leave_all(ContestKind::Fortress);
+            if visitor.is_some() || evicted {
+                commands.entity(entity).try_remove::<(Visitor, Evicted)>();
+            }
+            continue;
+        };
+        let guild = directory.0.get(&entity).map(|guild| guild.0);
+        let rages = wars.rages(fortress);
+        let plain = !bag.is_some_and(|bag| side_of(bag).is_some());
+        let side = guild.filter(|_| rages && plain).and_then(|guild| fortresses.side(fortress, guild));
+        match side {
+            Some(side) => contests.join(Side { kind: ContestKind::Fortress, id: fortress.into(), side }),
+            None => contests.leave_all(ContestKind::Fortress),
+        }
+        let holds = |allies: bool| {
+            let holder = fortresses.holder(fortress);
+            guild.zip(holder).is_some_and(|(guild, holder)| holder.guild == guild || allies && holder.admits(guild))
+        };
+        let locked = wars.front(fortress).and_then(|front| front.locked).is_some_and(|end| now < end);
+        let mut next = Visitor {
+            fortress,
+            defenders: None,
+            stray: visitor.filter(|visitor| visitor.fortress == fortress).and_then(|visitor| visitor.stray),
+        };
+        let mut way = match wars.sweeps.get(&fortress) {
+            Some(Sweep::Begin) if !holds(false) => Some(Evicted::Town),
+            Some(Sweep::Conquest) if side != Some(DEFENDERS) => Some(Evicted::Field),
+            Some(Sweep::End) if !holds(true) => Some(Evicted::Town),
+            _ => None,
+        };
+        if side.is_some_and(|side| side != DEFENDERS) && locked {
+            way = way.or(Some(Evicted::Field));
+        }
+        // An unknown owner is no reason to send anybody away.
+        let stranger = if rages { side.is_none() } else { fortresses.owned.is_some() && !wars.busy() && !holds(true) };
+        if stranger {
+            let since = *next.stray.get_or_insert(now);
+            if now >= since + STRAY {
+                way = way.or(Some(Evicted::Town));
+            }
+        } else {
+            next.stray = None;
+        }
+        if let Some(way) = way.filter(|_| !evicted && !player.character.gm) {
+            commands.entity(entity).try_insert(way);
+        }
+        if greeted && rages {
+            let defenders = fortresses.defenders(fortress);
+            let known = visitor.filter(|visitor| visitor.fortress == fortress).and_then(|v| v.defenders.as_ref());
+            if known != Some(&defenders) {
+                client.send(FortressNews::Defenders { fortress, guilds: defenders.clone() });
+                let mut rows: Vec<_> = buildings
+                    .iter()
+                    .filter(|(structure, ..)| structure.fortress == fortress)
+                    .map(|(structure, entity, health)| structures::row(structure, entity, health))
+                    .collect();
+                rows.sort_by_key(|row| row.structure);
+                client.send(FortressNews::Structures { fortress, structures: rows });
+            }
+            next.defenders = Some(defenders);
+        }
+        if visitor != Some(&next) {
+            commands.entity(entity).try_insert(next);
+        }
+    }
+    let wars = &mut *wars;
+    wars.sweeps.clear();
+    for (fortress, front) in &mut wars.fronts {
+        front.people = crowds.get(fortress).copied().unwrap_or(0);
+        *front.arriving.get_mut() = 0;
+    }
+}
+
+type Leaver = (
+    Entity,
+    &'static Client,
+    &'static mut Player,
+    &'static Position,
+    &'static Health,
+    Option<&'static PlayerInventory>,
+    &'static mut Visibility,
+    &'static mut GoalTracker,
+    &'static mut AgentStateQueue,
+    &'static Evicted,
+);
+
+const ALIVE: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), followup: None };
+
+/// Everybody who has to leave goes, dead or alive.
+pub(super) fn evict(
+    mut players: Query<Leaver, (Without<Recovery>, Without<ReturnPointSave>)>,
+    navmesh: Res<Navmesh>,
+    settings: Res<GameConfig>,
+    time: Res<Time<Real>>,
+    mut commands: Commands,
+) {
+    for (entity, client, mut player, position, health, bag, mut visibility, mut goals, mut queue, way) in &mut players {
+        // A payment ends within seconds. A trade between players ends with the teleport.
+        if player.character.state != SpawningState::Finished || bag.is_some_and(|bag| bag.quest_pending) {
+            continue;
+        }
+        let field = || {
+            let fortress = catalog::at(position.location().region()).filter(|_| *way == Evicted::Field)?;
+            field(fortress, &navmesh)
+        };
+        let town = || home(&player, &navmesh);
+        let Some(destination) = field().or_else(town) else { continue };
+        let deadline = time.elapsed() + Duration::from_secs(settings.client_timeout.into());
+        commands.entity(entity).try_remove::<(PendingReturnScroll, Evicted, Visitor)>();
+        start_teleport(
+            entity,
+            client,
+            &mut player,
+            &mut visibility,
+            &mut goals,
+            &mut queue,
+            destination,
+            health.is_dead().then_some(ALIVE),
+            deadline,
+            &mut commands,
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "war_tests.rs"]
+mod tests;

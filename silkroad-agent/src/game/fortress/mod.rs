@@ -1,9 +1,10 @@
-//! Fortresses: who owns them (385F), returning to the own one (705D), the gates
-//! and the taxes at the manager (705E). There is no war yet.
+//! Fortresses: who owns them (385F), returning to the own one (705D), the gates,
+//! the taxes at the manager, the application at the official and the pulley of a
+//! gate (705E). `war` runs the war itself.
 //! See docs/systems/fortress-war.md.
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
-use crate::chat::guild::Directory;
+use crate::chat::guild::{Directory, Queue};
 use crate::chat::limits::Throttle;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
@@ -14,11 +15,12 @@ use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Health};
-use crate::config::GameConfig;
+use crate::config::{FortressConfig, GameConfig};
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::{DbPool, Navmesh};
 use crate::game::arena::Contestant;
 use crate::game::companions::PetKeeper;
+use crate::game::events::schedule::Opening;
 use crate::game::jobs::side_of;
 use crate::game::recovery::{gate_position, start_scroll_teleport, Recovery, ReturnPointSave};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
@@ -28,16 +30,21 @@ use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use chrono::{Datelike, NaiveDateTime, Timelike};
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::fortress::*;
 use silkroad_protocol::inventory::InventoryOperationError;
+use silkroad_protocol::spawn::STRUCTURE_OPEN;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 use store::{Order, Settled};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+mod campaign;
 pub(crate) mod catalog;
 mod store;
+pub(crate) mod structures;
+pub(crate) mod war;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +62,7 @@ pub(super) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.fortress_war;
     app.init_resource::<Fortresses>()
         .init_resource::<Work>()
+        .init_resource::<war::Wars>()
         .add_message::<PlayerInputEvent<FortressReturn>>()
         .add_message::<PlayerInputEvent<ManageRequest>>()
         .add_systems(
@@ -63,6 +71,14 @@ pub(super) fn install(app: &mut App) {
                 .chain()
                 .after(super::inventory::handle_inventory_input)
                 .after(super::recovery::begin_gate_travel)
+                .run_if(enabled),
+        )
+        .add_systems(
+            Update,
+            (war::run, war::people, war::evict, structures::doors)
+                .chain()
+                .after(return_home)
+                .after(super::damage::handle_damage)
                 .run_if(enabled),
         )
         .add_systems(PostUpdate, greet.after(super::join::load_finished).run_if(enabled));
@@ -76,6 +92,38 @@ pub(crate) fn npc_options(code: &str) -> u64 {
     } else {
         0
     }
+}
+
+/// The menus of the war. Only fortresses that take part have them.
+pub(crate) fn war_options(npc: u32, code: &str, settings: &FortressConfig) -> u64 {
+    let has = |fortress: Option<&catalog::Fortress>| fortress.is_some_and(|fortress| settings.takes_part(fortress.id));
+    if has(catalog::official(npc)) {
+        1 << NPC_MENU_BIT_OFFICIAL
+    } else if has(catalog::of_pulley(code)) {
+        1 << NPC_MENU_BIT_PULLEY
+    } else {
+        0
+    }
+}
+
+/// A guild that applied for the next war, or for the one that runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Applicant {
+    guild: u32,
+    fortress: u32,
+    side: WarSide,
+    /// 0 for none.
+    alliance: u32,
+}
+
+/// What the database knows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Snapshot {
+    owned: BTreeMap<u32, Holding>,
+    /// Fortresses that were taken in the war that runs. `None` if the guild
+    /// that took one is gone.
+    taken: BTreeMap<u32, Option<Holding>>,
+    applicants: Vec<Applicant>,
 }
 
 /// The guild that owns a fortress.
@@ -101,11 +149,70 @@ impl Holding {
 pub(crate) struct Fortresses {
     /// `None` until the first read. Fortresses without an owner are missing.
     owned: Option<BTreeMap<u32, Holding>>,
-    reading: Option<Receiver<Option<BTreeMap<u32, Holding>>>>,
+    taken: BTreeMap<u32, Option<Holding>>,
+    applicants: Vec<Applicant>,
+    reading: Option<Receiver<Option<Snapshot>>>,
     next: Duration,
 }
 
 impl Fortresses {
+    fn adopt(&mut self, snapshot: Snapshot) {
+        // A read that is under way may still have the old values.
+        self.reading = None;
+        self.owned = Some(snapshot.owned);
+        self.taken = snapshot.taken;
+        self.applicants = snapshot.applicants;
+    }
+
+    /// Who holds the fortress now. In a war that can be somebody else than the
+    /// owner, who keeps the taxes and the manager until the end.
+    fn holder(&self, fortress: u32) -> Option<&Holding> {
+        match self.taken.get(&fortress) {
+            Some(holding) => holding.as_ref(),
+            None => self.holding(fortress),
+        }
+    }
+
+    /// The guilds in the war for a fortress and their alliances. Guilds that
+    /// applied to defend need an alliance with the owner or the holder.
+    fn fighting(&self, fortress: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let (owner, holder) = (self.holding(fortress), self.holder(fortress));
+        let friend = move |guild| [owner, holder].into_iter().flatten().any(|holding| holding.admits(guild));
+        let applicants = self
+            .applicants
+            .iter()
+            .filter(move |one| one.fortress == fortress && (one.side == WarSide::Siege || friend(one.guild)))
+            .map(|one| (one.guild, one.alliance));
+        [owner, holder].into_iter().flatten().map(|holding| (holding.guild, holding.alliance)).chain(applicants)
+    }
+
+    /// Allies are on one side. `None` for a guild that is not in this war.
+    fn side(&self, fortress: u32, guild: u32) -> Option<u64> {
+        let (_, alliance) = self.fighting(fortress).find(|(one, _)| *one == guild)?;
+        Some(if self.holder(fortress).is_some_and(|holder| holder.admits(guild)) {
+            structures::DEFENDERS
+        } else if alliance != 0 {
+            1 << 32 | u64::from(alliance)
+        } else {
+            guild.into()
+        })
+    }
+
+    fn defenders(&self, fortress: u32) -> Vec<u32> {
+        let mut guilds: Vec<_> = self
+            .fighting(fortress)
+            .map(|(guild, _)| guild)
+            .filter(|guild| self.side(fortress, *guild) == Some(structures::DEFENDERS))
+            .collect();
+        guilds.sort_unstable();
+        guilds.dedup();
+        guilds
+    }
+
+    fn application(&self, guild: Option<u32>) -> Option<&Applicant> {
+        self.applicants.iter().find(|one| Some(one.guild) == guild)
+    }
+
     fn holding(&self, fortress: u32) -> Option<&Holding> {
         self.owned.as_ref()?.get(&fortress)
     }
@@ -124,9 +231,10 @@ impl Fortresses {
         catalog::taxed_by(shop).and_then(|fortress| self.holding(fortress.id)).map_or(0, |holding| holding.rate)
     }
 
-    fn list(&self) -> FortressNews {
+    fn list(&self, guild: Option<u32>, wars: &war::Wars, settings: &FortressConfig) -> FortressNews {
         let row = |fortress: &catalog::Fortress| {
-            let holding = self.holding(fortress.id).cloned().unwrap_or_default();
+            let holding = self.holder(fortress.id).cloned().unwrap_or_default();
+            let (entry, heart) = wars.countdowns(fortress.id);
             FortressRow {
                 fortress: fortress.id,
                 guild: holding.name,
@@ -134,10 +242,16 @@ impl Fortresses {
                 master: holding.master,
                 introduction: holding.introduction,
                 alliance: holding.alliance,
+                entry,
+                heart,
                 ..Default::default()
             }
         };
-        FortressNews::List { fortresses: catalog::FORTRESSES.iter().map(row).collect(), state: TAX_PERIOD, applied: 0 }
+        FortressNews::List {
+            fortresses: catalog::FORTRESSES.iter().map(row).collect(),
+            state: wars.state(settings),
+            applied: self.application(guild).map_or(0, |one| one.fortress),
+        }
     }
 }
 
@@ -204,6 +318,7 @@ impl Taxes<'_> {
 pub(crate) struct Entrance<'w> {
     fortresses: Option<Res<'w, Fortresses>>,
     directory: Option<Res<'w, Directory>>,
+    wars: Option<Res<'w, war::Wars>>,
 }
 
 impl Entrance<'_> {
@@ -212,8 +327,12 @@ impl Entrance<'_> {
         if side_of(bag).is_some() {
             return Some(codes::GATE_JOB_UNIFORM);
         }
-        let holding = self.fortresses.as_ref().and_then(|fortresses| fortresses.holding(fortress.id));
         let guild = self.directory.as_ref().and_then(|directory| directory.0.get(&player));
+        let side = self.fortresses.as_ref().zip(guild).and_then(|(all, guild)| all.side(fortress.id, guild.0));
+        if let Some(entry) = self.wars.as_ref().and_then(|wars| wars.entry(fortress, side)) {
+            return entry.err();
+        }
+        let holding = self.fortresses.as_ref().and_then(|fortresses| fortresses.holding(fortress.id));
         match (holding, guild) {
             (Some(holding), Some(guild)) if holding.admits(guild.0) => None,
             _ => Some(codes::GATE_NOT_OWNER),
@@ -233,9 +352,9 @@ fn refresh(
     if let Some(reading) = &mut fortresses.reading {
         match reading.try_recv() {
             Err(TryRecvError::Empty) => return,
-            Ok(Some(owned)) => {
+            Ok(Some(snapshot)) => {
                 *claimed = true;
-                fortresses.owned = Some(owned);
+                fortresses.adopt(snapshot);
             },
             _ => {},
         }
@@ -261,6 +380,9 @@ struct Greeted;
 
 fn greet(
     fortresses: Res<Fortresses>,
+    directory: Res<Directory>,
+    wars: Res<war::Wars>,
+    settings: Res<GameConfig>,
     players: Query<(Entity, &Client, &Player), Without<Greeted>>,
     mut cmd: Commands,
 ) {
@@ -269,7 +391,8 @@ fn greet(
     }
     for (entity, client, player) in &players {
         if player.character.state == SpawningState::Finished {
-            client.send(fortresses.list());
+            let guild = directory.0.get(&entity).map(|guild| guild.0);
+            client.send(fortresses.list(guild, &wars, &settings.fortress));
             cmd.entity(entity).try_insert(Greeted);
         }
     }
@@ -277,7 +400,8 @@ fn greet(
 
 enum Pending {
     Plain(Receiver<Settled>),
-    /// Levied taxes change the wallet, so the bag and the wallet stay locked.
+    /// Levied taxes and the fee of a siege change the wallet, so the bag and
+    /// the wallet stay locked.
     Wallet(BalanceWrite<Settled, 1>),
 }
 
@@ -307,11 +431,14 @@ fn settle(
     mut work: ResMut<Work>,
     mut fortresses: ResMut<Fortresses>,
     mut vitals: ResMut<VitalWrites>,
-    mut players: Query<(&Client, &Player, &mut GoldPouch, &mut PlayerInventory)>,
+    mut players: Query<(Entity, &Client, &Player, &mut GoldPouch, &mut PlayerInventory)>,
+    directory: Res<Directory>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
     let mut news = Vec::new();
+    // The guild, who did it, and what the others of the guild are told.
+    let mut whispers = Vec::new();
     for i in (0..work.jobs.len()).rev() {
         let job = &mut work.jobs[i];
         let present = entities.contains(job.player);
@@ -333,20 +460,22 @@ fn settle(
             Err(TryRecvError::Closed) => Settled::Unknown,
             Ok(settled) => settled,
         };
-        let levy = matches!(job.result, Pending::Wallet(_));
-        if levy && settled == Settled::Unknown && present {
-            tracing::warn!("Wallet diverged or commit result was lost while levying taxes. Reload required.");
+        let wallet = matches!(job.result, Pending::Wallet(_));
+        if wallet && settled == Settled::Unknown && present {
+            tracing::warn!("Wallet diverged or commit result was lost at a fortress. Reload required.");
             job.discarding = true;
             disconnect.write(ClientDisconnectedEvent(job.player));
             continue;
         }
         let job = work.jobs.swap_remove(i);
         let fortress = job.fortress;
-        let mut player = players.get_mut(job.player).ok().filter(|(_, player, ..)| player.character.id == job.character);
-        if let (true, Some((_, _, gold, bag))) = (levy, &mut player) {
+        let mut player = players.get_mut(job.player).ok().filter(|(_, _, player, ..)| player.character.id == job.character);
+        if let (true, Some((_, _, _, gold, bag))) = (wallet, &mut player) {
             bag.quest_pending = false;
-            if let Settled::Levied(amount) = settled {
-                gold.gain(amount);
+            match settled {
+                Settled::Levied(amount) => gold.gain(amount),
+                Settled::Enrolled { paid, .. } => gold.spend(paid),
+                _ => {},
             }
         }
         let reply = match settled {
@@ -363,23 +492,41 @@ fn settle(
                 ManageReply::IntroductionSaved
             },
             Settled::Levied(amount) => ManageReply::Levied { amount },
+            Settled::Enrolled { applicant, .. } => {
+                let side = applicant.side;
+                fortresses.reading = None;
+                fortresses.applicants.retain(|one| one.guild != applicant.guild);
+                fortresses.applicants.push(applicant);
+                whispers.push((applicant.guild, job.player, FortressNews::Applied { fortress, side }));
+                ManageReply::Applied { fortress, side }
+            },
+            Settled::Withdrawn { guild, side } => {
+                fortresses.reading = None;
+                fortresses.applicants.retain(|one| one.guild != guild);
+                whispers.push((guild, job.player, FortressNews::ApplicationCancelled { fortress, side }));
+                ManageReply::ApplicationCancelled { fortress, side }
+            },
             Settled::Refused(error) => ManageReply::Refused { kind: job.kind, error },
             Settled::Unknown => {
                 fortresses.change(fortress, |_| {});
                 ManageReply::Refused { kind: job.kind, error: codes::WRONG_STATE }
             },
         };
-        if let Some((client, ..)) = player {
+        if let Some((_, client, ..)) = player {
             client.send(reply);
         }
         if let Pending::Wallet(write) = job.result {
             write.release(&mut vitals);
         }
     }
-    for (client, player, ..) in &players {
+    for (entity, client, player, ..) in &players {
         // Everybody else gets the list later.
         if player.character.state == SpawningState::Finished {
             for news in &news {
+                client.send(news.clone());
+            }
+            let guild = directory.0.get(&entity).map(|guild| guild.0);
+            for (_, _, news) in whispers.iter().filter(|(own, from, _)| Some(*own) == guild && *from != entity) {
                 client.send(news.clone());
             }
         }
@@ -400,7 +547,11 @@ fn order(action: &Manage, gold: u64, account: i32) -> Result<Order, u16> {
         Manage::SetIntroduction { text, .. } if !text.chars().any(|c| c.is_control() && !matches!(c, '\r' | '\n')) => {
             Ok(Order::Introduction(Some(text.clone())))
         },
-        Manage::Schedule { .. } => Err(codes::NO_APPLICATION),
+        Manage::Apply { side, fortress } => {
+            let fortress = catalog::get(*fortress).ok_or(codes::NO_FORTRESS)?;
+            Ok(Order::Enrol { side: *side, fee: fortress.fee, seats: fortress.guilds, gold, account })
+        },
+        Manage::CancelApplication { side, .. } => Ok(Order::Withdraw { side: *side }),
         // Employment, blessings and the cave belong to steps that are not built.
         _ => Err(codes::WRONG_STATE),
     }
@@ -415,7 +566,117 @@ struct Saves<'w> {
     server: Res<'w, ServerId>,
 }
 
+/// What the war knows about a request.
+#[derive(SystemParam)]
+struct Campaign<'w, 's> {
+    fortresses: Res<'w, Fortresses>,
+    wars: Res<'w, war::Wars>,
+    settings: Res<'w, GameConfig>,
+    directory: Res<'w, Directory>,
+    ranks: Res<'w, Queue>,
+    structures: Query<'w, 's, (&'static GameEntity, &'static mut structures::Structure)>,
+}
+
+impl Campaign<'_, '_> {
+    /// The checks that need no database.
+    fn refusal(&self, player: Entity, character: u32, action: &Manage) -> Option<u16> {
+        let fortress = action.fortress().unwrap_or_default();
+        let guild = self.directory.0.get(&player).map(|guild| guild.0);
+        let settings = &self.settings.fortress;
+        match action {
+            Manage::Applications => None,
+            Manage::Apply { .. } | Manage::CancelApplication { .. } => {
+                if !settings.takes_part(fortress) {
+                    return Some(codes::NO_FORTRESS);
+                }
+                if !self.wars.takes_applications(settings) {
+                    return Some(codes::NOT_APPLICATION_PERIOD);
+                }
+                let Some(guild) = guild else { return Some(codes::NO_GUILD) };
+                if !self.ranks.is_master(player) {
+                    return Some(codes::NOT_MASTER);
+                }
+                // Row 84 of the help. No text of the client fits it.
+                let warring = matches!(action, Manage::Apply { .. }) && self.ranks.wages_war(guild);
+                warring.then_some(codes::WRONG_STATE)
+            },
+            Manage::Gate { .. } => {
+                if !self.wars.rages(fortress) {
+                    return Some(codes::WRONG_STATE);
+                }
+                let holds = guild.is_some() && guild == self.fortresses.holder(fortress).map(|holder| holder.guild);
+                let leads = self.ranks.leads_battles(player, character);
+                (!holds || !leads).then_some(codes::MAY_NOT_OPERATE)
+            },
+            _ if guild.is_none() || guild != self.fortresses.holding(fortress).map(|holding| holding.guild) => {
+                Some(codes::NOT_MASTER)
+            },
+            Manage::Schedule { .. } => None,
+            _ => self.wars.settling(fortress).then_some(codes::NOT_DURING_WAR),
+        }
+    }
+
+    /// The answers that need no database.
+    fn look(&self, player: Entity, action: &Manage) -> Option<Result<ManageReply, u16>> {
+        let settings = &self.settings.fortress;
+        let now = self.wars.now();
+        Some(match action {
+            // Nobody can be employed yet.
+            Manage::Employed { .. } => Ok(ManageReply::Employed { mask: 0 }),
+            Manage::Schedule { fortress } => {
+                let fought = settings.takes_part(*fortress);
+                let day = |opening: Option<Opening>| {
+                    opening.filter(|_| fought).map_or_else(WarDay::default, |opening| war_day(opening.start))
+                };
+                let next = settings.schedule.current(now).or_else(|| settings.schedule.next(now));
+                Ok(ManageReply::Schedule {
+                    previous: day(settings.schedule.previous(now)),
+                    next: day(next),
+                    applied: self.fortresses.applicants.iter().any(|one| one.fortress == *fortress),
+                })
+            },
+            Manage::Applications => {
+                let guild = self.directory.0.get(&player).map(|guild| guild.0);
+                let times = settings.schedule.next(now).zip(self.wars.applications(settings));
+                times.ok_or(codes::NOT_APPLICATION_PERIOD).map(|(war, time)| ManageReply::Applications {
+                    war: [war_time(war.start), war_time(war.end)],
+                    application: [war_time(time.start), war_time(time.end)],
+                    applied: self.fortresses.application(guild).map(|one| (one.fortress, one.side)),
+                })
+            },
+            _ => return None,
+        })
+    }
+
+    /// Opens or closes the gate at this pulley. The news is for everybody else
+    /// inside. Nothing changes if somebody else was faster.
+    fn pull(&mut self, fortress: u32, state: u16, pulley: &Position) -> Result<(ManageReply, Option<FortressNews>), u16> {
+        let gate = structures::gate_near(pulley, fortress).ok_or(codes::WRONG_STATE)?;
+        let (entity, mut structure) = self
+            .structures
+            .iter_mut()
+            .find(|(_, structure)| structure.id == gate && structure.stands())
+            .filter(|_| matches!(state, 0 | STRUCTURE_OPEN))
+            .ok_or(codes::WRONG_STATE)?;
+        let news = (structure.state != state).then(|| {
+            structure.state = state;
+            FortressNews::Structure { fortress, unique_id: entity.unique_id, structure: gate, state }
+        });
+        Ok((ManageReply::Gate { fortress, structure: gate, state }, news))
+    }
+}
+
+fn war_time(at: NaiveDateTime) -> WarTime {
+    WarTime { month: at.month() as u8, day: at.day() as u8, hour: at.hour() as u8, minute: at.minute() as u8 }
+}
+
+fn war_day(at: NaiveDateTime) -> WarDay {
+    let WarTime { month, day, hour, minute } = war_time(at);
+    WarDay { month, day, weekday: at.weekday().num_days_from_sunday() as u8, hour, minute }
+}
+
 type Master = (
+    Entity,
     &'static Client,
     &'static Player,
     &'static Health,
@@ -429,56 +690,90 @@ fn requests(
     mut requests: MessageReader<PlayerInputEvent<ManageRequest>>,
     mut players: Query<Master, Without<Recovery>>,
     npcs: Query<(&GameEntity, &Position, &NPC), Without<Player>>,
-    fortresses: Res<Fortresses>,
-    directory: Res<Directory>,
+    mut campaign: Campaign,
     mut work: ResMut<Work>,
     mut saves: Saves,
     time: Res<Time<Real>>,
 ) {
     for event in requests.read() {
         let action = &event.input.action;
-        let Ok((client, player, health, position, target, gold, mut bag)) = players.get_mut(event.player) else {
+        let Ok((_, client, player, health, position, target, gold, mut bag)) = players.get_mut(event.player) else {
             continue;
         };
         let (account, character) = (player.user.id, player.character.id);
-        let at_manager = target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(model, place, npc)| {
+        let menu = match action {
+            Manage::Applications | Manage::Apply { .. } | Manage::CancelApplication { .. } => NPC_MENU_BIT_OFFICIAL,
+            Manage::Gate { .. } => NPC_MENU_BIT_PULLEY,
+            _ => NPC_MENU_BIT_MANAGER,
+        };
+        let desk = target.and_then(|target| npcs.get(target.entity()).ok()).filter(|(model, place, npc)| {
             model.unique_id == event.input.npc
-                && npc.option_mask & (1 << NPC_MENU_BIT_MANAGER) != 0
+                && npc.option_mask & (1 << menu) != 0
                 && place.gap_to(position) < MAX_TARGET_DISTANCE
         });
-        let inside = catalog::at(position.location().region()).map(|fortress| fortress.id);
-        let guild = directory.0.get(&event.player).map(|guild| guild.0);
-        let allowed = if player.character.state != SpawningState::Finished
+        // An official stands in a town and serves one fortress. The others
+        // serve the fortress that they stand in.
+        let served = desk.and_then(|(model, ..)| match menu {
+            NPC_MENU_BIT_OFFICIAL => catalog::official(model.ref_id),
+            _ => catalog::at(position.location().region()),
+        });
+        let refuse = |error| client.send(ManageReply::Refused { kind: action.kind(), error });
+        let fits = served.is_some_and(|served| action.fortress().is_none_or(|fortress| fortress == served.id));
+        let Some((fortress, (_, place, _))) = served.zip(desk).filter(|_| fits) else {
+            refuse(codes::WRONG_STATE);
+            continue;
+        };
+        let fortress = fortress.id;
+        if player.character.state != SpawningState::Finished
             || health.is_dead()
-            || !at_manager
-            || inside != Some(action.fortress())
             || bag.busy()
             || work.jobs.iter().any(|job| job.player == event.player)
             || !work.attempts.allow(account, time.elapsed())
         {
-            Err(codes::WRONG_STATE)
-        } else if guild.is_none() || guild != fortresses.holding(action.fortress()).map(|holding| holding.guild) {
-            Err(codes::NOT_MASTER)
-        } else {
-            Ok(())
-        };
-        if allowed.is_ok() && matches!(action, Manage::Employed { .. }) {
-            // Nobody can be employed yet.
-            client.send(ManageReply::Employed { mask: 0 });
+            refuse(codes::WRONG_STATE);
             continue;
         }
-        let refuse = |error| client.send(ManageReply::Refused { kind: action.kind(), error });
-        let order = match allowed.and_then(|()| order(action, gold.amount(), account)) {
+        if let Some(error) = campaign.refusal(event.player, character, action) {
+            refuse(error);
+            continue;
+        }
+        if let Some(answer) = campaign.look(event.player, action) {
+            match answer {
+                Ok(reply) => client.send(reply),
+                Err(error) => refuse(error),
+            }
+            continue;
+        }
+        if let Manage::Gate { state, .. } = action {
+            match campaign.pull(fortress, *state, place) {
+                Ok((reply, news)) => {
+                    client.send(reply);
+                    let inside = |position: &Position| {
+                        catalog::at(position.location().region()).is_some_and(|place| place.id == fortress)
+                    };
+                    for (entity, client, player, _, position, ..) in &players {
+                        let there = player.character.state == SpawningState::Finished && inside(position);
+                        if let Some(news) = news.as_ref().filter(|_| there && entity != event.player) {
+                            client.send(news.clone());
+                        }
+                    }
+                },
+                Err(error) => refuse(error),
+            }
+            continue;
+        }
+        let order = match order(action, gold.amount(), account) {
             Ok(order) => order,
             Err(error) => {
                 refuse(error);
                 continue;
             },
         };
-        let levy = matches!(order, Order::Levy { .. });
+        // Defending is free.
+        let wallet = matches!(order, Order::Levy { .. } | Order::Enrol { side: WarSide::Siege, .. });
         // The transaction checks the rank and the owner again.
-        let run = store::run((**saves.pool).clone(), saves.server.0, action.fortress(), character, order);
-        let result = if levy {
+        let run = store::run((**saves.pool).clone(), saves.server.0, fortress, character, order);
+        let result = if wallet {
             let write = saves.progression.enqueue_wallet(&mut saves.vitals, &saves.tasks, account, character, run);
             let Some(write) = write else {
                 refuse(codes::WRONG_STATE);
@@ -492,7 +787,7 @@ fn requests(
         work.jobs.push(Job {
             player: event.player,
             character,
-            fortress: action.fortress(),
+            fortress,
             kind: action.kind(),
             result,
             discarding: false,
@@ -524,6 +819,7 @@ fn return_home(
     mut players: Query<Traveller, (Without<Recovery>, Without<ReturnPointSave>)>,
     fortresses: Res<Fortresses>,
     directory: Res<Directory>,
+    wars: Res<war::Wars>,
     mut work: ResMut<Work>,
     navmesh: Res<Navmesh>,
     settings: Res<GameConfig>,
@@ -547,6 +843,8 @@ fn return_home(
             || bag.busy()
             || held(contestant, status)
             || keeper.is_some_and(PetKeeper::has_cargo)
+            // It would be a way around the gates and the count of people.
+            || fortress.is_some_and(|fortress| wars.settling(fortress.id))
         {
             Err(codes::RETURN_NOT_ALLOWED)
         } else if side_of(bag).is_some() {

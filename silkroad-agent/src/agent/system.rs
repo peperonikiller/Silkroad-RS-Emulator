@@ -549,7 +549,8 @@ pub(crate) fn action(
                 let range =
                     AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference))
                         + attacker_status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference)))
-                        + crate::game::training::reach(attacker_status, skill) + 20.0;
+                        + crate::game::training::reach(attacker_status, skill) + 20.0
+                        + fighters.structure(target).map_or(0.0, |structure| structure.bulk());
                 let monster_combat = monster || target_monster;
                 if position.distance_to(target_pos) > range * range
                     || (monster_combat
@@ -685,6 +686,9 @@ pub(crate) fn action(
                 for (_,victim,percent) in victims.into_iter().chain(std::iter::once((0.,primary,100))) {
                     let Ok((target_entity,_,target_monster_opt,target_level,target_stats,target_masteries,target_status)) =
                         target_query.get(victim.0) else { continue; };
+                    // A structure defends itself with the values of its own row.
+                    let wall = fighters.structure(victim.0).map(|_| common());
+                    let target_monster_opt = target_monster_opt.or(wall.as_ref());
                     let target_inventory = inventories.get(victim.0).ok();
                     let mut hits = Vec::with_capacity(hit_count);
                     let mut threat_pct = 100u64;
@@ -788,6 +792,11 @@ struct ComputedHit {
     is_knockdown: bool,
     is_knockback: bool,
     threat_pct: u64,
+}
+
+/// Something without a rarity of its own.
+fn common() -> Monster {
+    Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) }
 }
 
 /// Roll against the pet model, not the owner's armour or level.

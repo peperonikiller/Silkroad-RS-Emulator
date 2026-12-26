@@ -490,7 +490,8 @@ pub(crate) fn collect_pickup_animation(
 
 pub(crate) fn collect_deaths(
     collector: Res<SynchronizationCollector>,
-    query: Query<(Entity, &GameEntity, Option<&Player>), Added<Dead>>,
+    // The client learns the state of a structure through 385F.
+    query: Query<(Entity, &GameEntity, Option<&Player>), (Added<Dead>, Without<crate::game::fortress::structures::Structure>)>,
 ) {
     for (entity, game_entity, player) in query.iter() {
         if player.is_some_and(|player| player.character.state != silkroad_game_base::SpawningState::Finished) {

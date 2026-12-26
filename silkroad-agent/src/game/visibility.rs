@@ -128,7 +128,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<(&super::fortress::structures::Structure, &crate::comp::Health)>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -141,7 +141,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure))) =
                 lookup.get(added)
             {
                 // The spawn has no field for burns, poison and the like.
@@ -243,6 +243,21 @@ pub(crate) fn player_visibility_update(
                         state: 1,
                         runtime_data: [0; 2],
                     }));
+                } else if let Some((structure, health)) = structure {
+                    let Some(agent) = agent_opt else { continue };
+                    let mut position = pos.as_protocol();
+                    position.heading = structure.heading;
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::structure(
+                        entity.ref_id,
+                        health.current_health,
+                        structure.id,
+                        structure.state,
+                        entity.unique_id,
+                        position,
+                        EntityMovementState::standing(MovementType::Running, 0, structure.heading),
+                        // Its own state says whether it fell.
+                        entity_state_from_agent(agent, false, None, entity.unique_id),
+                    )));
                 } else if let Some(npc) = npc_opt {
                     let agent = agent_opt.unwrap();
                     let mut position = pos.as_protocol();

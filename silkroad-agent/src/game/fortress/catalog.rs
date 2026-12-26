@@ -12,6 +12,13 @@ pub(crate) struct Fortress {
     pub(crate) id: u32,
     pub(crate) world: u16,
     area: &'static str,
+    /// Takes the applications in a town.
+    pub(super) official: u32,
+    /// For the attackers.
+    pub(super) fee: u64,
+    /// The most people inside during the war, and the most guilds that apply.
+    pub(super) people: usize,
+    pub(super) guilds: i64,
     /// Gates in the field.
     outside: &'static [u16],
     /// Gates inside. The first one is where 705D leads.
@@ -25,6 +32,10 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         id: 1,
         world: 2,
         area: "FORT_JA_AREA",
+        official: 19520,
+        fee: 5_000_000,
+        people: 300,
+        guilds: 30,
         outside: &[46, 47, 48],
         inside: &[49, 50, 51],
         shops: &[2003, 2004, 2005, 2008],
@@ -33,6 +44,10 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         id: 3,
         world: 4,
         area: "FORT_HT_AREA",
+        official: 22456,
+        fee: 5_000_000,
+        people: 300,
+        guilds: 30,
         outside: &[150, 151, 152],
         inside: &[153, 154, 155, 156],
         shops: &[2072, 2073, 2074, 2075],
@@ -41,17 +56,37 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         id: 4,
         world: 5,
         area: "FORT_CT_AREA",
+        official: 22461,
+        fee: 5_000_000,
+        people: 300,
+        guilds: 30,
         outside: &[250, 257, 258],
         inside: &[251, 252, 253],
         shops: &[7495, 7496, 7497, 7498],
     },
     // Only ferries and a dealer of trade goods pay taxes to it.
-    Fortress { id: 6, world: 7, area: "FORT_BJ_AREA", outside: &[142, 143], inside: &[144, 145, 146], shops: &[] },
+    Fortress {
+        id: 6,
+        world: 7,
+        area: "FORT_BJ_AREA",
+        official: 44021,
+        fee: 2_500_000,
+        people: 200,
+        guilds: 15,
+        outside: &[142, 143],
+        inside: &[144, 145, 146],
+        shops: &[],
+    },
 ];
 
 impl Fortress {
     pub(crate) fn return_gate(&self) -> u16 {
         self.inside[0]
+    }
+
+    /// Where the dead and the losers of a conquest go.
+    pub(super) fn field_gate(&self) -> u16 {
+        self.outside[0]
     }
 
     pub(super) fn first_owner<'a>(&self, owners: &'a FortressOwners) -> Option<&'a str> {
@@ -92,6 +127,16 @@ pub(crate) fn get(id: u32) -> Option<&'static Fortress> {
     FORTRESSES.iter().find(|fortress| fortress.id == id)
 }
 
+pub(super) fn official(ref_id: u32) -> Option<&'static Fortress> {
+    FORTRESSES.iter().find(|fortress| fortress.official == ref_id)
+}
+
+/// The fortress of `STRUCTURE_GATE_PULLEY_BJ_01` is `FORT_BJ_AREA`.
+pub(super) fn of_pulley(code: &str) -> Option<&'static Fortress> {
+    let place = code.strip_prefix("STRUCTURE_GATE_PULLEY_")?.get(..2)?;
+    FORTRESSES.iter().find(|fortress| fortress.area.get(5..7) == Some(place))
+}
+
 /// The fortress that this region is inside of.
 pub(crate) fn at(region: Region) -> Option<&'static Fortress> {
     get(*REGIONS.get()?.get(&region.id())?)
@@ -119,5 +164,5 @@ pub(crate) fn taxed_by(shop: u32) -> Option<&'static Fortress> {
 
 #[cfg(test)]
 pub(in crate::game) fn set_regions_for_test() {
-    let _ = REGIONS.set(HashMap::from([(17221, 1), (17990, 1), (14661, 3)]));
+    let _ = REGIONS.set(HashMap::from([(17221, 1), (17990, 1), (14661, 3), (17486, 6), (17487, 6), (17488, 6), (17230, 6)]));
 }

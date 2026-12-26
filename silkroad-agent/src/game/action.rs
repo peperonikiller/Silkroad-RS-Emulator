@@ -11,7 +11,7 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::comp::monster::Monster;
 use crate::event::{DamageReceiveEvent, SkillDefinition};
-use crate::game::free_pvp::{may_attack, Kinds};
+use crate::game::free_pvp::{may_attack, may_besiege, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
@@ -789,8 +789,13 @@ pub(crate) fn handle_action(
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
-                        if !may_attack(event.player, target, &kinds, &positions) {
-                            client.reject_action(PerformActionError::InvalidTarget);
+                        let allowed = may_besiege(event.player, target, None, &kinds).unwrap_or_else(|| {
+                            may_attack(event.player, target, &kinds, &positions)
+                                .then_some(())
+                                .ok_or(PerformActionError::InvalidTarget)
+                        });
+                        if let Err(error) = allowed {
+                            client.reject_action(error);
                             continue;
                         }
 
@@ -821,12 +826,18 @@ pub(crate) fn handle_action(
                                 client.reject_action(PerformActionError::InvalidTarget);
                                 continue;
                             };
-                            if !may_attack(event.player, target, &kinds, &positions) {
-                                client.reject_action(PerformActionError::InvalidTarget);
+                            let skill = WorldData::skills().find_id(*ref_id);
+                            let allowed = may_besiege(event.player, target, skill, &kinds).unwrap_or_else(|| {
+                                may_attack(event.player, target, &kinds, &positions)
+                                    .then_some(())
+                                    .ok_or(PerformActionError::InvalidTarget)
+                            });
+                            if let Err(error) = allowed {
+                                client.reject_action(error);
                                 continue;
                             }
 
-                            let Some(skill) = WorldData::skills().find_id(*ref_id) else {
+                            let Some(skill) = skill else {
                                 client.reject_action(PerformActionError::NotLearned);
                                 continue;
                             };

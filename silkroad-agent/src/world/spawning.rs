@@ -158,13 +158,20 @@ pub(crate) fn spawn_npcs(
                         mask &= !(1 << silkroad_protocol::world::NPC_MENU_BIT_WITHDRAW_SKILL);
                     }
                     if settings.systems.fortress_war {
-                        mask |= crate::game::fortress::npc_options(&character_data.common.id);
+                        mask |= crate::game::fortress::npc_options(&character_data.common.id)
+                            | crate::game::fortress::war_options(spawn.npc_id, &character_data.common.id, &settings.fortress);
                     }
                     let menu = if has_shop { NpcMenu::Shop } else { NpcMenu::Standard };
                     (menu, mask)
                 },
-                // Pulleys and dungeon stones have no function yet, only a way out.
-                _ => (NpcMenu::Special, 1 << silkroad_protocol::world::NPC_MENU_BIT_TALK_END),
+                // Dungeon stones have no function yet, only a way out.
+                _ => {
+                    let mut mask = 1 << silkroad_protocol::world::NPC_MENU_BIT_TALK_END;
+                    if settings.systems.fortress_war {
+                        mask |= crate::game::fortress::war_options(spawn.npc_id, &character_data.common.id, &settings.fortress);
+                    }
+                    (NpcMenu::Special, mask)
+                },
             };
             let key = npc_spawn_key(spawn.npc_id, spawn.region, spawn.x, spawn.y, spawn.z);
             let heading = headings.get(&key).copied().unwrap_or_default();

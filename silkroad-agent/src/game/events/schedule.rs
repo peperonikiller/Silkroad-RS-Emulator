@@ -207,6 +207,16 @@ impl Schedule {
             .max_by_key(|opening| opening.end)
     }
 
+    /// The last opening that is over, if there was one in the past week.
+    pub(crate) fn previous(&self, now: NaiveDateTime) -> Option<Opening> {
+        let days = std::iter::successors(Some(now.date()), NaiveDate::pred_opt).take(9);
+        self.0
+            .iter()
+            .flat_map(|window| days.clone().flat_map(|day| window.openings_of(day)))
+            .filter(|opening| opening.end <= now)
+            .max_by_key(|opening| opening.end)
+    }
+
     /// The next opening that begins after this moment, for announcements.
     pub(crate) fn next(&self, now: NaiveDateTime) -> Option<Opening> {
         self.0
@@ -284,6 +294,8 @@ mod tests {
         assert!(!war.is_open(at("2026-12-26 20:00:00")));
         assert_eq!(war.next(at("2026-12-23 12:00:00")), opening("2026-12-27 20:00:00", "2026-12-27 22:00:00"));
         assert_eq!(war.next(at("2026-12-27 20:00:00")), opening("2027-01-03 20:00:00", "2027-01-03 22:00:00"));
+        assert_eq!(war.previous(at("2026-12-27 21:59:59")), opening("2026-12-20 20:00:00", "2026-12-20 22:00:00"));
+        assert_eq!(war.previous(at("2026-12-27 22:00:00")), opening("2026-12-27 20:00:00", "2026-12-27 22:00:00"));
     }
 
     #[test]
