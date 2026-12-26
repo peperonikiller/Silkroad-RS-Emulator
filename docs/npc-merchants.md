@@ -8,10 +8,10 @@ The generator resolves each NPC's shop groups, tabs, goods, packages, component 
 
 | 1.696 catalog rows | Count |
 | --- | ---: |
-| Gold | 3,449 |
+| Gold | 3,448 |
 | Level tokens | 1,680 |
 | Gold and one or two other currencies | 672 |
-| Excluded from purchasing | 374 |
+| Excluded from purchasing | 375 |
 
 The first five columns are NPC reference, tab, slot, product reference and primary price per package. The next five are tab label key, payment item reference, units per package, upgrade level and any additional payments. Currency 0 means gold. Currency -1 disables a row. Additional payments use comma-separated `item_id:amount` entries.
 

@@ -76,6 +76,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn jinjin_alchemy_matches_the_eighteen_visible_slots() {
+        let stock = catalog();
+        assert_eq!(stock.keys().filter(|&&(npc, tab, _)| npc == 2008 && tab == 2).count(), 18);
+        assert_eq!(stock[&(2008, 2, 17)].item_id, 26607);
+        assert!(!stock.contains_key(&(2008, 2, 18)));
+        // The same package at other grocers has not been checked in-game.
+        assert_eq!(stock[&(7498, 2, 18)].item_id, 44094);
+    }
+
+    #[test]
     fn grocery_stock_excludes_unavailable_talismans_without_shifting_slots() {
         let stock = catalog();
         for (key, offer) in package_catalog() {
@@ -128,7 +138,7 @@ mod tests {
         let catalog = package_catalog();
         // Eight guild managers sell the recall scroll and four crest items besides the
         // goods for gold and tokens.
-        assert_eq!(catalog.len(), 5801 + 8 + 32);
+        assert_eq!(catalog.len(), 5800 + 8 + 32);
         let crest = &catalog[&(2021, 0, 0)];
         assert_eq!((crest.item_id, crest.gold, crest.guild_points), (9268, 1_000_000, 20_000));
         let scroll = &catalog[&(2021, 1, 0)];

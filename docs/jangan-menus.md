@@ -12,6 +12,13 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 - The official executable references the guild-store restriction and purchase refusal messages. The local English table for `UIIT_MSG_GUILD_STORE_LIMIT` specifies guild level 3. The server enforces this at purchase. The exact client timing of the refusal still needs an on-screen test.
 - Rust checks covered the catalog and menu changes, including the guild store, Gori's coupon option and Juel's own listings. This does not establish Rust parity for skill withdrawal, the Magic POP guide and machine, arena registration, or full consignment trading.
 
+## Official client walkthrough on server 70c07e3
+
+- With Carnival active, use manual pickup on separate Rubber Pieces (36260) without a matching quest in the journal. Twenty staff-created drops produced twenty inventory gains and a single saved stack of 20. Jooa offered both balloon collection and exchange of complete groups of ten. The test left the stack intact. Natural drops require a monster within nine levels and still need a field check.
+- Jingyo at South Gate offered Imperial Palace, East Gate and West Gate. Travel to Imperial Palace completed. Ryoe-A's Fellow Items showed three offers. Ye-Ryeong's gift list advanced to a second page. Dae-Pyeong had only greeting and exit for the test character.
+- Jinjin's recipe list showed Socket Stone recipes. The shop showed nine accessories, four goods and eighteen Alchemy products. On two visits the first cell in row four of Alchemy was empty. It had no tooltip and the next-page arrow revealed no more stock. The shared index now disables only Jinjin's tab 2, slot 18 for Advanced Destroyer Rondo (44094). Other grocers need separate checks.
+- Magic POP offered normal play, premium play and coupon exchange. Normal play opened the class, type and degree chooser. After closing it, Yangyun offered Talk, recovery medicine and skill withdrawal. The Potion tab showed stock and a priced tooltip. Returning to Jinjin worked. No purchase, skill withdrawal or prize draw was attempted.
+
 ## Counters
 
 | Reference | NPC | X, Y | Services and limits |
@@ -19,7 +26,7 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 | 2003 | Blacksmith Chulsan | 6369, 1100 | Weapon shop (19), repair, avatar options |
 | 2004 | Protector Trader Mrs Jang | 6369, 1068 | Armor shop (108), repair |
 | 2005 | Herbalist Yangyun | 6494, 1100 | Potion shop (26), skill withdrawal with the quest potion |
-| 2008 | Grocery Trader Jinjin | 6501, 1067 | Grocery shop (32), recipe learning when enabled |
+| 2008 | Grocery Trader Jinjin | 6501, 1067 | Grocery shop (31), recipe learning when enabled |
 | 2009 | Stable-Keeper Machun | 6368, 1005 | Stable (107), including Fellow tabs. Companion restrictions still apply |
 | 2010 | Specialty Trader Jodaesan | 6512, 1008 | Job counter skipped |
 | 2013 | Storage-Keeper Wangu | 6434, 1058 | Personal storage, academy founding checks. Honor goods unavailable |
@@ -75,6 +82,8 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 | 44021 | Bandit Fortress Clerk | 6500, 1289 | Fortress shop (12). Not the inside-fortress manager |
 
 ## Retest
+
+Run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- jinjin_alchemy` to check the active stock. In 1.696, reopen Jinjin after another merchant, compare the three Alchemy rows and verify the fourth row stays empty. For a separate Carnival exchange test, use a test character with 20 pieces, exchange all at Jooa and check for two Unicorn Balloons after reconnecting.
 
 Set SILKROAD_MEDIA_PK2 to the local 1.696 Media archive. In the server repository run
 `cargo test --locked -p silkroad-agent --bin silkroad-agent -- --ignored jangan_services`.
