@@ -4,7 +4,7 @@ use crate::comp::damage::{DamageReceiver, Invincible};
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::status::{ActiveSkillBuff, ActiveStatusEffects};
-use crate::comp::{EntityReference, GameEntity, Health};
+use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::event::EntityDeath;
 use crate::game::recovery::Recovery;
 use crate::sync::{SynchronizationCollector, Update};
@@ -19,6 +19,7 @@ use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBa
 /// rather than a direct physical/magical attack swing.
 pub(crate) fn is_buff_or_imbue_skill(skill: &RefSkillData) -> bool {
     matches!(skill.type_, SkillType::Imbue)
+        || super::ground::lies(skill)
         || (skill.directed_damage().is_none() && !skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. })))
 }
 
@@ -100,6 +101,18 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
             SkillParam::Division { duration, chance, level, .. } => {
                 out.push((BadStatusType::Division, chance, level.max(1), duration.max(10_000), 0));
             },
+            // The last three numbers, 50 50 5 on every rank, are unknown.
+            SkillParam::Extension { ref tag, ref values } if tag == "csmp" => {
+                if let [duration, chance, level, ..] = values[..] {
+                    out.push((BadStatusType::Combustion, chance.min(100) as u8, strength(level), duration.max(10_000), 0));
+                }
+            },
+            // Temptation of the bard.
+            SkillParam::Extension { ref tag, ref values } if tag == "ca" => {
+                if let [duration, chance, level] = values[..] {
+                    out.push((BadStatusType::Confusion, chance.min(100) as u8, strength(level), duration, 0));
+                }
+            },
             SkillParam::Panic { duration, chance, level, .. } => {
                 out.push((BadStatusType::Panic, chance, level.max(1), duration.max(10_000), 0));
             },
@@ -122,24 +135,23 @@ fn curse_amount(skill: &RefSkillData, kind: BadStatusType) -> u32 {
     }).unwrap_or(0)
 }
 
-/// A timed curse on the hit rate (`thrd`) or the parry rate (`terd`). The client
+/// A timed curse on the hit rate (`thrd`), the parry rate (`terd`) or the choice
+/// of the target (`hitm`). The client
 /// prints both numbers as a plain decrease in points.
 pub(crate) fn is_timed_curse(skill: &RefSkillData) -> bool {
-    skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "thrd" || tag == "terd"))
+    skill.params.iter().any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == "thrd" || tag == "terd" || tag == "hitm"))
 }
 
-/// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
-/// Returns true if the target's BadStatus bitmask changed.
-pub(crate) fn roll_and_apply_debuffs(
+/// Rolls each state of `states`, which come from `skill`.
+pub(crate) fn roll_states(
+    states: Vec<(BadStatusType, u8, u8, u32, u32)>,
     skill: &RefSkillData,
-    attacker_imbue: Option<&ActiveSkillBuff>,
     source_uid: u32,
     target_status: &mut ActiveStatusEffects,
 ) -> bool {
     let mut rng = rand::rng();
     let mut changed = false;
-
-    for (kind, chance, level, duration_ms, dot_damage) in extract_skill_debuffs(skill) {
+    for (kind, chance, level, duration_ms, dot_damage) in states {
         let chance = target_status.resisted_chance(kind, level, chance);
         let duration_ms = target_status.equipment.duration(kind, duration_ms);
         if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
@@ -152,6 +164,19 @@ pub(crate) fn roll_and_apply_debuffs(
             target_status.bad_status.set_amount(kind, curse_amount(skill, kind));
         }
     }
+    changed
+}
+
+/// Rolls debuffs from a cast skill and an optional active weapon imbue onto `target_status`.
+/// Returns true if the target's BadStatus bitmask changed.
+pub(crate) fn roll_and_apply_debuffs(
+    skill: &RefSkillData,
+    attacker_imbue: Option<&ActiveSkillBuff>,
+    source_uid: u32,
+    target_status: &mut ActiveStatusEffects,
+) -> bool {
+    let mut rng = rand::rng();
+    let mut changed = roll_states(extract_skill_debuffs(skill), skill, source_uid, target_status);
 
     if let Some(imbue) = attacker_imbue {
         for &(kind, chance, level, duration_ms, dot_damage) in &imbue.imbue_states {
@@ -268,6 +293,16 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
                     }
                 }
             },
+            SkillParam::Extension { ref tag, .. } if tag == "hitm" => {
+                mods.scorn_reach = skill.params.iter().find_map(|param| match *param {
+                    SkillParam::Linked { distance, .. } => distance.map(|reach| reach.get() as f32),
+                    _ => None,
+                }).unwrap_or(200.0);
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "chcr" || tag == "cmcr" => {
+                let percent = values.first().map_or(0, |&percent| percent.min(100) as u8);
+                if tag == "chcr" { mods.end_loss_pct.0 = percent } else { mods.end_loss_pct.1 = percent }
+            },
             SkillParam::Extension { ref tag, ref values } if tag == "dcri" => {
                 mods.critical_evasion += values.first().copied().unwrap_or_default() as f32;
             },
@@ -375,7 +410,7 @@ pub(crate) fn tick_status_and_buffs(
             Entity,
             &GameEntity,
             &Position,
-            &mut Health,
+            (&mut Health, Option<&mut Mana>),
             &mut ActiveStatusEffects,
             &mut DamageReceiver,
             &mut AgentStateQueue,
@@ -397,7 +432,7 @@ pub(crate) fn tick_status_and_buffs(
         entity,
         game_entity,
         position,
-        mut health,
+        (mut health, mut mana),
         mut status,
         mut damage_receiver,
         mut state_queue,
@@ -415,6 +450,16 @@ pub(crate) fn tick_status_and_buffs(
         // 1. Tick timed skill buffs & imbues
         let expired_buffs = status.tick_buffs(dt_ms);
         for expired in expired_buffs {
+            let (hp, mp) = expired.mods.end_loss_pct;
+            if hp > 0 {
+                let current = health.current_health;
+                let loss = (u64::from(current) * u64::from(hp) / 100) as u32;
+                health.reduce(loss.min(current.saturating_sub(1)));
+            }
+            if let Some(mana) = mana.as_deref_mut().filter(|_| mp > 0) {
+                let loss = u64::from(mana.current_mana) * u64::from(mp) / 100;
+                mana.spend(loss as u32);
+            }
             collector.send_update(Update::update_all(
                 entity,
                 SingleBuffRemoved {
@@ -527,15 +572,7 @@ pub(crate) fn tick_status_and_buffs(
                 tracing::info!(uid = game_entity.unique_id, current_mask, "30D2 before 3057 status");
                 collector.send_update(Update::self_update(entity, PersonalStatus { effects: current_mask, entries }));
             }
-            let levels = status.bad_status.active_levels();
-            collector.send_update(Update::update_all(
-                entity,
-                EntityBarsUpdate {
-                    unique_id: game_entity.unique_id,
-                    source: EntityBarUpdateSource::Damage,
-                    updates: EntityBarUpdates::status(current_mask, &levels),
-                },
-            ));
+            collector.send_update(Update::update_all(entity, status.bars_update(game_entity.unique_id)));
         }
     }
 }

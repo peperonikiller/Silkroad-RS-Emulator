@@ -43,6 +43,7 @@ fn world(runtime: &Arc<tokio::runtime::Runtime>) -> App {
         .add_message::<DamageReceiveEvent>()
         .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<crate::game::hostility::Strike>()
+        .add_message::<crate::game::ground::Plant>()
         .add_message::<PlayerInputEvent<PerformAction>>()
         .add_systems(Update, (handle_action, apply_goal, run_transitions).chain());
     #[cfg(feature = "riding-horses")]
@@ -140,7 +141,14 @@ fn packed_debuffs_out_of_range_walk_closer_and_pay_only_on_arrival() {
             assert_eq!(talk(&peer), ["B071 1", "B074"], "{}", skill.id);
         } else {
             instant += 1;
-            assert_eq!(talk(&peer), ["B070", "B074"], "{}", skill.id);
+            // A link shows on its caster too, and ties both.
+            let link = crate::game::links::of(skill).is_some();
+            assert_eq!(talk(&peer), if link { vec!["B070", "B0BD", "B074"] } else { vec!["B070", "B074"] }, "{}", skill.id);
+            for (bearer, partner) in [(caster, mob), (mob, caster)] {
+                let tied = app.world().get::<ActiveStatusEffects>(bearer).unwrap().buffs.iter()
+                    .any(|buff| buff.origin.link.is_some_and(|link| link.partner == partner));
+                assert_eq!(tied, link, "{}", skill.id);
+            }
         }
         assert_eq!(threats(&mut app), 1, "{}", skill.id);
         assert!(!app.world().get::<GoalTracker>(caster).unwrap().has_goal());

@@ -79,6 +79,7 @@ fn update_passives(
         .collect();
     status.attack_values = attack_values(active.iter().copied());
     status.attack_values.extend(super::toggles::bard_values(active.iter().copied()));
+    status.attack_values.extend(super::training::values(active.iter().copied()));
     status.passives = active.into_iter().map(|s| build_skill_buff(s, 0, hp, mp)).collect();
     // Socket passives follow equipment changes without teaching the skill.
     let mut applied = std::collections::HashSet::new();

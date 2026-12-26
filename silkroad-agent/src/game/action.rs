@@ -15,8 +15,8 @@ use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::{hostility, stealth};
-use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, roll_and_apply_debuffs};
+use crate::game::{ground, hostility, stealth};
+use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, extract_skill_debuffs, roll_states};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
 use crate::persistence::ProgressionWrites;
@@ -34,7 +34,7 @@ use silkroad_protocol::world::{SingleBuffRemoved, TimedItemBuffAdded};
 use tracing::warn;
 
 #[path="support.rs"]
-mod support;
+pub(super) mod support;
 pub(super) use support::party_area;
 #[cfg(test)]
 #[path="action_tests.rs"]
@@ -75,24 +75,42 @@ impl Curse {
             && kinds.get(target).is_ok_and(|(player, monster, ..)| player || monster)
             && may_attack(caster, target, kinds, positions)
             && super::attack::check_hands(self.skill, bag).is_ok()
-            && debuff_reach(self.skill, bag.weapon().map(|item| item.reference), from, to) == Reach::Ready
+            && self.link_refusal(actors).is_none()
+            && debuff_reach(self.skill, bag.weapon().map(|item| item.reference),
+                actors.get(caster).map_or(0.0, |row| super::training::reach(Some(row.7), self.skill)), from, to) == Reach::Ready
+    }
+
+    fn link_refusal(&self, actors: &Actors) -> Option<PerformActionError> {
+        let (Ok(caster), Ok(target)) = (actors.get(self.caster.0), actors.get(self.target.0)) else { return None };
+        super::links::refusal(self.skill, false, (self.caster.0, caster.7), (self.target.0, target.7))
     }
 
     fn land(&self, instance: u32, actors: &mut Actors, ids: &ActionIdCounter,
             collector: &SynchronizationCollector, damage: &mut MessageWriter<DamageReceiveEvent>) {
         let caster = self.caster.1.unique_id;
+        if super::links::of(self.skill).is_some() {
+            super::links::start(self.skill, (self.caster.0, caster), (self.target.0, self.target.1.unique_id), ids, collector,
+                |entity, change| if let Ok(mut row) = actors.get_mut(entity) { change(&mut row.7) });
+            damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
+            return;
+        }
+        let extra = actors.get(self.caster.0).map_or_else(|_| Default::default(), |row| super::training::Extra::of(row.7, self.skill));
         let Ok((_, victim, _, _, player, hp, _, mut status, ..)) = actors.get_mut(self.target.0) else { return };
-        afflict(self.skill, caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, &mut status, ids, collector);
+        afflict(self.skill, self.caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, extra, &mut status, ids, collector);
         damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
     }
 }
 
 /// What a skill without damage does to one enemy.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn afflict(skill: &RefSkillData, caster: u32, (victim, uid): (Entity, u32), player: bool, max_health: u32,
-                      status: &mut ActiveStatusEffects, ids: &ActionIdCounter, collector: &SynchronizationCollector) {
+pub(super) fn afflict(skill: &'static RefSkillData, source: EntityReference, (victim, uid): (Entity, u32), player: bool, max_health: u32,
+                      extra: super::training::Extra, status: &mut ActiveStatusEffects, ids: &ActionIdCounter, collector: &SynchronizationCollector) {
+    let caster = source.1.unique_id;
     if player { status.note_player_source(caster); }
-    roll_and_apply_debuffs(skill, None, caster, status);
+    hostility::Trap::plant(skill, source, extra.trap, status);
+    let mut states = extract_skill_debuffs(skill);
+    extra.mix(&mut states);
+    roll_states(states, skill, caster, status);
     if is_timed_curse(skill) {
         let token = match ids.next() { 0 => ids.next(), id => id };
         let curse = build_skill_buff(skill, token, max_health, 0);
@@ -143,14 +161,42 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     if length < 1.0 || length > 3840.0 || range == 0 {
         return None;
     }
-    let end = start + delta * (f32::from(range) / length).min(1.0);
-    if region.is_dungeon() {
+    dash(pos, start + delta * (f32::from(range) / length).min(1.0), nav)
+}
+
+/// Where a straight dash to this point ends, if nothing is in the way.
+fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+    if pos.location().region().is_dungeon() {
         return nav.walk(pos, end, |_| true).map(|height| end.with_y(height));
     }
-    if !nav.clear_segment(start, end, |_| true) {
+    if !nav.clear_segment(pos.location(), end, |_| true) {
         return None;
     }
     Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
+}
+
+/// The charge of the warrior (`tel3`) ends this far from its target.
+const CHARGE_GAP: f32 = 20.0;
+
+/// Where the attacker stands after a charge. None without a charge, next to the
+/// target or with something in the way: then it is a plain blow.
+pub(super) fn charge(skill: &RefSkillData, from: &Position, to: &Position, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+    skill.params.iter().find(|param| matches!(param, SkillParam::Extension { tag, .. } if tag == "tel3"))?;
+    let start = from.location();
+    let delta = to.location().0 - start.0;
+    let length = delta.x.hypot(delta.y);
+    if length <= CHARGE_GAP + 1.0 || from.copy_number() != to.copy_number() {
+        return None;
+    }
+    dash(from, start + delta * ((length - CHARGE_GAP) / length), nav)
+}
+
+pub(super) fn skill_point(place: silkroad_game_base::GlobalPosition) -> SkillPoint {
+    let local = place.to_local();
+    SkillPoint {
+        region: local.0.id(), x: local.1.x.round() as i32,
+        y: local.1.y.round() as i32, z: local.1.z.round() as i32,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -158,8 +204,8 @@ enum Reach { Ready, Approach, Forbidden }
 
 // Debuffs reach as far as an attack with the same weapon and also stop at town
 // borders. Distance alone makes the player walk closer, as an attack does.
-fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, from: &Position, to: &Position) -> Reach {
-    let range = AttackSkill::get_range_for_attack(skill, weapon) + 20.0;
+fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, more: f32, from: &Position, to: &Position) -> Reach {
+    let range = AttackSkill::get_range_for_attack(skill, weapon) + more + 20.0;
     if is_town(from.location().region()) || is_town(to.location().region()) {
         Reach::Forbidden
     } else if from.distance_to(to) <= range * range {
@@ -218,15 +264,15 @@ fn debuffs_reach_as_far_as_attacks_and_not_into_town() {
     let mut skill = super::status::tests::dummy_skill(SkillType::Action, vec![]);
     skill.range = 100;
     let at = |x: f32| Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.));
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(120.)), Reach::Ready);
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(121.)), Reach::Approach);
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &at(900.)), Reach::Approach);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(120.)), Reach::Ready);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(121.)), Reach::Approach);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(900.)), Reach::Approach);
     // Jangan, from data/town-regions-1696.tsv.
     let town = LocalPosition(silkroad_definitions::Region::new(25000), cgmath::Vector3::new(500., 0., 500.));
     let town = Position::new(town.to_global(), Heading(0.));
     assert!(is_town(town.location().region()));
-    assert_eq!(debuff_reach(&skill, None, &town, &town), Reach::Forbidden);
-    assert_eq!(debuff_reach(&skill, None, &at(0.), &town), Reach::Forbidden);
+    assert_eq!(debuff_reach(&skill, None, 0., &town, &town), Reach::Forbidden);
+    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &town), Reach::Forbidden);
 }
 
 #[test]
@@ -278,7 +324,7 @@ pub(crate) fn handle_action(
     // Both look at the pets of a player: one changes them, the other asks for cargo.
     (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
-    (sight, mut marks, mut strikes): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>),
+    (sight, mut marks, mut strikes, mut plants): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>, MessageWriter<ground::Plant>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -323,6 +369,11 @@ pub(crate) fn handle_action(
             match &cast.effect {
                 Support::Players(c) if stealth::SightEffect::is_mark(c.skill) => {
                     marks.write(stealth::MarkAround { caster: cast.actor, skill: c.skill });
+                },
+                Support::Players(c) if ground::lies(c.skill) => {
+                    if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
+                        plants.write(ground::Plant { planter: EntityReference(cast.actor, identity), skill: c.skill });
+                    }
                 },
                 Support::Players(c) if hostility::strikes_around(c.skill) => {
                     if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
@@ -415,7 +466,7 @@ pub(crate) fn handle_action(
             };
 
             // The client may name the selected monster. These need nobody.
-            let target = if hostility::strikes_around(skill) { &ActionTarget::None } else { target };
+            let target = if hostility::strikes_around(skill) || ground::lies(skill) { &ActionTarget::None } else { target };
 
             // Socket ranks are borrowed only while the granting gear is worn.
             let learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level));
@@ -538,12 +589,19 @@ pub(crate) fn handle_action(
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         }
+                        let bearer = |entity| actors.get(entity).ok().map(|row| (entity, row.7));
+                        if let Some(error) = bearer(event.player).zip(bearer(main))
+                            .and_then(|(caster, target)| super::links::refusal(skill, false, caster, target)) {
+                            client.reject_action(error);
+                            continue;
+                        }
                         let weapon = weapons.get(event.player).ok().and_then(|bag| bag.weapon()).map(|item| item.reference);
                         let (Ok(from), Ok(to)) = (positions.get(event.player), positions.get(main)) else {
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
-                        match debuff_reach(skill, weapon, from, to) {
+                        let more = actors.get(event.player).map_or(0.0, |row| super::training::reach(Some(row.7), skill));
+                        match debuff_reach(skill, weapon, more, from, to) {
                             Reach::Ready => {},
                             Reach::Approach => approach = Some(main),
                             Reach::Forbidden => {
@@ -631,11 +689,7 @@ pub(crate) fn handle_action(
                         } else {
                             position.move_to(dest);
                         }
-                        let local = dest.to_local();
-                        result = ActionType::Teleport { destination: SkillPoint {
-                            region: local.0.id(), x: local.1.x.round() as i32,
-                            y: local.1.y.round() as i32, z: local.1.z.round() as i32,
-                        }};
+                        result = ActionType::Teleport { destination: skill_point(dest) };
                     } else if !skill.is_grass_walk_speed_buff() {
                         if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
                             // Otherwise the next swing of a running attack would end hiding at once.
@@ -692,6 +746,8 @@ pub(crate) fn handle_action(
                         }
                         if stealth::SightEffect::is_mark(skill) {
                             marks.write(stealth::MarkAround { caster: event.player, skill });
+                        } else if ground::lies(skill) {
+                            plants.write(ground::Plant { planter: EntityReference(event.player, caster), skill });
                         } else if hostility::strikes_around(skill) {
                             strikes.write(hostility::Strike { caster: EntityReference(event.player, caster), center: event.player, skill, instance });
                         } else {

@@ -43,7 +43,8 @@ pub(super) const VALUES: [&str; 2] = [LONGER, FASTER];
 /// Bits of `hide`, `dtt` and `dttp`. Bit 4 stands for traps.
 const STEALTH: u8 = 1;
 const INVISIBLE: u8 = 2;
-const KINDS: [u8; 2] = [STEALTH, INVISIBLE];
+const TRAP: u8 = 4;
+const KINDS: [u8; 3] = [STEALTH, INVISIBLE, TRAP];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Detection {
@@ -160,6 +161,10 @@ pub(crate) fn body_state(status: &ActiveStatusEffects) -> BodyState {
 }
 
 impl ActiveStatusEffects {
+    pub(crate) fn is_hiding(&self) -> bool {
+        self.buffs.iter().any(|buff| hides(buff).is_some())
+    }
+
     /// Takes away every buff that hides, or only those that end by moving.
     /// Returns their tokens.
     pub(crate) fn end_hiding(&mut self, only_still: bool) -> Vec<u32> {
@@ -188,17 +193,31 @@ pub(super) fn end(entity: Entity, status: &mut ActiveStatusEffects, only_still: 
     }
 }
 
-/// On a hidden player. Follows the buffs, see `Hiding::settle`.
+/// On a hidden player, where it follows the buffs (see `Hiding::settle`), and on
+/// a trap in the ground.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct Hidden {
     /// Level for each entry of `KINDS`. Zero if not hidden this way.
-    levels: [u8; 2],
+    levels: [u8; 3],
     marks: Vec<Detection>,
+    /// Who planted it. Their party sees the trap as well.
+    planter: Option<Entity>,
 }
 
 impl Hidden {
+    pub(super) const TRAP: u8 = TRAP;
+
+    pub(super) fn trap(level: u8, planter: Entity) -> Self {
+        Self { levels: [0, 0, level.max(1)], marks: Vec::new(), planter: Some(planter) }
+    }
+
+    /// The player whose party sees it anyway: the hidden one or the planter.
+    pub(crate) fn friend(&self, itself: Entity) -> Entity {
+        self.planter.unwrap_or(itself)
+    }
+
     fn of(status: &ActiveStatusEffects) -> Option<Self> {
-        let mut levels = [0; 2];
+        let mut levels = [0; 3];
         for (kinds, level, ..) in status.buffs.iter().filter_map(hides) {
             for (kind, highest) in KINDS.into_iter().zip(&mut levels) {
                 if kinds & kind != 0 {
@@ -206,8 +225,9 @@ impl Hidden {
                 }
             }
         }
-        (levels != [0; 2]).then(|| Self {
+        (levels != [0; 3]).then(|| Self {
             levels,
+            planter: None,
             marks: status.buffs.iter().filter_map(|buff| match buff.sight {
                 Some(SightEffect::Mark(mark)) => Some(mark),
                 _ => None,
@@ -227,7 +247,7 @@ impl Hidden {
 #[cfg(test)]
 impl Hidden {
     pub(crate) fn for_test() -> Self {
-        Self { levels: [5, 0], marks: vec![] }
+        Self { levels: [5, 0, 0], marks: vec![], planter: None }
     }
 }
 
@@ -287,7 +307,7 @@ pub(crate) fn without_unseen(
         if unseen(*target) {
             return None;
         }
-        if let ActionType::Attack { damage } = kind {
+        if let ActionType::Attack { damage } | ActionType::Charge { damage, .. } = kind {
             damage.entities.retain(|part| !unseen(part.target));
         }
     }
@@ -342,10 +362,16 @@ impl Hiding<'_, '_> {
     /// body state in line with the buffs.
     fn settle(&mut self, fought: &HashSet<Entity>) {
         for (entity, identity, mut status, hidden, detector, attacking, moving, gm_hidden, invincible) in &mut self.players {
+            if status.ambush && !attacking {
+                status.ambush = false;
+            }
             if status.buffs.iter().all(|buff| buff.sight.is_none()) && hidden.is_none() && detector.is_none() {
                 continue;
             }
-            if status.buffs.iter().any(|buff| hides(buff).is_some()) {
+            if status.is_hiding() {
+                if attacking && !fought.contains(&entity) {
+                    status.ambush = true;
+                }
                 if attacking || fought.contains(&entity) || self.obstacles.forbid(entity, &status) {
                     end(entity, &mut status, false, &self.collector);
                 } else if moving {

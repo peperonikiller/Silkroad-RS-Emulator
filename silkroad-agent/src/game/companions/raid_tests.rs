@@ -170,6 +170,10 @@ fn transport_stays_on_the_road_and_owner_can_return() {
     let diagonal = origin.location() + cgmath::Vector2::new(720.0, 960.0);
     assert_eq!(pets.tether_limit(owner, &origin, diagonal).unwrap().0 - origin.location().0,
         cgmath::Vector2::new(600.0, 800.0));
+    game.app.world_mut().run_system_once(move |pets: super::PetDefence| {
+        assert!(!pets.charge_in_range(owner, &edge, beyond.location()));
+        assert!(pets.charge_in_range(owner, &edge, origin.location()));
+    }).unwrap();
     game.app.world_mut().entity_mut(owner).insert(edge);
     game.app.update();
     game.app.update();

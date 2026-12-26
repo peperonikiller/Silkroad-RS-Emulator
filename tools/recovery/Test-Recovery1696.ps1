@@ -631,6 +631,8 @@ SELECT id,4,17,0,18 FROM characters WHERE charname='MarketA';
         }
         Write-Output 'PASS gold, item and listing are stored after both steps'
     } elseif ($Macro) {
+        & psql @opts -U recovery_admin -c "INSERT INTO character_skills (character_id,skill_group_id,level) SELECT id,196,9 FROM characters WHERE charname='CnCombat'"
+        if ($LASTEXITCODE -ne 0) { throw 'Auto-Skills fixture seed failed' }
         Probe CnCombat macro-save 25254 25254
         $saved = & psql @opts -U recovery_fixture -c "SELECT count(*) FROM character_macro_settings WHERE character_id = (SELECT id FROM characters WHERE charname='CnCombat')"
         if ($saved -ne '3') { throw 'Macro PostgreSQL readback failed' }

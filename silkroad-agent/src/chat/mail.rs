@@ -122,10 +122,10 @@ async fn execute(
             body,
             recipients,
         } => {
-            if !matches!(kind, 1 | 2)
+            if !matches!(kind, PERSONAL | GUILD | ALLIANCE)
                 || recipients.is_empty()
                 || recipients.len() > 50
-                || kind == 1 && recipients.len() != 1
+                || kind == PERSONAL && recipients.len() != 1
                 || (!subject.is_empty() && !valid_line(&subject, 40))
                 || !valid(&body, 512)
                 || body.starts_with("$&^#")
@@ -150,21 +150,34 @@ async fn execute(
                 }
                 // This lock never waits for one that a trade or a block list
                 // holds, so the order of the names does not matter.
-                let target = sqlx::query_as::<_, (i32, String)>(
-                    "SELECT r.id,s.charname FROM characters s JOIN characters r ON r.server_id=s.server_id
+                let target = sqlx::query_as::<_, (i32, String, bool)>(
+                    "SELECT r.id,s.charname,$3=3 AND EXISTS (SELECT 1 FROM local_guild_member gm
+                      JOIN local_guild_member own USING(guild_id) WHERE gm.character_id=s.id AND own.character_id=r.id)
+                  FROM characters s JOIN characters r ON r.server_id=s.server_id
                   WHERE s.id=$1 AND lower(r.charname)=lower($2) AND r.deletion_end IS NULL
-                  AND ($3 OR EXISTS (SELECT 1 FROM local_guild_member gm JOIN local_guild_member dest USING(guild_id)
-                      WHERE gm.character_id=s.id AND dest.character_id=r.id)) FOR KEY SHARE OF r",
+                  AND CASE $3 WHEN 1 THEN true
+                  WHEN 2 THEN EXISTS (SELECT 1 FROM local_guild_member gm JOIN local_guild_member dest USING(guild_id)
+                      WHERE gm.character_id=s.id AND dest.character_id=r.id)
+                  ELSE EXISTS (SELECT 1 FROM local_guild_member gm
+                      JOIN local_alliance_guild mine ON mine.guild_id=gm.guild_id
+                      JOIN local_alliance_guild ally ON ally.alliance_id=mine.alliance_id
+                      JOIN local_guild_member dest ON dest.guild_id=ally.guild_id AND dest.grade=3
+                      WHERE gm.character_id=s.id AND dest.character_id=r.id) END FOR KEY SHARE OF r",
                 )
                 .bind(actor)
                 .bind(&name)
-                .bind(kind == 1)
+                .bind(i32::from(kind))
                 .fetch_optional(&mut *db)
                 .await?;
-                let Some((recipient, sender)) = target else {
+                let Some((recipient, sender, own_guild)) = target else {
                     failed_names.push(Rejected { name, error: 0xdc12 });
                     continue;
                 };
+                // The alliance list of the client names the own master too, who
+                // gets no letter of this kind. That is no failure to report.
+                if own_guild {
+                    continue;
+                }
                 let Some((id, sent)) = sqlx::query_as::<_, (i64, i64)>(
                     "INSERT INTO personal_mail(recipient,sender,subject,body,kind,sender_id)
                    SELECT $1,$2,$3,$4,$5,$6 WHERE (SELECT count(*) FROM personal_mail WHERE recipient=$1)<$7
@@ -253,10 +266,19 @@ async fn execute(
     };
     Ok(Outcome::Ok { data })
 }
+/// The kinds of letters.
+const PERSONAL: u8 = 1;
+/// To members of the own guild.
+const GUILD: u8 = 2;
+/// To the masters of the allied guilds. Any member can write them.
+const ALLIANCE: u8 = 3;
+
 /// From this level on a guild can send letters to its members (SRO_GGW_GDG_PAPER).
 const GUILD_LETTER_LEVEL: i16 = 3;
+/// And from this one to the masters of its allies. 0xed9ddc checks the same.
+const ALLIANCE_LETTER_LEVEL: i16 = 4;
 
-async fn guild_may_write(db: &mut PgConnection, actor: i32) -> Result<bool, sqlx::Error> {
+async fn guild_may_write(db: &mut PgConnection, actor: i32, level: i16) -> Result<bool, sqlx::Error> {
     // The level stays the same until the letters are stored.
     sqlx::query("SELECT pg_advisory_xact_lock(781036721)").execute(&mut *db).await?;
     sqlx::query_scalar(
@@ -264,7 +286,7 @@ async fn guild_may_write(db: &mut PgConnection, actor: i32) -> Result<bool, sqlx
          WHERE m.character_id=$1 AND g.level>=$2)",
     )
     .bind(actor)
-    .bind(GUILD_LETTER_LEVEL)
+    .bind(level)
     .fetch_one(db)
     .await
 }
@@ -278,7 +300,15 @@ async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool, guild_
         },
         _ => HashSet::new(),
     };
-    if guild_levels && matches!(cmd, Command::Send { kind: 2, .. }) && !guild_may_write(&mut tx, actor).await? {
+    let allowed = match cmd {
+        Command::Send { kind: GUILD, .. } if guild_levels => guild_may_write(&mut tx, actor, GUILD_LETTER_LEVEL).await?,
+        // Without the switch there are no alliances.
+        Command::Send { kind: ALLIANCE, .. } => {
+            guild_levels && guild_may_write(&mut tx, actor, ALLIANCE_LETTER_LEVEL).await?
+        },
+        _ => true,
+    };
+    if !allowed {
         return Ok((failed(operation(&cmd)), delivery));
     }
     let out = execute(&mut tx, actor, cmd, &mut delivery, &refusing).await?;
@@ -496,7 +526,7 @@ mod queue_tests {
 async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let pool = PgPool::connect(&std::env::var("DATABASE_URL").unwrap()).await?;
     let mut tx = pool.begin().await?;
-    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false,sender_id int);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7);CREATE TEMP TABLE local_guild(id int,level smallint);INSERT INTO local_guild VALUES(7,2)").execute(&mut *tx).await?;
+    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false,sender_id int);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int,grade smallint DEFAULT 1);INSERT INTO local_guild_member VALUES (1,7),(2,7);CREATE TEMP TABLE local_alliance_guild(guild_id int,alliance_id int);CREATE TEMP TABLE local_guild(id int,level smallint);INSERT INTO local_guild VALUES(7,2)").execute(&mut *tx).await?;
     async fn execute(db: &mut PgConnection, actor: i32, cmd: Command) -> Result<Outcome, sqlx::Error> {
         let mut delivery = Vec::new();
         let result = self::execute(db, actor, cmd, &mut delivery, &HashSet::new()).await?;
@@ -565,9 +595,11 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
             data: Data::Status { total: 0, .. }
         }
     ));
-    assert!(!guild_may_write(&mut tx, 1).await?);
+    assert!(!guild_may_write(&mut tx, 1, GUILD_LETTER_LEVEL).await?);
     sqlx::query("UPDATE local_guild SET level=3").execute(&mut *tx).await?;
-    assert!(guild_may_write(&mut tx, 1).await? && !guild_may_write(&mut tx, 3).await?);
+    assert!(guild_may_write(&mut tx, 1, GUILD_LETTER_LEVEL).await?);
+    assert!(!guild_may_write(&mut tx, 1, ALLIANCE_LETTER_LEVEL).await?);
+    assert!(!guild_may_write(&mut tx, 3, GUILD_LETTER_LEVEL).await?);
     let mut delivered = vec![];
     let request = Command::Send {
         kind: 2,
@@ -621,5 +653,41 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let refusing = HashSet::from(["reader".to_string()]);
     let result = self::execute(&mut tx, 1, send("Reader"), &mut delivered, &refusing).await?;
     assert!(matches!(result, Outcome::Fail { error: 0xdc12, .. }) && delivered.is_empty());
+    // A letter to the allies reaches their masters and nobody else.
+    sqlx::raw_sql(
+        "DELETE FROM personal_mail; DELETE FROM local_guild_member;
+         INSERT INTO characters VALUES(10,1,'Own',NULL,10),(11,1,'Ally',NULL,11),(12,1,'Member',NULL,12),
+           (13,1,'Foreign',NULL,13),(14,1,'Third',NULL,14);
+         INSERT INTO local_guild VALUES(8,4),(9,4),(10,4);
+         INSERT INTO local_guild_member VALUES(1,7,1),(10,7,3),(11,8,3),(12,8,2),(13,9,3),(14,10,3);
+         INSERT INTO local_alliance_guild VALUES(7,1),(8,1),(10,1),(9,2)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let to_allies = |names: &[&str]| Command::Send {
+        kind: ALLIANCE,
+        subject: "Alliance".into(),
+        body: "Hello".into(),
+        recipients: names.iter().map(|name| name.to_string()).collect(),
+    };
+    let names = ["Own", "Ally", "ALLY", "Member", "Foreign", "Outsider", "Third"];
+    let mut delivered = vec![];
+    let result = self::execute(&mut tx, 1, to_allies(&names), &mut delivered, &HashSet::new()).await?;
+    let Outcome::Ok { data: Data::Sent { kind: ALLIANCE, sent: 2, failed } } = result else { panic!("{result:?}") };
+    let refused: Vec<_> = failed.iter().map(|failure| failure.name.as_str()).collect();
+    assert_eq!(refused, ["Member", "Foreign", "Outsider"]);
+    assert_eq!(delivered.iter().map(|(to, _)| *to).collect::<Vec<_>>(), [11, 14]);
+    assert!(delivered.iter().all(|(_, post)| post.header.kind == ALLIANCE));
+    // Offline masters find it later. The own master alone is nobody to write to.
+    let Outcome::Ok { data: Data::Inbox { rows, .. } } =
+        self::execute(&mut tx, 11, Command::List, &mut vec![], &HashSet::new()).await?
+    else {
+        panic!()
+    };
+    assert_eq!((rows.len(), rows[0].kind), (1, ALLIANCE));
+    for (actor, name) in [(1, "Own"), (4, "Ally"), (13, "Ally")] {
+        let result = self::execute(&mut tx, actor, to_allies(&[name]), &mut vec![], &HashSet::new()).await?;
+        assert!(matches!(result, Outcome::Fail { .. }), "{actor} to {name}");
+    }
     tx.rollback().await
 }

@@ -296,10 +296,52 @@ fn a_loading_player_hears_of_each_own_buff_once() {
     assert_eq!(seen(&peer), []);
     cast(&mut app, player, 7003, 6);
     play(&mut app, player, 7005);
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().last_sent_bad_status_mask = 8;
     app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
     app.update();
     assert_eq!(seen(&peer), [Seen::Start(7002), Seen::Start(7003), Seen::Start(7005)]);
+    let sent = app.world().get::<ActiveStatusEffects>(player).unwrap().last_sent_bad_status_mask;
+    assert_eq!(sent, 0, "the states follow with the next tick");
     cast(&mut app, player, 7004, 7);
     app.update();
     assert_eq!(seen(&peer), [Seen::Start(7004)]);
+}
+
+/// The spawn has no field for them, so they follow it.
+#[test]
+fn an_arriving_viewer_sees_the_states_of_players_and_monsters() {
+    use silkroad_protocol::world::{EntityBarUpdates, EntityBarsUpdate};
+    for (monster, afflicted) in [(false, true), (true, true), (false, false)] {
+        let mut app = field();
+        let (bearer, _own) = if monster {
+            let bearer = body(&mut app, BEARER, 1000.0);
+            let monster = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+            app.world_mut().entity_mut(bearer).insert(monster);
+            (bearer, None)
+        } else {
+            let (bearer, own) = join(&mut app, BEARER, 1000.0);
+            (bearer, Some(own))
+        };
+        let slow = dummy_skill(SkillType::Action, vec![SkillParam::DullDebuff { duration: 9_000, chance: 100, level: 7 }]);
+        if afflicted {
+            let states = crate::game::status::extract_skill_debuffs(&slow);
+            crate::game::status::roll_states(states, &slow, 0, &mut app.world_mut().get_mut::<ActiveStatusEffects>(bearer).unwrap());
+        }
+        let (viewer, peer) = join(&mut app, 5002, 1900.0);
+        app.update();
+        while peer.sent().is_some() {}
+        *app.world_mut().get_mut::<Position>(viewer).unwrap() = place(1010.0);
+        app.update();
+        let (mut spawned, mut states) = (false, Vec::new());
+        while let Some(packet) = peer.sent() {
+            spawned |= packet.as_packet::<GroupEntitySpawnData>().is_some();
+            if let Some(EntityBarsUpdate { unique_id, updates: EntityBarUpdates::Status { effects, .. }, .. }) = packet.as_packet() {
+                assert!(spawned, "a state for a body that the client does not know yet");
+                states.push((*unique_id, *effects));
+            }
+        }
+        let expected = app.world().get::<ActiveStatusEffects>(bearer).unwrap().bad_status.bitmask_u32();
+        assert_eq!(expected != 0, afflicted);
+        assert_eq!(states, if afflicted { vec![(BEARER, expected)] } else { vec![] });
+    }
 }

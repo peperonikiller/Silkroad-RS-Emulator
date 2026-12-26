@@ -17,7 +17,7 @@ Three official clients confirmed hiding, walking, chat, a weak and a strong poti
 | Warrior and fire Descry | `dttp 5 <level>` | Marks players around the caster against stealth, 120 s |
 | Fire Detect, wizard Detect | `dttp 6 <level>` | The same against invisibility, 120 s or 10 to 15 s. The wizard marks at most five |
 
-The first number of each parameter is a set of bits: 1 stealth, 2 invisible, 4 traps. Traps are not built.
+The first number of each parameter is a set of bits: 1 stealth, 2 invisible, 4 traps. For traps see "Traps and fields" in [skill-parity](../skill-parity.md).
 
 ## Who sees a hidden player
 
@@ -82,8 +82,6 @@ A potion is used up only when it works. It is refused, and kept, while a better 
 
 ## Not built
 
-- `DGAA`, the higher dagger attack out of stealth, and `WIMD`, the lower MP cost of the wizard passive.
-- Traps.
 - The meaning of `skc` is unknown. No use of it was found in the client.
 
 ## Cost

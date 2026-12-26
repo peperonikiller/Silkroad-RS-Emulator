@@ -12,7 +12,7 @@ Players end their own abnormal states with items of type 3/3/2. Attack pets have
 | 3/3/2/7 | Cures for pets | Six equal numbers | Refused here |
 | 3/3/2/8 | `ITEM_*_CURE_SUPERSET_*_BAG` | No numbers | Refused. The text says that it holds 1000 pills, but no record names them |
 
-The mask holds sleep, bind, dull, fear, short sight, bleed, darkness, disease, confusion, decay, weaken, impotent, division, panic, combustion and bit 24. No item ends stun or petrify.
+The mask holds sleep, bind, dull, fear, short sight, bleed, darkness, disease, confusion, decay, weaken, impotent, division, panic, combustion and the Bloody Trap (bit 24). No item ends stun or petrify.
 
 ## Read from the client
 
@@ -49,7 +49,7 @@ Read: `curt` is a mask and a strength, `curl` a mask, a percentage and a level, 
 
 Fire Shield (`bgra 63 18 0`) used to end every state, stun included. Its text says that it decreases the power of abnormal states. The amount, 18 to 78, is on the scale of the strength, but nothing says how the server applies it. It is now only a buff with its icon. The other resistance in its record (`real`) is not built either.
 
-The text of Innocent also says that it removes a cursed Bloody Trap. Traps are not built. One monster skill (25049) has the same three tags. Monsters do not cure.
+The text of Innocent also says that it removes a cursed Bloody Trap. That is bit 24 of its mask, and it works. One monster skill (25049) has the same three tags. Monsters do not cure.
 
 ## Strength and damage of burn
 

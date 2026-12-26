@@ -154,6 +154,9 @@ impl Plugin for WorldPlugin {
             }
         }
         let mut npcs: NpcPositionList = NpcPosition::from(&media_pk2).unwrap().into();
+        if app.world().resource::<GameConfig>().systems.weather {
+            crate::game::weather::load(&media_pk2).expect("Should be able to load the areas for the weather");
+        }
         let caves = app.world().resource::<GameConfig>().systems.caves;
         if caves {
             crate::game::caves::load(&media_pk2).expect("Should be able to load event zones");

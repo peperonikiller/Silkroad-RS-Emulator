@@ -140,6 +140,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) dungeon_calls: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
+    pub(crate) weather: bool,
 }
 
 impl SystemsConfig {
@@ -177,6 +178,7 @@ impl SystemsConfig {
             dungeon_calls: on,
             fortress_war: on,
             caves: on,
+            weather: on,
         }
     }
 
@@ -367,7 +369,7 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (32, 0) } else { (0, 32) });
+            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (33, 0) } else { (0, 33) });
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);

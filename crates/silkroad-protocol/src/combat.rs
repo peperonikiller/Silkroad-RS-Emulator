@@ -310,6 +310,10 @@ pub enum ActionType {
     Attack { damage: DamageContent },
     #[silkroad(value = 8)]
     Teleport { destination: SkillPoint },
+    /// The client reads this byte as flags (00A211A0): 1 brings a blow, 8 a place
+    /// to dash to, in this order. The charge of the warrior has both.
+    #[silkroad(value = 9)]
+    Charge { damage: DamageContent, destination: SkillPoint },
 }
 
 #[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Debug)]
@@ -440,6 +444,21 @@ mod tests {
         assert_eq!(bytes.len(), result.byte_size());
         assert_eq!(bytes[0], 8);
         assert_eq!(&bytes[1..], &wire);
+    }
+
+    #[test]
+    fn a_charge_brings_the_blow_and_then_the_place() {
+        let ctx = SerdeContext::default();
+        let destination = SkillPoint { region: 25254, x: 461, y: 77, z: 566 };
+        let content = || DamageContent { damage_instances: 1, entities: vec![] };
+        let write = |kind: ActionType| {
+            let mut bytes = BytesMut::new();
+            kind.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(bytes.len(), kind.byte_size());
+            bytes.to_vec()
+        };
+        let (blow, dash) = (write(ActionType::Attack { damage: content() }), write(ActionType::Teleport { destination }));
+        assert_eq!(write(ActionType::Charge { damage: content(), destination }), [&[1 | 8], &blow[1..], &dash[1..]].concat());
     }
 
     #[test]

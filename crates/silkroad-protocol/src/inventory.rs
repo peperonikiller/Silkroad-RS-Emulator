@@ -624,6 +624,9 @@ pub enum InventoryOperationError {
     OutfitNotAllowed,
     #[silkroad(value = 0x184A)]
     InsufficientCoins,
+    /// "insufficient amount of honor points", 0xcdf3ed.
+    #[silkroad(value = 0x18D4)]
+    InsufficientHonor,
     #[silkroad(value = 0x18DC)]
     RequiresSpecialtyBag,
     #[silkroad(value = 0x1850)]

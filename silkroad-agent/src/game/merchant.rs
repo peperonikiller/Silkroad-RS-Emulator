@@ -87,6 +87,9 @@ impl Purchase {
             variance: type_data.upgrade_level().map(|_| 0),
             type_data,
         };
+        if offer.honor_points > 0 {
+            crate::game::alchemy::stones::limit_repairs(&mut product);
+        }
         let mut preview = inventory.preview();
         let mut debits = Vec::new();
         for &(id, unit_cost) in &offer.tokens {
@@ -689,7 +692,7 @@ pub(super) mod tests {
         def.max_stack_size = 1;
         def.durability_range = [61; 2];
         let item = Box::leak(Box::new(def));
-        let offer = ShopOffer { item_id: 38417, gold: 495, units: 1, tokens: vec![], upgrade: 0, guild_points: 0 };
+        let offer = ShopOffer { item_id: 38417, gold: 495, units: 1, tokens: vec![], upgrade: 0, guild_points: 0, honor_points: 0 };
         let mut inv = Inventory::new(18);
         let mut gold = GoldPouch::new(1000);
         assert!(Purchase::plan(&inv, 494, &offer, item, 1).is_err());
@@ -713,6 +716,7 @@ pub(super) mod tests {
             units: 100,
             upgrade: 0,
             guild_points: 0,
+            honor_points: 0,
         }
     }
 
@@ -883,6 +887,27 @@ pub(super) mod tests {
             assert_eq!((restored.upgrade_level(), restored.durability(), restored.variance), (2, 7, Some(0)));
             assert!(!restored.reference.standard_exchange_flags);
             assert!(!restored.reference.can_store);
+        }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn a_bought_honor_weapon_can_be_repaired_twice() {
+        crate::game::alchemy::stones::load_test_catalog();
+        let data = crate::world::packed_test_items();
+        let inventory = Inventory::new(20);
+        let honor = ShopOffer { item_id: 19617, gold: 2_700_000, tokens: vec![], units: 1, honor_points: 1000, ..offer() };
+        let plan = Purchase::plan(&inventory, 2_700_000, &honor, data.find_id(19617).unwrap(), 1).unwrap();
+        assert_eq!(plan.price, 2_700_000);
+        let mut weapon = plan.product;
+        assert_eq!(weapon.magic_options()[0] >> 32, 3);
+        let repairs = std::iter::repeat_with(|| crate::game::alchemy::stones::spend_honor_repair(&mut weapon));
+        assert_eq!(repairs.take_while(|&repaired| repaired).count(), 2);
+        // The second tab sells no weapons.
+        for id in [19641, 19642] {
+            let goods = ShopOffer { item_id: id, gold: 1, tokens: vec![], units: 1, honor_points: 10, ..offer() };
+            let plan = Purchase::plan(&inventory, 100, &goods, data.find_id(id).unwrap(), 1).unwrap();
+            assert_eq!(plan.product.magic, [0; 11]);
         }
     }
 

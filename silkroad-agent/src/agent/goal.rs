@@ -278,7 +278,8 @@ pub(crate) fn apply_goal(
                     continue;
                 }
                 let range = AttackSkill::get_range_for_attack(skill, weapon.map(|item| item.reference))
-                    + status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference))) + 15.0;
+                    + status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference)))
+                    + crate::game::training::reach(status, skill) + 15.0;
                 let range_squared = range.pow(2);
                 let range_to_target = position.distance_to(target_pos);
                 if range_to_target.is_infinite() {
@@ -480,7 +481,8 @@ pub(crate) fn apply_goal(
                     continue;
                 }
                 let weapon = inventory.and_then(|bag| bag.weapon()).map(|item| item.reference);
-                let range = AttackSkill::get_range_for_attack(args.skill, weapon) + 15.0;
+                let range = AttackSkill::get_range_for_attack(args.skill, weapon)
+                    + crate::game::training::reach(status, args.skill) + 15.0;
                 if position.distance_to(target_pos).is_infinite() {
                     if let Some(client) = client {
                         client.reject_action(PerformActionError::InvalidTarget);

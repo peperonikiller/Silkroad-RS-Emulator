@@ -7,10 +7,11 @@ use silkroad_protocol::community::MentorPageResponse;
 /// Rows per page besides the own listing. Local choice.
 const PAGE: usize = 10;
 
-fn row(group: &Group, players: &HashMap<u32, super::super::party::PartyPeerItem>) -> Option<AcademyListing> {
+fn row(group: &Group, ranking: &ranking::Ranking, players: &HashMap<u32, super::super::party::PartyPeerItem>) -> Option<AcademyListing> {
     let recruiting = group.recruiting.as_ref()?;
     // Only a guardian who is here can answer.
-    let guardian = players.get(&group.guardian()?.character)?;
+    let seat = group.guardian()?;
+    let guardian = players.get(&seat.character)?;
     Some(AcademyListing {
         form: AcademyForm {
             listing: group.id,
@@ -23,8 +24,8 @@ fn row(group: &Group, players: &HashMap<u32, super::super::party::PartyPeerItem>
         max_level: guardian.level.max_level_reached(),
         model: guardian.object.ref_id,
         guardian: guardian.player.character.name.clone(),
-        unknown: 0,
-        honor_grade: 0,
+        graduates: seat.graduates,
+        honor_grade: ranking::grade_for(ranking, group),
         assistants: group.count(AcademyRole::Assistant) as u32,
         apprentices: group.count(AcademyRole::Apprentice) as u32,
     })
@@ -33,6 +34,7 @@ fn row(group: &Group, players: &HashMap<u32, super::super::party::PartyPeerItem>
 pub(super) fn list(
     config: Res<GameConfig>,
     academies: Res<Academies>,
+    ranking: Res<ranking::Ranking>,
     players: Query<PartyPeer>,
     mut requests: MessageReader<PlayerInputEvent<MentorPageRequest>>,
 ) {
@@ -40,7 +42,7 @@ pub(super) fn list(
         return;
     }
     let online: HashMap<u32, _> = players.iter().map(|peer| (peer.player.character.id, peer)).collect();
-    let mut rows: Vec<_> = academies.groups.values().filter_map(|group| row(group, &online)).collect();
+    let mut rows: Vec<_> = academies.groups.values().filter_map(|group| row(group, &ranking, &online)).collect();
     rows.sort_unstable_by_key(|row| row.form.listing);
     for event in requests.read() {
         let Ok(peer) = players.get(event.player) else { continue };

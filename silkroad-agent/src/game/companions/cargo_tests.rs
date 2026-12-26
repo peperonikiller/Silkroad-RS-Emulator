@@ -50,7 +50,7 @@ pub(super) fn outfit(kind: u8) -> Item {
 /// One merchant with two kinds of goods for 10000 and one potion.
 fn shop() -> impl Fn(u8, u8) -> Option<(&'static ShopOffer, &'static RefItemData)> {
     let offer = |item: Item, gold| {
-        let offer = ShopOffer { item_id: item.reference.common.ref_id, gold, tokens: vec![], units: 1, upgrade: 0, guild_points: 0 };
+        let offer = ShopOffer { item_id: item.reference.common.ref_id, gold, tokens: vec![], units: 1, upgrade: 0, guild_points: 0, honor_points: 0 };
         (&*Box::leak(Box::new(offer)), item.reference)
     };
     let list = [offer(goods(30, 1), 10_000), offer(goods(31, 1), 10_000), offer(item(12, TypeId(3, 3, 1, 1), 1), 5)];
