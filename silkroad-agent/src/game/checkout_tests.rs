@@ -25,6 +25,28 @@ fn quote(inventory: &PlayerInventory, gold: GoldPouch) -> (Draft, Receipt) {
     (draft, Receipt::Repair(updates))
 }
 
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn honor_repair_refreshes_only_changed_magic_options() {
+    crate::game::alchemy::stones::load_test_catalog();
+    let items = crate::world::packed_test_items();
+    for (limit, expected_pickups) in [(0, 0), ((2u64 << 32) | 241, 1)] {
+        let mut inv = PlayerInventory::for_test(49);
+        let slot = inv.slot_from_raw(17).unwrap();
+        let mut blade = weapon(7);
+        blade.reference = items.find_id(23388).unwrap();
+        blade.variance = Some(0);
+        blade.magic[0] = limit;
+        inv.set_item(slot, blade).unwrap();
+        let mut draft = Draft::new(&inv, GoldPouch::new(10_000));
+        let (_, updates) = repair(&mut draft.inventory, &mut draft.gold, 95, request(Some(17))).unwrap();
+        draft.refresh_repair_limits(&inv, &updates);
+        assert_eq!(updates.len(), 1);
+        assert_eq!((updates[0].slot, updates[0].durability), (17, 78));
+        assert_eq!(draft.debits.len(), expected_pickups);
+    }
+}
+
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<Pending>()

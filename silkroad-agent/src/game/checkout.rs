@@ -145,7 +145,7 @@ impl Draft {
     ) -> Result<(Self, Receipt), u16> {
         let mut draft = Self::new(inventory, gold);
         let (updates, remaining_amount) = take_repair_hammer(&mut draft.inventory, request, level)?;
-        draft.refresh_repair_limits(&updates);
+        draft.refresh_repair_limits(inventory, &updates);
         let receipt = Receipt::Hammer {
             used: ItemUseResponse::Success {
                 slot: request.slot & 0x7f,
@@ -159,10 +159,15 @@ impl Draft {
         Ok((draft, receipt))
     }
 
-    pub(super) fn refresh_repair_limits(&mut self, updates: &[ItemDurabilityUpdate]) {
+    pub(super) fn refresh_repair_limits(&mut self, before: &PlayerInventory, updates: &[ItemDurabilityUpdate]) {
         for update in updates {
             let Ok(slot) = self.inventory.slot_from_raw(update.slot) else { continue };
             let Some(item) = self.inventory.get_item_at(slot).filter(|i| honor_weapon(i)) else { continue };
+            // B034/06 displays a pickup in 1.696. The normal 3052 update
+            // already covers repairs that change only durability.
+            if before.get_item_at(slot).is_some_and(|old| old.magic_options() == item.magic_options()) {
+                continue;
+            }
             let data = crate::game::chest::build_item_content_data(item);
             self.debits.push(InventoryOperationResult::success_gain_item(update.slot, data));
         }

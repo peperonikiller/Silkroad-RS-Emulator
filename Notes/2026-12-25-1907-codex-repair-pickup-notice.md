@@ -10,7 +10,7 @@ Codex · In progress · Roadmap priority 1, stages 1–3. Stop sending a pickup 
 
 ## Changes
 
-Stop sending a pickup for an Honor weapon when a repair changed only durability. Preserve option refreshes when a charge is spent. Builds on [server #83](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/83).
+The 1.696 client treats B034/06 as a pickup. Compare the original and repaired Honor weapon options in the checkout draft. Send just the usual 3052 durability update for the item when its options are unchanged. Preserve the existing full item update for a changed repair count. This applies to NPC repairs and portable hammers. Prices, persistence and ground pickups are unchanged.
 
 ## Verification
 

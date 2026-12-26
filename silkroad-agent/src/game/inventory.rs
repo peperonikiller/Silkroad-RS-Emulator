@@ -536,7 +536,7 @@ pub(crate) fn handle_repair_input(
         match result {
             Ok((_, updates)) if updates.is_empty() => client.send(ItemRepairResponse::Success),
             Ok((_, updates)) => {
-                draft.refresh_repair_limits(&updates);
+                draft.refresh_repair_limits(&inventory, &updates);
                 store.submit(
                     event.player, player, &mut inventory, draft, checkout::Receipt::Repair(updates),
                     client,
