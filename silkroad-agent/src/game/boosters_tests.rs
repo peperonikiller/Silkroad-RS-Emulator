@@ -254,7 +254,8 @@ fn every_scroll_of_the_client_data_is_understood() {
     assert!(items.iter().flat_map(|item| effects(item, find, NOW)).all(|b| (b.refills == 1) == b.package().is_some()
         || find(b.item).unwrap().common.type_id == EFFECT));
     let potion = find(REFILL).unwrap();
-    assert_eq!((potion.common.type_id, potion.params[0], potion.params[1]), (TypeId(3, 3, 1, 8), 5, 1_200_000));
+    assert!(potion.common.type_id == TypeId(3, 3, 1, 8));
+    assert_eq!((potion.params[0], potion.params[1]), (5, 1_200_000));
     let span = |id| find(id).map(|item| (item.required_level.map(|l| l.get()), item.equip_requirements.up_to.map(|l| l.get())));
     assert_eq!(span(41359), Some((Some(1), Some(49))));
     assert_eq!(span(41360), Some((Some(50), Some(100))));
