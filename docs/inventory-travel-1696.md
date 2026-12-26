@@ -22,6 +22,8 @@ In the [reviewed 1.696 build](official-request-review.md), the inventory dispatc
 
 The agent flushes earlier changes, locks inventory operations and compares the persisted slot, item, amount, upgrade, variance and durability during deletion. Only a committed removal publishes an unowned ground drop. The normal pickup rules still check capacity and prevent multiple claims. Ground drops are transient. A server crash after deletion can lose an unclaimed drop.
 
+On equipment, the drop must distinguish full durability (`NULL`) from broken (`0`). Only consumables accept both values for the same item. To exercise a stale drop, use an isolated test server and a disposable broken weapon. While the bag is open, set only that weapon's saved durability to `NULL`. Confirm a drop, then reconnect. Expect no chest and one fully repaired weapon in the original slot. Run `public_drop_database` against a migrated test database to check both directions, ordinary wear and duplicate requests.
+
 For a live check, use a disposable stack and two nearby characters. Cancel once, then confirm. Expect exactly one public drop, the original stack gone, and only one character able to pick it up. Reconnect both and compare counts. Repeat with ordinary gear and check durability and upgrade. The automated tests cover eligibility, serialization, stale deletion, duplicate removal and transfer to a second inventory. Live two-player and reconnect checks remain open.
 
 ## Reverse Return Scroll
