@@ -286,7 +286,7 @@ fn the_owner_and_an_observer_see_the_state_end_once() {
 
 #[test]
 fn the_dead_the_busy_and_those_who_return_to_town_keep_their_pills() {
-    let town = || PendingReturnScroll { destination: place(0.), expires_at: Duration::MAX, kind: ReturnKind::Town };
+    let town = || PendingReturnScroll { destination: place(0.), expires_at: Duration::MAX, kind: ReturnKind::Town, settling: false };
     for case in ["dead", "stall", "exchange", "saving", "return"] {
         let mut ward = Ward::new(&[(SLOT, universal(68))]);
         ward.suffer(&[(Burn, 1)]);
