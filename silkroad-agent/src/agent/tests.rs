@@ -601,3 +601,63 @@ fn an_attack_on_the_fallen_needs_a_fallen_target() {
         assert!(lands || app.world().get::<GoalTracker>(player).unwrap().attack_target() == Some(mob));
     }
 }
+
+/// The Grassland road crosses both axis-aligned and rotated wooden decks.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to the local 1.696 archive"]
+fn job_raiders_follow_over_grassland_bridges() {
+    use silkroad_game_base::GlobalLocation;
+    use cgmath::InnerSpace;
+    let mut field = client_field(&[GlobalLocation::from_ingame_location(5856., 480.).region(),
+        GlobalLocation::from_ingame_location(5844., 128.).region()]);
+    for (x, z, yaw) in [(5914.49, 445.96, 22.4405_f32), (5776., 687.18, 0.), (5843.53, 127.65, 9.)] {
+        let origin = GlobalLocation::from_ingame_location(x, z);
+        let (sin, cos) = yaw.to_radians().sin_cos();
+        let at = |along, across| GlobalLocation(origin.0 + cgmath::Vector2::new(
+            cos * along - sin * across, sin * along + cos * across,
+        ));
+        for dir in [-1., 1.] {
+            let start = at(-350. * dir, 0.);
+            let end = at(350. * dir, 0.);
+            let here = start.with_y(field.ground_height(start).unwrap());
+            let mid = at(-70., 0.);
+            let allow = |_: GlobalLocation| true;
+            let water = if yaw == 0. { at(0., dir * 100.) } else { at(-70., dir * 160.) };
+            assert!(field.raider_walk(water.with_y(field.ground_height(water).unwrap()), water, allow).is_none());
+            let crossing = field.raider_waypoint(here, end, allow).expect("route across the river");
+            assert_eq!(crossing.0, end.0, "clear centre line at {x} direction {dir}");
+            let deck = field.raider_walk(here, mid, allow).unwrap();
+            assert!(deck > field.ground_height(mid).unwrap() + 30.);
+            assert!(field.raider_walk(mid.with_y(deck), at(-70., dir * 100.), allow).is_none(), "rail");
+            assert!(field.raider_walk(here, end, |step| (step.0 - mid.0).magnitude2() > 100.).is_none());
+
+            // A pursuer approaching at an angle must find the entrance rather
+            // than aiming through a rail at the centre of the deck.
+            let side = at(-350. * dir, 90.);
+            let side = side.with_y(field.ground_height(side).unwrap());
+            let entry = field.raider_waypoint(side, mid, allow).expect("approach from the bank");
+            assert!(field.raider_walk(side, entry, allow).is_some());
+
+            // Step a real raider over the span at the normal simulation cadence.
+            let mut app = world();
+            app.add_systems(Update, movement);
+            let raider = spawn(&mut app, 1, 0.);
+            app.world_mut().entity_mut(raider).insert((
+                monster(),
+                crate::game::companions::ambush::Raider { owner: Entity::PLACEHOLDER, cart: Entity::PLACEHOLDER },
+                Position::new(here, Heading(0.)),
+                Moving::new(MovementTarget::Location(end.with_y(field.ground_height(end).unwrap()))),
+            )).remove::<Idle>();
+            app.insert_resource(field);
+            for _ in 0..400 {
+                step(&mut app, 50);
+                if !app.world().entity(raider).contains::<Moving>() {
+                    break;
+                }
+            }
+            field = app.world_mut().remove_resource::<Navmesh>().unwrap();
+            let arrived = app.world().get::<Position>(raider).unwrap();
+            assert_eq!(arrived.location().0, end.0, "stuck at {x} direction {dir}");
+        }
+    }
+}

@@ -2,6 +2,12 @@
 
 Local client and server, December 22, 2026. This report covers the 1.696 data installed here. The F10 mall is still reserved for a later pass.
 
+## Player debuff timers in 1.696
+
+The owner's `0x30D2` table comes before the public `0x3057` status mask. Each set bit in ascending order has a 32-bit total duration, 16-bit elapsed time and 16-bit effect value. The client multiplies both times by 100 ms at `00DDC89B` and `00DDC8A6`. The icon stores them at offsets 8 and 24, advances the second and subtracts it from the first (`00B83C48`, `00B871C9`). A six-second burn after 100 ms therefore sends 60 and 1. Reapplying the same effect starts a new timer even when the mask stays the same.
+
+To verify, take a timed hit and watch the icon. Get hit again with the same effect before expiry. Check the timer restarts, a different effect keeps its own time and curing clears the icon. A nearby observer should see the status without receiving the owner's timing table.
+
 ## Movement during buffs
 
 The 1.696 data has 32 sustained Grass Walk ranks in groups 260, 262 and 769. Their Lightning movement skill codes and speed modifier identify them at runtime. The agent keeps the active movement goal and its queue when the cast succeeds and sends the speed change to the caster and observers. The 20 teleport ranks in groups 261 and 768 still use their own destination. Ordinary support casts such as Concentration still stop the caster. Rejections leave travel unchanged.

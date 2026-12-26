@@ -56,6 +56,24 @@ The server checks membership, role, level and waiting times in the database, rig
 
 When a deleted character is finally gone, its place is free. If it was the guardian, the assistant who joined first takes over. Without an assistant the academy closes.
 
+## Member list icons in iSRO 1.696
+
+The Guardian has a dedicated row. The 1.696 client reads the academy’s
+`honor_grade` at offset +0x30 and always requests
+`interface/ifcommon/com_honor_level_%d.ddj` (00A4CF69). The same texture family
+appears in matching and the honor list. A new, unranked academy sent with zero
+showed a white square and the running client requested `com_honor_level_0.ddj`.
+Both reference and installed packs have only 1–5. Use star 5 when unranked.
+This is a local display choice. The leaderboard place stays zero and grants no
+honor buffs.
+
+The general member slots use a different family, `com_icon_level_%d.ddj`.
+The client derives the number from role and highest level. Apprentices use
+1–4 for levels 1–10, 11–20, 21–30 and 31+. Assistants use 5 for levels
+40–49 and 6 for 50+. The internal role index 7 selects the Guardian label.
+Adding a seventh member texture did not change the Guardian row. No client
+pack edit is needed.
+
 ## Honor points
 
 - A graduate who joined below level 30 brings the guardian 40 minus the joining level, and each assistant a tenth of that. Each apprentice counts once.
@@ -68,11 +86,11 @@ Before `20261230130000` the points were the sum of a ledger. The migration copie
 
 A storage keeper has two more menu entries: 2Dh founds an academy and 2Eh asks for the ranking. The client turns the pages itself.
 
-From the guide: the first 50 guardians are listed, more than 10 evaluation points are needed, and the list changes at 12:00 AM. The places 1 to 5, 6 to 15, 16 to 30 and 31 to 50 have the grades crown, gold, silver and bronze, which are 1 to 4 on the wire. There is an icon 5, a star, without any explanation in the client.
+From the guide: the first 50 guardians are listed, more than 10 evaluation points are needed, and the list changes at 12:00 AM. The places 1 to 5, 6 to 15, 16 to 30 and 31 to 50 have the grades crown, gold, silver and bronze, which are 1 to 4 on the wire. The server uses the remaining star (5) for the unranked display.
 
 The same places give the guardian the honor buffs 20163 to 20160, see [the effects](../academy.md#disposable-guardian-rank-test).
 
-3C80 kind 12 changes the grade, but the client stops at 0 (00E02465). When a grade is lost, the server sends the whole academy again.
+3C80 kind 12 changes the grade. The client rejects 0 (00E02465), so losing a place sends the star (5) in the same update.
 
 Local choices:
 
