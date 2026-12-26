@@ -211,7 +211,9 @@ fn commands(
         let Ok((client, pos, hp, status)) = players.get(request.player) else {
             continue;
         };
-        if request.input.mounted && !rides.mounted(request.player) && !hp.is_dead() && !status.is_movement_blocked() {
+        // A monster does not ride, as nobody on a mount turns into one.
+        let able = !hp.is_dead() && !status.is_movement_blocked() && !super::disguise::is_monster(status);
+        if request.input.mounted && !rides.mounted(request.player) && able {
             if let Some((rider, object, speeds, hp, _)) = companions.as_deref()
                 .and_then(|pets| pets.rideable(request.player, request.input.vehicle, Some(pos)))
             {

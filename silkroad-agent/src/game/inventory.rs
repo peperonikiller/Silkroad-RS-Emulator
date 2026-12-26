@@ -1054,6 +1054,8 @@ pub(crate) fn handle_item_use_input(
             let result = if channeling || pending_return_point || goals.has_goal() || status.is_action_blocked()
                 || !names_item(&event.input, raw_slot, reference.common.type_id.to_packed_le_bytes()) {
                 Err(INVALID_ITEM)
+            } else if super::disguise::is_monster(&status) {
+                Err(super::disguise::ITEM_REFUSED)
             } else if position.copy_number() != 0 || position.location().region().is_dungeon() {
                 Err(super::companions::NO_VEHICLE_IN_DUNGEON)
             } else {

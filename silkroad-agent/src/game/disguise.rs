@@ -132,6 +132,18 @@ impl Disguise {
     }
 }
 
+/// What a Death Essence leaves on its user.
+#[cfg(test)]
+pub(crate) fn monster_for_test() -> ActiveStatusEffects {
+    use silkroad_data::skilldata::{SkillParam, SkillType};
+    let skill: &'static _ = Box::leak(Box::new(super::status::tests::dummy_skill(SkillType::Action, vec![
+        SkillParam::Duration(60_000), SkillParam::Extension { tag: "msch".into(), values: vec![MONSTER, 60] },
+    ])));
+    let mut buff = build_skill_buff(skill, 9, 0, 0);
+    buff.origin.skill = Some(skill);
+    ActiveStatusEffects { buffs: vec![buff], ..default() }
+}
+
 /// Nothing more to take from this corpse.
 #[derive(Component)]
 pub(super) struct Drained;

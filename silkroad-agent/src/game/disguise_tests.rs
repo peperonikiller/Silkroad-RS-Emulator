@@ -234,7 +234,11 @@ fn packed_essence_changes_its_user_and_drops_the_running_skill() {
         .add_systems(PostUpdate, crate::sync::synchronize_updates);
     let reference = WorldData::items().find_id(10364).unwrap();
     let monster = WorldData::characters().iter().find(|data| data.common.id == "MOB_CH_MANGNYANG").unwrap().common.ref_id;
-    let (player, peer) = game.join(1, &[(17, essence_of(reference, monster)), (18, essence_of(reference, monster))]);
+    let horse = WorldData::items().iter().find(|item| item.common.service
+        && item.linked_skill.as_deref().is_some_and(|code| code.starts_with("COS_C_HORSE"))
+        && item.required_level.is_none_or(|level| level.get() <= 20)).unwrap();
+    let (player, peer) = game.join(1, &[(17, essence_of(reference, monster)), (18, essence_of(reference, monster)),
+        (19, Item { variance: None, ..essence_of(horse, 0) })]);
     let mut goals = GoalTracker::default();
     goals.switch_goal(AgentGoal::attacking_with(player, WorldData::skills().find_id(8997).unwrap()));
     game.app.world_mut().entity_mut(player).insert((
@@ -272,6 +276,13 @@ fn packed_essence_changes_its_user_and_drops_the_running_skill() {
     assert!(!world.get::<GoalTracker>(player).unwrap().has_goal());
     let status = world.get::<ActiveStatusEffects>(player).unwrap();
     assert_eq!((status.buffs.len(), status.buffs[0].skill_id, status.buffs[0].remaining_ms), (1, 7126, 900_000));
+    #[cfg(feature = "riding-horses")]
+    {
+        assert_eq!(ask(&mut game, 19, horse), (vec![Err(ITEM_REFUSED)], vec![]), "a monster calls no horse");
+        game.app.world_mut().entity_mut(player).insert(ActiveStatusEffects::default());
+        assert_eq!(ask(&mut game, 19, horse), (vec![Ok(0)], vec![]));
+    }
+    let world = game.app.world();
     let bag = world.get::<PlayerInventory>(player).unwrap();
     assert_eq!(bag.items().filter(|(_, item)| item.reference.common.ref_id == 10364).count(), 1);
 }
