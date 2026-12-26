@@ -108,6 +108,8 @@ pub(crate) fn compute_player_combat_stats(
         equipped,
         &mods,
     );
+    stats.hit_rate *= 1. + f32::from(blue.hit_pct) / 100.;
+    stats.parry_rate *= 1. + f32::from(blue.parry_pct) / 100.;
     if status.is_some_and(|s| crate::game::academy::honor::active(s, crate::game::academy::honor::BRONZE)) {
         stats.hit_rate *= 1.10;
     }

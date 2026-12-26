@@ -42,6 +42,7 @@ pub(crate) mod jobs;
 pub(crate) mod alchemy;
 pub(crate) mod arena;
 pub(crate) mod attendance;
+pub(crate) mod avatars;
 pub(crate) mod attack;
 pub(crate) mod chest;
 pub(crate) mod combat_stats;

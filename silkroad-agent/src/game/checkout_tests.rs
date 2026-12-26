@@ -1408,6 +1408,78 @@ async fn spirit_boost_spends_the_scroll_and_raises_the_spirit_together() -> Resu
 }
 
 #[test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+fn undressing_stores_both_pieces_or_neither_and_blocks_a_second_request() {
+    use crate::game::{avatars, equipment::Wearer};
+    use silkroad_agent_persistence::CharacterWorldItem;
+
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(async {
+        let pool = merchant_test_pool().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO characters VALUES (11, 7, NULL, 1000);
+             INSERT INTO character_items (character_id, slot, item_obj_id, upgrade_level, amount, magic) VALUES
+                (11,14,23293,0,1,'{4294967542}'), (11,15,24154,0,1,'{21474836728}'), (11,253,10144,0,1,'{}');
+             ALTER TABLE character_items ADD CONSTRAINT reject_attachment CHECK (slot <> 18)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        crate::world::packed_test_items();
+        let mut bag = PlayerInventory::for_test(19);
+        for (raw, id, magic) in [(14, 23293, 4294967542), (15, 24154, 21474836728), (253, 10144, 0)] {
+            let item = CharacterWorldItem {
+                slot: raw, reference_id: id, amount: 1, variance: None, upgrade_level: 0, durability: None,
+                magic: std::array::from_fn(|i| if i == 0 { magic } else { 0 }), advanced: 0, sockets: [-1; 3],
+            };
+            let reference = crate::world::packed_test_items().find_id(id).unwrap();
+            let item = PlayerInventory::stored_item(reference, &item).unwrap();
+            bag.set_item(MainInventorySlot::from_raw(raw).unwrap(), item).unwrap();
+        }
+        let plan = |bag: &PlayerInventory| {
+            let mut draft = Draft::new(bag, GoldPouch::new(1000));
+            let who = Wearer::from_model(40, silkroad_game_base::Race::Chinese, "CHAR_CH_MAN_TEST", None);
+            let reply = avatars::change(&mut draft.inventory, who, 17, 1, false).unwrap();
+            (draft, Receipt::Trade(reply))
+        };
+        let mut app = app();
+        app.insert_resource(DbPool::from(pool.clone())).insert_resource(tasks);
+        let e = app.world_mut().spawn((bag, GoldPouch::new(1000))).id();
+        let mut state = SystemState::<(Store, Query<&mut PlayerInventory>)>::new(app.world_mut());
+        for stored in [false, true] {
+            if stored {
+                sqlx::query("ALTER TABLE character_items DROP CONSTRAINT reject_attachment").execute(&pool).await.unwrap();
+            }
+            let (mut store, mut players) = state.get_mut(app.world_mut()).unwrap();
+            let mut live = players.get_mut(e).unwrap();
+            let (first, second) = (plan(&live), plan(&live));
+            assert!(store.start(e, 7, 11, &mut live, first.0, first.1).is_ok());
+            // The same request again in the same tick.
+            assert!(live.busy());
+            assert!(store.start(e, 7, 11, &mut live, second.0, second.1).is_err());
+            settle(&mut app).await;
+            let rows = sqlx::query_as::<_, (i16, i32, Vec<i64>)>(
+                "SELECT slot, item_obj_id, magic FROM character_items ORDER BY slot",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            let slots = if stored { [17, 18, 253] } else { [14, 15, 253] };
+            let expected = [(23293, vec![4294967542]), (24154, vec![21474836728]), (10144, vec![])];
+            assert_eq!(rows, std::array::from_fn::<_, 3, _>(|i| (slots[i], expected[i].0, expected[i].1.clone())));
+            let live = app.world().get::<PlayerInventory>(e).unwrap();
+            assert!(!live.busy());
+            for (slot, id, _) in rows {
+                let item = live.get_item_at(MainInventorySlot::from_raw(slot as u8).unwrap()).unwrap();
+                assert_eq!(item.reference.common.ref_id, id as u32);
+            }
+            assert_eq!(live.items().count(), 3);
+        }
+    });
+}
+
+#[test]
 fn repair_rejection_keeps_the_native_reply_and_only_reports_insufficient_gold() {
     use silkroad_protocol::chat::{ChatSource, ChatUpdate};
     use skrillax_server::Connection;
