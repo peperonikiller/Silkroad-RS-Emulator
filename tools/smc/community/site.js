@@ -41,7 +41,7 @@ const metrics=s=>`<section class="metrics" id="metrics">
 <div><small>Players online</small><strong>${num(s.players)}</strong></div>
 <div><small>Characters</small><strong>${num(s.characters)}</strong></div>
 <div><small>Level cap</small><strong>${num(s.cap)}</strong></div></section>`;
-const boards={general:"General",parties:"Party finder",trading:"Marketplace",help:"Help & guides",news:"News",staff:"Staff room"};
+const boards={general:"General",parties:"Party finder",trading:"Marketplace",help:"Help & guides",bugs:"Bug reports",news:"News",staff:"Staff room"};
 const face=v=>v.model?`<img class="face" loading="lazy" alt="" src="/community/portrait?id=${Number(v.model)}">`:"";
 const player=v=>user&&v.character?link(v.author||v.name,"#player/"+v.character):e(v.author||v.name);
 const crest=v=>[v.union_crest,v.crest].filter(Boolean).map(id=>`<canvas width="16" height="16" aria-hidden="true" data-crest="${Number(id)}"></canvas>`).join("");
@@ -135,13 +135,13 @@ const pager=(path,p,next)=>`<div class="spread panelgap">${p?btn("← Previous",
 async function forum(board="all",page=0){
     if(!Object.hasOwn(boards,board)||(!user?.admin&&board==="staff"))board="all";page=Number(page)||0;
     const rows=await api("topics?board="+board+"&page="+page);
-    return heading("Community forum","RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?"New topic":"Sign in to post",user?"#new/"+(board==="all"?"general":board):"#login",true)))+
+    return heading(board==="bugs"?"Bug reports":"Community forum","RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?(board==="bugs"?"Report a bug":"New topic"):"Sign in to post",user||board==="bugs"?"#new/"+(board==="all"?"general":board):"#login",true)))+
         tabs({all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))},board,"forum")+`<div class="card">${discussions(rows.slice(0,20))}</div>`+pager("#forum/"+board,page,rows.length>20);
 }
 function editor(board="general"){
-    return heading(board==="news"?"Publish news":"New topic","Community forum",link("← Forum","#forum"))+`<section class="card compact">${form("thread",
+    return heading(board==="news"?"Publish news":board==="bugs"?"Report a bug":"New topic","Community forum",link("← Forum","#forum"))+`<section class="card compact">${form("thread",
         `<label>Board<select name="board">${Object.entries(boards).filter(([k])=>k==="news"?user?.publisher:k!=="staff"||user?.admin).map(([k,t])=>`<option value="${k}" ${board===k?"selected":""}>${t}</option>`).join("")}</select></label>`+
-        input("Topic title","title","text",'minlength="3" maxlength="96"')+postBox,"Publish topic")}</section>`;
+        (board==="bugs"?"<p>Include the location, steps, expected result and what happened. Reports are public. Leave out private details.</p>":"")+input("Topic title","title","text",'minlength="3" maxlength="96"')+postBox,"Publish topic")}</section>`;
 }
 async function topic(id,page=0){
     page=Number(page)||0;
@@ -278,7 +278,7 @@ document.addEventListener("submit",async ev=>{
             await api("sender",b);toast(b.action==="test"?"Check your inbox for a setup code.":"Delivery enabled. Confirm your own email from Account.");render();return;
         }
         const data=await api(action==="link"?"signup":action,b);
-        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
         else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
@@ -345,7 +345,7 @@ async function downloads(){
     const files=await api("downloads");
     const products={
         "RustyRoad-Press-Kit":["RustyRoad Press Kit","72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark."],
-        "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to Pep Media or your own server for updates, notices, website links, game login and the F10 Item Mall."],
+        "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall."],
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
     };
@@ -356,9 +356,10 @@ async function downloads(){
         <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
+        ${version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
         ${version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
-        ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For Pep Media, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
-        <p><small>Keep the backups for Restore. The patcher and patched launcher are unsigned.</small></p>`:""}
+        ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For RustyRoad, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
+        <p><small>${version==="1.3.0"?"Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.":"Keep the backups for Restore. The patcher and patched launcher are unsigned."}</small></p>`:""}
         <small>SHA-256</small><code>${e(f.hash)}</code></article>`;
     }).join("")+
         (files.some(f=>f.product==="RustyRoad")?"":'<article class="card"><h2>RustyRoad client</h2><p>Coming soon</p></article>');

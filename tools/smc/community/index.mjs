@@ -163,6 +163,12 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     return {host,history,close:()=>pool.end(),current:users.current,logout:users.logout,
         async handle(req,res,secure){
             const [path,qs]=req.url.split("?");
+            // A short, fixed path fits the official client shortcut. Never forward input.
+            if(path==="/b"&&["GET","HEAD"].includes(req.method)){
+                res.writeHead(303,{"Location":"/#forum/bugs","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
+                res.end();
+                return true;
+            }
             if(!assets.has(path)&&!path.startsWith("/community/"))return false;
             try{
                 if(req.method==="GET" && path==="/community/mall-preview"){

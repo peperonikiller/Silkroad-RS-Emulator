@@ -1,6 +1,6 @@
 import { requireThat,field,transaction } from "./accounts.mjs";
 function id(v){requireThat(Number.isSafeInteger(v)&&v>0&&v<=2147483647);return v}
-const boards=["general","parties","trading","help"];
+const boards=["general","parties","trading","help","bugs"];
 export function world(pool,server,observe,agent) {
     const all=async(sql,args=[]) => (await pool.query(sql,args)).rows;
     const cached=new Map();
