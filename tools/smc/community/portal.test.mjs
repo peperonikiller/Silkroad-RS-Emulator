@@ -1,3 +1,6 @@
+import {download} from "./patch.mjs";
+import {createServer} from "node:http";
+import {mkdirSync,writeFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync,readFileSync,rmSync } from "node:fs";
@@ -68,6 +71,30 @@ test("disposable portal account, password reset, forum moderation and character 
     await assert.rejects(game.write("reply",u,{id,body:"later"}),{status:409});
     await game.write("moderate",{...u,admin:true},{action:"hide",id});
     await assert.rejects(game.read("topic",u,new URLSearchParams({id})),{status:404});
+    const admin={...u,admin:true}, draft={title:"Server news",body:"Welcome aboard!"};
+    const query=params=>new URLSearchParams(params);
+    for(const board of ["news","staff"]) {
+        await assert.rejects(game.write("thread",u,{...draft,board}),{status:403});
+    }
+    const staff=await game.write("thread",admin,{...draft,board:"staff"});
+    await assert.rejects(game.read("topic",u,query(staff)),{status:404});
+    await assert.rejects(game.read("topics",null,query({board:"staff"})),{status:404});
+    await assert.rejects(game.write("reply",u,{...staff,body:"Hello"}),{status:409});
+    assert.equal((await game.read("topic",admin,query(staff))).board,"staff");
+    const news=await game.write("thread",admin,{...draft,board:"news"});
+    await game.write("reply",u,{...news,body:"Hello"});
+    assert.equal((await game.read("topic",null,query(news))).replies.length,1);
+    assert.ok((await game.read("launcher",null,query())).some(item=>item.id===news.id));
+    assert.ok((await game.read("topics",admin,query())).every(item=>!["news","staff"].includes(item.board)));
+    for(const path of ["player","guild"])await assert.rejects(game.read(path,null,query({id:1})),{status:401});
+    const fake=world(pool,1,null,{call:async (action,payload)=>{
+        assert.equal(action,"crest");assert.equal(payload.account,u.id);return [200,{}];
+    }});
+    const crest={guild:1,account:999,character:1,expected:0,alliance:false,pixels:Array(256).fill(0)};
+    await assert.rejects(fake.write("crest",u,{...crest,pixels:[256]}));
+    await fake.write("crest",u,crest);
+    await game.write("moderate",admin,{...staff,action:"hide"});
+    await game.write("moderate",admin,{...news,action:"hide"});
     const next=password+"2";
     async function resetLink(){
         const delivered=new Promise(r=>{resolve=r});
@@ -87,4 +114,27 @@ test("disposable portal account, password reset, forum moderation and character 
     await assert.rejects(call("login",{email:address,password}));
     await call("login",{email:address,password:next});
     assert.equal((await api.current(req,true)).id,u.id);
+});
+
+test("native release serves only indexed archive entries of the correct length", async t=>{
+    const root=mkdtempSync(join(tmpdir(),"launcher-"));
+    t.after(()=>rmSync(root,{recursive:true,force:true}));
+    const dir=join(root,"launcher-patches","697");
+    mkdirSync(join(dir,"media.pk2"),{recursive:true});
+    writeFileSync(join(dir,"index.txt"),"20 media.pk2/news.txt\n");
+    const file=join(dir,"media.pk2","news.txt");
+    writeFileSync(file,Buffer.alloc(20));
+    const server=createServer(async(req,res)=>{
+        if(!await download(root,req.url,res)){res.writeHead(404);res.end()}
+    });
+    await new Promise(r=>server.listen(0,"127.0.0.1",r));
+    t.after(()=>server.close());
+    const base="http://127.0.0.1:"+server.address().port+"/community/patch/697/";
+    for(const name of ["index.txt","media.pk2/missing","media.pk2/%2e%2e/index.txt","media.pk2/a%5cb"]){
+        assert.equal((await fetch(base+name)).status,404);
+    }
+    const url=base+"media.pk2/news.txt";
+    assert.equal((await (await fetch(url)).arrayBuffer()).byteLength,20);
+    writeFileSync(file,Buffer.alloc(19));
+    assert.equal((await fetch(url)).status,404);
 });

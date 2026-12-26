@@ -512,7 +512,7 @@ $("itemSearch").oninput = () => {
     }, 330);
 };
 if (location.pathname === "/admin") {
-    $("communityBack").hidden = false;
+    $("communityBack").hidden = $("publishNews").hidden = $("staffForum").hidden = false;
     $("mailSettings").hidden = location.protocol !== "http:";
     $("loginPanel").hidden = true;
     $("logout").hidden = false;

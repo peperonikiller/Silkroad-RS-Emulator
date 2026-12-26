@@ -36,3 +36,11 @@ CREATE TABLE IF NOT EXISTS road_mail (
     action text CHECK(action IN ('verify','reset')), digest text NOT NULL UNIQUE,
     expires timestamptz NOT NULL, PRIMARY KEY(user_id,action)
 );
+
+-- News and staff discussions share the moderated reply stream.
+ALTER TABLE road_topics DROP CONSTRAINT IF EXISTS road_topics_board_check;
+ALTER TABLE road_topics ADD CONSTRAINT road_topics_board_check CHECK(board IN ('general','parties','trading','help','news','staff'));
+ALTER TABLE road_topics ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS staff_character integer REFERENCES characters(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS road_post_history ON road_replies(user_id,created DESC);
+CREATE INDEX IF NOT EXISTS road_news ON road_topics(board,created DESC) WHERE NOT hidden;

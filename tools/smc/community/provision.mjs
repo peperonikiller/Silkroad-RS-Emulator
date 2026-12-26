@@ -23,9 +23,17 @@ try{
     await transaction(pool,async db=>{
         await db.query("CREATE ROLE rusty_website LOGIN CONNECTION LIMIT 8 PASSWORD '"+secret+"'");
         await db.query(`GRANT USAGE ON SCHEMA public TO rusty_website;
+            GRANT SELECT(character_type) ON characters TO rusty_website;
+            GRANT SELECT(grade,title) ON local_guild_member TO rusty_website;
+            GRANT SELECT(id,leader) ON local_alliance TO rusty_website;
+            GRANT SELECT(guild_id,alliance_id) ON local_alliance_guild TO rusty_website;
+            GRANT SELECT ON local_guild_crest,local_alliance_crest TO rusty_website;
             GRANT SELECT(id,username,email,password), INSERT(username,email,password),UPDATE(email,password) ON users TO rusty_website;
             GRANT SELECT,INSERT(user_id,email),UPDATE(verified) ON road_accounts TO rusty_website;
-            GRANT SELECT,INSERT,UPDATE ON road_topics,road_replies,road_profiles TO rusty_website;
+            REVOKE INSERT,UPDATE ON road_topics,road_replies FROM rusty_website;
+            GRANT SELECT,INSERT(board,user_id,title,body),UPDATE(bumped,locked,hidden) ON road_topics TO rusty_website;
+            GRANT SELECT,INSERT(topic_id,user_id,body),UPDATE(hidden) ON road_replies TO rusty_website;
+            GRANT SELECT,INSERT,UPDATE ON road_profiles TO rusty_website;
             GRANT SELECT,INSERT,UPDATE,DELETE ON road_mail TO rusty_website;
             GRANT USAGE ON SEQUENCE users_id_seq,road_topics_id_seq,road_replies_id_seq TO rusty_website;
             GRANT SELECT(id,user_id,server_id,charname,race,level,exp,sp,gold,strength,intelligence,stat_points,current_hp,current_mp,last_logout,deletion_end) ON characters TO rusty_website;

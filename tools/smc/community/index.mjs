@@ -1,3 +1,4 @@
+import {download} from "./patch.mjs";
 import pg from "pg";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { accounts, email, field, InputError, requireThat } from "./accounts.mjs"
 import { world } from "./world.mjs";
 import { brevo, protect } from "./mail.mjs";
 
-export async function site({settings,root,dir,observe,reply,jsonBody,mailAdapter,database}) {
+export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailAdapter,database}) {
     const host=settings.publicHost;
     if(!/^[a-z0-9.-]+$/.test(host)||!Number.isInteger(settings.server))throw Error("Invalid community settings");
     const url=database || await protect(readFileSync(join(dir,"website-db.protected"),"utf8").trim(),true);
@@ -21,7 +22,18 @@ export async function site({settings,root,dir,observe,reply,jsonBody,mailAdapter
     if(!role || role.elevated)throw Error("Website requires restricted database permissions");
     const mail=mailAdapter||brevo(dir,"https://"+host);
     const users=accounts(pool,mail);
-    const game=world(pool,settings.server,observe);
+    const game=world(pool,settings.server,observe,agent);
+    let faces;
+    async function portrait(id){
+        requireThat(id==="palette"||/^[0-9]{1,8}$/.test(id));
+        if(!faces)faces=agent.call("portraits",{}).then(([status,map])=>{
+            requireThat(status===200,"Portraits unavailable.",503);return map;
+        }).catch(e=>{faces=null;throw e});
+        if(id==="palette")return (await faces).palette;
+        const png=(await faces).faces[id];
+        requireThat(png,"Portrait unavailable.",404);
+        return Buffer.from(png,"base64");
+    }
     const limits=new Map();
     function limit(key,n,ms=60000){
         const now=Date.now();
@@ -32,14 +44,32 @@ export async function site({settings,root,dir,observe,reply,jsonBody,mailAdapter
         if(!limits.has(key)||limits.get(key).until<=now)limits.set(key,{until:now+ms,count:0});
         requireThat(++limits.get(key).count<=n,"Please slow down and try again later.",429);
     }
+    const escape=s=>s.replace(/[&<>"']/g,ch=>"&#"+ch.charCodeAt(0)+";");
+    async function panel(res){
+        const news=await game.read("launcher",null,new URLSearchParams());
+        const entries=news.length?news:[{title:"Welcome to Rusty",excerpt:"Follow the road from Jangan and find your next adventure."}];
+        // Only this scriptless public panel may be embedded by the launcher.
+        res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=60",
+            "Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"});
+        res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>RustyRoad news</title><style>
+        body{margin:0;width:400px;height:300px;background:#11304a url('/community/valley.svg') center center/cover no-repeat;color:#fff;font:14px Arial;overflow:hidden}
+        a{display:block;color:#fff;text-decoration:none;padding:20px;height:260px;background:linear-gradient(transparent,#09121dd9 72%,#09121d)}
+        b{font:26px Georgia;text-shadow:0 2px 4px black}span{color:#ffbf78}h1{font:24px/1.08 Georgia;margin:8px 0}section{position:absolute;bottom:14px;width:360px;overflow-wrap:anywhere}
+        p{margin:6px 0;line-height:1.35}small{letter-spacing:2px;color:#ffca83}</style></head><body>
+        <a target="_blank" rel="noopener noreferrer" href="/#${entries[0].id?"topic/"+entries[0].id:"home"}"><b>Rusty<span>Road</span></b>
+        <section><small>SERVER NEWS</small><h1>${escape(entries[0].title.slice(0,65))}</h1>
+        <p>${escape(entries[0].excerpt.slice(0,96))}</p></section></a></body></html>`);
+    }
     async function endpoint(path,query,req,res,secure){
         const posted=req.method==="POST";
         requireThat(posted || req.method==="GET","Unsupported request.",405);
         const ip=secure?String(req.headers["x-forwarded-for"]).split(",").at(-1).trim():"127.0.0.1";
         requireThat(isIP(ip),"Unknown client.",400);
-        limit("req:"+ip,240);
+        limit("req:"+ip,600);
         const u=await users.current(req,secure);
         if(!posted){
+            if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {user:u,mail:mail.enabled,local:!secure};
             if(path==="sender"){requireThat(!secure&&u?.admin,"Local administrator only.",403);return mail.info()}
             return game.read(path,u,query);
@@ -56,8 +86,9 @@ export async function site({settings,root,dir,observe,reply,jsonBody,mailAdapter
             limit("mail:"+ip,6,600000);
             limit("global:mail",30,3600000);
         }
-        if(["profile","thread","reply","moderate"].includes(path)){
+        if(["profile","thread","reply","moderate","crest"].includes(path)){
             requireThat(u,"Please sign in.",401);
+            if(path==="crest")limit("crest:"+u.id,5);
             if(path==="thread" || path==="reply")limit(path+":"+u.id,path==="thread"?4:12,60000);
             if(path!=="moderate")requireThat(u.verified||!mail.enabled||u.admin,"Confirm your email from Account to post or change a profile.",403);
             return game.write(path,u,b);
@@ -82,12 +113,17 @@ export async function site({settings,root,dir,observe,reply,jsonBody,mailAdapter
             const [path,qs]=req.url.split("?");
             if(!assets.has(path)&&!path.startsWith("/community/"))return false;
             try{
-                if(req.method==="GET" && assets.has(path)){
+                if(req.method==="GET" && path.startsWith("/community/patch/")){
+                    if(!await download(root,path,res))reply(res,404,{error:"File unavailable."});
+                }else if(req.method==="GET" && path==="/community/launcher"){
+                    limit("panel",360);
+                    await panel(res);
+                }else if(req.method==="GET" && assets.has(path)){
                     const name=assets.get(path),type={html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml"}[name.split(".").at(-1)];
                     reply(res,200,readFileSync(new URL("./"+name,import.meta.url)),type+"; charset=utf-8");
                 }else{
                     const data=await endpoint(path.slice(11),new URLSearchParams(qs),req,res,secure);
-                    reply(res,200,data);
+                    if(Buffer.isBuffer(data))reply(res,200,data,"image/png");else reply(res,200,data);
                 }
             }catch(err){
                 if(err instanceof InputError)reply(res,err.status,{error:err.message});

@@ -166,7 +166,7 @@ const schedule = args.local && scheduler({
 const access = args.local && localAccess(localDir);
 const siteFile = args.local && join(localDir, "community.json");
 const community = siteFile && existsSync(siteFile) && await (await import("./community/index.mjs")).site({
-    settings: readJson(siteFile), root: localRoot, dir: localDir, observe: observedStatus, reply, jsonBody,
+    agent, settings: readJson(siteFile), root: localRoot, dir: localDir, observe: observedStatus, reply, jsonBody,
 });
 const secret = !args.local && randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");

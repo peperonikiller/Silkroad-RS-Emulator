@@ -15,3 +15,14 @@ footer{display:flex;justify-content:space-between;border-top:1px solid var(--lin
 @media(max-width:1050px){.bar{flex-wrap:wrap;gap:4px 12px;padding:14px 0}nav{order:3;width:100%;justify-content:center;gap:5vw}.hero:before{background-position:0,75% center}.hero{min-height:385px}.bar .btn,.bar button{padding:8px 12px;font-size:14px}}
 @media(max-width:760px){.columns,.auth{grid-template-columns:1fr}.authart{display:none}.hero{padding:30px 24px 38px;min-height:480px;align-items:end}.hero:before{background:linear-gradient(transparent 12%,#0e151c8a 40%,#101923f9 75%),url(/community/valley.svg) 89% top/auto 75% no-repeat}.hero h1{font-size:clamp(45px,12vw,66px)}.hero p{font-size:15px}.hero .btn{padding:11px 13px}.metrics{grid-template-columns:1fr 1fr;row-gap:23px}.metrics>div:nth-child(odd){border:0}.metrics strong{font-size:22px}.bar .buttons{gap:4px}.bar .brand{font-size:22px}.brand svg{width:27px;height:32px;margin-right:6px}.bar .btn,.bar button{padding:7px 9px;font-size:13px;min-height:37px}nav{font-size:13px;gap:0;justify-content:space-between}main{padding-top:15px}.line{gap:9px}.line strong{font-size:14px}.rank{width:22px}.bar{padding-bottom:7px}.spread{gap:10px}h1{font-size:33px}h2{font-size:25px}}
 @media(max-width:490px){#access:has(a[href="/admin"]){width:100%;justify-content:flex-start;margin:8px 0}.bar{justify-content:space-between}.hide-mobile{display:none}.metrics small{font-size:12px}.brand{flex-shrink:0}.hero .buttons{gap:8px}.hero .btn{font-size:14px}.auth form{padding:20px}nav{overflow:auto;gap:14px;white-space:nowrap}.wrap{width:94vw}}
+
+.face{width:42px;height:42px;object-fit:cover;border:1px solid #906e49;background:#090e15;border-radius:50%}
+.byline,.guild{display:inline-flex;align-items:center;gap:10px;max-width:100%}
+.byline>div{display:grid;gap:3px}.byline strong{font-weight:600}.guild{gap:0;vertical-align:middle;font-size:.92em;color:var(--gold)}
+.guild a{margin-left:5px}.guild canvas,h1 canvas,.preview{image-rendering:pixelated;width:20px;height:20px;vertical-align:middle}
+h1 canvas{width:32px;height:32px}.preview{width:64px;height:64px;border:1px solid var(--line)}
+.news{margin:22px 0}.news article{display:flex;gap:24px;padding:20px 0 5px;border-top:1px solid var(--line)}
+.news article+article{margin-top:16px}.news .date{min-width:56px;text-align:center;color:var(--gold);text-transform:uppercase;letter-spacing:.12em;font-size:12px}
+.date b{display:block;font:34px var(--serif)}.news h3{font:24px var(--serif);margin-bottom:8px}
+.news p{color:#d7dee3}.line .grow,.news .grow{min-width:0;overflow-wrap:anywhere}
+@media(max-width:580px){.news article{gap:10px}.news .date{min-width:40px}.face{width:32px;height:32px}.byline{gap:6px}.line{gap:8px}}

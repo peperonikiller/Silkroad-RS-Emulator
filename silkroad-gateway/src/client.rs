@@ -68,18 +68,19 @@ impl Client {
 
                     if packet.as_packet::<KeepAlive>().is_some() {
                     } else if let Some(patch) = packet.as_packet::<PatchRequest>() {
-                        match patcher.get_patch_information(patch.version) {
+                        match patcher.get_patch_information(&patch.module, patch.version) {
                             PatchInformation::UpToDate => {
                                 connection.send(PatchResponse::up_to_date())?;
                             },
                             PatchInformation::RequiresUpdate {
                                 files,
                                 target_version,
+                                origin,
                                 host,
                             } => {
                                 let response = PatchResponse::error(PatchError::Update {
-                                    server_ip: "localhost".to_string(),
-                                    server_port: 80,
+                                    server_ip: origin,
+                                    server_port: 443,
                                     current_version: target_version,
                                     patch_files: files,
                                     http_server: host,

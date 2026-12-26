@@ -246,3 +246,37 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
         json!({"id":id,"revision":version,"level":level,"sp":sp,"gold":gold.to_string(),"slots":slots}),
     ))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Crest {
+    pub(super) account: i32,
+    pub(super) character: i32,
+    pub(super) guild: i32,
+    pub(super) alliance: bool,
+    pub(super) pixels: Option<Vec<u8>>,
+    pub(super) expected: i32,
+}
+
+pub(super) async fn crest(State(admin): State<Admin>, Json(req): Json<Crest>) -> Result<Json<Value>, Failure> {
+    use crate::chat::guild_crests;
+    if !admin.crests || admin.shutdown.requested() {
+        return Err(Failure::Conflict("Guild crests are unavailable."));
+    }
+    let _hold = admin.queue.hold_offline(req.account)
+        .ok_or(Failure::Conflict("Log out of the game before changing a crest."))?;
+    if !admin.tasks.idle() {
+        return Err(Failure::Conflict("Saves in progress. Try again shortly."));
+    }
+    let mut tx = admin.pool.begin().await?;
+    sqlx::query("SET LOCAL lock_timeout='4s'").execute(&mut *tx).await?;
+    let owner: Option<i32> = sqlx::query_scalar(
+        "SELECT id FROM characters WHERE id=$1 AND user_id=$2 AND server_id=$3 AND deletion_end IS NULL FOR UPDATE"
+    ).bind(req.character).bind(req.account).bind(admin.server).fetch_optional(&mut *tx).await?;
+    if owner.is_none() || !guild_crests::web_write(&mut tx, req.character, req.guild, req.alliance, req.pixels, req.expected).await? {
+        return Err(Failure::Conflict("Check guild leadership, level, current crest and the required scroll in your bag."));
+    }
+    tx.commit().await?;
+    guild_crests::web_changed(req.guild);
+    Ok(Json(json!({"id":req.character,"ok":true})))
+}
