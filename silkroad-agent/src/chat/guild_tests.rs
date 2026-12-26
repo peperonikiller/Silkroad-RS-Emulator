@@ -210,6 +210,24 @@ fn the_fee_is_taken_only_after_the_guild_was_committed() {
 }
 
 #[test]
+fn a_founder_gets_the_name_above_the_own_character_after_the_answer() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (player, peer) = founder(&mut app, 1);
+    settle_with(&mut app, player, 1, Founded::Rejected("Guild name taken".into()));
+    run_until(&mut app, |app| !busy(app, player));
+    let opcodes = || std::iter::from_fn(|| peer.sent()).map(|packet| packet.opcode()).collect::<Vec<_>>();
+    assert_eq!(opcodes(), [0xb0f0]);
+
+    settle_with(&mut app, player, 1, Founded::Created(Box::new(guild(1).0)));
+    run_until(&mut app, |app| !busy(app, player));
+    let mut packets: Vec<_> = std::iter::from_fn(|| peer.sent()).collect();
+    assert_eq!(packets.iter().map(|packet| packet.opcode()).collect::<Vec<_>>(), [0xb0f0, 0x30ff]);
+    let plate = packets.pop().unwrap().into_packet::<GuildPlate>().ok().unwrap();
+    assert_eq!(plate, GuildPlate::new(1, 9, "Dawn".into(), String::new(), 0));
+}
+
+#[test]
 fn an_unknown_result_reloads_the_player_and_keeps_the_old_balance_from_being_saved() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime);
