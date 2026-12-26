@@ -57,7 +57,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7151 | 3 | 00D3E450, 00D3E570, 00D47940 | 00D9B5A0 | Magic and attribute stones | [Agent tested, official UI pending](alchemy.md) |
 | 7155 | 4 | 00D42550, 00D426B0, 00D42AB0, 00D42C30 | 00DA2870 | Material and tablet processing | [Agent tested, official UI pending](alchemy.md) |
 | 7157 | 2 | 00D42860, 00D42940 | 00DA29E0 | Dismantling | [Agent tested, official UI pending](alchemy.md) |
-| 715F | 1 | 00D3D590 | 00DF9E80 | Uses an item of a separate item list by its ID. Not a pet request. The server never sends that list | Not built. See [companions](systems/companions.md) |
+| 715F | 1 | 00D3D590 | 00DF9E80 | Uses an item that a running package lends | Built for the berserk potion. See [energy of life](systems/energy-of-life.md) |
 | 7160 | 1 | 00D3D4C0 | 00DF94A0 | Ends effects before a stall opens | Not built. See [item extras](systems/item-extras.md) |
 | 7168 | 1 | 00884C40 | 00E050C0 | [NPC buyback](npc-merchants.md) by sale index | Agent and Rust implemented, official playtest pending |
 | 716A | 4 | 00D482B0, 00D483C0, 00D48C40, 00D48E20 | 00DA5FF0 | Socket creation, insertion and removal | [Agent tested, official UI pending](alchemy.md) |
