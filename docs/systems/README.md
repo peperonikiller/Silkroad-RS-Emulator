@@ -10,7 +10,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 
 | Area | Pages |
 | --- | --- |
-| Pets and trade | [Companions](companions.md), [jobs](jobs.md) |
+| Pets and trade | [Companions](companions.md), [fellow pets](fellow-pets.md), [jobs](jobs.md) |
 | Items | [Cures](cures.md), [item extras](item-extras.md), [item exchange](item-exchange.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
 | World | [Weather](weather.md) |

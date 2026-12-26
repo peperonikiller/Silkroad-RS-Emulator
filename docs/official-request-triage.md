@@ -72,9 +72,9 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 725A | 1 | 00D43260 | 00DE6CF0 | Dismiss a companion of kind 5. Nothing creates one | Not built. See [companions](systems/companions.md) |
 | 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Built, on by default. See [block lists](systems/block_list.md) |
 | 7420 | 1 | 00D3D790 | 00DD48B0 | Pet settings, see [companions](systems/companions.md) | Built |
-| 7421 | 1 | 00E56D40 | 00DD69B0 | Fellow pet: automatic use of a skill. See [companions](systems/companions.md) | Not built. See [companions](systems/companions.md) |
-| 7425 | 1 | 00E5D5B0 | 00DD6930 | Fellow pet: remove a skill | Not built. See [companions](systems/companions.md) |
-| 7427 | 2 | 00E5BC10, 00E5EFA0 | 00DD62C0 | Fellow pet: evolution and level transfer | Not built. See [companions](systems/companions.md) |
+| 7421 | 1 | 00E56D40 | 00DD69B0 | Fellow pet: automatic use of a skill | Built. See [fellow pets](systems/fellow-pets.md) |
+| 7425 | 1 | 00E5D5B0 | 00DD6930 | Fellow pet: remove a skill | Always refused with `4418`. No item does this. See [fellow pets](systems/fellow-pets.md) |
+| 7427 | 2 | 00E5BC10, 00E5EFA0 | 00DD62C0 | Fellow pet: evolution and level transfer | Built. See [fellow pets](systems/fellow-pets.md) |
 | 7450 | 3 | 00FE6800, 00FE8BE0 | — | Rename after a server merge | Not built. See [request identification](systems/request-identification.md) |
 | 7451 | 1 | 00D2B060 | — | Storage of the former server | Not built. See [request identification](systems/request-identification.md) |
 | 7461 | 1 | 00D48AC0 | 00DEB330 | Stall network: search | Built, on by default. See [stalls](systems/stalls.md) |
@@ -122,4 +122,4 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7534 | 1 | 00D42430 | 00DFE1E0 | Learn recipe · `UIIT_STT_MK_RC_LEARN_CONFIRM` | Open |
 | 7538 | 2 | 00D42270, 00EE1460 | 00DFF680 | Ultra Smith · `UIIT_MSG_ULTRA_SMITH_PRODUCT_FAIL` | Open |
 | 7539 | 2 | 00F98560, 00FB0980 | 00DC1CB0 | Unresolved | Open |
-| 7547 | 1 | 00884D20 | 00DDA240 | Pet window repair candidate. Mode 1 with window `7C` sends three u32 fields for NPC, window value at `+75C` and item index. `0088B8D0` looks up that window in both COS management (`00AD4110`) and the separate durability update (`00DC34C0`, kind 9, flag 10 hex). Reply 2 reads an error u16. | Open pending pet equipment and live confirmation |
+| 7547 | 1 | 00884D20 | 00DDA240 | Repairs one worn piece of a fellow pet. Mode 1 with window `7C` sends three u32 fields for NPC, window value at `+75C` and item index. `0088B8D0` looks up that window in both COS management (`00AD4110`) and the separate durability update (`00DC34C0`, kind 9, flag 10 hex). Reply 2 reads an error u16. | Built. See [fellow pets](systems/fellow-pets.md) |
