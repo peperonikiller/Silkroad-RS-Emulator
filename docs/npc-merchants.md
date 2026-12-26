@@ -113,6 +113,10 @@ At Balbardo in 1.696, use a level 95 character with 100,000 gold and three +2 Da
 
 Check for 93,642 gold and inspect each slot after reconnecting. The old agent charged the same total while repairing slot 38 in place of 37. Run the opt-in `honor_repair` tests with local 1.696 Media for the mixed inventory, a short wallet, repeat requests and the hammer.
 
+### Honor repair notifications
+
+The 1.696 client displays a pickup notice for `B034/06`. After a repair, send the full item only when the Honor weapon's magic options changed. For durability alone, `3052` is sufficient. Check both the NPC and portable hammer paths. Repair a damaged Dame Blade without a limit and check that no item gained message appears. Repair a second blade with one charge left. Check that the tooltip falls to zero immediately. This second case still uses the full item update and can display a pickup notice. Check the same slots and item counts after reconnecting.
+
 ### Reconnect regression
 
 For a database check without a game session, set `SILKROAD_MEDIA_PK2` to the local 1.696 Media.pk2 and `SILKROAD_TEST_DATABASE_URL` to a disposable PostgreSQL database. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent npc_repair_cutoff_persists_free_and_paid_gear -- --ignored`. The test uses temporary tables and reads back both item rows and the wallet after each commit. At level 74 the test first marks the dagger intact after the quote without changing gold. The stale quote must request a reload and leave the sword and wallet untouched. After resetting the dagger, the test rejects the 62 gold Repair All debit after both item writes. The equipped sword and bag dagger must retain durability 40 and 56, and the wallet must retain 62 gold. A fresh retry restores both items for exactly 62 gold. Replaying the stale database plan must request a reload.
