@@ -298,12 +298,13 @@ fn entity_state_from_agent(
     }
 }
 
-// 00D38280 retains the JID for the pickup filter (0075BA40) even after
-// unlocking the pile locally. Never disclose another account's JID.
+// 00D38280 retains the owner for the pickup filter (0075BA40) even after
+// unlocking the pile locally. The client compares it with its own ID from
+// 3013, which is the unique ID.
 pub(super) fn drop_owner(drop: &Drop, viewer: Entity, object: &GameEntity, player: &Player, parties: &super::party::Parties) -> Option<u32> {
     drop.owner?;
     let allowed = crate::agent::system::may_pick_up(drop, viewer, object, player.character.id, parties);
-    Some(if allowed { player.user.id as u32 } else { u32::MAX })
+    Some(if allowed { object.unique_id } else { u32::MAX })
 }
 
 fn spawndata_from_item(

@@ -289,6 +289,8 @@ fn suit_for(destination: &str) -> Option<JobType> {
 
 struct Traveller {
     level: u8,
+    /// The fare depends on it.
+    highest_level: u8,
     gold: u64,
     suit: Option<JobType>,
     transport: bool,
@@ -304,7 +306,7 @@ fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Travel
         Some(gate_codes::WRONG_JOB_SUIT)
     } else if traveller.transport && link.forbids_transport() {
         Some(super::caves::WITH_TRANSPORT)
-    } else if traveller.gold < link.cost {
+    } else if traveller.gold < link.fare(traveller.highest_level) {
         Some(gate_codes::NOT_ENOUGH_GOLD)
     } else {
         None
@@ -353,6 +355,7 @@ pub(crate) fn begin_gate_travel(
         }
         let traveller = Traveller {
             level: level.current_level(),
+            highest_level: level.max_level_reached(),
             gold: gold.amount(),
             suit: super::jobs::side_of(inventory),
             transport: keeper.is_some_and(super::companions::PetKeeper::has_cargo),
@@ -387,7 +390,7 @@ pub(crate) fn begin_gate_travel(
                 .and_then(|gate| suit_for(&gate.code));
             match gate_refusal(link, needed, &traveller) {
                 Some(code) => Err(code),
-                None => Ok((destination, link.cost)),
+                None => Ok((destination, link.fare(traveller.highest_level))),
             }
         };
         let (destination, fare) = match route() {
@@ -682,7 +685,7 @@ mod tests {
             }
         };
         let (gate, ferry) = (link(5000, &[(1, 90, 999), (2, 0, 0)]), link(500, &[]));
-        let traveller = |level, gold, transport| Traveller { level, gold, suit: None, transport };
+        let traveller = |level, gold, transport| Traveller { level, highest_level: 110, gold, suit: None, transport };
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 5000, false)), None);
         assert_eq!(gate_refusal(&gate, None, &traveller(89, 0, true)), Some(0x1C15));
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 0, true)), Some(0x1C10));
@@ -699,7 +702,7 @@ mod tests {
                 (Some(JobType::Hunter), (side != JobType::Hunter).then_some(0x1C2F)),
                 (Some(JobType::Thief), (side != JobType::Thief).then_some(0x1C2F)),
             ] {
-                let who = Traveller { level: 105, gold: 0, suit, transport: false };
+                let who = Traveller { level: 105, highest_level: 105, gold: 0, suit, transport: false };
                 assert_eq!(gate_refusal(&temple, suit_for(code), &who), answer);
             }
         }

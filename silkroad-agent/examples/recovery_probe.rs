@@ -913,6 +913,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(join, CharacterJoinResult::Success));
     let spawn = receive_spawn(&mut reader).await;
     assert_eq!(spawn.character_name, name);
+    assert_eq!(spawn.jid, spawn.unique_id, "the own ID in parties, drops and arenas");
     if scenario == "fight" {
         return watch_fight(&spawn, &mut reader, &mut writer).await;
     }

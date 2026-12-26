@@ -8,7 +8,6 @@ use crate::comp::player::{PendingReturnScroll, Player};
 use crate::comp::pos::Position;
 use crate::comp::Health;
 use crate::config::GameConfig;
-use crate::game::chest::build_item_content_data;
 use crate::game::inventory::checkout::{self, Draft};
 use crate::game::recovery::Recovery;
 use crate::game::target::{open_npc_shop, player_update_target, Target, MAX_TARGET_DISTANCE};
@@ -19,7 +18,6 @@ use claims::Claims;
 use doors::Host;
 use silkroad_game_base::{MainInventorySlot, SpawningState};
 use silkroad_protocol::balloon::{self as balloon_wire, BalloonReply, BalloonRequest, PumpResult, TackResult};
-use silkroad_protocol::inventory::InventoryOperationResult;
 use silkroad_protocol::prize_draw::{self as draw_wire, EnterPrizeDraw, PrizeDrawReply, PrizeResult, PrizeTableRequest};
 
 mod balloon;
@@ -162,11 +160,7 @@ impl GuestItem<'_, '_> {
 /// shows it. Returns nothing if the slot holds too few.
 fn take(draft: &mut Draft, slot: MainInventorySlot, amount: u16) -> Option<()> {
     draft.inventory.take_from_slot(slot, amount).ok()?;
-    let raw = slot.as_raw();
-    draft.debits.push(match draft.inventory.get_item_at(slot) {
-        Some(item) => InventoryOperationResult::success_gain_item(raw, build_item_content_data(item)),
-        None => InventoryOperationResult::success_remove_item(raw),
-    });
+    draft.show_rest(slot);
     Some(())
 }
 

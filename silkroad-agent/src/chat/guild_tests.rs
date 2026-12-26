@@ -863,3 +863,10 @@ fn a_guild_at_war_cannot_be_disbanded() {
     let replies = received::<GuildBreakReply>(&peer);
     assert!(matches!(replies[..], [GuildBreakReply { result: GuildAck::Failure { error: 0x4c46 } }]));
 }
+
+/// 00EB9ACC, 00EB9B48 and 00EB9BC2 know these three grades. For any other one
+/// the line keeps the text of the member that it showed before.
+#[test]
+fn the_guild_window_has_a_text_for_every_grade() {
+    assert_eq!([3, 2, 1].map(super::window_grade), [0, 5, 10]);
+}

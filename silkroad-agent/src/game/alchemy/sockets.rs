@@ -146,10 +146,7 @@ pub(super) fn prepare(draft: &mut checkout::Draft, action: u8, index: u8, slots:
     let item = wire(&gear)?;
     draft.inventory.put_item_at(target, gear).map_err(|_| INVALID)?;
     draft.inventory.take_from_slot(feed, 1).map_err(|_| INVALID)?;
-    draft.debits.push(match draft.inventory.get_item_at(feed) {
-        Some(remaining) => InventoryOperationResult::success_gain_item(material, build_item_content_data(remaining)),
-        None => InventoryOperationResult::success_remove_item(material),
-    });
+    draft.show_rest(feed);
     Ok(Reply::Socket(match action {
         2 => SocketResult::Inserted { slot: raw, item },
         3 => SocketResult::Made { slot: raw, item },

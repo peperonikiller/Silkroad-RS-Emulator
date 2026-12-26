@@ -825,8 +825,9 @@ fn a_pet_brings_drops_that_its_owner_may_take() {
     pile.owner = Some(EntityReference(stranger, object));
     assert_eq!(wire(&pile), Some(u32::MAX));
     pile.owner = Some(EntityReference(owner, *viewer));
-    assert_eq!(wire(&pile), Some(account.user.id as u32));
-    assert_ne!(wire(&pile), Some(viewer.unique_id));
+    // The ID that 3013 gives to the client as its own.
+    assert_eq!(wire(&pile), Some(viewer.unique_id));
+    assert_ne!(wire(&pile), Some(account.user.id as u32));
 
     let free = game.drop_item(9001, 1200.0, potions(3), None);
     game.send(owner, request(9001));

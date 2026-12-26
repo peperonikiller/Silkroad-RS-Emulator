@@ -120,12 +120,21 @@ pub struct BagItemUpdate {
     kind: u8,
     pub slot: u8,
     flags: u16,
+    /// The client announces a gain only if the amount grows (00DC3B71, 00DC3C73).
+    #[silkroad(when = "flags & 0x0002 != 0")]
+    pub amount: Option<u16>,
     #[silkroad(when = "flags & 0x0100 != 0")]
     pub bindings: Option<ItemBindings>,
     #[silkroad(when = "flags & 0x0200 != 0")]
     pub remaining_seconds: Option<u32>,
     #[silkroad(when = "flags & 0x8000 != 0")]
     pub scroll_state: Option<u8>,
+}
+
+impl BagItemUpdate {
+    pub fn amount(slot: u8, amount: u16) -> Self {
+        Self { kind: 0, slot, flags: 2, amount: Some(amount), bindings: None, remaining_seconds: None, scroll_state: None }
+    }
 }
 
 /// The four binding lists of an item (01061B20).
@@ -144,7 +153,7 @@ impl BagItemUpdate {
     /// Replaces all four lists. For an awakening item the client then tells the
     /// player the new level and the time (00DC4644).
     pub fn bindings(slot: u8, bindings: ItemBindings) -> Self {
-        Self { kind: 0, slot, flags: 0x0100, bindings: Some(bindings), remaining_seconds: None, scroll_state: None }
+        Self { kind: 0, slot, flags: 0x0100, amount: None, bindings: Some(bindings), remaining_seconds: None, scroll_state: None }
     }
 
     const REMAINING_TIME: u16 = 0x0200;
@@ -159,7 +168,7 @@ impl BagItemUpdate {
         };
         let remaining_seconds = record.and_then(|record| record.remaining_seconds);
         let time = if remaining_seconds.is_some() { Self::REMAINING_TIME } else { 0 };
-        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, bindings: None, remaining_seconds, scroll_state: Some(state) }
+        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, amount: None, bindings: None, remaining_seconds, scroll_state: Some(state) }
     }
 }
 
@@ -347,6 +356,22 @@ mod tests {
             PetScrollUpdate::new(17, &PetScrollState::Summoned(record)),
             &[0, 17, 0x00, 0x82, 2, 1, 0, 0, 2],
         );
+    }
+
+    #[test]
+    fn a_smaller_stack_names_only_its_slot_and_amount() {
+        assert_eq!(BagItemUpdate::ID, 0x3040);
+        exact(BagItemUpdate::amount(18, 0x0102), &[0, 18, 2, 0, 2, 1]);
+    }
+
+    /// The registry has one encoder for each opcode. A second type with the same
+    /// one compiles and is never sent.
+    #[test]
+    fn the_registry_sends_every_kind_of_3040() {
+        let registry = super::register_agent_packets(skrillax_stream::registry::PacketRegistry::builder()).build().unwrap();
+        let context = SerdeContext::default();
+        assert!(registry.encode(PetScrollUpdate::new(17, &PetScrollState::Unused).into(), &context).is_ok());
+        assert!(registry.encode(BagItemUpdate::amount(18, 3).into(), &context).is_ok());
     }
 
     /// The registry has one encoder for each opcode. A second type with the same

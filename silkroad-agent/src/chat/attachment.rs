@@ -166,7 +166,7 @@ pub(super) fn handle(
             ));
         }
         client.send(ClaimResult::Success {
-            messages: ids.iter().map(|id| ClaimedMail { id: *id, expires: 0 }).collect(),
+            messages: ids.iter().map(|id| ClaimedMail { id: *id, expires: super::mail::NEVER }).collect(),
         });
         false
     });

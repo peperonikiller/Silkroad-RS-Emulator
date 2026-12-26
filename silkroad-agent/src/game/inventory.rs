@@ -351,9 +351,7 @@ pub(crate) fn handle_inventory_input(
                         let before = draft.gold.amount();
                         super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
-                        merchant::trade(
-                            &mut draft.debits, &mut draft.inventory, &mut draft.gold, shop, event.input.data,
-                        )
+                        merchant::trade(&mut draft, shop, event.input.data)
                         .and_then(|reply| {
                             draft.tax = treasury.taxes.collect(event.player, shop, amount, before, &mut draft.gold)?;
                             Ok(reply)
@@ -1208,6 +1206,7 @@ pub(crate) fn handle_item_use_input(
                         destination: target,
                         expires_at: time.elapsed() + Duration::from_millis(cast_ms),
                         kind: ReturnKind::Town,
+                        settling: true,
                     });
                 } else {
                     player.reverse.recall(*position);
@@ -1248,6 +1247,7 @@ pub(crate) fn handle_item_use_input(
                         destination: target,
                         expires_at: time.elapsed() + Duration::from_millis(cast_ms),
                         kind: ReturnKind::Recall { start_hp: health.current_health },
+                        settling: true,
                     });
                 } else {
                     start_scroll_teleport(
@@ -1407,7 +1407,7 @@ pub(crate) fn tick_pending_return_scrolls(
             &mut Visibility,
             &mut GoalTracker,
             &mut AgentStateQueue,
-            &PendingReturnScroll,
+            &mut PendingReturnScroll,
             Has<Moving>,
             Has<PerformingSkill>,
             Has<Dead>,
@@ -1427,7 +1427,7 @@ pub(crate) fn tick_pending_return_scrolls(
         mut visibility,
         mut goals,
         mut state_queue,
-        scroll,
+        mut scroll,
         is_moving,
         is_casting,
         is_dead,
@@ -1436,9 +1436,14 @@ pub(crate) fn tick_pending_return_scrolls(
     {
         // A transport can come after the scroll was used.
         let cargo = keeper.is_some_and(super::companions::PetKeeper::has_cargo);
+        // The item is spent and the goal is gone, but the last swing or step
+        // before it still ends. A new goal is a new action. During a town
+        // return `handle_action` and `movement_input` refuse those.
+        scroll.settling &= (is_moving || is_casting) && !goals.has_goal();
+        let acting = (is_moving || is_casting) && !scroll.settling;
         let broken_recall = matches!(scroll.kind, ReturnKind::Recall { start_hp }
-            if is_moving || health.current_health < start_hp);
-        let interrupted = cargo || is_casting || is_dead || health.is_dead() || broken_recall;
+            if acting || health.current_health < start_hp);
+        let interrupted = cargo || is_dead || health.is_dead() || broken_recall;
         if interrupted {
             collector.send_update(Update::update_all(
                 entity,
@@ -1450,7 +1455,7 @@ pub(crate) fn tick_pending_return_scrolls(
             cmd.entity(entity).try_remove::<PendingReturnScroll>();
             continue;
         }
-        if scroll.town() && is_moving {
+        if is_moving {
             goals.reset();
             state_queue.clear();
             use crate::agent::state::{AgentState, Transition};

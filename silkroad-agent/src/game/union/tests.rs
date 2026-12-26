@@ -506,3 +506,31 @@ fn a_blocked_player_cannot_apply_to_a_listed_party() {
     let prompts = received::<PartyMatchingPrompt>(&game.people[0].1);
     assert_eq!(prompts.iter().map(|prompt| prompt.applicant_uid).collect::<Vec<_>>(), [105]);
 }
+
+/// The window at 00C08D50 fills the guild only if the byte before the member
+/// is zero. A job outfit shows an alias, so the guild stays hidden there.
+#[test]
+fn a_join_request_shows_the_guild_unless_the_applicant_wears_a_job_outfit() {
+    for (working, expected) in [(false, ("P104", "Boobast", 0)), (true, ("*Al", "", 1))] {
+        let mut game = game();
+        if working {
+            for worker in [game.e(0), game.e(4)] {
+                crate::game::jobs::dress_for_test(game.app.world_mut(), worker, 3);
+                game.app.world_mut().get_mut::<crate::game::jobs::Career>(worker).unwrap()
+                    .wear_for_test(Some(silkroad_protocol::world::JobType::Hunter));
+            }
+        }
+        let details = PartyMatchingSettings { settings: 3, purpose: 0, min_level: 1, max_level: 100, title: "T".into() };
+        game.send(0, PartyMatchingPublish { form: PartyMatchingForm { listing: 0, party: 0, details } });
+        let applicant = game.e(4);
+        game.app.world_mut().resource_mut::<Directory>().0.insert(applicant, (7, "Boobast".into()));
+        game.app.update();
+        game.quiet();
+        game.send(4, PartyMatchingApply { listing: 1 });
+        game.app.update();
+        let prompts = received::<PartyMatchingPrompt>(&game.people[0].1);
+        let told: Vec<_> =
+            prompts.iter().map(|p| (p.applicant.name.as_str(), p.applicant.guild.as_str(), p.status)).collect();
+        assert_eq!(told, [expected]);
+    }
+}

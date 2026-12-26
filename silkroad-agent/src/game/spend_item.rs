@@ -1,10 +1,11 @@
 //! Take one item of a kind out of the bag as part of a larger transaction.
 //! The caller locks the bag first and shows the change after COMMIT.
 use crate::comp::inventory::PlayerInventory;
-use crate::game::chest::build_item_content_data;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_data::itemdata::RefItemData;
+use silkroad_protocol::companions::BagItemUpdate;
 use silkroad_protocol::inventory::InventoryOperationResult;
+use skrillax_stream::stream::DynamicPacket;
 use sqlx::PgConnection;
 
 const FIRST_BAG_SLOT: u8 = 17;
@@ -54,7 +55,7 @@ impl Spend {
 
     /// Show the stored change. Returns nothing when the live bag differs, which
     /// only a reload can repair.
-    pub(crate) fn show(self, inventory: &mut PlayerInventory) -> Option<InventoryOperationResult> {
+    pub(crate) fn show(self, inventory: &mut PlayerInventory) -> Option<DynamicPacket> {
         let slot = inventory.slot_from_raw(self.slot).ok()?;
         let unchanged = inventory
             .get_item_at(slot)
@@ -65,8 +66,8 @@ impl Spend {
         let mut next = inventory.preview();
         next.take_from_slot(slot, 1).ok()?;
         let packet = match next.get_item_at(slot) {
-            Some(item) => InventoryOperationResult::success_gain_item(self.slot, build_item_content_data(item)),
-            None => InventoryOperationResult::success_remove_item(self.slot),
+            Some(item) => BagItemUpdate::amount(self.slot, item.stack_size()).into(),
+            None => InventoryOperationResult::success_remove_item(self.slot).into(),
         };
         inventory.apply_quest_inventory(next);
         Some(packet)
@@ -144,7 +145,8 @@ mod tests {
         let wanted = |item: &RefItemData| item.code() == "TICKET";
         let spend = Spend::find(&inventory, wanted).unwrap();
         assert_eq!(spend, Spend { slot: 20, reference: 8, amount: 2 });
-        assert!(spend.show(&mut inventory).is_some());
+        let shown = spend.show(&mut inventory).unwrap();
+        assert_eq!(shown.opcode(), 0x3040, "the rest of a stack is not a gain");
         assert!(spend.show(&mut inventory).is_none(), "the bag has moved on");
         let last = Spend::find(&inventory, wanted).unwrap();
         assert_eq!(last.amount, 1);

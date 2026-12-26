@@ -21,6 +21,10 @@ pub const EDGE_FLAG_BLOCKED_DST_TO_SRC: u8 = 0x02;
 pub const EDGE_FLAG_BRIDGE: u8 = 0x04;
 
 /// Transform a region-local point `(x, y, z)` into an object's local coordinate frame.
+///
+/// This is the way back of `dungeon::placed`. With this sign the middle of every outline of the
+/// regions around the first towns lies in a cell that names the object, with the other sign 204 of
+/// 37058 do not, and buildings stand mirrored.
 #[inline]
 pub fn world_to_object_local(
     entry_pos: Vector3<f32>,
@@ -33,8 +37,8 @@ pub fn world_to_object_local(
     let dy = y - entry_pos.y;
     let dz = z - entry_pos.z;
     let (sin_y, cos_y) = entry_yaw.sin_cos();
-    let lx = dx * cos_y - dz * sin_y;
-    let lz = dx * sin_y + dz * cos_y;
+    let lx = dx * cos_y + dz * sin_y;
+    let lz = dz * cos_y - dx * sin_y;
     (lx, dy, lz)
 }
 
@@ -220,12 +224,10 @@ pub fn resolve_region_height(
     };
 
     for idx in entry_indices {
+        // The client does not read the collision flag of an entry, see `stride`.
         let Some(entry) = mesh.nav_entries.get(idx) else {
             continue;
         };
-        if !entry.collision_flag.contains(CollisionFlag::HAS_COLLISION) {
-            continue;
-        }
         let Some(obj) = objects.get(&entry.id) else {
             continue;
         };
@@ -420,5 +422,16 @@ mod tests {
         assert!(!object_navmesh_blocks_segment(&nav, entry_pos, 0.0, (5.0, 5.0), (5.0, -2.0), 12.0));
         // Crossing beneath wall at Y=-100 (> 50 tolerance) is NOT blocked
         assert!(!object_navmesh_blocks_segment(&nav, entry_pos, 0.0, (5.0, 5.0), (5.0, 12.0), -100.0));
+    }
+
+    #[test]
+    fn a_turned_object_stands_as_the_cave_rooms_do() {
+        // The builder places floors with `dungeon::placed`, so this has to be the way back.
+        let entry = Vector3 { x: 100.0, y: 5.0, z: 200.0 };
+        for yaw in [0.0, 0.7, -2.3, 3.1] {
+            let there = crate::dungeon::placed(entry, yaw, Vector3 { x: 30.0, y: 12.0, z: -8.0 });
+            let (x, y, z) = world_to_object_local(entry, yaw, there.x, there.y, there.z);
+            assert!((x - 30.0).abs() < 1e-3 && (y - 12.0).abs() < 1e-3 && (z + 8.0).abs() < 1e-3, "{yaw}: {x} {y} {z}");
+        }
     }
 }

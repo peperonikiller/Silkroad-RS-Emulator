@@ -326,6 +326,8 @@ pub struct PartyMatchingPrompt {
     pub applicant_uid: u32,
     pub listing: u32,
     pub masteries: [u32; 2],
+    /// The window (00C08D50) shows the guild of the applicant only for 0. The
+    /// server sends 1 for a job outfit, which is inferred.
     pub status: u8,
     pub applicant: PartyMember,
 }

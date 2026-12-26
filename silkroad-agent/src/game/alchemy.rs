@@ -413,10 +413,21 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
     };
     // B034 updates for ingredients and outputs are delayed until COMMIT.
     // The equipment itself is already included in B150/B151.
+    show_changes(draft, &items, update)?;
+    Ok(reply)
+}
+
+/// Tells the client what is now in these slots. `items` is what was in them.
+fn show_changes(draft: &mut checkout::Draft, items: &[Input], update: Vec<u8>) -> Result<(), u16> {
     for raw in update {
         let slot = draft.inventory.slot_from_raw(raw).map_err(|_| INVALID)?;
         let current = draft.inventory.get_item_at(slot);
-        if let Some(item) = current {
+        let smaller = current.zip(items.iter().find(|(before, _)| *before == slot)).is_some_and(|(now, (_, before))| {
+            now.reference.common.ref_id == before.reference.common.ref_id && now.stack_size() < before.stack_size()
+        });
+        if smaller {
+            draft.show_rest(slot);
+        } else if let Some(item) = current {
             if items
                 .iter()
                 .any(|(s, i)| *s == slot && i.reference.common.ref_id != item.reference.common.ref_id)
@@ -431,7 +442,31 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
             draft.debits.push(InventoryOperationResult::success_remove_item(raw));
         }
     }
-    Ok(reply)
+    Ok(())
+}
+
+#[test]
+fn used_up_materials_are_never_announced_as_gained() {
+    use crate::comp::{gold::GoldPouch, inventory::PlayerInventory};
+    use crate::game::withdrawal::tests::{potion, put};
+    let (powder, tablet) = (potion(1, 0), potion(2, 0));
+    let mut bag = PlayerInventory::for_test(40);
+    for (raw, reference, amount) in [(18, powder, 1), (19, powder, 3), (20, powder, 5), (21, powder, 5)] {
+        put(&mut bag, raw, reference, amount);
+    }
+    let before = inputs(&bag, &[18, 19, 20, 21]).unwrap();
+    let mut draft = checkout::Draft::new(&bag, GoldPouch::new(0));
+    let [used, less, more, other] = [18, 19, 20, 21].map(|raw| bag.slot_from_raw(raw).unwrap());
+    draft.inventory.take_from_slot(used, 1).unwrap();
+    draft.inventory.take_from_slot(less, 1).unwrap();
+    draft.inventory.remove_from_slot(more).unwrap();
+    draft.inventory.remove_from_slot(other).unwrap();
+    put(&mut draft.inventory, 20, powder, 6);
+    put(&mut draft.inventory, 21, tablet, 1);
+    show_changes(&mut draft, &before, vec![18, 19, 20, 21]).unwrap();
+    assert_eq!(draft.amounts, [silkroad_protocol::companions::BagItemUpdate::amount(19, 2)]);
+    // The empty slot, the bigger stack, and another item for the old one.
+    assert_eq!(draft.debits.len(), 1 + 1 + 2);
 }
 
 fn wire(item: &Item) -> Result<AlchemyItem, u16> {

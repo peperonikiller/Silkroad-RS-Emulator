@@ -224,6 +224,7 @@ pub(super) fn answers(
             destination: call.spot,
             expires_at: time.elapsed() + Duration::from_secs(call.seconds.into()),
             kind: crate::comp::player::ReturnKind::Recall { start_hp: health.current_health },
+            settling: false,
         });
         client.send(RecallReply { result: GuildAck::Success });
     }

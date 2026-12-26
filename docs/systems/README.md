@@ -12,9 +12,10 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | --- | --- |
 | Pets and trade | [Companions](companions.md), [jobs](jobs.md) |
 | Items | [Cures](cures.md), [item extras](item-extras.md), [item exchange](item-exchange.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md) |
+| Movement | [Walls outdoors](walls-outdoors.md) |
 | Shops between players | [Stalls and the stall network](stalls.md), [consignment](consignment.md) |
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
-| Parties and people | [Party basics](party-basics.md), [party extras](party_extras.md), [party guide](party-guide.md), [academy](academy.md), [block list](block_list.md), [name changes](renaming.md), [titles](titles.md), [target support](target-support.md), [global chat](global-chat.md) |
+| Parties and people | [Party basics](party-basics.md), [party extras](party_extras.md), [party guide](party-guide.md), [party proximity](party-proximity.md), [academy](academy.md), [block list](block_list.md), [name changes](renaming.md), [titles](titles.md), [target support](target-support.md), [global chat](global-chat.md) |
 | Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md), [stealth and detection](stealth.md) |
 | Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md) |
 | Events | [Overview](events.md) |

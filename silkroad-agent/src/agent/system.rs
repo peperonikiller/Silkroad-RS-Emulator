@@ -43,6 +43,7 @@ use silkroad_protocol::combat::{DoActionResponseCode, PerformActionError, Perfor
 use silkroad_protocol::inventory::{
     InventoryOperationError, InventoryOperationResult,
 };
+use silkroad_navmesh::stride::Stride;
 use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest, Rotation};
 use std::ops::Deref;
 use std::time::Duration;
@@ -1182,6 +1183,25 @@ pub(crate) fn movement(
             },
         };
 
+        if is_player && movement.is_added() && navmesh.trapped(pos.position()) {
+            // An older fault or a saved place. The client cannot leave either, so both start anew.
+            let allowed = |place: GlobalLocation| !settings.disabled_regions.contains(&place.to_local().0.id());
+            if let Some(free) = navmesh.nearest_way_out(pos.position(), allowed) {
+                tracing::warn!(?entity, "a player stood inside a wall and was put next to it");
+                pos.move_to(free);
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
+                transitions.write(StateTransitionEvent {
+                    entity,
+                    from: AgentState::Moving(movement.parameter),
+                    to: AgentState::Idle,
+                });
+                cmd.entity(entity).remove::<Moving>().try_insert(Idle);
+                continue;
+            }
+        }
+
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
             || navmesh.leaves_navmesh(pos.location(), next_location);
         if !blocked && pos.location().region().is_dungeon() {
@@ -1204,7 +1224,20 @@ pub(crate) fn movement(
                 blocked = true;
             }
         } else if !blocked {
-            move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+            let stride = if is_player { navmesh.player_stride(pos.position(), next_location) } else { Stride::Unknown };
+            let floor = match stride {
+                Stride::Object(height) => Some(height),
+                Stride::Ground => navmesh.ground_height(next_location),
+                Stride::Blocked | Stride::Unknown => None,
+            };
+            if stride == Stride::Blocked {
+                blocked = true;
+                pos.stop_at_wall();
+            } else if let Some(height) = floor {
+                pos.step(next_location.with_y(height), heading);
+            } else {
+                move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+            }
         }
 
         if finished || blocked {
