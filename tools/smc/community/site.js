@@ -107,7 +107,7 @@ async function guildPage(id){
 }
 async function home(){
     const {stats:s,topics,ranks,news}=await api("home");
-    return `<section class="hero"><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1><img src="/community/wordmark.png" alt="RustyRoad"></h1>
+    return `<section class="hero"><bridge-caravan aria-hidden="true"></bridge-caravan><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1><img src="/community/wordmark.png" alt="RustyRoad"></h1>
     <p>Gather your party, escort a caravan across the desert, or take your chances in Pharaoh’s Tomb.</p>
     <div class="buttons">${user?btn("My characters","#account",true):btn("Create account","#signup",true)}${btn("Visit the forum","#forum")}</div>
     </div></section>${metrics(s)}${newsFeed(news)}
