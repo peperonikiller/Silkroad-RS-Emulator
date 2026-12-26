@@ -510,7 +510,7 @@ fn hiding_ends_with_a_blow_a_shop_a_transport_a_journey_and_death() {
     #[cfg(feature = "riding-horses")]
     cases.push(("a mount", |world, rogue, _| {
         let rider = GameEntity { unique_id: ROGUE, ref_id: 1907 };
-        world.app.world_mut().resource_mut::<super::super::mounts::Rides>().mount_for_test(rogue, rider);
+        world.app.world_mut().resource_mut::<super::super::mounts::Rides>().mount_rider_for_test(rogue, rider);
     }, true));
     for (name, change, ends) in std::mem::take(&mut cases) {
         let (mut world, rogue, enemy) = pair(5);
