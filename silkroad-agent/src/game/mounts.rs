@@ -1,6 +1,7 @@
 //! Short-lived, single-seat riding vehicles. The rider is the sole authority
 //! for position. No second pathfinder or persisted companion inventory.
 use super::recovery::Recovery;
+use super::companions::Companions;
 use crate::{
     agent::{component::Agent, AgentSet},
     comp::{
@@ -34,8 +35,14 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(PreUpdate, commands.before(AgentSet::Input))
         .add_systems(
             PostUpdate,
+            unlink_transports.before(super::visibility::player_visibility_update)
+                .before(super::companions::replicate_companions),
+        )
+        .add_systems(
+            PostUpdate,
             replicate
                 .after(super::visibility::player_visibility_update)
+                .after(super::companions::replicate_companions)
                 .before(SynchronizationStage::Distribution),
         );
 }
@@ -51,6 +58,9 @@ struct Horse {
 }
 
 struct Ride {
+    // A transport already has a spawn, window and world ID. Never allocate,
+    // despawn or recycle it through the horse subsystem.
+    transport: bool,
     rider: GameEntity,
     horse: Horse,
     ending: bool,
@@ -96,6 +106,12 @@ fn resolve<'a>(item: &RefItemData, vehicles: &'a DataMap<RefCharacterData>) -> O
 }
 
 impl Rides {
+    #[cfg(test)]
+    pub(crate) fn mount_for_test(&mut self, owner: Entity, rider: GameEntity) {
+        let horse = Horse { object: rider, hp: 1, speeds: Agent::default() };
+        self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), transport: false });
+    }
+
     pub(crate) fn mounted(&self, owner: Entity) -> bool {
         self.0.contains_key(&owner)
     }
@@ -152,6 +168,7 @@ impl Rides {
         self.0.insert(
             owner,
             Ride {
+                transport: false,
                 rider,
                 horse,
                 viewers: HashSet::new(),
@@ -175,15 +192,28 @@ fn halt(player: Entity, pos: &Position) -> PlayerInputEvent<PlayerMovementReques
 fn commands(
     mut rides: ResMut<Rides>,
     players: Query<(&Client, &Position, &Health, &ActiveStatusEffects), Without<Recovery>>,
+    companions: Option<Res<Companions>>,
     mut requests: MessageReader<PlayerInputEvent<RideRequest>>,
     mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
     mut moves: MessageReader<PlayerInputEvent<CompanionRequest>>,
     mut motion: MessageWriter<PlayerInputEvent<PlayerMovementRequest>>,
 ) {
     for request in requests.read() {
-        let Ok((client, pos, ..)) = players.get(request.player) else {
+        let Ok((client, pos, hp, status)) = players.get(request.player) else {
             continue;
         };
+        if request.input.mounted && !rides.mounted(request.player) && !hp.is_dead() && !status.is_movement_blocked() {
+            if let Some((rider, object, speeds, hp, _)) = companions.as_deref()
+                .and_then(|pets| pets.rideable(request.player, request.input.vehicle, Some(pos)))
+            {
+                rides.0.insert(request.player, Ride {
+                    transport: true, rider, horse: Horse { object, speeds, hp },
+                    viewers: HashSet::new(), ending: false,
+                });
+                motion.write(halt(request.player, pos));
+                continue;
+            }
+        }
         let Some(ride) = rides.controlled(request.player, request.input.vehicle) else {
             client.send(RideResponse::Failure { reason: INVALID });
             continue;
@@ -203,6 +233,10 @@ fn commands(
             continue;
         };
         if let Some(ride) = rides.controlled(request.player, request.input.pet) {
+            if ride.transport {
+                client.send(PetReleaseResponse::Failure { reason: INVALID });
+                continue;
+            }
             ride.ending = true;
             client.send(PetReleaseResponse::Success);
             motion.write(halt(request.player, pos));
@@ -285,8 +319,34 @@ impl Ride {
     }
 }
 
+// Visibility is computed in Update. Detach known riders before either
+// PostUpdate despawn. An iSRO 1.696 observer crashed in the mount reply
+// handler when the dismount arrived after the rider had left its view.
+fn unlink_transports(
+    rides: Res<Rides>,
+    companions: Option<Res<Companions>>,
+    riders: Query<(&Health, &GameEntity), (With<Player>, Without<Recovery>, With<Client>)>,
+    clients: Query<(&Client, &Visibility), Without<Recovery>>,
+) {
+    for (&owner, ride) in &rides.0 {
+        if !ride.transport { continue; }
+        let reference = EntityReference(owner, ride.rider);
+        let active = !ride.ending
+            && riders.get(owner).is_ok_and(|(hp, obj)| !hp.is_dead() && *obj == ride.rider)
+            && companions.as_deref().and_then(|pets| pets.rideable(owner, ride.horse.object.unique_id, None))
+                .is_some_and(|(obj, ..)| obj == ride.rider);
+        for &id in &ride.viewers {
+            let Ok((client, view)) = clients.get(id) else { continue };
+            if !active || (id != owner && !view.entities_in_radius.contains(&reference)) {
+                client.send(ride.link(false));
+            }
+        }
+    }
+}
+
 fn replicate(
     mut rides: ResMut<Rides>,
+    companions: Option<Res<Companions>>,
     mut ids: ResMut<EntityIdPool>,
     riders: Query<(&Position, &Health, &GameEntity), (With<Player>, Without<Recovery>, With<Client>)>,
     clients: Query<(Entity, &Client, &Visibility), Without<Recovery>>,
@@ -297,6 +357,21 @@ fn replicate(
             .ok()
             .filter(|(_, hp, obj)| !hp.is_dead() && **obj == ride.rider && !ride.ending);
         let vehicle = ride.horse.object.unique_id;
+        if ride.transport {
+            // Companion replication already sent each new viewer the transport
+            // spawn. Only add the native rider link, including for late arrivals.
+            let cart = companions.as_deref().and_then(|pets| pets.rideable(owner, vehicle, None));
+            let viewers = cart.filter(|(object, ..)| *object == ride.rider && rider.is_some())
+                .map(|(_, _, _, _, viewers)| viewers);
+            let Some(viewers) = viewers else { return false };
+            for &id in viewers.difference(&ride.viewers) {
+                if let Ok((_, client, _)) = clients.get(id) {
+                    client.send(ride.link(true));
+                }
+            }
+            ride.viewers.clone_from(viewers);
+            return true;
+        }
         let reference = EntityReference(owner, ride.rider);
         // The viewer's visibility set decides whether its client knows the rider.
         // Never link a vehicle to an unknown or already despawned rider.

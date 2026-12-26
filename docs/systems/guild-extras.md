@@ -112,6 +112,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `4C60` | Too far from the guild manager |
 
 - **After a teleport.** The character data that the client gets then clears its guild window (`009F7AF3`, `0070E790`). The server sends the roster again as soon as the client has loaded.
+- **Founding.** `B0F0` only fills the guild window. The roster (`00DC7CB0`) puts the name above the own character, and it is first sent when another member joins. The founder therefore gets `30FF` for the own character right after `B0F0`.
 - **Names.** Every player in view sees the guild name and the title. Joining, leaving, a new title and a new alliance change it at once. The server sent the name in the wrong field before, so no name was visible. While the switch is off the name stays in the wrong field, because the Rust client reads it there. The switch is on by default, so the Rust client shows the title of the member in place of the guild name until it reads the name before the ID.
   A job outfit hides guild and title from everybody. While it is worn no `30FF` or `3100` is sent for that player.
 - **History.** The client text is "[name] has spent [n] GP for [kind]", so the list shows spending only and no gifts. The server records raising the level (kind `5`) and buying an item (kind `6`). The row is part of the same transaction. Spending from before this version is not listed.

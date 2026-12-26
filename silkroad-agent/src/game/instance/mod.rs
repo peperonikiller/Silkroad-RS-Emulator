@@ -98,6 +98,14 @@ enum Stage {
     Over,
 }
 
+impl Instances {
+    pub(super) fn allows_nostrum(&self, position: &Position, character: u32, now: Duration) -> bool {
+        self.copies.get(&position.copy_number()).is_some_and(|copy| {
+            copy.entered.contains(&character) && copy.stage != Stage::Over && now < copy.closes_at
+        })
+    }
+}
+
 fn prepare(mut instances: ResMut<Instances>, settings: Res<GameConfig>, navmesh: Res<Navmesh>) {
     if instances.fights.is_none() {
         let fights = data::fights(&settings.dungeons, &navmesh);

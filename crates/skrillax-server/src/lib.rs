@@ -1,6 +1,5 @@
 use kanal::{bounded, unbounded, AsyncReceiver, AsyncSender, ReceiveError, Receiver, SendError, Sender};
 use skrillax_packet::PacketError;
-use skrillax_stream::handshake::ActiveSecuritySetup;
 use skrillax_stream::packet::SerdeContext;
 use skrillax_stream::registry::PacketRegistry;
 use skrillax_stream::stream::{
@@ -19,6 +18,7 @@ use tokio::time::{timeout, timeout_at, Instant};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, instrument, trace, warn};
 
+mod handshake;
 mod log_limit;
 pub mod management;
 
@@ -173,12 +173,12 @@ impl Connection {
         // Returning drops both halves, which closes the socket.
         let handshake = tokio::select! {
             _ = cancel.cancelled() => return false,
-            result = timeout(HANDSHAKE_TIMEOUT, ActiveSecuritySetup::handle(&mut reader, &mut writer)) => result,
+            result = timeout(HANDSHAKE_TIMEOUT, handshake::accept(&mut reader, &mut writer)) => result,
         };
         match handshake {
             Ok(Ok(())) => {},
             Ok(Err(err)) => {
-                warn!(%err, "Failed to finish handshake.");
+                warn!(%err, reason = %handshake::failure(&err), "Failed to finish handshake.");
                 return false;
             },
             Err(_) => {

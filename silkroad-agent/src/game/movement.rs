@@ -30,7 +30,7 @@ pub(crate) fn movement_monster(
         ),
         (Without<Dead>, Without<Player>),
     >,
-    players: Query<(Entity, &Position, &Health, &Player), (Without<Monster>, Without<Recovery>, Without<Invisible>)>,
+    players: Query<(Entity, &Position, &Health, &Player), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
     delta: Res<Time>,
     navmesh: Res<Navmesh>,
     settings: Res<crate::config::GameConfig>,

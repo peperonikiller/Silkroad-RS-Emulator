@@ -103,7 +103,7 @@ pub(super) fn settle(
                 worker.gold.spend(fee);
                 worker.player.user.job = 0;
                 let shown = worker.career.shown;
-                *worker.career = Career { shown, ..Career::default() };
+                *worker.career = Career { shown, boxes: worker.career.boxes, ..Career::default() };
                 JobResponse::left()
             },
             (_, Write::Alias(alias)) => {
@@ -258,7 +258,9 @@ fn plan(worker: &WorkerItem, options: u64, request: &JobRequest) -> Result<Write
         _ if !dressed => Err(JobError::OutfitNeeded),
         JobRequest::OpenInvestment { .. } | JobRequest::Invest { .. } => Err(JobError::InvestmentClosed),
         JobRequest::SettleInvestment { .. } => Err(JobError::NothingToSettle),
-        JobRequest::StartTargetTrade { .. } => Err(JobError::NoSpecialBoxes),
+        JobRequest::StartTargetTrade { .. } if career.boxes == 0 => Err(JobError::NoSpecialBoxes),
+        // There is no configured target trade. Keep the sack intact.
+        JobRequest::StartTargetTrade { .. } => Err(JobError::InvalidOperation),
         JobRequest::FinishTargetTrade { .. } => Err(JobError::NoTargetTrade),
     }
 }

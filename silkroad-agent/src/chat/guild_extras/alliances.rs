@@ -72,6 +72,7 @@ pub(super) fn alliances(
     mut saves: Saves,
     players: Query<Master>,
     lookup: Res<EntityLookup>,
+    sight: crate::game::stealth::Sight,
     prompts: Prompts,
 ) {
     let now = prompts.time.elapsed();
@@ -129,7 +130,8 @@ pub(super) fn alliances(
     });
     for event in invites.read() {
         let Ok((_, player, model, ..)) = players.get(event.player) else { continue };
-        let target = lookup.get_entity_for_id(event.input.target).filter(|target| players.contains(*target));
+        let target = lookup.get_entity_for_id(event.input.target)
+            .filter(|&target| players.contains(target) && sight.can_see(event.player, target));
         let checked = (|| {
             let target = target.ok_or(NO_MEMBER)?;
             let guild = leads(&directory, event.player).ok_or(DENIED)?;

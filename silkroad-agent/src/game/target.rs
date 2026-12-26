@@ -16,7 +16,7 @@ use derive_more::Deref;
 use silkroad_protocol::world::{
     NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityError, TargetEntityResponse, TargetEntityResult,
     UnTargetEntity, UnTargetEntityResponse, GATE_MENU_BIT_RETURN_POINT, GATE_MENU_BIT_TRAVEL, NPC_OPTION_STORAGE,
-    NPC_OPTION_TALK_END, NPC_SHOP_OPTION,
+    NPC_MENU_BIT_AVATAR_MAGIC, NPC_OPTION_TALK_END, NPC_SHOP_OPTION,
 };
 
 use super::withdrawal::ClientWindows;
@@ -37,7 +37,8 @@ pub(crate) struct OpenShop(pub Entity);
 pub(crate) struct ShopTransition(Entity, std::time::Duration);
 
 fn transfers_menu(option: u8) -> bool {
-    matches!(option, NPC_SHOP_OPTION | NPC_OPTION_STORAGE)
+    // 1.696 closes the blacksmith dialogue before asking for the avatar window too.
+    matches!(option, NPC_SHOP_OPTION | NPC_OPTION_STORAGE | NPC_MENU_BIT_AVATAR_MAGIC)
 }
 
 impl ShopTransition {
@@ -89,6 +90,7 @@ pub(crate) fn player_update_target(
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     arenas: super::arena::Menus,
+    sight: super::stealth::Sight,
 ) {
     // The 1.696 store can close the dialogue and request the shop in the
     // same input batch. Keep only the selection, never the old OpenShop.
@@ -108,7 +110,8 @@ pub(crate) fn player_update_target(
         cmd.entity(entity).try_remove::<(OpenShop, ShopTransition)>();
         let target = &event.input;
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
-        if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id) {
+        // The answer for a hidden player is the same as for one that does not exist.
+        if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id).filter(|&other| sight.can_see(entity, other)) {
             if let Ok((target_pos, health, monster, npc, player, gate, cart, model)) = target_lookup.get(target_entity) {
                 let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
@@ -341,13 +344,24 @@ pub(crate) fn open_npc_shop(
                 ClientWindows::trade_shown(&mut cmd, event.player);
             }
             client.send(NpcTalkResponse::Success { option });
+            if option == NPC_SHOP_OPTION {
+                if let (Some(model), Some(config)) = (model, settings.as_deref().filter(|c| c.systems.companions)) {
+                    let shop = super::jobs::merchants::catalog(model.ref_id, dress.side(), config.systems.job_robbery);
+                    if let Some(quotes) = super::companions::specialty_quotes(shop) {
+                        client.send(quotes);
+                    }
+                }
+            }
         }
     }
 }
 
 #[test]
-fn shop_and_storage_transition_is_short_and_npc_specific() {
+fn merchant_window_transition_is_short_and_npc_specific() {
     assert!(transfers_menu(NPC_SHOP_OPTION));
+    assert!(transfers_menu(NPC_MENU_BIT_AVATAR_MAGIC));
+    assert!(!has_option(1 << NPC_SHOP_OPTION, NPC_MENU_BIT_AVATAR_MAGIC));
+    assert!(has_option(1 << 30, NPC_MENU_BIT_AVATAR_MAGIC));
     assert!(transfers_menu(3));
     assert!(has_option(13, NPC_OPTION_STORAGE));
     assert!(!transfers_menu(NPC_OPTION_TALK_END));
@@ -370,9 +384,14 @@ fn npc_menu_requires_the_exact_advertised_option() {
     assert!(!has_option(u64::MAX, 255));
 }
 
-pub(crate) fn deselect_despawned(query: Query<(Entity, &Target)>, target_query: Query<()>, mut cmd: Commands) {
+pub(crate) fn deselect_despawned(
+    query: Query<(Entity, &Target)>,
+    target_query: Query<()>,
+    sight: super::stealth::Sight,
+    mut cmd: Commands,
+) {
     for (entity, target) in &query {
-        if target_query.get(target.0).is_err() {
+        if target_query.get(target.0).is_err() || !sight.can_see(entity, target.0) {
             cmd.entity(entity).remove::<(Target, OpenShop)>();
         }
     }

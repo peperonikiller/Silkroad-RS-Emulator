@@ -10,6 +10,7 @@ fn catalog() -> Catalog {
         (47, IMMORTAL, "weapon"),
         (53, STEADY, "weapon"),
         (59, LUCKY, "weapon"),
+        (65, "MATTR_NOT_REPARABLE", "weapon"),
         (80, "MATTR_DUR", "weapon"),
         (140, "MATTR_HP", "helm"),
         (212, ASTRAL, "weapon"),
@@ -153,6 +154,20 @@ fn valid_failed_roll_preserves_gear_and_success_replaces_existing_blue() {
         }
     }
     assert!((1..64).contains(&successes));
+}
+
+#[test]
+fn repair_invalid_gives_one_fixed_durability_bonus() {
+    let table = catalog();
+    let mut blue = BlueBonuses::default();
+    assert!(!blue.repair_invalid);
+    assert_eq!(blue.durability(47), 47);
+    blue.add_with(&table, &[pack(65, 1)]);
+    assert!(blue.repair_invalid);
+    assert_eq!(blue.durability(47), 235);
+    blue.add_with(&table, &[pack(65, 1)]);
+    assert_eq!(blue.durability(47), 235);
+    assert_eq!(blue.durability(0), 0);
 }
 
 #[test]
