@@ -22,6 +22,8 @@ use std::{
     sync::OnceLock,
 };
 
+pub(crate) mod boost;
+
 pub(crate) const SLOT: EquipmentSlot = EquipmentSlot::Extra16;
 const AVATAR: u8 = 4; // 0xAE958F: 3 + TypeID4
 const SPIRIT: TypeId = TypeId(3, 1, 14, 1);
@@ -142,7 +144,7 @@ fn ability(item: &Item) -> Option<&'static Ability> {
         return None;
     }
     let data = CATALOG.get()?;
-    let key = data.items.get(&(item.reference.common.ref_id, item.upgrade_level()))?;
+    let key = data.items.get(&(item.reference.common.ref_id, boost::level(item)))?;
     data.abilities.get(key)
 }
 pub(crate) fn active(item: &Item) -> bool {
@@ -252,7 +254,11 @@ pub(super) fn expire(
 ) {
     let Some(data) = CATALOG.get() else { return };
     for (entity, mut inv, mut status) in &mut players {
-        if status.equipment.spirit_hp_pct != 0 && !inv.get_equipment_item(SLOT).is_some_and(active) {
+        // Also when the extra levels of a scroll run out.
+        let spirit = inv.get_equipment_item(SLOT).filter(|item| active(item)).and_then(ability);
+        if status.equipment.spirit_hp_pct != 0
+            && spirit.map(|a| (a.hp, a.mp)) != Some((status.equipment.spirit_hp_pct, status.equipment.spirit_mp_pct))
+        {
             inv.set_changed();
         }
         if status

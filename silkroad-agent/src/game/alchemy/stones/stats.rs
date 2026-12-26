@@ -44,6 +44,17 @@ impl BlueBonuses {
         (u64::from(duration_ms) * u64::from(100 - reduction) / 100) as u32
     }
 
+    /// Every bad status that a single MATTR_RESIST option can cover.
+    pub(crate) fn resist_all(&mut self, value: u16) {
+        use BadStatusType::*;
+        for kind in [
+            Freezing, Frostbite, Burn, ElectricShock, Poison, Zombie, Combustion, Stun, Disease, Sleep, Fear,
+        ] {
+            let resist = &mut self.resist[kind as usize];
+            *resist = resist.saturating_add(value);
+        }
+    }
+
     pub(crate) fn absorb(&mut self, magic: &[u64]) {
         if let Some(catalog) = CATALOG.get() {
             self.add_with(catalog, magic);

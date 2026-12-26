@@ -715,13 +715,13 @@ pub struct InventoryItemMagicData {
     pub packed: u64,
 }
 
-#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
 pub struct InventoryBindingEntry {
     pub slot: u8,
     pub packed: u64,
 }
 
-#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
 pub struct InventoryItemBindingData {
     pub kind: u8,
     pub entries: Vec<InventoryBindingEntry>,
@@ -749,6 +749,16 @@ impl InventoryItemBindingData {
         if plus != 0 {
             result.entries.push(InventoryBindingEntry { slot: 0, packed: u64::from(plus) << 32 });
         }
+        result
+    }
+
+    // 01061C94: levels for a while. The client adds them to the plus and counts the time itself.
+    pub fn timed(levels: u8, seconds: u32) -> Self {
+        let mut result = Self::new(3, 0);
+        result.entries.push(InventoryBindingEntry {
+            slot: 0,
+            packed: (u64::from(seconds) << 32) | (u64::from(levels) << 16),
+        });
         result
     }
 }
