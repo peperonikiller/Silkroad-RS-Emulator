@@ -90,3 +90,8 @@ label.remember input{width:18px;height:18px;accent-color:#ebbc57;margin:0}
  .bar nav .current:after{width:4px;height:4px}
  .bar .buttons{flex-wrap:wrap}
 }
+
+/* Match the native 1939 × 811 illustration on either side of the hero breakpoint. */
+bridge-caravan{position:absolute;z-index:-1;pointer-events:none;right:0;top:50%;width:72%;transform:translateY(-50%);mask-image:linear-gradient(90deg,transparent 8.33%,black 30.56%)}
+bridge-caravan canvas{display:block;width:100%;height:auto}
+@media(max-width:900px){bridge-caravan{width:100%;top:auto;bottom:0;transform:none;mask-image:none}}
