@@ -28,7 +28,7 @@ use silkroad_protocol::{
     combat::PerformActionError as Error,
     world::{CopiedBody, JobType, Look, LookChanged},
 };
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
 const MONSTER: u32 = 1;
 const COPY: u32 = 2;
@@ -37,9 +37,6 @@ const DUNGEON: u32 = 7;
 
 /// "You cannot use the item and the skill under the state of transformation" in B04C (00CDF9E3).
 pub(super) const ITEM_REFUSED: u16 = 0x18C3;
-
-/// How long a Death Essence waits for a bag that another transaction holds.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The kind of change and its highest level (`msch`).
 fn change(skill: &RefSkillData) -> Option<(u32, u32)> {
@@ -190,7 +187,9 @@ impl Models<'_, '_> {
         }
     }
 
-    pub(super) fn harvest_refusal(&self, skill: &RefSkillData, corpse: EntityReference, bag: &PlayerInventory) -> Option<Error> {
+    /// Asked at the request and again at the release. The room in the bag is a
+    /// matter of the request alone, see `no_room`.
+    pub(super) fn harvest_refusal(&self, skill: &RefSkillData, corpse: EntityReference) -> Option<Error> {
         let (most, _) = harvest(skill)?;
         let Ok((identity, _, _, _, Some(monster), true, false, _)) = self.0.get(corpse.0) else {
             return Some(Error::InvalidTarget);
@@ -202,12 +201,16 @@ impl Models<'_, '_> {
             Some(Error::OnlyGeneralMonsters)
         } else if u32::from(data.level) > most {
             Some(Error::TargetLevel)
-        } else if bag.empty_slot().is_none() {
-            Some(Error::NotNow)
         } else {
             None
         }
     }
+}
+
+/// No place for an essence, or a trade window or a stall holds the bag. It
+/// counts before anything is paid. Later the essence waits for its place.
+pub(super) fn no_room(bag: &PlayerInventory) -> Option<Error> {
+    (bag.promised() || bag.empty_slot().is_none()).then_some(Error::NotNow)
 }
 
 /// Flowers, towers and carts are monsters for the server, but nothing to turn into.
@@ -301,18 +304,18 @@ fn copy(
     }
 }
 
+/// An essence that is paid for. It comes as soon as the bag can take it, however
+/// long that is. Only signing out loses it.
 struct Waiting {
     player: Entity,
     item: Item,
-    until: Duration,
 }
 
 fn collect(
     mut finished: MessageReader<Finished>,
     mut waiting: Local<Vec<Waiting>>,
-    mut bags: Query<(&Client, &mut PlayerInventory)>,
+    mut bags: Query<(&Client, &mut PlayerInventory, Has<Recovery>)>,
     drained: Query<(), With<Drained>>,
-    time: Res<Time>,
     mut cmd: Commands,
 ) {
     // Commands come after this loop. Two rogues can finish in one frame.
@@ -324,17 +327,13 @@ fn collect(
             continue;
         }
         cmd.entity(corpse.0).try_insert(Drained);
-        waiting.push(Waiting { player: caster, item: essence_of(reference, corpse.1.ref_id), until: time.elapsed() + PATIENCE });
+        waiting.push(Waiting { player: caster, item: essence_of(reference, corpse.1.ref_id) });
     }
     waiting.retain(|gift| {
-        let Ok((client, mut bag)) = bags.get_mut(gift.player) else { return false };
-        if bag.busy() && time.elapsed() < gift.until {
-            return true;
-        }
-        if bag.busy() || !crate::agent::system::receive_pickup(client, &mut bag, gift.item) {
-            tracing::info!(player = ?gift.player, "No room for a Death Essence");
-        }
-        false
+        let Ok((client, mut bag, travels)) = bags.get_mut(gift.player) else { return false };
+        // A client on a loading screen has no bag to put it in.
+        travels || bag.busy() || bag.empty_slot().is_none()
+            || !crate::agent::system::receive_pickup(client, &mut bag, gift.item)
     });
 }
 

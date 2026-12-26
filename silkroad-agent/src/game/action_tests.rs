@@ -651,10 +651,49 @@ fn packed_disguises_come_from_their_skills() {
                 assert_eq!((refusals(&peers[0]), mana(&app)), (vec![error.to_string()], 5_000), "{uid}");
             }
             app.world_mut().entity_mut(corpse).insert(Dead);
+            let gains = || std::iter::from_fn(|| peers[0].sent())
+                .filter(|packet| matches!(packet.as_packet(), Some(InventoryOperationResult::Success(_)))).count();
+            // A trade window holds the bag. Nothing is paid.
+            let hold = |app: &mut App, held| app.world_mut().get_mut::<PlayerInventory>(rogue).unwrap().exchange_held = held;
+            hold(&mut app, true);
             ask_for(&mut app, rogue, mask, ActionTarget::Entity(10));
-            assert_eq!(mana(&app), 5_000 - mask.consumed_mp);
-            let gains = std::iter::from_fn(|| peers[0].sent()).filter(|packet| packet.as_packet::<InventoryOperationResult>().is_some()).count();
-            assert_eq!(gains, 1);
+            assert_eq!((refusals(&peers[0]), mana(&app)), (vec!["NotNow".to_string()], 5_000));
+            hold(&mut app, false);
+            // Somebody opens one during the wind-up, and then a last slot fills.
+            // The essence has been paid for, so it waits for its place.
+            let request = PerformAction::Do(DoActionType::UseSkill { ref_id: mask.ref_id, target: ActionTarget::Entity(10) });
+            app.world_mut().write_message(PlayerInputEvent::new(rogue, request));
+            step(&mut app);
+            assert_eq!((gains(), mana(&app)), (0, 5_000 - mask.consumed_mp), "the cast has begun");
+            hold(&mut app, true);
+            let pass = |app: &mut App| for _ in 0..100 {
+                app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+                app.update();
+            };
+            pass(&mut app);
+            assert_eq!(gains(), 0);
+            let free: Vec<_> = {
+                let mut bag = app.world_mut().get_mut::<PlayerInventory>(rogue).unwrap();
+                let other = WorldData::items().iter().find(|item| matches!(item.common.type_id, TypeId(3, 1, 6, _))).unwrap();
+                std::iter::from_fn(|| {
+                    let slot = bag.empty_slot()?;
+                    bag.set_item(slot, Item { magic: [0; 11], advanced: 0, sockets: [-1; 3], reference: other, variance: None,
+                        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None } }).unwrap();
+                    Some(slot)
+                }).collect()
+            };
+            hold(&mut app, false);
+            pass(&mut app);
+            assert_eq!(gains(), 0);
+            for slot in free {
+                app.world_mut().get_mut::<PlayerInventory>(rogue).unwrap().take_from_slot(slot, 1).unwrap();
+            }
+            app.world_mut().entity_mut(rogue).insert(crate::game::recovery::Recovery::for_test());
+            pass(&mut app);
+            app.world_mut().entity_mut(rogue).remove::<crate::game::recovery::Recovery>();
+            assert_eq!(gains(), 0, "not during a loading screen");
+            pass(&mut app);
+            assert_eq!(gains(), 1);
             let bag = app.world().get::<PlayerInventory>(rogue).unwrap();
             let item = bag.items().map(|(_, item)| item).find(|item| item.reference.common.ref_id == 10364).unwrap();
             assert_eq!(item.variance, Some(u64::from(monster)));

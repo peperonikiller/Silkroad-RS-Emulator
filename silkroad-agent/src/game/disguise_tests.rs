@@ -6,6 +6,7 @@ use crate::game::status::tests::dummy_skill;
 use silkroad_data::skilldata::{SkillParam, SkillType};
 use silkroad_protocol::world::BuffAdded;
 use skrillax_server::{Connection, DetachedPeer};
+use std::time::Duration;
 
 fn skill(kind: u32, id: u32) -> &'static RefSkillData {
     let tag = |tag: &str, values: &[u32]| SkillParam::Extension { tag: tag.into(), values: values.to_vec() };

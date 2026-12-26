@@ -372,7 +372,7 @@ pub(crate) fn handle_action(
             Support::Players(_) => targets.is_none(),
             Support::Revive(c) => !c.recipients.iter().any(|&target|
                 revival.valid(cast.actor, target, c, &positions, &navmesh)),
-            Support::Harvest(corpse, skill) => !weapons.get(cast.actor).is_ok_and(|bag| models.harvest_refusal(skill, *corpse, bag).is_none()
+            Support::Harvest(corpse, skill) => !weapons.get(cast.actor).is_ok_and(|bag| models.harvest_refusal(skill, *corpse).is_none()
                 && in_reach(skill, bag, &positions, cast.actor, corpse.0)),
             Support::Curse(c) => away.contains(c.target.0) || !sight.can_see(c.caster.0, c.target.0)
                 || !c.may_land(&actors, &kinds, &positions, weapons.get(cast.actor).ok()),
@@ -600,7 +600,7 @@ pub(crate) fn handle_action(
                     let ActionTarget::Entity(uid) = target else { client.reject_action(PerformActionError::InvalidTarget); continue };
                     let corpse = find(*uid).and_then(|entity| Some(EntityReference(entity, *actors.get(entity).ok()?.1)));
                     let refusal = match (corpse, weapons.get(event.player)) {
-                        (Some(corpse), Ok(bag)) => models.harvest_refusal(skill, corpse, bag)
+                        (Some(corpse), Ok(bag)) => models.harvest_refusal(skill, corpse).or_else(|| disguise::no_room(bag))
                             .or((!in_reach(skill, bag, &positions, event.player, corpse.0)).then_some(PerformActionError::InvalidDistance)),
                         _ => Some(PerformActionError::InvalidTarget),
                     };
