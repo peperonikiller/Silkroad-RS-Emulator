@@ -534,7 +534,8 @@ pub(crate) fn handle_action(
                     else {
                         continue;
                     };
-                    if health.is_dead() || status.is_action_blocked() {
+                    let blocked = status.is_action_blocked() && !super::cures::usable_while_blocked(skill);
+                    if health.is_dead() || blocked {
                         client.send(PerformActionResponse::Stop(PerformActionError::Completed));
                         continue;
                     }

@@ -11,7 +11,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Area | Pages |
 | --- | --- |
 | Pets and trade | [Companions](companions.md), [jobs](jobs.md) |
-| Items | [Item extras](item-extras.md), [item exchange](item-exchange.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md) |
+| Items | [Cures](cures.md), [item extras](item-extras.md), [item exchange](item-exchange.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
 | Shops between players | [Stalls and the stall network](stalls.md), [consignment](consignment.md) |
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
