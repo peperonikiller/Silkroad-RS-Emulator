@@ -2,6 +2,7 @@
 //! at release, so death, party changes and movement during wind-up matter.
 use super::*;
 use crate::game::{
+    hostility, training,
     cures::Cure,
     party::Parties,
     pulses::{Cycle, Pulses},
@@ -40,7 +41,7 @@ fn area(skill: &RefSkillData) -> Option<(u16, u8, u32)> {
 }
 /// Restrict distribution to the current party. The lookup also excludes
 /// disconnected members and blocked sight lines. Distances are squared.
-fn select_members(
+pub(in crate::game) fn select_members(
     group: &[Entity],
     main: Entity,
     radius: u16,
@@ -98,6 +99,10 @@ impl Cast {
         if hp.is_dead() || id.unique_id != self.target {
             return Err(invalid);
         }
+        // It stays where its caster stands.
+        if super::super::ground::lies(self.skill) {
+            return Ok(vec![(actor, 100)]);
+        }
         // It starts on its caster. The members in reach follow from there.
         if toggles::upkeep(self.skill).is_some() {
             let refusal = actors.get(actor).ok().and_then(|(_, _, _, _, _, _, _, status, ..)| toggles::refusal(self.skill, status));
@@ -123,6 +128,10 @@ impl Cast {
         };
         if !group.contains(&self.main) {
             return Err(invalid);
+        }
+        // It stays with its caster and looks for the weakest member at every step.
+        if actor == self.main && super::super::pulses::seeks_weakest(self.skill).is_some() {
+            return Ok(vec![(actor, 100)]);
         }
         let lowest = self
             .skill
@@ -174,8 +183,16 @@ impl Cast {
             }
             return;
         }
-        let weapon = actors.get(actor).map_or((0, 0), |row| super::super::hostility::weapon_heal(skill, row.7));
-        let cycle = Cycle::new(skill, weapon);
+        // The target may be somebody else, so this must not look at its passives.
+        let (cycle, healed, trained) = {
+            let status = actors.get(actor).ok().map(|row| row.7);
+            let healed = |hp, mp| hostility::heal_amount(skill, status, hp, mp);
+            let base = skill.params.iter().find_map(|param| match *param {
+                SkillParam::Heal { hp_abs, mp_abs, .. } => Some(healed(hp_abs, mp_abs)),
+                _ => None,
+            }).unwrap_or_default();
+            (Cycle::new(skill, base), base, status.map(|status| status.attack_values.clone()).unwrap_or_default())
+        };
         let cure = Cure::of_skill(skill);
         let timed = skill
             .params
@@ -193,9 +210,9 @@ impl Cast {
             for p in &skill.params {
                 match *p {
                     SkillParam::Heal {
-                        hp_abs,
+                        hp_abs: _,
                         hp_percentage,
-                        mp_abs,
+                        mp_abs: _,
                         mp_percentage,
                     } => {
                         direct = true;
@@ -205,12 +222,12 @@ impl Cast {
                         let points = |flat, pct, max| {
                             (u64::from(Restore::points(flat, pct, max)) * u64::from(scale) / 100) as u32
                         };
-                        let h = points(hp_abs.saturating_add(weapon.0), hp_percentage, hp.max_health);
+                        let h = points(healed.0, hp_percentage, hp.max_health);
                         if h > 0 {
                             hp.regenerate(toggles::heal_received(&status, h));
                         }
                         if let Some(m) = mp.as_mut() {
-                            let gain = points(mp_abs.saturating_add(weapon.1), mp_percentage, m.max_mana);
+                            let gain = points(healed.1, mp_percentage, m.max_mana);
                             if gain > 0 {
                                 m.regenerate(gain);
                             }
@@ -225,7 +242,8 @@ impl Cast {
                     id => id,
                 };
                 let mut buff = build_skill_buff(skill, token, hp.max_health, mp.as_deref().map_or(0, |m| m.max_mana));
-                stealth::improve(&mut buff, skill, &status.attack_values);
+                stealth::improve(&mut buff, skill, &trained);
+                training::improve(&mut buff, skill, &trained);
                 if let Some(c) = &cycle {
                     pulses.heal(actor, e, scale, token, buff.remaining_ms, c);
                 }

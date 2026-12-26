@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use silkroad_data::{itemdata::RefItemData, skilldata::RefSkillData};
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
 use silkroad_game_base::{balance::wall_loss, BadStatusState, BadStatusType, CombatStatModifiers, Stats};
-use silkroad_protocol::world::BuffAdded;
+use silkroad_protocol::world::{BuffAdded, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate};
 
 /// Time left of a buff that stays until something ends it.
 pub(crate) const ENDLESS: u32 = u32::MAX;
@@ -119,6 +119,10 @@ pub(crate) struct ActiveStatusEffects {
     pub attack_values: std::collections::HashMap<String, u32>,
     /// Middle of the physical and the magical attack of the weapon in hand.
     pub weapon_attack: [f32; 2],
+    /// The running attack ended hiding.
+    pub ambush: bool,
+    /// The Bloody Trap on this fighter, together with the state `TimeBomb`.
+    pub trap: Option<crate::game::hostility::Trap>,
     pub last_sent_bad_status_mask: u32,
     /// Players whose debuffs landed under the free PvP rule. Everything
     /// they caused must end with the fight, also after they logged out.
@@ -128,6 +132,15 @@ pub(crate) struct ActiveStatusEffects {
 }
 
 impl ActiveStatusEffects {
+    /// The states of this body, as everybody around reads them.
+    pub(crate) fn bars_update(&self, unique_id: u32) -> EntityBarsUpdate {
+        EntityBarsUpdate {
+            unique_id,
+            source: EntityBarUpdateSource::Damage,
+            updates: EntityBarUpdates::status(self.bad_status.bitmask_u32(), &self.bad_status.active_levels()),
+        }
+    }
+
     pub(crate) fn note_player_source(&mut self, source: u32) {
         if !self.player_sources.contains(&source) {
             self.player_sources.push(source);
@@ -164,6 +177,20 @@ impl ActiveStatusEffects {
         self.curses.retain(|(old, _)| !removed.contains(old));
         self.curses.push((token, source));
         removed
+    }
+
+    /// Who scorned this player: token of the curse, source and reach.
+    pub(crate) fn scorn(&self) -> Option<(u32, u32, f32)> {
+        self.curses.iter().rev().find_map(|&(token, source)| {
+            let buff = self.buffs.iter().find(|buff| buff.token == token)?;
+            (buff.mods.scorn_reach > 0.0).then_some((token, source, buff.mods.scorn_reach))
+        })
+    }
+
+    /// Ends one curse.
+    pub(crate) fn end_curse(&mut self, token: u32) {
+        self.curses.retain(|&(old, _)| old != token);
+        self.buffs.retain(|buff| buff.token != token);
     }
 
     /// Ends the curses of these sources and returns their tokens.

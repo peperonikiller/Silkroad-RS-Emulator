@@ -1,9 +1,6 @@
 use super::*;
-use crate::agent::goal::GoalTracker;
-use crate::agent::state::AgentStateQueue;
-use crate::comp::{damage::DamageReceiver, monster::RandomStroll, player::StatPoints};
+use crate::comp::player::StatPoints;
 use crate::event::{DamageHitInstance, EntityDeath, SkillDefinition};
-use crate::world::EntityLookup;
 use crate::game::{
     combat_stats::vital_limits,
     damage::{attack_player, handle_damage},
@@ -256,4 +253,196 @@ fn packed_skills_around_the_caster_and_weapon_heals() {
         "SKILL_EU_WIZARD_PSYCHICA_UNTOUCH_B",
     ]);
     assert!(heals > 150 && quiet > 40, "{heals} {quiet}");
+}
+
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_traps_and_mana_dry_carry_their_state() {
+    let (mut traps, mut dry) = ([0, 0], 0);
+    let reference = EntityReference(Entity::PLACEHOLDER, GameEntity { unique_id: 1, ref_id: 1 });
+    for skill in crate::world::packed_test_skills().iter().filter(|skill| skill.mastery.is_some()) {
+        if skill.id.contains("_BLOODA_EXPLOSION_") {
+            let mut status = ActiveStatusEffects::default();
+            for _ in 0..200 {
+                Trap::plant(skill, reference, 0, &mut status);
+            }
+            let trap = status.trap.unwrap_or_else(|| panic!("{} plants nothing", skill.id));
+            assert!((2_000..100_000).contains(&trap.damage) && TRAP_FUSES_MS.contains(&trap.left_ms), "{} {trap:?}", skill.id);
+            assert_eq!(spreads(skill), skill.id.contains("_EXPLOSION_B_"), "{}", skill.id);
+            traps[usize::from(spreads(skill))] += 1;
+        }
+        if skill.id.contains("_COLDA_MANADRY_") {
+            let states = crate::game::status::extract_skill_debuffs(skill);
+            assert!(states.iter().any(|state| state.0 == BadStatusType::Combustion && (80..=90).contains(&state.1) && state.3 == 30_000), "{}", skill.id);
+            dry += 1;
+        }
+    }
+    assert_eq!((traps, dry), ([10, 6], 20));
+}
+
+fn wait(field: &mut Ground, seconds: u64) {
+    for _ in 0..seconds {
+        field.0.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs(1));
+        field.0.update();
+    }
+    field.0.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::ZERO);
+}
+
+fn health(field: &Ground, who: EntityReference) -> u32 {
+    field.0.world().get::<Health>(who.0).unwrap().current_health
+}
+
+#[test]
+fn a_blood_trap_explodes_on_its_bearer_after_a_while() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, explode.before(handle_damage));
+    let warlock = field.player(1, 0.);
+    let [bearer, cured, near] = [(11, 50.), (12, 55.), (13, 60.)].map(|(uid, x)| field.mob(uid, x));
+    let trap = skill(vec![ext("tb", &[84_545_280, 100, 9, 300])]);
+    for mob in [bearer, cured] {
+        Trap::plant(trap, warlock, 50, &mut field.status(mob));
+        assert!(field.status(mob).bad_status.has(BadStatusType::TimeBomb));
+    }
+    wait(&mut field, 4);
+    assert_eq!([bearer, cured].map(|mob| health(&field, mob)), [1_000, 1_000], "the shortest fuse is five seconds");
+    field.status(cured).bad_status.cure(BadStatusType::TimeBomb);
+    wait(&mut field, 12);
+    assert_eq!([bearer, cured, near].map(|mob| health(&field, mob)), [650, 1_000, 1_000]);
+    assert!(field.status(bearer).trap.is_none() && field.status(bearer).bad_status.is_empty());
+    assert!(field.status(cured).trap.is_none());
+    assert_eq!(field.chases(bearer), Some(warlock.0), "the damage belongs to the warlock");
+}
+
+#[test]
+fn a_blood_trap_does_nothing_without_its_warlock_or_a_fight() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, explode.before(handle_damage));
+    let [warlock, peaceful] = [(1, 0.), (2, 10.)].map(|(uid, x)| field.player(uid, x));
+    let mob = field.mob(11, 50.);
+    let trap = skill(vec![ext("tb", &[84_545_280, 100, 9, 300])]);
+    for bearer in [peaceful, mob] {
+        Trap::plant(trap, warlock, 0, &mut field.status(bearer));
+    }
+    // Neither turned on free PvP.
+    wait(&mut field, 1);
+    let trapped = field.status(peaceful).trap.is_some();
+    assert!(trapped);
+    field.0.world_mut().despawn(warlock.0);
+    wait(&mut field, 16);
+    assert_eq!([peaceful, mob].map(|who| health(&field, who)), [1_000, 1_000]);
+    let missing = skill(vec![ext("tb", &[84_545_280, 0, 9, 300])]);
+    Trap::plant(missing, mob, 0, &mut field.status(mob));
+    assert!(field.status(mob).trap.is_none(), "the chance decides");
+}
+
+#[test]
+fn a_mask_of_horror_stuns_only_attackers_who_are_close() {
+    use crate::{comp::status::Origin, game::links::{Effect, Link}};
+    let mut field = Ground::new();
+    let [warlock, friend] = [(1, 0.), (2, 10.)].map(|(uid, x)| field.player(uid, x));
+    let [close, archer] = [(11, 50.), (12, 400.)].map(|(uid, x)| field.mob(uid, x));
+    let mask = skill(vec![SkillParam::Duration(120_000)]);
+    let mut buff = build_skill_buff(mask, 7, 1_000, 0);
+    let effect = Effect::Horror { reach: 150, chance: 100, level: 3, duration_ms: 5_000 };
+    buff.origin = Origin {
+        caster: 1,
+        skill: Some(mask),
+        link: Some(Link { partner: warlock.0, token: 8, caster: false, effect, range: 1_500. }),
+        ..Default::default()
+    };
+    field.status(friend).buffs.push(buff);
+    for mob in [close, archer] {
+        field.hit(mob, friend, 10, skill(vec![]));
+    }
+    let stunned = |field: &mut Ground, who| field.status(who).bad_status.has(BadStatusType::Stun);
+    assert!(stunned(&mut field, close) && !stunned(&mut field, archer) && !stunned(&mut field, friend));
+    // The caster wears the other end and has no protection.
+    let other = field.mob(13, 40.);
+    field.hit(other, warlock, 10, skill(vec![]));
+    assert!(!stunned(&mut field, other));
+}
+
+#[test]
+fn a_scorned_player_turns_to_the_rogue() {
+    use crate::{agent::goal::AgentGoal, config::GameConfig, game::free_pvp::FreePvp};
+    let mut field = Ground::new();
+    let mut config = GameConfig::default();
+    config.systems.free_pvp = true;
+    field.0.insert_resource(config).add_systems(Update, scorned);
+    let [rogue, victim, friend] = [(1, 0.), (2, 50.), (3, 60.)].map(|(uid, x)| field.player(uid, x));
+    for (team, who) in [(1, rogue), (2, victim), (1, friend)] {
+        field.0.world_mut().entity_mut(who.0).insert(FreePvp::in_team(team));
+    }
+    let scorn = skill(vec![
+        SkillParam::Duration(9_000), ext("hitm", &[]),
+        SkillParam::Linked { level: 16, distance: std::num::NonZeroU32::new(200), max_links: 1, damage_share: true },
+    ]);
+    assert!(crate::game::status::is_timed_curse(scorn));
+    let aim = |field: &mut Ground, at: EntityReference| {
+        field.0.world_mut().get_mut::<GoalTracker>(victim.0).unwrap().switch_goal(AgentGoal::attacking(at.0));
+        field.0.update();
+        field.chases(victim)
+    };
+    assert_eq!(aim(&mut field, friend), Some(friend.0));
+    field.status(victim).add_curse(build_skill_buff(scorn, 9, 1_000, 0), 1);
+    assert_eq!(aim(&mut field, friend), Some(rogue.0));
+    // Too far apart: the scorn is over and stays over.
+    *field.0.world_mut().get_mut::<Position>(rogue.0).unwrap() = Ground::at(400.);
+    assert_eq!(aim(&mut field, friend), Some(friend.0));
+    assert!(field.status(victim).scorn().is_none() && field.status(victim).buffs.is_empty());
+}
+
+#[test]
+fn a_charge_carries_the_warrior_to_the_target() {
+    let mut field = Ground::new();
+    let warrior = field.player(1, 0.);
+    let mob = field.mob(11, 200.);
+    let charge = skill(vec![ext("tel3", &[500, 250])]);
+    let x = |field: &Ground| field.0.world().get::<Position>(warrior.0).unwrap().position().0.x - 10_000.;
+    field.hit(warrior, mob, 10, skill(vec![]));
+    assert_eq!(x(&field), 0.);
+    field.hit(warrior, mob, 10, charge);
+    assert!((x(&field) - 180.).abs() < 0.5, "{}", x(&field));
+    assert!(field.0.world().get::<Position>(warrior.0).unwrap().dashed());
+    // Already there: a plain blow.
+    field.hit(warrior, mob, 10, charge);
+    assert!((x(&field) - 180.).abs() < 0.5);
+    assert_eq!(health(&field, mob), 970);
+}
+
+#[test]
+fn a_tempted_monster_attacks_its_neighbours_for_a_while() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, tempted.after(attack_player));
+    let bard = field.player(1, 0.);
+    let [charmed, near, far] = [(11, 50.), (12, 80.), (13, 200.)].map(|(uid, x)| field.mob(uid, x));
+    field.hit(bard, charmed, 10, skill(vec![]));
+    assert_eq!(field.chases(charmed), Some(bard.0));
+    field.status(charmed).bad_status.apply(BadStatusType::Confusion, 10_000, 0, 3, 1);
+    field.0.update();
+    assert_eq!(field.chases(charmed), Some(near.0));
+    // Neither a blow of the bard nor the blow on the neighbour changes anything.
+    field.hit(bard, charmed, 10, skill(vec![]));
+    field.hit(charmed, near, 25, skill(vec![]));
+    assert_eq!((field.chases(charmed), field.chases(near), health(&field, near)), (Some(near.0), None, 975));
+    field.0.world_mut().entity_mut(near.0).insert(Dead);
+    field.0.update();
+    assert_eq!(field.chases(charmed), Some(far.0));
+    field.status(charmed).bad_status.cure(BadStatusType::Confusion);
+    field.0.update();
+    assert_eq!(field.chases(charmed), Some(bard.0), "it remembers who hit it");
+}
+
+#[test]
+fn stronger_monsters_are_not_tempted() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, tempted);
+    let [champion, near] = [(11, 50.), (12, 80.)].map(|(uid, x)| field.mob(uid, x));
+    field.0.world_mut().get_mut::<Monster>(champion.0).unwrap().rarity = EntityRarity::new(false, EntityRarityType::Champion);
+    for mob in [champion, near] {
+        field.status(mob).bad_status.apply(BadStatusType::Confusion, 10_000, 0, 3, 1);
+    }
+    field.0.update();
+    assert_eq!((field.chases(champion), field.chases(near)), (None, Some(champion.0)));
+    assert!(field.status(champion).bad_status.is_empty());
 }

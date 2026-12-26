@@ -62,8 +62,8 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
-- Attack values other than damage: hit rate (E2AH, DGHR), ranges, duration and the attack that only counts while hidden (DGAA). STDU and STSP do count, see [stealth](systems/stealth.md).
-- Passives that change other skills by name: more healing (HLRU), less MP (HLMD, WIMD, RIMD), poison (RPDU, RPTU, RPBU), traps (TRAA), longer curses (DTDR), blood skills (BSHP, SAAA).
+- `hwir`, more Berserk points while a warlock passive holds.
+- Trace (`hntp`) and the transformations (`msch`, `mcap`).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
@@ -83,6 +83,50 @@ Until December 26, 2026 these numbers did nothing, or almost nothing. The words 
 | `pmhp`, `pmdp`, `pmdg` | The price of a stance: half of the most HP (Life Control, Crossbow Extreme), 40 or 70% of the defence (Crossbow Extreme, Desperate Dagger, a Warlock buff), 35% of the damage (Vital Increase) | "Decrease ... %d%%" read |
 
 Skills that need no target and strike everything around the caster did nothing to enemies. They put a buff without effect on the own party. The last number of `efr` says whom an area reaches: 8 players, 16 monsters, 24 both. It concerns Howling Shout, the Warlock's Mirage, the poison cloud of the rogue, the higher ranks of Lightning Shock and the Chinese ice field. A curse on one enemy now also spreads to the others in its area. Players are only reached under the free PvP rule and never in the own party.
+
+### Trained values
+
+A European passive sets a value under a name (`setv`), and a skill asks for it (`getv`). The meaning of each name is read from the tooltip code of the client (01049000 to 0104B800). How the server uses it, `game/training.rs`:
+
+| Name | Effect |
+| --- | --- |
+| HLRU | Heals of the cleric give this percentage more, with the share of the weapon |
+| HLMD, WIMD, RIMD | The skill costs this percentage less MP |
+| HLFS, HLMI, HLBP, HLSM | Blessings of this cleric give more STR, INT, physical or magical defence |
+| WIRU, CBRA | More range |
+| E2AH, DGHR | Points of hit rate for the skill |
+| DGAA | More physical attack for the first dagger strike out of stealth. The client says "only effective under stealth status". The strike ends stealth, so the server remembers it for that one attack, inferred |
+| RPDU, RPTU, RPBU | Poison of the rogue: more damage, more strength, a longer time on the blade |
+| DTDR | Damage over time of the warlock lasts this percentage longer |
+| BSHP | The drain gives this many HP more |
+| SAAA | More damage at every step of the warlock's aura |
+| TRAA | More damage of the Bloody Trap |
+
+Recovery Division (`eshp` with an interval) stays with its cleric. Every five seconds it heals the member in reach who has the smallest share of HP left. Before, it chose one member at the start.
+
+### Bloody Trap, mask of horror and Mana Dry
+
+- `tb` is the Bloody Trap: a mask, a chance, a level and the damage. The client calls the state TIME_BOMB. Its bit is 24 (00B7EC21), the bit that Innocent and the Purification Pill already named. The client knows no state for bit 23. The server used bit 24 for a fall, so everybody who was knocked down had the icon of the trap. The fall is now a mark of the server and is not sent.
+- The trap explodes on its bearer after 5, 10 or 15 seconds. The mask 84545280 holds these three numbers as bytes; that they are seconds, and that chance picks one, is a guess. The stronger ranks plant a trap on each of up to three enemies. A cure removes it, and nothing happens when the warlock is gone. A player loses at most 30% of the full HP, a local decision, because the numbers are made for monsters.
+- `abnb` with `st` is the mask of horror (Scream Mask), a link to one member of the party. Whoever hits the bearer from at most 15 metres is stunned with the chance in the data. "Enemies who are weak lose consciousness" is the text of the client. The server has no other test for weakness than the resistance of the attacker.
+- `csmp` is Mana Dry: the state Combustion, which makes the next MP potion wait four seconds longer. Read from the text. It lasts the 30 seconds in the data. The last three numbers, 50 50 5, are unknown.
+- `chcr` and `cmcr`: this percentage of the HP and MP left is gone when the buff runs out. "Buff end" is read, that it counts from what is left is inferred.
+
+### Traps and fields
+
+- The client draws them as objects of their own (`CISkillObj`). Where a spawn has the reference number it reads FFFFFFFF (00DDD15C), then a kind (00DDD185), the skill (00D5A600), the runtime ID and the place (00D363A0). The single spawn packet `3015` has one more byte (00D5A970), the group packet `3019` has not. The server only uses the group packet. All of this is read, and not yet seen in the game.
+- `efr` with origin 3 is a circle around the object. The fire trap (`trap`) goes off when an enemy comes within 5 metres and burns up to five enemies within 7 metres. The nearest takes the full damage and the others 35% less. It is as strong as the wizard is at that moment.
+- The trap lies for 120 seconds. It is gone when the wizard is more than 30 metres away (`lnks`, "beyond a certain distance" in the text), dead, or no longer there.
+- `hide 4 1` hides it. The party of the wizard and whoever detects traps (`dtt` with bit 4) see it. Everybody else does not.
+- The poison field poisons up to five enemies in 10 or 12 metres every three seconds, with the chance in the data. Nothing in the data hides it. It lies for the 30 seconds in the data.
+- A character has one trap and one field. A new one replaces the old one, because the last numbers of `lnks` are 1 on every rank. Inferred.
+- Both hurt monsters, and players only where a free PvP fight allows it. Nothing happens in towns. The damage arrives as a change of HP without a number over the head, because no packet for a hit without an attacker is known.
+
+### Charge, Scorn and Temptation
+
+- Charge (`tel3`) hits and moves the warrior next to the target. The client reads the kind of a result as flags: 1 is damage and 8 is a place (00A211A0). Charge sends both. The warrior stops two metres before the target, a local decision, and stays in place when the way is blocked.
+- Scorn (`hitm`) is a curse. Whoever has it attacks only the rogue, until it runs out, the two are too far apart or they may no longer fight. The text names the effect. How the original carries it out is inferred.
+- Temptation (`ca`) makes an ordinary monster attack the monsters around it for the 30 seconds in the data. Champions, giants and uniques are immune. The text names the effect. The choice of the target is a local decision. The number `BDMD` is unused.
 
 ### When a curse lands
 
@@ -159,7 +203,7 @@ Effects: `odar` absorbs physical (mask 4) or magical (8) damage, `hr` hit rate, 
 
 Rules for all of them:
 
-- The first three need a member of the party, never oneself. Mana Switch works on every other player. Read.
+- The first three need a member of the party, never oneself. Mana Switch works on every other player and on monsters. Read: the text says "a target around you" and the target flags of the skill hold monsters. The bard then gains from the damage that the monster deals, until it dies or is out of reach.
 - Both sides carry the buff. The link ends for both when one side dies, signs out, uses a gate, goes out of reach, leaves the party or cancels. The reach is read, the rest inferred. The client cancels a link with the token of the buff in the request (00D3D180), which the server did not understand before.
 - One link of a kind on either side, by the class in column 18. The caster part is read, the target part is local. It prevents chains.
 - Moved damage is taken straight from the health. It is no hit: it is not moved again, not returned, not absorbed and ends no song. It never takes the last point of health. What a carrier cannot take stays with the victim. Local.

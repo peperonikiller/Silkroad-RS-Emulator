@@ -47,7 +47,12 @@ impl Ask {
     }
 }
 
-pub(super) fn settle(mut academies: ResMut<Academies>, players: Query<(&Client, &Player)>, mut xp: MessageWriter<graduation::GraduationXp>) {
+pub(super) fn settle(
+    mut academies: ResMut<Academies>,
+    players: Query<(&Client, &Player)>,
+    mut xp: MessageWriter<graduation::GraduationXp>,
+    mut ranking: ResMut<ranking::Ranking>,
+) {
     let academies = &mut *academies;
     for mut job in std::mem::take(&mut academies.jobs) {
         let report = match job.result.try_recv() {
@@ -73,6 +78,9 @@ pub(super) fn settle(mut academies: ResMut<Academies>, players: Query<(&Client, 
                     xp.write(graduation::GraduationXp(character));
                 }
                 refusal = report.refusal;
+                if matches!(job.ask, Ask::Disband) && refusal.is_none() {
+                    ranking.forget(job.character);
+                }
                 academies.learn(report);
                 if asked.is_some() {
                     academies.known.insert(job.player, job.character);
@@ -137,8 +145,8 @@ impl Commands<'_, '_> {
             wanted.push((event.player, Ask::Ban, Command::Ban { name: event.input.name.clone() }));
         }
         for event in self.graduations.read() {
-            // Nobody knows what the rating is worth, so it is not kept.
-            wanted.push((event.player, Ask::Graduate, Command::Graduate { level: 0 }));
+            let command = Command::Graduate { level: 0, rating: event.input.rating };
+            wanted.push((event.player, Ask::Graduate, command));
         }
         for event in self.forced.read() {
             let command = Command::ForceGraduate { name: event.input.name.clone(), level: None };
@@ -185,7 +193,8 @@ fn complete(
     let own = academies.of(character).ok_or(reason::NOT_A_MEMBER)?;
     match command {
         Command::Leave => return Ok(()),
-        Command::Graduate { level } => {
+        Command::Graduate { rating, .. } if *rating > BEST_RATING => return Err(reason::FAILED),
+        Command::Graduate { level, .. } => {
             *level = peer.level.max_level_reached();
             return Ok(());
         },

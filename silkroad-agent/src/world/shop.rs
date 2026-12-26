@@ -10,6 +10,8 @@ pub(crate) struct ShopOffer {
     pub units: u16,
     pub upgrade: u8,
     pub guild_points: u32,
+    /// Points of an academy member. Paid in addition to the gold.
+    pub honor_points: u32,
 }
 
 /// The guild recall scroll and the four crest items. The other goods for guild
@@ -33,7 +35,10 @@ fn package_catalog() -> Catalog {
         assert_eq!(cols.len(), 10, "malformed NPC shop row: {line}");
         // The price policy of these goods asks for gold and guild points.
         let guild_points = cols[9].strip_prefix("-1:").filter(|_| GUILD_GOODS.contains(&cols[3]));
-        if cols[6] == "-1" && guild_points.is_none() {
+        // The storage keepers ask for gold and honor points.
+        let honor_points = cols[9].strip_prefix("-1:").filter(|_| cols[5].starts_with("SN_TAB_HONOR"));
+        let points = guild_points.or(honor_points);
+        if cols[6] == "-1" && points.is_none() {
             // Unsupported currencies and item encodings are never gold purchases.
             continue;
         }
@@ -47,15 +52,16 @@ fn package_catalog() -> Catalog {
             units: cols[7].parse().unwrap(),
             upgrade: cols[8].parse().unwrap(),
             guild_points: guild_points.map_or(0, |points| points.parse().unwrap()),
+            honor_points: honor_points.map_or(0, |points| points.parse().unwrap()),
         };
         let cost = cols[4].parse::<u64>().unwrap();
-        let currency = if guild_points.is_some() { 0 } else { cols[6].parse::<u32>().unwrap() };
+        let currency = if points.is_some() { 0 } else { cols[6].parse::<u32>().unwrap() };
         if currency == 0 {
             offer.gold = cost;
         } else {
             offer.tokens.push((currency, cost));
         }
-        if cols[9] != "-" && guild_points.is_none() {
+        if cols[9] != "-" && points.is_none() {
             for extra in cols[9].split(',') {
                 let (id, value) = extra.split_once(':').unwrap();
                 offer.tokens.push((id.parse().unwrap(), value.parse().unwrap()));
@@ -137,8 +143,13 @@ mod tests {
     fn merchant_catalog_preserves_slots_and_package_costs() {
         let catalog = package_catalog();
         // Eight guild managers sell the recall scroll and four crest items besides the
-        // goods for gold and tokens.
-        assert_eq!(catalog.len(), 5800 + 8 + 32);
+        // goods for gold and tokens. Nine storage keepers sell honor goods.
+        let honor = |offer: &&ShopOffer| offer.honor_points > 0;
+        assert_eq!(catalog.values().filter(honor).count(), 9 * 31 + 7);
+        assert_eq!(catalog.len(), 5800 + 8 + 32 + 9 * 31 + 7);
+        let sword = &catalog[&(2013, 0, 0)];
+        assert_eq!((sword.item_id, sword.gold, sword.honor_points), (19617, 2_700_000, 1000));
+        assert!(sword.tokens.is_empty() && sword.guild_points == 0);
         let crest = &catalog[&(2021, 0, 0)];
         assert_eq!((crest.item_id, crest.gold, crest.guild_points), (9268, 1_000_000, 20_000));
         let scroll = &catalog[&(2021, 1, 0)];

@@ -25,9 +25,9 @@ use tokio::sync::oneshot;
 
 const KEEPER: u32 = 900;
 
-struct Game {
-    app: App,
-    people: Vec<(Entity, DetachedPeer)>,
+pub(super) struct Game {
+    pub(super) app: App,
+    pub(super) people: Vec<(Entity, DetachedPeer)>,
     _runtime: Arc<Runtime>,
 }
 
@@ -50,6 +50,8 @@ fn game(levels: [u8; 6]) -> Game {
         .init_resource::<Parties>()
         .init_resource::<crate::chat::guild::Directory>()
         .init_resource::<EntityLookup>()
+        .init_resource::<crate::ext::ActionIdCounter>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
         .init_resource::<Time>()
         .init_resource::<Time<Real>>()
         .init_resource::<super::super::revival::Offers>()
@@ -73,6 +75,7 @@ fn game(levels: [u8; 6]) -> Game {
             },
         ))
         .id();
+    app.world_mut().resource_mut::<EntityLookup>().add_entity(KEEPER, keeper);
     let ids: Vec<_> = (0..6).map(|i| GameEntity { unique_id: 500 + i, ref_id: 1907 }).collect();
     let people: Vec<_> = ids
         .iter()
@@ -144,19 +147,19 @@ fn failure(reason: u16) -> AcademyResult {
 }
 
 impl Game {
-    fn e(&self, i: usize) -> Entity {
+    pub(super) fn e(&self, i: usize) -> Entity {
         self.people[i].0
     }
 
-    fn academies(&mut self) -> Mut<'_, Academies> {
+    pub(super) fn academies(&mut self) -> Mut<'_, Academies> {
         self.app.world_mut().resource_mut::<Academies>()
     }
 
-    fn quiet(&self) {
+    pub(super) fn quiet(&self) {
         self.people.iter().for_each(|(_, peer)| while peer.sent().is_some() {});
     }
 
-    fn with(levels: [u8; 6], group: Group) -> Game {
+    pub(super) fn with(levels: [u8; 6], group: Group) -> Game {
         let mut game = game(levels);
         game.academies().learn(Report { groups: vec![group], ..default() });
         game.app.update();
@@ -164,7 +167,7 @@ impl Game {
         game
     }
 
-    fn send<T: Send + Sync + 'static>(&mut self, i: usize, input: T) {
+    pub(super) fn send<T: Send + Sync + 'static>(&mut self, i: usize, input: T) {
         let player = self.e(i);
         self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
         self.app.update();
@@ -186,7 +189,7 @@ impl Game {
         self.app.update();
     }
 
-    fn got<T: 'static>(&self, i: usize) -> Vec<T> {
+    pub(super) fn got<T: 'static>(&self, i: usize) -> Vec<T> {
         received(&self.people[i].1)
     }
 
@@ -571,6 +574,17 @@ async fn rules_hold_in_the_database() -> Result<(), sqlx::Error> {
     sqlx::raw_sql(include_str!("../../../../migrations/20261227000007_academy.sql")).execute(&mut *tx).await?;
 
     sqlx::raw_sql(include_str!("../../../../migrations/20261228000003_academy_rewards.sql")).execute(&mut *tx).await?;
+    // The mail table and the guilds as far as the last migration and the ranking need them.
+    sqlx::raw_sql(
+        "CREATE TABLE personal_mail(kind smallint CHECK (kind IN (1,2)));
+         CREATE TABLE local_guild(id int PRIMARY KEY,name text);
+         CREATE TABLE local_guild_member(character_id int PRIMARY KEY,guild_id int);
+         INSERT INTO local_guild VALUES(1,'Rose'); INSERT INTO local_guild_member VALUES(1,1);",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::raw_sql(include_str!("../../../../migrations/20261230130000_academy_honor.sql")).execute(&mut *tx).await?;
+    sqlx::raw_sql("INSERT INTO personal_mail VALUES(3)").execute(&mut *tx).await?;
 
     assert!(matches!(try_found(&mut tx, 1, 1, 149_999).await?, Founded::Reload));
     let Founded::Created(report) = try_found(&mut tx, 1, 1, 150_000).await? else { panic!() };
@@ -622,14 +636,15 @@ async fn rules_hold_in_the_database() -> Result<(), sqlx::Error> {
     assert_eq!(refusal!(1, join(10, 20, None)), Some(reason::RECRUITING_LOCKED));
 
     // Graduation.
-    assert_eq!(refusal!(4, Command::Graduate { level: 39 }), Some(reason::GRADUATION_LEVEL));
-    let result = run!(4, Command::Graduate { level: 40 });
+    assert_eq!(refusal!(4, Command::Graduate { level: 39, rating: 4 }), Some(reason::GRADUATION_LEVEL));
+    let result = run!(4, Command::Graduate { level: 40, rating: 4 });
     assert_eq!(result.exits, [(4, Exit::Graduated { forced: false })]);
     assert_eq!(result.reward, Some(4));
     assert_eq!(result.groups[0].guardian().unwrap().honor, 20);
     assert_eq!(result.groups[0].seat(7).unwrap().honor, 2);
     assert_eq!(result.groups[0].seat(8).unwrap().honor, 2);
-    assert_eq!(refusal!(4, Command::Graduate { level: 40 }), Some(reason::NOT_A_MEMBER));
+    assert_eq!(refusal!(4, Command::Graduate { level: 40, rating: 4 }), Some(reason::NOT_A_MEMBER));
+    let member_since = "UPDATE local_academy_member SET joined=joined-interval '25 hours'";
     let force = |level| Command::ForceGraduate { name: "P5".into(), level };
     assert_eq!(refusal!(1, force(Some(40))), Some(reason::FORCE_LEVEL));
     assert_eq!(run!(1, force(Some(41))).exits, [(5, Exit::Graduated { forced: true })]);
@@ -641,6 +656,20 @@ async fn rules_hold_in_the_database() -> Result<(), sqlx::Error> {
     assert_eq!(reload.groups[0].guardian().unwrap().graduates, 2);
     assert_eq!(reload.groups[0].guardian().unwrap().honor, 40);
     assert_eq!(reload.groups[0].seat(8).unwrap().honor, 4);
+    standings_hold(&mut tx, id).await?;
+    // An assistant pays for leaving. The last apprentice graduates without the
+    // local reward, which still counts for the guardian.
+    sqlx::raw_sql(member_since).execute(&mut *tx).await?;
+    assert_eq!(run!(8, Command::Leave).exits, [(8, Exit::Left)]);
+    let left: i32 = sqlx::query_scalar("SELECT honor FROM local_academy_standing WHERE character_id=8")
+        .fetch_one(&mut *tx).await?;
+    assert_eq!(left, 0);
+    let report = execute(&mut tx, 6, Command::Graduate { level: 40, rating: 3 }, false).await?;
+    assert_eq!((report.reward, report.groups[0].guardian().unwrap().graduates), (None, 3));
+    let kept: (i32, i64) = sqlx::query_as(
+        "SELECT evaluation,(SELECT pending_xp FROM local_academy_graduation WHERE apprentice=6)::bigint
+           FROM local_academy_standing WHERE character_id=1").fetch_one(&mut *tx).await?;
+    assert_eq!(kept, (7, 0));
 
     // The assistant who joined first follows a deleted guardian.
     sqlx::raw_sql("UPDATE characters SET deletion_end=now()+interval '1 day' WHERE id=1").execute(&mut *tx).await?;
@@ -651,16 +680,163 @@ async fn rules_hold_in_the_database() -> Result<(), sqlx::Error> {
     assert_eq!(report.groups[0].guardian().unwrap().character, 7);
 
     // Nobody left who could follow.
-    sqlx::raw_sql("DELETE FROM characters WHERE id IN (7,8)").execute(&mut *tx).await?;
+    sqlx::raw_sql("DELETE FROM characters WHERE id=7").execute(&mut *tx).await?;
     assert_eq!(run!(6, Command::Look).closed, [id]);
 
     let Founded::Created(report) = try_found(&mut tx, 11, 11, 150_000).await? else { panic!() };
     sqlx::raw_sql("UPDATE local_academy SET founded=now()-interval '8 days'").execute(&mut *tx).await?;
+    sqlx::raw_sql(
+        "INSERT INTO local_academy_standing VALUES(11,50,30,2);
+         DELETE FROM local_academy_ranking;
+         INSERT INTO local_academy_ranking VALUES(1,11)",
+    )
+    .execute(&mut *tx)
+    .await?;
     assert_eq!(run!(11, Command::Disband).closed, [report.groups[0].id]);
+    // The honor and the place are gone, the graduates stay.
+    let reset: (i32, i32, i32, i64) = sqlx::query_as(
+        "SELECT honor,evaluation,graduates,(SELECT count(*) FROM local_academy_ranking)
+           FROM local_academy_standing WHERE character_id=11").fetch_one(&mut *tx).await?;
+    assert_eq!(reset, (0, 0, 2, 0));
     sqlx::raw_sql("UPDATE characters SET gold=150000 WHERE id=11").execute(&mut *tx).await?;
     assert!(matches!(
         try_found(&mut tx, 11, 11, 150_000).await?,
         Founded::Refused(Refusal { reason: FOUNDING_LOCKED, remaining: Some(_) })
     ));
     tx.rollback().await
+}
+
+/// Buying with honor, the daily ranking and the two buffs, for the academy of
+/// the test above: guardian 1, apprentice 6, assistants 7 and 8.
+async fn standings_hold(db: &mut sqlx::PgConnection, academy: u32) -> Result<(), sqlx::Error> {
+    use chrono::{NaiveDate, TimeDelta, Utc};
+    use training::{save, Change};
+    async fn honor(db: &mut sqlx::PgConnection, id: i32) -> Result<i32, sqlx::Error> {
+        sqlx::query_scalar("SELECT honor FROM local_academy_standing WHERE character_id=$1").bind(id).fetch_one(db).await
+    }
+    let revision = "SELECT revision FROM local_academy WHERE id=$1";
+    let before: i32 = sqlx::query_scalar(revision).bind(academy as i32).fetch_one(&mut *db).await?;
+    assert!(!spend_honor(db, 1, 41).await? && !spend_honor(db, 20, 1).await?, "too much, and no member");
+    assert_eq!(honor(db, 1).await?, 40);
+    assert!(spend_honor(db, 1, 15).await?);
+    assert_eq!(honor(db, 1).await?, 25);
+    let after: i32 = sqlx::query_scalar(revision).bind(academy as i32).fetch_one(&mut *db).await?;
+    assert!(after > before);
+
+    // More than ten evaluation points are needed. An assistant has no place.
+    let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+    let points = |points: i32| format!("UPDATE local_academy_standing SET evaluation={points} WHERE character_id IN (1,7)");
+    sqlx::raw_sql(&points(10)).execute(&mut *db).await?;
+    assert!(ranking::settle(db, day(26)).await?.is_empty());
+    sqlx::raw_sql(&points(11)).execute(&mut *db).await?;
+    assert!(ranking::settle(db, day(26)).await?.is_empty(), "once a day");
+    let rows = ranking::settle(db, day(27)).await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].character, rows[0].row.rank, rows[0].row.grade), (1, 1, 1));
+    assert_eq!((rows[0].row.guild.as_str(), rows[0].row.graduates), ("Rose", 2));
+    assert_eq!(ranking::settle(db, day(26)).await?, rows, "a clock that was set back");
+    sqlx::raw_sql(&points(4)).execute(&mut *db).await?;
+
+    // The apprentice hunts for two hours, then passes the buff on.
+    let now = chrono::DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap();
+    let hour = TimeDelta::hours(1);
+    let gain = |gained, begun| Change { gained, begun: Some(begun), ..Default::default() };
+    let none = Change::default();
+    let first = save(db, 6, &gain(100, now - hour * 2), false, now).await?;
+    assert_eq!(first.held.own.unwrap().points, 100);
+    let second = save(db, 6, &gain(50, now), false, now).await?.held.own.unwrap();
+    assert_eq!((second.points, second.started), (150, now - hour * 2));
+    assert!(save(db, 7, &gain(100, now), false, now).await?.held.own.is_none(), "only apprentices");
+    let passed = save(db, 6, &none, true, now).await?;
+    assert!(passed.passed && passed.held.own.is_none());
+    let share = |held: &training::Held| held.shares.iter().map(|share| (share.source, share.points)).collect::<Vec<_>>();
+    assert_eq!(share(&passed.held), [(6, 120)]);
+    assert_eq!(passed.held.shares[0].expires, now + hour * 24);
+    assert_eq!(share(&save(db, 1, &none, false, now).await?.held), [(6, 30)]);
+    assert!(!save(db, 6, &none, true, now).await?.passed, "nothing is left to pass on");
+    save(db, 6, &gain(10, now), false, now).await?;
+    assert!(!save(db, 6, &none, true, now + hour / 2).await?.passed, "less than an hour old");
+    // A second share joins the first.
+    assert!(save(db, 6, &none, true, now + hour).await?.passed);
+    assert_eq!(share(&save(db, 6, &none, false, now + hour).await?.held), [(6, 128)]);
+    let used = |points| Change { spent: [(6, points)].into(), ..Default::default() };
+    assert_eq!(share(&save(db, 1, &used(20), false, now).await?.held), [(6, 12)]);
+    assert_eq!(share(&save(db, 1, &used(20), false, now).await?.held), []);
+    assert_eq!(share(&save(db, 6, &none, false, now + hour * 26).await?.held), [], "over after a day");
+    Ok(())
+}
+
+#[test]
+fn the_ranking_is_shown_at_a_storage_keeper() {
+    let mut game = Game::with([60, 50, 20, 20, 20, 20], trio(1));
+    // Not read yet.
+    game.send(3, AcademyRankingRequest { npc: KEEPER });
+    assert_eq!(game.got::<AcademyRanking>(3), [AcademyRanking::Failure { reason: reason::FAILED }]);
+    let row = |rank, grade, name: &str| AcademyRank {
+        rank, grade, name: name.into(), level: 60, max_level: 60, graduates: 4, guild: String::new(),
+    };
+    let ranked = |character, rank: usize| ranking::Ranked {
+        character,
+        row: row(rank as u32, ranking::grade(rank), &format!("P{character}")),
+    };
+    let ranking = ranking::Ranking::for_test(vec![ranked(999, 1), ranked(100, 6)]);
+    game.app.insert_resource(ranking);
+    game.app.update();
+    for i in [0, 1, 2] {
+        assert_eq!(game.got::<AcademyUpdate>(i), [AcademyUpdate::Grade { grade: 2 }]);
+    }
+    let player = game.e(3);
+    for npc in [1, KEEPER] {
+        game.app.world_mut().write_message(PlayerInputEvent::new(player, AcademyRankingRequest { npc }));
+    }
+    game.app.update();
+    let rows = vec![row(1, 1, "P999"), row(6, 2, "P100")];
+    assert_eq!(game.got::<AcademyRanking>(3), [AcademyRanking::Success { rows }], "one answer for each frame");
+    game.send(3, AcademyRankingRequest { npc: 1 });
+    assert_eq!(game.got::<AcademyRanking>(3), [AcademyRanking::Failure { reason: reason::FAILED }]);
+    // The client cannot be told that a grade is gone, so the list is sent again.
+    game.quiet();
+    game.app.insert_resource(ranking::Ranking::for_test(vec![]));
+    game.app.update();
+    for i in [0, 1, 2] {
+        assert!(game.got::<AcademyUpdate>(i).is_empty());
+    }
+    let grades: Vec<_> = [1, 5, 6, 15, 16, 30, 31, 50, 51].map(ranking::grade).to_vec();
+    assert_eq!(grades, [1, 1, 2, 2, 3, 3, 4, 4, 0]);
+}
+
+#[test]
+fn storage_keepers_offer_the_academy_entries_only_while_it_runs() {
+    for on in [true, false] {
+        let mut game = game([60, 50, 20, 20, 20, 20]);
+        game.app.world_mut().resource_mut::<GameConfig>().systems.academy = on;
+        game.app.update();
+        let world = game.app.world_mut();
+        let npc = world.query::<&NPC>().single(world).unwrap();
+        for bit in [NPC_MENU_BIT_ACADEMY, NPC_MENU_BIT_HONOR_RANKING] {
+            assert_eq!(npc.option_mask & 1 << bit != 0, on);
+        }
+    }
+}
+
+#[test]
+fn honor_buys_only_what_the_member_can_pay() {
+    use silkroad_protocol::inventory::InventoryOperationError::{InsufficientHonor, InvalidTarget};
+    let mut group = trio(1);
+    group.seats[2].honor = 100;
+    let mut game = Game::with([60, 50, 20, 20, 20, 20], group);
+    let academies = game.academies();
+    assert_eq!(academies.afford(102, 50, 2).ok(), Some(100));
+    assert!(matches!(academies.afford(102, 50, 3), Err(InsufficientHonor)));
+    assert!(matches!(academies.afford(102, 65_538, u16::MAX), Err(InsufficientHonor)), "no overflow");
+    assert!(matches!(academies.afford(102, 50, 0), Err(InvalidTarget)));
+    assert!(matches!(academies.afford(105, 10, 1), Err(InsufficientHonor)), "no member");
+    assert_eq!(academies.afford(105, 0, 1).ok(), Some(0));
+    // The points shown to every member fall with the purchase.
+    game.app.world_mut().resource_mut::<HonorSpent>().0.push((102, 65));
+    game.app.update();
+    let change = AcademyUpdate::Changed { id: 102, change: AcademyMemberChange::Honor { points: 35 } };
+    for i in [0, 1, 2] {
+        assert_eq!(game.got::<AcademyUpdate>(i), [change.clone()]);
+    }
 }

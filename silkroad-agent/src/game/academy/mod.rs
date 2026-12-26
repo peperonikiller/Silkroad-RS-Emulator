@@ -28,13 +28,18 @@ pub(crate) mod honor;
 mod panel;
 mod matching;
 mod publish;
+mod ranking;
 mod requests;
 mod rules;
+mod shop;
 mod store;
+pub(crate) mod training;
 #[cfg(test)]
 mod tests;
 
 use rules::reason;
+pub(crate) use shop::HonorSpent;
+pub(crate) use store::spend_honor;
 use store::{Command, Exit, Founded, Group, Report};
 
 /// Local choice, the same as for a party invitation.
@@ -226,9 +231,16 @@ fn look_up(
 
 pub(super) fn install(app: &mut App) {
     let local = std::env::var("SILKROAD_LOCAL_ACADEMY").as_deref() == Ok("1");
-    if local && std::env::var("SILKROAD_LOCAL_HONOR_TEST").as_deref() == Ok("1") {
-        app.add_systems(Update, honor::sync.after(requests::settle));
-    }
+    let fixture = local && std::env::var("SILKROAD_LOCAL_HONOR_TEST").as_deref() == Ok("1");
+    app.insert_resource(honor::Fixture(fixture))
+        .init_resource::<ranking::Ranking>()
+        .init_resource::<training::Training>()
+        .init_resource::<HonorSpent>()
+        .add_message::<PlayerInputEvent<AcademyRankingRequest>>()
+        .add_message::<PlayerInputEvent<AcademyPassBuff>>()
+        .add_systems(PreUpdate, shop::advertise)
+        .add_systems(Update, honor::sync.after(requests::settle))
+        .add_systems(Update, (ranking::refresh, ranking::serve).chain());
     app.add_message::<PlayerInputEvent<PanelQuery>>()
         .add_message::<graduation::GraduationXp>()
         .add_systems(Update, graduation::grant_xp.after(requests::settle))
@@ -253,7 +265,9 @@ pub(super) fn install(app: &mut App) {
             (
                 requests::settle,
                 requests::settle_foundings,
+                shop::settle_spent,
                 look_up,
+                training::serve,
                 (requests::commands, requests::found, requests::answers, requests::invite).chain(),
                 (matching::answers, matching::apply, matching::list).chain(),
             )

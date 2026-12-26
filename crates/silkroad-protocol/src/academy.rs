@@ -36,7 +36,8 @@ pub struct AcademyLeave;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x7475)]
 pub struct AcademyGraduate {
-    /// How the member rates the guardian. The scale is not known.
+    /// How the member rates the guardian, from 0 (very disappointed) to 4 (very
+    /// satisfied). 0xa4ecd8 maps the five buttons. An assistant always sends 0.
     pub rating: u8,
 }
 
@@ -227,8 +228,9 @@ pub struct AcademyListing {
     /// Must exist in the character data, it decides the race.
     pub model: u32,
     pub guardian: String,
-    /// A number without a known meaning.
-    pub unknown: u32,
+    /// How many apprentices have graduated. Inferred from the columns of the
+    /// window and from the client's guide.
+    pub graduates: u32,
     pub honor_grade: u8,
     /// The window adds these two and the guardian and shows them out of eight.
     pub assistants: u32,
@@ -267,7 +269,8 @@ pub struct AcademyMember {
     pub joined: ExpandedSilkroadTime,
     pub level: u8,
     pub max_level: u8,
-    pub unknown_count: u32,
+    /// Honor points. The character window shows those of the own entry (0xc0d50d).
+    pub honor: u32,
     pub offline: bool,
     pub place: AcademyPlace,
     /// Finds the player on the map.
@@ -278,7 +281,7 @@ pub struct AcademyMember {
 pub struct AcademySnapshot {
     pub academy: u32,
     pub founded: ExpandedSilkroadTime,
-    /// 0 shows no honour grade.
+    /// 0 shows no honor grade, 1 is the best and 4 the last with a known meaning.
     pub honor_grade: u8,
     pub notice: AcademyNotice,
     /// The client stops at more than eight.
@@ -296,6 +299,9 @@ pub enum AcademyMemberChange {
     Offline { offline: bool },
     #[silkroad(value = 2)]
     MaxLevel { level: u8 },
+    /// 0xa4c409.
+    #[silkroad(value = 3)]
+    Honor { points: u32 },
     #[silkroad(value = 5)]
     Name { name: String },
     #[silkroad(value = 6)]
@@ -337,14 +343,104 @@ pub enum AcademyUpdate {
     /// For the player whose invitation or application went through.
     #[silkroad(value = 10)]
     Entered(AcademyEntered),
+    /// 0xe02465 stops the client at 0, so a lost grade needs the whole list.
+    #[silkroad(value = 12)]
+    Grade { grade: u8 },
     #[silkroad(value = 13)]
     Moved { id: u32, name: String, place: AcademyPlace },
+}
+
+/// The menu entries of a storage keeper: 0xd20322 founds an academy and
+/// 0xd20360 asks for the ranking.
+pub const NPC_MENU_BIT_ACADEMY: u8 = 0x2D;
+pub const NPC_MENU_BIT_HONOR_RANKING: u8 = 0x2E;
+
+/// Sent by the menu of a storage keeper. 0xd3c550.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x7478)]
+pub struct AcademyRankingRequest {
+    pub npc: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct AcademyRank {
+    pub rank: u32,
+    /// Picks an icon. The client has them for 1 to 5 only.
+    pub grade: u8,
+    pub name: String,
+    pub level: u8,
+    pub max_level: u8,
+    pub graduates: u32,
+    /// Empty shows that the guardian has no guild.
+    pub guild: String,
+}
+
+/// The client turns the pages of the window itself. 0xe00500.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xB478)]
+pub enum AcademyRanking {
+    #[silkroad(value = 1)]
+    Success { rows: Vec<AcademyRank> },
+    #[silkroad(value = 2)]
+    Failure { reason: u16 },
+}
+
+/// A click on the icon of the cumulated buff, once it is an hour old. 0x866276.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x7483)]
+pub struct AcademyPassBuff;
+
+/// How long both buffs last. Their icons count down from this (0xb836b0).
+pub const ACADEMY_BUFF_MINUTES: u32 = 24 * 60;
+
+/// The own cumulated buff. 0xe00090 looks up the own entry in the academy and
+/// does not check it, so only a client that knows its academy may get this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x3C82)]
+pub enum AcademyTraining {
+    #[silkroad(value = 1)]
+    Shown { minutes: u32, points: u32 },
+    #[silkroad(value = 5)]
+    Cleared,
+    /// Also says that the time is over and nothing more is added.
+    #[silkroad(value = 7)]
+    TimeOver { minutes: u32, points: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct AcademyShare {
+    pub minutes: u32,
+    /// The member who passed it on, or the player for the own share.
+    pub member: u32,
+    pub points: u32,
+}
+
+/// The accumulated buffs, one for each member who passed one on. 0xdffcb0.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0xB483)]
+pub enum AcademyShares {
+    /// Names the sender in the chat, so the client must list the member.
+    #[silkroad(value = 0)]
+    Received { shares: Vec<AcademyShare> },
+    /// Without a text.
+    #[silkroad(value = 1)]
+    Shown { shares: Vec<AcademyShare> },
+    /// The answer to 7483 while the guardian is away.
+    #[silkroad(value = 2)]
+    GuardianOffline,
+    #[silkroad(value = 5)]
+    Cleared { shares: Vec<AcademyShare> },
 }
 
 pub(crate) fn register(builder: PacketRegistryBuilder) -> PacketRegistryBuilder {
     builder
         .register_incoming::<PanelQuery>()
         .register_outgoing::<AcademyState>()
+        .register_incoming::<AcademyRankingRequest>()
+        .register_outgoing::<AcademyRanking>()
+        .register_incoming::<AcademyPassBuff>()
+        .register_outgoing::<AcademyTraining>()
+        .register_outgoing::<AcademyShares>()
         .register_incoming::<AcademyFound>()
         .register_incoming::<AcademyDisband>()
         .register_incoming::<AcademyInvite>()

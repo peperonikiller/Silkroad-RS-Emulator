@@ -218,6 +218,29 @@ fn mana_switch_turns_damage_of_the_partner_into_mp_of_the_bard() {
 }
 
 #[test]
+fn mana_switch_on_a_monster_feeds_the_bard_until_it_dies() {
+    let mut app = stage();
+    let (bard, _g) = player(&mut app, 1, 0, field(0.));
+    let (victim, _w) = player(&mut app, 2, 0, field(0.));
+    let monster = mob(&mut app, 3, field(0.));
+    tie(&mut app, mana_switch(), bard, monster);
+    let mp = |app: &App| app.world().get::<Mana>(bard.0).unwrap().current_mana;
+    app.world_mut().get_mut::<Mana>(bard.0).unwrap().spend(100);
+    let before = mp(&app);
+    hit(&mut app, monster, victim, 20, spell(SWING));
+    step(&mut app, 10);
+    assert_eq!(mp(&app), before + 10);
+    // Damage that it takes gives nothing.
+    hit(&mut app, victim, monster, 20, spell(SWING));
+    step(&mut app, 10);
+    assert_eq!((mp(&app), buffs(&app, bard).len(), buffs(&app, monster).len()), (before + 10, 1, 1));
+    hit(&mut app, victim, monster, 1_000, spell(SWING));
+    step(&mut app, 10);
+    step(&mut app, 10);
+    assert!(buffs(&app, bard).is_empty());
+}
+
+#[test]
 fn a_link_ends_for_both_with_either_side() {
     use crate::game::recovery::Recovery;
     for side in [0, 1] {
@@ -283,10 +306,10 @@ fn a_link_needs_another_member_and_there_is_one_of_a_kind() {
 #[ignore = "requires local Media.pk2"]
 fn packed_links_have_one_of_five_effects() {
     use crate::game::links::Effect;
-    let mut counts = [0; 5];
+    let mut counts = [0; 6];
     for skill in crate::world::packed_test_skills().iter() {
         let family = ["_DAMAGE_DIVIDE_A_", "_GUARDA_DIVIDE_A_", "_GUARDA_PHYSICAL_A_", "_GUARDA_MAGIC_A_", "_GUARDA_AGGRO_A_",
-            "_BATTLAA_MPSTEAL_"].iter().any(|name| skill.id.contains(name));
+            "_BATTLAA_MPSTEAL_", "_SOULA_STUNLINK_"].iter().any(|name| skill.id.contains(name));
         let Some((effect, range)) = links::of(skill) else {
             assert!(!family, "{} has no effect", skill.id);
             continue;
@@ -299,9 +322,11 @@ fn packed_links_have_one_of_five_effects() {
             Effect::Shield { magical: true, percent } => (2, 1500., percent),
             Effect::Hostility(percent) => (3, 1500., percent),
             Effect::Mana { percent, most } => { assert!(most > 0); (4, 700., percent) },
+            Effect::Horror { reach: 150, chance, level: 1.., duration_ms: 3_000 | 5_000 } => (5, 1500., u32::from(chance)),
+            Effect::Horror { .. } => panic!("{}: {effect:?}", skill.id),
         };
         assert!(range == reach && (18..=75).contains(&percent), "{}", skill.id);
         counts[kind] += 1;
     }
-    assert_eq!(counts, [20, 15, 14, 14, 26]);
+    assert_eq!(counts, [20, 15, 14, 14, 26, 12]);
 }

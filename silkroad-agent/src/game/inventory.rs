@@ -76,7 +76,7 @@ type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
 const INVALID_ITEM: u16 = 0x1803;
 /// "The item cannot be used at the moment." (00CDE38C)
-const NOTHING_TO_CURE: u16 = 0x187A;
+const NOT_NOW: u16 = 0x187A;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 const MAX_SHOP_INTERACTION_DISTANCE_SQ: f32 = 500.0 * 500.0;
 
@@ -118,6 +118,7 @@ pub(crate) fn handle_inventory_input(
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut wardrobe: super::jobs::Wardrobe,
     treasury: crate::chat::guild_extras::Treasury,
+    academies: Option<Res<super::academy::Academies>>,
 ) {
     // The bag and wallet stay locked until the player is gone, so the final save
     // cannot overwrite what the database really has.
@@ -367,6 +368,9 @@ pub(crate) fn handle_inventory_input(
                         let before = draft.gold.amount();
                         super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
+                        if let Some(academies) = &academies {
+                            draft.honor = academies.honor_price(player.character.id, shop, &event.input.data)?;
+                        }
                         let pets = keeper.zip(companions.as_deref())
                             .filter(|_| wardrobe.companions())
                             .map(|(keeper, active)| (event.player, keeper, active));
@@ -1064,8 +1068,12 @@ pub(crate) fn handle_item_use_input(
         // so the text only comes to a healthy player.
         let ending = Cure::of(reference).map(|cure| cure.ending(&status.bad_status));
         if ending.as_ref().is_some_and(Vec::is_empty) {
-            let error_code = if status.bad_status.bitmask_u32() == 0 { NOTHING_TO_CURE } else { INVALID_ITEM };
+            let error_code = if status.bad_status.bitmask_u32() == 0 { NOT_NOW } else { INVALID_ITEM };
             client.send(ItemUseResponse::Failure { error_code });
+            continue;
+        }
+        if reference.code().contains("SUMMON_FLOWER") && super::flowers::forbidden(position.location().region()) {
+            client.send(ItemUseResponse::Failure { error_code: NOT_NOW });
             continue;
         }
         let (item, effect, remaining_amount) = match take_usable_item(
@@ -1275,7 +1283,7 @@ pub(crate) fn handle_item_use_input(
                     let flower_character = WorldData::characters().find_id(structure_ref_id);
                     let hp = flower_character.map_or(10000, |c| c.hp);
 
-                    cmd.spawn((
+                    let mut flower = cmd.spawn((
                         MonsterBundle {
                             monster: Monster {
                                 target: None,
@@ -1298,14 +1306,21 @@ pub(crate) fn handle_item_use_input(
                         },
                         Despawn::despawn_after_seconds(u64::from(duration_ms) / 1000),
                     ));
+                    let effect = WorldData::skills().find_id(skill_id);
+                    if let Some(effect) = effect {
+                        flower.insert(super::flowers::Flower::new(effect, player.character.id));
+                    }
+                    // The flower itself gives this icon to everybody it helps.
 
-                    let token = match tokens.next() {
-                        0 => tokens.next(),
-                        token => token,
-                    };
-                    let expires_at = time.elapsed() + Duration::from_millis(u64::from(duration_ms));
-                    start_flower_buff(&mut buffs, FlowerBuff { token, skill_id, expires_at }, event.player,
-                        game_entity.unique_id, duration_ms, &collector);
+                    if !effect.is_some_and(super::flowers::helps) {
+                        let token = match tokens.next() {
+                            0 => tokens.next(),
+                            token => token,
+                        };
+                        let expires_at = time.elapsed() + Duration::from_millis(u64::from(duration_ms));
+                        start_flower_buff(&mut buffs, FlowerBuff { token, skill_id, expires_at }, event.player,
+                            game_entity.unique_id, duration_ms, &collector);
+                    }
                 }
             },
         }

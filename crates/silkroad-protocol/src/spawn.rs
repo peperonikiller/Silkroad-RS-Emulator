@@ -804,9 +804,27 @@ fn wears_job_outfit(equipment: &[CharacterSpawnEquipmentItem]) -> bool {
     equipment.iter().any(|item| is_job_outfit_ref(item.item_id))
 }
 
+/// Stands where every other object has its number in the data.
+pub const SKILL_OBJECT_REF: u32 = u32::MAX;
+/// Bits 4 to 9 must be 5 and bits 10 to 15 must be 2. Anything else ends the client.
+const SKILL_OBJECT_KIND: u32 = 5 << 4 | 2 << 10;
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 #[silkroad(size = 4)]
 pub enum EntityTypeSpawnData {
+    /// A trap or field on the ground (`CISkillObj`). The client compares the
+    /// first number with FFFFFFFF at 00DDD15C and checks the kind at 00DDD185.
+    /// 00D5A600 and 00D363A0 read the rest. Only the single 3015 packet has one
+    /// more byte (00D5A970), so never send this variant there.
+    #[silkroad(when = "tag == SKILL_OBJECT_REF")]
+    SkillObject {
+        #[silkroad(tag)]
+        ref_id: u32,
+        kind: u32,
+        skill_id: u32,
+        unique_id: u32,
+        position: Position,
+    },
     #[silkroad(when = "is_gold_ref(tag)")]
     GoldItem {
         #[silkroad(tag)]
@@ -1000,8 +1018,13 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Transport { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
-            | EntityTypeSpawnData::Portal { ref_id, unique_id, .. } => (*unique_id, *ref_id),
+            | EntityTypeSpawnData::Portal { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::SkillObject { ref_id, unique_id, .. } => (*unique_id, *ref_id),
         }
+    }
+
+    pub fn skill_object(skill_id: u32, unique_id: u32, position: Position) -> Self {
+        EntityTypeSpawnData::SkillObject { ref_id: SKILL_OBJECT_REF, kind: SKILL_OBJECT_KIND, skill_id, unique_id, position }
     }
 
     pub fn gold(ref_id: u32, amount: u32, unique_id: u32, position: Position, owner: Option<u32>, rarity: u8) -> Self {
@@ -1212,6 +1235,25 @@ pub(crate) mod tests {
 
     fn item_spawn(unique_id: u32) -> EntityTypeSpawnData {
         EntityTypeSpawnData::gold(9000, 1, unique_id, Position::new(1, 2.0, 3.0, 4.0, 5), None, 0)
+    }
+
+    /// 00DDD140, 00D5A600 and 00D363A0 read the fields in this order.
+    #[test]
+    fn a_skill_on_the_ground_has_the_layout_of_the_client() {
+        let object = EntityTypeSpawnData::skill_object(8793, 77, Position::new(1, 2.0, 3.0, 4.0, 5));
+        let mut bytes = bytes::BytesMut::new();
+        object.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+        let mut expected = vec![0xFF; 4];
+        for number in [0x850u32, 8793, 77] {
+            expected.extend(number.to_le_bytes());
+        }
+        expected.extend(1u16.to_le_bytes());
+        for place in [2.0f32, 3.0, 4.0] {
+            expected.extend(place.to_le_bytes());
+        }
+        expected.extend(5u16.to_le_bytes());
+        assert_eq!(bytes[..], expected[..]);
+        assert_eq!(object.byte_size(), expected.len());
     }
 
     #[test]

@@ -534,6 +534,53 @@ async fn zero_gold_sale_and_buyback_still_commit_and_reject_stale_slots() -> Res
 
 #[tokio::test]
 #[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn honor_points_gold_and_the_item_change_together() -> Result<(), sqlx::Error> {
+    let pool = merchant_test_pool().await?;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE local_academy (id int, revision int);
+         CREATE TEMP TABLE local_academy_member (character_id int, academy_id int);
+         CREATE TEMP TABLE local_academy_standing (character_id int, honor int);
+         INSERT INTO local_academy VALUES (7,1);
+         INSERT INTO local_academy_member VALUES (11,7);
+         INSERT INTO local_academy_standing VALUES (11,999);
+         INSERT INTO characters VALUES (11,1,NULL,3000000)",
+    ).execute(&pool).await?;
+    let state = || sqlx::query_as::<_, (i64, i32, i32, i64)>(
+        "SELECT gold,(SELECT honor FROM local_academy_standing),(SELECT revision FROM local_academy),
+           (SELECT count(*) FROM character_items) FROM characters",
+    ).fetch_one(&pool);
+    let bag = PlayerInventory::for_test(18);
+    let mut buy = Draft::new(&bag, GoldPouch::new(3_000_000));
+    let weapon = Item {
+        reference: crate::world::packed_test_items().find_id(19617).unwrap(),
+        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+        variance: Some(0),
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+    };
+    buy.inventory.put_item_at(MainInventorySlot::from_raw(17).unwrap(), weapon).unwrap();
+    buy.gold = GoldPouch::new(300_000);
+    buy.honor = 1000;
+    let plan = Commit::prepare(1, 11, &bag, &mut buy).unwrap();
+    // One point is missing, whatever the agent believed.
+    assert!(matches!(plan.write(&pool).await?, Outcome::RolledBack));
+    assert_eq!(state().await?, (3_000_000, 999, 1, 0));
+    // Enough points, but the gold is not what the agent believed.
+    sqlx::raw_sql("UPDATE local_academy_standing SET honor=2500; UPDATE characters SET gold=5").execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    assert_eq!(state().await?, (5, 2500, 1, 0));
+    sqlx::raw_sql("UPDATE characters SET gold=3000000").execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+    assert_eq!(state().await?, (300_000, 1500, 2, 1));
+    // A repeated request pays nothing.
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    assert_eq!(state().await?, (300_000, 1500, 2, 1));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
 async fn six_sales_middle_buyback_rolls_back_and_retries_once() -> Result<(), sqlx::Error> {
     let pool = merchant_test_pool().await?;
     let items = crate::world::packed_test_items();

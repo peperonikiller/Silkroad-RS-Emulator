@@ -141,6 +141,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) pharaoh_tomb: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
+    pub(crate) weather: bool,
 }
 
 impl SystemsConfig {
@@ -179,6 +180,7 @@ impl SystemsConfig {
             pharaoh_tomb: on,
             fortress_war: on,
             caves: on,
+            weather: on,
         }
     }
 

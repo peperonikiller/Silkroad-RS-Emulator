@@ -33,7 +33,7 @@ fn member() -> AcademyMember {
         joined: time(),
         level: 9,
         max_level: 10,
-        unknown_count: 0,
+        honor: 0x0102,
         offline: true,
         place: AcademyPlace { world: 1, region: 25255, x: 2, height: 3, z: -4 },
         visible_name: "A".into(),
@@ -43,7 +43,7 @@ fn member() -> AcademyMember {
 fn member_bytes() -> Vec<u8> {
     let mut out = vec![7, 0, 0, 0, 7, 0, 0, 0, 0x73, 7, 0, 0, 1, 0, b'A', 2, 0];
     out.extend(TIME);
-    out.extend([9, 10, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0xa7, 0x62, 2, 0, 3, 0, 0xfc, 0xff, 1, 0, b'A']);
+    out.extend([9, 10, 2, 1, 0, 0, 1, 1, 0, 0, 0, 0xa7, 0x62, 2, 0, 3, 0, 0xfc, 0xff, 1, 0, b'A']);
     out
 }
 
@@ -161,12 +161,12 @@ fn a_listing_matches_the_client_reader() {
         max_level: 61,
         model: 1907,
         guardian: "A".into(),
-        unknown: 0,
+        graduates: 3,
         honor_grade: 2,
         assistants: 1,
         apprentices: 4,
     };
-    let tail: &[u8] = &[60, 61, 0x73, 7, 0, 0, 1, 0, b'A', 0, 0, 0, 0, 2, 1, 0, 0, 0, 4, 0, 0, 0];
+    let tail: &[u8] = &[60, 61, 0x73, 7, 0, 0, 1, 0, b'A', 3, 0, 0, 0, 2, 1, 0, 0, 0, 4, 0, 0, 0];
     let expected = [&form_bytes(), &[0; 8][..], tail].concat();
     assert_eq!(bytes(&row), expected);
     let page = crate::community::MentorPageResponse::page(3, 1, vec![row]);
@@ -187,6 +187,8 @@ fn changes_match_the_client_reader() {
         (AcademyUpdate::Graduated { id: 7, forced: true }, vec![4, 7, 0, 0, 0, 1]),
         (changed(AcademyMemberChange::Offline { offline: true }), vec![5, 7, 0, 0, 0, 1, 1]),
         (changed(AcademyMemberChange::MaxLevel { level: 9 }), vec![5, 7, 0, 0, 0, 2, 9]),
+        (changed(AcademyMemberChange::Honor { points: 35 }), vec![5, 7, 0, 0, 0, 3, 35, 0, 0, 0]),
+        (AcademyUpdate::Grade { grade: 4 }, vec![12, 4]),
         (changed(AcademyMemberChange::Name { name: "B".into() }), vec![5, 7, 0, 0, 0, 5, 1, 0, b'B']),
         (changed(AcademyMemberChange::Level { level: 9 }), vec![5, 7, 0, 0, 0, 6, 9]),
         (changed(AcademyMemberChange::Model { model: 1907 }), vec![5, 7, 0, 0, 0, 7, 0x73, 7, 0, 0]),
@@ -200,4 +202,43 @@ fn changes_match_the_client_reader() {
     ] {
         assert_eq!(bytes(&update), expected);
     }
+}
+
+#[test]
+fn the_ranking_matches_the_client() {
+    // 0xd3c550 and 0xe00500.
+    assert_eq!(read::<AcademyRankingRequest>(&[1, 2, 3, 4]).npc, 0x0403_0201);
+    let row = |rank, guild: &str| AcademyRank {
+        rank,
+        grade: 1,
+        name: "A".into(),
+        level: 70,
+        max_level: 71,
+        graduates: 12,
+        guild: guild.into(),
+    };
+    let answer = AcademyRanking::Success { rows: vec![row(1, "Gu"), row(2, "")] };
+    let first: &[u8] = &[1, 0, 0, 0, 1, 1, 0, b'A', 70, 71, 12, 0, 0, 0, 2, 0, b'G', b'u'];
+    let second: &[u8] = &[2, 0, 0, 0, 1, 1, 0, b'A', 70, 71, 12, 0, 0, 0, 0, 0];
+    assert_eq!(bytes(&answer), [&[1, 2], first, second].concat());
+    assert_eq!(bytes(&AcademyRanking::Success { rows: vec![] }), [1, 0]);
+    assert_eq!(bytes(&AcademyRanking::Failure { reason: 0x6813 }), [2, 0x13, 0x68]);
+}
+
+#[test]
+fn both_buffs_match_the_client() {
+    // 0x866276 has no fields.
+    read::<AcademyPassBuff>(&[]);
+    // 0xe00090.
+    let (minutes, points) = (1380, 40);
+    assert_eq!(bytes(&AcademyTraining::Shown { minutes, points }), [1, 0x64, 5, 0, 0, 40, 0, 0, 0]);
+    assert_eq!(bytes(&AcademyTraining::TimeOver { minutes: 0, points }), [7, 0, 0, 0, 0, 40, 0, 0, 0]);
+    assert_eq!(bytes(&AcademyTraining::Cleared), [5]);
+    // 0xdffcb0.
+    let shares = vec![AcademyShare { minutes, member: 7, points }];
+    let row = [1, 0x64, 5, 0, 0, 7, 0, 0, 0, 40, 0, 0, 0];
+    assert_eq!(bytes(&AcademyShares::Received { shares: shares.clone() }), [&[0][..], &row].concat());
+    assert_eq!(bytes(&AcademyShares::Shown { shares: shares.clone() }), [&[1][..], &row].concat());
+    assert_eq!(bytes(&AcademyShares::Cleared { shares }), [&[5][..], &row].concat());
+    assert_eq!(bytes(&AcademyShares::GuardianOffline), [2]);
 }
