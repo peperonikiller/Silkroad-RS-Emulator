@@ -1,6 +1,6 @@
-# Verify NPC pricing for Honor weapons
+# Match NPC pricing for Honor weapons
 
-Codex · In progress · Roadmap priority 1, stages 1–3. Compare charged and exhausted Honor weapons in the active 1.696 shop with the server's NPC sale rules. Separate from option 65 and #80.
+Codex · In progress · Roadmap priority 1, stages 1–3. Match 1.696 NPC sales and buyback for Honor weapons, including the one-gold quote at zero displayed repairs. Builds on [server #80](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/80) for the one-gold price path.
 
 **Branch and pull request** `fix/honor-merchant` · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8079749251)
 
@@ -10,7 +10,7 @@ Codex · In progress · Roadmap priority 1, stages 1–3. Compare charged and ex
 
 ## Changes
 
-Compare charged and exhausted Honor weapons in the active 1.696 shop with the server's NPC sale rules. Separate from option 65 and #80.
+Match 1.696 NPC sales and buyback for Honor weapons, including the one-gold quote at zero displayed repairs. Builds on [server #80](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/80) for the one-gold price path.
 
 ## Verification
 

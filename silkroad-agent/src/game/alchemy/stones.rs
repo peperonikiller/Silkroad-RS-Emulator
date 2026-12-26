@@ -46,7 +46,7 @@ pub(crate) fn load_test_catalog() {
 
 /// Honor weapons use MATTR_REPAIR charges. Ordinary equipment never needs one.
 pub(crate) fn honor_weapon(item: &silkroad_game_base::Item) -> bool {
-    item.reference.common.id.ends_with("_HONOR") && matches!(item.reference.common.type_id, TypeId(3, 1, 6, _))
+    silkroad_data::itemdata::is_honor_weapon(&item.reference.common)
 }
 
 pub(crate) fn spend_honor_repair(item: &mut silkroad_game_base::Item) -> bool {
