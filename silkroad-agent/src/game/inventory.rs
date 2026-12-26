@@ -820,7 +820,8 @@ pub(crate) fn handle_item_use_input(
             &GameEntity,
             &Leveled,
             &mut Player,
-            (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>),
+            (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>,
+                Option<&super::free_pvp::FreePvp>, Has<super::arena::Contestant>, Has<super::jobs::Career>),
             &mut PlayerInventory,
             (&mut Health, &mut Mana, &mut ActiveStatusEffects, Option<&crate::comp::player::StatPoints>,
                 &mut super::potion::PotionRecovery),
@@ -861,7 +862,7 @@ pub(crate) fn handle_item_use_input(
             game_entity,
             level,
             mut player,
-            (pending_return_point,pending,keeper),
+            (pending_return_point,pending,keeper,pvp,contestant,career),
             mut inventory,
             (mut health, mut mana, mut status, points, mut potions),
             agent,
@@ -1082,6 +1083,11 @@ pub(crate) fn handle_item_use_input(
             continue;
         }
         if reference.code().contains("SUMMON_FLOWER") && super::flowers::forbidden(position.location().region()) {
+            client.send(ItemUseResponse::Failure { error_code: NOT_NOW });
+            continue;
+        }
+        let side = career.then(|| super::jobs::side_of(&inventory)).flatten();
+        if super::disguise::essence_kind(reference) && super::disguise::fights(side, pvp, contestant) {
             client.send(ItemUseResponse::Failure { error_code: NOT_NOW });
             continue;
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::arena::Contestant;
 use crate::comp::{damage::DamageReceiver, visibility::Visibility, Health, Mana};
 use crate::event::SkillDefinition;
 use crate::game::status::tests::dummy_skill;
@@ -151,6 +152,39 @@ fn an_illusion_stays_through_a_teleport_and_ends_with_a_skill() {
     assert_eq!(buffs(&app, player), 0);
 }
 
+fn in_the_arena() -> Contestant {
+    Contestant::for_test(crate::game::companions::tests::place(1_000.))
+}
+
+/// No text lets a disguise into a fight that its skill may not start in.
+#[test]
+fn a_cape_an_arena_and_an_outfit_end_a_copy_and_a_monster_but_no_illusion() {
+    use silkroad_protocol::world::SingleBuffRemoved;
+    for kind in [MONSTER, COPY, ILLUSION] {
+        for case in ["cape", "arena", "outfit"] {
+            let mut app = field();
+            let (player, peer) = join(&mut app, 1);
+            let changing = skill(kind, 7);
+            let mut buff = build_skill_buff(changing, 9, 0, 0);
+            buff.origin.skill = Some(changing);
+            app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.push(buff);
+            app.world_mut().entity_mut(player).insert(FreePvp::default());
+            app.update();
+            assert_eq!(buffs(&app, player), 1);
+            match case {
+                "cape" => { app.world_mut().entity_mut(player).insert(FreePvp::in_team(1)); },
+                "arena" => { app.world_mut().entity_mut(player).insert(in_the_arena()); },
+                _ => crate::game::jobs::dress_for_test(app.world_mut(), player, 3),
+            }
+            app.update();
+            let ends = usize::from(kind != ILLUSION);
+            let told = std::iter::from_fn(|| peer.sent())
+                .filter(|packet| packet.as_packet::<SingleBuffRemoved>().is_some_and(|end| end.token == 9)).count();
+            assert_eq!((buffs(&app, player), told), (1 - ends, ends), "{kind} {case}");
+        }
+    }
+}
+
 #[test]
 fn some_players_cannot_be_copied() {
     use bevy::ecs::system::RunSystemOnce;
@@ -167,6 +201,9 @@ fn some_players_cannot_be_copied() {
         app.world_mut().entity_mut(who).insert(FreePvp::in_team(1));
         assert!(matches!(ask(&mut app), Some(Error::Conflict)));
         app.world_mut().entity_mut(who).remove::<FreePvp>();
+        app.world_mut().entity_mut(who).insert(in_the_arena());
+        assert!(matches!(ask(&mut app), Some(Error::Conflict)));
+        app.world_mut().entity_mut(who).remove::<Contestant>();
     }
     wear(&mut app, model, 2, 1933);
     assert!(matches!(ask(&mut app), Some(Error::InvalidTarget)));
@@ -204,7 +241,7 @@ fn packed_essence_changes_its_user_and_drops_the_running_skill() {
         (Mana::with_max(100), ActiveStatusEffects::default(), Agent::default(), SP::new(0)),
         (Buffed::default(), goals, AgentStateQueue::default(), DamageReceiver::default()),
     ));
-    let mut ask = |slot| {
+    let ask = |game: &mut Game, slot, reference: &RefItemData| {
         let input = ItemUseRequest { slot, type_id: reference.common.type_id.to_packed_le_bytes(), extra: vec![] };
         game.app.world_mut().write_message(PlayerInputEvent::new(player, input));
         game.app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(3_600));
@@ -219,8 +256,18 @@ fn packed_essence_changes_its_user_and_drops_the_running_skill() {
         }
         (answers, looks)
     };
-    assert_eq!(ask(17), (vec![Ok(0)], vec![monster]));
-    assert_eq!(ask(18), (vec![Err(ITEM_REFUSED)], vec![]));
+    // The rules of Duplicate, and the item is kept.
+    for case in ["cape", "arena", "outfit"] {
+        match case {
+            "cape" => { game.app.world_mut().entity_mut(player).insert(FreePvp::in_team(1)); },
+            "arena" => { game.app.world_mut().entity_mut(player).insert(in_the_arena()); },
+            _ => crate::game::jobs::dress_for_test(game.app.world_mut(), player, 3),
+        }
+        assert_eq!(ask(&mut game, 17, reference), (vec![Err(0x187A)], vec![]), "{case}");
+        game.app.world_mut().entity_mut(player).remove::<(FreePvp, Contestant, crate::game::jobs::Career)>();
+    }
+    assert_eq!(ask(&mut game, 17, reference), (vec![Ok(0)], vec![monster]));
+    assert_eq!(ask(&mut game, 18, reference), (vec![Err(ITEM_REFUSED)], vec![]));
     let world = game.app.world();
     assert!(!world.get::<GoalTracker>(player).unwrap().has_goal());
     let status = world.get::<ActiveStatusEffects>(player).unwrap();

@@ -4,7 +4,7 @@
 //!
 //! A buff with `msch` carries each of them. Its end is the end of the look: the
 //! client goes back by itself when B072 takes the buff away (00A22884).
-use super::{free_pvp::FreePvp, jobs::Dress, recovery::Recovery, status::build_skill_buff, toggles};
+use super::{arena::Contestant, free_pvp::FreePvp, jobs::Dress, recovery::Recovery, status::build_skill_buff, toggles};
 use crate::{
     agent::state::Dead,
     comp::{
@@ -26,7 +26,7 @@ use silkroad_definitions::{
 use silkroad_game_base::{Item, ItemTypeData};
 use silkroad_protocol::{
     combat::PerformActionError as Error,
-    world::{CopiedBody, Look, LookChanged},
+    world::{CopiedBody, JobType, Look, LookChanged},
 };
 use std::{collections::HashSet, time::Duration};
 
@@ -144,24 +144,32 @@ type Model = (
     Option<&'static Monster>,
     Has<Dead>,
     Has<Drained>,
+    Has<Contestant>,
 );
+
+/// In a job outfit, a PvP cape or an arena nobody copies anybody or turns into
+/// a monster. A guild war does not count: no text names it.
+pub(super) fn fights(side: Option<JobType>, pvp: Option<&FreePvp>, contestant: bool) -> bool {
+    side.is_some() || pvp.is_some_and(|pvp| pvp.team() != 0) || contestant
+}
 
 /// Whom a player may copy and from which corpse the essence comes.
 #[derive(SystemParam)]
 pub(super) struct Models<'w, 's>(Query<'w, 's, Model>);
 
 impl Models<'_, '_> {
+    fn fights(&self, player: Entity) -> bool {
+        self.0.get(player).is_ok_and(|(_, _, dress, pvp, .., contestant)| fights(dress.side(), pvp, contestant))
+    }
+
     pub(super) fn copy_refusal(&self, skill: &RefSkillData, caster: Entity, target: (Entity, &ActiveStatusEffects)) -> Option<Error> {
         let (_, most) = change(skill)?;
-        let fights = |entity| self.0.get(entity).is_ok_and(|(_, _, dress, pvp, ..)| {
-            dress.side().is_some() || pvp.is_some_and(|pvp| pvp.team() != 0)
-        });
         let Ok((_, Some(level), ..)) = self.0.get(target.0) else { return Some(Error::InvalidTarget) };
         // Whoever looks like a monster cannot be copied, and behind an illusion
         // nobody knows who it is. Copying would give the true look away.
         if caster == target.0 || is(target.1, &[MONSTER, ILLUSION, DUNGEON]) {
             Some(Error::InvalidTarget)
-        } else if fights(caster) || fights(target.0) {
+        } else if self.fights(caster) || self.fights(target.0) {
             Some(Error::Conflict)
         } else if u32::from(level.current_level()) > most {
             Some(Error::TargetLevel)
@@ -172,7 +180,7 @@ impl Models<'_, '_> {
 
     pub(super) fn harvest_refusal(&self, skill: &RefSkillData, corpse: EntityReference, bag: &PlayerInventory) -> Option<Error> {
         let (most, _) = harvest(skill)?;
-        let Ok((identity, _, _, _, Some(monster), true, false)) = self.0.get(corpse.0) else {
+        let Ok((identity, _, _, _, Some(monster), true, false, _)) = self.0.get(corpse.0) else {
             return Some(Error::InvalidTarget);
         };
         let Some(data) = monster_model(corpse.1.ref_id).filter(|_| *identity == corpse.1) else {
@@ -336,11 +344,12 @@ fn is_plain_blow(skill: &RefSkillData) -> bool {
     skill.ref_id == 1 || skill.id.contains("_BASE_")
 }
 
-/// A loading screen ends the looks of kinds 1 and 2, and a skill those of 2 and
-/// 3. Death takes every buff away (`handle_damage`).
+/// A loading screen, a cape, an arena and a job outfit end the looks of kinds 1
+/// and 2, and a skill those of 2 and 3. Death takes every buff away (`handle_damage`).
 fn finish(
     mut blows: MessageReader<DamageReceiveEvent>,
     mut players: Query<(Entity, &mut ActiveStatusEffects, Has<Recovery>), With<Player>>,
+    models: Models,
     collector: Res<SynchronizationCollector>,
 ) {
     for blow in blows.read() {
@@ -353,7 +362,7 @@ fn finish(
         }
     }
     for (entity, mut status, travels) in &mut players {
-        if travels && is(&status, &[MONSTER, COPY]) {
+        if is(&status, &[MONSTER, COPY]) && (travels || models.fights(entity)) {
             end(entity, &mut status, &[MONSTER, COPY], &collector);
         }
     }
