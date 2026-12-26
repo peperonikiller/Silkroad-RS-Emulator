@@ -5,8 +5,9 @@ use crate::comp::damage::DamageReceiver;
 use crate::comp::monster::{Monster, RandomStroll};
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
+use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Invisible;
-use crate::comp::Health;
+use crate::comp::{GameEntity, Health};
 use crate::ext::Navmesh;
 use crate::game::recovery::Recovery;
 use bevy::prelude::*;
@@ -18,7 +19,7 @@ use std::time::Duration;
 pub(crate) fn movement_monster(
     mut monsters: Query<
         (
-            &Position,
+            (&Position, &GameEntity),
             &mut RandomStroll,
             &mut GoalTracker,
             &mut AgentStateQueue,
@@ -30,7 +31,7 @@ pub(crate) fn movement_monster(
         ),
         (Without<Dead>, Without<Player>),
     >,
-    players: Query<(Entity, &Position, &Health, &Player), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
+    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
     delta: Res<Time>,
     navmesh: Res<Navmesh>,
     settings: Res<crate::config::GameConfig>,
@@ -41,7 +42,7 @@ pub(crate) fn movement_monster(
     if scan {
         *scan_elapsed = Duration::ZERO;
     }
-    for (pos, mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle) in &mut monsters {
+    for ((pos, identity), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle) in &mut monsters {
         let target = goal.attack_target();
         if monster.target.is_some() && target.is_none() {
             stroll.returning = true;
@@ -52,7 +53,7 @@ pub(crate) fn movement_monster(
         if let Some(target) = goal.attack_target() {
             let valid = players
                 .get(target)
-                .is_ok_and(|(_, position, health, p)| {
+                .is_ok_and(|(_, position, health, p, _)| {
                     position.copy_number() == pos.copy_number() && p.character.state == silkroad_game_base::SpawningState::Finished
                         && !health.is_dead() && stroll.in_pursuit_area(position.location())
                 });
@@ -94,8 +95,11 @@ pub(crate) fn movement_monster(
         if scan && stroll.sight > 0.0 && stroll.in_pursuit_area(pos.location()) {
             let target = players
                 .iter()
-                .filter_map(|(entity, player, health, p)| {
+                .filter_map(|(entity, player, health, p, status)| {
                     if p.character.state != silkroad_game_base::SpawningState::Finished {
+                        return None;
+                    }
+                    if status.is_some_and(|status| crate::game::hostility::ignores(status, &monster, identity)) {
                         return None;
                     }
                     let distance = pos.distance_to(player);

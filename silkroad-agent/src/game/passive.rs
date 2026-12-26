@@ -61,6 +61,10 @@ fn update_passives(
 ) {
     let lvl = level.current_level();
     status.equipment = super::combat_stats::equipment_bonuses(Some(inv));
+    status.weapon_attack = inv.weapon().filter(|item| !item.broken()).map_or([0.0; 2], |item| {
+        let bonus = item.reference.bonuses(super::devil::wire_variance(item), item.upgrade_level());
+        [bonus.physical_attack, bonus.magical_attack].map(|[low, high]| (low + high) / 2.0)
+    });
     let (hp, mp) = status.equipment.limits(points.stats(), lvl);
     let equipped = |slot| {
         inv.get_equipment_item(slot)

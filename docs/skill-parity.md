@@ -63,8 +63,26 @@ Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
 - Attack values other than damage: hit rate (E2AH, DGHR), ranges, duration and the attack that only counts while hidden (DGAA). STDU and STSP do count, see [stealth](systems/stealth.md).
+- Passives that change other skills by name: more healing (HLRU), less MP (HLMD, WIMD, RIMD), poison (RPDU, RPTU, RPBU), traps (TRAA), longer curses (DTDR), blood skills (BSHP, SAAA).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
+
+### Hostility and heals
+
+Until December 26, 2026 these numbers did nothing, or almost nothing. The words in quotes are what the client prints.
+
+| Parameter | Effect on the server | Meaning of the number |
+| --- | --- | --- |
+| `mwhh`, `mwmh` | A heal gives 105 to 300% of the magical attack of the caster's weapon on top of its own HP, 90 or 150% on top of its MP. The same for every step of a heal over time | "Weapon Magical Attack %d%%" read (01043F70 to 010443B0). The middle between the lowest and highest attack of the weapon, with its plus and quality but without INT and mastery, is inferred. A broken weapon gives nothing |
+| `tnt2` | First number: hostility points on top of the damage. Second: percent more hostility from the damage. On a buff (Vital Increase, 300%) for everything the warrior does | "Taunt %d" and "Increase %d%% Aggro" read (0103696F). One point is worth one damage, inferred |
+| `pwtt` | Provoke and Howling Shout add 2000% of the physical attack of the weapon as points | "Weapon Physical Attack %d%%" read |
+| `tant` | Hostility points of a skill without damage | Inferred from its name and size. The client prints nothing |
+| `dtnt`, `mwdt` | Takes points, and a share of the magical attack of the weapon, from whoever the monster is after. It changes its target if somebody else is hated more. If nobody is left it lets go and walks home | "Decrease %d Aggro" read. That it concerns the current target follows from the description of the skill |
+| `pola` | Noise and Water Harmony: monsters up to the level do not start a fight. Whoever attacks them is still attacked | "Preemptive attack prevention (Level %d)" read. The first number, 1 or 3, is unknown. That uniques are not impressed is a local decision |
+| `dcri` | Critical Void lowers the critical chance of an attacker by 14 to 50% | "Increase ER Critical" read. Percent as for the option of the equipment, inferred |
+| `pmhp`, `pmdp`, `pmdg` | The price of a stance: half of the most HP (Life Control, Crossbow Extreme), 40 or 70% of the defence (Crossbow Extreme, Desperate Dagger, a Warlock buff), 35% of the damage (Vital Increase) | "Decrease ... %d%%" read |
+
+Skills that need no target and strike everything around the caster did nothing to enemies. They put a buff without effect on the own party. The last number of `efr` says whom an area reaches: 8 players, 16 monsters, 24 both. It concerns Howling Shout, the Warlock's Mirage, the poison cloud of the rogue, the higher ranks of Lightning Shock and the Chinese ice field. A curse on one enemy now also spreads to the others in its area. Players are only reached under the free PvP rule and never in the own party.
 
 ### When a curse lands
 
