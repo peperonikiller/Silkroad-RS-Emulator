@@ -282,6 +282,10 @@ pub enum InventoryOperationResponseData {
     DepositGold { amount: u64 },
     #[silkroad(value = 0x06)]
     PickupItem(ItemPickupData),
+    // 1.696 00876440 -> 008779A0. 00D98C30 selects the trade inventory (CD).
+    #[cfg(feature = "v657")]
+    #[silkroad(value = 0x36)]
+    PickupSpecialty { slot: u8, item: ItemInfo },
     #[silkroad(value = 0x07)]
     DropItem { slot: u8 },
     #[silkroad(value = 0x08)]

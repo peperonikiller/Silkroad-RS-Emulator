@@ -9,6 +9,21 @@ use skrillax_serde::{ByteSize, Deserialize, Serialize};
 /// Largest pet bag that the server creates: five pages of 28.
 pub const PET_BAG_PAGE: u8 = 28;
 
+/// 1.696 handler 00DC3430. Each value is gold per unit, before fortress tax.
+/// The client updates entries by item ID, with no town or percentage on the wire.
+#[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x30E3)]
+pub struct SpecialtyQuotes {
+    #[silkroad(size = 1)]
+    pub quotes: Vec<SpecialtyQuote>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize)]
+pub struct SpecialtyQuote {
+    pub item_id: u32,
+    pub unit_gold: u32,
+}
+
 /// 00DD3CD0. Operations 2, 8 and 9 are not sent. Operation 6 stops the client.
 #[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x30C9)]
@@ -175,6 +190,7 @@ pub fn register_agent_packets(
         .register_outgoing::<CompanionResponse>()
         .register_outgoing::<RidingInfo>()
         .register_outgoing::<CompanionUpdate>()
+        .register_outgoing::<SpecialtyQuotes>()
         .register_outgoing::<DismissPetResult>()
         .register_outgoing::<PetReleaseResponse>()
         .register_outgoing::<PetRenameResponse>()
@@ -189,6 +205,19 @@ mod tests {
     use crate::inventory::*;
     use crate::mounts::*;
     use crate::spawn::tests::*;
+
+    #[test]
+    fn specialty_quotes_are_counted_little_endian_pairs() {
+        assert_eq!(SpecialtyQuotes::ID, 0x30e3);
+        exact(SpecialtyQuotes { quotes: vec![] }, &[0]);
+        let quotes = vec![
+            SpecialtyQuote { item_id: 43102, unit_gold: 12400 },
+            SpecialtyQuote { item_id: 0x01020304, unit_gold: 0x05060708 },
+        ];
+        exact(SpecialtyQuotes { quotes }, &[2, 94, 168, 0, 0, 112, 48, 0, 0, 4, 3, 2, 1, 8, 7, 6, 5]);
+        let mut short = &[1u8, 94, 168, 0, 0, 112, 48, 0][..];
+        assert!(SpecialtyQuotes::read_from(&mut short, &SerdeContext::default()).is_err());
+    }
 
     const PET: u32 = 0x01020304;
     const MODEL: [u8; 4] = TEST_ABILITY_PET.to_le_bytes();

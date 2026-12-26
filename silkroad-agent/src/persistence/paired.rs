@@ -100,17 +100,26 @@ impl ProgressionWrites {
         self.enqueue_balances(vitals, tasks, [account], [character], operation)
     }
 
+    /// A sale changes one wallet and may advance several accounts' job levels.
+    pub(crate) fn enqueue_sale<T: Send + 'static>(
+        &mut self, vitals: &mut VitalWrites, tasks: &TaskCreator, accounts: Vec<i32>, seller: u32,
+        operation: impl Future<Output = T> + Send + 'static,
+    ) -> Option<BalanceWrite<T, 1>> {
+        let accounts: HashSet<_> = accounts.into_iter().collect();
+        self.enqueue_balances(vitals, tasks, accounts, [seller], operation)
+    }
+
     fn enqueue_balances<T: Send + 'static, const N: usize>(
         &mut self,
         vitals: &mut VitalWrites,
         tasks: &TaskCreator,
-        accounts: [i32; N],
+        accounts: impl IntoIterator<Item = i32>,
         characters: [u32; N],
         operation: impl Future<Output = T> + Send + 'static,
     ) -> Option<BalanceWrite<T, N>> {
         let hold = vitals.held_balances.hold(&characters)?;
         let (done, tail) = watch::channel(false);
-        let previous = accounts.map(|user| self.reserve(user, tail.clone()));
+        let previous: Vec<_> = accounts.into_iter().map(|user| self.reserve(user, tail.clone())).collect();
         let (reply, result) = oneshot::channel();
         tasks.spawn(async move {
             let mut lost = false;

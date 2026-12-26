@@ -16,7 +16,7 @@ use derive_more::Deref;
 use silkroad_protocol::world::{
     NpcTalkRequest, NpcTalkResponse, TargetEntity, TargetEntityError, TargetEntityResponse, TargetEntityResult,
     UnTargetEntity, UnTargetEntityResponse, GATE_MENU_BIT_RETURN_POINT, GATE_MENU_BIT_TRAVEL, NPC_OPTION_STORAGE,
-    NPC_OPTION_TALK_END, NPC_SHOP_OPTION,
+    NPC_MENU_BIT_AVATAR_MAGIC, NPC_OPTION_TALK_END, NPC_SHOP_OPTION,
 };
 
 use super::withdrawal::ClientWindows;
@@ -37,7 +37,8 @@ pub(crate) struct OpenShop(pub Entity);
 pub(crate) struct ShopTransition(Entity, std::time::Duration);
 
 fn transfers_menu(option: u8) -> bool {
-    matches!(option, NPC_SHOP_OPTION | NPC_OPTION_STORAGE)
+    // 1.696 closes the blacksmith dialogue before asking for the avatar window too.
+    matches!(option, NPC_SHOP_OPTION | NPC_OPTION_STORAGE | NPC_MENU_BIT_AVATAR_MAGIC)
 }
 
 impl ShopTransition {
@@ -341,13 +342,24 @@ pub(crate) fn open_npc_shop(
                 ClientWindows::trade_shown(&mut cmd, event.player);
             }
             client.send(NpcTalkResponse::Success { option });
+            if option == NPC_SHOP_OPTION {
+                if let (Some(model), Some(config)) = (model, settings.as_deref().filter(|c| c.systems.companions)) {
+                    let shop = super::jobs::merchants::catalog(model.ref_id, dress.side(), config.systems.job_robbery);
+                    if let Some(quotes) = super::companions::specialty_quotes(shop) {
+                        client.send(quotes);
+                    }
+                }
+            }
         }
     }
 }
 
 #[test]
-fn shop_and_storage_transition_is_short_and_npc_specific() {
+fn merchant_window_transition_is_short_and_npc_specific() {
     assert!(transfers_menu(NPC_SHOP_OPTION));
+    assert!(transfers_menu(NPC_MENU_BIT_AVATAR_MAGIC));
+    assert!(!has_option(1 << NPC_SHOP_OPTION, NPC_MENU_BIT_AVATAR_MAGIC));
+    assert!(has_option(1 << 30, NPC_MENU_BIT_AVATAR_MAGIC));
     assert!(transfers_menu(3));
     assert!(has_option(13, NPC_OPTION_STORAGE));
     assert!(!transfers_menu(NPC_OPTION_TALK_END));
