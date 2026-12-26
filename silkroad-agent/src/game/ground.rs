@@ -19,7 +19,6 @@ use crate::{
 };
 use bevy::prelude::*;
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
-use silkroad_game_base::balance::POISON_FIELD_MS;
 use silkroad_protocol::spawn::SKILL_OBJECT_REF;
 
 /// Bits of the last number of `efr`: whom an area reaches.
@@ -79,7 +78,7 @@ impl Plan {
         }
         (every_ms > 0).then(|| Self::Field {
             around: on_ground,
-            lasts_ms: if lasts_ms == 0 { POISON_FIELD_MS } else { lasts_ms },
+            lasts_ms,
             every_ms,
         })
     }

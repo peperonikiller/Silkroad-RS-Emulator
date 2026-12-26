@@ -118,7 +118,7 @@ Recovery Division (`eshp` with an interval) stays with its cleric. Every five se
 - `efr` with origin 3 is a circle around the object. The fire trap (`trap`) goes off when an enemy comes within 5 metres and burns up to five enemies within 7 metres. The nearest takes the full damage and the others 35% less. It is as strong as the wizard is at that moment.
 - The trap lies for 120 seconds. It is gone when the wizard is more than 30 metres away (`lnks`, "beyond a certain distance" in the text), dead, or no longer there.
 - `hide 4 1` hides it. The party of the wizard and whoever detects traps (`dtt` with bit 4) see it. Everybody else does not.
-- The poison field poisons up to five enemies in 10 or 12 metres every three seconds, with the chance in the data. Nothing in the data hides it. The data also holds no duration (`dura` is 0), so it lies for 60 seconds, as long as the skill needs to be ready again. A local decision.
+- The poison field poisons up to five enemies in 10 or 12 metres every three seconds, with the chance in the data. Nothing in the data hides it. It lies for the 30 seconds in the data.
 - A character has one trap and one field. A new one replaces the old one, because the last numbers of `lnks` are 1 on every rank. Inferred.
 - Both hurt monsters, and players only where a free PvP fight allows it. Nothing happens in towns. The damage arrives as a change of HP without a number over the head, because no packet for a hit without an attacker is known.
 
@@ -126,7 +126,7 @@ Recovery Division (`eshp` with an interval) stays with its cleric. Every five se
 
 - Charge (`tel3`) hits and moves the warrior next to the target. The client reads the kind of a result as flags: 1 is damage and 8 is a place (00A211A0). Charge sends both. The warrior stops two metres before the target, a local decision, and stays in place when the way is blocked.
 - Scorn (`hitm`) is a curse. Whoever has it attacks only the rogue, until it runs out, the two are too far apart or they may no longer fight. The text names the effect. How the original carries it out is inferred.
-- Temptation (`ca`) makes an ordinary monster attack the monsters around it for ten seconds. Champions, giants and uniques are immune. The text names the effect. The duration is missing in the data and the choice of the target is a local decision. The number `BDMD` is unused.
+- Temptation (`ca`) makes an ordinary monster attack the monsters around it for the 30 seconds in the data. Champions, giants and uniques are immune. The text names the effect. The choice of the target is a local decision. The number `BDMD` is unused.
 
 ### When a curse lands
 
