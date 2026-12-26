@@ -13,7 +13,6 @@ mod progress;
 pub(in crate::game) use progress::Progress;
 use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
-use silkroad_protocol::companions::BagItemUpdate;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
 use silkroad_protocol::companions::BagItemUpdate;
