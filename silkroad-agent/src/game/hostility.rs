@@ -4,8 +4,8 @@
 //! The client prints these numbers, see "Hostility and heals" in docs/skill-parity.md.
 use super::action::{afflict, debuff_threat};
 use crate::{
-    agent::{goal::{AgentGoal, GoalTracker}, state::Dead, AgentSet},
-    comp::{monster::Monster, player::Player, pos::Position, status::ActiveStatusEffects, EntityReference, GameEntity, Health},
+    agent::{goal::{AgentGoal, GoalTracker}, state::{AgentState, AgentStateQueue, Dead, Transition}, AgentSet},
+    comp::{damage::DamageReceiver, monster::{Monster, RandomStroll}, player::Player, pos::Position, status::ActiveStatusEffects, EntityReference, GameEntity, Health},
     event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition},
     ext::{ActionIdCounter, Navmesh},
     game::{free_pvp::Fighters, recovery::Recovery, training::Extra},
@@ -192,6 +192,59 @@ pub(super) fn install(app: &mut App) {
         Update,
         (strike, explode, scorned).chain().after(super::action::handle_action).after(AgentSet::Transition).before(AgentSet::Execute),
     );
+}
+
+/// How far a tempted monster looks for another one.
+const TEMPTED_SIGHT: f32 = 300.0;
+
+/// Temptation (`ca`): an ordinary monster attacks the monsters around it for a
+/// while. Then it goes back to the player it hates most, or home.
+#[allow(clippy::type_complexity)]
+pub(super) fn tempted(
+    mut monsters: Query<
+        (Entity, &Monster, &Position, &RandomStroll, &DamageReceiver, &mut ActiveStatusEffects, &mut GoalTracker, &mut AgentStateQueue),
+        Without<Dead>,
+    >,
+    others: Query<(Entity, &Position), (With<Monster>, Without<Dead>)>,
+    players: Query<&Position, (With<Player>, Without<Dead>, Without<Recovery>)>,
+    lookup: Res<EntityLookup>,
+    nav: Res<Navmesh>,
+) {
+    for (entity, monster, place, stroll, hated, mut status, mut goal, mut queue) in &mut monsters {
+        let target = goal.attack_target();
+        let after_monster = target.is_some_and(|target| others.contains(target));
+        let mut charmed = status.bad_status.has(BadStatusType::Confusion);
+        if charmed && monster.rarity.kind() != EntityRarityType::Normal {
+            status.bad_status.cure(BadStatusType::Confusion);
+            charmed = false;
+        }
+        let next = if charmed {
+            if after_monster {
+                continue;
+            }
+            others.iter()
+                .filter(|&(other, there)| other != entity && there.copy_number() == place.copy_number())
+                .map(|(other, there)| (place.distance_to(there), other, there))
+                .filter(|&(distance, _, there)| distance <= TEMPTED_SIGHT.powi(2) && stroll.in_pursuit_area(there.location())
+                    && nav.clear_segment(place, there, |_| true))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, other, _)| other)
+        } else if after_monster {
+            hated.all_attackers()
+                .filter_map(|uid| Some((hated.total_damage_of(uid), lookup.get_entity_for_id(uid)?)))
+                .filter(|&(_, player)| players.get(player).is_ok_and(|there| there.copy_number() == place.copy_number() && stroll.in_pursuit_area(there.location())))
+                .max_by_key(|&(damage, _)| damage)
+                .map(|(_, player)| player)
+        } else {
+            continue;
+        };
+        match next {
+            Some(next) => goal.switch_goal(AgentGoal::attacking(next)),
+            None if target.is_some() => goal.reset(),
+            None => continue,
+        }
+        queue.push(Transition::force(AgentState::Idle));
+    }
 }
 
 /// Whoever was scorned attacks nobody but the rogue, until it wears off or the

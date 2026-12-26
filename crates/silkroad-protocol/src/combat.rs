@@ -447,6 +447,21 @@ mod tests {
     }
 
     #[test]
+    fn a_charge_brings_the_blow_and_then_the_place() {
+        let ctx = SerdeContext::default();
+        let destination = SkillPoint { region: 25254, x: 461, y: 77, z: 566 };
+        let content = || DamageContent { damage_instances: 1, entities: vec![] };
+        let write = |kind: ActionType| {
+            let mut bytes = BytesMut::new();
+            kind.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(bytes.len(), kind.byte_size());
+            bytes.to_vec()
+        };
+        let (blow, dash) = (write(ActionType::Attack { damage: content() }), write(ActionType::Teleport { destination }));
+        assert_eq!(write(ActionType::Charge { damage: content(), destination }), [&[1 | 8], &blow[1..], &dash[1..]].concat());
+    }
+
+    #[test]
     fn a_link_is_cancelled_by_its_token_and_everything_else_by_its_skill() {
         let ctx = SerdeContext::default();
         let read = |tail: &[u8]| {

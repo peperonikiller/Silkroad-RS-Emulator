@@ -200,7 +200,7 @@ impl Plugin for GamePlugin {
                     increase_stats_int,
                     increase_stats_str,
                     visibility_update,
-                    movement_monster.before(AgentSet::Transition),
+                    (hostility::tempted, movement_monster).chain().before(AgentSet::Transition),
                     tick_drop,
                     (note_combat, handle_logout, tick_logout).chain(),
                     handle_action.before(AgentSet::Transition),

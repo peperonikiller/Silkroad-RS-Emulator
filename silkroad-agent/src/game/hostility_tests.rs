@@ -1,6 +1,5 @@
 use super::*;
-use crate::agent::state::AgentStateQueue;
-use crate::comp::{damage::DamageReceiver, monster::RandomStroll, player::StatPoints};
+use crate::comp::player::StatPoints;
 use crate::event::{DamageHitInstance, EntityDeath, SkillDefinition};
 use crate::game::{
     combat_stats::vital_limits,
@@ -409,4 +408,41 @@ fn a_charge_carries_the_warrior_to_the_target() {
     field.hit(warrior, mob, 10, charge);
     assert!((x(&field) - 180.).abs() < 0.5);
     assert_eq!(health(&field, mob), 970);
+}
+
+#[test]
+fn a_tempted_monster_attacks_its_neighbours_for_a_while() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, tempted.after(attack_player));
+    let bard = field.player(1, 0.);
+    let [charmed, near, far] = [(11, 50.), (12, 80.), (13, 200.)].map(|(uid, x)| field.mob(uid, x));
+    field.hit(bard, charmed, 10, skill(vec![]));
+    assert_eq!(field.chases(charmed), Some(bard.0));
+    field.status(charmed).bad_status.apply(BadStatusType::Confusion, 10_000, 0, 3, 1);
+    field.0.update();
+    assert_eq!(field.chases(charmed), Some(near.0));
+    // Neither a blow of the bard nor the blow on the neighbour changes anything.
+    field.hit(bard, charmed, 10, skill(vec![]));
+    field.hit(charmed, near, 25, skill(vec![]));
+    assert_eq!((field.chases(charmed), field.chases(near), health(&field, near)), (Some(near.0), None, 975));
+    field.0.world_mut().entity_mut(near.0).insert(Dead);
+    field.0.update();
+    assert_eq!(field.chases(charmed), Some(far.0));
+    field.status(charmed).bad_status.cure(BadStatusType::Confusion);
+    field.0.update();
+    assert_eq!(field.chases(charmed), Some(bard.0), "it remembers who hit it");
+}
+
+#[test]
+fn stronger_monsters_are_not_tempted() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, tempted);
+    let [champion, near] = [(11, 50.), (12, 80.)].map(|(uid, x)| field.mob(uid, x));
+    field.0.world_mut().get_mut::<Monster>(champion.0).unwrap().rarity = EntityRarity::new(false, EntityRarityType::Champion);
+    for mob in [champion, near] {
+        field.status(mob).bad_status.apply(BadStatusType::Confusion, 10_000, 0, 3, 1);
+    }
+    field.0.update();
+    assert_eq!((field.chases(champion), field.chases(near)), (None, Some(champion.0)));
+    assert!(field.status(champion).bad_status.is_empty());
 }

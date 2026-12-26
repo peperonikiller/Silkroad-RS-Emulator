@@ -514,6 +514,7 @@ pub(crate) fn attack_player(
             &mut AgentStateQueue,
             &RandomStroll,
             &Position,
+            Option<&ActiveStatusEffects>,
         ),
         (With<Monster>, Without<Dead>),
     >,
@@ -522,10 +523,10 @@ pub(crate) fn attack_player(
     mut events: MessageReader<DamageReceiveEvent>,
 ) {
     for event in events.read() {
-        let Ok((health, receiver, mut goal, mut state, stroll, place)) = query.get_mut(event.target.0) else {
+        let Ok((health, receiver, mut goal, mut state, stroll, place, status)) = query.get_mut(event.target.0) else {
             continue;
         };
-        if health.is_dead() || stroll.returning {
+        if health.is_dead() || stroll.returning || status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
         }
 
