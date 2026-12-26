@@ -424,6 +424,22 @@ pub(crate) fn tick_status_and_buffs(
         let current_mask = status.bad_status.bitmask_u32();
         if current_mask != status.last_sent_bad_status_mask {
             status.last_sent_bad_status_mask = current_mask;
+            // The 3057 receiver allocates detail slots only for other entities.
+            // The owner needs 30D2 first, even for a single burn.
+            if player_opt.is_some() && current_mask != 0 {
+                use silkroad_protocol::world::{PersonalStatus, StatusDetail, STATES_WITH_LEVEL};
+                let entries = status.bad_status.in_bit_order().map(|state| StatusDetail {
+                    remaining_ticks: state.remaining_ms.div_ceil(100),
+                    duration_ticks: state.duration_ms.div_ceil(100).min(u16::MAX.into()) as u16,
+                    // The first six effects have a 16-bit field. Use the
+                    // server's effect level until a distinct power is known.
+                    value: if state.kind.bit() & (STATES_WITH_LEVEL | 0x3f) != 0 {
+                        u16::from(state.level)
+                    } else { 0 },
+                }).collect();
+                tracing::info!(uid = game_entity.unique_id, current_mask, "30D2 before 3057 status");
+                collector.send_update(Update::self_update(entity, PersonalStatus { effects: current_mask, entries }));
+            }
             let levels = status.bad_status.active_levels();
             collector.send_update(Update::update_all(
                 entity,

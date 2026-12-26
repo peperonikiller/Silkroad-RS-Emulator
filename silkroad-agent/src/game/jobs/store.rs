@@ -9,15 +9,18 @@ use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::Arc;
 
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Career, sqlx::Error> {
-    let row: Option<(String, i16, i64, i16)> =
-        sqlx::query_as("SELECT alias, level, exp, rank FROM character_jobs WHERE character_id = $1")
+    let row: (Option<String>, i16, i64, i16, i16) =
+        sqlx::query_as("SELECT j.alias, COALESCE(j.level,1)::smallint, COALESCE(j.exp,0), COALESCE(j.rank,0)::smallint,
+                               c.specialty_boxes FROM characters c LEFT JOIN character_jobs j ON j.character_id = c.id
+                        WHERE c.id = $1")
             .bind(character as i32)
-            .fetch_optional(pool)
+            .fetch_one(pool)
             .await?;
-    let Some((alias, level, exp, rank)) = row else { return Ok(Career::default()) };
+    let (alias, level, exp, rank, boxes) = row;
     let invalid = |_| sqlx::Error::Decode(format!("invalid job data of character {character}").into());
     Ok(Career {
-        alias: Some(alias),
+        alias,
+        boxes: boxes.try_into().map_err(invalid)?,
         level: level.try_into().map_err(invalid)?,
         exp: exp.try_into().map_err(invalid)?,
         rank: rank.try_into().map_err(invalid)?,

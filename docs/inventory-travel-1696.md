@@ -10,6 +10,12 @@ The agent requires a living, fully spawned player with an available inventory an
 
 Run the `gold_drop` tests with `--include-ignored` against a disposable `SILKROAD_TEST_DATABASE_URL`. The database test checks saved balances, a competing trade, stale amounts, wrong ownership and a forced failure. Live verification is pending. Start with 1,000 gold on a disposable character, cancel at the warning, then confirm 250. Expect 750 left and one pile worth 250. Let a second player pick it up once, reconnect both and check totals. Repeat with insufficient funds, and confirm that cancelling and refusing a drop both leave the wallet unchanged.
 
+## Picking up a stack
+
+The agent fills compatible partial stacks in ascending slot order before using a free bag slot. This order is a local choice. Each changed slot gets one `B034/06` with its final count. Stacks with a different assimilation value stay separate.
+
+With no free slots and two stacks of 48 and 47 out of 50, try to pick up six matching items. The drop should stay on the ground and both counts should remain unchanged. Pick up five instead and check for two stacks of 50. Reconnect and check both counts. The automated test is `pickup_uses_combined_space_or_changes_nothing`. Live iSRO 1.696 and Rust checks are pending.
+
 ## Dropping a bag item
 
 In the [reviewed 1.696 build](official-request-review.md), the inventory dispatcher at `00876440` routes operation 7 to `0087674B`. The drop warnings are referenced at `00863D80` and `00863DFD`. The request carries only the inventory slot (`7034 07 slot`). Success returns `B034 01 07 slot`. A confirmed drop here moves the complete stack. The conservative public-drop rule uses zero-based item columns 20 and 21 equal to 3 and 1 respectively. Other disposal modes, quest objects and equipped slots are excluded.

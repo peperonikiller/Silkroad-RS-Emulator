@@ -2,7 +2,7 @@
 
 Switch: `item-extras` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply and the NPC menu looks as before.
 
-A player trades a coupon for an item at Magic POP Guide Gori (`NPC_CH_GACHA_OPERATOR`). It needs no migration. It has not been tested with the official client or against a database yet. The second half of this page describes the gemstone window (`758A`, `758B`), which is not built.
+A player trades a coupon for an item at Magic POP Guide Gori (`NPC_CH_GACHA_OPERATOR`). It needs no migration. The second half of this page describes the gemstone window (`758A`, `758B`), which is not built.
 
 ## Messages
 
@@ -56,6 +56,14 @@ The column names are inferred from the values and from how the client uses them.
 | Stats of new equipment | The lowest, as for equipment from a merchant |
 | Assimilation of new stones | Rolled as for every new stone |
 | Error for a wrong request | `183E` |
+
+## Coupon persistence check
+
+Both placing equipment and filling a stack first change a preview of the bag. The exchange records the final destination with `put_item_at` so checkout checks the original destination and writes the reward in the same transaction as the coupon. A gain message alone cannot save the reward.
+
+In official 1.696 on a disposable server, choose **Exchange items** at Gori. Exchange one Weapon Elixir Coupon (item 39576), then use **Exchange All** on the remaining two. Starting with two of each possible reward, the two stacks should total seven. The split varies with the draw. Exchange a 9th Grade Weapon Coupon for Sinnok’s Bow. Reconnect and verify both stacks, the +7 bow, the spent coupons and unchanged gold.
+
+The local PostgreSQL check also forced the coupon update to fail. Neither stack changed and all three coupons remained. After removing the fault, closing and reopening the window allowed a successful retry.
 
 ## Gemstone window, not built
 

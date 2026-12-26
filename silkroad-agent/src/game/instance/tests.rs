@@ -206,6 +206,85 @@ fn refused(peer: &DetachedPeer) -> Option<u16> {
 }
 
 #[test]
+fn nostrum_permission_follows_character_and_copy_lifetime() {
+    let mut game = Game::new();
+    let (player, _peer) = game.join(1, 75);
+    let copy = game.enter(player, SOLO);
+    let place = *game.app.world().get::<Position>(player).unwrap();
+    let mut worlds = game.app.world_mut().resource_mut::<Instances>();
+    let end = worlds.copies[&copy].closes_at;
+    assert!(!worlds.allows_nostrum(&town(), 1, Duration::ZERO));
+    assert!(!worlds.allows_nostrum(&place, 2, Duration::ZERO));
+    assert!(worlds.allows_nostrum(&place, 1, Duration::ZERO));
+    assert!(!worlds.allows_nostrum(&place, 1, end));
+    worlds.copies.get_mut(&copy).unwrap().stage = Stage::Over;
+    assert!(!worlds.allows_nostrum(&place, 1, Duration::ZERO));
+    worlds.copies.remove(&copy);
+    assert!(!worlds.allows_nostrum(&place, 1, Duration::ZERO));
+}
+
+#[test]
+#[ignore = "requires local 1.696 Media.pk2"]
+fn battle_nostrum_only_restores_both_bars_in_the_admitted_copy() {
+    use crate::comp::{exp::SP, gold::GoldPouch, player::Buffed, status::ActiveStatusEffects, Mana};
+    use crate::game::inventory;
+    use crate::world::WorldData;
+    use silkroad_game_base::{Item, ItemTypeData};
+    use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
+
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let reference = WorldData::items().find_id(39746).unwrap();
+    assert_eq!(reference.params, [0, 70, 0, 70]);
+    let mut game = Game::new();
+    game.app.init_resource::<Time>()
+        .init_resource::<crate::ext::ActionIdCounter>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
+        .init_resource::<crate::persistence::VitalWrites>()
+        .init_resource::<inventory::checkout::Pending>()
+        .add_message::<PlayerInputEvent<ItemUseRequest>>()
+        .add_systems(Update, inventory::handle_item_use_input);
+    let (a, peer) = game.join(1, 75);
+    let slot = game.app.world().get::<PlayerInventory>(a).unwrap().slot_from_raw(17).unwrap();
+    game.change(a, |e| {
+        e.insert((Mana::with_max(200), ActiveStatusEffects::default(), Agent::default(),
+            SP::new(0), Buffed::default(), GoldPouch::new(0)));
+        e.get_mut::<Health>().unwrap().current_health = 10;
+        e.get_mut::<Mana>().unwrap().current_mana = 90;
+        e.get_mut::<PlayerInventory>().unwrap().set_item(slot, Item {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None,
+            type_data: ItemTypeData::Consumable { amount: 2 },
+        }).unwrap();
+    });
+    let state = |g: &Game| {
+        let world = g.app.world();
+        (world.get::<Health>(a).unwrap().current_health, world.get::<Mana>(a).unwrap().current_mana,
+            world.get::<PlayerInventory>(a).unwrap().get_item_at(slot).unwrap().stack_size())
+    };
+    let request = || ItemUseRequest { slot: 17, type_id: [0x31, 12, 1, 13], extra: vec![] };
+    game.send(a, request());
+    assert!(matches!(sent::<ItemUseResponse>(&peer).as_slice(), [ItemUseResponse::Failure { .. }]));
+    assert_eq!(state(&game), (10, 90, 2));
+    game.enter(a, SOLO);
+    for bad in [ItemUseRequest { type_id: [0x30, 12, 1, 3], ..request() },
+                ItemUseRequest { extra: vec![1], ..request() }] {
+        game.send(a, bad);
+        assert!(matches!(sent::<ItemUseResponse>(&peer).as_slice(), [ItemUseResponse::Failure { .. }]));
+        assert_eq!(state(&game), (10, 90, 2));
+    }
+    game.send(a, request());
+    assert!(matches!(sent::<ItemUseResponse>(&peer).as_slice(), [
+        ItemUseResponse::Success { slot: 17, remaining_amount: 1, type_id: [0x31, 12, 1, 13] }
+    ]));
+    assert_eq!(state(&game), (80, 200, 1));
+    game.send(a, request());
+    assert!(matches!(sent::<ItemUseResponse>(&peer).as_slice(), [ItemUseResponse::Failure { .. }]));
+    assert_eq!(state(&game), (80, 200, 1));
+}
+
+#[test]
 fn one_player_enters_a_fresh_copy_and_returns_to_the_town() {
     let mut game = Game::new();
     let [(a, peer), (b, _pb)] = [1, 2].map(|id| game.join(id, 75));

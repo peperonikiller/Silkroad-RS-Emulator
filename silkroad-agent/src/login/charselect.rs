@@ -809,6 +809,9 @@ pub(crate) fn send_spawn(
             })
             .collect(),
     );
+    if let Some(career) = career {
+        spawn.specialty_bag = career.specialty_bag(user.job, character_data.skills.iter().copied());
+    }
     spawn.unknown_18 = guide_flags;
     spawn.unknown_21 |= event_flags;
     // DD88B6 sets the same 32-bit identifier checked by the party panel.

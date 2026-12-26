@@ -22,6 +22,8 @@ use crate::event::{ DamageHitInstance, DamageReceiveEvent, SkillDefinition};
 use crate::ext::{ActionIdCounter, Navmesh};
 use crate::game::combat_stats::compute_player_combat_stats;
 use crate::game::party::Parties;
+use crate::game::jobs::{sack, Career};
+use crate::comp::skill::SkillBook;
 use crate::game::quest::QuestPickup;
 use crate::game::recovery::Recovery;
 use crate::input::PlayerInputEvent;
@@ -178,6 +180,8 @@ pub(crate) fn pickup(
     mut target_query: Query<(&mut drop::Drop, &Position)>,
     mut parties: ResMut<Parties>,
     mut quest_pickups: MessageWriter<QuestPickup>,
+    learned: Query<(&Career, &SkillBook)>,
+    mut sacks: Option<ResMut<sack::Pending>>,
     mut writes: ResMut<crate::persistence::ProgressionWrites>,
     mut vitals: ResMut<crate::persistence::VitalWrites>,
     tasks: Res<crate::tasks::TaskCreator>,
@@ -208,7 +212,7 @@ pub(crate) fn pickup(
             };
 
             pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
-            let Ok((player, _, stands, _, mut inventory, mut gold, identity)) = players.get_mut(entity) else { continue };
+            let Ok((player, _, stands, health, mut inventory, mut gold, identity)) = players.get_mut(entity) else { continue };
             if drop.claimed || inventory.busy() || stands.copy_number() != position.copy_number() {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                 continue;
@@ -226,6 +230,44 @@ pub(crate) fn pickup(
                 continue;
             }
 
+            if drop.item.reference.common.ref_id == sack::SPECIAL_BOX {
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
+                let shared = drop.shared_party.filter(|&party| parties.active_loot_party(party));
+                if health.is_dead() || player.character.state != SpawningState::Finished
+                    || shared.is_some_and(|party| parties.loot_party(entity) != Some(party))
+                {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+                    continue;
+                }
+                let Some(pending) = sacks.as_deref_mut() else {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::RequiresSpecialtyBag));
+                    continue;
+                };
+                if pending.dropping(entity) {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
+                let change = match sack::Pickup::new(
+                    entity, pickup.parameter.target, player, learned.get(entity).ok(), drop.item.stack_size(),
+                ) {
+                    Ok(change) => change,
+                    Err(error) => {
+                        client.send(InventoryOperationResult::Failure(error));
+                        continue;
+                    },
+                };
+                let work = change.save((**pool).clone());
+                let Some(result) = writes.enqueue_wallet(&mut vitals, &tasks, player.user.id, player.character.id, work) else {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                };
+                inventory.quest_pending = true;
+                drop.claimed = true;
+                pending.push(change, result);
+                continue;
+            }
             if crate::game::companions::is_trade_goods(drop.item.reference) {
                 // Only a transport carries goods. It answers in the next frame.
                 cmd.entity(entity).try_insert(crate::game::companions::raid::GoodsWanted(pickup.parameter.target));

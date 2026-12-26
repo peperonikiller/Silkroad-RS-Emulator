@@ -16,6 +16,7 @@ pub(crate) struct BlueBonuses {
     pub evade_critical: u16,
     pub evade_block: u16,
     pub unique_damage_pct: u16,
+    pub repair_invalid: bool,
     durability_pct: u16,
     loss_pct: u16,
     resist: [u16; 25],
@@ -53,6 +54,11 @@ impl BlueBonuses {
         use BadStatusType::*;
         for &entry in magic {
             let Some(def) = catalog.resolve(entry) else { continue };
+            if def.code == "MATTR_NOT_REPARABLE" {
+                // This is a flag. The 1.696 tooltip gives a fixed +400%, once per item.
+                self.repair_invalid = true;
+                continue;
+            }
             let Ok(value) = u16::try_from(entry >> 32) else {
                 continue;
             };
@@ -100,7 +106,8 @@ impl BlueBonuses {
         if base <= 1 {
             return base;
         }
-        let pct = 100 + u64::from(self.durability_pct) - u64::from(self.loss_pct.min(50));
+        let bonus = if self.repair_invalid { 400 } else { 0 };
+        let pct = 100 + bonus + u64::from(self.durability_pct) - u64::from(self.loss_pct.min(50));
         (u64::from(base) * pct / 100).clamp(2, u64::from(u32::MAX)) as u32
     }
 }
