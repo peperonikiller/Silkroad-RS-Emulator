@@ -149,14 +149,42 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     if length < 1.0 || length > 3840.0 || range == 0 {
         return None;
     }
-    let end = start + delta * (f32::from(range) / length).min(1.0);
-    if region.is_dungeon() {
+    dash(pos, start + delta * (f32::from(range) / length).min(1.0), nav)
+}
+
+/// Where a straight dash to this point ends, if nothing is in the way.
+fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+    if pos.location().region().is_dungeon() {
         return nav.walk(pos, end, |_| true).map(|height| end.with_y(height));
     }
-    if !nav.clear_segment(start, end, |_| true) {
+    if !nav.clear_segment(pos.location(), end, |_| true) {
         return None;
     }
     Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
+}
+
+/// The charge of the warrior (`tel3`) ends this far from its target.
+const CHARGE_GAP: f32 = 20.0;
+
+/// Where the attacker stands after a charge. None without a charge, next to the
+/// target or with something in the way: then it is a plain blow.
+pub(super) fn charge(skill: &RefSkillData, from: &Position, to: &Position, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+    skill.params.iter().find(|param| matches!(param, SkillParam::Extension { tag, .. } if tag == "tel3"))?;
+    let start = from.location();
+    let delta = to.location().0 - start.0;
+    let length = delta.x.hypot(delta.y);
+    if length <= CHARGE_GAP + 1.0 || from.copy_number() != to.copy_number() {
+        return None;
+    }
+    dash(from, start + delta * ((length - CHARGE_GAP) / length), nav)
+}
+
+pub(super) fn skill_point(place: silkroad_game_base::GlobalPosition) -> SkillPoint {
+    let local = place.to_local();
+    SkillPoint {
+        region: local.0.id(), x: local.1.x.round() as i32,
+        y: local.1.y.round() as i32, z: local.1.z.round() as i32,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -626,11 +654,7 @@ pub(crate) fn handle_action(
                         } else {
                             position.move_to(dest);
                         }
-                        let local = dest.to_local();
-                        result = ActionType::Teleport { destination: SkillPoint {
-                            region: local.0.id(), x: local.1.x.round() as i32,
-                            y: local.1.y.round() as i32, z: local.1.z.round() as i32,
-                        }};
+                        result = ActionType::Teleport { destination: skill_point(dest) };
                     } else if !skill.is_grass_walk_speed_buff() {
                         if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
                             // Otherwise the next swing of a running attack would end hiding at once.

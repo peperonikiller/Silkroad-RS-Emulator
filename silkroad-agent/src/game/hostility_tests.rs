@@ -1,9 +1,7 @@
 use super::*;
-use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
 use crate::comp::{damage::DamageReceiver, monster::RandomStroll, player::StatPoints};
 use crate::event::{DamageHitInstance, EntityDeath, SkillDefinition};
-use crate::world::EntityLookup;
 use crate::game::{
     combat_stats::vital_limits,
     damage::{attack_player, handle_damage},
@@ -363,4 +361,52 @@ fn a_mask_of_horror_stuns_only_attackers_who_are_close() {
     let other = field.mob(13, 40.);
     field.hit(other, warlock, 10, skill(vec![]));
     assert!(!stunned(&mut field, other));
+}
+
+#[test]
+fn a_scorned_player_turns_to_the_rogue() {
+    use crate::{agent::goal::AgentGoal, config::GameConfig, game::free_pvp::FreePvp};
+    let mut field = Ground::new();
+    let mut config = GameConfig::default();
+    config.systems.free_pvp = true;
+    field.0.insert_resource(config).add_systems(Update, scorned);
+    let [rogue, victim, friend] = [(1, 0.), (2, 50.), (3, 60.)].map(|(uid, x)| field.player(uid, x));
+    for (team, who) in [(1, rogue), (2, victim), (1, friend)] {
+        field.0.world_mut().entity_mut(who.0).insert(FreePvp::in_team(team));
+    }
+    let scorn = skill(vec![
+        SkillParam::Duration(9_000), ext("hitm", &[]),
+        SkillParam::Linked { level: 16, distance: std::num::NonZeroU32::new(200), max_links: 1, damage_share: true },
+    ]);
+    assert!(crate::game::status::is_timed_curse(scorn));
+    let aim = |field: &mut Ground, at: EntityReference| {
+        field.0.world_mut().get_mut::<GoalTracker>(victim.0).unwrap().switch_goal(AgentGoal::attacking(at.0));
+        field.0.update();
+        field.chases(victim)
+    };
+    assert_eq!(aim(&mut field, friend), Some(friend.0));
+    field.status(victim).add_curse(build_skill_buff(scorn, 9, 1_000, 0), 1);
+    assert_eq!(aim(&mut field, friend), Some(rogue.0));
+    // Too far apart: the scorn is over and stays over.
+    *field.0.world_mut().get_mut::<Position>(rogue.0).unwrap() = Ground::at(400.);
+    assert_eq!(aim(&mut field, friend), Some(friend.0));
+    assert!(field.status(victim).scorn().is_none() && field.status(victim).buffs.is_empty());
+}
+
+#[test]
+fn a_charge_carries_the_warrior_to_the_target() {
+    let mut field = Ground::new();
+    let warrior = field.player(1, 0.);
+    let mob = field.mob(11, 200.);
+    let charge = skill(vec![ext("tel3", &[500, 250])]);
+    let x = |field: &Ground| field.0.world().get::<Position>(warrior.0).unwrap().position().0.x - 10_000.;
+    field.hit(warrior, mob, 10, skill(vec![]));
+    assert_eq!(x(&field), 0.);
+    field.hit(warrior, mob, 10, charge);
+    assert!((x(&field) - 180.).abs() < 0.5, "{}", x(&field));
+    assert!(field.0.world().get::<Position>(warrior.0).unwrap().dashed());
+    // Already there: a plain blow.
+    field.hit(warrior, mob, 10, charge);
+    assert!((x(&field) - 180.).abs() < 0.5);
+    assert_eq!(health(&field, mob), 970);
 }

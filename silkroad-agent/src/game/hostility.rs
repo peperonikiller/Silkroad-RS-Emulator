@@ -4,18 +4,19 @@
 //! The client prints these numbers, see "Hostility and heals" in docs/skill-parity.md.
 use super::action::{afflict, debuff_threat};
 use crate::{
-    agent::{state::Dead, AgentSet},
+    agent::{goal::{AgentGoal, GoalTracker}, state::Dead, AgentSet},
     comp::{monster::Monster, player::Player, pos::Position, status::ActiveStatusEffects, EntityReference, GameEntity, Health},
     event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition},
     ext::{ActionIdCounter, Navmesh},
     game::{free_pvp::Fighters, recovery::Recovery, training::Extra},
-    sync::SynchronizationCollector,
-    world::{monster_data::is_town, WorldData},
+    sync::{SynchronizationCollector, Update},
+    world::{monster_data::is_town, EntityLookup, WorldData},
 };
 use bevy::prelude::*;
 use rand::RngExt;
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
 use silkroad_definitions::rarity::EntityRarityType;
+use silkroad_protocol::world::SingleBuffRemoved;
 use silkroad_game_base::{balance::{TRAP_FUSES_MS, TRAP_MOST_OF_A_PLAYER_PCT}, BadStatusType};
 
 /// Bits of the last number of `efr`: whom an area reaches.
@@ -189,8 +190,35 @@ fn strike(
 pub(super) fn install(app: &mut App) {
     app.add_message::<Strike>().add_systems(
         Update,
-        (strike, explode).chain().after(super::action::handle_action).after(AgentSet::Transition).before(AgentSet::Execute),
+        (strike, explode, scorned).chain().after(super::action::handle_action).after(AgentSet::Transition).before(AgentSet::Execute),
     );
+}
+
+/// Whoever was scorned attacks nobody but the rogue, until it wears off or the
+/// two are too far apart. Orders for another target turn back to the rogue.
+#[allow(clippy::type_complexity)]
+fn scorned(
+    mut players: Query<(Entity, &mut ActiveStatusEffects, &mut GoalTracker), (With<Player>, Without<Dead>, Without<Recovery>)>,
+    places: Query<&Position, Without<Dead>>,
+    lookup: Res<EntityLookup>,
+    fighters: Fighters,
+    collector: Res<SynchronizationCollector>,
+) {
+    for (player, mut status, mut goal) in &mut players {
+        let Some((token, source, reach)) = status.scorn() else { continue };
+        let rogue = lookup.get_entity_for_id(source).filter(|&rogue| {
+            let (Ok(here), Ok(there)) = (places.get(player), places.get(rogue)) else { return false };
+            fighters.allowed(player, rogue) && here.copy_number() == there.copy_number() && here.distance_to(there) <= reach.powi(2)
+        });
+        let Some(rogue) = rogue else {
+            status.end_curse(token);
+            collector.send_update(Update::update_all(player, SingleBuffRemoved { count: 1, token }));
+            continue;
+        };
+        if goal.attack_target().is_some_and(|target| target != rogue) {
+            goal.switch_goal(AgentGoal::attacking(rogue));
+        }
+    }
 }
 
 /// A Bloody Trap (`tb`): a mask, a chance, a level and the damage.

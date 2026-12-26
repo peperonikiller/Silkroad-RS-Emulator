@@ -310,6 +310,10 @@ pub enum ActionType {
     Attack { damage: DamageContent },
     #[silkroad(value = 8)]
     Teleport { destination: SkillPoint },
+    /// The client reads this byte as flags (00A211A0): 1 brings a blow, 8 a place
+    /// to dash to, in this order. The charge of the warrior has both.
+    #[silkroad(value = 9)]
+    Charge { damage: DamageContent, destination: SkillPoint },
 }
 
 #[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Debug)]

@@ -291,7 +291,7 @@ pub(crate) fn without_unseen(
         if unseen(*target) {
             return None;
         }
-        if let ActionType::Attack { damage } = kind {
+        if let ActionType::Attack { damage } | ActionType::Charge { damage, .. } = kind {
             damage.entities.retain(|part| !unseen(part.target));
         }
     }
