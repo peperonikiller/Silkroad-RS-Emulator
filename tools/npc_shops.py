@@ -87,6 +87,10 @@ def stores(directory):
                     payments = [(0, price)]
                 if (item[10] not in ("1", "3") and not fellow and not transport) or any(key < 0 or value <= 0 for key, value in payments):
                     currency = -1
+                # Official 1.696 leaves Jinjin's fourth Alchemy row empty.
+                # Keep the price and slot in the shared index, but disable the offer.
+                if (npc, index, int(good[4]), int(item[1])) == (2008, 2, 18, 44094):
+                    currency = -1
                 # In this catalog every enabled one-unit consumable has Data=0.
                 # A fixed Data=1 would require a separate delivery flag in both clients.
                 if currency >= 0 and item[10] == "3" and int(part[6]) == 1:
