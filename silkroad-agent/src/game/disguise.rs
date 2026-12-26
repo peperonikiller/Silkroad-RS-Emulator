@@ -4,12 +4,12 @@
 //!
 //! A buff with `msch` carries each of them. Its end is the end of the look: the
 //! client goes back by itself when B072 takes the buff away (00A22884).
-use super::{arena::Contestant, free_pvp::FreePvp, jobs::Dress, recovery::Recovery, status::build_skill_buff, toggles};
+use super::{arena::Contestant, free_pvp::FreePvp, jobs::Dress, recovery::Recovery, status::build_skill_buff, stealth::Sight, toggles};
 use crate::{
     agent::state::Dead,
     comp::{
         exp::Leveled, inventory::PlayerInventory, monster::Monster, net::Client, player::Player,
-        status::{ActiveSkillBuff, ActiveStatusEffects, Origin},
+        status::{ActiveSkillBuff, ActiveStatusEffects, Origin}, visibility::Visibility,
         EntityReference, GameEntity,
     },
     event::{DamageOrigin, DamageReceiveEvent},
@@ -23,7 +23,7 @@ use silkroad_definitions::{
     rarity::EntityRarityType,
     type_id::{ObjectItem, ObjectSummon, ObjectType},
 };
-use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_game_base::{Item, ItemTypeData, SpawningState};
 use silkroad_protocol::{
     combat::PerformActionError as Error,
     world::{CopiedBody, JobType, Look, LookChanged},
@@ -384,8 +384,33 @@ fn finish(
     }
 }
 
+/// A viewer on a loading screen gets no `3207`. A look from before their spawn
+/// message is in it, and one from after it comes here. The client ignores a look
+/// that it already shows (009D99C5).
+fn catch_up(
+    mut loading: Local<HashSet<Entity>>,
+    viewers: Query<(Entity, &Client, &Player, &Visibility, Has<Recovery>)>,
+    disguised: Query<(&GameEntity, &Disguise, &ActiveStatusEffects)>,
+    sight: Sight,
+) {
+    loading.retain(|&viewer| viewers.contains(viewer));
+    for (viewer, client, player, view, travels) in &viewers {
+        if travels || player.character.state != SpawningState::Finished {
+            loading.insert(viewer);
+        } else if loading.remove(&viewer) {
+            for near in &view.entities_in_radius {
+                let Ok((identity, disguise, status)) = disguised.get(near.0) else { continue };
+                if let Some(look) = disguise.shown(Some(status)).filter(|_| *identity == near.1 && sight.can_see(viewer, near.0)) {
+                    client.send(LookChanged { entity: identity.unique_id, look });
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn install(app: &mut App) {
     app.add_message::<Finished>()
+        .add_systems(Update, catch_up)
         .add_systems(Update, (finish, copy, collect).chain().after(super::damage::handle_damage).after(super::action::handle_action));
 }
 

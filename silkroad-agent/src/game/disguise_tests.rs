@@ -21,7 +21,7 @@ fn field() -> App {
     let mut app = App::new();
     app.init_resource::<Time>().init_resource::<ActionIdCounter>().init_resource::<SynchronizationCollector>()
         .add_message::<DamageReceiveEvent>().add_message::<Finished>()
-        .add_systems(Update, (finish, copy, collect).chain())
+        .add_systems(Update, (finish, copy, collect, catch_up).chain())
         .add_systems(PostUpdate, crate::sync::synchronize_updates);
     app
 }
@@ -91,6 +91,31 @@ fn an_essence_tells_the_buff_and_then_the_look() {
     // The own client gets its remaining buffs anew when it has loaded.
     assert!(peer.sent().is_none());
     assert_eq!((buffs(&app, player), shown(&app, player)), (0, None));
+}
+
+#[test]
+fn a_viewer_on_a_loading_screen_gets_the_look_afterwards() {
+    let mut app = field();
+    let ((player, _own), (viewer, peer)) = (join(&mut app, 1), join(&mut app, 2));
+    let seen = |uid, entity| EntityReference(entity, GameEntity { unique_id: uid, ref_id: 1900 + uid });
+    app.world_mut().get_mut::<Visibility>(viewer).unwrap().entities_in_radius.insert(seen(1, player));
+    app.world_mut().get_mut::<Visibility>(player).unwrap().entities_in_radius.insert(seen(2, viewer));
+    let mut state = |app: &mut App, state| {
+        app.world_mut().get_mut::<Player>(viewer).unwrap().character.state = state;
+        app.update();
+        std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.as_packet::<LookChanged>().map(|change| change.look.model)).collect::<Vec<_>>()
+    };
+    assert!(state(&mut app, SpawningState::Loading).is_empty());
+    wear(&mut app, player, 1, 1933);
+    assert!(state(&mut app, SpawningState::Loading).is_empty());
+    assert_eq!(state(&mut app, SpawningState::Finished), [1933]);
+    assert!(state(&mut app, SpawningState::Finished).is_empty(), "once");
+    // A look that is over by then never comes, and one afterwards comes at once.
+    state(&mut app, SpawningState::Loading);
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.clear();
+    assert!(state(&mut app, SpawningState::Finished).is_empty());
+    wear(&mut app, player, 1, 1933);
+    assert_eq!(state(&mut app, SpawningState::Finished), [1933]);
 }
 
 #[test]
