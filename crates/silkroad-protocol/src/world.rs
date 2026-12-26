@@ -237,6 +237,10 @@ static TRADER_REFS: std::sync::OnceLock<std::collections::HashSet<u32>> = std::s
 pub const SURVIVAL_MANAGER_REF: u32 = 41224;
 /// The buildings in front of the Egypt temple. The reader compares their names (`00DC6BA4`, `00DC6BD9`).
 pub const TEMPLE_GATES: [u32; 2] = [26993, 26994];
+/// The building in front of the Pharaoh's Tomb, the only one with this block (`00DC6A3F`).
+pub const TOMB_GATE_BUILDING: u32 = 25593;
+/// The client keeps the numbers in an array of this size.
+pub const MAX_TOMB_ENTRIES: usize = 5;
 
 pub fn register_trader_refs<'a>(models: impl Iterator<Item = (u32, &'a str)>) {
     TRADER_REFS.get_or_init(|| models.filter(|(_, name)| is_specialty_trader(name)).map(|(id, _)| id).collect());
@@ -300,6 +304,8 @@ pub struct TargetSuccessData {
     gate_menu: Option<(u64, Option<u16>)>,
     /// Traders with hunters, and thieves, behind one of the `TEMPLE_GATES`.
     gate_crowd: Option<(u16, u16)>,
+    /// For each way of the `TOMB_GATE_BUILDING` the entries that are left. The client adds both numbers.
+    tomb_entries: Option<Vec<(u8, u8)>>,
     /// Players have just the menu. Transports also have a health prefix.
     interaction_menu: Option<u64>,
 }
@@ -380,6 +386,22 @@ impl TargetSuccessData {
     pub fn gate_menu(&self) -> Option<(u64, Option<u16>)> {
         self.gate_menu
     }
+
+    pub fn tomb_entries(&self) -> Option<&[(u8, u8)]> {
+        self.tomb_entries.as_deref()
+    }
+}
+
+fn check_tomb_entries(length: usize) -> Result<(), SerializationError> {
+    if length > MAX_TOMB_ENTRIES {
+        return Err(SerializationError::LengthOutOfRange {
+            field: "tomb entries",
+            actual: length,
+            maximum: MAX_TOMB_ENTRIES as u64,
+            width: 1,
+        });
+    }
+    Ok(())
 }
 
 impl ByteSize for TargetSuccessData {
@@ -391,6 +413,7 @@ impl ByteSize for TargetSuccessData {
             + self.npc_data.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.standard_npc_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.gate_crowd.map_or(0, |_| 4)
+            + self.tomb_entries.as_ref().map_or(0, |entries| 1 + 2 * entries.len())
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
             + self.interaction_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
     }
@@ -445,6 +468,22 @@ impl Serialize for TargetSuccessData {
                         condition: crowd_expected,
                         present: self.gate_crowd.is_some(),
                     });
+                }
+                let entries_expected = ref_id == Some(TOMB_GATE_BUILDING);
+                if self.tomb_entries.is_some() != entries_expected {
+                    return Err(SerializationError::ConditionalPresenceMismatch {
+                        field: "tomb_entries",
+                        condition: entries_expected,
+                        present: self.tomb_entries.is_some(),
+                    });
+                }
+                if let Some(entries) = &self.tomb_entries {
+                    check_tomb_entries(entries.len())?;
+                    (entries.len() as u8).write_to(writer, ctx)?;
+                    for (free, bought) in entries {
+                        free.write_to(writer, ctx)?;
+                        bought.write_to(writer, ctx)?;
+                    }
                 }
                 if let Some((traders, thieves)) = self.gate_crowd {
                     traders.write_to(writer, ctx)?;
@@ -501,6 +540,7 @@ impl Deserialize for TargetSuccessData {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         };
         match kind {
@@ -512,6 +552,15 @@ impl Deserialize for TargetSuccessData {
             WireEntityKind::TeleportGate { has_tax } => {
                 if TEMPLE_GATES.contains(&record.ref_id) {
                     result.gate_crowd = Some((u16::read_from(reader, ctx)?, u16::read_from(reader, ctx)?));
+                }
+                if record.ref_id == TOMB_GATE_BUILDING {
+                    let count = usize::from(u8::read_from(reader, ctx)?);
+                    check_tomb_entries(count)?;
+                    let mut entries = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        entries.push((u8::read_from(reader, ctx)?, u8::read_from(reader, ctx)?));
+                    }
+                    result.tomb_entries = Some(entries);
                 }
                 let menu = u64::read_from(reader, ctx)?;
                 let tax = if has_tax { Some(u16::read_from(reader, ctx)?) } else { None };
@@ -559,6 +608,7 @@ impl TargetEntityResult {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: Some(0),
         })
     }
@@ -578,6 +628,7 @@ impl TargetEntityResult {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         })
     }
@@ -594,6 +645,7 @@ impl TargetEntityResult {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         })
     }
@@ -619,6 +671,7 @@ impl TargetEntityResult {
             standard_npc_menu: Some(menu),
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         })
     }
@@ -638,6 +691,15 @@ impl TargetEntityResult {
         self
     }
 
+    /// The building in front of the Pharaoh's Tomb shows the entries that are left for each of its ways:
+    /// the free ones, and those from tickets (inferred). At most `MAX_TOMB_ENTRIES`.
+    pub fn with_tomb_entries(mut self, entries: Vec<(u8, u8)>) -> Self {
+        if let Self::Success(data) = &mut self {
+            data.tomb_entries = Some(entries);
+        }
+        self
+    }
+
     pub fn success_teleport_gate(unique_id: u32, menu: u64, tax: Option<u16>) -> Self {
         Self::Success(TargetSuccessData {
             unique_id,
@@ -647,6 +709,7 @@ impl TargetEntityResult {
             standard_npc_menu: None,
             gate_menu: Some((menu, tax)),
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         })
     }
@@ -1727,6 +1790,7 @@ mod tests {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
@@ -1784,6 +1848,7 @@ mod tests {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
@@ -1981,6 +2046,38 @@ mod tests {
     }
 
     #[test]
+    fn the_tomb_has_its_entries_in_front_of_the_menu() {
+        let context = SerdeContext::default();
+        let kind = WireEntityKind::TeleportGate { has_tax: false };
+        WireEntityCatalog::install(&context).record_spawn(42, TOMB_GATE_BUILDING, kind);
+        let gate = |entries: Vec<(u8, u8)>| {
+            TargetEntityResult::success_teleport_gate(42, 0x0101, None).with_tomb_entries(entries)
+        };
+        let menu = [1, 1, 0, 0, 0, 0, 0, 0];
+        for (entries, block) in [(vec![], &[0][..]), (vec![(2, 0), (1, 0), (0, 3)], &[3, 2, 0, 1, 0, 0, 3])] {
+            let result = gate(entries.clone());
+            let mut bytes = BytesMut::new();
+            result.write_to(&mut bytes, &context).unwrap();
+            assert_eq!(bytes.as_ref(), [&[1, 42, 0, 0, 0], block, &menu[..]].concat());
+            assert_eq!(result.byte_size(), bytes.len());
+            let mut rest = &bytes[..];
+            let TargetEntityResult::Success(read) = TargetEntityResult::read_from(&mut rest, &context).unwrap() else {
+                panic!("a gate answers with a success");
+            };
+            assert!(rest.is_empty());
+            assert_eq!((read.tomb_entries(), read.gate_menu()), (Some(&entries[..]), Some((0x0101, None))));
+        }
+        // The client has room for five, and no other building has the block.
+        assert!(gate(vec![(1, 0); 5]).write_to(&mut BytesMut::new(), &context).is_ok());
+        assert!(gate(vec![(1, 0); 6]).write_to(&mut BytesMut::new(), &context).is_err());
+        let six = [&[1, 42, 0, 0, 0, 6][..], &[0; 20]].concat();
+        assert!(TargetEntityResult::read_from(&mut &six[..], &context).is_err());
+        let plain = TargetEntityResult::success_teleport_gate(42, 0x0101, None);
+        assert!(plain.write_to(&mut BytesMut::new(), &context).is_err());
+        assert!(gate(vec![]).write_to(&mut BytesMut::new(), &context_with(42, kind)).is_err());
+    }
+
+    #[test]
     fn unknown_ids_fail_before_serialization_guesses_a_layout() {
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context);
@@ -1998,6 +2095,7 @@ mod tests {
             standard_npc_menu: None,
             gate_menu: None,
             gate_crowd: None,
+            tomb_entries: None,
             interaction_menu: None,
         };
         let mut bytes = BytesMut::new();

@@ -10,10 +10,27 @@ The area `Pharaoh` must be 1 in `configs/cluster/region_bind_assoc.toml`. The sh
 | --- | --- | --- | --- | --- |
 | `705A` | client | u32 building, u8 2, u32 gate 165 to 167 | read, the ordinary travel request | known before |
 | `B05A` | server | 1; or 2, u16 code | read | known before |
+| `B045` | server | For building 25593 only: u8 1, u32 building, u8 count, count times (u8, u8), u64 menu. No tax | read, see [below](#the-entries-in-the-menu) | `00DC6A3F` to `00DC6B8A` |
 | `300C` | server, unasked | u16 `0C1B`, u16 world 57 to 59 | read. "Party master chooses %s difficulty." The client looks up the name of the world | `00DA089E` |
 | `300C` | server, unasked | u16 `0C1A`, u8 minutes | read, see [dungeon calls](dungeon-calls.md) | `00D9E880` |
 
 Codes in `B05A` (hexadecimal): `1C2A` no party, `1C28` the leader has not entered or chose another depth, `1C27` no entry left today, `1C2C` level, `1C25` full, `1C45` the copy closed, `0004` too far from the building.
+
+## The entries in the menu
+
+The reader of `B045` (`00DC6520`) compares the name of the building with `STORE_TOMB_GATE_IN`. For this one building it reads a block in front of the menu, in the place where the temple gates have their two numbers.
+
+- **Read:** the count, then two bytes for each entry. The client adds the two into an array of five on its stack (`00DC6B2B`) and does not check the count. Then it copies the count and the five sums to `+42BC` of `019E25A0`. More than five would write behind the array, so the server refuses to send them.
+- **Read:** the window (`00D25F2E` and after) numbers its lines from 1. A line can be chosen only if the count is not 0 and reaches its number (`00D25FA1` to `00D25FC7`). Its text is "%s (%s : %d)" with "Remaining turns" and the sum. Without the block the client reads the menu as the count, and all depths are grey.
+- **Inferred:** the first number are the free entries and the second those from tickets. The server sends 0 for the second.
+
+The server sends three entries, for gates 165, 166 and 167: what this character has left today. They come from `character_dungeon_entries`, so the answer waits for the database:
+
+- Each click (`7045`) gets exactly one `B045`, in the order of the clicks. A new click before the answer refuses the old one first. Closing the window refuses it too.
+- The menu is sent only if the player is still there and near the building.
+- If the database fails, or needs more than 3 seconds (local choice), the answer is the ordinary refusal. The player can click again.
+
+A Rust client needs the shared crates of this revision. An older one misreads the `B045` of this building. Nothing else changes for it.
 
 ## What the game data says
 
@@ -91,10 +108,10 @@ Codes in `B05A` (hexadecimal): `1C2A` no party, `1C28` the leader has not entere
 
 ## Test with the official client
 
-1. Go to the building of the tomb in the Valley of Kings with one character at level 100 or more. Its menu lists the three depths. Without a party the entry is refused with a text.
+1. Go to the building of the tomb in the Valley of Kings with one character at level 100 or more. Its menu lists the three depths, each with "Remaining turns : 2". Double-click the building, and click it and at once another NPC. Every NPC must still answer. Without a party the entry is refused with a text.
 2. Form a party of two. The member tries first and is refused. The leader enters novice. The member reads "Party master chooses ... difficulty".
 3. The member tries expert and is refused, then enters novice. Both see each other and the same monsters.
-4. The member leaves through the gate next to the arrival and enters again. The third time on the same day is refused.
+4. The member leaves through the gate next to the arrival. The building now shows one turn less for this depth. The member enters again. The third time on the same day is refused.
 5. Take 540 without shared items. It is refused with a text. Share both, take it and kill the Sphinx.
 6. Reconnect inside. The character stands in front of the tomb.
 7. Set `minutes = 6` and restart. The warning comes at 5 minutes. At the end everybody is outside.

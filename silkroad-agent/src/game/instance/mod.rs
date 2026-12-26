@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod calls;
+mod clicks;
 mod data;
 mod door;
 mod entries;
@@ -31,6 +32,7 @@ mod apart_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use clicks::{refuse, TombClicks};
 pub(crate) use data::{separate_copy, DungeonConfig};
 pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
 
@@ -42,6 +44,8 @@ pub(super) fn install(app: &mut App) {
     let entered = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity || settings.systems.pharaoh_tomb;
     let calls = |settings: Res<GameConfig>| settings.systems.dungeon_calls;
     app.init_resource::<Instances>()
+        .init_resource::<clicks::Clicks>()
+        .add_systems(Update, clicks::answer_clicks.before(crate::game::target::player_update_target))
         .add_message::<PlayerInputEvent<CallListRequest>>()
         .add_message::<PlayerInputEvent<CallRequest>>()
         .add_message::<PlayerInputEvent<CallAnswer>>()

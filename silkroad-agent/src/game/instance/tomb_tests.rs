@@ -2,7 +2,12 @@
 use super::*;
 use crate::game::instance::tomb::{in_tomb, Tomb, DEPTHS, TOMB_GATE};
 use crate::game::recovery::ReturnGate;
+use crate::game::instance::clicks::Clicks;
+use crate::game::target::Target;
 use silkroad_definitions::Region;
+use silkroad_protocol::world::{
+    NpcTalkRequest, TargetEntity, TargetEntityResponse, TargetEntityResult, UnTargetEntity, TOMB_GATE_BUILDING,
+};
 
 const NOVICE: usize = 0;
 const EXPERT: usize = 1;
@@ -30,7 +35,7 @@ fn tomb_game() -> Game {
 
 fn build_gate(game: &mut Game) {
     let gate = ReturnGate { teleport_id: TOMB_GATE, has_tax: false };
-    let entity = game.app.world_mut().spawn((GameEntity { unique_id: GATE, ref_id: 25593 }, valley(), gate)).id();
+    let entity = game.app.world_mut().spawn((GameEntity { unique_id: GATE, ref_id: TOMB_GATE_BUILDING }, valley(), gate)).id();
     game.app.world_mut().resource_mut::<EntityLookup>().add_entity(GATE, entity);
 }
 
@@ -275,6 +280,158 @@ fn the_lifetime_has_a_limit() {
     assert!(read("[pharaoh-tomb]\nhours = 2").is_err());
 }
 
+/// The tomb with the system that answers a selection.
+fn click_game() -> Game {
+    use crate::game::target::player_update_target;
+    let mut game = tomb_game();
+    game.app
+        .add_message::<PlayerInputEvent<TargetEntity>>()
+        .add_message::<PlayerInputEvent<UnTargetEntity>>()
+        .add_message::<PlayerInputEvent<NpcTalkRequest>>()
+        .add_systems(Update, player_update_target);
+    game
+}
+
+fn click(game: &mut Game, player: Entity, unique_id: u32) {
+    game.app.world_mut().write_message(PlayerInputEvent::new(player, TargetEntity { unique_id }));
+}
+
+fn waiting(game: &Game) -> usize {
+    game.app.world().resource::<Clicks>().waiting()
+}
+
+fn read(game: &mut Game, player: Entity, left: [u8; 3]) {
+    let (reply, entries) = tokio::sync::oneshot::channel();
+    reply.send(Ok(left)).unwrap();
+    game.app.world_mut().resource_mut::<Clicks>().answer_for_test(player, entries);
+    game.app.update();
+}
+
+/// A question that the database never answers.
+fn stall(game: &mut Game, player: Entity) -> tokio::sync::oneshot::Sender<Result<[u8; 3], sqlx::Error>> {
+    let (reply, entries) = tokio::sync::oneshot::channel();
+    game.app.world_mut().resource_mut::<Clicks>().answer_for_test(player, entries);
+    reply
+}
+
+/// Every B045: the UID and the entries, or None for a refusal.
+fn shown(peer: &DetachedPeer) -> Vec<Option<Vec<(u8, u8)>>> {
+    sent::<TargetEntityResponse>(peer).into_iter().map(|reply| match reply.result {
+        TargetEntityResult::Success(gate) => Some(gate.tomb_entries().unwrap_or_default().to_vec()),
+        TargetEntityResult::Failure { .. } => None,
+    }).collect()
+}
+
+fn selected(game: &Game, player: Entity) -> Option<Entity> {
+    game.app.world().get::<Target>(player).map(Target::entity)
+}
+
+#[test]
+fn the_building_shows_everybody_their_own_entries() {
+    let mut game = click_game();
+    let [(leader, pl), (member, pm)] = join(&mut game);
+    click(&mut game, leader, GATE);
+    click(&mut game, member, GATE);
+    game.app.update();
+    assert_eq!((waiting(&game), shown(&pl).len(), selected(&game, leader)), (2, 0, None), "nothing before the numbers");
+    let member_read = stall(&mut game, member);
+    read(&mut game, leader, [1, 2, 0]);
+    assert_eq!(shown(&pm).len(), 0);
+    member_read.send(Ok([2, 2, 2])).unwrap();
+    game.app.update();
+    assert_eq!(shown(&pl), [Some(vec![(1, 0), (2, 0), (0, 0)])]);
+    assert_eq!(shown(&pm), [Some(vec![(2, 0); 3])]);
+    let gate = game.app.world().resource::<EntityLookup>().get_entity_for_id(GATE);
+    assert_eq!((selected(&game, leader), selected(&game, member), waiting(&game)), (gate, gate, 0));
+}
+
+#[test]
+fn a_lost_or_slow_database_refuses_the_click() {
+    let mut game = click_game();
+    let [(player, peer)] = join(&mut game);
+    // Nothing listens at the address of the tests.
+    click(&mut game, player, GATE);
+    for _ in 0..200 {
+        game.app.update();
+        if waiting(&game) == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!((shown(&peer), selected(&game, player)), (vec![None], None));
+    click(&mut game, player, GATE);
+    game.app.update();
+    let _reply = stall(&mut game, player);
+    game.step(2);
+    assert_eq!(waiting(&game), 1);
+    game.step(2);
+    assert_eq!((shown(&peer), waiting(&game), selected(&game, player)), (vec![None], 0, None));
+}
+
+#[test]
+fn whoever_walks_away_or_leaves_gets_no_menu() {
+    let mut game = click_game();
+    let [(walker, pw), (gone, pg)] = join(&mut game);
+    click(&mut game, walker, GATE);
+    click(&mut game, gone, GATE);
+    game.app.update();
+    game.change(walker, |player| { player.insert(town()); });
+    read(&mut game, walker, [2; 3]);
+    assert_eq!((shown(&pw), selected(&game, walker)), (vec![None], None));
+    game.app.world_mut().despawn(gone);
+    game.app.update();
+    assert_eq!((waiting(&game), shown(&pg).len()), (0, 0));
+}
+
+#[test]
+fn every_click_gets_one_answer_in_its_order() {
+    let mut game = click_game();
+    let [(player, peer)] = join(&mut game);
+    // Twice in one moment, and a third time later.
+    click(&mut game, player, GATE);
+    click(&mut game, player, GATE);
+    game.app.update();
+    let _reply = stall(&mut game, player);
+    click(&mut game, player, GATE);
+    game.app.update();
+    assert_eq!((shown(&peer), waiting(&game)), (vec![None, None], 1));
+    read(&mut game, player, [2, 1, 2]);
+    assert_eq!(shown(&peer), [Some(vec![(2, 0), (1, 0), (2, 0)])]);
+    game.app.update();
+    assert!(shown(&peer).is_empty());
+
+    // Something else is selected before the numbers are there.
+    let [(other, _po), (chosen, _pc)] = [2, 3].map(|id| {
+        let (friend, peer) = game.join(id, 105);
+        game.change(friend, |friend| { friend.insert(valley()); });
+        game.app.world_mut().resource_mut::<EntityLookup>().add_entity(id, friend);
+        (friend, peer)
+    });
+    assert_ne!(other, chosen);
+    click(&mut game, player, GATE);
+    game.app.update();
+    let _reply = stall(&mut game, player);
+    click(&mut game, player, 3);
+    game.app.update();
+    assert_eq!((shown(&peer), selected(&game, player), waiting(&game)), (vec![None, Some(vec![])], Some(chosen), 0));
+}
+
+#[test]
+fn closing_the_window_ends_the_question() {
+    let mut game = click_game();
+    let [(player, peer)] = join(&mut game);
+    for unique_id in [0, GATE] {
+        click(&mut game, player, GATE);
+        // The old window closes in the same moment in which the building is clicked.
+        game.app.world_mut().write_message(PlayerInputEvent::new(player, UnTargetEntity { unique_id }));
+        game.app.update();
+        let _reply = stall(&mut game, player);
+        assert_eq!((waiting(&game), shown(&peer).len()), (1, 0));
+        game.send(player, UnTargetEntity { unique_id });
+        assert_eq!((shown(&peer), waiting(&game), selected(&game, player)), (vec![None], 0, None));
+    }
+}
+
 /// Walks over the map as a player does, in steps of 5, and gives back what stays out of reach.
 fn unreached(
     navmesh: &Navmesh, start: silkroad_game_base::GlobalPosition, mut wanted: Vec<(u32, silkroad_game_base::GlobalPosition)>,
@@ -331,7 +488,8 @@ fn packed_tomb_agrees_with_the_client_data() {
     let navmesh = Navmesh::from(navmesh.unwrap());
     let npcs: NpcPositionList = silkroad_data::npc_pos::NpcPosition::from(&media).unwrap().into();
     let gate = WorldData::return_gates().find(|(gate, ..)| gate.ref_id == TOMB_GATE).expect("the gate has a building");
-    assert_eq!((gate.1.common.ref_id, gate.1.region.id()), (25593, 19019));
+    assert_eq!((gate.1.common.ref_id, gate.1.region.id()), (TOMB_GATE_BUILDING, 19019));
+    assert!(crate::game::recovery::available_return_point(TOMB_GATE, &navmesh).is_none());
     for arena in &DEPTHS {
         let depth = arena.tomb.as_ref().unwrap();
         let there = &WorldData::teleports()[&arena.gate];

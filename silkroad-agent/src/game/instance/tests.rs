@@ -782,7 +782,7 @@ async fn entries_are_counted_per_day_and_battlefield() {
         migration.replace("CREATE TABLE", "CREATE TEMP TABLE"),
     );
     sqlx::raw_sql(&tables).execute(&pool).await.unwrap();
-    use super::entries::{give_back, left, take};
+    use super::entries::{give_back, left, left_at, take};
     for expected in [true, true, false] {
         assert_eq!(take(&pool, 1, 228).await.unwrap(), expected);
     }
@@ -790,10 +790,16 @@ async fn entries_are_counted_per_day_and_battlefield() {
     assert_eq!(left(&pool, vec![1, 2, 3], 228).await.unwrap(), [(1, 0), (2, 1), (3, 2)].into());
     give_back(&pool, 1, 228).await.unwrap();
     assert!(take(&pool, 1, 228).await.unwrap() && !take(&pool, 1, 228).await.unwrap());
+    // The building of the tomb shows three depths at once, for each character on its own.
+    assert!(take(&pool, 1, 166).await.unwrap() && take(&pool, 2, 165).await.unwrap() && take(&pool, 2, 165).await.unwrap());
+    let tomb = [165, 166, 167];
+    assert_eq!(left_at(&pool, 1, tomb).await.unwrap(), [2, 1, 2]);
+    assert_eq!(left_at(&pool, 2, tomb).await.unwrap(), [0, 2, 2]);
     // A new day starts from zero, and an entry of yesterday is not given back.
     sqlx::query("UPDATE character_dungeon_entries SET day = day - 1").execute(&pool).await.unwrap();
     give_back(&pool, 1, 228).await.unwrap();
     assert_eq!(left(&pool, vec![1], 228).await.unwrap(), [(1, 2)].into());
+    assert_eq!(left_at(&pool, 2, tomb).await.unwrap(), [2, 2, 2]);
     assert!(take(&pool, 1, 228).await.unwrap() && take(&pool, 1, 228).await.unwrap());
     assert!(!take(&pool, 1, 228).await.unwrap());
 }

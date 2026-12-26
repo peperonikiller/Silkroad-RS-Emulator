@@ -369,7 +369,8 @@ mod tests {
         };
         let all = |systems: &SystemsConfig, on: bool| {
             let list = format!("{systems:?}");
-            assert_eq!((list.matches(": true").count(), list.matches(": false").count()), if on { (33, 0) } else { (0, 33) });
+            let (wanted, other) = if on { (": true", ": false") } else { (": false", ": true") };
+            assert!(list.contains(wanted) && !list.contains(other), "{list}");
         };
         all(&load("").unwrap(), true);
         all(&GameConfig::default().systems, true);
