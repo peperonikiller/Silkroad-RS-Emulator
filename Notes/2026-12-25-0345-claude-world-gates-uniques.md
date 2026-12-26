@@ -30,6 +30,7 @@ A dead player used scroll 3782 and nothing happened. The input filter in `input/
 - On top of `ca9c9a0` (PR 57). Agent, targeted: 268 passed, 0 failed, with the client data and a disposable database (gates, caves, uniques, logout, boosters, inventory, jobs, companions, crafting, events, login, party, spawning). The library tests of `silkroad-data` and `silkroad-protocol` passed.
 - All 64 migrations apply to an empty database.
 - Scenarios `-Closed` and `-MonsterSync`: passed. `-CityTravel` did not run, its `routes.csv` is not on this PC.
+- Again after merging main `cb3ff4c` (with #60): 1,042 regular tests, 136 opt-in tests, 19 control panel tests and all ten recovery scenarios passed.
 - With the last commit: 1,029 regular tests, 129 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed on `ca9c9a0`.
 - Official 1.696 clients on the local server, in a build together with the other open branches: "Not enough gold" at a gate, a gate on a horse, the ferry with a donkey, leaving refused during a fight, icons of the scrolls (also after a new sign-in and a gate), the second scroll refused, more experience and skill experience, the resurrection scroll refused while alive and working while dead with the last fix, a town gate refused with a transport.
 - Pending in the official client: the 60 seconds with trade goods, temple gates, notices of uniques, the returning generals. Rust client: not tested.
