@@ -212,10 +212,10 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     let mut price = item.reference.npc_sell_price
         .filter(|&value| value > 0)
         .ok_or(Error::Indisposable)?;
-    // Both 1.696 dialogs quote one gold for sellable Repair invalid equipment.
+    // Both 1.696 dialogs quote one gold for specific repair restrictions.
     // The buyback list records the actual proceeds, including this adjustment.
     if matches!(item.type_data, ItemTypeData::Equipment { .. })
-        && crate::game::alchemy::stones::repair_invalid(item.magic_options())
+        && crate::game::alchemy::stones::one_gold_resale(item)
     {
         price = 1;
     }
@@ -759,6 +759,45 @@ pub(super) mod tests {
         assert_eq!(gold.amount(), 56);
         for (raw, n) in [(17, 240), (18, 12)] {
             assert_eq!(inventory.get_item_at(inventory.slot_from_raw(raw).unwrap()).unwrap().stack_size(), n);
+        }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn honor_weapon_sale_and_buyback_preserve_binding_and_repair_options() {
+        crate::game::alchemy::stones::load_test_catalog();
+        let data = crate::world::packed_test_items();
+        let mut inv = PlayerInventory::for_test(18);
+        let mut gold = GoldPouch::new(9_832);
+        for (id, option, price) in [
+            (23388, (2u64 << 32) | 241, 1_080_000),
+            (23388, (1u64 << 32) | 241, 1),
+            (23388, 0, 1_080_000),
+            (19611, 0, 1_080_000),
+        ] {
+            let mut sword = Item {
+                reference: data.find_id(id).unwrap(),
+                variance: Some(0),
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
+                type_data: ItemTypeData::Equipment { upgrade_level: 2, durability: Some(7) },
+            };
+            sword.magic[0] = option;
+            bag(&mut inv, 17, sword);
+            let sale = sell(&mut inv, &mut gold, 17, 1).unwrap();
+            assert_eq!((sale.1, gold.amount()), (price, 9_832 + price));
+            assert_eq!(record_sale(&mut inv, sale), 1);
+            assert!(sell(&mut inv, &mut gold, 17, 1).is_err());
+            buyback(&mut inv, &mut gold, 0).unwrap();
+            assert!(buyback(&mut inv, &mut gold, 0).is_err());
+            assert_eq!(gold.amount(), 9_832);
+            let restored = inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap();
+            assert_eq!(restored.reference.ref_id(), id);
+            assert_eq!(restored.magic_options(), sword.magic_options());
+            assert_eq!((restored.upgrade_level(), restored.durability(), restored.variance), (2, 7, Some(0)));
+            assert!(!restored.reference.standard_exchange_flags);
+            assert!(!restored.reference.can_store);
         }
     }
 

@@ -309,6 +309,10 @@ impl DataEntry for RefItemData {
     }
 }
 
+pub fn is_honor_weapon(common: &RefCommon) -> bool {
+    common.id.ends_with("_HONOR") && matches!(common.type_id, silkroad_definitions::TypeId(3, 1, 6, _))
+}
+
 impl FromStr for RefItemData {
     type Err = ParseError;
 
@@ -403,13 +407,14 @@ impl FromStr for RefItemData {
         };
 
         let type_id = common.type_id;
+        // Bound Honor weapons and trade goods can have an NPC sale price
+        // even when the player exchange flag is clear.
+        let vendor_only = matches!(type_id, silkroad_definitions::TypeId(3, 3, 8, _))
+            || (is_honor_weapon(&common) && elements.get(7) == Some(&"0") && elements.get(16) == Some(&"0"));
         Ok(Self {
             common,
             price: elements.get(26).ok_or(ParseError::MissingColumn(26))?.parse()?,
-            // Trade goods cannot be exchanged, but merchants take them.
-            npc_sell_price: if (elements.get(16) == Some(&"1")
-                || matches!(type_id, silkroad_definitions::TypeId(3, 3, 8, _)))
-                && elements.get(17) == Some(&"1")
+            npc_sell_price: if (elements.get(16) == Some(&"1") || vendor_only) && elements.get(17) == Some(&"1")
             {
                 elements.get(31).and_then(|v| v.parse::<u64>().ok()).filter(|&p| p != 0)
             } else {
@@ -604,6 +609,26 @@ mod test {
             let mut restricted = row.clone();
             restricted[i] = value.into();
             assert!(!parse_row(restricted).unwrap().standard_exchange_flags);
+        }
+    }
+
+    #[test]
+    fn honor_weapon_vendor_value_preserves_binding_and_sale_restrictions() {
+        let mut row = item_row();
+        for (column, value) in [
+            (2, "ITEM_EU_SWORD_08_A_RARE_HONOR"), (10, "1"), (11, "6"),
+            (12, "7"), (16, "0"), (17, "1"), (18, "1"), (19, "0"), (31, "1080000"),
+        ] {
+            row[column] = value.into();
+        }
+        let sword = parse_row(row.clone()).unwrap();
+        assert!(!sword.standard_exchange_flags);
+        assert!(!sword.can_store);
+        assert_eq!(sword.npc_sell_price, Some(1_080_000));
+        for (column, value) in [(2, "ITEM_EU_SWORD_08_A"), (7, "1"), (11, "4"), (17, "0"), (31, "0")] {
+            let mut restricted = row.clone();
+            restricted[column] = value.into();
+            assert_eq!(parse_row(restricted).unwrap().npc_sell_price, None);
         }
     }
 

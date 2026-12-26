@@ -59,9 +59,23 @@ The restore controls at `00B49F40` and `00B507E0` call `00884C40`. Request `7168
 
 The agent keeps the last five sales per player for the login session, oldest first. The player needs a free bag slot and pays the exact proceeds of the sale. Restoring a sale returns the original item, including quantity, upgrade, variance and wear. Reopening a shop or visiting another merchant retains the list. Price, cross-merchant availability and lifetime are local policy pending official-client tests. A stale index outside the current list is rejected. The wire index carries no item identifier.
 
-The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The item reader `0072D940` fills it from column 31, the NPC resale value. Both the sale and buyback dialogs in 1.696 quote one gold for sellable equipment marked “Repair invalid” (`MATTR_NOT_REPARABLE`). The agent applies this price after checking sale eligibility and records the proceeds for buyback. Other adjustments at `00D1E3F0` and Honor repair charges (`MATTR_REPAIR`) still need live comparison.
+The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The item reader `0072D940` fills it from column 31, the NPC resale value. Both the sale and buyback dialogs in 1.696 quote one gold for sellable equipment marked “Repair invalid” (`MATTR_NOT_REPARABLE`). The agent applies this price after checking sale eligibility and records the proceeds for buyback. The Honor repair option (`MATTR_REPAIR`) is covered below. Other adjustments at `00D1E3F0` still need live comparison.
 
 At Balbardo, compare two +2 Sagittarius Long Swords (10775) with variance zero and seven durability. Give one option 65 with value 1. Starting with 9,832 gold, sell the restricted sword and check for 9,833. Buy it back and check for 9,832. Repeat with the ordinary sword for 10,259 and then 9,832. Reconnect and check both swords, their upgrades, options and wear. Run the opt-in `repair_invalid_sale_and_buyback` test with the local 1.696 Media archive.
+
+### Honor weapon resale
+
+Character binding prevents player exchange of Honor weapons. It does not prevent the NPC sale when Media enables selling and lists a positive value. Keep the binding, magic options, upgrade, variance and durability on buyback.
+
+At Balbardo, use a +2 Dame Blade (23388), variance zero, with seven durability points. Check both confirmations, the wallet after each operation and the item after reconnecting. The 1.696 price depends on whether the Honor repair option is present.
+
+| Stored option 241 | Repairs shown | Sale and buyback |
+| --- | --- | ---: |
+| Absent | No repair count | 1,080,000 gold |
+| Value 1 | 0 | 1 gold |
+| Value 2 | 1 | 1,080,000 gold |
+
+Run `honor_weapon_vendor_value` in silkroad-data and `honor_weapon_sale_and_buyback` in silkroad-agent with `SILKROAD_MEDIA_PK2` and `--include-ignored`. This check covers merchant pricing only. Repair charge consumption is a separate operation.
 
 ### Repair and wear
 
