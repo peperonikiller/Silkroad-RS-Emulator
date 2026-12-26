@@ -993,6 +993,7 @@ mod tests {
             &BlockList::default(),
             None,
             None,
+            CelestialSync { day: 3, hour: 18, minute: 5 },
         );
         let spawns = crate::chat::fixture::received::<CharacterSpawn>(&peer);
         assert_eq!(spawns.iter().map(|spawn| spawn.jid).collect::<Vec<_>>(), [5001]);
