@@ -89,7 +89,8 @@ async fn verify_macro(scenario: &str, reader: &mut Reader, writer: &mut Writer) 
     receive::<CharacterFinished>(reader).await;
     let mut potion = vec![3, 0, 0];
     potion.extend(0..72);
-    let skill = vec![2, 0, 0, 9, 2, 5, 0, 7, 8, 0, 0, 0, 3, 12, 5, 1, 0, 0];
+    // CnCombat learns Wolf Bite Spear at rank 9 (708). Retain the sparse slot through reconnect.
+    let skill = vec![2, 0, 0, 9, 2, 5, 0, 7, 0xc4, 0x02, 0, 0, 3, 12, 5, 1, 0, 0];
     let hunt = vec![2, 0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     let packets = [potion, skill, hunt];
     if scenario == "macro-relog" {
