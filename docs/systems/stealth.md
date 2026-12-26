@@ -44,11 +44,13 @@ Monsters never detect anybody. They drop a target that hides and do not choose i
 | Time. The passive `STDU` adds milliseconds | Read |
 | An attack or another skill, for all kinds | Read for the wizard. Inferred for the rogue, whose skills carry the same `skc 12 10 0` |
 | Moving, only for Invisible | Read in its text. Its data does not differ from the others |
-| A direct or area hit that costs health. Blocked hits and damage over time do not count | Local choice |
+| A direct or area hit that costs health. Blocked hits, damage over time and damage that a link moves to a hidden guard do not count | Local choice |
 | Mount, open stall, running trade, trade transport, berserk | Local choice. The skill is also refused in these states, before it costs anything |
 | Return scroll, reverse scroll, flower. Potions do not end it | Local choice |
 | Teleport and gate | Local choice |
 | Death, cancelling the buff, logout | Follows from how buffs work here |
+
+A hidden warrior still takes the damage of a link, also from an attacker who does not see the warrior. Monsters go for the other side of Protect meanwhile. A bard can hide and play on: songs stay, a dance ends. All of this is a local choice.
 
 Casting a hiding skill also stops a running attack, because its next swing would end hiding at once. A party member under Crystal Invisible who keeps attacking shows themselves again.
 

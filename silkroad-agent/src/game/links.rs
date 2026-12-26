@@ -183,7 +183,7 @@ impl Carriers<'_, '_> {
         let mut shares = Shares::default();
         let mut carrier = |entity: Entity, range: f32| {
             let ((here, _), (there, invincible)) = (self.places.get(victim).ok()?, self.places.get(entity).ok()?);
-            if entity == victim || invincible || here.distance_to(there) > range.powi(2) || !fighters.allowed(attacker, entity) {
+            if entity == victim || invincible || here.distance_to(there) > range.powi(2) || !fighters.rule_allows(attacker, entity) {
                 return None;
             }
             if let Some(at) = shares.carriers.iter().position(|(known, ..)| *known == entity) {
