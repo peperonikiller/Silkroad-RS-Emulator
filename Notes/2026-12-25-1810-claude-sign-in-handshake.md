@@ -2,7 +2,7 @@
 
 Claude · Handoff · Assigned by the coordinator. Stop the server from refusing about one connection in 128 of the official client.
 
-**Branch and pull request:** `fix/sign-in-handshake`, on top of `fix/sign-in-log`
+**Branch and pull request:** `fix/sign-in-handshake`, [draft PR 81](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/81). Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8078449063
 
 **Matching work in the other repository:** none
 
@@ -22,10 +22,10 @@ One test connects a client that follows both rules, with forced zero seeds. Anot
 
 The streams of `skrillax-stream` can only be built from a TCP socket, so the first test uses four local connections instead of memory streams, like the older tests beside it.
 
-`cargo check --locked --workspace` passes offline. So do the tests of `skrillax-server` (12), the gateway (12) and its protocol (4), `silkroad-protocol` with `v657` (171) and the agent login tests (19). Tests that need a database did not run.
+`cargo check --locked --workspace` passes offline. So do the tests of `skrillax-server` (12), the gateway (12) and its protocol (4), `silkroad-protocol` with `v657` (171) and the agent login tests (19). Full run on `8ee1a8d`: 1,017 regular tests, 125 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios pass.
 
-No live check with the official client or the Rust client yet.
+Official client, with temporary gateways: a forced zero count seed without the fix leaves a fresh client on its start picture and a client that signed out on a login page where Connect does nothing, both without a text (`wrong count byte` in the log). With every connection on the replaced seeds, signing in, out and in again works. A forced zero checksum seed without the fix was not tried. Rust client: not run.
 
 ## Next
 
-Restart the gateway and the agent with this build and sign in with the official client. Then look for `Failed to finish handshake` lines and their reason. No migration.
+Restart the gateway and the agent. If a sign-in still fails, look for `Failed to finish handshake` lines and their reason. No migration.
