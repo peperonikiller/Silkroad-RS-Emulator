@@ -1,42 +1,29 @@
-//! HP and MP come back without potions, faster while sitting.
-//!
-//! The client promises it (SRO_MSGTIP_35 "While sitting, your HP and MP
-//! increase faster.", UIIT_STT_INPUT_TTDESC_24) and shows it from an ordinary
-//! 3057. It holds no amounts and no times, so [`rules`] is a local choice.
-
+//! Players recover HP and MP on a four-second clock. See
+//! docs/systems/natural-recovery.md for the observations and estimates.
 use super::recovery::Recovery;
-use crate::agent::state::{Dead, Sitting};
+use crate::agent::state::{Dead, Moving, Sitting};
 use crate::comp::{player::Player, status::ActiveStatusEffects, Health, Mana};
-use crate::event::DamageReceiveEvent;
 use crate::world::WorldData;
 use bevy::prelude::*;
 use silkroad_data::skilldata::SkillParam;
 use silkroad_game_base::{BadStatusType, SpawningState};
 use std::time::Duration;
 
-/// Local balancing. None of these numbers is in the client.
-mod rules {
-    use std::time::Duration;
-    /// Time between two steps.
-    pub const INTERVAL: Duration = Duration::from_secs(5);
-    /// Percent of the maximum for each step.
-    pub const STANDING: u32 = 1;
-    pub const SITTING: u32 = 4;
-    /// No recovery for this long after dealing or taking a blow.
-    pub const AFTER_COMBAT: Duration = Duration::from_secs(10);
-}
+const INTERVAL: Duration = Duration::from_secs(4);
+// Observed standing HP increments fit 0.5% rounded to nearest.
+// The shared MP rate and fourfold sitting multiplier are estimates.
+const STANDING_BASIS_POINTS: u32 = 50;
+const SITTING_BASIS_POINTS: u32 = 4 * STANDING_BASIS_POINTS;
 
-/// When the next step is due.
 #[derive(Component, Default)]
 pub(crate) struct NaturalRecovery {
     next: Option<Duration>,
-    fought: Option<Duration>,
 }
 
-/// The part of `max` for one step. `bonus` is a percentage of the step.
-fn step(max: u32, percent: u32, bonus: u32) -> u32 {
-    let hundredths = u64::from(max) * u64::from(percent) * (100 + u64::from(bonus));
-    u32::try_from(hundredths.div_ceil(10_000)).unwrap_or(u32::MAX)
+/// Apply the buff percentage before rounding, with at least one point per tick.
+fn step(max: u32, basis_points: u32, bonus: u32) -> u32 {
+    let scaled = u128::from(max) * u128::from(basis_points) * (100 + u128::from(bonus));
+    ((scaled + 500_000) / 1_000_000).clamp(1, u128::from(max.max(1))) as u32
 }
 
 /// `irgc` holds a percentage for HP and one for MP. The Harmony texts call it
@@ -61,7 +48,6 @@ fn active_bonus(status: &ActiveStatusEffects) -> (u32, u32) {
 
 pub(crate) fn tick(
     time: Res<Time>,
-    mut blows: MessageReader<DamageReceiveEvent>,
     mut players: Query<(
         &Player,
         &mut NaturalRecovery,
@@ -69,49 +55,40 @@ pub(crate) fn tick(
         &mut Mana,
         &ActiveStatusEffects,
         Has<Sitting>,
+        Has<Moving>,
         Has<Dead>,
         Has<Recovery>,
     )>,
 ) {
     let now = time.elapsed();
-    for blow in blows.read() {
-        for entity in [blow.source.0, blow.target.0] {
-            if let Ok((_, mut recovery, ..)) = players.get_mut(entity) {
-                recovery.fought = Some(now);
-            }
-        }
-    }
-    for (player, mut recovery, mut health, mut mana, status, sitting, dead, loading) in &mut players {
-        let resting = !dead
-            && !loading
-            && !health.is_dead()
-            && player.character.state == SpawningState::Finished
-            && recovery.fought.is_none_or(|at| now >= at + rules::AFTER_COMBAT);
-        if !resting {
+    for (player, mut recovery, mut health, mut mana, status, sitting, moving, dead, loading) in &mut players {
+        if dead || loading || health.is_dead() || player.character.state != SpawningState::Finished {
             recovery.next = None;
             continue;
         }
-        let due = *recovery.next.get_or_insert(now + rules::INTERVAL);
+        let due = *recovery.next.get_or_insert(now + INTERVAL);
         if now < due {
             continue;
         }
-        recovery.next = Some(now + rules::INTERVAL);
-        let percent = if sitting { rules::SITTING } else { rules::STANDING };
-        // Percentages for HP and MP. Every other source of a faster recovery,
-        // such as an option on an avatar, has to be added to this pair.
+        // Preserve the cadence across short frame delays, never bank missed ticks.
+        recovery.next = Some(if now >= due + INTERVAL { now + INTERVAL } else { due + INTERVAL });
+        if moving || (health.current_health >= health.max_health && mana.current_mana >= mana.max_mana) {
+            continue;
+        }
+        let rate = if sitting { SITTING_BASIS_POINTS } else { STANDING_BASIS_POINTS };
         let (more_hp, more_mp) = active_bonus(status);
         // Inferred from the texts of these states: Zombie turns healing into
         // harm, Combustion and Panic spoil the recovery of MP.
         let bad = &status.bad_status;
         if health.current_health < health.max_health && !bad.has(BadStatusType::Zombie) {
-            let amount = step(health.max_health, percent, more_hp);
+            let amount = step(health.max_health, rate, more_hp);
             health.regenerate(amount);
         }
         if mana.current_mana < mana.max_mana
             && !bad.has(BadStatusType::Combustion)
             && !bad.has(BadStatusType::Panic)
         {
-            let amount = step(mana.max_mana, percent, more_mp);
+            let amount = step(mana.max_mana, rate, more_mp);
             mana.regenerate(amount);
         }
     }

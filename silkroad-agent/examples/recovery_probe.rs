@@ -152,17 +152,17 @@ async fn assert_silent(reader: &mut Reader, opcodes: &[u16]) {
     assert!(result.is_err());
 }
 
-/// Steps of the natural recovery that fit into this time: one every 5 seconds,
+/// Steps of the natural recovery that fit into this time: one every 4 seconds,
 /// none for the dead.
 fn rest_steps(spawn: &CharacterSpawn, since: Instant) -> u32 {
-    if spawn.hp == 0 { 0 } else { (since.elapsed().as_secs() / 5) as u32 }
+    if spawn.hp == 0 { 0 } else { (since.elapsed().as_secs() / 4) as u32 }
 }
 
 /// Nothing but the natural recovery may change HP and MP. Both rise together by
-/// 2, which is 1 % of the 200 that a character of level 1 has.
+/// 1, which is 0.5% of the 200 that a character of level 1 has.
 fn assert_only_rest(spawn: &CharacterSpawn, after: &CharacterSpawn, since: Instant) {
     let possible: Vec<_> = (0..=rest_steps(spawn, since))
-        .map(|steps| ((spawn.hp + 2 * steps).min(200), (spawn.mp + 2 * steps).min(200)))
+        .map(|steps| ((spawn.hp + steps).min(200), (spawn.mp + steps).min(200)))
         .collect();
     assert!(possible.contains(&(after.hp, after.mp)), "{}/{} is not in {possible:?}", after.hp, after.mp);
 }
@@ -1154,7 +1154,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(restored.hp > 0);
     // A rebirth fills the HP and gives no MP.
     let rested = restored.mp.checked_sub(spawn.mp).expect("rebirth took MP");
-    assert!(rested % 2 == 0 && rested / 2 <= rest_steps(&spawn, joined), "rebirth gave {rested} MP");
+    assert!(rested <= rest_steps(&spawn, joined), "rebirth gave {rested} MP");
     assert_eq!(
         (restored.gold, restored.exp, restored.sp, restored.sp_exp),
         (spawn.gold, spawn.exp, spawn.sp, spawn.sp_exp)

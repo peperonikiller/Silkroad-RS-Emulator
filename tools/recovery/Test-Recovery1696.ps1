@@ -151,17 +151,17 @@ function Api([string]$path, [string]$Method = 'GET', $Body = $null) {
     Invoke-RestMethod @params
 }
 
-# A session may only give what docs/systems/natural-recovery.md allows: 1 % of
-# 200, the maximum at level 1, for HP and MP together, every 5 seconds.
+# A session may only give what docs/systems/natural-recovery.md allows, 0.5% of
+# 200, the maximum at level 1, for HP and MP together, every 4 seconds.
 # Return scrolls, gates, a new join and rebirth give nothing beside that.
 function Assert-OnlyRest([string]$before, [string]$after, [double]$seconds, [bool]$reborn, [string]$what) {
     [int]$hp, [int]$mp = $before.Split('|')
     [int]$newHp, [int]$newMp = $after.Split('|')
-    $steps = ($newMp - $mp) / 2
-    $limit = if ($hp -eq 0 -and !$reborn) { 0 } else { [math]::Floor($seconds / 5) }
-    $rested = $steps -ge 0 -and $steps -eq [math]::Floor($steps) -and $steps -le $limit
+    $steps = $newMp - $mp
+    $limit = if ($hp -eq 0 -and !$reborn) { 0 } else { [math]::Floor($seconds / 4) }
+    $rested = $steps -ge 0 -and $steps -le $limit
     # A rebirth fills the HP.
-    $expectedHp = if ($reborn) { 200 } else { [math]::Min(200, $hp + 2 * $steps) }
+    $expectedHp = if ($reborn) { 200 } else { [math]::Min(200, $hp + $steps) }
     if (!$rested -or $newHp -ne $expectedHp) {
         throw "$what changed HP|MP from $before to $after in $([math]::Round($seconds, 1)) s"
     }
