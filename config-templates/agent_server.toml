@@ -68,14 +68,18 @@ data-location = "./Silkroad"
 # End of the arena example.
 
 # Events. All values are optional. Times are the local time of this computer.
-# The balloon event runs without this section, ten minutes in every hour. The
+# Carnival runs all day by default. Free pairs run from :50 to the hour. The
 # prize draw stays closed until both a schedule and offers are set. A wrong item
 # code, amount or chance stops the start. The chances of one list may add up to
 # less than 1. The rest gives nothing. See docs/systems/balloon-event.md and
 # prize-draw.md.
 # [game.events]
 # [game.events.balloon]
-# schedule = [{ every-minutes = 60, for-minutes = 10 }]
+# schedule = [{ from = "00:00", to = "24:00" }]
+# hourly-claims = 100
+# rubber-chance = 0.10
+# level-gap = 9
+# season = 1
 # daily-limit = 10
 # points = 10
 # chances = [0.9, 0.8, 0.7, 0.6, 0.5]

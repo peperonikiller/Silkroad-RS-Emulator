@@ -187,6 +187,11 @@ fn one_craft_takes_materials_and_places_every_rolled_result() {
     assert_eq!(reply, Reply::Crafted { success: true, spent });
     // Slot 18 is emptied before the stone appears in it, slot 21 was free.
     assert_eq!(draft.debits.len(), 3);
+    let written: Vec<_> = draft.inventory.changes().into_iter().filter_map(|change| match change {
+        silkroad_game_base::InventoryChange::AddItem { slot, item } => Some((slot.as_raw(), item.reference.common.ref_id)),
+        _ => None,
+    }).collect();
+    assert_eq!(written, [(18, STONE), (21, STONE)]);
 }
 
 #[test]

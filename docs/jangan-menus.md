@@ -5,7 +5,7 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 ## Evidence and limits
 
 - The detached agent test loads the pack, spawns NPCs, places a test character at each non-job placement, sends selection and menu requests, and checks Talk, storage, shop and avatar responses. It also rejects shop requests at unrelated NPCs and tests Magic POP window requests nearby and at a distance. The guard checks cover all four source IDs. The Rust archive test checks their destination lists at levels 1 through 110.
-- Only Event So-Ok was checked on screen during this pass, on the running build before the changes. Talk showed her greeting and an exit. A menu opening does not confirm a subsequent transaction, quest completion or event reward.
+- Event So-Ok showed a greeting and an exit before the changes. On db47f2e the official client showed the Mysterious Priest conversation, Wangu’s storage inventory and Jooa’s instructions. A live balloon claim saved its count without a corresponding item row. Using that balloon triggered the inventory consistency check. The follow-up fix tracks both the awarded items and recipe outputs in checkout. An isolated PostgreSQL test verifies claiming a pair, consuming one and persisting its reward. Qing Yu offered character, guild and job alias changes. Gori showed both exchange choices and refused a missing coupon. No permits or coupons were spent. A menu opening does not confirm a subsequent transaction, quest completion or event reward.
 - The [quest coverage table](quest-coverage.tsv) distinguishes enabled rules from quests awaiting mechanics or reward data. [Scheduled events](systems/events.md), [arena registration](systems/battle-arena.md), [recipe learning](systems/crafting.md), [Juel](systems/consignment.md) and [coupon exchange](systems/item-exchange.md) add services separately. They require their own checks with the relevant switches and character state.
 - Do not substitute a gold price for honor or survival points. Magic POP does not consume a card or trust a client-selected prize. The [dungeon priest](systems/vicious-shadows.md) has a known gate pair, 340 and 341. Entry remains closed until the server can run the encounter. No ticket should be consumed here.
 
@@ -65,7 +65,7 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 | 38652 | China Medicine Supplier Dae-Pyeong | 6457, 1073 | Supplier conversation. No ordinary shop group |
 | 38653 | China Goods Supplier Ye-Ryeong | 6459, 1071 | Eligible supply quests. No ordinary shop group |
 | 38654 | China Valuables Dealer Ryoe-A | 6460, 1070 | Level-token store (290) |
-| 38662 | Carnival Manager Jooa | 6446, 1048 | Balloon conversation while the event runs |
+| 38662 | Carnival Manager Jooa | 6446, 1048 | Free pair from :50 to the hour while stock lasts, exchange complete groups of ten rubber during Carnival |
 | 38663 | Carnival decoration | 6444, 1046 | Scenery. No Talk or store |
 | 38664 | Circus bear | 6447, 1050 / 6447, 1044 | Two placements. No Talk or store |
 | 40771 | Daily Quest Manager Wei Yan | 6407, 1070 | Daily quests by eligibility. Lamp draw tables remain unverified |
