@@ -102,7 +102,9 @@ pub(crate) fn handle_inventory_input(
         ShopContext<'_>,
         Option<&MasteryKnowledge>,
         Option<&GuildStorage>,
+        Option<&super::companions::PetKeeper>,
     )>,
+    companions: Option<Res<super::companions::Companions>>,
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut drops: Local<public_drop::Pending>,
     mut gold_drops: Local<gold_drop::Pending>,
@@ -165,7 +167,7 @@ pub(crate) fn handle_inventory_input(
     });
     for event in reader.read() {
         let Ok((
-            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room,
+            client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room, keeper,
         )) = query.get_mut(event.player)
         else {
             continue;
@@ -351,7 +353,10 @@ pub(crate) fn handle_inventory_input(
                         let before = draft.gold.amount();
                         super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
-                        merchant::trade(&mut draft, shop, event.input.data)
+                        let pets = keeper.zip(companions.as_deref())
+                            .filter(|_| wardrobe.companions())
+                            .map(|(keeper, active)| (event.player, keeper, active));
+                        merchant::trade(&mut draft, shop, event.input.data, pets)
                         .and_then(|reply| {
                             draft.tax = treasury.taxes.collect(event.player, shop, amount, before, &mut draft.gold)?;
                             Ok(reply)

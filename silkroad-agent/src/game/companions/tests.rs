@@ -243,13 +243,49 @@ fn names_are_short_and_plain() {
 }
 
 #[test]
-fn a_used_scroll_cannot_leave_the_bag() {
+fn a_used_scroll_cannot_be_dropped() {
     let unused = Item { variance: None, ..scroll() };
     assert!(crate::game::inventory::check_public_drop(&unused).is_ok());
     assert!(crate::game::inventory::check_public_drop(&scroll()).is_err());
     assert!(is_used_scroll(&scroll()) && !is_used_scroll(&unused));
     // Variance means something else on every other item.
     assert!(!is_used_scroll(&Item { variance: Some(9), ..potions(1) }));
+}
+
+#[test]
+fn only_a_dismissed_empty_pet_can_be_retired() {
+    let owner = Entity::PLACEHOLDER;
+    let mut keeper = PetKeeper::new([pet()]);
+    let mut active = Companions::default();
+    let eligible = |keeper: &PetKeeper, active: &Companions, item: Item| {
+        PetSale::plan(&item, Some((owner, keeper, active))).is_ok_and(|sale| sale.is_some())
+    };
+    assert!(eligible(&keeper, &active, scroll()));
+    assert!(!eligible(&keeper, &active, Item { variance: None, ..scroll() }));
+    assert!(!eligible(&keeper, &active, Item { variance: Some(99), ..scroll() }));
+    keeper.locked = true;
+    assert!(!eligible(&keeper, &active, scroll()));
+    keeper.locked = false;
+    keeper.resume.push(PET);
+    assert!(!eligible(&keeper, &active, scroll()));
+    keeper.resume.clear();
+    keeper.get_mut(PET).unwrap().bag.set(4, Some(potions(1)));
+    assert!(!eligible(&keeper, &active, scroll()));
+    keeper.get_mut(PET).unwrap().bag.set(4, None);
+    assert!(active.summon(owner, GameEntity { unique_id: 1, ref_id: 2 },
+        place(0.0), &pet(), &mut EntityIdPool::default()));
+    assert!(!eligible(&keeper, &active, scroll()));
+}
+
+pub(in crate::game) fn shop_pet() -> (PlayerInventory, PetKeeper) {
+    (main_bag(&[(17, scroll())]), PetKeeper::new([pet()]))
+}
+
+pub(in crate::game) fn shop_wolf(reference: &'static RefItemData) -> (PlayerInventory, PetKeeper) {
+    use super::combat_tests::{wolf, wolf_scroll, WOLF};
+    let pet = Pet::new(WOLF, reference.common.ref_id, Kind::Attack, wolf(1), i64::MAX);
+    let scroll = Item { reference, ..wolf_scroll() };
+    (main_bag(&[(17, scroll)]), PetKeeper::new([pet]))
 }
 
 /// The scrolls of the real game data name their pet, its bag and its time.
