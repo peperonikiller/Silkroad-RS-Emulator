@@ -1,0 +1,21 @@
+# Skip pickup notices for durability-only Honor repairs
+
+Codex · In progress · Roadmap priority 1, stages 1–3. Stop sending a pickup for an Honor weapon when a repair changed only durability. Preserve option refreshes when a charge is spent. Builds on [server #83](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/83).
+
+**Branch and pull request** `fix/repair-pickup-notice` · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8080893097)
+
+**Matching client work** None. Server only.
+
+**Files and packets** silkroad-agent/src/game/checkout.rs, inventory.rs, checkout_tests.rs, docs/npc-merchants.md. Repair replies 3052 and B034/06 only. No ground pickup change.
+
+## Changes
+
+Stop sending a pickup for an Honor weapon when a repair changed only durability. Preserve option refreshes when a charge is spent. Builds on [server #83](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/83).
+
+## Verification
+
+On 851d079 with the official 1.696 client, Balbardo repaired an unrestricted +2 Dame Blade at 7/78 for 3,179 gold. The item reached 78/78 and a gained item notice appeared despite no additional item in PostgreSQL. Repair All also showed two pickups when only one blade spent a charge.
+
+## Next
+
+Verify the visible messages and reconnect with both kinds of blade.
