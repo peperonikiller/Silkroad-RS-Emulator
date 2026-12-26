@@ -138,8 +138,11 @@ impl BlueBonuses {
             return base;
         }
         let bonus = if self.repair_invalid { 400 } else { 0 };
-        let pct = 100 + bonus + u64::from(self.durability_pct) - u64::from(self.loss_pct.min(50));
-        (u64::from(base) * pct / 100).clamp(2, u64::from(u32::MAX)) as u32
+        // 1.696 truncates the signed change before adding it to the base.
+        // A 15% loss on 47 points removes 7 and leaves 40.
+        let pct = bonus + i64::from(self.durability_pct) - i64::from(self.loss_pct.min(50));
+        let base = i64::from(base);
+        (base + base * pct / 100).clamp(2, i64::from(u32::MAX)) as u32
     }
 }
 

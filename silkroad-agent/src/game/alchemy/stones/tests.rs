@@ -171,6 +171,20 @@ fn repair_invalid_gives_one_fixed_durability_bonus() {
 }
 
 #[test]
+fn durability_truncates_the_combined_change_toward_zero() {
+    let table = catalog();
+    // Official 1.696 tooltips on a 47-point Sagittarius Long Sword.
+    for (gain, loss, maximum) in [
+        (0, 15, 40), (0, 10, 43), (10, 0, 51), (20, 0, 56),
+        (20, 15, 49), (20, 20, 47), (20, 10, 51), (10, 15, 45), (20, 12, 50),
+    ] {
+        let mut blue = BlueBonuses::default();
+        blue.add_with(&table, &[pack(80, gain), pack(1, loss)]);
+        assert_eq!(blue.durability(47), maximum, "gain {gain}, loss {loss}");
+    }
+}
+
+#[test]
 fn blues_affect_effective_stats_without_mutating_base_or_repairing_gear() {
     let table = catalog();
     let mut blue = BlueBonuses::default();

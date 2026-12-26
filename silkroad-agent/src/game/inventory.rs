@@ -1788,6 +1788,41 @@ mod item_use_tests {
 
     #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn repair_penalty_matches_the_displayed_price_and_full_condition() {
+        use super::merchant::tests::request;
+        crate::game::alchemy::stones::load_test_catalog();
+        let mut inv = Inventory::new(49);
+        let slot = inv.slot_from_raw(35).unwrap();
+        let mut sword = Item {
+            reference: crate::world::packed_test_items().find_id(10775).unwrap(),
+            variance: Some(0),
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            type_data: ItemTypeData::Equipment { upgrade_level: 2, durability: Some(7) },
+        };
+        sword.set_magic(&[(15u64 << 32) | 1]);
+        inv.set_item(slot, sword).unwrap();
+        inv.changes();
+        let mut short = GoldPouch::new(162);
+        assert_eq!(repair(&mut inv, &mut short, 95, request(None)).unwrap_err(), 0x180f);
+        assert_eq!(short.amount(), 162);
+        assert!(inv.changes().is_empty());
+
+        let mut gold = GoldPouch::new(9_832);
+        let (cost, updates) = repair(&mut inv, &mut gold, 95, request(Some(35))).unwrap();
+        assert_eq!((cost, gold.amount()), (163, 9_669));
+        assert_eq!(updates.len(), 1);
+        assert_eq!((updates[0].slot, updates[0].durability), (35, 40));
+        let full = inv.get_item_at(slot).unwrap();
+        assert_eq!(full.durability(), 40);
+        assert_eq!(full.magic_options(), sword.magic_options());
+        assert!(repair(&mut inv, &mut gold, 95, request(None)).unwrap().1.is_empty());
+        assert_eq!(gold.amount(), 9_669);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
     fn repair_invalid_skips_payment_and_restoration_even_in_mixed_bags() {
         crate::game::alchemy::stones::load_test_catalog();
         let (mut inv, hammer) = hammer_case("ITEM_MALL_REPAIR_HAMMER");
