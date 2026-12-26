@@ -89,7 +89,7 @@ impl Zone {
     }
 }
 
-/// Rooms and objects turn the other way round than `collision::world_to_object_local` does. With
+/// `collision::world_to_object_local` is the way back. With
 /// this sign all doorways of neighbouring rooms meet, with the other one about half of them do.
 pub(crate) fn placed(origin: Point, yaw: f32, point: Point) -> Point {
     let (sin, cos) = yaw.sin_cos();

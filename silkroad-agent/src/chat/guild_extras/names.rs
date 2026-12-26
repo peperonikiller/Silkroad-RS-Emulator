@@ -160,7 +160,10 @@ pub(super) fn refresh(
             // One that was added in this frame still gets its spawn message.
             let shown = view.entities_in_radius.iter().any(|other| other.0 == entity)
                 && !view.added_entities.iter().any(|other| other.0 == entity);
-            if viewer == entity || !shown {
+            // The roster names the own guild, but nothing in it takes the name
+            // from above a character that left. 3100 finds the own one too.
+            let own_loss = viewer == entity && plate.is_none() && !queue.is_local(entity);
+            if !own_loss && (viewer == entity || !shown) {
                 continue;
             }
             match &plate {

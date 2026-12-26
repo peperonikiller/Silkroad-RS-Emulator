@@ -43,6 +43,7 @@ use silkroad_protocol::combat::{DoActionResponseCode, PerformActionError, Perfor
 use silkroad_protocol::inventory::{
     InventoryOperationError, InventoryOperationResult,
 };
+use silkroad_navmesh::stride::Stride;
 use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest, Rotation};
 use std::ops::Deref;
 use std::time::Duration;
@@ -299,7 +300,7 @@ pub(crate) fn pickup(
                     continue;
                 }
                 let origin = *stands;
-                parties.assign_shared_item(party, |member| {
+                let recipient = parties.assign_shared_item(party, |member| {
                     let Ok((player, recipient, recipient_position, health, mut inventory, _, _)) = players.get_mut(member)
                     else { return false };
                     player.character.state == SpawningState::Finished
@@ -307,7 +308,14 @@ pub(crate) fn pickup(
                         && !inventory.busy()
                         && crate::game::party::in_range(&origin, recipient_position)
                         && receive_pickup(recipient, &mut inventory, drop.item)
-                })
+                });
+                if let Some(recipient) = recipient {
+                    parties.tell_loot(recipient, &drop.item, |member| {
+                        let (player, client, .., object) = players.get(member).ok()?;
+                        (player.character.state == SpawningState::Finished).then_some((client, object.unique_id))
+                    });
+                }
+                recipient.is_some()
             } else {
                 receive_pickup(client, &mut inventory, drop.item)
             };
@@ -1063,12 +1071,13 @@ fn compute_combat_damage(
         flags,
         skill_flat_add,
         target_def,
-        target_abs,
+        target_abs: target_abs + f32::from(target_status.map_or(0, |s| s.equipment.absorb_pct)),
         desc_pct,
         attacker_level: attacker_lvl,
         target_level: target_lvl,
         attacker_balance: balance,
         berserk_bonus_p189: berserk_bonus,
+        avatar_bonus_pct: f32::from(attacker_status.map_or(0, |s| s.equipment.damage_pct)),
         target_coeff: (1.0 + target_status.map_or(0.0, |s| s.aggregate_modifiers().damage_taken_pct) / 100.0)
             * (1.0 + attacker_status.map_or(0.0, |s| s.aggregate_modifiers().damage_dealt_pct) / 100.0).max(0.1)
             * down_attack_factor(skill, target_status),
@@ -1174,6 +1183,25 @@ pub(crate) fn movement(
             },
         };
 
+        if is_player && movement.is_added() && navmesh.trapped(pos.position()) {
+            // An older fault or a saved place. The client cannot leave either, so both start anew.
+            let allowed = |place: GlobalLocation| !settings.disabled_regions.contains(&place.to_local().0.id());
+            if let Some(free) = navmesh.nearest_way_out(pos.position(), allowed) {
+                tracing::warn!(?entity, "a player stood inside a wall and was put next to it");
+                pos.move_to(free);
+                if let Some(mut goal) = goal {
+                    goal.reset();
+                }
+                transitions.write(StateTransitionEvent {
+                    entity,
+                    from: AgentState::Moving(movement.parameter),
+                    to: AgentState::Idle,
+                });
+                cmd.entity(entity).remove::<Moving>().try_insert(Idle);
+                continue;
+            }
+        }
+
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
             || navmesh.leaves_navmesh(pos.location(), next_location);
         if !blocked && pos.location().region().is_dungeon() {
@@ -1196,7 +1224,20 @@ pub(crate) fn movement(
                 blocked = true;
             }
         } else if !blocked {
-            move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+            let stride = if is_player { navmesh.player_stride(pos.position(), next_location) } else { Stride::Unknown };
+            let floor = match stride {
+                Stride::Object(height) => Some(height),
+                Stride::Ground => navmesh.ground_height(next_location),
+                Stride::Blocked | Stride::Unknown => None,
+            };
+            if stride == Stride::Blocked {
+                blocked = true;
+                pos.stop_at_wall();
+            } else if let Some(height) = floor {
+                pos.step(next_location.with_y(height), heading);
+            } else {
+                move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+            }
         }
 
         if finished || blocked {

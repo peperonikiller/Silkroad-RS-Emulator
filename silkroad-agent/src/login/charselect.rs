@@ -14,6 +14,7 @@ use crate::config::{ConfiguredMastery, GameConfig, MasteryConfig};
 use crate::ext::{CharacterPersistenceResource, DbPool, EntityIdPool, Navmesh};
 use crate::game::block_list::BlockList;
 use crate::game::chest::{load_account_chest, AccountChest};
+use crate::game::daylight::DaylightCycle;
 use crate::game::macro_settings::MacroSession;
 use crate::game::starter_gear::StarterGearResource;
 use crate::input::PlayerInputEvent;
@@ -48,7 +49,7 @@ use silkroad_protocol::inventory::{
 };
 use silkroad_protocol::skill::{HotbarItem, MasteryData, SkillData};
 use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart};
-use silkroad_protocol::world::{ActionState, AliveState, BodyState, EntityState};
+use silkroad_protocol::world::{ActionState, AliveState, BodyState, CelestialSync, CelestialUpdate, EntityState};
 use silkroad_protocol::PackedSilkroadTime;
 use silkroad_starter_gear::{StarterGear, StarterGearSelectionError, StarterSelection};
 use std::collections::HashSet;
@@ -195,7 +196,7 @@ pub(crate) fn handle_list_request(
                 }
                 if !has_user_character_with_name(&character_list, character_name) {
                     client.send(CharacterListResponse::new(
-                        CharacterListAction::Delete,
+                        CharacterListAction::Restore,
                         CharacterListResult::error(CharacterListError::InvalidName),
                     ));
                     continue;
@@ -324,6 +325,7 @@ pub(crate) fn handle_character_join_received(
     settings: Res<GameConfig>,
     starter_quests: Res<StarterQuests>,
     navmesh: Res<Navmesh>,
+    daycycle: Res<DaylightCycle>,
 ) {
     for (entity, client, playing, mut joining) in query.iter_mut() {
         let Loaded { character: mut loaded, chest: loaded_chest, blocks, pets, career } = match joining.result.try_recv() {
@@ -405,7 +407,7 @@ pub(crate) fn handle_character_join_received(
             if *kind == 2 {
                 *kind = HotbarItem::SKILL;
             } else if *kind == 1 {
-                if let Some(item) = loaded.items.iter().find(|it| it.slot >= 17 && it.reference_id == *data) {
+                if let Some(item) = loaded.items.iter().find(|it| (17..=252).contains(&it.slot) && it.reference_id == *data) {
                     *kind = HotbarItem::INVENTORY;
                     *data = u32::from(item.slot);
                 }
@@ -459,6 +461,7 @@ pub(crate) fn handle_character_join_received(
             &blocks,
             pets.as_ref(),
             career.as_ref(),
+            daycycle.snapshot(),
         );
         send_spawn_extras(client, game_entity.unique_id, &macro_session);
         let mut quest_session = QuestSession::default();
@@ -689,6 +692,7 @@ pub(crate) fn send_spawn(
     blocks: &BlockList,
     pets: Option<&PetKeeper>,
     career: Option<&Career>,
+    clock: CelestialSync,
 ) -> Vec<silkroad_protocol::quest::QuestMapMarker> {
     client.send(CharacterSpawnStart);
 
@@ -711,7 +715,7 @@ pub(crate) fn send_spawn(
     let mut inventory_items = Vec::new();
     let mut avatar_items = Vec::new();
     for (slot, item) in inventory.items() {
-        let avatar = crate::game::devil::avatar_slot(slot, item);
+        let avatar = crate::game::avatars::cell(slot);
         let mut content_data = crate::game::chest::build_item_content_data(item);
         if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
             content_data.pet_state = Some(state);
@@ -796,7 +800,9 @@ pub(crate) fn send_spawn(
         0,
         None,
         0xFF,
-        user.id as u32,
+        // 009F4FD0 returns this as the own ID. The party (00712F40), drops and
+        // the arena compare it with the unique IDs that the server sends there.
+        entity.unique_id,
         user.permissions.can_open_console(),
         hotbar
             .used_entries()
@@ -823,11 +829,19 @@ pub(crate) fn send_spawn(
     spawn.quest_markers = snapshot.to_vec();
     client.send(spawn);
 
-    client.send(CharacterSpawnEnd);
+    finish_spawn(client, entity.unique_id, clock);
     for &marker in additional {
         client.send(marker);
     }
     markers
+}
+
+/// 34A6 creates the player object in the client and 3020 gives it its ID. One
+/// frame later the client builds its windows and sends 34C6. The market window
+/// keeps the ID from that moment, so 3020 cannot wait for 34C6.
+fn finish_spawn(client: &Client, unique_id: u32, clock: CelestialSync) {
+    client.send(CharacterSpawnEnd);
+    client.send(CelestialUpdate::new(unique_id, clock.day, clock.hour, clock.minute));
 }
 
 pub(crate) fn send_spawn_extras(client: &Client, unique_id: u32, macro_session: &MacroSession) {
@@ -947,6 +961,51 @@ mod tests {
             assert_eq!(additional.len(), count.saturating_sub(255));
             assert!(snapshot.iter().chain(additional).eq(markers.iter()));
         }
+    }
+
+    /// The client compares this value with the member IDs of its party
+    /// (00712F40), with the owner of a drop and with the fallen player of an
+    /// arena match. The server uses the unique ID in all of them.
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn the_client_learns_its_unique_id_as_its_own_id() {
+        let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+        WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap()).unwrap();
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let me = crate::chat::fixture::player(7, "One");
+        let place = silkroad_game_base::GlobalPosition(cgmath::Vector3::new(2000.0, 0.0, 2000.0));
+        send_spawn(
+            &Client(connection),
+            &GameEntity { unique_id: 5001, ref_id: 1907 },
+            &me.character,
+            &me.user,
+            0,
+            0xff,
+            &crate::game::spend_item::bag(&[]),
+            &Position::new(place, silkroad_game_base::Heading(0.0)),
+            &Agent::new(16.0, 50.0, 100.0),
+            110,
+            0,
+            &MasteryConfig::default(),
+            &Hotbar::default(),
+            &QuestJournal::default(),
+            &StarterQuests::default(),
+            &BlockList::default(),
+            None,
+            None,
+        );
+        let spawns = crate::chat::fixture::received::<CharacterSpawn>(&peer);
+        assert_eq!(spawns.iter().map(|spawn| spawn.jid).collect::<Vec<_>>(), [5001]);
+    }
+
+    #[test]
+    fn the_client_learns_its_id_right_behind_the_spawn() {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        finish_spawn(&Client(connection), 2800, CelestialSync { day: 3, hour: 18, minute: 5 });
+        assert!(peer.sent().unwrap().as_packet::<CharacterSpawnEnd>().is_some());
+        let own = *peer.sent().unwrap().as_packet::<CelestialUpdate>().unwrap();
+        assert_eq!((own.unique_id, own.moon_position, own.hour, own.minute), (2800, 3, 18, 5));
+        assert!(peer.sent().is_none());
     }
 
     #[test]

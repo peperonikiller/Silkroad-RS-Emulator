@@ -291,6 +291,11 @@ fn an_alliance_needs_two_masters_who_stand_together_and_agree() {
         ask(&mut app, one, AllianceInvite { target });
         assert_eq!(error(&received::<AllianceInviteReply>(&one_peer)[0].result), code);
     }
+    // A hidden master is not there for somebody who cannot see them.
+    app.world_mut().entity_mut(two).insert(crate::game::stealth::Hidden::for_test());
+    ask(&mut app, one, AllianceInvite { target: 2 });
+    assert_eq!(error(&received::<AllianceInviteReply>(&one_peer)[0].result), NO_MEMBER);
+    app.world_mut().entity_mut(two).remove::<crate::game::stealth::Hidden>();
     let rank = |app: &mut App, grade| {
         let state = GuildState { guild: 10, grade, ..default() };
         app.world_mut().resource_mut::<Queue>().remember(two, state);
@@ -343,7 +348,7 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         "CREATE SCHEMA guild_extras_test; SET LOCAL search_path TO guild_extras_test;
          CREATE TABLE characters(id int PRIMARY KEY,user_id int,server_id int DEFAULT 1,charname varchar,
            deletion_end timestamptz,level smallint DEFAULT 20,gold bigint DEFAULT 5000000,sp int DEFAULT 6000,
-           character_type int DEFAULT 1907,region smallint DEFAULT 25255);
+           character_type int DEFAULT 1907,region smallint DEFAULT 25255,last_logout timestamptz);
          INSERT INTO characters(id,user_id,charname) SELECT n,n,'Player'||n FROM generate_series(1,40) n;",
     )
     .execute(&mut *tx)
@@ -521,6 +526,7 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     let (two, two_peer) = join(&mut app, 2, "P2");
     let (three, three_peer) = join(&mut app, 3, "P3");
     let seen = EntityReference(one, GameEntity { unique_id: 1, ref_id: 1907 });
+    app.world_mut().entity_mut(one).insert(Visibility::with_radius(500.0));
     for (entity, new) in [(two, false), (three, true)] {
         let mut view = Visibility::with_radius(500.0);
         view.entities_in_radius.insert(seen);
@@ -557,7 +563,9 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     app.world_mut().resource_mut::<Directory>().0.remove(&one);
     app.update();
     assert_eq!(received::<GuildPlateGone>(&two_peer), [GuildPlateGone { uid: 1 }]);
-    assert!(std::iter::from_fn(|| one_peer.sent()).all(|packet| !matches!(packet.opcode(), 0x30ff | 0x3100)));
+    // Nothing else takes the name from above the own character.
+    let own: Vec<_> = std::iter::from_fn(|| one_peer.sent()).map(|packet| packet.opcode()).collect();
+    assert_eq!(own.iter().filter(|&&opcode| matches!(opcode, 0x30ff | 0x3100)).collect::<Vec<_>>(), [&0x3100]);
 }
 
 #[test]

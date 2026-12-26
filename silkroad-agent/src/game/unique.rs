@@ -15,7 +15,7 @@ use rand::prelude::IndexedRandom;
 use rand::{RngExt, rng};
 use silkroad_data::DataEntry;
 use silkroad_definitions::rarity::EntityRarityType;
-use silkroad_game_base::{GlobalLocation, LocalPosition, SpawningState};
+use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, LocalPosition, SpawningState};
 use silkroad_protocol::world::GameNotification;
 use std::collections::{BTreeMap, HashSet};
 use std::ops::RangeInclusive;
@@ -263,27 +263,30 @@ pub(crate) fn unique_spawned(
     }
 }
 
+/// The client compares the killer with this word and then says only that the unique has
+/// disappeared (00D9F3F1, 00D9F91C).
+const NOBODY: &str = "???";
+
 /// Each death is reported once, by the hit or the damage tick that caused it.
 /// Announce the same uniques whose spawn was announced.
 pub(super) fn record_unique_kills(
     mut deaths: MessageReader<EntityDeath>,
     monsters: Query<&Monster>,
-    players: Query<&Player>,
+    players: Query<(&Player, super::jobs::Dress)>,
     mut kills: MessageWriter<UniqueKilledEvent>,
 ) {
     for death in deaths.read() {
         if !monsters.get(death.died.0).is_ok_and(|monster| monster.rarity == EntityRarityType::Unique) {
             continue;
         }
-        // The notice needs a name. The killer may have logged out before a damage tick landed.
-        let Some(player) = death.killer.and_then(|killer| players.get(killer.0).ok()) else {
-            debug!(unique = death.died.1.ref_id, "Unique died without a present player as killer");
-            continue;
-        };
-        kills.write(UniqueKilledEvent {
-            player: player.character.name.clone(),
-            unique: death.died.1,
-        });
+        // The killer may have logged out before a damage tick landed. In a job outfit everybody
+        // nearby sees the alias, so the notice does not give the real name away either.
+        let killer = death.killer.and_then(|killer| players.get(killer.0).ok());
+        let player = killer.map_or_else(
+            || NOBODY.to_owned(),
+            |(player, dress)| dress.public_name(&player.character.name),
+        );
+        kills.write(UniqueKilledEvent { player, unique: death.died.1 });
     }
 }
 
@@ -324,11 +327,12 @@ pub(crate) fn update_timers(
             entry.timer = Timer::from_seconds(15.0, TimerMode::Once);
             continue;
         }
-        let location = *entry.locations.choose(&mut rng()).unwrap();
+        let place = *entry.places.choose(&mut rng()).unwrap();
         writer.write(SpawnMonster {
             ref_id: entry.reference,
-            location,
-            beside: None,
+            location: place.to_location(),
+            // In a dungeon the height decides the floor.
+            beside: place.region().is_dungeon().then(|| Position::new(place, Heading(0.))),
             spawner: None,
             rarity: None,
         });
@@ -340,15 +344,38 @@ struct UniqueSpawn {
     reference: u32,
     timer: Timer,
     interval: RangeInclusive<u64>,
-    locations: Vec<GlobalLocation>,
+    places: Vec<GlobalPosition>,
 }
 
 #[derive(Resource, Default)]
 pub(crate) struct UniqueTimers(Vec<UniqueSpawn>);
 
 pub(crate) fn setup_unique_timers(mut commands: Commands, config: Res<GameConfig>, navmesh: Res<Navmesh>) {
-    let mut timers = UniqueTimers::default();
-    if config.unique_spawns_enabled {
+    commands.insert_resource(UniqueTimers::new(&config, &navmesh));
+}
+
+/// Uniques, and the bosses with a rarity of their own: the generals of the tomb and Apis.
+fn has_timer(rarity: EntityRarityType) -> bool {
+    matches!(rarity, EntityRarityType::Unique | EntityRarityType::Unique2)
+}
+
+/// Where a boss stands, if players can stand there too.
+fn footing(place: GlobalPosition, navmesh: &Navmesh) -> Option<GlobalPosition> {
+    let location = place.to_location();
+    let height = if place.region().is_dungeon() {
+        navmesh.dungeon_floor(place)?
+    } else {
+        navmesh.walkable_height(location)?
+    };
+    Some(location.with_y(height))
+}
+
+impl UniqueTimers {
+    fn new(config: &GameConfig, navmesh: &Navmesh) -> Self {
+        let mut timers = UniqueTimers::default();
+        if !config.unique_spawns_enabled {
+            return timers;
+        }
         let mut groups = BTreeMap::<u32, UniqueSpawn>::new();
         for line in include_str!("../../data/world-uniques-1696.tsv").lines() {
             let row: Vec<_> = line.split('\t').collect();
@@ -356,7 +383,7 @@ pub(crate) fn setup_unique_timers(mut commands: Commands, config: Res<GameConfig
             let region = silkroad_definitions::Region::new(row[1].parse().unwrap());
             let eligible = WorldData::characters()
                 .find_id(id)
-                .is_some_and(|entry| entry.common.service && entry.rarity == EntityRarityType::Unique);
+                .is_some_and(|entry| entry.common.service && has_timer(entry.rarity.kind()));
             if !eligible || is_town(region) || config.disabled_regions.contains(&region.id()) {
                 continue;
             }
@@ -368,22 +395,19 @@ pub(crate) fn setup_unique_timers(mut commands: Commands, config: Res<GameConfig
                     row[4].parse().unwrap(),
                 ),
             );
-            let location = local.to_global().to_location();
-            if navmesh.walkable_height(location).is_none() {
-                continue;
-            }
+            let Some(place) = footing(local.to_global(), navmesh) else { continue };
 
             let group = groups.entry(id).or_insert_with(|| {
-                let interval = configured_interval(&config, id)
+                let interval = configured_interval(config, id)
                     .unwrap_or_else(|| row[5].parse().unwrap()..=row[6].parse().unwrap());
                 UniqueSpawn {
                     reference: id,
                     timer: new_timer(&interval),
                     interval,
-                    locations: vec![],
+                    places: vec![],
                 }
             });
-            group.locations.push(location);
+            group.places.push(place);
         }
         timers.0 = groups.into_values().collect();
         for unique in &timers.0 {
@@ -393,8 +417,8 @@ pub(crate) fn setup_unique_timers(mut commands: Commands, config: Res<GameConfig
                 "Scheduled world unique"
             );
         }
+        timers
     }
-    commands.insert_resource(timers);
 }
 
 fn new_timer(interval: &RangeInclusive<u64>) -> Timer {
@@ -443,7 +467,17 @@ fn a_unique_kill_is_reported_once_with_the_killers_name() {
     };
     assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(killer)), [("Slayer".to_string(), 1954)]);
     assert!(fall(&mut app, EntityRarityType::Normal, Some(killer)).is_empty());
-    assert!(fall(&mut app, EntityRarityType::Unique, None).is_empty());
+    // Nothing says that the original announces the bosses of the caves and of the desert.
+    assert!(fall(&mut app, EntityRarityType::Unique2, Some(killer)).is_empty());
+    let nobody = [("???".to_string(), 1954)];
+    assert_eq!(fall(&mut app, EntityRarityType::Unique, None), nobody);
+    let left = app.world_mut().spawn(Player::for_test("Gone")).id();
+    app.world_mut().despawn(left);
+    assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(left)), nobody);
+    // In a job outfit only the alias is public.
+    app.world_mut().entity_mut(killer).insert(crate::comp::inventory::PlayerInventory::for_test(20));
+    super::jobs::dress_for_test(app.world_mut(), killer, 3);
+    assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(killer)), [("*Al".to_string(), 1954)]);
 }
 
 #[test]
@@ -471,4 +505,86 @@ fn unique_notices_reach_only_players_in_the_world() {
     app.update();
     assert_eq!(std::iter::from_fn(|| playing.sent()).count(), 2);
     assert!(waiting.iter().all(|peer| peer.sent().is_none()));
+}
+
+/// A boss belongs to its timer alone. Nobody near, somebody near or somebody who comes back makes
+/// no difference, and there is never a second one.
+#[test]
+fn a_boss_returns_only_when_its_time_is_over() {
+    use crate::comp::EntityReference;
+    let place = LocalPosition(0x8007.into(), Vector3::new(-37., 223., 5608.)).to_global();
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .add_message::<EntityDeath>()
+        .add_message::<SpawnMonster>()
+        .insert_resource(UniqueTimers(vec![UniqueSpawn {
+            reference: 14825,
+            timer: new_timer(&(1800..=1800)),
+            interval: 1800..=1800,
+            places: vec![place],
+        }]))
+        .add_systems(Update, update_timers);
+    let wait = |app: &mut App, seconds| {
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(seconds));
+        app.update();
+        app.world_mut().resource_mut::<Messages<SpawnMonster>>().drain().collect::<Vec<_>>()
+    };
+    assert!(wait(&mut app, 1799).is_empty(), "not at the start of the server");
+    let spawned = wait(&mut app, 1);
+    assert_eq!(spawned.len(), 1);
+    assert!(spawned[0].beside.unwrap().position() == place, "the height decides the floor");
+    let id = GameEntity { unique_id: 9, ref_id: 14825 };
+    let monster = Monster { target: None, rarity: EntityRarityType::Unique2.into() };
+    let boss = app.world_mut().spawn((id, Health::new(100), monster)).id();
+    for _ in 0..200 {
+        assert!(wait(&mut app, 60).is_empty(), "it is still alive");
+    }
+    app.world_mut().despawn(boss);
+    app.world_mut().write_message(EntityDeath { died: EntityReference(boss, id), killer: None });
+    assert!(wait(&mut app, 1).is_empty());
+    assert!(wait(&mut app, 1798).is_empty());
+    assert_eq!(wait(&mut app, 1).len(), 1);
+}
+
+/// The places of the bosses are on loaded floors that players can walk to.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn the_generals_of_the_tomb_and_apis_have_a_floor() {
+    let open = |name| pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os(name).unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&open("SILKROAD_MEDIA_PK2")).unwrap();
+    // The gate of the Tomb of Qin-Shi in the field, for the way in.
+    let field = [19017, WorldData::teleports()[&55].spawn_region.id()];
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |region| {
+        region.is_dungeon() || field.contains(&region.id())
+    })
+    .unwrap();
+    let navmesh = Navmesh::from(mesh);
+    let mut config = GameConfig::default();
+    config.unique_spawns_enabled = true;
+    let timers = UniqueTimers::new(&config, &navmesh);
+    let ways = super::caves::ways_in(&navmesh);
+    for id in (14825..=14832).chain([32751]) {
+        let rarity = WorldData::characters().find_id(id).unwrap().rarity;
+        assert_eq!(rarity, EntityRarityType::Unique2);
+        let boss = timers.0.iter().find(|unique| unique.reference == id).unwrap_or_else(|| panic!("{id} has no place"));
+        assert_eq!(boss.places.len(), 1);
+        let place = boss.places[0];
+        let expected = if id == 32751 { 10_800..=21_600 } else { 1800..=3600 };
+        assert_eq!(boss.interval, expected);
+        assert!(boss.timer.duration().as_secs() >= *expected.start());
+        if place.region().is_dungeon() {
+            assert!(ways.contains_key(&place.region()), "{id} stands where nobody can go");
+        }
+        // Room to walk around it, not a single free spot.
+        let here = Position::new(place, Heading(0.));
+        let free = [(60., 0.), (-60., 0.), (0., 60.), (0., -60.)].into_iter()
+            .filter(|(x, z)| {
+                let next = GlobalLocation(place.to_location().0 + Vector2::new(*x, *z));
+                navmesh.walk(&here, next, |_| true).is_some()
+            })
+            .count();
+        assert!(free >= 3, "{id} is hemmed in");
+    }
+    config.unique_spawns_enabled = false;
+    assert!(UniqueTimers::new(&config, &navmesh).0.is_empty());
 }

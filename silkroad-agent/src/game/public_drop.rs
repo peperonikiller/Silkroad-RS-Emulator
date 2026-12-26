@@ -35,9 +35,12 @@ pub(crate) fn check(item: &Item) -> Result<(), InventoryOperationError> {
 }
 
 pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: Item) -> WriteOutcome {
+    // NULL is full condition on gear. Only legacy consumable grants may also use zero for no durability.
     let result = sqlx::query(
         "DELETE FROM character_items WHERE character_id=$1 AND slot=$2 AND item_obj_id=$3 AND amount=$4
-         AND COALESCE(upgrade_level,0)=$5 AND COALESCE(variance,0)=$6 AND COALESCE(durability,0)=$7 AND magic=$8 AND advanced=$9 AND sockets=$10",
+         AND COALESCE(upgrade_level,0)=$5 AND COALESCE(variance,0)=$6
+         AND (durability IS NOT DISTINCT FROM $7 OR ($11 AND durability=0))
+         AND magic=$8 AND advanced=$9 AND sockets=$10",
     )
     .bind(character as i32)
     .bind(i16::from(silkroad_agent_persistence::storage_slot(slot)))
@@ -45,10 +48,11 @@ pub(super) async fn commit(pool: &sqlx::PgPool, character: u32, slot: u8, item: 
     .bind(item.type_data.amount() as i16)
     .bind(item.type_data.upgrade_level().unwrap_or_default() as i16)
     .bind(item.variance.unwrap_or_default() as i64)
-    .bind(item.type_data.durability().unwrap_or_default() as i32)
+    .bind(item.type_data.durability().map(|v| v as i32))
     .bind(item.saved_magic())
     .bind(i16::from(item.advanced))
     .bind(item.sockets.as_slice())
+    .bind(matches!(item.type_data, ItemTypeData::Consumable { .. }))
     .execute(pool)
     .await;
     WriteOutcome::of(result.map(|row| row.rows_affected()), character, "public item drop")

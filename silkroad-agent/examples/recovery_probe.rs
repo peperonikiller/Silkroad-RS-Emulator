@@ -12,14 +12,16 @@ use silkroad_protocol::character::{
     CharacterJoinRequest, CharacterJoinResponse, CharacterJoinResult, FinishLoading, MacroRequest, MacroResponse, MacroStatus,
 };
 use silkroad_protocol::chat::{ChatMessage, ChatMessageResponse, ChatMessageResult, ChatSource, ChatTarget, ChatUpdate};
+use silkroad_protocol::consignment::*;
+use silkroad_protocol::inventory::{ConsignmentItem, ConsignmentList, ConsignmentResponse, ConsignmentResult};
 use silkroad_protocol::combat::{ActionTarget, DoActionResponseCode, DoActionType, PerformAction, PerformActionResponse, PerformActionUpdate, ReceiveExperience};
 use silkroad_protocol::gm::{GmCommand, GmResponse, GmResponseResult};
 use silkroad_protocol::inventory::{
-    InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
+    AdditionalMove, InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
     InventoryOperationResult, ItemUseRequest, ItemUseResponse,
 };
 use silkroad_protocol::movement::{EntityMovementInterrupt, EntityMovementState, MovementDestination, PlayerMovementResponse};
-use silkroad_protocol::party::{InvitationAnswer, PartyCreateRequest, PartyCreateResponse, PartyInviteRequest, PartyInviteResponse, PartyInvitation, PartyJoinResponse, PartyKickRequest, PartyLeaveRequest, PartyMatchingList, PartyMatchingListRequest, PartyMatchingPublish, PartyMatchingPublished, PartyMatchingEdit, PartyMatchingEdited, PartyMatchingDelete, PartyMatchingDeleted, PartyMatchingForm, PartyMatchingSettings, PartyMatchingFormResult, PartySnapshot, PartyUpdate};
+use silkroad_protocol::party::{LootAmount, PartyLoot, InvitationAnswer, PartyCreateRequest, PartyCreateResponse, PartyInviteRequest, PartyInviteResponse, PartyInvitation, PartyJoinResponse, PartyKickRequest, PartyLeaveRequest, PartyMatchingList, PartyMatchingListRequest, PartyMatchingPublish, PartyMatchingPublished, PartyMatchingEdit, PartyMatchingEdited, PartyMatchingDelete, PartyMatchingDeleted, PartyMatchingForm, PartyMatchingSettings, PartyMatchingFormResult, PartySnapshot, PartyUpdate};
 use silkroad_protocol::party::{PartyMatchingAnswer, PartyMatchingApply, PartyMatchingInspect, PartyMatchingMembers, PartyMatchingPrompt, PartyMatchingResult};
 use silkroad_protocol::quest::{
     AbandonQuest, AbandonQuestResult, QuestDialogue, QuestDialogueSelection, QuestMapMarker, QuestNotice, QuestProgress, QuestProgressUpdate, RemoveQuestMarker,
@@ -29,12 +31,13 @@ use silkroad_protocol::spawn::{
     GroupEntitySpawnEnd, GroupEntitySpawnStart, GroupSpawnDataContent, GroupSpawnType,
 };
 use silkroad_protocol::world::{
-    AliveState, CharacterFinished, SingleBuffRemoved, TimedItemBuffAdded, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult,
+    AliveState, CelestialUpdate, CharacterFinished, CharacterPointsUpdate, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, NpcTalkRequest, NpcTalkResponse, RebirthRequest, SetReturnPoint, SetReturnPointResult, SingleBuffRemoved, TimedItemBuffAdded,
     TargetEntity, TargetEntityResponse, TargetEntityResult, UpdatedState, UnTargetEntityResponse, WorldReset, WorldResetReady,
 };
 use silkroad_protocol::IdentityInformation;
 use silkroad_protocol::KeepAlive;
 use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest};
+use silkroad_protocol::world::{CharacterEquipmentRemove, CharacterEquipmentUpdate};
 use silkroad_protocol::world::{CancelReturn, CancelReturnResult};
 use skrillax_packet::Packet;
 use skrillax_stream::handshake::{HandshakePacketRegistryExt, PassiveSecuritySetup};
@@ -156,7 +159,83 @@ async fn receive_spawn(reader: &mut Reader) -> CharacterSpawn {
     receive::<CharacterSpawnStart>(reader).await;
     let spawn = receive::<CharacterSpawn>(reader).await;
     receive::<CharacterSpawnEnd>(reader).await;
+    // The client builds its windows with the id from 3020, before we hear 34C6.
+    let next = timeout(Duration::from_secs(20), reader.next_packet()).await.expect("nothing behind 34A6");
+    let own = next.expect("3020 has to follow 34A6").into_packet::<CelestialUpdate>().expect("3020 has to follow 34A6");
+    assert_eq!(own.unique_id, spawn.unique_id);
     spawn
+}
+
+/// Follows the official client: the own list behind the loading screen, the
+/// menu of the market NPC, its window, and requests while the NPC stays selected.
+async fn verify_market(relog: bool, reader: &mut Reader, writer: &mut Writer) -> Result<(), Box<dyn std::error::Error>> {
+    const JUEL: u32 = 33343;
+    const POTION: u32 = 4;
+    writer.write_packet(FinishLoading).await?;
+    writer.write_packet(ConsignmentList).await?;
+    let (mut own, mut npc) = (None::<Vec<ConsignmentItem>>, None);
+    let mut shown = 0;
+    timeout(Duration::from_secs(20), async {
+        while own.is_none() || npc.is_none() {
+            let packet = match reader.next_packet().await {
+                Ok(packet) => packet,
+                Err(InStreamError::UnmatchedOpcode(_)) => continue,
+                Err(error) => panic!("waiting for the market: {error}"),
+            };
+            match packet.opcode() {
+                // The client's own sum for a price below one million.
+                ConsignmentRates::ID => shown = 1000 * u64::from(packet.into_packet::<ConsignmentRates>().unwrap().deposit[0]) / 100,
+                ConsignmentResponse::ID => match packet.into_packet::<ConsignmentResponse>().unwrap().result {
+                    ConsignmentResult::Success { items } => own = Some(items),
+                    refused => panic!("own list refused: {refused:?}"),
+                },
+                GroupEntitySpawnData::ID => {
+                    npc = npc.or(packet.into_packet::<GroupEntitySpawnData>().unwrap().content.iter().find_map(|entry| match entry {
+                        GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::NPC { ref_id: JUEL, unique_id, .. } } => {
+                            Some(*unique_id)
+                        },
+                        _ => None,
+                    }));
+                },
+                _ => {},
+            }
+        }
+    })
+    .await?;
+    let (own, unique_id) = (own.unwrap(), npc.unwrap());
+    println!("PASS 750E right behind 34C6 is answered with {} own listings", own.len());
+
+    writer.write_packet(TargetEntity { unique_id }).await?;
+    let TargetEntityResult::Success(target) = receive::<TargetEntityResponse>(reader).await.result else {
+        panic!("market NPC rejected")
+    };
+    assert_eq!(target.standard_npc_menu().unwrap().option_mask, 5 | 1 << NPC_MENU_BIT_MARKET);
+    writer.write_packet(NpcTalkRequest { unique_id, option: NPC_MENU_BIT_MARKET }).await?;
+    assert!(matches!(receive::<NpcTalkResponse>(reader).await, NpcTalkResponse::Success { option: NPC_MENU_BIT_MARKET }));
+    println!("PASS B045 shows menu bit 0x21 and 7046 with option 0x21 opens the window");
+
+    if relog {
+        assert_eq!(own.len(), 1);
+        assert_eq!((own[0].ref_item_id, own[0].sell_count, own[0].price, own[0].status), (POTION, 18, 1000, state::SELLING));
+        writer.write_packet(ConsignmentCancel::One { listing: own[0].personal_id }).await?;
+        let ConsignmentCancelResponse::Success { rows } = receive(reader).await else { panic!("take back refused") };
+        assert_eq!((rows.len(), rows[0].item.content.res_id), (1, POTION));
+        println!("PASS the listing survived the new login and came back");
+    } else {
+        assert!(own.is_empty());
+        let offer = ConsignmentOffer { bag_slot: 17, amount: 18, reference: POTION, category: 0, price: 1000 };
+        writer.write_packet(ConsignmentRegister { offers: vec![offer] }).await?;
+        let ConsignmentRegisterResponse::Success { rows } = receive(reader).await else { panic!("registration refused") };
+        assert_eq!((rows.len(), rows[0].bag_slot, rows[0].deposit, shown), (1, 17, 10, 10));
+        println!("PASS an item is registered while the NPC is selected");
+    }
+    let search = ConsignmentSearch { mode: 1, page: 0, category: 1, degree: 0, text: String::new() };
+    writer.write_packet(search).await?;
+    assert!(matches!(receive::<ConsignmentSearchResponse>(reader).await, ConsignmentSearchResponse::Success { .. }));
+    writer.write_packet(ConsignmentClose).await?;
+    assert_eq!(receive::<ConsignmentCloseResponse>(reader).await, ConsignmentCloseResponse::Success);
+    println!("PASS search and close");
+    Ok(())
 }
 
 async fn verify_proximity(
@@ -197,7 +276,7 @@ async fn verify_proximity(
                     receive::<GroupEntitySpawnEnd>(reader).await;
                     for entry in group.content {
                         let GroupSpawnDataContent::Spawn {
-                            data: EntityTypeSpawnData::Character { ref_id, unique_id, position, name, equipment, .. },
+                            data: EntityTypeSpawnData::Character { ref_id, unique_id, position, name, equipment, avatar_items, .. },
                         } = entry else { continue };
                         assert_eq!(start.kind, GroupSpawnType::Spawn);
                         assert_eq!((name.as_str(), ref_id, position.region), (peer, model, expected_region));
@@ -205,6 +284,10 @@ async fn verify_proximity(
                         let mut actual_gear: Vec<_> = equipment.iter().map(|item| (item.item_id, item.upgrade_level)).collect();
                         actual_gear.sort_unstable();
                         assert_eq!(actual_gear, expected_gear);
+                        // The hat is no equipment, the client reads it from the list of the avatar window.
+                        let clothes: Vec<_> = avatar_items.iter().map(|item| item.item_id).collect();
+                        let expected: &[u32] = if scenario == "proximity-join" { &[AVATAR_HAT] } else { &[] };
+                        assert_eq!(clothes, expected);
                         peer_uid = Some(unique_id);
                     }
                 },
@@ -214,6 +297,11 @@ async fn verify_proximity(
     }).await?;
     println!("PASS {name} decoded {peer} and equipped item bytes through 3018");
     let peer_uid = peer_uid.unwrap();
+    match scenario {
+        "proximity-hold" => dress_up(reader, writer).await?,
+        "proximity-join" => watch_dressing(peer_uid, reader).await,
+        _ => {},
+    }
     if scenario == "proximity-hold" {
         timeout(Duration::from_secs(15), async {
             loop {
@@ -232,6 +320,81 @@ async fn verify_proximity(
     Ok(peer_uid)
 }
 
+// Seeded for NearBow by the proximity fixture. The hat is worn from the start.
+const AVATAR_HAT: u32 = 23289;
+const AVATAR_DRESS: u32 = 23293;
+const AVATAR_ATTACHMENT: u32 = 24154;
+const AVATAR_FLAG: u32 = 10144;
+
+async fn avatar_request(
+    reader: &mut Reader, writer: &mut Writer, request: InventoryOperationRequest,
+) -> Result<InventoryOperationResult, Box<dyn std::error::Error>> {
+    writer.write_packet(InventoryOperation { data: request }).await?;
+    Ok(receive::<InventoryOperationResult>(reader).await)
+}
+
+/// Bag cells: 17 dress, 18 attachment, 19 flag, 20 hat for women.
+async fn dress_up(reader: &mut Reader, writer: &mut Writer) -> Result<(), Box<dyn std::error::Error>> {
+    use InventoryOperationError::{DifferentSex, EquipItemErr};
+    use InventoryOperationRequest::{EquipAvatar, UnequipAvatar};
+    use InventoryOperationResult::{Failure, Success};
+    let refused = avatar_request(reader, writer, EquipAvatar { bag: 18, avatar: 1 }).await?;
+    assert!(matches!(refused, Failure(EquipItemErr)), "an attachment needs a dress: {refused:?}");
+    let refused = avatar_request(reader, writer, EquipAvatar { bag: 20, avatar: 1 }).await?;
+    assert!(matches!(refused, Failure(DifferentSex)), "{refused:?}");
+    // The same click twice at once. Cell 1 is the first empty one.
+    for _ in 0..2 {
+        writer.write_packet(InventoryOperation { data: EquipAvatar { bag: 17, avatar: 1 } }).await?;
+    }
+    let answers = [receive::<InventoryOperationResult>(reader).await, receive::<InventoryOperationResult>(reader).await];
+    let accepted = answers.iter().filter(|answer| matches!(answer,
+        Success(InventoryOperationResponseData::EquipAvatar { bag: 17, avatar: 1, amount: 1, .. }))).count();
+    let failed = answers.iter().filter(|answer| matches!(answer, Failure(_))).count();
+    assert_eq!((accepted, failed), (1, 1), "{answers:?}");
+    for (bag, asked, cell) in [(18, 2, 2), (19, 3, 3)] {
+        let reply = avatar_request(reader, writer, EquipAvatar { bag, avatar: asked }).await?;
+        assert!(matches!(&reply, Success(InventoryOperationResponseData::EquipAvatar { bag: from, avatar, amount: 1, additional })
+            if (*from, *avatar) == (bag, cell) && additional.is_empty()), "{reply:?}");
+    }
+    let reply = avatar_request(reader, writer, UnequipAvatar { avatar: 1, bag: 21 }).await?;
+    assert!(matches!(&reply, Success(InventoryOperationResponseData::UnequipAvatar { avatar: 1, bag: 21, amount: 1, additional })
+        if additional[..] == [AdditionalMove::UnequipAvatar { avatar: 2, bag: 17, amount: 1 }]), "{reply:?}");
+    println!("PASS NearBow dressed, was refused and undressed through 7034 and B034");
+    Ok(())
+}
+
+async fn watch_dressing(peer: u32, reader: &mut Reader) {
+    let mut seen = Vec::new();
+    let all = timeout(Duration::from_secs(12), async {
+        while seen.len() < 5 {
+            let packet = match reader.next_packet().await {
+                Ok(packet) => packet,
+                Err(InStreamError::UnmatchedOpcode(_)) => continue,
+                Err(error) => panic!("reading clothes of a peer: {error}"),
+            };
+            match packet.opcode() {
+                CharacterEquipmentUpdate::ID => {
+                    let put_on = packet.into_packet::<CharacterEquipmentUpdate>().unwrap();
+                    assert_eq!(put_on.entity, peer);
+                    seen.push((true, put_on.item_id));
+                },
+                CharacterEquipmentRemove::ID => {
+                    let taken_off = packet.into_packet::<CharacterEquipmentRemove>().unwrap();
+                    assert_eq!(taken_off.entity, peer);
+                    seen.push((false, taken_off.item_id));
+                },
+                _ => {},
+            }
+        }
+    }).await;
+    assert!(all.is_ok(), "only saw {seen:?}");
+    assert_eq!(seen, [
+        (true, AVATAR_DRESS), (true, AVATAR_ATTACHMENT), (true, AVATAR_FLAG),
+        (false, AVATAR_DRESS), (false, AVATAR_ATTACHMENT),
+    ]);
+    println!("PASS NearSword saw every piece put on and taken off through 3038 and 3039");
+}
+
 async fn check_party_snapshot(reader: &mut Reader, own: u32, leader: u32, sword: u32) {
     let expected_region = std::env::var("SR_RECOVERY_REGION").unwrap().parse::<u16>().unwrap();
     assert!(matches!(receive::<PartyJoinResponse>(reader).await,
@@ -243,7 +406,8 @@ async fn check_party_snapshot(reader: &mut Reader, own: u32, leader: u32, sword:
         .collect::<Vec<_>>(), [(leader, "NearBow", 1907), (sword, "NearSword", 14721)]);
     for member in &party.members {
         assert_eq!(member.position.world_layer, 0x0001_0001);
-        assert_eq!((member.mask, member.level, member.position.region, member.status), (0xff, 1, expected_region, Some(4)));
+        let level = if member.name == "NearBow" { 5 } else { 1 };
+        assert_eq!((member.mask, member.level, member.position.region, member.status), (0xff, level, expected_region, Some(4)));
     }
 }
 
@@ -256,6 +420,71 @@ async fn check_party_removal(reader: &mut Reader, sword: u32, expected: u8) {
         }
     }
     assert!(matches!(receive::<PartyUpdate>(reader).await, PartyUpdate::Disband { reason: 0 }));
+}
+
+/// The first player puts the hunter outfit on and takes it off again. The second
+/// one checks what a client nearby receives, and in which order. The official
+/// client stops on 3038 or 3039 for a character that was just taken away.
+async fn verify_outfit(scenario: &str, name: &str, reader: &mut Reader, writer: &mut Writer) -> Result<(), Box<dyn std::error::Error>> {
+    const OUTFIT: u32 = 2166;
+    let peer = verify_proximity(scenario, name, reader, writer).await?;
+    if scenario == "outfit-hold" {
+        // Let the watcher finish loading first.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        for (source, target) in [(17, 8), (8, 17)] {
+            writer.write_packet(InventoryOperation { data: InventoryOperationRequest::Move { source, target, amount: 1 } }).await?;
+            let result = receive::<InventoryOperationResult>(reader).await;
+            assert!(matches!(result, InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots { .. })), "{result:?}");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        println!("PASS {name} put the outfit on and took it off");
+        return Ok(());
+    }
+    let (mut known, mut spawns) = (true, Vec::new());
+    let mut start = None;
+    while spawns.len() < 2 {
+        let packet = match timeout(Duration::from_secs(12), reader.next_packet()).await? {
+            Ok(packet) => packet,
+            Err(InStreamError::UnmatchedOpcode(_)) => continue,
+            Err(error) => panic!("reading outfit traffic: {error}"),
+        };
+        match packet.opcode() {
+            GroupEntitySpawnStart::ID => start = Some(packet.into_packet::<GroupEntitySpawnStart>().unwrap().kind),
+            GroupEntitySpawnData::ID => {
+                for entry in packet.into_packet::<GroupEntitySpawnData>().unwrap().content {
+                    match entry {
+                        GroupSpawnDataContent::Despawn { id } if id == peer => {
+                            assert_eq!(start, Some(GroupSpawnType::Despawn));
+                            println!("{name} received 3019 despawn {peer:08x}");
+                            assert!(std::mem::replace(&mut known, false), "despawned twice");
+                        },
+                        GroupSpawnDataContent::Spawn {
+                            data: EntityTypeSpawnData::Character { unique_id, name: shown, equipment, .. },
+                        } if unique_id == peer => {
+                            println!("{name} received 3019 spawn {peer:08x} as {shown}");
+                            assert!(!std::mem::replace(&mut known, true), "spawned twice");
+                            spawns.push((shown, equipment.iter().any(|item| item.item_id == OUTFIT)));
+                        },
+                        _ => {},
+                    }
+                }
+            },
+            CharacterEquipmentUpdate::ID => {
+                let change = packet.into_packet::<CharacterEquipmentUpdate>().unwrap();
+                println!("{name} received 3038 {change:?}, character known: {known}");
+                assert!(change.entity != peer || known, "3038 for a character that was taken away");
+            },
+            CharacterEquipmentRemove::ID => {
+                let change = packet.into_packet::<CharacterEquipmentRemove>().unwrap();
+                println!("{name} received 3039 {change:?}, character known: {known}");
+                assert!(change.entity != peer || known, "3039 for a character that was taken away");
+            },
+            _ => {},
+        }
+    }
+    assert_eq!(spawns, [("*GreyFox".to_owned(), true), ("NearBow".to_owned(), false)]);
+    println!("PASS {name} saw the outfit go on and off without a packet for an absent character");
+    Ok(())
 }
 
 async fn verify_party(
@@ -279,6 +508,10 @@ async fn verify_party(
         if std::env::var_os("SR_VERIFY_ATTENDANCE").is_some() {
             verify_attendance(reader, writer, false).await?;
         }
+    } else {
+        writer.write_packet(PartyCreateRequest { target: peer, settings: 4 }).await?;
+        assert_eq!(receive::<PartyCreateResponse>(reader).await, PartyCreateResponse::Failure { reason: 0x2c0a });
+        println!("PASS a party cannot be founded below level 5");
     }
     verify_party_matching(leader, reader, writer).await?;
     for round in 0..4 {
@@ -407,8 +640,11 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
                     tokio::time::sleep(Duration::from_millis(1100)).await;
                 }
             }
+            let loot = receive_for::<PartyLoot>(reader, Duration::from_secs(8)).await;
+            assert_eq!(loot, PartyLoot { member: approved.applicant_uid, item: 38989, amount: LootAmount::Stack(1) });
             let message = receive_for::<ChatUpdate>(reader, Duration::from_secs(8)).await;
             assert!(matches!(message.source, ChatSource::PrivateMessage { sender } if sender == "NearSword"));
+            println!("PASS the picker reads who got the shared item");
         }
         writer.write_packet(PartyMatchingDelete { listing }).await?;
         assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Success { listing: deleted } if deleted == listing));
@@ -431,7 +667,7 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         assert!(matches!(receive::<PartyMatchingMembers>(reader).await,
             PartyMatchingMembers::Success { members } if members.len() == 1 && members[0].name == "NearBow"));
         writer.write_packet(PartyMatchingDelete { listing }).await?;
-        assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Failure { .. }));
+        assert!(matches!(receive::<PartyMatchingDeleted>(reader).await, PartyMatchingDeleted::Failure { reason: 0x2c1d }));
         writer.write_packet(PartyMatchingApply { listing }).await?;
         assert!(matches!(receive::<PartyMatchingResult>(reader).await, PartyMatchingResult::Answered { result: 0 }));
         writer.write_packet(PartyMatchingApply { listing }).await?;
@@ -439,6 +675,9 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         receive::<PartyJoinResponse>(reader).await;
         assert_eq!(receive::<PartySnapshot>(reader).await.members.len(), 2);
         if verify_loot {
+            let loot = receive_for::<PartyLoot>(reader, Duration::from_secs(75)).await;
+            assert_eq!((loot.item, loot.amount), (38989, LootAmount::Stack(1)));
+            println!("PASS the other member reads who got the shared item");
             assert!(matches!(receive_for::<InventoryOperationResult>(reader, Duration::from_secs(75)).await,
                 InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(_))));
             writer.write_packet(ChatMessage { target: ChatTarget::PrivateMessage, index: 20, contains_link: false,
@@ -496,8 +735,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scenario = std::env::args().nth(2).ok_or("Scenario required")?;
     assert!(matches!(
         scenario.as_str(),
-        "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
+        "market" | "market-relog" | "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
             | "macro-save" | "macro-relog" | "proximity-hold" | "proximity-join" | "party-hold" | "party-join" | "attendance-relog"
+            | "outfit-hold" | "outfit-join"
             | "scroll" | "scroll-closed" | "scroll-lock" | "travel" | "travel-denied" | "travel-abort" | "travel-relog"
             | "quest-offer" | "quest-hunt" | "quest-finish" | "quest-relog" | "quest-closed" | "quest-hold" | "quest-duplicate"
             | "quest-follow-offer" | "quest-follow-partial" | "quest-follow-hunt" | "quest-follow-abandon"
@@ -566,6 +806,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<CharacterSpawnStart>()
         .register::<CharacterSpawn>()
         .register::<CharacterSpawnEnd>()
+        .register::<CelestialUpdate>()
         .register::<FinishLoading>()
         .register::<CharacterFinished>()
         .register::<EntityUpdateState>()
@@ -578,6 +819,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_outgoing::<PartyCreateRequest>()
         .register_outgoing::<PartyInviteRequest>()
         .register_incoming::<PartyInviteResponse>()
+        .register_incoming::<PartyLoot>()
         .register_outgoing::<PartyLeaveRequest>()
         .register_outgoing::<PartyKickRequest>()
         .register_outgoing::<PartyMatchingListRequest>()
@@ -605,6 +847,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_incoming::<AttendanceResponse>()
         .register::<InventoryOperation>()
         .register::<InventoryOperationResult>()
+        .register::<ConsignmentList>()
+        .register::<ConsignmentResponse>()
+        .register::<ConsignmentRates>()
+        .register::<ConsignmentSearch>()
+        .register::<ConsignmentSearchResponse>()
+        .register::<ConsignmentRegister>()
+        .register::<ConsignmentRegisterResponse>()
+        .register::<ConsignmentCancel>()
+        .register::<ConsignmentCancelResponse>()
+        .register::<ConsignmentClose>()
+        .register::<ConsignmentCloseResponse>()
         .register::<GroupEntitySpawnStart>()
         .register::<GroupEntitySpawnData>()
         .register::<GroupEntitySpawnEnd>()
@@ -644,6 +897,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register::<MacroRequest>()
         .register::<MacroResponse>()
         .register::<PlayerMovementResponse>()
+        .register::<CharacterEquipmentUpdate>()
+        .register::<CharacterEquipmentRemove>()
         .build()?;
     let (mut reader, mut writer) = TcpStream::connect(address).await?.into_silkroad_stream(registry);
     silkroad_protocol::wire_entity::WireEntityCatalog::install(&reader.context());
@@ -680,12 +935,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(join, CharacterJoinResult::Success));
     let spawn = receive_spawn(&mut reader).await;
     assert_eq!(spawn.character_name, name);
+    assert_eq!(spawn.jid, spawn.unique_id, "the own ID in parties, drops and arenas");
     if scenario == "fight" {
         return watch_fight(&spawn, &mut reader, &mut writer).await;
     }
     if scenario.starts_with("proximity-") {
+        // What the own avatar window shows after a login.
+        let window: Vec<_> = spawn.avatar_items.items.iter().flat_map(|bag| &bag.inner)
+            .map(|item| (item.slot, item.content_data.res_id)).collect();
+        let expected: &[(u8, u32)] = if scenario == "proximity-hold" { &[(0, AVATAR_HAT)] } else { &[] };
+        assert_eq!((spawn.avatar_items.size, &window[..]), (5, expected));
         verify_proximity(&scenario, &name, &mut reader, &mut writer).await?;
         return Ok(());
+    }
+    if scenario.starts_with("outfit-") {
+        return verify_outfit(&scenario, &name, &mut reader, &mut writer).await;
     }
     if scenario.starts_with("party-") {
         verify_party(&scenario, &name, spawn.unique_id, &mut reader, &mut writer).await?;
@@ -714,6 +978,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("PASS five milestones, claimed {} x{} once after reconnect", gifts[0].name, gifts[0].value);
         return Ok(());
+    }
+    if scenario.starts_with("market") {
+        return verify_market(scenario == "market-relog", &mut reader, &mut writer).await;
     }
     if scenario.starts_with("macro-") {
         verify_macro(&scenario, &mut reader, &mut writer).await?;
@@ -876,6 +1143,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let potion = |slot| ItemUseRequest { slot, type_id: [0x30, 0x0c, 1, 1], extra: vec![] };
         if scenario == "scroll-lock" {
+            // A healthy player keeps the pill. The script reads the number back.
+            for slot in [20, 20 | 0x80] {
+                writer.write_packet(ItemUseRequest { slot, type_id: [0x30, 0x0c, 2, 6], extra: vec![] }).await?;
+                assert!(matches!(receive::<ItemUseResponse>(&mut reader).await, ItemUseResponse::Failure { error_code: 0x187a }));
+            }
+            println!("PASS Universal Pill refused without an abnormal state");
             writer.write_packet(request.clone()).await?;
             for slot in [19, 19 | 0x80] {
                 writer.write_packet(potion(slot)).await?;

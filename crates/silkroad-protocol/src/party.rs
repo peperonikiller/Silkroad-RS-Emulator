@@ -1,5 +1,5 @@
 use skrillax_packet::Packet;
-use skrillax_serde::{ByteSize, Deserialize, Serialize};
+use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
 use skrillax_stream::registry::PacketRegistryBuilder;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
@@ -23,6 +23,61 @@ pub struct PartyLeaveRequest;
 #[packet(opcode = 0x7063)]
 pub struct PartyKickRequest {
     pub target: u32,
+}
+
+/// Reader 00D9D790, "Item [%s %d pieces]is distributed to [%s]." The width of
+/// the amount depends on the item. The client stops at an assertion when a
+/// single item does not say 1 (00D9D948). Gold (u32) is not sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Packet)]
+#[packet(opcode = 0x3068)]
+pub struct PartyLoot {
+    /// The member who got the item, by its number in the world.
+    pub member: u32,
+    pub item: u32,
+    pub amount: LootAmount,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LootAmount {
+    /// Second type number 3 (006E3060).
+    Stack(u16),
+    Single,
+}
+
+impl ByteSize for PartyLoot {
+    fn byte_size(&self) -> usize {
+        8 + match self.amount {
+            LootAmount::Stack(_) => 2,
+            LootAmount::Single => 1,
+        }
+    }
+}
+
+impl Serialize for PartyLoot {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.member.write_to(writer, ctx)?;
+        self.item.write_to(writer, ctx)?;
+        match self.amount {
+            LootAmount::Stack(count) => count.write_to(writer, ctx),
+            LootAmount::Single => 1u8.write_to(writer, ctx),
+        }
+    }
+}
+
+/// For test clients. The width tells the kind of the item.
+impl Deserialize for PartyLoot {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let (member, item) = (u32::read_from(reader, ctx)?, u32::read_from(reader, ctx)?);
+        let low = u8::read_from(reader, ctx)?;
+        let amount = match u8::read_from(reader, ctx) {
+            Ok(high) => LootAmount::Stack(u16::from_le_bytes([low, high])),
+            Err(_) => LootAmount::Single,
+        };
+        Ok(Self { member, item, amount })
+    }
 }
 
 // Local 1.696 appointment dialog (0xF38080 -> 0xF38EC0): the target is a
@@ -271,6 +326,8 @@ pub struct PartyMatchingPrompt {
     pub applicant_uid: u32,
     pub listing: u32,
     pub masteries: [u32; 2],
+    /// The window (00C08D50) shows the guild of the applicant only for 0. The
+    /// server sends 1 for a job outfit, which is inferred.
     pub status: u8,
     pub applicant: PartyMember,
 }
@@ -328,6 +385,7 @@ pub fn register_agent_packets(builder: PacketRegistryBuilder) -> PacketRegistryB
         .register_outgoing::<PartyJoinResponse>()
         .register_outgoing::<PartyAppointResponse>()
         .register_outgoing::<PartySnapshot>()
+        .register_outgoing::<PartyLoot>()
         .register_outgoing::<PartyMatchingList>()
         .register_outgoing::<PartyMatchingPublished>()
         .register_outgoing::<PartyMatchingEdited>()
@@ -341,6 +399,18 @@ pub fn register_agent_packets(builder: PacketRegistryBuilder) -> PacketRegistryB
 mod tests {
     use super::*;
     use skrillax_serde::SerdeContext;
+
+    #[test]
+    fn the_width_of_shared_loot_depends_on_the_item() {
+        for (amount, tail) in [(LootAmount::Stack(300), &[0x2c, 1][..]), (LootAmount::Single, &[1])] {
+            let loot = PartyLoot { member: 7, item: 24639, amount };
+            let mut wire = bytes::BytesMut::new();
+            loot.write_to(&mut wire, &SerdeContext::default()).unwrap();
+            assert_eq!(wire.as_ref(), [&[7, 0, 0, 0, 0x3f, 0x60, 0, 0], tail].concat());
+            assert_eq!(wire.len(), loot.byte_size());
+            assert_eq!(PartyLoot::read_from(&mut &wire[..], &SerdeContext::default()).unwrap(), loot);
+        }
+    }
 
     #[test]
     fn v1696_party_leader_appointment_uses_uid_and_three_byte_result() {

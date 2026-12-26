@@ -8,6 +8,11 @@ use skrillax_serde::{ByteSize, Deserialize, Serialize};
 /// Rows on one page of the search window.
 pub const PAGE_ROWS: usize = 10;
 
+/// NPC menu bit and option of "Access consignment/purchases/settlements."
+/// 00D1AD85 turns the bit into menu entry 0x3F, 00D2E8BF sends 7046 with this
+/// option, and B046 with the same option opens the market window (00DBF4F8).
+pub const NPC_MENU_BIT_MARKET: u8 = 0x21;
+
 /// Values of the state byte in every listing row.
 pub mod state {
     pub const SELLING: u8 = 0;
@@ -261,6 +266,17 @@ pub struct ConsignmentNotices {
     pub rows: Vec<ConsignmentNotice>,
 }
 
+/// 00E02D80. Percentages by price: below 1, 10, 100 and 1,000 million, below 10
+/// billion, and from there on. The register page multiplies each price with
+/// `deposit` (00F12560). Nothing in the client uses the second row, so `fee`
+/// is an inference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
+#[packet(opcode = 0x350E)]
+pub struct ConsignmentRates {
+    pub deposit: [u32; 6],
+    pub fee: [u32; 6],
+}
+
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
@@ -282,6 +298,7 @@ pub fn register_agent_packets(
         .register_outgoing::<ConsignmentSearchResponse>()
         .register_outgoing::<ConsignmentNameSearchResponse>()
         .register_outgoing::<ConsignmentNotices>()
+        .register_outgoing::<ConsignmentRates>()
 }
 
 #[cfg(test)]
@@ -406,6 +423,12 @@ mod tests {
             ConsignmentNotices { rows: vec![notice] },
             &[&[1, 4, 3, 2, 1, 4, 0, 0, 0, 1][..], &END_BYTES].concat(),
         );
+    }
+
+    #[test]
+    fn the_rates_are_two_rows_of_six() {
+        let bytes: Vec<u8> = (1..=12).flat_map(|rate: u32| rate.to_le_bytes()).collect();
+        exact(0x350E, ConsignmentRates { deposit: [1, 2, 3, 4, 5, 6], fee: [7, 8, 9, 10, 11, 12] }, &bytes);
     }
 
     #[test]

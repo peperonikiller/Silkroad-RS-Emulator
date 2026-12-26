@@ -167,11 +167,22 @@ pub struct TeleportLink {
 
 impl TeleportLink {
     pub fn available(&self, level: u8, cap: u8) -> bool {
-        self.active && self.bind_method == 0 && self.runtime_method <= 1
-            && self.division_level <= u16::from(cap)
-            && self.restrictions.iter().all(|&(kind, min, max)| {
-                kind != 1 || (min..=max).contains(&i32::from(level))
-            })
+        self.in_service(cap) && self.fits_level(level)
+    }
+
+    /// Whether this server offers the way at all.
+    pub fn in_service(&self, cap: u8) -> bool {
+        self.active && self.bind_method == 0 && self.runtime_method <= 1 && self.division_level <= u16::from(cap)
+    }
+
+    pub fn fits_level(&self, level: u8) -> bool {
+        self.restrictions.iter().all(|&(kind, min, max)| kind != 1 || (min..=max).contains(&i32::from(level)))
+    }
+
+    /// Restriction 2. Inferred: the towns and fortresses have it and no ferry does, and the client
+    /// says of a transport "Cannot teleport [...] (Can use a ferry)".
+    pub fn forbids_transport(&self) -> bool {
+        self.restrictions.iter().any(|(kind, ..)| *kind == 2)
     }
 }
 
@@ -215,8 +226,26 @@ fn ordinary_travel_keeps_npc_ids_separate_from_gate_and_destination_ids() {
     assert!(!route.available(9, 110));
     assert!(route.available(10, 110));
     assert!(!route.available(100, 110));
+    assert!(!route.forbids_transport());
+    route.restrictions[1] = (2, 0, 0);
+    assert!(route.forbids_transport() && route.available(10, 110));
     route.runtime_method = 2;
-    assert!(!route.available(10, 110));
+    assert!(!route.available(10, 110) && !route.in_service(110) && route.fits_level(10));
+}
+
+impl TeleportLink {
+    /// The price of this way. The list of the client shows 0 up to this level
+    /// (00D25C65), like its repair window. It compares the highest level that
+    /// the character ever had (009FB460).
+    pub fn fare(&self, highest_level: u8) -> u64 {
+        crate::itemdata::npc_repair_fee(highest_level, self.cost)
+    }
+}
+
+#[test]
+fn gates_are_free_up_to_the_level_that_the_client_knows() {
+    let gate: TeleportLink = "1\t1\t2\t5000\t0\t0\t2\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t1\t0".parse().unwrap();
+    assert_eq!([1, 20, 72, 73, 110].map(|level| gate.fare(level)), [0, 0, 0, 5000, 5000]);
 }
 
 pub struct TeleportBuilding {

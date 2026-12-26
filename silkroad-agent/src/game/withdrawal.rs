@@ -16,7 +16,6 @@ use crate::comp::skill::SkillBook;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::Health;
 use crate::config::GameConfig;
-use crate::game::chest::build_item_content_data;
 use crate::game::companions::is_used_scroll;
 use crate::game::inventory::checkout::{self, Draft, Progress, Receipt};
 use crate::game::target::MAX_TARGET_DISTANCE;
@@ -27,13 +26,12 @@ use bevy::prelude::*;
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_definitions::TypeId;
 use silkroad_game_base::{Item, MainInventorySlot, SpawningState};
-use silkroad_protocol::inventory::InventoryOperationResult;
 use silkroad_protocol::withdrawal::*;
 use silkroad_protocol::world::{NpcTalkResponse, NPC_MENU_BIT_WITHDRAW_SKILL};
 
 #[cfg(test)]
 #[path = "withdrawal_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 /// The items for which the client opens the window (00C91760).
 const POTIONS: [u32; 3] = [3828, 24440, 41619];
@@ -288,7 +286,7 @@ fn removed_levels<'a>(progress: &Progress, count: u16, catalog: impl Iterator<It
             ranks.into_iter().map(|rank| rank.1).filter(|&level| level > 0).collect()
         },
         Progress::Mastery { to, .. } => (u16::from(to)..u16::from(to) + count).map_while(|level| level.try_into().ok()).collect(),
-        Progress::Recipe { .. } | Progress::Event(_) | Progress::Berserk { .. } => Vec::new(),
+        Progress::Recipe { .. } | Progress::Event(_) | Progress::Boost(_) | Progress::Berserk { .. } => Vec::new(),
     }
 }
 
@@ -426,11 +424,7 @@ fn take_potions(draft: &mut Draft, wanted: u32, count: u16) -> Result<(), u16> {
         }
         draft.inventory.take_from_slot(slot, taken).map_err(|_| codes::UNKNOWN)?;
         left -= taken;
-        let raw = slot.as_raw();
-        draft.debits.push(match draft.inventory.get_item_at(slot) {
-            Some(item) => InventoryOperationResult::success_gain_item(raw, build_item_content_data(item)),
-            None => InventoryOperationResult::success_remove_item(raw),
-        });
+        draft.show_rest(slot);
     }
     if left > 0 {
         return Err(codes::NOT_ENOUGH_POTIONS);

@@ -1,7 +1,11 @@
 use super::*;
-use skrillax_packet::Packet;
+use skrillax_packet::{Packet, SecurityBytes};
+use skrillax_security::handshake::{CheckBytesInitialization, PassiveEncryptionInitializationData};
+use skrillax_security::{ActiveHandshake, PassiveHandshake, SecurityFeature, SilkroadSecurityError};
 use skrillax_serde::{ByteSize, Deserialize, Serialize};
-use skrillax_stream::handshake::{HandshakePacketRegistryExt, PassiveSecuritySetup};
+use skrillax_stream::handshake::{
+    HandshakeAccepted, HandshakeChallenge, HandshakeError, HandshakePacketRegistryExt, PassiveSecuritySetup,
+};
 use tokio::io::AsyncReadExt;
 
 #[derive(Clone, Debug, Packet, ByteSize, Serialize, Deserialize)]
@@ -218,4 +222,98 @@ async fn an_unreadable_packet_is_skipped_and_the_next_one_arrives() {
     let packet = within(connection.next_async()).await.unwrap();
     assert_eq!(packet.as_packet::<Ping>().unwrap().number, 7);
     assert!(!connection.is_disconnected());
+}
+
+/// Answers a handshake the way the 1.696 client does, including what it uses
+/// instead of a zero seed.
+async fn official_client(client: TcpStream) -> Result<(), InStreamError> {
+    let registry = PacketRegistry::builder().register_passive_handshake().build().unwrap();
+    let (mut reader, mut writer) = client.into_silkroad_stream(registry);
+    let (opcode, hello) = reader.next().await?.consume();
+    assert_eq!((opcode, hello.len(), hello[0]), (handshake::HANDSHAKE_OPCODE, 37, 14));
+    let number = |at: usize| u32::from_le_bytes(hello[at..at + 4].try_into().unwrap());
+    let long = |at: usize| u64::from_le_bytes(hello[at..at + 8].try_into().unwrap());
+    writer.enable_security_checks(Arc::new(official_checks(&hello)));
+
+    let mut setup = PassiveHandshake::default();
+    let init = PassiveEncryptionInitializationData {
+        seed: long(1),
+        handshake_seed: long(17),
+        additional_seeds: [number(25), number(29), number(33)],
+    };
+    let (key, b) = setup.initialize(Some(init)).unwrap().unwrap();
+    writer.write_packet(HandshakeChallenge { b, key }).await.unwrap();
+    let (opcode, answer) = reader.next().await?.consume();
+    assert_eq!((opcode, answer.len(), answer[0]), (handshake::HANDSHAKE_OPCODE, 9, 16));
+    setup.finish(u64::from_le_bytes(answer[1..9].try_into().unwrap())).unwrap();
+    writer.write_packet(HandshakeAccepted).await.unwrap();
+    Ok(())
+}
+
+fn official_checks(hello: &[u8]) -> SecurityBytes {
+    let number = |at: usize| u32::from_le_bytes(hello[at..at + 4].try_into().unwrap());
+    let or = |seed: u32, instead: u32| if seed == 0 { instead } else { seed };
+    SecurityBytes::from_seeds(
+        or(number(13), handshake::CLIENT_CHECKSUM_FOR_ZERO),
+        or(number(9), handshake::CLIENT_COUNT_FOR_ZERO),
+    )
+}
+
+#[tokio::test]
+async fn the_official_client_connects_when_a_random_seed_is_zero() {
+    for (count_seed, crc_seed) in [(0, 0), (0, 7), (7, 0), (7, 9)] {
+        let (socket, client) = sockets().await;
+        let registry = PacketRegistry::builder().register_active_handshake().build().unwrap();
+        let (mut reader, mut writer) = socket.into_silkroad_stream(registry);
+        let mut setup = ActiveHandshake::default();
+        let mut init = setup.initialize(SecurityFeature::all()).unwrap();
+        init.checks = Some(CheckBytesInitialization { count_seed, crc_seed });
+        let (server, client) = within(async {
+            tokio::join!(
+                async {
+                    let result = handshake::run(&mut reader, &mut writer, setup, init).await;
+                    let result = result.map_err(|error| handshake::failure(&error));
+                    drop((reader, writer));
+                    result
+                },
+                official_client(client)
+            )
+        })
+        .await;
+        assert_eq!(server, Ok(()), "count seed {count_seed}, checksum seed {crc_seed}");
+        assert!(client.is_ok());
+    }
+}
+
+#[test]
+fn both_sides_agree_on_the_checks_for_every_seed() {
+    let agree = |init| {
+        let (hello, server) = handshake::start(init).unwrap();
+        assert!(hello[9..13] != [0; 4] && hello[13..17] != [0; 4], "a zero seed was sent");
+        let client = official_checks(&hello);
+        for _ in 0..4 {
+            assert_eq!(server.generate_count_byte(), client.generate_count_byte());
+        }
+        let checksum = |side: &SecurityBytes| side.checksum_builder().update(b"any packet").digest();
+        assert_eq!(checksum(&server), checksum(&client));
+    };
+    let mut init = ActiveHandshake::default().initialize(SecurityFeature::all()).unwrap();
+    for count_seed in 0..=255 {
+        for crc_seed in 0..=255 {
+            init.checks = Some(CheckBytesInitialization { count_seed, crc_seed });
+            agree(init);
+        }
+    }
+    for _ in 0..5000 {
+        agree(ActiveHandshake::default().initialize(SecurityFeature::all()).unwrap());
+    }
+}
+
+#[test]
+fn a_logged_handshake_failure_holds_no_key() {
+    let error = HandshakeError::SecurityError(SilkroadSecurityError::KeyExchangeMismatch {
+        received: 123_456_789,
+        calculated: 987_654_321,
+    });
+    assert_eq!(handshake::failure(&error), "key exchange failed");
 }

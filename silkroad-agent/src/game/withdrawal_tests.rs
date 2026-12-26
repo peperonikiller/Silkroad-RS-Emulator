@@ -75,7 +75,7 @@ fn a_refund_that_does_not_fit_is_refused() {
     assert_eq!(result, Err(codes::UNKNOWN));
 }
 
-fn potion(id: u32, kind: u8) -> &'static RefItemData {
+pub(in crate::game) fn potion(id: u32, kind: u8) -> &'static RefItemData {
     let mut row = vec!["0".to_owned(); 160];
     for (column, value) in [(0, 1), (1, id), (9, 3), (10, 3), (11, 13), (12, kind.into()), (57, 50), (58, 2)] {
         row[column] = value.to_string();
@@ -84,7 +84,7 @@ fn potion(id: u32, kind: u8) -> &'static RefItemData {
     Box::leak(Box::new(row.join("\t").parse().unwrap()))
 }
 
-fn put(bag: &mut Inventory, raw: u8, reference: &'static RefItemData, amount: u16) {
+pub(in crate::game) fn put(bag: &mut Inventory, raw: u8, reference: &'static RefItemData, amount: u16) {
     let slot = bag.slot_from_raw(raw).unwrap();
     let type_data = ItemTypeData::Consumable { amount };
     bag.set_item(slot, Item { reference, type_data, variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3] })
@@ -103,7 +103,10 @@ fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
     let mut draft = Draft::new(&bag, GoldPouch::new(0));
     take_potions(&mut draft, 3828, 2).unwrap();
     assert_eq!([18, 19, 20].map(|raw| amount(&draft, raw)), [None, Some(50), Some(1)]);
-    assert_eq!(draft.debits.len(), 2);
+    // The rest of a stack is an amount. As a gained item the chat of the
+    // client reads "-1 pieces gained".
+    assert_eq!(draft.debits.len(), 1);
+    assert_eq!(draft.amounts, [silkroad_protocol::companions::BagItemUpdate::amount(20, 1)]);
     let mut draft = Draft::new(&bag, GoldPouch::new(0));
     assert_eq!(take_potions(&mut draft, 3828, 4), Err(codes::NOT_ENOUGH_POTIONS));
     // The client may name anything. Another item never counts as a potion.

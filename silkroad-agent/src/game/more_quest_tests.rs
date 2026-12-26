@@ -104,6 +104,7 @@ impl Game {
             .init_resource::<EntityLookup>()
             .init_resource::<Time<Real>>()
             .init_resource::<crate::game::academy::Academies>()
+            .init_resource::<crate::game::party::Parties>()
             .add_message::<PlayerInputEvent<NpcTalkRequest>>()
             .add_message::<PlayerInputEvent<QuestDialogueSelection>>()
             .add_message::<PlayerInputEvent<AcceptQuest>>()

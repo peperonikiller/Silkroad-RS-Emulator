@@ -24,6 +24,8 @@ To reproduce, use an HP grain, immediately try a regular HP potion, then use MP 
 
 Run `packed_potion_links_block_swaps_until_the_initiators_exact_deadline` with `SILKROAD_MEDIA_PK2` pointing to the 1.696 server Media archive and `-- --ignored`. The ordinary silkroad-data suite checks both races with individual and combined status masks.
 
+The third row holds an abnormal state potion. The client sends it as an ordinary item use, see [cures](systems/cures.md).
+
 ## Regression checks
 
 Run the protocol and agent suites. With a disposable migrated database, run the ignored potion_settings_database_round_trip test. It uses temporary tables to verify both save orders, owner checks, character isolation and the login projection.

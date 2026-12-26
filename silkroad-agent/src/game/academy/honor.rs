@@ -100,6 +100,7 @@ fn buff(id: u32, token: u32) -> ActiveSkillBuff {
         is_berserk: false,
         bonus_hp: 0,
         bonus_mp: 0,
+        sight: None,
     }
 }
 

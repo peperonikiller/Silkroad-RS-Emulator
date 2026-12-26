@@ -12,6 +12,57 @@ pub(in crate::chat) const ELECTION: &str = "A new master is being elected";
 pub(in crate::chat) const AT_WAR: &str = "Your guild is at war";
 pub(in crate::chat) const UNION_CHAT_FULL: &str = "Too many members with union chat";
 
+pub(in crate::chat) const SAME_GUILD: &str = "Character is already in your guild";
+pub(in crate::chat) const OTHER_GUILD: &str = "Character is in another guild";
+pub(in crate::chat) const INVITED: &str = "Character already has an invitation";
+pub(in crate::chat) const NOT_FOUND: &str = "No such member in your guild";
+pub(in crate::chat) const MASTER_STAYS: &str = "The guild master cannot be removed";
+/// Set outside of the database.
+pub(in crate::chat) const NOT_NEAR: &str = "Speak to a nearby Guild Manager";
+pub(in crate::chat) const WAIT: &str = "Please wait and try again";
+
+/// `local_guild_command` has one text for several reasons. This finds the one
+/// that applies. The command changed nothing and the guilds are still locked.
+pub(in crate::chat) async fn explain(
+    db: &mut PgConnection,
+    actor: i32,
+    request: &GuildRequest,
+    status: String,
+) -> Result<String, sqlx::Error> {
+    let vague = match status.as_str() {
+        "Character is already a member or invited" | "Invalid member or insufficient rank" => true,
+        "Only the last member and master can disband" => {
+            let grade: Option<i16> = sqlx::query_scalar("SELECT grade FROM local_guild_member WHERE character_id = $1")
+                .bind(actor)
+                .fetch_optional(db)
+                .await?;
+            return Ok(if grade == Some(3) { status } else { "Guild master required".into() });
+        },
+        _ => false,
+    };
+    if !vague {
+        return Ok(status);
+    }
+    let target: Option<(i32, i16)> = sqlx::query_as(
+        "SELECT m.guild_id, m.grade FROM characters c JOIN local_guild_member m ON m.character_id = c.id
+         WHERE c.server_id = (SELECT server_id FROM characters WHERE id = $1) AND c.deletion_end IS NULL
+           AND CASE WHEN $3 THEN c.id::text = $2 ELSE lower(c.charname) = lower($2) END",
+    )
+    .bind(actor)
+    .bind(&request.argument)
+    .bind(request.op == TRANSFER)
+    .fetch_optional(db)
+    .await?;
+    let own = target.filter(|(guild, _)| *guild == request.guild as i32);
+    Ok(match (request.op, target, own) {
+        (INVITE, None, _) => INVITED.into(),
+        (INVITE, _, own) => if own.is_some() { SAME_GUILD } else { OTHER_GUILD }.into(),
+        (_, _, None) => NOT_FOUND.into(),
+        (REMOVE, _, Some((_, 3))) => MASTER_STAYS.into(),
+        _ => status,
+    })
+}
+
 /// Whether the change gives the union chat to more members than allowed. A
 /// guild that already has more keeps them and can still take the right away.
 fn crowds_union_chat(stored: &[(i32, i32)], argument: &str) -> bool {

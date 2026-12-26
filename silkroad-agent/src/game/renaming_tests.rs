@@ -9,7 +9,6 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{Health, Mana};
 use crate::game::chest::AccountChest;
 use silkroad_game_base::{GlobalPosition, Heading};
-use silkroad_protocol::inventory::InventoryOperationResult;
 use skrillax_server::{Connection, DetachedPeer};
 use std::sync::Arc;
 use std::time::Duration;
@@ -125,7 +124,7 @@ fn a_stored_name_takes_the_permit_and_ends_the_session() {
     assert!(game.answers().is_empty() && !game.disconnected());
     game.settle(Outcome::Done);
     assert_eq!(game.bag(), (false, 1));
-    assert!(matches!(game.peer.sent().unwrap().into_packet::<InventoryOperationResult>(), Ok(_)));
+    assert_eq!(game.peer.sent().unwrap().opcode(), 0x3040, "the rest of the permits is not a gain");
     assert_eq!(game.answers(), [RenameResponse::success(CHARACTER_NAME, CONFIRM, "New")]);
     assert!(game.disconnected());
 }

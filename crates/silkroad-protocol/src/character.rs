@@ -255,13 +255,16 @@ impl CharacterListEquippedItem {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ByteSize)]
+/// The roster reader 00FE26C0 takes a u32 and a u8 for each avatar entry
+/// (00FE2AE2, 00FE2AFA), the same as for the equipment before it.
 pub struct CharacterListAvatarItem {
     pub id: u32,
+    pub upgrade_level: u8,
 }
 
 impl CharacterListAvatarItem {
-    pub fn new(id: u32) -> Self {
-        CharacterListAvatarItem { id }
+    pub fn new(id: u32, upgrade_level: u8) -> Self {
+        CharacterListAvatarItem { id, upgrade_level }
     }
 }
 
@@ -647,4 +650,12 @@ impl CharacterPacketRegistryExt for PacketRegistryBuilder {
             .register::<MacroRequest>()
             .register::<MacroResponse>()
     }
+}
+
+#[test]
+fn a_roster_avatar_entry_has_a_byte_after_its_id() {
+    use skrillax_serde::{SerdeContext, Serialize};
+    let mut wire = bytes::BytesMut::new();
+    CharacterListAvatarItem::new(23293, 7).write_to(&mut wire, &SerdeContext::default()).unwrap();
+    assert_eq!(&wire[..], &[0xFD, 0x5A, 0, 0, 7]);
 }

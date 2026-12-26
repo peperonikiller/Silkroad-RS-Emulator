@@ -3,14 +3,15 @@ use silkroad_data::itemdata::RefItemData;
 use silkroad_data::DataEntry;
 pub use silkroad_definitions::inventory::EquipmentSlot;
 use silkroad_definitions::type_id::{
-    ObjectClothingPart, ObjectClothingType, ObjectConsumable, ObjectConsumableAmmo, ObjectEquippable, ObjectItem,
+    ObjectAvatar, ObjectClothingPart, ObjectClothingType, ObjectConsumable, ObjectConsumableAmmo, ObjectEquippable, ObjectItem,
     ObjectJewelryType, ObjectRace, ObjectType, ObjectWeaponType,
 };
 use std::collections::HashMap;
 
 const EQUIPMENT_SLOT_COUNT: u8 = 17;
 const FIRST_BAG_SLOT: u8 = EQUIPMENT_SLOT_COUNT;
-const LAST_ITEM_SLOT: u8 = 0xFD;
+// 0xFD is `EquipmentSlot::AvatarExtra`, 0xFE and 0xFF are reserved by the protocol.
+const LAST_ITEM_SLOT: u8 = 0xFC;
 
 /// A zero-based position in the bag section of the main inventory.
 ///
@@ -56,7 +57,7 @@ pub enum MainInventorySlot {
 impl MainInventorySlot {
     /// Decodes the representation shared by the protocol and current database schema.
     pub fn from_raw(raw: u8) -> Result<Self, InvalidInventorySlot> {
-        if raw < EQUIPMENT_SLOT_COUNT {
+        if raw < EQUIPMENT_SLOT_COUNT || raw == EquipmentSlot::AvatarExtra as u8 {
             return Ok(Self::Equipment(
                 raw.try_into().expect("every equipment slot value has a definition"),
             ));
@@ -120,10 +121,12 @@ pub fn item_type_matches_equipment_slot(slot: EquipmentSlot, object_type: Object
             },
             ObjectEquippable::Weapon(_) => slot == EquipmentSlot::Weapon,
             ObjectEquippable::Flag(_) => slot == EquipmentSlot::Special,
-            ObjectEquippable::Avatar(_) => matches!(
-                slot,
-                EquipmentSlot::Extra13 | EquipmentSlot::Extra14 | EquipmentSlot::Extra15 | EquipmentSlot::Extra16
-            ),
+            ObjectEquippable::Avatar(part) => match part {
+                ObjectAvatar::Hat => slot == EquipmentSlot::Extra13,
+                ObjectAvatar::Dress => slot == EquipmentSlot::Extra14,
+                ObjectAvatar::Attachment => slot == EquipmentSlot::Extra15,
+                ObjectAvatar::ETC => slot == EquipmentSlot::AvatarExtra,
+            },
             ObjectEquippable::DevilSpirit => slot == EquipmentSlot::Extra16,
             _ => false,
         },
@@ -575,7 +578,7 @@ impl Inventory {
 
     fn ensure_slot(&self, slot: MainInventorySlot) -> Result<(), InvalidInventorySlot> {
         let raw = slot.as_raw();
-        if usize::from(raw) < self.size {
+        if usize::from(raw) < self.size || matches!(slot, MainInventorySlot::Equipment(_)) {
             Ok(())
         } else {
             Err(InvalidInventorySlot::OutsideInventory { raw, size: self.size })

@@ -261,15 +261,21 @@ impl GuildInfo {
     }
 }
 
-/// 38F5 kind 6, reader 00EB6400. Only the two fields that change here.
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+/// 38F5 kind 6, reader 00EB6400. Only the fields that change here.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
 pub struct MemberInfo {
     id: u32,
     mask: u8,
+    #[silkroad(when = "mask & 1 != 0")]
+    level: Option<u8>,
+    #[silkroad(when = "mask & 1 != 0")]
+    highest_level: Option<u8>,
     #[silkroad(when = "mask & 2 != 0")]
     offline: Option<bool>,
     #[silkroad(when = "mask & 8 != 0")]
     contribution: Option<u32>,
+    #[silkroad(when = "mask & 128 != 0")]
+    region: Option<u16>,
 }
 
 impl MemberInfo {
@@ -278,11 +284,21 @@ impl MemberInfo {
     }
 
     pub fn offline(id: u32, offline: bool) -> Self {
-        Self { id, mask: 2, offline: Some(offline), contribution: None }
+        Self { id, mask: 2, offline: Some(offline), ..Default::default() }
     }
 
     pub fn contribution(id: u32, points: u32) -> Self {
-        Self { id, mask: 8, offline: None, contribution: Some(points) }
+        Self { id, mask: 8, contribution: Some(points), ..Default::default() }
+    }
+
+    /// The window marks the level as new when it is not below the highest one
+    /// that the member ever had (00EB64BF).
+    pub fn level(id: u32, level: u8, highest: u8) -> Self {
+        Self { id, mask: 1, level: Some(level), highest_level: Some(highest), ..Default::default() }
+    }
+
+    pub fn region(id: u32, region: u16) -> Self {
+        Self { id, mask: 128, region: Some(region), ..Default::default() }
     }
 }
 

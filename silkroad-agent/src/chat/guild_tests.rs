@@ -210,6 +210,24 @@ fn the_fee_is_taken_only_after_the_guild_was_committed() {
 }
 
 #[test]
+fn a_founder_gets_the_name_above_the_own_character_after_the_answer() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (player, peer) = founder(&mut app, 1);
+    settle_with(&mut app, player, 1, Founded::Rejected("Guild name taken".into()));
+    run_until(&mut app, |app| !busy(app, player));
+    let opcodes = || std::iter::from_fn(|| peer.sent()).map(|packet| packet.opcode()).collect::<Vec<_>>();
+    assert_eq!(opcodes(), [0xb0f0]);
+
+    settle_with(&mut app, player, 1, Founded::Created(Box::new(guild(1).0)));
+    run_until(&mut app, |app| !busy(app, player));
+    let mut packets: Vec<_> = std::iter::from_fn(|| peer.sent()).collect();
+    assert_eq!(packets.iter().map(|packet| packet.opcode()).collect::<Vec<_>>(), [0xb0f0, 0x30ff]);
+    let plate = packets.pop().unwrap().into_packet::<GuildPlate>().ok().unwrap();
+    assert_eq!(plate, GuildPlate::new(1, 9, "Dawn".into(), String::new(), 0));
+}
+
+#[test]
 fn an_unknown_result_reloads_the_player_and_keeps_the_old_balance_from_being_saved() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime);
@@ -319,16 +337,125 @@ fn an_unanswered_prompt_expires_and_frees_the_player_for_others() {
 }
 
 #[test]
-fn inviting_a_guild_member_reports_that_reason() {
-    // Both texts come from local_guild_command.
-    let migration = include_str!("../../../migrations/20261219000002_guild_rights.sql");
-    for status in ["Already a member or invited", "Character is already a member or invited"] {
-        assert!(migration.contains(&format!("RETURN '{status}'")));
+fn a_refused_command_reports_its_reason() {
+    let code = |status| {
         let (connection, peer) = skrillax_server::Connection::detached();
         acknowledge(&Client(connection), INVITE, status);
-        let replies = received::<GuildInviteReply>(&peer);
-        assert!(matches!(replies[..], [GuildInviteReply { result: GuildAck::Failure { error: 0x4c12 } }]));
+        match received::<GuildInviteReply>(&peer)[..] {
+            [GuildInviteReply { result: GuildAck::Failure { error } }] => error,
+            _ => panic!("{status}"),
+        }
+    };
+    let migration = include_str!("../../../migrations/20261219000002_guild_rights.sql");
+    for (status, error) in [
+        ("Invite permission required", 0x4c1e),
+        ("Remove permission required", 0x4c1e),
+        ("Guild master required", 0x4c1e),
+        ("Invalid member or insufficient rank", 0x4c24),
+        ("Transfer leadership first", 0x4c1f),
+        ("Choose another character", 0x4c1d),
+        ("Invalid member", 0x4c1d),
+        ("Refresh your guild", 0x4c25),
+        ("Guild is full", 0x4c13),
+        ("Invalid permissions", 0x4c1b),
+        ("Only the last member and master can disband", 0x4c1b),
+    ] {
+        assert!(migration.contains(&format!("RETURN '{status}'")), "{status}");
+        assert_eq!(code(status), error, "{status}");
     }
+    for (status, error) in [
+        (guard::SAME_GUILD, 0x4c12),
+        (guard::OTHER_GUILD, 0x4c17),
+        (guard::INVITED, 0x4c06),
+        (guard::WAIT, 0x4c06),
+        (guard::MASTER_STAYS, 0x4c1f),
+        (guard::NOT_FOUND, 0x4c1d),
+        (guard::NOT_NEAR, 0x4c60),
+        // The database could not answer.
+        ("", 0x4c1b),
+    ] {
+        assert_eq!(code(status), error, "{status}");
+    }
+}
+
+#[test]
+fn members_see_the_level_and_the_region_of_each_other() {
+    use silkroad_protocol::guild_extras::MemberInfo;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let mut config = crate::config::GameConfig::default();
+    config.systems.guild_extras = true;
+    app.insert_resource(config);
+    let [(one, one_peer), (_, two_peer)] = [1, 2].map(|id| founder(&mut app, id));
+    let person = |id| (id, Person { name: format!("P{id}"), contribution: 0, title: String::new(), role: 0 });
+    let sheet = Sheet { guild: 9, people: [person(1), person(2)].into(), ..default() };
+    let row = |id, rank| GuildRow { id, name: format!("P{id}"), rank, level: 3, region: 7, last_seen: 5, ..default() };
+    let entry = |id| (guild(id).0, vec![row(1, 0), row(2, 1)], sheet.clone());
+    finish_job(&mut app, one, REFRESH, [(1, entry(1)), (2, entry(2))].into());
+    // The row shows where the member is and not what was saved last.
+    let here = app.world().get::<Position>(one).unwrap().as_protocol().region;
+    let told = |peer: &DetachedPeer| -> Vec<MemberInfo> {
+        let changes = received::<GuildChange>(peer).into_iter();
+        changes.filter_map(|change| if let GuildChange::Member { info } = change { Some(info) } else { None }).collect()
+    };
+    app.update();
+    let rows = received::<GuildRoster>(&one_peer).remove(0).members;
+    assert_eq!((rows[0].level, rows[0].last_seen), (3, 5), "not known to be a member before this roster");
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(9));
+    told(&two_peer);
+    app.world_mut().get_mut::<Leveled>(one).unwrap().level_up();
+    app.update();
+    assert_eq!(told(&two_peer), [MemberInfo::level(1, MIN_LEVEL + 1, MIN_LEVEL + 1)]);
+    assert!(told(&one_peer).is_empty(), "the own client knows it");
+    finish_job(&mut app, one, REFRESH, [(1, entry(1)), (2, entry(2))].into());
+    let rows = received::<GuildRoster>(&one_peer).remove(0).members;
+    assert_eq!((rows[0].level, rows[0].region), (MIN_LEVEL + 1, here));
+}
+
+#[test]
+fn a_command_without_a_guild_or_a_manager_says_so() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (one, peer) = join(&mut app, 1, "One");
+    app.world_mut().resource_mut::<Queue>().last.insert(one, default());
+    app.world_mut().write_message(PlayerInputEvent::new(one, GuildInvite { name: "Two".into() }));
+    app.update();
+    let replies = received::<GuildInviteReply>(&peer);
+    assert!(matches!(replies[..], [GuildInviteReply { result: GuildAck::Failure { error: 0x4c25 } }]));
+    app.world_mut().resource_mut::<Directory>().0.insert(one, (9, "Dawn".into()));
+    app.world_mut().write_message(PlayerInputEvent::new(one, GuildLeave { npc: 5 }));
+    app.update();
+    let replies = received::<GuildLeaveReply>(&peer);
+    assert!(matches!(replies[..], [GuildLeaveReply { result: GuildAck::Failure { error: 0x4c60 } }]));
+    assert!(app.world().resource::<Queue>().jobs.is_empty());
+}
+
+#[test]
+fn the_inviter_hears_that_the_invitation_was_refused() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime);
+    let (one, one_peer) = join(&mut app, 1, "One");
+    let (two, two_peer) = join(&mut app, 2, "Two");
+    let (other, other_peer) = join(&mut app, 3, "Three");
+    for player in [one, other] {
+        app.world_mut().resource_mut::<Queue>().last.insert(player, default());
+    }
+    let ask = |app: &mut App| {
+        let state = GuildState { guild: 9, inviter: "One".into(), ..default() };
+        app.world_mut().resource_mut::<Queue>().last.insert(two, state);
+        let expires_at = app.world().resource::<Time>().elapsed() + PROMPT_TIMEOUT;
+        app.world_mut().resource_mut::<Directory>().1.insert(two, Prompt { guild: 9, expires_at });
+    };
+    let refused = |peer: &DetachedPeer| {
+        received::<GuildInviteReply>(peer)
+            .iter()
+            .filter(|reply| matches!(reply.result, GuildAck::Failure { error: 0x4c16 }))
+            .count()
+    };
+    ask(&mut app);
+    app.world_mut().resource_mut::<Time>().advance_by(PROMPT_TIMEOUT);
+    app.update();
+    assert_eq!((refused(&one_peer), refused(&two_peer), refused(&other_peer)), (1, 0, 0));
 }
 
 fn finish_job(app: &mut App, actor: Entity, op: u8, states: States) {
@@ -515,7 +642,7 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
         "CREATE SCHEMA guild_succession_test; SET LOCAL search_path TO guild_succession_test;
          CREATE TABLE characters(id int PRIMARY KEY,user_id int,server_id int DEFAULT 1,charname text,
            deletion_end timestamptz,level smallint DEFAULT 20,gold bigint DEFAULT 600000,
-           character_type int DEFAULT 1907,region int DEFAULT 25255);
+           character_type int DEFAULT 1907,region int DEFAULT 25255,last_logout timestamptz);
          INSERT INTO characters(id,user_id,charname) SELECT n,n,'Player'||n FROM generate_series(1,12) n;",
     )
     .execute(&mut *tx)
@@ -587,6 +714,26 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
     loaded.sort_unstable();
     assert_eq!(loaded, [2, 3, 4, 9]);
     assert_eq!((states[&3].0.status.as_str(), states[&2].0.grade), ("Member removed", 0));
+
+    // One text of the command has several reasons. Player7 stays in guild 3.
+    sqlx::raw_sql("UPDATE characters SET deletion_end=NULL WHERE id=7").execute(&mut *tx).await?;
+    for (actor, op, guild, argument, status) in [
+        (3, INVITE, 1, "Player4", guard::SAME_GUILD),
+        (3, INVITE, 1, "Player7", guard::OTHER_GUILD),
+        (3, INVITE, 1, "Player9", guard::INVITED),
+        (3, INVITE, 1, "Nobody", "Choose another character"),
+        (3, REMOVE, 1, "Player7", guard::NOT_FOUND),
+        (4, REMOVE, 1, "Player3", guard::MASTER_STAYS),
+        (3, TRANSFER, 1, "7", guard::NOT_FOUND),
+        (4, DISBAND, 1, "", "Guild master required"),
+        (3, DISBAND, 1, "", "Only the last member and master can disband"),
+        (3, LEAVE, 1, "", "Transfer leadership first"),
+    ] {
+        let request = GuildRequest { op, guild, argument: argument.into() };
+        let (states, _) = execute(&mut tx, actor, request, online.clone(), false).await?;
+        assert_eq!(states[&actor].0.status, status, "{actor} {op} {argument}");
+    }
+    sqlx::raw_sql("UPDATE characters SET deletion_end=now()+interval '1 day' WHERE id=7").execute(&mut *tx).await?;
 
     // The fee and the guild are one transaction, checked against the stored wallet.
     use sqlx::Acquire;
@@ -715,4 +862,11 @@ fn a_guild_at_war_cannot_be_disbanded() {
     assert!(app.world().resource::<Queue>().active.is_none());
     let replies = received::<GuildBreakReply>(&peer);
     assert!(matches!(replies[..], [GuildBreakReply { result: GuildAck::Failure { error: 0x4c46 } }]));
+}
+
+/// 00EB9ACC, 00EB9B48 and 00EB9BC2 know these three grades. For any other one
+/// the line keeps the text of the member that it showed before.
+#[test]
+fn the_guild_window_has_a_text_for_every_grade() {
+    assert_eq!([3, 2, 1].map(super::window_grade), [0, 5, 10]);
 }

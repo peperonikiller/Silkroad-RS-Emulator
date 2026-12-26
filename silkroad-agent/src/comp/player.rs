@@ -159,6 +159,8 @@ pub(crate) struct PendingReturnScroll {
     pub(crate) destination: Position,
     pub(crate) expires_at: Duration,
     pub(crate) kind: ReturnKind,
+    /// The swing or step that was running when the item was used may still end.
+    pub(crate) settling: bool,
 }
 
 #[derive(Clone, Copy)]

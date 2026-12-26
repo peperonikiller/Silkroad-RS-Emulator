@@ -76,10 +76,17 @@ impl Plan {
     /// prevent new snapshots or actions until the result is applied. Returning
     /// the new state before COMMIT would allow a second writer to duplicate it.
     pub(crate) async fn commit(self, pool: &PgPool) -> Result<[Outcome; 2], CommitError> {
-        let mut tx = pool.begin().await?;
-        let applied = self.apply_locked(&mut tx).await;
-        finish(tx, applied).await?;
-        Ok(self.after)
+        // A save of a participant can end at the same moment. That must not cancel the
+        // trade. Every attempt checks the live state against the stored one again.
+        let mut refusals = 0;
+        loop {
+            let mut tx = pool.begin().await?;
+            let applied = self.apply_locked(&mut tx).await;
+            match finish(tx, applied).await {
+                Err(CommitError::Database(error)) if refused(&error) && refusals < 2 => refusals += 1,
+                result => return result.map(|()| self.after),
+            }
+        }
     }
 
     async fn apply_locked(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), CommitError> {
@@ -97,6 +104,12 @@ impl Plan {
     }
 }
 
+/// PostgreSQL ended a transaction because of another one and undid all of it.
+/// That is certain even when COMMIT reports it, and the same work can be repeated.
+pub(in crate::game) fn refused(error: &sqlx::Error) -> bool {
+    matches!(error.as_database_error().and_then(|error| error.code()).as_deref(), Some("40001" | "40P01"))
+}
+
 /// Undo everything after an error. A lost answer to COMMIT is not a rollback.
 pub(in crate::game) async fn finish<T, E: From<CommitError>>(
     tx: Transaction<'_, Postgres>,
@@ -104,7 +117,9 @@ pub(in crate::game) async fn finish<T, E: From<CommitError>>(
 ) -> Result<T, E> {
     match applied {
         Ok(value) => {
-            tx.commit().await.map_err(CommitError::Uncertain)?;
+            tx.commit()
+                .await
+                .map_err(|error| if refused(&error) { CommitError::Database(error) } else { CommitError::Uncertain(error) })?;
             Ok(value)
         },
         Err(error) => {
@@ -154,7 +169,7 @@ pub(in crate::game) async fn lock(
         let before = parties[i];
         rows[i] = sqlx::query_as::<_, Stored>(
             "SELECT id, slot, item_obj_id, amount, upgrade_level, durability, variance, magic, advanced, sockets
-             FROM character_items WHERE character_id=$1 AND slot >= 17 ORDER BY slot FOR UPDATE",
+             FROM character_items WHERE character_id=$1 AND slot BETWEEN 17 AND 252 ORDER BY slot FOR UPDATE",
         )
         .bind(before.character)
         .fetch_all(&mut **tx)

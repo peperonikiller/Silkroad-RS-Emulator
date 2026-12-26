@@ -1,6 +1,7 @@
 param(
     [string] $AssetDirectory,
     [switch] $Closed,
+    [switch] $Market,
     [switch] $ReturnItems,
     [switch] $CityTravel,
     [switch] $Quests,
@@ -10,11 +11,13 @@ param(
     [switch] $Proximity,
     [switch] $Party,
     [switch] $Attendance,
-    [switch] $PartyLoot
+    [switch] $PartyLoot,
+    [switch] $Outfit
 )
 $ErrorActionPreference = 'Stop'
+if ($Market -and ($PSBoundParameters.Keys | Where-Object { $_ -notin 'Market', 'AssetDirectory' })) { throw 'Market is a scenario of its own.' }
 function Write-Plain([string] $Path) { [IO.File]::WriteAllText($Path, (($input | Out-String).Trim() + "`n")) }
-if (@($CityTravel, $Quests, $QuestItems, $MonsterSync, $Macro, $Proximity, $Party).Where({ $_ }).Count -gt 1) { throw 'Choose one fixture scenario.' }
+if (@($CityTravel, $Quests, $QuestItems, $MonsterSync, $Macro, $Proximity, $Party, $Outfit).Where({ $_ }).Count -gt 1) { throw 'Choose one fixture scenario.' }
 if ($Attendance -and !$Party) { throw 'Attendance extends the Party fixture.' }
 if ($PartyLoot -and !$Party) { throw 'PartyLoot extends the Party fixture.' }
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -28,10 +31,12 @@ $ports = @()
 foreach ($p in (Get-Random -InputObject (21000..29000) -Count 100)) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $p)
     try { $listener.Start(); $ports += $p } catch {} finally { $listener.Stop() }
-    if ($ports.Count -eq 5) { break }
+    if ($ports.Count -eq 6) { break }
 }
-if ($ports.Count -ne 5) { throw 'Five scratch ports required' }
-$dbPort,$agentPort,$rpcPort,$gatewayPort,$smcPort = $ports
+if ($ports.Count -ne 6) { throw 'Six scratch ports required' }
+$dbPort,$agentPort,$rpcPort,$gatewayPort,$smcPort,$noShardPort = $ports
+# Nothing listens there. The default address belongs to a real local shard.
+$env:SR_SHARD_ADDR = "127.0.0.1:$noShardPort"
 $panel = $null
 $root = "http://127.0.0.1:$smcPort"
 $repoToml = $repo.Replace('\','/')
@@ -62,6 +67,9 @@ if ($Quests -or $QuestItems) {
 experience = 0
 sp-experience = 0
 '@
+} elseif ($Market) {
+    $fixtureRegions = @(25000)
+    $spawnerAmount = 0
 } elseif ($CityTravel) {
     $routes = @(Import-Csv "$repo/../docs/Reference_Analysis/City_Gates_1696/routes.csv")
     if ($routes.Count -ne 36) { throw 'Expected 36 directed target city routes' }
@@ -71,7 +79,7 @@ sp-experience = 0
         $fixtureLevelCap = 110
     }
     $spawnerAmount = 0
-} elseif ($Proximity -or $Party) {
+} elseif ($Proximity -or $Party -or $Outfit) {
     $fixtureRegions = @(25255)
     if ($PartyLoot) { $fixtureRegions += 25254 }
     $spawnerAmount = 0
@@ -381,8 +389,15 @@ INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount)
 SELECT c.id,i.ref,i.slot,i.plus,i.amount FROM characters c JOIN (VALUES
     ('NearBow',3636,6,3,1),('NearBow',62,7,0,250),('NearSword',10730,6,2,1)
 ) AS i(name,ref,slot,plus,amount) ON c.charname=i.name;
+-- Level 5 may found a party. A guest can have any level.
+UPDATE characters SET level=5, max_level=5 WHERE charname='NearBow';
 '@ | & psql @opts -U recovery_admin
     if ($LASTEXITCODE -ne 0) { throw 'Proximity fixture seed failed' }
+    if ($scenario -eq 'proximity') {
+        # A worn hat, then a dress, an attachment, a flag and a hat for women.
+        & psql @opts -U recovery_admin -c "INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount) SELECT c.id,i.ref,i.slot,0,1 FROM characters c, (VALUES (23289,13),(23293,17),(24154,18),(10144,19),(23290,20)) AS i(ref,slot) WHERE c.charname='NearBow'"
+        if ($LASTEXITCODE -ne 0) { throw 'Avatar fixture seed failed' }
+    }
     # The first ice wall costs 165 MP. The party checks expect about 20 MP afterwards.
     & psql @opts -U recovery_admin -c "INSERT INTO character_skills (character_id,skill_group_id,level) SELECT id,246,1 FROM characters WHERE charname='NearBow'; UPDATE characters SET current_mp=185 WHERE charname='NearBow'"
     if ($LASTEXITCODE -ne 0) { throw 'Skill fixture seed failed' }
@@ -395,6 +410,16 @@ UPDATE characters SET region=25254, x=815, y=16, z=333 WHERE charname='NearSword
 INSERT INTO game_user_roles (user_id,role) SELECT id,'developer' FROM users WHERE username='near_bow';
 '@ | & psql @opts -U recovery_admin
         if ($LASTEXITCODE -ne 0) { throw 'Party loot fixture seed failed' }
+    }
+    if ($Outfit) {
+        @'
+UPDATE characters SET level=20,max_level=20 WHERE charname='NearBow';
+INSERT INTO user_servers (user_id,server_id,job) SELECT id,1,1 FROM users WHERE username='near_bow'
+    ON CONFLICT (user_id,server_id) DO UPDATE SET job=1;
+INSERT INTO character_jobs (character_id,server_id,alias) SELECT id,1,'GreyFox' FROM characters WHERE charname='NearBow';
+INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount) SELECT id,2166,17,0,1 FROM characters WHERE charname='NearBow';
+'@ | & psql @opts -U recovery_admin
+        if ($LASTEXITCODE -ne 0) { throw 'Outfit fixture seed failed' }
     }
     $probe = "$repo/target/debug/examples/recovery_probe.exe"
     Prepare-Probe NearBow $region $region
@@ -460,7 +485,8 @@ INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
         @'
 UPDATE character_items SET amount=3 WHERE item_obj_id=61 AND slot=18;
 INSERT INTO character_items (character_id,item_obj_id,upgrade_level,slot,amount)
-    SELECT id, 4, 0, 19, 4 FROM characters WHERE charname='CnScroll';
+    SELECT id, 4, 0, 19, 4 FROM characters WHERE charname='CnScroll'
+    UNION ALL SELECT id, 55, 0, 20, 2 FROM characters WHERE charname='CnScroll';
 '@ | & psql @opts -U recovery_admin
         if ($LASTEXITCODE -ne 0) { throw 'Return fixture seed failed' }
     }
@@ -524,13 +550,18 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
             $levelGate = $routes | Where-Object { $_.source -eq '1' -and $_.target -eq '175' }
             Probe-City LowLevelGate $levelGate travel-denied 100000 1
         }
-    } elseif ($Proximity -or $Party) {
+    } elseif ($Proximity -or $Party -or $Outfit) {
         if ($Attendance) { $env:SR_VERIFY_ATTENDANCE = '1' }
         if ($PartyLoot) { $env:SR_VERIFY_PARTY_LOOT = '1' }
-        try { Probe-Proximity $(if ($Party) { 'party' } else { 'proximity' }) }
+        try { Probe-Proximity $(if ($Party) { 'party' } elseif ($Outfit) { 'outfit' } else { 'proximity' }) }
         finally {
             if ($Attendance) { Remove-Item Env:SR_VERIFY_ATTENDANCE }
             if ($PartyLoot) { Remove-Item Env:SR_VERIFY_PARTY_LOOT }
+        }
+        if ($Proximity) {
+            $clothes = & psql @opts -U recovery_fixture -c "SELECT i.slot||':'||i.item_obj_id FROM character_items i JOIN characters c ON c.id=i.character_id WHERE c.charname='NearBow' AND i.slot>=13 ORDER BY i.slot"
+            if (($clothes -join ',') -ne '13:23289,17:24154,20:23290,21:23293,253:10144') { throw "Unexpected stored avatar clothes: $clothes" }
+            Write-Output 'PASS avatar clothes are stored once each'
         }
         if ($PartyLoot) {
             $rewards = & psql @opts -U recovery_fixture -c "SELECT c.charname,sum(i.amount) FROM characters c JOIN character_items i ON i.character_id=c.id WHERE c.charname IN ('NearBow','NearSword') AND i.item_obj_id=38989 GROUP BY c.charname ORDER BY c.charname"
@@ -545,6 +576,22 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
             $claims = & psql @opts -U recovery_fixture -c "SELECT count(*) FROM account_item_chest c JOIN users u ON c.user_id=u.id JOIN account_attendance_gifts g ON g.user_id=u.id AND g.item_ref_id=c.item_ref_id AND g.item_code=c.item_code AND g.amount=c.amount WHERE u.username='near_bow' AND g.claimed_at IS NOT NULL AND c.source_type=3"
             if ($claims -ne '1') { throw 'Expected one matching Item Chest delivery' }
         }
+    } elseif ($Market) {
+        @'
+INSERT INTO users (username, password) VALUES ('market_a','unused');
+INSERT INTO characters (user_id,server_id,charname,race,character_type,scale,current_hp,current_mp,gold,x,y,z,region)
+SELECT id,1,'MarketA','chinese'::race,1907,68,100,20,1000,1750,11,419,25000 FROM users WHERE username='market_a';
+INSERT INTO character_items (character_id,item_obj_id,slot,upgrade_level,amount)
+SELECT id,4,17,0,18 FROM characters WHERE charname='MarketA';
+'@ | & psql @opts -U recovery_admin
+        if ($LASTEXITCODE -ne 0) { throw 'Market fixture seed failed' }
+        $state = "SELECT c.gold,(SELECT count(*) FROM character_items i WHERE i.character_id=c.id AND i.item_obj_id=4 AND i.amount=18),(SELECT count(*) FROM consignment_listings) FROM characters c WHERE c.charname='MarketA'"
+        foreach ($step in @(@('market', '990|0|1'), @('market-relog', '990|1|0'))) {
+            Probe MarketA $step[0] 25000 25000
+            $saved = & psql @opts -U recovery_fixture -c $state
+            if ($saved -ne $step[1]) { throw "Market stored $saved after $($step[0]), expected $($step[1])" }
+        }
+        Write-Output 'PASS gold, item and listing are stored after both steps'
     } elseif ($Macro) {
         Probe CnCombat macro-save 25254 25254
         $saved = & psql @opts -U recovery_fixture -c "SELECT count(*) FROM character_macro_settings WHERE character_id = (SELECT id FROM characters WHERE charname='CnCombat')"
@@ -599,13 +646,17 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
         !$s.job -and $s.services.agent.phase -eq 'stopped' -and $s.services.gateway.phase -eq 'stopped'
     } 'graceful shutdown' 45 | Out-Null
     if ($ReturnItems) {
-        $saved = & psql @opts -U recovery_fixture -c "SELECT region,x,y,z,sum(amount) FILTER (WHERE slot=18),sum(amount) FILTER (WHERE slot=19) FROM characters c JOIN character_items i ON i.character_id=c.id WHERE charname='CnScroll' GROUP BY region,x,y,z"
-        if ($saved -ne '26265|957|-80|1508|1|2') { throw "Unexpected return position or counts $saved" }
-        Write-Output "PASS region, XYZ, scrolls, herbs saved: $saved"
+        $saved = & psql @opts -U recovery_fixture -c "SELECT region,x,y,z,sum(amount) FILTER (WHERE slot=18),sum(amount) FILTER (WHERE slot=19),sum(amount) FILTER (WHERE slot=20) FROM characters c JOIN character_items i ON i.character_id=c.id WHERE charname='CnScroll' GROUP BY region,x,y,z"
+        if ($saved -ne '26265|957|-80|1508|1|2|2') { throw "Unexpected return position or counts $saved" }
+        Write-Output "PASS region, XYZ, scrolls, herbs, pills saved: $saved"
         return
     }
     if ($Quests -or $QuestItems) {
         Write-Output 'PASS quest fixture and graceful shutdown'
+        return
+    }
+    if ($Market) {
+        Write-Output 'PASS market fixture and graceful shutdown'
         return
     }
     if ($CityTravel) {
@@ -618,6 +669,10 @@ CREATE TRIGGER arm AFTER INSERT ON characters FOR EACH ROW EXECUTE FUNCTION arm(
     }
     if ($Party) {
         Write-Output 'PASS party runtime fixture and graceful shutdown'
+        return
+    }
+    if ($Outfit) {
+        Write-Output 'PASS job outfit seen by another player and graceful shutdown'
         return
     }
     if ($Macro) {

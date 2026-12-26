@@ -53,6 +53,8 @@ impl Copied {
 enum Displacement {
     None,
     Correction,
+    /// At a wall. The client stopped there by itself.
+    Wall,
     Dash,
 }
 
@@ -154,6 +156,15 @@ impl Position {
     pub fn move_to(&mut self, new_pos: GlobalPosition) {
         self.location = new_pos;
         self.displacement = Displacement::Correction;
+    }
+
+    /// Stay here because of a wall. Only the others get the place, see `docs/systems/walls-outdoors.md`.
+    pub fn stop_at_wall(&mut self) {
+        self.displacement = Displacement::Wall;
+    }
+
+    pub fn stopped_at_wall(&self) -> bool {
+        self.displacement == Displacement::Wall
     }
 
     pub fn update(&mut self, pos: GlobalPosition, heading: Heading) {

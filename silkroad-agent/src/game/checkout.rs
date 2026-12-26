@@ -4,6 +4,7 @@ use super::*;
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
 use crate::game::chest::Vault;
+use crate::game::exchange::storage::refused;
 use crate::game::guild_storage::{self, GuildStorage};
 #[path = "storage_checkout.rs"]
 mod storage;
@@ -12,8 +13,10 @@ mod progress;
 pub(in crate::game) use progress::Progress;
 use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
+use silkroad_protocol::companions::BagItemUpdate;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
+use silkroad_protocol::companions::BagItemUpdate;
 use storage::StorageEdit;
 use tokio::sync::oneshot::error::TryRecvError;
 
@@ -27,6 +30,7 @@ pub(in crate::game) enum Receipt {
         reveal_at: Duration,
     },
     Spirit(ItemUseResponse),
+    SpiritBoost(ItemUseResponse, BagItemUpdate),
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
@@ -47,6 +51,7 @@ pub(in crate::game) enum Receipt {
     ItemExchange(silkroad_protocol::item_exchange::ItemExchangeReply),
     Event(crate::game::events::Reply),
     Avatar(crate::game::avatar_options::Reply),
+    Scroll(crate::game::boosters::Reply),
 }
 
 impl Receipt {
@@ -68,7 +73,12 @@ impl Receipt {
             Self::ItemExchange(reply) => client.send(reply),
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
+            Self::Scroll(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
+            Self::SpiritBoost(used, update) => {
+                client.send(used);
+                client.send(update);
+            },
             Self::Berserk { used, source, .. } => {
                 client.send(used);
                 client.send(silkroad_protocol::world::CharacterPointsUpdate::Berserk { amount: 5, source });
@@ -101,10 +111,11 @@ impl Receipt {
             Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
             Self::Event(reply) => reply.reject(client),
             Self::Avatar(reply) => reply.reject(client),
+            Self::Scroll(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Spirit(_) | Self::Hammer { .. } | Self::Berserk { .. } => {
+            Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. } => {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
             },
         }
@@ -115,6 +126,8 @@ pub(in crate::game) struct Draft {
     pub inventory: PlayerInventory,
     pub gold: GoldPouch,
     pub debits: Vec<InventoryOperationResult>,
+    /// Stacks that only got smaller. Sent after `debits`.
+    pub(in crate::game) amounts: Vec<BagItemUpdate>,
     before: u64,
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
@@ -222,11 +235,26 @@ impl Draft {
         }
     }
 
+    /// Show a bag slot after something was taken from it.
+    pub(in crate::game) fn show_rest(&mut self, slot: MainInventorySlot) {
+        self.show_left(slot, self.inventory.get_item_at(slot).map(|item| item.stack_size()));
+    }
+
+    /// The same with the amount that is left of the stack.
+    pub(in crate::game) fn show_left(&mut self, slot: MainInventorySlot, left: Option<u16>) {
+        let raw = slot.as_raw();
+        match left {
+            Some(amount) => self.amounts.push(BagItemUpdate::amount(raw, amount)),
+            None => self.debits.push(InventoryOperationResult::success_remove_item(raw)),
+        }
+    }
+
     pub(in crate::game) fn new(inventory: &PlayerInventory, gold: GoldPouch) -> Self {
         Self {
             inventory: inventory.merchant_preview(),
             gold,
             debits: Vec::new(),
+            amounts: Vec::new(),
             before: gold.amount(),
             storage: None,
             guild: None,
@@ -266,6 +294,29 @@ impl Stored {
     }
 }
 
+struct ExpectedItem {
+    row: Stored,
+    consumable: bool,
+}
+
+impl ExpectedItem {
+    fn at(slot: i16, item: &Item) -> Self {
+        Self {
+            row: Stored::at(slot, item),
+            consumable: matches!(item.type_data, ItemTypeData::Consumable { .. }),
+        }
+    }
+
+    fn matches(&self, mut actual: Stored) -> bool {
+        // Login omits durability on consumables. Older console grants wrote
+        // zero instead of NULL. On equipment zero still means broken.
+        if self.consumable && actual.durability == Some(0) {
+            actual.durability = None;
+        }
+        self.row == actual
+    }
+}
+
 struct Commit {
     account: i32,
     character: u32,
@@ -276,7 +327,7 @@ struct Commit {
     bill: Option<Bill>,
     tax: Option<crate::game::fortress::Tax>,
     slots: Vec<i16>,
-    expected: Vec<Stored>,
+    expected: Vec<ExpectedItem>,
     changes: Vec<InventoryChange>,
     progress: Option<Progress>,
 }
@@ -301,7 +352,7 @@ impl Commit {
             let raw = i16::from(storage_slot(u8::from(slot)));
             slots
                 .entry(raw)
-                .or_insert_with(|| live.get_item_at(slot).map(|item| Stored::at(raw, item)));
+                .or_insert_with(|| live.get_item_at(slot).map(|item| ExpectedItem::at(raw, item)));
         };
         for change in &changes {
             match *change {
@@ -354,7 +405,7 @@ impl Commit {
         // result and the same preconditions. Never replay an uncertain commit.
         for _ in 0..2 {
             let result = self.write_once(pool).await;
-            if !matches!(&result, Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("40001")) {
+            if !matches!(&result, Err(error) if refused(error)) {
                 return result;
             }
         }
@@ -394,7 +445,9 @@ impl Commit {
             .bind(&self.slots)
             .fetch_all(&mut *tx)
             .await?;
-            if actual != self.expected {
+            if actual.len() != self.expected.len()
+                || !self.expected.iter().zip(actual).all(|(expected, row)| expected.matches(row))
+            {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }
@@ -422,12 +475,12 @@ impl Commit {
         }
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
-        // A connection loss at COMMIT cannot safely be treated as a rollback.
-        Ok(if tx.commit().await.is_ok() {
-            Outcome::Saved
-        } else {
-            Outcome::Reload
-        })
+        match tx.commit().await {
+            Ok(()) => Ok(Outcome::Saved),
+            Err(error) if refused(&error) => Err(error),
+            // A connection loss at COMMIT cannot safely be treated as a rollback.
+            Err(_) => Ok(Outcome::Reload),
+        }
     }
 }
 
@@ -604,6 +657,9 @@ pub(crate) fn finish(
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
                 }
+                if matches!(receipt, Receipt::Scroll(crate::game::boosters::Reply::Rise { .. })) {
+                    cmd.entity(entity).try_insert(crate::game::boosters::Risen);
+                }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts, player.as_deref_mut());
                 }
@@ -616,6 +672,9 @@ pub(crate) fn finish(
                 if let Some(client) = client {
                     for packet in draft.debits {
                         client.send(packet);
+                    }
+                    for amount in draft.amounts {
+                        client.send(amount);
                     }
                     receipt.send(client);
                 }

@@ -216,12 +216,16 @@ pub struct ItemAddData {
     item: Option<ItemInfo>,
 }
 
-/// Each supplementary B034/00 row carries its operation byte, two absolute
+/// Each supplementary B034 row carries its operation byte, two absolute
 /// positions and the overlap count. There is no nested list on the row.
 #[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Debug, PartialEq, Eq)]
 pub enum AdditionalMove {
     #[silkroad(value = 0x00)]
     Slots { source: u8, target: u8, amount: u16 },
+    /// Clothes that leave the avatar window together with the main item.
+    /// 00D9D448 allows only operations 00 and 23 in this list.
+    #[silkroad(value = 0x23)]
+    UnequipAvatar { avatar: u8, bag: u8, amount: u16 },
 }
 
 #[derive(Clone, Deserialize, Serialize, ByteSize, Debug)]
@@ -715,13 +719,13 @@ pub struct InventoryItemMagicData {
     pub packed: u64,
 }
 
-#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
 pub struct InventoryBindingEntry {
     pub slot: u8,
     pub packed: u64,
 }
 
-#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
 pub struct InventoryItemBindingData {
     pub kind: u8,
     pub entries: Vec<InventoryBindingEntry>,
@@ -749,6 +753,16 @@ impl InventoryItemBindingData {
         if plus != 0 {
             result.entries.push(InventoryBindingEntry { slot: 0, packed: u64::from(plus) << 32 });
         }
+        result
+    }
+
+    // 01061C94: levels for a while. The client adds them to the plus and counts the time itself.
+    pub fn timed(levels: u8, seconds: u32) -> Self {
+        let mut result = Self::new(3, 0);
+        result.entries.push(InventoryBindingEntry {
+            slot: 0,
+            packed: (u64::from(seconds) << 32) | (u64::from(levels) << 16),
+        });
         result
     }
 }
@@ -1750,5 +1764,19 @@ mod tests {
             InventoryOperationResult::Success(reply).write_to(&mut wire, &ctx).unwrap();
             assert_eq!(&wire[..], &[1, request[0], request[1], request[2], 1, 0, 0]);
         }
+    }
+
+    /// 00876120 reads a count, then the operation, both cells and an amount for each row.
+    #[test]
+    fn an_undressed_attachment_follows_in_the_same_reply() {
+        let reply = InventoryOperationResponseData::UnequipAvatar {
+            avatar: 1,
+            bag: 17,
+            amount: 1,
+            additional: vec![AdditionalMove::UnequipAvatar { avatar: 2, bag: 18, amount: 1 }],
+        };
+        let mut wire = bytes::BytesMut::new();
+        InventoryOperationResult::Success(reply).write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!(&wire[..], &[1, 0x23, 1, 17, 1, 0, 1, 0x23, 2, 18, 1, 0]);
     }
 }

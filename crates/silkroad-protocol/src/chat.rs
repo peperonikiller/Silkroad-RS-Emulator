@@ -237,6 +237,32 @@ impl Deserialize for ChatMessage {
     }
 }
 
+/// What follows the item word of 704C for a global chat scroll (00889000): a
+/// u8 number of links, a u16 number of bytes and the text in UTF-8. The number
+/// is the one that the 7504 before it carries (00CFD13F, 00CFD26D).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobalChatText {
+    pub links: u8,
+    pub text: String,
+}
+
+impl GlobalChatText {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut extra = vec![self.links];
+        extra.extend_from_slice(&(self.text.len() as u16).to_le_bytes());
+        extra.extend_from_slice(self.text.as_bytes());
+        extra
+    }
+
+    pub fn parse(extra: &[u8]) -> Option<Self> {
+        let [links @ 0..=3, low, high, text @ ..] = extra else { return None };
+        if text.len() != usize::from(u16::from_le_bytes([*low, *high])) {
+            return None;
+        }
+        Some(Self { links: *links, text: std::str::from_utf8(text).ok()?.into() })
+    }
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Packet, Debug)]
 #[packet(opcode = 0xB025)]
 pub struct ChatMessageResponse {
@@ -301,6 +327,19 @@ mod tests {
             let reply = ChatMessageResponse::new(ChatMessageResult::error(code), ChatTarget::Union, 7);
             crate::codec_test::exact(0xb025, reply, &[2, low, 0x20, 11, 7]);
         }
+    }
+
+    #[test]
+    fn a_global_line_is_the_end_of_an_item_use() {
+        let line = GlobalChatText { links: 1, text: "h\u{e9}".into() };
+        let wire = [1, 3, 0, b'h', 0xc3, 0xa9];
+        assert_eq!(line.encode(), wire);
+        assert_eq!(GlobalChatText::parse(&wire), Some(line));
+        for broken in [&wire[..5], &wire[..2], &[], &[4, 0, 0], &[0, 1, 0, 0xff], &[0, 0, 0, 0]] {
+            assert_eq!(GlobalChatText::parse(broken), None, "{broken:?}");
+        }
+        let update = ChatUpdate::new(ChatSource::global("Bo".into()), "hi".into());
+        crate::codec_test::exact(0x3026, update, &[6, 2, 0, b'B', b'o', 2, 0, b'h', b'i']);
     }
 
     /// The length counts bytes, also for text outside ASCII.

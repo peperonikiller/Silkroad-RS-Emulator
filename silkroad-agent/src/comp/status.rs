@@ -85,6 +85,8 @@ pub(crate) struct ActiveSkillBuff {
     pub is_berserk: bool,
     pub bonus_hp: u32,
     pub bonus_mp: u32,
+    /// Hides its bearer, or lets hidden players be seen.
+    pub sight: Option<crate::game::stealth::SightEffect>,
 }
 
 impl ActiveSkillBuff {

@@ -21,7 +21,7 @@ use crate::game::inventory::{
     handle_repair_input, tick_pending_return_scrolls,
 };
 use crate::game::join::{finish_speed_drug_restore, load_finished};
-use crate::game::logout::{handle_logout, tick_logout};
+use crate::game::logout::{handle_logout, note_combat, tick_logout, Combats};
 use crate::game::magic_pop::{handle_magic_pop_open, handle_magic_pop_play};
 use crate::game::mastery::{handle_mastery_levelup, learn_skill};
 use crate::game::movement::movement_monster;
@@ -38,16 +38,18 @@ use exp::LevelUpEvent;
 
 mod action;
 pub(crate) mod companions;
+pub(crate) mod cures;
 pub(crate) mod jobs;
 pub(crate) mod alchemy;
 pub(crate) mod arena;
 pub(crate) mod attendance;
+pub(crate) mod avatars;
 pub(crate) mod attack;
 pub(crate) mod chest;
 pub(crate) mod combat_stats;
 mod damage;
 pub(crate) mod consignment;
-mod daylight;
+pub(crate) mod daylight;
 pub(crate) mod block_list;
 mod friends;
 pub(crate) mod guild_storage;
@@ -55,6 +57,7 @@ pub(crate) mod social;
 pub(crate) mod drop;
 pub(crate) mod exp;
 pub(crate) mod events;
+pub(crate) mod boosters;
 pub(crate) mod hwan;
 mod hotbar;
 pub(crate) mod devil;
@@ -93,6 +96,7 @@ pub(crate) mod quest;
 pub(crate) mod recovery;
 mod scroll;
 mod spawn;
+pub(crate) mod sets;
 pub(crate) mod spend_item;
 pub(crate) mod starter_gear;
 pub(crate) mod stall;
@@ -106,6 +110,7 @@ pub(crate) mod academy;
 pub(crate) mod caves;
 mod renaming;
 pub(crate) mod union;
+pub(crate) mod stealth;
 mod target_support;
 mod unique;
 pub(crate) mod visibility;
@@ -131,6 +136,7 @@ impl Plugin for GamePlugin {
         crafting::install(app);
         instance::install(app);
         item_exchange::install(app);
+        boosters::install(app);
         events::install(app);
         avatar_options::install(app);
         arena::install(app);
@@ -141,6 +147,7 @@ impl Plugin for GamePlugin {
         party_guide::install(app);
         target_support::install(app);
         titles::install(app);
+        stealth::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
@@ -154,6 +161,7 @@ impl Plugin for GamePlugin {
             .insert_resource(ActionIdCounter::default())
             .add_message::<PlayerLevelUp>()
             .add_message::<UniqueKilledEvent>()
+            .init_resource::<Combats>()
             .add_message::<SpawnDrop>()
             .add_message::<quest::QuestPickup>()
             .add_message::<DamageReceiveEvent>()
@@ -189,7 +197,7 @@ impl Plugin for GamePlugin {
                     visibility_update,
                     movement_monster.before(AgentSet::Transition),
                     tick_drop,
-                    (handle_logout, tick_logout).chain(),
+                    (note_combat, handle_logout, tick_logout).chain(),
                     handle_action.before(AgentSet::Transition),
                     party::invitations,
                     party::appoint.after(party::invitations).before(party::matching),

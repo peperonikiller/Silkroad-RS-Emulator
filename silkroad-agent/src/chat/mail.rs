@@ -20,6 +20,16 @@ const INBOX_LIMIT: i64 = 30;
 /// Messages from one account that may sit in one inbox. Deleting them makes room.
 const SENDER_LIMIT: i64 = 10;
 
+/// When a letter ends. Letters stay until they are deleted, but the window
+/// always counts the days to a date. This is the last one it can read:
+/// 2063-12-31 23:59:59.
+pub(super) const NEVER: u32 = 63 | 12 << 6 | 31 << 10 | 23 << 15 | 59 << 20 | 59 << 26;
+
+/// The date of a letter from seconds since 1970.
+fn letter_date(seconds: i64) -> u32 {
+    chrono::DateTime::from_timestamp(seconds, 0).map_or(0, silkroad_protocol::spawn::pack_client_server_time)
+}
+
 fn operation(c: &Command) -> u8 {
     match c {
         Command::Check => 1,
@@ -78,8 +88,8 @@ async fn execute(
                         flags: opened as u8 | ((claimed as u8) << 1),
                         sender,
                         subject,
-                        sent: sent as u32,
-                        expires: 0,
+                        sent: letter_date(sent),
+                        expires: NEVER,
                         items: item.into_iter().map(|id| id as u32).collect(),
                     })
                     .collect(),
@@ -187,8 +197,8 @@ async fn execute(
                             flags: 0,
                             sender,
                             subject: subject.clone(),
-                            sent: sent as u32,
-                            expires: 0,
+                            sent: letter_date(sent),
+                            expires: NEVER,
                             items: vec![],
                         },
                     },
@@ -243,7 +253,23 @@ async fn execute(
     };
     Ok(Outcome::Ok { data })
 }
-async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool) -> Response {
+/// From this level on a guild can send letters to its members (SRO_GGW_GDG_PAPER).
+const GUILD_LETTER_LEVEL: i16 = 3;
+
+async fn guild_may_write(db: &mut PgConnection, actor: i32) -> Result<bool, sqlx::Error> {
+    // The level stays the same until the letters are stored.
+    sqlx::query("SELECT pg_advisory_xact_lock(781036721)").execute(&mut *db).await?;
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM local_guild_member m JOIN local_guild g ON g.id=m.guild_id
+         WHERE m.character_id=$1 AND g.level>=$2)",
+    )
+    .bind(actor)
+    .bind(GUILD_LETTER_LEVEL)
+    .fetch_one(db)
+    .await
+}
+
+async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool, guild_levels: bool) -> Response {
     let mut tx = pool.begin().await?;
     let mut delivery = Vec::new();
     let refusing = match &cmd {
@@ -252,6 +278,9 @@ async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool) -> Res
         },
         _ => HashSet::new(),
     };
+    if guild_levels && matches!(cmd, Command::Send { kind: 2, .. }) && !guild_may_write(&mut tx, actor).await? {
+        return Ok((failed(operation(&cmd)), delivery));
+    }
     let out = execute(&mut tx, actor, cmd, &mut delivery, &refusing).await?;
     tx.commit().await?;
     Ok((out, delivery))
@@ -359,7 +388,14 @@ pub(super) fn handle(
             player,
             character,
             op: operation(&cmd),
-            result: tasks.create_task(apply((**pool).clone(), character, cmd, config.systems.block_list)),
+            result: tasks.create_task(apply(
+                (**pool).clone(),
+                character,
+                cmd,
+                config.systems.block_list,
+                // Without the switch no guild can rise above level 1.
+                config.systems.guild_extras,
+            )),
         });
     }
 }
@@ -428,6 +464,23 @@ mod queue_tests {
         assert_eq!(sent, 5 + 5);
     }
 
+    /// 00EDC8DA to 00EDC973 take the end apart like this and count the time
+    /// from now. Up to three days are red, and nothing is left of a past date.
+    /// 00EDCDD9 reads the hour of the arrival from the same bits.
+    #[test]
+    fn letters_carry_dates_that_the_window_can_read() {
+        let read = |date: u32| {
+            let field = |shift: u32, bits: u32| date >> shift & ((1 << bits) - 1);
+            chrono::NaiveDate::from_ymd_opt(2000 + field(0, 6) as i32, field(6, 4), field(10, 5))
+                .and_then(|day| day.and_hms_opt(field(15, 5), field(20, 6), field(26, 6)))
+        };
+        // 2026-12-25 04:05:06
+        let sent = read(letter_date(1_798_171_506)).expect("the arrival is a date");
+        assert_eq!(sent.to_string(), "2026-12-25 04:05:06");
+        let end = read(NEVER).expect("the end is a date");
+        assert!((end - sent).num_days() > 365 * 30, "letters stay until they are deleted");
+    }
+
     #[test]
     fn list_text_cannot_contain_line_breaks_but_letters_can() {
         assert!(valid("Hello\r\nsee you", 512));
@@ -443,7 +496,7 @@ mod queue_tests {
 async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let pool = PgPool::connect(&std::env::var("DATABASE_URL").unwrap()).await?;
     let mut tx = pool.begin().await?;
-    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false,sender_id int);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7)").execute(&mut *tx).await?;
+    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false,sender_id int);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7);CREATE TEMP TABLE local_guild(id int,level smallint);INSERT INTO local_guild VALUES(7,2)").execute(&mut *tx).await?;
     async fn execute(db: &mut PgConnection, actor: i32, cmd: Command) -> Result<Outcome, sqlx::Error> {
         let mut delivery = Vec::new();
         let result = self::execute(db, actor, cmd, &mut delivery, &HashSet::new()).await?;
@@ -512,6 +565,9 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
             data: Data::Status { total: 0, .. }
         }
     ));
+    assert!(!guild_may_write(&mut tx, 1).await?);
+    sqlx::query("UPDATE local_guild SET level=3").execute(&mut *tx).await?;
+    assert!(guild_may_write(&mut tx, 1).await? && !guild_may_write(&mut tx, 3).await?);
     let mut delivered = vec![];
     let request = Command::Send {
         kind: 2,

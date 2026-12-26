@@ -62,7 +62,7 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 Not built:
 
 - `reat` lowers the strength of the first six states. What a lower strength does is unknown.
-- Attack values other than damage: hit rate (E2AH, DGHR), ranges, duration and the attack that only counts while hidden (DGAA).
+- Attack values other than damage: hit rate (E2AH, DGHR), ranges, duration and the attack that only counts while hidden (DGAA). STDU and STSP do count, see [stealth](systems/stealth.md).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 
