@@ -230,6 +230,13 @@ pub(super) struct Payment {
 pub(super) async fn commit(
     pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange], payment: Option<Payment>, gain: Option<Gain>,
 ) -> WriteOutcome {
+    commit_sale(pool, pet, bag, payment, gain, &[]).await
+}
+
+pub(super) async fn commit_sale(
+    pool: &PgPool, pet: &PetWrite, bag: &[InventoryChange], payment: Option<Payment>, gain: Option<Gain>,
+    escorts: &[(u32, Gain)],
+) -> WriteOutcome {
     let result = retry_rolled_back(|| async {
         let mut tx = pool.begin().await?;
         if let Some(Payment { before, after }) = payment {
@@ -245,13 +252,13 @@ pub(super) async fn commit(
                 return Ok(WriteOutcome::Uncertain);
             }
         }
-        if let Some(Gain { before, after }) = gain {
+        for (character, Gain { before, after }) in gain.map(|g| (pet.character, g)).into_iter().chain(escorts.iter().copied()) {
             let grown = sqlx::query(
                 "UPDATE character_jobs SET level = $1, exp = $2 WHERE character_id = $3 AND level = $4 AND exp = $5",
             )
             .bind(i16::from(after.0))
             .bind(after.1 as i64)
-            .bind(pet.character as i32)
+            .bind(character as i32)
             .bind(i16::from(before.0))
             .bind(before.1 as i64)
             .execute(&mut *tx)
