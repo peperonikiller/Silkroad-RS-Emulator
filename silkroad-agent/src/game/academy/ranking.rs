@@ -24,16 +24,19 @@ pub(crate) struct Ranking {
     pub(super) rows: Vec<Ranked>,
 }
 
-/// The icons are a crown, gold, silver and bronze. The places are those of the
-/// honor buffs, which are named the same way. There is an icon 5, a star, but
-/// nothing in the client says what it stands for.
+// The Guardian row always loads com_honor_level_%d.ddj, even without a
+// leaderboard place. Use the remaining star texture for unranked academies.
+// Buffs use rank_of (zero without a place), never this display value.
+pub(super) const UNRANKED_BADGE: u8 = 5;
+
+/// Map leaderboard position to the client's honor texture.
 pub(super) fn grade(rank: usize) -> u8 {
     match rank {
         1..=5 => 1,
         6..=15 => 2,
         16..=30 => 3,
         31..=50 => 4,
-        _ => 0,
+        _ => UNRANKED_BADGE,
     }
 }
 
@@ -60,7 +63,7 @@ impl Ranking {
 
 /// The grade that an academy shows is the one of its guardian.
 pub(super) fn grade_for(ranking: &Ranking, group: &Group) -> u8 {
-    group.guardian().map_or(0, |guardian| ranking.grade_of(guardian.character))
+    group.guardian().map_or(UNRANKED_BADGE, |guardian| ranking.grade_of(guardian.character))
 }
 
 async fn read(pool: PgPool, today: chrono::NaiveDate) -> Result<Vec<Ranked>, sqlx::Error> {

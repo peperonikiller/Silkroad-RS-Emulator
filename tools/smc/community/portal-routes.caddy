@@ -1,0 +1,17 @@
+# Public portal only. Import inside the site's HTTPS block.
+@portal path / /b /admin /community/* /smc.css /smc.js /api/logout /api/config /api/overview /api/players /api/items /api/change /api/settings /api/schedule /api/notice /api/restart
+handle @portal {
+    # The canvas encodes 400 x 300 RGBA pixels as 640,000 base64 characters.
+    @art path /community/cover /community/notices
+    @ordinary not path /community/cover /community/notices
+    request_body @art {
+        max_size 675000
+    }
+    request_body @ordinary {
+        max_size 256KB
+    }
+    reverse_proxy 127.0.0.1:17888 {
+        header_up -Forwarded
+        header_up X-Rusty-Portal caddy
+    }
+}

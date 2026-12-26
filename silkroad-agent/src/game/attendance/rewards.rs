@@ -49,7 +49,7 @@ impl Rotation {
     }
 }
 
-fn text(pk2: &Pk2<impl Read + Seek>, name: &str) -> Result<String, FileError> {
+pub(crate) fn text(pk2: &Pk2<impl Read + Seek>, name: &str) -> Result<String, FileError> {
     let mut bytes = Vec::new();
     pk2.open_file(&format!("/server_dep/silkroad/textdata/{name}"))?
         .read_to_end(&mut bytes)?;
@@ -67,8 +67,15 @@ fn text(pk2: &Pk2<impl Read + Seek>, name: &str) -> Result<String, FileError> {
     })
 }
 
-fn rows(pk2: &Pk2<impl Read + Seek>, table: &str, mut visit: impl FnMut(&[&str])) -> Result<(), FileError> {
-    for name in text(pk2, table)?.lines().map(str::trim).filter(|s| !s.is_empty()) {
+pub(crate) fn rows(pk2: &Pk2<impl Read + Seek>, table: &str, mut visit: impl FnMut(&[&str])) -> Result<(), FileError> {
+    let index = text(pk2, table)?;
+    if index.contains('\t') {
+        for row in index.lines().filter(|s| s.starts_with("1\t")) {
+            visit(&row.split('\t').collect::<Vec<_>>());
+        }
+        return Ok(());
+    }
+    for name in index.lines().map(str::trim).filter(|s| !s.is_empty()) {
         for row in text(pk2, name)?.lines() {
             let fields: Vec<_> = row.split('\t').collect();
             if fields.first() == Some(&"1") {

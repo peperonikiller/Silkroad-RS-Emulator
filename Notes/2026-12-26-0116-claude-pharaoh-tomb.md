@@ -23,9 +23,10 @@ Claude (RobinNoop) · Handoff · Roadmap: official-client compatibility, quests.
 - Tests with the local 1.696 archives for instances, quests, spawning, caves, recovery, visibility and config: 156 passed, 3 failed. Two of the three need a test database (`entries_are_counted_per_day_and_battlefield`, `stack_split_database_...`). The third counted the switches and was corrected. It passed in the next run without archives and database (62 agent and 26 protocol tests).
 - The data test walks all three maps from the arrival to every nest, god and gate out.
 - `cargo test --test dungeon` of the protocol: 4 passed. `cargo check` of the agent: no errors.
-- After the new block in `B045`: 193 agent and 36 protocol tests passed, with exact bytes, a slow and a lost database, walking away, closing and double clicks. `the_shipped_gates_lead_into_their_fortress` and the two data tests passed with the archives. The database test `entries_are_counted_per_day_and_battlefield` now also checks that the numbers fall for one character only. It did not run after this change.
+- After the new block in `B045`: 193 agent and 36 protocol tests passed, with exact bytes, a slow and a lost database, walking away, closing and double clicks. `the_shipped_gates_lead_into_their_fortress` and the two data tests passed with the archives. The database test `entries_are_counted_per_day_and_battlefield` now also checks that the numbers fall for one character only. It passed in the full run.
 - `python tools/more_quests.py PATH_TO_TEXTDATA --check` and `python tools/quest_coverage.py PATH_TO_TEXTDATA`: 733 available, 24 behind a locked chain, 491 without a rule.
-- Official client: not run. Rust client: not run. Full suite and database tests: not run.
+- Full run on 46949dc, with main up to #103 and #104: 1,298 and 212 agent and crate tests, 19 control panel tests and all 12 recovery scenarios passed.
+- Official client: not run. Rust client: not run.
 
 ## Next
 

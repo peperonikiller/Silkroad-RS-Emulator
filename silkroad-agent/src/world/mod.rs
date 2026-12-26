@@ -65,6 +65,7 @@ impl Plugin for WorldPlugin {
         let media_file = location.join("Media.pk2");
         let media_pk2 = Pk2::open_readonly(media_file, BLOWFISH_KEY).unwrap();
         WorldData::load_data_from(&media_pk2).expect("Should be able to load silkroad data");
+        crate::login::names::load(&media_pk2);
         let quests = WorldData::quests();
         tracing::info!(
             active_quests = quests.iter().count(),

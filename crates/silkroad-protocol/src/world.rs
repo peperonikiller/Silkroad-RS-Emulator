@@ -1207,8 +1207,9 @@ pub struct PersonalStatus {
 
 #[derive(Serialize, ByteSize, Deserialize, Clone, Debug)]
 pub struct StatusDetail {
-    pub remaining_ticks: u32,
-    pub duration_ticks: u16,
+    /// 1.696 subtracts elapsed from total, both in 100 ms units.
+    pub duration_ticks: u32,
+    pub elapsed_ticks: u16,
     pub value: u16,
 }
 
@@ -1216,9 +1217,11 @@ pub struct StatusDetail {
 fn personal_status_has_no_uid_or_count_and_uses_eight_bytes_per_effect() {
     let ctx = SerdeContext::default();
     let mut bytes = bytes::BytesMut::new();
-    let data = [8, 64, 0, 0, 59, 0, 0, 0, 60, 0, 1, 0, 20, 0, 0, 0, 30, 0, 5, 0];
+    let data = [8, 64, 0, 0, 60, 0, 0, 0, 1, 0, 1, 0, 30, 0, 0, 0, 10, 0, 5, 0];
     let packet = PersonalStatus::read_from(&mut &data[..], &ctx).unwrap();
     assert_eq!(packet.entries.len(), 2);
+    assert_eq!(packet.entries[1].duration_ticks, 30);
+    assert_eq!(packet.entries[1].elapsed_ticks, 10);
     assert_eq!(packet.entries[1].value, 5);
     packet.write_to(&mut bytes, &ctx).unwrap();
     assert_eq!(&bytes[..], &data);

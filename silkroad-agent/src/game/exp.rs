@@ -174,12 +174,18 @@ pub(crate) struct LevelUpEvent {
     pub level: u8,
 }
 
+/// Whole SP earned by each hunter this frame, including carried skill XP.
+/// Keep these separate from changes to the spendable balance (donations, GM, quests).
+#[derive(Resource, Default)]
+pub(crate) struct HuntingSp(pub(crate) HashMap<Entity, u32>);
+
 pub(crate) fn receive_experience(
     mut experience_events: MessageReader<ReceiveExperienceEvent>,
     mut level_up_events: MessageWriter<LevelUpEvent>,
     mut query: Query<(&mut Leveled, &mut Experienced, &mut SP, Option<&Boosters>)>,
     config: Res<GameConfig>,
     mut training: Option<ResMut<crate::game::academy::training::Training>>,
+    mut hunting: Option<ResMut<HuntingSp>>,
 ) {
     let now = current_unix_ms();
     for event in experience_events.read() {
@@ -201,6 +207,7 @@ pub(crate) fn receive_experience(
             _ => 0,
         };
 
+        let before = sp.current();
         apply_gain(
             &mut level,
             &mut experienced,
@@ -216,6 +223,11 @@ pub(crate) fn receive_experience(
                 });
             },
         );
+        if event.source.is_some() && config.systems.guild_extras && sp.current() > before {
+            if let Some(gains) = hunting.as_deref_mut() {
+                *gains.0.entry(event.target.0).or_default() += sp.current() - before;
+            }
+        }
     }
 }
 

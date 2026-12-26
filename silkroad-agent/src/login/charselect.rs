@@ -91,6 +91,13 @@ pub(crate) fn handle_list_request(
                 if character_list.create.is_some() {
                     continue;
                 }
+                if let Err(error) = names::check_new_name(character_name) {
+                    character_list.checked_name = None;
+                    client.send(CharacterListResponse::new(
+                        CharacterListAction::Create, CharacterListResult::error(error),
+                    ));
+                    continue;
+                }
                 if !can_create_character_with_name(&character_list, &character_name) {
                     debug!(id = ?client.0.id(), "Tried to create character without checking name first.");
                     client.send(CharacterListResponse::new(

@@ -50,6 +50,14 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261230130000_academy_honor", "local_academy_training", "started"),
     ("20261230130000_academy_honor", "local_academy_share", "expires"),
     ("20261231020000_berserk_level", "characters", "berserk_level"),
+    ("20261231163000_silk_mall", "silk_wallet", "premium"),
+    ("20261231163000_silk_mall", "silk_journal", "request_id"),
+    ("20261231163000_silk_mall", "silk_catalog", "price"),
+    ("20261231163000_silk_mall", "silk_settings", "hourly"),
+    ("20261231170000_community_shop", "silk_catalog", "icon_png"),
+    ("20261231170000_community_shop", "road_remember", "expires"),
+    ("20261231170000_community_shop", "road_launcher_cover", "png"),
+    ("20261231171000_premium_time", "character_boosters", "ticket_hit"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -90,6 +98,9 @@ mod tests {
                     || name == "20261229000031_specialty_sack"
                     || name == "20261230130000_academy_honor"
                     || name == "20261231020000_berserk_level"
+                    || name == "20261231163000_silk_mall"
+                    || name == "20261231170000_community_shop"
+                    || name == "20261231171000_premium_time"
                     || ("20261229000001".."20261229000030").contains(&name.as_str())
             })
             .collect();

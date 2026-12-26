@@ -61,6 +61,20 @@ pub struct GamePermissions {
 }
 
 impl GamePermissions {
+    /// Apply only to the world session's copy, after loading the character by owner.
+    /// A display name or web role alone must never authorize staff operations.
+    pub fn for_character(&self, flagged: bool, name: &str) -> Self {
+        let mut result = self.clone();
+        if self.role == GameRole::Player {
+            if flagged && name.starts_with("[GM]") && name.len() > 4 {
+                result.role = GameRole::GameMaster;
+            } else {
+                result.command_grants.clear();
+            }
+        }
+        result
+    }
+
     pub fn can_open_console(&self) -> bool {
         self.role != GameRole::Player
     }
@@ -81,6 +95,18 @@ impl GamePermissions {
 #[cfg(test)]
 mod permissions_tests {
     use super::*;
+
+    #[test]
+    fn character_scope_does_not_leak_to_other_slots() {
+        let account = GamePermissions { role: GameRole::Player, command_grants: vec![6, 14] };
+        let gm = account.for_character(true, "[GM]Test");
+        assert!(gm.can_open_console() && gm.can_execute(6) && !gm.is_developer() && !gm.can_execute(7));
+        for (flag, name) in [(false,"[GM]Test"), (true,"Test"), (false,"Test")] {
+            let other = account.for_character(flag, name);
+            assert!(!other.can_open_console() && !other.can_execute(6));
+        }
+        assert!(!account.can_open_console());
+    }
 
     #[test]
     fn ordinary_or_unknown_role_denies_even_if_given_a_grant() {

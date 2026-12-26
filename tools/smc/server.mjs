@@ -164,6 +164,10 @@ const schedule = args.local && scheduler({
 });
 
 const access = args.local && localAccess(localDir);
+const siteFile = args.local && join(localDir, "community.json");
+const community = siteFile && existsSync(siteFile) && await (await import("./community/index.mjs")).site({
+    agent, settings: readJson(siteFile), root: localRoot, dir: localDir, observe: observedStatus, reply, jsonBody,
+});
 const secret = !args.local && randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
 const staticFiles = new Map([
@@ -176,7 +180,10 @@ function reply(response, status, data, type = "application/json; charset=utf-8")
     response.writeHead(status, {
         "Content-Type": type,
         "Cache-Control": "no-store",
-        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "X-Frame-Options": "DENY",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
         "X-Content-Type-Options": "nosniff",
         "Cross-Origin-Resource-Policy": "same-origin",
         "Referrer-Policy": "no-referrer",
@@ -209,17 +216,43 @@ async function jsonBody(request, limit = 262144) {
 const server = createServer(async (request, response) => {
     try {
         const authority = request.headers.host;
-        if (authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
+        const viaHttps = !!community && authority === community.host && request.headers["x-forwarded-host"] === authority
+            && request.headers["x-forwarded-proto"] === "https" && request.headers["x-rusty-portal"] === "caddy";
+        const origin = (viaHttps ? "https://" : "http://") + authority;
+        if (!viaHttps && authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
             return reply(response, 403, { error: "Invalid host" });
         }
-        if (request.headers.origin && request.headers.origin !== "http://" + authority) {
+        // The embedded game browser can omit Origin on form submits. Only
+        // the dedicated HTTPS checkout accepts this, with its own paired
+        // cookie and one-use order nonce. A supplied Origin must still match.
+        const nativeForm = viaHttps && request.method === "POST" && request.url === "/community/game-shop"
+            && request.headers.origin === undefined && !request.headers["sec-fetch-site"];
+        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET"))
+            && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }
         if (args.local && (request.socket.remoteAddress !== "127.0.0.1"
-            || Object.keys(request.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-")))) {
+            || (!viaHttps && Object.keys(request.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-"))))) {
             return reply(response, 403, { error: "Open the console directly on this PC." });
         }
-        const route = request.url;
+        let route = request.url;
+        let websiteAdmin = false, operator = null;
+        if (community) {
+            if (await community.handle(request, response, viaHttps)) return;
+            if (viaHttps && ["/api/local-session","/api/health","/operator"].includes(route))
+                return reply(response,404,{error:"Not found"});
+            if (route === "/operator" && !viaHttps) route = "/";
+            else if (route !== "/api/health" && route !== "/api/local-session" && (route === "/admin" || viaHttps || !authorized(request) || request.headers.cookie)) {
+                const session = await community.current(request,viaHttps);
+                websiteAdmin = session?.admin === true;
+                if (websiteAdmin) operator = session;
+                if (route === "/admin") {
+                    if (!websiteAdmin) return reply(response,403,{error:"Administrator sign-in required."});
+                    route = "/";
+                }
+                if (viaHttps && !websiteAdmin) return reply(response,403,{error:"Administrator sign-in required."});
+            }
+        }
         if (request.method === "GET" && staticFiles.has(route)) {
             const [file, type] = staticFiles.get(route);
             return reply(response, 200, readFileSync(join(here, "ui", file)), type);
@@ -236,12 +269,17 @@ const server = createServer(async (request, response) => {
             }
             const [status, result] = await access.login(await jsonBody(request, 4096));
             audit("portal-login", { status });
+            if (status===200) await community?.history?.record(null,"Local console sign-in");
             return reply(response, status, result);
         }
-        if (!authorized(request)) return reply(response, 401, { error: args.local
+        if (!websiteAdmin && !authorized(request)) return reply(response, 401, { error: args.local
             ? "Sign in to the server console." : "افتح رابط اللوحة من نافذة التشغيل." });
         if (args.local && request.method === "POST" && route === "/api/logout") {
-            access.logout(request.headers.authorization.slice(7));
+            if (websiteAdmin) {
+                await community.logout(request,response,viaHttps);
+                await community.history.record(operator,"Admin sign-out");
+            }
+            else access.logout(request.headers.authorization.slice(7));
             return reply(response, 200, { ok: true });
         }
         if (args.local && request.method === "GET" && route === "/api/overview") {
@@ -252,14 +290,21 @@ const server = createServer(async (request, response) => {
             const body = await jsonBody(request);
             if (agent.restarting) return reply(response, 409, { error: "Restart already in progress." });
             const [code, result] = schedule.save(body);
+            if (code < 300) await community?.history?.record(operator,"Restart schedule saved",
+                result.enabled ? result.time+" · Sun=0 · "+result.days.join(",") : "Disabled");
             return reply(response, code, result);
         }
         if (agent && request.method === "POST" && ["/api/players", "/api/items", "/api/change", "/api/restart"].includes(route)) {
-            const [code, result] = await agent.call(route.slice(5), await jsonBody(request), settings.revision);
+            const body = await jsonBody(request);
+            if (route === "/api/change") await community?.history?.prepare(operator,body);
+            const [code, result] = await agent.call(route.slice(5), body, settings.revision);
+            if (code===200 && route==="/api/players") await community?.history?.record(operator,"Player lookup");
+            if (code < 300 && route === "/api/restart") await community?.history?.record(operator,"Agent restart requested");
             return reply(response, code, result);
         }
         if (sendNotice && request.method === "POST" && route === "/api/notice") {
             const [code, result] = await sendNotice(await jsonBody(request));
+            if (code < 300) await community?.history?.record(operator,"Server notice sent");
             return reply(response, code, result);
         }
         if (request.method === "GET" && route === "/api/config") {
@@ -290,7 +335,12 @@ const server = createServer(async (request, response) => {
                 return reply(response, 409, { error: "Settings changed or a service is busy. Reload before saving." });
             }
             if (args.local && body.zones?.length !== 0) return reply(response, 400, { error: "Region changes require a managed profile." });
+            const prior=settings.overrides;
             settings = writeSettings(validateSettings(body));
+            for (const {key,label,default:base} of fields) {
+                const before=prior[key]??base, after=settings.overrides[key]??base;
+                if (before!==after) await community?.history?.record(operator,"Game settings saved",label+" · "+before+" → "+after);
+            }
             audit("settings-saved", { revision: settings.revision });
             return reply(response, 200, settings);
         }

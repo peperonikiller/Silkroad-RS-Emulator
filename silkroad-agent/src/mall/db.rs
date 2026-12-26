@@ -9,27 +9,31 @@ pub(crate) async fn insert_user_mall_key<T: Borrow<PgPool>>(
     server_id: u16,
     key: String,
     character_id: u32,
-) {
-    let expiry = Utc::now().add(chrono::Duration::minutes(15));
+) -> Result<u32, sqlx::Error> {
+    let mut tx = pool.borrow().begin().await?;
+    let expiry = Utc::now().add(chrono::Duration::minutes(2));
 
     let _ = sqlx::query!(
         "DELETE FROM user_item_mall WHERE user_id = $1 and server_id = $2",
         user_id as i32,
         server_id as i16
     )
-    .execute(pool.borrow())
-    .await;
+    .execute(&mut *tx)
+    .await?;
 
-    let _ = sqlx::query!(
-        "INSERT INTO user_item_mall(user_id, character_id, server_id, key, expiry) VALUES($1, $2, $3, $4, $5)",
-        user_id as i32,
-        character_id as i32,
-        server_id as i16,
-        key,
-        expiry
+    // Never put a permanent account number in the legacy browser's URL.
+    let ticket: i32 = sqlx::query_scalar(
+        "INSERT INTO user_item_mall(user_id,character_id,server_id,key,expiry) VALUES($1,$2,$3,$4,$5) RETURNING id",
     )
-    .execute(pool.borrow())
-    .await;
+    .bind(user_id as i32)
+    .bind(character_id as i32)
+    .bind(i32::from(server_id))
+    .bind(key)
+    .bind(expiry)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ticket as u32)
 }
 
 pub(crate) async fn delete_expired_mall_keys<T: Borrow<PgPool>>(pool: T) {
