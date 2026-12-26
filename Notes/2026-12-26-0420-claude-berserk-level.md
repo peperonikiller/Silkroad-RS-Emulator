@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · In progress · Roadmap: official-client compatibility, quests. Assigned by the owner. The berserk level of a character, the Test Arena and the quest chains that raise the level. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089335733).
 
-**Branch and pull request:** `feature/berserk-level`, on top of `feature/pharaoh-tomb`
+**Branch and pull request:** `feature/berserk-level`, with main 1ee91f4 merged
 
 **Matching work in the other repository:** none yet.
 
@@ -14,6 +14,7 @@ Claude (RobinNoop) · In progress · Roadmap: official-client compatibility, que
 - `30DF` to the player and everybody near, and the level in `3013` and in the spawn of other players. Code that needs the level reads the component `crate::game::hwan::BerserkLevel`.
 - The Test Arena and the summoning rituals as copies for one player, in `game/instance/trial.rs`. Switch `test-arena`, on by default.
 - Rules for quests 346 to 373, and the levels for 660, 662, 664 and 666. Quests 643 to 666 are no longer locked. The audit has 785 available quests instead of 733.
+- An [energy of life](../docs/systems/energy-of-life.md) (23448 to 23451) needs berserk level 1 to 4. The server refuses a level that is too low with `18F7`.
 - `tools/more_quests.py` lost speeches with a line break inside. It reads them now. This also fills in speech numbers that were 0 in 133 older quests. No other value of them changed.
 - What the data says, what is inferred and what is a local choice: [Test Arena](../docs/systems/test-arena.md).
 
@@ -29,4 +30,3 @@ Claude (RobinNoop) · In progress · Roadmap: official-client compatibility, que
 
 - Apply the migration and restart the agent.
 - Test with the official client. Most uncertain: whether the client lets a player use the quest items (bell, traps, energy, crystals), and whether the soldiers are a fair fight.
-- The check of the level for an energy of life belongs to `feature/energy-of-life`.

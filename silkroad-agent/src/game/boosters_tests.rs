@@ -81,7 +81,7 @@ fn a_booster_is_taken_once_and_only_when_it_may_run() {
     let item = made(1, BOOSTER, [3600, 1, 100, 0], 50, 100);
     let idle = Boosters::default();
     let ask = |draft: &mut Draft, request: &ItemUseRequest, level, boosters: &Boosters| {
-        plan(draft, request, level, false, boosters, NOW)
+        plan(draft, request, level, BerserkLevel(0), false, boosters, NOW)
     };
     let request = using(&item, 17);
     let mut paid = draft(item);
@@ -111,7 +111,44 @@ fn a_booster_is_taken_once_and_only_when_it_may_run() {
     assert!(ask(&mut draft(skill), &using(&skill, 17), 50, &running).is_ok());
     let both = made(3, BOOSTER, [3600, 3, 100, 0], 0, 0);
     assert_eq!(ask(&mut draft(both), &using(&both, 17), 50, &running), Err(codes::ALREADY_IN_USE));
-    assert!(plan(&mut draft(item), &request, 50, false, &running, NOW + 3_600_000).is_ok());
+    assert!(plan(&mut draft(item), &request, 50, BerserkLevel(0), false, &running, NOW + 3_600_000).is_ok());
+}
+
+#[test]
+fn an_energy_of_life_asks_for_its_berserk_level() {
+    for lowest in 1..=4 {
+        let mut item = made(1, BOOSTER, [3600, 1, 5, 0], 95, 0);
+        let mut reference = item.reference.clone();
+        reference.equip_requirements.berserk_level = NonZeroU8::new(lowest);
+        item.reference = Box::leak(Box::new(reference));
+        let ask = |draft: &mut Draft, level, berserk| {
+            plan(draft, &using(&item, 17), level, BerserkLevel(berserk), false, &Boosters::default(), NOW)
+        };
+        for berserk in 0..lowest {
+            let mut unpaid = draft(item);
+            assert_eq!(ask(&mut unpaid, 110, berserk), Err(0x18F7));
+            assert!(left(&unpaid) == 2 && unpaid.progress.is_none(), "nothing is taken");
+        }
+        assert_eq!(ask(&mut draft(item), 94, 6), Err(codes::LEVEL_TOO_LOW));
+        for berserk in [lowest, 6] {
+            assert!(ask(&mut draft(item), 95, berserk).is_ok());
+        }
+    }
+}
+
+/// No other item of the client asks for a berserk level.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_items_with_a_berserk_level() {
+    let media = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(media, crate::world::BLOWFISH_KEY).unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let mut asking: Vec<_> = WorldData::items()
+        .iter()
+        .filter_map(|item| Some((item.common.ref_id, item.equip_requirements.berserk_level?.get())))
+        .collect();
+    asking.sort_unstable();
+    assert_eq!(asking, [(23448, 1), (23449, 2), (23450, 3), (23451, 4)]);
 }
 
 #[test]
@@ -121,7 +158,7 @@ fn a_resurrection_scroll_is_for_the_dead() {
     let request = ItemUseRequest { slot: 0x91, type_id: [0x31, 0x0C, 0x0D, 0x06], extra: vec![] };
     let mut alive = draft(item);
     assert!(claims_item_use(&alive.inventory, &request));
-    let ask = |draft: &mut Draft, dead| plan(draft, &request, 20, dead, &Boosters::default(), NOW);
+    let ask = |draft: &mut Draft, dead| plan(draft, &request, 20, BerserkLevel(0), dead, &Boosters::default(), NOW);
     assert_eq!(ask(&mut alive, false), Err(codes::ONLY_FOR_THE_DEAD));
     assert_eq!(left(&alive), 2);
     let mut dead = draft(item);

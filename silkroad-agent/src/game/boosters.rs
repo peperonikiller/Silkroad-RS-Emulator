@@ -2,6 +2,7 @@
 //! rise on the spot. The bag and the effect are stored in one transaction.
 use super::inventory::checkout::{Draft, Progress, Receipt, Store};
 use super::crafting::{free, Occupied};
+use super::hwan::BerserkLevel;
 use super::inventory::current_unix_ms;
 use super::revival::{Restore, RevivalEffect};
 use crate::comp::status::ActiveStatusEffects;
@@ -59,6 +60,8 @@ mod codes {
     /// "It is not allowed to be used."
     pub const CANNOT_BE_USED: u16 = 0x183E;
     pub const LEVEL_TOO_LOW: u16 = 0x186C;
+    /// UIIT_MSG_HWANITEM_CANNOT_USE, "Insufficient ... Berserk Level"
+    pub const BERSERK_LEVEL_TOO_LOW: u16 = 0x18F7;
     /// UIIT_MSG_STRGERR_ONLY_THE_DEAD_CAN_USE_RESURRECT_SCROLL
     pub const ONLY_FOR_THE_DEAD: u16 = 0x1887;
     /// "The selected item cannot be used together or the skill is already in use."
@@ -283,6 +286,7 @@ fn plan(
     draft: &mut Draft,
     request: &ItemUseRequest,
     level: u8,
+    berserk: BerserkLevel,
     dead: bool,
     boosters: &Boosters,
     now: i64,
@@ -297,6 +301,10 @@ fn plan(
     }
     if item.reference.equip_requirements.up_to.is_some_and(|limit| level > limit.get()) {
         return Err(codes::CANNOT_BE_USED);
+    }
+    // The client does not look at this before it asks.
+    if item.reference.equip_requirements.berserk_level.is_some_and(|lowest| berserk.0 < lowest.get()) {
+        return Err(codes::BERSERK_LEVEL_TOO_LOW);
     }
     let boosts = effects(item.reference, |id| WorldData::items().find_id(id), now);
     if kind == RESURRECTION {
@@ -327,6 +335,7 @@ fn use_scroll(
         &mut PlayerInventory,
         &GoldPouch,
         &Leveled,
+        Option<&BerserkLevel>,
         &Health,
         Option<&Boosters>,
         Occupied,
@@ -336,7 +345,7 @@ fn use_scroll(
     mut store: Store,
 ) {
     for event in requests.read() {
-        let Ok((client, player, mut bag, gold, level, health, boosters, occupied, contestant, risen)) =
+        let Ok((client, player, mut bag, gold, level, berserk, health, boosters, occupied, contestant, risen)) =
             players.get_mut(event.player)
         else {
             continue;
@@ -353,7 +362,10 @@ fn use_scroll(
             Some(_) if resurrection && contestant => Err(codes::CANNOT_BE_USED),
             Some(boosters) if ready && !bag.busy() => {
                 let mut draft = Draft::new(&bag, *gold);
-                plan(&mut draft, &event.input, level.current_level(), dead, boosters, current_unix_ms())
+                {
+                    let berserk = berserk.copied().unwrap_or_default();
+                    plan(&mut draft, &event.input, level.current_level(), berserk, dead, boosters, current_unix_ms())
+                }
                     .map(|reply| (draft, reply))
             },
             _ => Err(codes::BUSY),

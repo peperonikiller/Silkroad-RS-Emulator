@@ -90,7 +90,7 @@ No quest gives 5 or 6, but `hwanleveldata.txt` has names for six ranks.
 - A price for the Flutter Spirits. The giver takes them, but the amount is not in the client data, so nothing is paid.
 - What gives the levels 5 and 6.
 - Whether the client lets a player use the quest items of type 3, 3, 9, 0. The server handles the request, but only a live test can show it.
-- What the level changes in the fight. This change only stores and shows it. The [energy of life](energy-of-life.md) can ask for it.
+- What else the level changes in a fight. The server stores and shows it, and the [energy of life](energy-of-life.md) asks for it.
 
 ## The switch
 
