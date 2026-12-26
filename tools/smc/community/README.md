@@ -48,3 +48,9 @@ For existing installations, back up the play database and apply `moderation.sql`
 Admins can edit, pin, lock, archive or trash a discussion. Replies have their own edit, archive and trash controls. News edits require a GM character too. Staff edits preserve attribution and show a timestamp. History records the operator, action and topic or reply ID without copying the text. Archived posts and previously hidden posts remain private to admins until restored.
 
 Trash is private. Restoring a post returns it to its prior state. A trashed topic includes its replies. Restore the parent before managing individual replies. After 72 hours the post becomes inaccessible even to admins. Cleanup runs at website startup and every minute, including after downtime. The restricted website role can invoke the expiry function but has no general DELETE permission on posts. The integration test must use a disposable loopback database with a name beginning with rr_, test_ or qa_.
+
+## Bug report status
+
+For existing sites run `psql -1 -v ON_ERROR_STOP=1 -f bug-status.sql` as the database owner after installing moderation. Restart the website. Fresh provisioning includes this migration.
+
+Reports start Open. An admin can open a report, select Open, In Progress, Fixed or Closed and press Update status. The status is public. History records each transition with the moderator and topic ID. Lock and Unlock control replies independently. Archiving or restoring a report preserves its status.

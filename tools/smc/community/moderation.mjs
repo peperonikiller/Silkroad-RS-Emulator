@@ -52,16 +52,23 @@ export async function moderate(pool,server,u,b){
     return transaction(pool,async db=>{
         // Always acquire the parent lock first, including when a reply and
         // its parent are being removed at the same time.
-        const {rows:[parent]}=await db.query(`SELECT id,board,hidden,trashed_at FROM road_topics WHERE id=${topic?"$1":"(SELECT topic_id FROM road_replies WHERE id=$1)"} FOR UPDATE`,[b.id]);
+        const {rows:[parent]}=await db.query(`SELECT id,board,hidden,trashed_at,bug_status FROM road_topics WHERE id=${topic?"$1":"(SELECT topic_id FROM road_replies WHERE id=$1)"} FOR UPDATE`,[b.id]);
         requireThat(parent,"Post unavailable.",404);
         requireThat(topic||!parent.trashed_at,"Restore the topic first.",409);
         const {rows:[row]}=await db.query(`SELECT revision,hidden,archived_at,trashed_at,
            trashed_at <= clock_timestamp()-${lifetime} expired FROM ${table} WHERE id=$1 FOR UPDATE`,[b.id]);
         requireThat(row&&!row.expired,"Post unavailable.",404);
-        if(b.revision!==undefined||action==="edit")requireThat(row.revision===b.revision,conflict,409);
+        if(b.revision!==undefined||action==="edit"||action==="status")requireThat(row.revision===b.revision,conflict,409);
         let set;
         const args=[b.id];
         switch(action){
+            case "status":
+                requireThat(topic&&parent.board==="bugs"&&!row.hidden,conflict,409);
+                requireThat(["Open","In Progress","Fixed","Closed"].includes(b.status));
+                if(b.status===(parent.bug_status??"Open"))return {ok:true};
+                args.push(b.status);
+                set="bug_status=$2";
+                break;
             case "edit":
                 requireThat(!row.hidden&& !parent.hidden,conflict,409);
                 if(topic&&parent.board==="news"){
@@ -91,7 +98,8 @@ export async function moderate(pool,server,u,b){
             default: requireThat(false);
         }
         await db.query(`UPDATE ${table} SET ${set},revision=revision+1 WHERE id=$1`,args);
-        await adminHistory(db,server).record(u,"Moderation · "+action,
+        const event=action==="status"?"Bug status · "+(parent.bug_status??"Open")+" → "+b.status:"Moderation · "+action;
+        await adminHistory(db,server).record(u,event,
             topic?"Topic #"+b.id:"Reply #"+b.id+" · Topic #"+parent.id);
         return {ok:true};
     });

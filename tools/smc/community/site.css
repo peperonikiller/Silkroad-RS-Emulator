@@ -126,3 +126,21 @@ bridge-caravan canvas{display:block;width:100%;height:auto}
 .mod-copy{padding:14px;background:#090908;white-space:pre-wrap;max-height:22rem;overflow:auto}
 .mod-editor{padding:14px;border:1px solid #483a23;border-radius:9px}
 .mod-editor[hidden]{display:none}
+
+/* Bug report status is independent of the discussion lock. */
+.thread-title{display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center;margin-bottom:4px}
+.thread-title .bug-state{margin-inline-start:0}
+.bug-state{display:inline-flex;align-items:center;gap:.45em;vertical-align:middle;margin-inline-start:.65rem;
+    border:1px solid currentColor;border-radius:99px;padding:.26em .65em;font:600 .78rem/1.2 system-ui,sans-serif;
+    letter-spacing:.015em;white-space:nowrap;text-transform:none}
+.bug-state::before{content:"";width:.48em;height:.48em;background:currentColor;border-radius:50%}
+.bug-open{color:#8dd7ff;background:#0e202d}
+.bug-progress{color:#ffcf6c;background:#2b200a}
+.bug-fixed{color:#8ee4af;background:#0b2619}
+.bug-closed{color:#c4bfba;background:#242321}
+.bug-control form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:12px 0;border-top:1px solid #403620}
+.bug-control label{margin:0;flex:0 1 15rem}
+.bug-control select,.bug-control button{min-height:42px;padding:8px 12px}
+.bug-control button{margin:0}
+.bug-control .error{order:3;flex-basis:100%}
+.bug-control .error:empty{display:none}

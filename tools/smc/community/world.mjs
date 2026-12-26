@@ -60,9 +60,10 @@ export function world(pool,server,observe,agent) {
              AND ${a==="t"?"CASE WHEN t.board IN ('news','staff') AND t.staff_character IS NOT NULL THEN c.id=t.staff_character ELSE coalesce(p.listed,true) END":"coalesce(p.listed,true)"}
            ORDER BY ${order} LIMIT 1) author ON TRUE`;
     const identity=`author.*,coalesce(author.name, 'Traveler '||left(account.handle,8),'Former traveler') AS author`;
+    const bugStatus="CASE WHEN t.board='bugs' THEN coalesce(t.bug_status,'Open') END AS bug_status";
     async function topics(board,offset,admin=false){
         requireThat(boards.includes(board)||board==="all"||board==="news"||board==="staff"&&admin,"Board unavailable.",404);
-        return all(`SELECT t.id,t.title,t.board,t.created,t.pinned,t.bumped,t.locked,${identity},
+        return all(`SELECT t.id,t.title,t.board,t.created,t.pinned,t.bumped,t.locked,${bugStatus},${identity},
           CASE WHEN t.board='news' THEN left(t.body,400) END excerpt,
           (SELECT count(*) FROM road_replies r WHERE r.topic_id=t.id AND NOT r.hidden)::int replies
           FROM road_topics t ${byline("t")} WHERE NOT t.hidden AND
@@ -84,7 +85,7 @@ export function world(pool,server,observe,agent) {
             const review=query.get("review")==="1";
             if(review)requireThat(u?.admin===true,"Administrator required.",403);
             const visible=review?"t.hidden AND (t.trashed_at IS NULL OR t.trashed_at > now()-interval '72 hours')":"NOT t.hidden";
-            const [post]=await all(`SELECT t.id,t.created,t.title,t.body,t.locked,t.board,t.pinned,t.edited_at,t.revision,${identity} FROM road_topics t
+            const [post]=await all(`SELECT t.id,t.created,t.title,t.body,t.locked,t.board,t.pinned,t.edited_at,t.revision,${bugStatus},${identity} FROM road_topics t
                 ${byline("t")} WHERE t.id=$2 AND ${visible} AND (t.board<>'staff' OR $3)`,[server,n,!!u?.admin]);
             requireThat(post,"This discussion is unavailable.",404);
             return {...post,replies:await all(`SELECT r.id,r.body,r.created,r.edited_at,r.revision,${identity} FROM road_replies r ${byline("r")}

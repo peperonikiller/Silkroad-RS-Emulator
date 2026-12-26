@@ -82,6 +82,12 @@ Marketplace|Pazar|Marktplatz|Mercado|السوق
 Help & guides|Yardım ve rehberler|Hilfe und Anleitungen|Ayuda y guías|المساعدة والأدلة
 Staff room|Ekip odası|Teambereich|Equipo|قسم المشرفين
 Publish news|Haber yayınla|Neuigkeit posten|Publicar noticia|نشر خبر
+Open|Açık|Offen|Abierto|مفتوح
+In Progress|Devam ediyor|In Bearbeitung|En curso|قيد العمل
+Fixed|Düzeltildi|Behoben|Corregido|تم الإصلاح
+Locked|Kilitli|Gesperrt|Bloqueado|مقفل
+Report status|Bildirim durumu|Fehlerstatus|Estado del informe|حالة البلاغ
+Update status|Durumu güncelle|Status aktualisieren|Actualizar estado|تحديث الحالة
 Closed|Kapalı|Geschlossen|Cerrado|مغلق
 Board|Bölüm|Bereich|Sección|القسم
 Topic title|Konu başlığı|Titel|Título|عنوان الموضوع
