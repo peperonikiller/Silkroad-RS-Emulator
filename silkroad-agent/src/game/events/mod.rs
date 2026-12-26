@@ -34,7 +34,7 @@ mod talk;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use balloon::claims_item_use;
+pub(crate) use balloon::{claims_item_use, is_carnival_rubber};
 pub(crate) use doors::HoldsEvent;
 
 pub(super) fn install(app: &mut App) {
