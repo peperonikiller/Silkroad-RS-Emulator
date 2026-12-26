@@ -161,4 +161,10 @@ For the network check, use a disposable European character near NPC 7503 in regi
 
 Run the merchant unit tests with `cargo test --locked -p silkroad-agent -p silkroad-data -- merchant`. To check every enabled row against actual packed product and currency types, set `SILKROAD_MEDIA_PK2` to a local Media.pk2 and run `cargo test --locked -p silkroad-agent --bin silkroad-agent -- merchant_catalog_matches_packed_items --ignored`.
 
-For a live check, at NPC 2008 compare tab 1, slot 4 (100 units of item 33237 for 1,000 gold) with slot 7 (100 units for one Monk's Token). Check the bag, wallet, partial token stack and the same character after reconnecting with the other client. Also check equipment purchase and resale at NPC 2003 and an out-of-range or insufficient-funds refusal. The official client's package-count interpretation, currency feedback and sale history still need live confirmation.
+### Talisman of Exorcism
+
+The 1.696 package table lists four offers for item 33237 on the Goods tab. Each contains 100 talismans and costs either 1,000 gold or one of three tokens. On the local server the official client showed only slots 0–3 at Jinjin (2008) and Bajel (7498). The agent omits the four event offers from ordinary shop stock before quoting or taking payment. This leaves existing stacks, other goods and the original tab and slot numbers intact.
+
+To repeat the check, carry five Monk's Tokens and 12 talismans. At Jinjin, try moving cells 4 and 7 (zero-based) to an empty bag slot. Neither should prompt for a purchase. Move the Return Scroll from cell 0 instead. With zero fortress tax it costs 5,000 gold. Check the scroll, wallet and unchanged token and talisman counts after reconnecting. Availability during a ghost event and multi-package purchases remain unverified.
+
+Equipment purchase and resale at NPC 2003, an out-of-range or insufficient-funds refusal, currency feedback and sale history still need live confirmation.
