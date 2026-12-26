@@ -172,6 +172,7 @@ pub(crate) fn update(
             || hp.is_dead()
             || status.is_action_blocked()
             || status.is_berserk()
+            || super::disguise::is_disguised(&status)
         {
             continue;
         }

@@ -379,3 +379,28 @@ fn an_arriving_viewer_sees_the_states_of_players_and_monsters() {
         assert_eq!(states, if afflicted { vec![(BEARER, expected)] } else { vec![] });
     }
 }
+
+/// A viewer who arrives while a player looks like a monster sees the monster,
+/// and one who arrives after the end sees the player.
+#[test]
+fn an_arriving_viewer_sees_the_look_as_long_as_its_buff_runs() {
+    let looks = |peer: &DetachedPeer| std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| packet.as_packet::<GroupEntitySpawnData>().cloned())
+        .flat_map(|group| group.content)
+        .filter_map(|entry| match entry {
+            GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::Character { look, name, .. } } => Some((look.map(|look| look.model), name)),
+            _ => None,
+        }).collect::<Vec<_>>();
+    let mut app = field();
+    let (bearer, _own) = join(&mut app, BEARER, 1000.0);
+    app.world_mut().get_mut::<ActiveStatusEffects>(bearer).unwrap().buffs.push(skill_buff(OLD, 1));
+    app.world_mut().entity_mut(bearer).insert(crate::game::disguise::Disguise::for_test(OLD, 1933));
+    let (_viewer, peer) = join(&mut app, 5002, 1010.0);
+    app.update();
+    assert_eq!(looks(&peer), [(Some(1933), "Somebody".to_string())]);
+    end(&mut app, bearer, OLD);
+    let (_late, peer) = join(&mut app, 5003, 1010.0);
+    app.update();
+    assert!(looks(&peer).contains(&(None, "Somebody".to_string())));
+    assert!(looks(&peer).iter().all(|(look, _)| look.is_none()));
+}

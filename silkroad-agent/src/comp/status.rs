@@ -1,4 +1,4 @@
-use crate::{comp::{Health, Mana}, game::{alchemy::stones::BlueBonuses, links::Link}, sync::Update};
+use crate::{comp::{Health, Mana}, game::{alchemy::stones::BlueBonuses, disguise::is_monster, links::Link}, sync::Update};
 use bevy::prelude::*;
 use silkroad_data::{itemdata::RefItemData, skilldata::RefSkillData};
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType, ObjectWeaponType};
@@ -269,9 +269,18 @@ impl ActiveStatusEffects {
     /// Aggregates all active skill buffs and BadStatus debuff modifiers into a single `CombatStatModifiers`.
     pub(crate) fn aggregate_modifiers(&self) -> CombatStatModifiers {
         let mut mods = CombatStatModifiers::default();
-        for buff in self.buffs.iter().chain(&self.passives) {
+        // "During monster transformation, buffs that influence damage are not
+        // applied." What a stance costs stays, or the monster would spare it.
+        let most = if is_monster(self) { 0.0 } else { f32::INFINITY };
+        for buff in &self.buffs {
+            mods.phy_atk_pct += buff.mods.phy_atk_pct.min(most);
+            mods.mag_atk_pct += buff.mods.mag_atk_pct.min(most);
+        }
+        for buff in &self.passives {
             mods.phy_atk_pct += buff.mods.phy_atk_pct;
             mods.mag_atk_pct += buff.mods.mag_atk_pct;
+        }
+        for buff in self.buffs.iter().chain(&self.passives) {
             mods.phy_def_pct += buff.mods.phy_def_pct;
             mods.mag_def_pct += buff.mods.mag_def_pct;
             mods.phy_def_flat += buff.mods.phy_def_flat;
@@ -324,7 +333,7 @@ impl ActiveStatusEffects {
     }
 
     pub(crate) fn active_imbue(&self) -> Option<&ActiveSkillBuff> {
-        self.buffs.iter().find(|b| b.is_imbue)
+        self.buffs.iter().find(|b| b.is_imbue && !is_monster(self))
     }
 
     /// The wall of this player, of which there is only one at a time.

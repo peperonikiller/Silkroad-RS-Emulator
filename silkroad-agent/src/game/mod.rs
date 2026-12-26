@@ -118,6 +118,7 @@ mod renaming;
 pub(crate) mod union;
 pub(crate) mod stealth;
 pub(crate) mod trace;
+pub(crate) mod disguise;
 mod target_support;
 mod unique;
 pub(crate) mod visibility;
@@ -163,6 +164,7 @@ impl Plugin for GamePlugin {
         hostility::install(app);
         ground::install(app);
         trace::install(app);
+        disguise::install(app);
         flowers::install(app);
         weather::install(app);
         app.add_plugins(ChatPlugin)

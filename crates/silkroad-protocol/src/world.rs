@@ -877,6 +877,30 @@ pub struct TracePosition {
     pub entity: u32,
 }
 
+/// The model of a transformed player, here and in the spawn (00A110DF).
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub model: u32,
+    #[silkroad(when = "crate::spawn::is_character_ref(model)")]
+    pub person: Option<CopiedBody>,
+}
+
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+pub struct CopiedBody {
+    /// Unknown. Taken to be the scale, which stands here in the spawn too.
+    pub scale: u8,
+    pub items: Vec<u32>,
+}
+
+/// A player looks like somebody else (00DB8710). It names no time and no skill:
+/// the client goes back when the buff of the skill ends.
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x3207)]
+pub struct LookChanged {
+    pub entity: u32,
+    pub look: Look,
+}
+
 #[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug)]
 #[packet(opcode = 0x3020)]
 pub struct CelestialUpdate {
@@ -1486,6 +1510,7 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<SingleBuffRemoved>()
             .register::<TraceStarted>()
             .register::<TracePosition>()
+            .register::<LookChanged>()
             .register::<RebirthRequest>()
             .register::<WorldReset>()
             .register::<WorldResetReady>()
@@ -1550,6 +1575,39 @@ mod tests {
         let place = TracePosition { position: crate::movement::Position::new(25000, 1.0, 2.0, -1.0, 0x4000), entity: 0x0304 };
         let expected = [0xa8, 0x61, 0, 0, 0x80, 0x3f, 0, 0, 0, 0x40, 0, 0, 0x80, 0xbf, 0, 0x40, 4, 3, 0, 0];
         assert_eq!(written(&place), expected);
+    }
+
+    #[test]
+    fn a_new_look_names_clothes_only_for_a_person() {
+        crate::spawn::tests::ensure_test_ref_ids();
+        let monster = LookChanged { entity: 5, look: Look { model: 1933, person: None } };
+        assert_eq!(written(&monster), [5, 0, 0, 0, 0x8d, 7, 0, 0]);
+        let body = CopiedBody { scale: 34, items: vec![1, 0x0203] };
+        let person = LookChanged { entity: 5, look: Look { model: 14717, person: Some(body) } };
+        let bytes = written(&person);
+        assert_eq!(bytes, [5, 0, 0, 0, 0x7d, 0x39, 0, 0, 34, 2, 1, 0, 0, 0, 3, 2, 0, 0]);
+        for look in [monster, person] {
+            let bytes = written(&look);
+            let mut input = &bytes[..];
+            assert_eq!(LookChanged::read_from(&mut input, &SerdeContext::default()).unwrap(), look);
+            assert!(input.is_empty());
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "v657")]
+    fn an_essence_has_its_monster_in_place_of_a_count() {
+        use crate::inventory::ItemContentData;
+        crate::spawn::tests::ensure_test_ref_ids();
+        let mut essence = ItemContentData::new_expendable(10364, crate::inventory::ExpendableItemContentData::new(1));
+        assert!(essence.expendable_data.is_none());
+        essence.essence_of = Some(1933);
+        let bytes = written(&essence);
+        assert_eq!(bytes[bytes.len() - 8..], [0x7c, 0x28, 0, 0, 0x8d, 7, 0, 0]);
+        let mut input = &bytes[..];
+        let read = ItemContentData::read_from(&mut input, &SerdeContext::default()).unwrap();
+        assert!(input.is_empty());
+        assert_eq!(read.essence_of, Some(1933));
     }
 
     #[test]

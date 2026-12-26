@@ -65,7 +65,7 @@ Not built:
 
 - `reat` lowers the strength ("Effect reduced") of the states in its mask by 18 to 272 points. That is the scale of the strength that a state brings along and that cures are measured by. No number says what a freeze of 40 does less than one of 60, and `reat` never stands without `real`, which works. So it stays out.
 - `hwir` of the VIP buff 37576. Nothing on this server grants that buff.
-- The transformations (`msch`, `mcap`). The trace mark (`hntp`) is in [its own page](systems/transformations.md).
+- Kinds 5 to 7 of `msch` and the skills of a monster for a transformed player. Everything else about `hntp`, `msch` and `mcap` is in [transformations](systems/transformations.md).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.
 

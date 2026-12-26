@@ -1,6 +1,6 @@
 # Trace mark and transformations
 
-A skill of the European rogue. The code is in `silkroad-agent/src/game/trace.rs`. No official client has shown any of it yet.
+Skills of the European rogue and the items that belong to them. The code is in `silkroad-agent/src/game/trace.rs` and `silkroad-agent/src/game/disguise.rs`. No official client has shown any of it yet.
 
 ## Trace mark (`hntp`)
 
@@ -27,3 +27,62 @@ Only the caster gets them. The marked player and everybody else hear nothing, ex
 | A marked player who hides stays marked, but no place is sent as long as the caster cannot see them | Local choice. No text lets the skill find hidden players |
 | Marking the same player again starts anew. One mark too many ends the oldest | Local choice |
 | The name is the one that everybody sees, so a job alias stays an alias | Local choice |
+
+## Transformations (`msch`)
+
+| `msch` | Source | Look |
+| --- | --- | --- |
+| 1 | Death Essence, items 10364 (15 minutes) and 40764 (10 minutes) | The monster in the item |
+| 2 | Duplicate, 8006 to 8009, 35913 and 35914 | The player it is used on, up to level 60 to 160 |
+| 3 | Illusion, 9452 to 9459 and 36580 to 36582 | The client picks somebody, each viewer another one |
+| 4 | The buff of the special resurrection | No change, see [skill-parity](../skill-parity.md) |
+
+### Messages
+
+`3207` changes the look: u32 object, u32 model. If the model is a player character, then also u8, u8 count and u32 item for each piece (`00DB8710`, `00A110DF`). It has no time. The client ignores it while a player already looks different (`009D99C5`), and it goes back by itself when `B072` takes the buff away (`00A22884`). It is sent directly after `B0BD`. The spawn of a player carries the same block behind the avatar items, after a flag byte, for everybody who arrives later. Kind 3 needs only `B0BD`.
+
+A Death Essence has the u32 ID of its monster where other items have their count (`0106291B`). The server keeps the ID in the column where equipment has its variance, so it survives trading, storing and signing out.
+
+That the u8 before the clothes is the scale is inferred: it stands in the same place in the spawn.
+
+### Making and using a Death Essence (`mcap`)
+
+The skills 7995 to 7999, 8000 to 8005, 37094 and 37095 and the socket stones 36153 to 36164 take the essence from a dead monster. The data gives the highest level of the monster and the item.
+
+| Rule | How sure |
+| --- | --- |
+| Only a general monster, up to the level of the skill | Read: texts and data |
+| One essence for each corpse, and only with a free place in the bag. Otherwise nothing is paid | Local choice |
+| The skill has no range in the data, so the range of the weapon counts, with 2 m to spare. There is no approach to a corpse | Local choice |
+| A player in the look of a monster uses no skill (`3030`), only the ordinary attack | Read for the error text. The second family of essences promises the skills of the monster, see below |
+| Buffs that raise the damage and imbues rest during that time. What lowers it stays | The first is read (`UIIT_MSG_TRANS_MONSTER_CONFIRMATION`), the second is a local choice |
+| Not while berserk, on a mount or under another `msch` buff. The buff of the special resurrection counts, or the essence would spare its price | Local choice. The code `18C3` is read |
+
+### Duplicate and Illusion
+
+| Rule | How sure |
+| --- | --- |
+| Duplicate: not when one of the two wears a job outfit or a PvP cape (`3039`), nor on a player above the level of the skill (`3035`) | Read: texts and data |
+| Neither of them while berserk (`3031`) | Read |
+| Duplicate does not work on somebody who looks like a monster or is under Illusion | Read for monsters, local choice for Illusion: the true look would come out |
+| Copying a copy gives the look that is shown and not the one behind it | Local choice |
+| Using a skill ends both. An ordinary attack does not | The first is read (text and `skc`), the second a local choice |
+| Duplicate has no range in the data, so the range of the weapon counts, with 2 m to spare | Local choice |
+
+Name, guild, level and health of the player stay as they are. A copy shows only the model, the scale and the clothes that everybody near has in the spawn anyway.
+
+### The end
+
+| Event | Kinds 1 and 2 | Kind 3 |
+| --- | --- | --- |
+| Time over, cancelled, death | Ends | Ends |
+| Loading screen | Ends (read: texts) | Stays (local choice) |
+| Signing out | Ends | Ends |
+
+No look lets the berserk gauge start.
+
+## Not built
+
+- The skills of a monster that the second family of essences promises, and `320D`, which would tell the client about them.
+- Kind 7, the form in some dungeons (34606 to 34621). No dungeon that this server runs gives it. Kinds 5 and 6 belong to bosses.
+- The message for a berserk attempt in another look. The code is known, but not the reply that carries it. The server just does nothing.

@@ -1,0 +1,369 @@
+//! Changes of the look: Death Essence turns a player into a monster (`msch` 1),
+//! Duplicate copies another player (2) and Illusion makes every viewer see
+//! somebody else (3). See docs/systems/transformations.md.
+//!
+//! A buff with `msch` carries each of them. Its end is the end of the look: the
+//! client goes back by itself when B072 takes the buff away (00A22884).
+use super::{free_pvp::FreePvp, jobs::Dress, recovery::Recovery, status::build_skill_buff, toggles};
+use crate::{
+    agent::state::Dead,
+    comp::{
+        exp::Leveled, inventory::PlayerInventory, monster::Monster, net::Client, player::Player,
+        status::{ActiveSkillBuff, ActiveStatusEffects, Origin},
+        EntityReference, GameEntity,
+    },
+    event::{DamageOrigin, DamageReceiveEvent},
+    ext::ActionIdCounter,
+    sync::{SynchronizationCollector, Update as Sync},
+    world::WorldData,
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use silkroad_data::{characterdata::RefCharacterData, itemdata::RefItemData, skilldata::RefSkillData};
+use silkroad_definitions::{
+    rarity::EntityRarityType,
+    type_id::{ObjectItem, ObjectSummon, ObjectType},
+};
+use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_protocol::{
+    combat::PerformActionError as Error,
+    world::{CopiedBody, Look, LookChanged},
+};
+use std::{collections::HashSet, time::Duration};
+
+const MONSTER: u32 = 1;
+const COPY: u32 = 2;
+const ILLUSION: u32 = 3;
+const DUNGEON: u32 = 7;
+
+/// "You cannot use the item and the skill under the state of transformation" in B04C (00CDF9E3).
+pub(super) const ITEM_REFUSED: u16 = 0x18C3;
+
+/// How long a Death Essence waits for a bag that another transaction holds.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The kind of change and its highest level (`msch`).
+fn change(skill: &RefSkillData) -> Option<(u32, u32)> {
+    match toggles::values(skill, "msch") {
+        Some(&[kind, level]) => Some((kind, level)),
+        _ => None,
+    }
+}
+
+pub(super) fn changes(skill: &RefSkillData) -> bool {
+    change(skill).is_some()
+}
+
+pub(super) fn copies(skill: &RefSkillData) -> bool {
+    change(skill).is_some_and(|(kind, _)| kind == COPY)
+}
+
+/// Highest level of the monster and the item to make (`mcap`).
+fn harvest(skill: &RefSkillData) -> Option<(u32, u32)> {
+    match toggles::values(skill, "mcap") {
+        Some(&[level, item]) => Some((level, item)),
+        _ => None,
+    }
+}
+
+pub(super) fn harvests(skill: &RefSkillData) -> bool {
+    harvest(skill).is_some()
+}
+
+fn kind_of(buff: &ActiveSkillBuff) -> Option<u32> {
+    change(buff.origin.skill?).map(|(kind, _)| kind)
+}
+
+fn is(status: &ActiveStatusEffects, kinds: &[u32]) -> bool {
+    status.buffs.iter().filter_map(kind_of).any(|kind| kinds.contains(&kind))
+}
+
+/// Looks like a monster. Such a player strikes but casts nothing.
+pub(crate) fn is_monster(status: &ActiveStatusEffects) -> bool {
+    is(status, &[MONSTER, DUNGEON])
+}
+
+/// Looks like somebody else. The client refuses the berserk gauge then (00CDAFE8).
+pub(super) fn is_disguised(status: &ActiveStatusEffects) -> bool {
+    is(status, &[MONSTER, COPY, ILLUSION, DUNGEON])
+}
+
+/// Why the state of the caster forbids this skill.
+pub(super) fn skill_refusal(status: &ActiveStatusEffects, skill: &RefSkillData) -> Option<Error> {
+    if is_monster(status) {
+        Some(Error::Transformed)
+    } else if status.is_berserk() && change(skill).is_some_and(|(kind, _)| matches!(kind, COPY | ILLUSION)) {
+        Some(Error::Berserk)
+    } else {
+        None
+    }
+}
+
+fn end(entity: Entity, status: &mut ActiveStatusEffects, kinds: &[u32], collector: &SynchronizationCollector) {
+    let over = toggles::end(status, |buff| kind_of(buff).is_some_and(|kind| kinds.contains(&kind)));
+    toggles::ended(entity, over, collector);
+}
+
+/// "You return to your original appearance when you use a skill." The second
+/// number of `skc` has bit 2 on both families. The buff of the special
+/// resurrection has it as well, but no text says that a skill ends that one.
+pub(super) fn used_a_skill(entity: Entity, status: &mut ActiveStatusEffects, collector: &SynchronizationCollector) {
+    let over = toggles::end(status, |buff| {
+        matches!(kind_of(buff), Some(COPY | ILLUSION))
+            && buff.origin.skill.and_then(|skill| toggles::values(skill, "skc")?.get(1).copied()).is_some_and(|flags| flags & 2 != 0)
+    });
+    toggles::ended(entity, over, collector);
+}
+
+/// What everybody sees instead of the player. It counts as long as its buff runs.
+#[derive(Component, Clone, Debug)]
+pub(crate) struct Disguise {
+    token: u32,
+    look: Look,
+}
+
+impl Disguise {
+    #[cfg(test)]
+    pub(crate) fn for_test(token: u32, model: u32) -> Self {
+        Self { token, look: Look { model, person: None } }
+    }
+
+    pub(super) fn shown(&self, status: Option<&ActiveStatusEffects>) -> Option<Look> {
+        status?.buffs.iter().any(|buff| buff.token == self.token).then(|| self.look.clone())
+    }
+}
+
+/// Nothing more to take from this corpse.
+#[derive(Component)]
+pub(super) struct Drained;
+
+type Model = (
+    &'static GameEntity,
+    Option<&'static Leveled>,
+    Dress,
+    Option<&'static FreePvp>,
+    Option<&'static Monster>,
+    Has<Dead>,
+    Has<Drained>,
+);
+
+/// Whom a player may copy and from which corpse the essence comes.
+#[derive(SystemParam)]
+pub(super) struct Models<'w, 's>(Query<'w, 's, Model>);
+
+impl Models<'_, '_> {
+    pub(super) fn copy_refusal(&self, skill: &RefSkillData, caster: Entity, target: (Entity, &ActiveStatusEffects)) -> Option<Error> {
+        let (_, most) = change(skill)?;
+        let fights = |entity| self.0.get(entity).is_ok_and(|(_, _, dress, pvp, ..)| {
+            dress.side().is_some() || pvp.is_some_and(|pvp| pvp.team() != 0)
+        });
+        let Ok((_, Some(level), ..)) = self.0.get(target.0) else { return Some(Error::InvalidTarget) };
+        // Whoever looks like a monster cannot be copied, and behind an illusion
+        // nobody knows who it is. Copying would give the true look away.
+        if caster == target.0 || is(target.1, &[MONSTER, ILLUSION, DUNGEON]) {
+            Some(Error::InvalidTarget)
+        } else if fights(caster) || fights(target.0) {
+            Some(Error::Conflict)
+        } else if u32::from(level.current_level()) > most {
+            Some(Error::TargetLevel)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn harvest_refusal(&self, skill: &RefSkillData, corpse: EntityReference, bag: &PlayerInventory) -> Option<Error> {
+        let (most, _) = harvest(skill)?;
+        let Ok((identity, _, _, _, Some(monster), true, false)) = self.0.get(corpse.0) else {
+            return Some(Error::InvalidTarget);
+        };
+        let Some(data) = monster_model(corpse.1.ref_id).filter(|_| *identity == corpse.1) else {
+            return Some(Error::InvalidTarget);
+        };
+        if !matches!(monster.rarity.kind(), EntityRarityType::Normal) {
+            Some(Error::OnlyGeneralMonsters)
+        } else if u32::from(data.level) > most {
+            Some(Error::TargetLevel)
+        } else if bag.empty_slot().is_none() {
+            Some(Error::NotNow)
+        } else {
+            None
+        }
+    }
+}
+
+/// Flowers, towers and carts are monsters for the server, but nothing to turn into.
+fn monster_model(ref_id: u32) -> Option<&'static RefCharacterData> {
+    WorldData::characters().find_id(ref_id).filter(|data| data.common.id.starts_with("MOB_"))
+}
+
+fn put_on(
+    (entity, uid): (Entity, u32),
+    skill: &'static RefSkillData,
+    look: Look,
+    status: &mut ActiveStatusEffects,
+    ids: &ActionIdCounter,
+    collector: &SynchronizationCollector,
+    cmd: &mut Commands,
+) {
+    // The client ignores a new look while the old one is on (009D99C5).
+    end(entity, status, &[MONSTER, COPY, ILLUSION], collector);
+    let token = toggles::next_token(ids);
+    let mut buff = build_skill_buff(skill, token, 0, 0);
+    buff.origin = Origin { caster: uid, skill: Some(skill), ..default() };
+    super::action::apply_buff(entity, uid, status, buff, collector);
+    collector.send_update(Sync::update_all(entity, LookChanged { entity: uid, look: look.clone() }));
+    cmd.entity(entity).try_insert(Disguise { token, look });
+}
+
+/// The skill of a Death Essence and the monster in it.
+pub(super) fn essence(item: &Item) -> Option<(&'static RefSkillData, u32)> {
+    let skill = WorldData::skills().find_code(item.reference.linked_skill.as_deref()?)?;
+    let monster = u32::try_from(item.variance?).ok()?;
+    (change(skill)?.0 == MONSTER && monster_model(monster).is_some()).then_some((skill, monster))
+}
+
+pub(super) fn essence_kind(reference: &RefItemData) -> bool {
+    matches!(ObjectType::from_type_id(&reference.common.type_id),
+        Some(ObjectType::Item(ObjectItem::Summon(ObjectSummon::Transfer))))
+}
+
+/// Any `msch` buff is in the way, also that of the special resurrection. The
+/// essence would replace it and spare the price at its end.
+pub(super) fn essence_refused(status: &ActiveStatusEffects) -> bool {
+    status.is_berserk() || status.buffs.iter().any(|buff| kind_of(buff).is_some())
+}
+
+pub(super) fn become_monster(
+    player: (Entity, u32),
+    (skill, monster): (&'static RefSkillData, u32),
+    status: &mut ActiveStatusEffects,
+    ids: &ActionIdCounter,
+    collector: &SynchronizationCollector,
+    cmd: &mut Commands,
+) {
+    put_on(player, skill, Look { model: monster, person: None }, status, ids, collector, cmd);
+}
+
+/// A finished cast. The action handler has checked everything about it.
+#[derive(Message)]
+pub(super) enum Finished {
+    Copy { caster: Entity, target: Entity, skill: &'static RefSkillData },
+    Harvest { caster: Entity, corpse: EntityReference, skill: &'static RefSkillData },
+}
+
+/// The clothes that everybody around has in the spawn message anyway.
+fn clothes(bag: &PlayerInventory) -> Vec<u32> {
+    let worn = bag.equipment_items()
+        .filter(|(slot, _)| super::avatars::cell((*slot).into()).is_none())
+        .map(|(_, item)| item.reference.common.ref_id);
+    worn.chain(super::avatars::visible(bag).into_iter().map(|item| item.item_id)).collect()
+}
+
+fn copy(
+    mut finished: MessageReader<Finished>,
+    mut players: Query<(&GameEntity, &mut ActiveStatusEffects), (With<Player>, Without<Dead>, Without<Recovery>)>,
+    models: Query<(&GameEntity, &Player, &PlayerInventory, Option<&Disguise>), Without<Dead>>,
+    ids: Res<ActionIdCounter>,
+    collector: Res<SynchronizationCollector>,
+    mut cmd: Commands,
+) {
+    for cast in finished.read() {
+        let Finished::Copy { caster, target, skill } = *cast else { continue };
+        let Ok((identity, player, bag, disguise)) = models.get(target) else { continue };
+        // Of somebody in disguise only the disguise is to be seen.
+        let status = players.get(target).ok().map(|(_, status)| status);
+        let look = disguise.and_then(|disguise| disguise.shown(status)).unwrap_or_else(|| Look {
+            model: identity.ref_id,
+            person: Some(CopiedBody { scale: player.character.scale, items: clothes(bag) }),
+        });
+        if let Ok((own, mut status)) = players.get_mut(caster) {
+            put_on((caster, own.unique_id), skill, look, &mut status, &ids, &collector, &mut cmd);
+        }
+    }
+}
+
+struct Waiting {
+    player: Entity,
+    item: Item,
+    until: Duration,
+}
+
+fn collect(
+    mut finished: MessageReader<Finished>,
+    mut waiting: Local<Vec<Waiting>>,
+    mut bags: Query<(&Client, &mut PlayerInventory)>,
+    drained: Query<(), With<Drained>>,
+    time: Res<Time>,
+    mut cmd: Commands,
+) {
+    // Commands come after this loop. Two rogues can finish in one frame.
+    let mut emptied = HashSet::new();
+    for cast in finished.read() {
+        let Finished::Harvest { caster, corpse, skill } = *cast else { continue };
+        let Some(reference) = harvest(skill).and_then(|(_, item)| WorldData::items().find_id(item)) else { continue };
+        if drained.contains(corpse.0) || !emptied.insert(corpse.0) {
+            continue;
+        }
+        cmd.entity(corpse.0).try_insert(Drained);
+        waiting.push(Waiting { player: caster, item: essence_of(reference, corpse.1.ref_id), until: time.elapsed() + PATIENCE });
+    }
+    waiting.retain(|gift| {
+        let Ok((client, mut bag)) = bags.get_mut(gift.player) else { return false };
+        if bag.busy() && time.elapsed() < gift.until {
+            return true;
+        }
+        if bag.busy() || !crate::agent::system::receive_pickup(client, &mut bag, gift.item) {
+            tracing::info!(player = ?gift.player, "No room for a Death Essence");
+        }
+        false
+    });
+}
+
+/// The bag keeps the monster where equipment has its variance. So it is saved,
+/// traded and stored with the item.
+fn essence_of(reference: &'static RefItemData, monster: u32) -> Item {
+    Item {
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+        reference,
+        variance: Some(monster.into()),
+        type_data: ItemTypeData::Consumable { amount: 1 },
+    }
+}
+
+/// The ordinary blow of a weapon or of bare hands.
+fn is_plain_blow(skill: &RefSkillData) -> bool {
+    skill.ref_id == 1 || skill.id.contains("_BASE_")
+}
+
+/// A loading screen ends the looks of kinds 1 and 2, and a skill those of 2 and
+/// 3. Death takes every buff away (`handle_damage`).
+fn finish(
+    mut blows: MessageReader<DamageReceiveEvent>,
+    mut players: Query<(Entity, &mut ActiveStatusEffects, Has<Recovery>), With<Player>>,
+    collector: Res<SynchronizationCollector>,
+) {
+    for blow in blows.read() {
+        if blow.attack.origin == DamageOrigin::Direct && !is_plain_blow(blow.attack.skill) {
+            if let Ok((entity, mut status, _)) = players.get_mut(blow.source.0) {
+                if is_disguised(&status) {
+                    used_a_skill(entity, &mut status, &collector);
+                }
+            }
+        }
+    }
+    for (entity, mut status, travels) in &mut players {
+        if travels && is(&status, &[MONSTER, COPY]) {
+            end(entity, &mut status, &[MONSTER, COPY], &collector);
+        }
+    }
+}
+
+pub(super) fn install(app: &mut App) {
+    app.add_message::<Finished>()
+        .add_systems(Update, (finish, copy, collect).chain().after(super::damage::handle_damage).after(super::action::handle_action));
+}
+
+#[cfg(test)]
+#[path = "disguise_tests.rs"]
+mod tests;

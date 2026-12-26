@@ -37,7 +37,7 @@ use silkroad_data::skilldata::SkillParam;
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{
     ObjectConsumable, ObjectConsumableItemMall, ObjectConsumableRecovery, ObjectConsumableScroll, ObjectItem,
-    ObjectType,
+    ObjectSummon, ObjectType,
 };
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::character::{MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL};
@@ -589,6 +589,8 @@ enum ItemUseEffect {
     ReverseReturn(Position),
     SkillPoints,
     MacroTicket,
+    /// The skill of a Death Essence and its monster.
+    Transform(&'static silkroad_data::skilldata::RefSkillData, u32),
     /// The handler knows which states end. Only it sees them.
     Cure,
     FlowerSummon {
@@ -764,6 +766,13 @@ fn take_usable_item(
                 }
             },
             _ => return Err(INVALID_ITEM),
+        },
+        Some(ObjectType::Item(ObjectItem::Summon(ObjectSummon::Transfer))) => {
+            let (skill, monster) = super::disguise::essence(&item).ok_or(INVALID_ITEM)?;
+            if super::disguise::essence_refused(status) {
+                return Err(super::disguise::ITEM_REFUSED);
+            }
+            ItemUseEffect::Transform(skill, monster)
         },
         _ => return Err(INVALID_ITEM),
     };
@@ -1076,6 +1085,11 @@ pub(crate) fn handle_item_use_input(
             client.send(ItemUseResponse::Failure { error_code: NOT_NOW });
             continue;
         }
+        #[cfg(feature = "riding-horses")]
+        if rides.mounted(event.player) && super::disguise::essence_kind(reference) {
+            client.send(ItemUseResponse::Failure { error_code: NOT_NOW });
+            continue;
+        }
         let (item, effect, remaining_amount) = match take_usable_item(
             &mut inventory,
             &event.input,
@@ -1100,10 +1114,18 @@ pub(crate) fn handle_item_use_input(
         let params = item.reference.params;
         let code = item.reference.code();
         // Everybody sees the circle of a scroll and the flower.
-        if matches!(effect, ItemUseEffect::Return(_) | ItemUseEffect::ReverseReturn(_) | ItemUseEffect::FlowerSummon { .. }) {
+        if matches!(effect, ItemUseEffect::Return(_) | ItemUseEffect::ReverseReturn(_) | ItemUseEffect::FlowerSummon { .. }
+            | ItemUseEffect::Transform(..)) {
             super::stealth::end(event.player, &mut status, false, &collector);
         }
         match effect {
+            ItemUseEffect::Transform(skill, monster) => {
+                // A monster uses no skill, also none that waits for its target.
+                goals.reset();
+                super::disguise::become_monster(
+                    (event.player, game_entity.unique_id), (skill, monster), &mut status, &tokens, &collector, &mut cmd,
+                );
+            },
             ItemUseEffect::Detection(skill) => {
                 let token = match tokens.next() {
                     0 => tokens.next(),
