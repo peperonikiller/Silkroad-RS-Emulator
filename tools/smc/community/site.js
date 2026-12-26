@@ -41,7 +41,7 @@ const metrics=s=>`<section class="metrics" id="metrics">
 <div><small>Players online</small><strong>${num(s.players)}</strong></div>
 <div><small>Characters</small><strong>${num(s.characters)}</strong></div>
 <div><small>Level cap</small><strong>${num(s.cap)}</strong></div></section>`;
-const boards={general:"General",parties:"Party finder",trading:"Marketplace",help:"Help & guides",news:"News",staff:"Staff room"};
+const boards={general:"General",parties:"Party finder",trading:"Marketplace",help:"Help & guides",bugs:"Bug reports",news:"News",staff:"Staff room"};
 const face=v=>v.model?`<img class="face" loading="lazy" alt="" src="/community/portrait?id=${Number(v.model)}">`:"";
 const player=v=>user&&v.character?link(v.author||v.name,"#player/"+v.character):e(v.author||v.name);
 const crest=v=>[v.union_crest,v.crest].filter(Boolean).map(id=>`<canvas width="16" height="16" aria-hidden="true" data-crest="${Number(id)}"></canvas>`).join("");
@@ -135,24 +135,66 @@ const pager=(path,p,next)=>`<div class="spread panelgap">${p?btn("← Previous",
 async function forum(board="all",page=0){
     if(!Object.hasOwn(boards,board)||(!user?.admin&&board==="staff"))board="all";page=Number(page)||0;
     const rows=await api("topics?board="+board+"&page="+page);
-    return heading("Community forum","RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?"New topic":"Sign in to post",user?"#new/"+(board==="all"?"general":board):"#login",true)))+
-        tabs({all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))},board,"forum")+`<div class="card">${discussions(rows.slice(0,20))}</div>`+pager("#forum/"+board,page,rows.length>20);
+    return heading(board==="bugs"?"Bug reports":"Community forum","RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?(board==="bugs"?"Report a bug":"New topic"):"Sign in to post",user||board==="bugs"?"#new/"+(board==="all"?"general":board):"#login",true)))+
+        moderationBar()+tabs({all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))},board,"forum")+`<div class="card">${discussions(rows.slice(0,20))}</div>`+pager("#forum/"+board,page,rows.length>20);
 }
 function editor(board="general"){
-    return heading(board==="news"?"Publish news":"New topic","Community forum",link("← Forum","#forum"))+`<section class="card compact">${form("thread",
+    return heading(board==="news"?"Publish news":board==="bugs"?"Report a bug":"New topic","Community forum",link("← Forum","#forum"))+`<section class="card compact">${form("thread",
         `<label>Board<select name="board">${Object.entries(boards).filter(([k])=>k==="news"?user?.publisher:k!=="staff"||user?.admin).map(([k,t])=>`<option value="${k}" ${board===k?"selected":""}>${t}</option>`).join("")}</select></label>`+
-        input("Topic title","title","text",'minlength="3" maxlength="96"')+postBox,"Publish topic")}</section>`;
+        (board==="bugs"?"<p>Include the location, steps, expected result and what happened. Reports are public. Leave out private details.</p>":"")+input("Topic title","title","text",'minlength="3" maxlength="96"')+postBox,"Publish topic")}</section>`;
 }
-async function topic(id,page=0){
+function moderationBar(active=""){
+    if(!user?.admin)return "";
+    return `<div class="mod-bar" role="group" aria-label="${e(translate("Moderation"))}"><strong>Moderation</strong>
+        ${btn("Archive","#moderation/archive",active==="archive")}
+        ${btn("Trash","#moderation/trash",active==="trash")}
+        ${btn("History","#history")}</div>`;
+}
+function modButton(post,kind,action,label){
+    return `<button type="button" class="outline" data-op="moderate" data-action="${action}" data-kind="${kind}"
+        data-id="${post.id}" data-revision="${post.revision}">${label}</button>`;
+}
+async function moderation(bin="archive",page=0){
+    if(!user?.admin)throw Error("Administrator required.");
+    const trash=bin==="trash";
+    bin=trash?"trash":"archive";
     page=Number(page)||0;
-    const t=await api("topic?id="+Number(id)+"&page="+page);
-    const mod=(action,label,n)=>user?.admin?`<button class="outline" data-op="${action}" data-id="${n}">${label}</button>`:"";
-    const content=(v,ops)=>`<div class="spread">${signature(v)}<small>${when(v.created)}</small>${ops}</div><div class="prose">${v.html}</div>`;
-    return `<section class="compact">${link("← "+boards[t.board],"#forum/"+t.board)}<article class="card panelgap"><h1 class="post">${e(t.title)}</h1>
-        ${content(t,mod(t.locked?"unlock":"lock",t.locked?"Unlock":"Lock",t.id)+mod("hide","Hide topic",t.id))}
-        ${t.replies.slice(0,20).map(r=>`<div class="comment">${content(r,mod("remove","Hide reply",r.id))}</div>`).join("")}
-        ${pager("#topic/"+t.id,page,t.replies.length>20)}
-        ${t.locked?"This discussion is closed.":user?form("reply",hidden("id",t.id)+postBox,"Add reply"):link("Sign in to reply","#login")}</article></section>`;
+    const rows=await api("moderation?bin="+bin+"&page="+page);
+    return heading(trash?"Trash":"Archive","Moderation",link("← Forum","#forum"))+moderationBar(bin)+
+        `<section class="card"><p>${trash?"Trash is permanently deleted after 72 hours. Restoring an archived post returns it to the archive.":"Archived posts are visible only to admins and kept until restored or moved to trash."}</p>
+        ${rows.slice(0,20).map(v=>`<article class="mod-row">
+            <small>${e(translate(boards[v.board]))} · ${e(translate(v.kind==="reply"?"Reply":"Topic"))} #${v.id} · ${e(v.author)} · ${when(v.created)}</small>
+            <h3 translate="no">${e(v.title)}</h3>
+            <details><summary>View content</summary><div class="mod-copy" translate="no">${e(v.body)}</div></details>
+            <div class="spread"><small>${trash?e(message("Deletes {0}",when(v.expires))):e(message("Archived {0}",when(v.archived_at)))}
+            ${v.kind==="topic"?" · "+num(v.replies)+" "+translate(v.replies===1?"reply":"replies"):""}</small>
+            <div class="mod-tools">${v.replies?btn("View discussion","#review/"+v.id):""}${modButton(v,v.kind,"restore",trash&&v.archived_at?"Return to archive":"Restore")}
+            ${trash?"":modButton(v,v.kind,"trash","Move to trash")}</div></div>
+            ${v.parent_hidden?"<small>The parent topic is archived.</small>":""}</article>`).join("")||'<p class="empty">Nothing here yet.</p>'}</section>`+
+        pager("#moderation/"+bin,page,rows.length>20);
+}
+function modTools(v,kind){
+    if(!user?.admin)return "";
+    const topic=kind==="topic",op=(action,label)=>modButton(v,kind,action,label);
+    const editable=!topic||v.board!=="news"||user.publisher;
+    return `<div class="mod-tools">
+        ${editable?'<button type="button" class="outline" data-op="editPost" aria-expanded="false">Edit</button>':""}
+        ${topic?(v.pinned?op("unpin","Unpin"):op("pin","Pin"))+(v.locked?op("unlock","Unlock"):op("lock","Lock")):""}
+        ${op("archive","Archive")}${op("trash","Move to trash")}</div>`+
+        (editable?`<div class="mod-editor" hidden>${form("moderate",hidden("action","edit")+hidden("id",v.id)+hidden("kind",kind)+hidden("revision",v.revision)+
+        (topic?input("Topic title","title","text",`minlength="3" maxlength="96" value="${e(v.title)}"`):"")+
+        `<label>Message<textarea name="body" maxlength="4000" required rows="7">${e(v.body)}</textarea></label>`,"Save changes")}</div>`:"");
+}
+async function topic(id,page=0,review=false){
+    page=Number(page)||0;
+    const t=await api("topic?id="+Number(id)+"&page="+page+(review?"&review=1":""));
+    const content=(v,kind)=>`<div class="spread">${signature(v)}<small>${when(v.created)}${v.edited_at?" · "+e(message("Edited by staff {0}",when(v.edited_at))):""}</small></div>
+        <div class="prose">${v.html}</div>${review?"":modTools(v,kind)}`;
+    return `<section class="compact">${link("← "+boards[t.board],"#forum/"+t.board)}${moderationBar()}<article class="card panelgap"><h1 class="post">${e(t.title)}</h1>
+        ${content(t,"topic")}
+        ${t.replies.slice(0,20).map(r=>`<div class="comment">${content(r,"reply")}</div>`).join("")}
+        ${pager((review?"#review/":"#topic/")+t.id,page,t.replies.length>20)}
+        ${review||t.locked?"This discussion is closed.":user?form("reply",hidden("id",t.id)+postBox,"Add reply"):link("Sign in to reply","#login")}</article></section>`;
 }
 function auth(page,token){
     const setup=page==="signup",linking=page==="link";
@@ -220,10 +262,10 @@ async function render(){
     let [page,a,b]=(location.hash.slice(1)||"home").split("/");
     try{
         ({user,mail,local}=await api("me"));
-        if(!user&&["history","account","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
+        if(!user&&["moderation","review","history","account","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         access(page);localize($("access"));
-        const handlers={history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
+        const handlers={moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=view;if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
@@ -239,6 +281,10 @@ document.addEventListener("submit",async ev=>{
     if(button.disabled)return;
     button.disabled=true;error.textContent="";
     try{
+        if(action==="moderate"){
+            await api(action,{...b,id:Number(b.id),revision:Number(b.revision)});
+            toast("Changes saved.");await render();return;
+        }
         if(action==="game-link"){
             if(!confirm(message("Allow Silk purchases for 10 minutes on the F10 screen showing {0}? Only approve a code you see in your own game.",b.code)))return;
             await api(action,b);f.reset();toast("Approved. Click Refresh inside F10.");return;
@@ -278,7 +324,7 @@ document.addEventListener("submit",async ev=>{
             await api("sender",b);toast(b.action==="test"?"Check your inbox for a setup code.":"Delivery enabled. Confirm your own email from Account.");render();return;
         }
         const data=await api(action==="link"?"signup":action,b);
-        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
         else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
@@ -302,7 +348,23 @@ document.addEventListener("click",async ev=>{
         if(action==="logout"){await api("logout",{});go("#home")}
         else if(action==="resend"){await api("resend",{});toast("Check your inbox. Allow a minute before requesting another message.")}
         else if(action==="disable"){if(confirm("Disable email delivery and remove the Brevo key?")){await api("sender",{action});render()}}
-        else if(confirm("Apply this moderation action?")){await api("moderate",{id:Number(b.dataset.id),action});action==="hide"?go("#forum"):render()}
+        else if(action==="editPost"){
+            const panel=b.parentElement.nextElementSibling;
+            panel.hidden=!panel.hidden;
+            b.setAttribute("aria-expanded",String(!panel.hidden));
+            b.textContent=translate(panel.hidden?"Edit":"Cancel");
+            if(!panel.hidden)panel.querySelector("textarea").focus();
+        }
+        else if(action==="moderate"){
+            const {kind,action:op,id,revision}=b.dataset;
+            const prompt=op==="trash"?(kind==="topic"?"Move this topic and all replies to trash? They will be permanently deleted in 72 hours.":"Move this reply to trash? It will be permanently deleted in 72 hours."):
+                op==="archive"?"Archive this post? Only admins will be able to see it.":op==="restore"?"Restore this post?":"Apply this moderation action?";
+            if(!confirm(translate(prompt)))return;
+            await api("moderate",{id:Number(id),revision:Number(revision),kind,action:op});
+            toast("Changes saved.");
+            if(kind==="topic"&&["archive","trash"].includes(op)&&location.hash.startsWith("#topic/"))go("#forum");
+            else await render();
+        }
     }catch(err){toast(err.message)}finally{b.disabled=false}
 });
 setInterval(async()=>{
@@ -345,7 +407,7 @@ async function downloads(){
     const files=await api("downloads");
     const products={
         "RustyRoad-Press-Kit":["RustyRoad Press Kit","72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark."],
-        "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to Pep Media or your own server for updates, notices, website links, game login and the F10 Item Mall."],
+        "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall."],
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
     };
@@ -356,9 +418,10 @@ async function downloads(){
         <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
+        ${version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
         ${version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
-        ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For Pep Media, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
-        <p><small>Keep the backups for Restore. The patcher and patched launcher are unsigned.</small></p>`:""}
+        ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For RustyRoad, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
+        <p><small>${version==="1.3.0"?"Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.":"Keep the backups for Restore. The patcher and patched launcher are unsigned."}</small></p>`:""}
         <small>SHA-256</small><code>${e(f.hash)}</code></article>`;
     }).join("")+
         (files.some(f=>f.product==="RustyRoad")?"":'<article class="card"><h2>RustyRoad client</h2><p>Coming soon</p></article>');

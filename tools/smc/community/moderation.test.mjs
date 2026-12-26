@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import {world} from "./world.mjs";
+import {purgeExpired,schedulePurge} from "./moderation.mjs";
+
+const url=process.env.RUSTY_PORTAL_TEST_DATABASE;
+test("forum moderation preserves authorship, authorization, archive and 72-hour retention",{skip:!url},async t=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    assert.match(new URL(url).pathname,/^\/(?:rr_|test_|qa_)/,"Use an isolated test database");
+    const pool=new pg.Pool({connectionString:url});
+    t.after(()=>pool.end());
+    const game=world(pool,1,async()=>null);
+    const admin={admin:true,id:null,username:"QA moderator"},reader={id:null,admin:false};
+    const create=()=>game.write("thread",reader,{board:"general",title:"Moderation test",body:"Original"});
+    const {id}=await create();
+    const read=(path,params,user=null)=>game.read(path,user,new URLSearchParams(params));
+    const list=bin=>read("moderation",{bin},admin);
+    const act=(action,data={})=>game.write("moderate",admin,{id,action,...data});
+    const topic=()=>read("topic",{id});
+    for(const user of [null,reader]){
+        for(const bin of ["archive","trash"])await assert.rejects(read("moderation",{bin},user),{status:403});
+        for(const action of ["archive","trash","restore","pin","edit","purge"])
+            await assert.rejects(game.write("moderate",user,{id,action}),{status:user?403:401});
+    }
+    await assert.rejects(act("purge"),{status:400});
+    await assert.rejects(act("edit",{revision:0,title:"a",body:"invalid"}),{status:400});
+    await act("edit",{revision:0,title:"Edited topic",body:"New **text**",board:"staff"});
+    await assert.rejects(act("edit",{revision:0,title:"Stale title",body:"Outdated"}),{status:409});
+    const edited=await topic();
+    assert.equal(edited.board,"general");assert.equal(edited.body,"New **text**");
+    assert.ok(edited.edited_at);assert.equal(edited.author,"Former traveler");
+    await act("pin");assert.ok((await topic()).pinned);
+    await act("unpin");assert.equal((await topic()).pinned,false);
+    await game.write("reply",reader,{id,body:"First reply"});
+    const reply={kind:"reply",id:(await topic()).replies[0].id};
+    await act("edit",{...reply,revision:0,body:"Updated reply"});
+    assert.equal((await topic()).replies[0].body,"Updated reply");
+    await act("archive",reply);
+    assert.equal((await topic()).replies.length,0);
+    await act("trash",reply);
+    await act("restore",reply);
+    assert.equal((await topic()).replies.length,0);
+    await act("restore",reply);
+    assert.equal((await topic()).replies.length,1);
+    await act("archive");
+    await assert.rejects(topic(),{status:404});
+    for(const viewer of [reader,null])await assert.rejects(read("topic",{id,review:1},viewer),{status:403});
+    assert.equal((await read("topic",{id,review:1},admin)).replies[0].body,"Updated reply");
+    await assert.rejects(game.write("reply",reader,{id,body:"Late reply"}),{status:409});
+    assert.ok(!(await read("topics",{board:"general"})).some(x=>x.id===id));
+    assert.ok(!(await read("home",{})).topics.some(x=>x.id===id));
+    const match=x=>x.kind==="topic"&&x.id===id;
+    assert.ok((await list("archive")).some(match));
+    await act("trash");
+    await assert.rejects(act("trash"),{status:409});
+    const expiry=(await list("trash")).find(match).expires;
+    assert.ok(Math.abs(new Date(expiry)-Date.now()-72*3600000)<60000);
+    await assert.rejects(act("trash",reply),{status:409});
+    await act("restore");
+    assert.ok((await list("archive")).some(match));
+    await act("restore");
+    assert.equal((await topic()).replies.length,1);
+    const {rows}=await pool.query("SELECT * FROM road_admin_history WHERE subject=$1 AND operator_name=$2",["Topic #"+id,admin.username]);
+    assert.ok(rows.some(x=>x.kind==="Moderation · edit"));
+    await act("trash",reply);
+    const other=await create();
+    await act("trash",other);
+    await act("trash");
+    await pool.query("UPDATE road_topics SET trashed_at=now()-interval '71 hours 59 minutes' WHERE id=$1",[id]);
+    await pool.query("UPDATE road_topics SET trashed_at=now()-interval '72 hours' WHERE id=$1",[other.id]);
+    await pool.query("UPDATE road_replies SET trashed_at=now()-interval '73 hours' WHERE id=$1",[reply.id]);
+    await assert.rejects(act("restore",other),{status:404});
+    await assert.rejects(read("topic",{...other,review:1},admin),{status:404});
+    await assert.rejects(pool.query("DELETE FROM road_topics WHERE false"),{code:"42501"});
+    await purgeExpired(pool);
+    assert.equal((await pool.query("SELECT id FROM road_replies WHERE id=$1",[reply.id])).rowCount,0);
+    assert.equal((await pool.query("SELECT id FROM road_topics WHERE id=$1",[other.id])).rowCount,0);
+    await act("restore");
+    await game.write("reply",reader,{id,body:"Will cascade"});
+    await act("trash");
+    await pool.query("UPDATE road_topics SET trashed_at=now()-interval '73 hours' WHERE id=$1",[id]);
+    await purgeExpired(pool);
+    assert.equal((await pool.query("SELECT id FROM road_replies WHERE topic_id=$1",[id])).rowCount,0);
+    await assert.rejects(topic(),{status:404});
+});
+
+
+test("trash sweeper starts immediately, repeats every minute and stops with the portal",t=>{
+    t.mock.timers.enable({apis:["setInterval"]});
+    let calls=0;
+    const stop=schedulePurge({query:async sql=>{
+        assert.equal(sql,"SELECT public.road_empty_expired_trash()");
+        calls++;
+    }});
+    assert.equal(calls,1);
+    t.mock.timers.tick(59999);assert.equal(calls,1);
+    t.mock.timers.tick(1);assert.equal(calls,2);
+    stop();t.mock.timers.tick(60000);assert.equal(calls,2);
+});

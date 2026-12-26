@@ -3,6 +3,7 @@ mod icon;
 mod journal;
 mod mall;
 mod profile;
+mod report;
 mod skin;
 use anyhow::{ensure, Context, Result};
 use profile::Target;
@@ -70,6 +71,18 @@ fn render(mut bytes: Vec<u8>, host: &str) -> Result<Vec<u8>> {
     bytes[0x1c0..0x1c8].fill(0);
     bytes.truncate(0x2eda00);
     brand_version_info(&mut bytes)?;
+    // Pass the existing web links to the Windows shell so it uses the
+    // user's browser association. Keep the embedded panel unchanged.
+    let browser = 0x20bf88;
+    let old = wide("IEXPLORE.EXE");
+    let shell = wide("explorer.exe");
+    ensure!(old.len() == shell.len());
+    for (i, ch) in old.iter().enumerate() {
+        let start = browser + i * 2;
+        let slot = &mut bytes[start..start+2];
+        ensure!(slot == ch.to_le_bytes(), "Unexpected launcher browser setting.");
+        slot.copy_from_slice(&shell[i].to_le_bytes());
+    }
     icon::embed(&mut bytes)?;
     Ok(bytes)
 }
@@ -134,6 +147,7 @@ fn patch(root: &Path, target: Option<&Target>, host: &str) -> Result<()> {
     if !bak.exists() {
         journal::save(&bak, &original)?;
     }
+    let game = report::Game::plan(root, target.map(|_|host))?;
     let icon = icon::Change::plan(root, target.is_some())?;
     let tmp = root.join(format!("RustyRoad-{}.tmp", std::process::id()));
     let mut f = fs::File::create_new(&tmp)?;
@@ -146,17 +160,21 @@ fn patch(root: &Path, target: Option<&Target>, host: &str) -> Result<()> {
         fs::rename(&tmp, &path).context("Close Silkroad.exe before patching")?;
         // Persist the new fingerprint before changing Media. A failed fingerprint
         // write must not leave an installation that cannot run Restore.
+        let mut game_written=false;
         if let Err(err) = journal::save(&stamp, format!("{:X}", Sha256::digest(&new)).as_bytes())
             .map_err(anyhow::Error::from)
             .and_then(|_| icon.write(root, false))
+            .and_then(|_| {game.write(root,false)?;game_written=true;Ok(())})
             .and_then(|_| profile::prepare_web(root, target, host))
         {
+            let game_revert=if game_written {game.write(root,true)}else{Ok(())};
             let revert = icon.write(root, true);
             journal::save(&path, &old).context("Restore the launcher from the saved original")?;
             if old != original {
                 journal::save(&stamp, format!("{:X}", Sha256::digest(&old)).as_bytes())?;
             }
             revert.context("Check the backup of Silkroad.ico")?;
+            game_revert.context("Unable to restore the game shortcut")?;
             return Err(err);
         }
         Ok(())
@@ -216,9 +234,9 @@ unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, _: LPARAM) -> isize
                 patch(&root(), Some(&t), &host)
             })();
             let msg = match result {
-                Ok(()) if id == 104 => "Original launcher, theme, icon and server settings restored.".into(),
+                Ok(()) if id == 104 => "Original launcher, report shortcut, theme, icon and server settings restored.".into(),
                 Ok(()) => {
-                    "RustyRoad theme, icons, website and game settings applied. Open Silkroad.exe to check for updates."
+                    "RustyRoad theme, Report a bug shortcut and game settings applied. Open Silkroad.exe to check for updates."
                         .into()
                 },
                 Err(e) => format!("{e:#}"),
@@ -259,11 +277,13 @@ fn isolated() {
         assert_eq!(fs::read(root.join("Silkroad.ico")).unwrap(), icon::ICON);
         let upgraded = fs::read(root.join("Silkroad.exe")).unwrap();
         let stock = fs::read(root.join(STOCK)).unwrap();
-        assert_eq!(&upgraded[0x20a000..0x20c000], &stock[0x20a000..0x20c000]);
+        assert_eq!(&upgraded[0x20a000..0x20bf88], &stock[0x20a000..0x20bf88]);
+        assert_eq!(&upgraded[0x20bfa0..0x20c000], &stock[0x20bfa0..0x20c000]);
         patch(root, None, "").unwrap();
     }
     let read = || profile::settings(&mut fs::File::open(root.join("Media.pk2")).unwrap()).unwrap();
     let baseline = read();
+    let original_game=fs::read(root.join("sro_client.exe")).unwrap();
     let orig_icon = fs::read(root.join("Silkroad.ico")).ok();
     let orig = fs::read(root.join("silkroad.exe")).unwrap();
     let target = Target::parse("pepmedia.duckdns.org", "15779").unwrap();
@@ -275,12 +295,21 @@ fn isolated() {
     patch(root, Some(&target), &target.host).unwrap();
     assert!(profile::matches_target(root, &target).unwrap());
     let check = |host: &str| {
-        let (_, _, data, theme) = read();
+        let (_, _, data, theme, icons) = read();
+        assert_ne!(icons,baseline.4);
+        let client=fs::read(root.join("sro_client.exe")).unwrap();
+        let url=report::address(host).unwrap().encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+        assert!(client.windows(url.len()).any(|v|v==url));
+        let prefix: Vec<_> = "microsoft-edge:".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(!client.windows(prefix.len()).any(|v| v == prefix));
         assert_eq!(theme, skin::render(host).unwrap());
         assert_eq!(fs::read(root.join("Silkroad.ico")).unwrap(), icon::ICON);
         let exe = fs::read(root.join("Silkroad.exe")).unwrap();
-        assert_eq!(&exe[0x20a000..0x20c000], &orig[0x20a000..0x20c000]);
+        assert_eq!(&exe[0x20a000..0x20bf88], &orig[0x20a000..0x20bf88]);
+        assert_eq!(&exe[0x20bfa0..0x20c000], &orig[0x20bfa0..0x20c000]);
         assert_eq!(exe, render(orig.clone(), host).unwrap());
+        let browser: Vec<_> = wide("explorer.exe").into_iter().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(&exe[0x20bf88..0x20bf88+browser.len()], browser.as_slice());
         let config = std::str::from_utf8(&data[0]).unwrap();
         assert_eq!(config.matches(&format!("{host}/community/gameMallGate.asp")).count(), 4);
         assert!(config.contains(&format!("{host}/community/mall-preview")));
@@ -312,6 +341,7 @@ fn isolated() {
     patch(root, None, "").unwrap();
     assert_eq!(fs::read(root.join("Silkroad.ico")).ok(), orig_icon);
     assert_eq!(read(), baseline);
+    assert_eq!(original_game,fs::read(root.join("sro_client.exe")).unwrap());
     assert_eq!(orig, fs::read(root.join("silkroad.exe")).unwrap());
     patch(root, Some(&t), &target.host).unwrap();
     assert!(profile::matches_target(root, &t).unwrap());

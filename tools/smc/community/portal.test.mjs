@@ -64,6 +64,8 @@ test("disposable portal account, password reset, forum moderation and character 
     await assert.rejects(call("verify",{token:verification}));
     assert.ok((await api.current(req,true)).verified);
     const game=world(pool,1);
+    const report=await game.write("thread",u,{board:"bugs",title:"Broken bridge",body:"Test report"});
+    assert.ok((await game.read("topics",null,new URLSearchParams("board=bugs"))).some(r=>r.id===report.id));
     await assert.rejects(game.write("profile",u,{id:2147483647,listed:true,featured:true,motto:"test"}),{status:404});
     const {id}=await game.write("thread",u,{board:"general",title:"QA topic",body:"QA body"});
     await assert.rejects(game.write("moderate",u,{action:"lock",id}),{status:403});

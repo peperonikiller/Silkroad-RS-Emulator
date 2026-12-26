@@ -52,6 +52,7 @@ try{
             await db.query(readFileSync(new URL("./silk.sql",import.meta.url),"utf8"));
             await db.query(readFileSync(new URL("./history.sql",import.meta.url),"utf8"));
         }
+        await db.query(readFileSync(new URL("./moderation.sql",import.meta.url),"utf8"));
         writeFileSync(target,encrypted,{flag:"wx",mode:0o600});
         wrote=true;
     });

@@ -112,3 +112,17 @@ bridge-caravan canvas{display:block;width:100%;height:auto}
 [dir=rtl] .release code{display:block;unicode-bidi:isolate}
 @media(max-width:1150px){.bar nav{order:5;width:100%;justify-content:safe center;padding-bottom:.4rem}}
 @media(max-width:620px){.bar nav{justify-content:flex-start}.bar #access{width:100%;justify-content:center}.hero .buttons a{white-space:normal}.metrics small{overflow-wrap:anywhere}}
+
+/* Forum moderation */
+.mod-bar,.mod-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mod-bar{margin:18px 0;padding:12px 16px;border:1px solid #49391e;border-radius:10px;background:#14110b}
+.mod-bar strong{margin-inline-end:auto;color:#f7ca72}
+.mod-bar .btn,.mod-tools button{font-size:14px;padding:7px 13px;min-height:36px}
+.mod-tools{margin:12px 0}
+.mod-tools button[data-action="trash"]{color:#ffa28f;border-color:#743b32}
+.mod-row{padding:20px 0;border-top:1px solid #403620;overflow-wrap:anywhere}
+.mod-row h3{margin:8px 0}
+.mod-row summary{cursor:pointer;color:#f7ca72}
+.mod-copy{padding:14px;background:#090908;white-space:pre-wrap;max-height:22rem;overflow:auto}
+.mod-editor{padding:14px;border:1px solid #483a23;border-radius:9px}
+.mod-editor[hidden]{display:none}

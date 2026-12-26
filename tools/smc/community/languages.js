@@ -4,6 +4,38 @@
 const roadLanguage=(()=>{
     const keys=["en","tr","de","es","ar"],choice=document.getElementById("language");
     const words=new Map(`Home|Ana sayfa|Startseite|Inicio|الرئيسية
+Moderation|Moderasyon|Moderation|Moderación|الإشراف
+Archive|Arşiv|Archiv|Archivo|الأرشيف
+Trash|Çöp kutusu|Papierkorb|Papelera|سلة المحذوفات
+History|Geçmiş|Verlauf|Historial|السجل
+Move to trash|Çöpe taşı|In den Papierkorb|Mover a la papelera|نقل إلى سلة المحذوفات
+Restore|Geri yükle|Wiederherstellen|Restaurar|استعادة
+Return to archive|Arşive geri al|Zurück ins Archiv|Devolver al archivo|إعادة إلى الأرشيف
+Pin|Sabitle|Anheften|Fijar|تثبيت
+Unpin|Sabitlemeyi kaldır|Loslösen|Desfijar|إلغاء التثبيت
+Edit|Düzenle|Bearbeiten|Editar|تعديل
+Cancel|İptal|Abbrechen|Cancelar|إلغاء
+Save changes|Değişiklikleri kaydet|Änderungen speichern|Guardar cambios|حفظ التغييرات
+Topic|Konu|Thema|Tema|موضوع
+Reply|Yanıt|Antwort|Respuesta|رد
+View discussion|Tartışmayı görüntüle|Diskussion ansehen|Ver discusión|عرض النقاش
+View content|İçeriği göster|Inhalt ansehen|Ver contenido|عرض المحتوى
+Nothing here yet.|Henüz bir şey yok.|Noch keine Einträge.|Todavía no hay nada.|لا يوجد شيء هنا بعد.
+Deletes {0}|Silinme {0}|Löschung am {0}|Se elimina el {0}|الحذف في {0}
+Archived {0}|Arşivlendi {0}|Archiviert am {0}|Archivado el {0}|أُرشف في {0}
+Edited by staff {0}|Ekip tarafından düzenlendi {0}|Vom Team bearbeitet am {0}|Editado por el equipo el {0}|عدّله المشرفون في {0}
+The parent topic is archived.|Ana konu arşivde.|Das Thema ist archiviert.|El tema está archivado.|الموضوع الأصلي مؤرشف.
+Archived posts are visible only to admins and kept until restored or moved to trash.|Arşivlenen gönderileri sadece yöneticiler görür. Geri yüklenene veya çöpe taşınana kadar saklanırlar.|Nur Admins sehen archivierte Beiträge. Sie bleiben bis zur Wiederherstellung oder zum Verschieben in den Papierkorb erhalten.|Solo los administradores ven las publicaciones archivadas. Se conservan hasta que se restauren o se muevan a la papelera.|لا يرى المنشورات المؤرشفة إلا المسؤولون. تبقى حتى استعادتها أو نقلها إلى سلة المحذوفات.
+Trash is permanently deleted after 72 hours. Restoring an archived post returns it to the archive.|Çöp kutusundaki gönderiler 72 saat sonra kalıcı olarak silinir. Arşivden gelen gönderiler arşive geri yüklenir.|Nach 72 Stunden werden Beiträge endgültig gelöscht. Archivierte Beiträge werden im Archiv wiederhergestellt.|La eliminación es definitiva tras 72 horas. Al restaurar una publicación archivada se devuelve al archivo.|تُحذف العناصر نهائيًا بعد 72 ساعة. تعود المنشورات المؤرشفة إلى الأرشيف عند استعادتها.
+Move this topic and all replies to trash? They will be permanently deleted in 72 hours.|Konu ve tüm yanıtlar çöpe taşınsın mı? 72 saat sonra kalıcı olarak silinecekler.|Thema mit allen Antworten in den Papierkorb verschieben? Nach 72 Stunden werden sie endgültig gelöscht.|¿Mover el tema y todas las respuestas a la papelera? Se eliminarán definitivamente en 72 horas.|هل تريد نقل الموضوع وكل الردود إلى سلة المحذوفات؟ ستُحذف نهائيًا بعد 72 ساعة.
+Move this reply to trash? It will be permanently deleted in 72 hours.|Yanıt çöpe taşınsın mı? 72 saat sonra kalıcı olarak silinecek.|Antwort in den Papierkorb verschieben? Sie wird nach 72 Stunden endgültig gelöscht.|¿Mover la respuesta a la papelera? Se eliminará definitivamente en 72 horas.|هل تريد نقل الرد إلى سلة المحذوفات؟ سيُحذف نهائيًا بعد 72 ساعة.
+Archive this post? Only admins will be able to see it.|Gönderi arşivlensin mi? Sadece yöneticiler görebilir.|Beitrag archivieren? Nur Admins können ihn dann sehen.|¿Archivar la publicación? Solo los administradores podrán verla.|هل تريد أرشفة المنشور؟ لن يراه إلا المسؤولون.
+Restore this post?|Gönderi geri yüklensin mi?|Beitrag wiederherstellen?|¿Restaurar esta publicación?|هل تريد استعادة المنشور؟
+Apply this moderation action?|Moderasyon işlemi uygulansın mı?|Aktion durchführen?|¿Aplicar esta acción de moderación?|هل تريد تطبيق إجراء الإشراف؟
+Administrator required.|Yönetici izni gerekli.|Adminrechte erforderlich.|Se requiere ser administrador.|صلاحيات المسؤول مطلوبة.
+This post changed or expired. Refresh and try again.|Gönderi değişti veya süresi doldu. Sayfayı yenile.|Der Beitrag wurde geändert oder ist abgelaufen. Bitte neu laden.|La publicación cambió o caducó. Actualiza la página.|تغيّر المنشور أو انتهت مهلته. حدّث الصفحة وحاول مجددًا.
+Post unavailable.|Gönderi bulunamadı.|Beitrag nicht verfügbar.|Publicación no disponible.|المنشور غير متاح.
+Restore the topic first.|Önce konuyu geri yükle.|Zuerst das Thema wiederherstellen.|Restaura primero el tema.|استعد الموضوع أولًا.
 Forum|Forum|Forum|Foro|المنتدى
 Leaderboards|Sıralamalar|Ranglisten|Clasificaciones|الترتيب
 Server stats|Sunucu durumu|Serverdaten|Estadísticas|إحصاءات الخادم
@@ -38,6 +70,9 @@ No entries yet.|Henüz kayıt yok.|Noch keine Einträge.|Aún no hay entradas.|�
 Server updates will appear here.|Sunucu haberleri burada görünecek.|Hier erscheinen Servermeldungen.|Aquí aparecerán las novedades del servidor.|ستظهر تحديثات الخادم هنا.
 No discussions here yet.|Henüz konu yok.|Noch keine Diskussionen.|Aún no hay debates.|لا توجد نقاشات بعد.
 Community forum|Topluluk forumu|Community-Forum|Foro de la comunidad|منتدى المجتمع
+Bug reports|Hata bildirimleri|Fehlerberichte|Informes de errores|تقارير الأخطاء
+Report a bug|Hata bildir|Fehler melden|Informar de un error|الإبلاغ عن خطأ
+Include the location, steps, expected result and what happened. Reports are public. Leave out private details.|Konumu, adımları, beklenen ve gerçekleşen sonucu yaz. Bildirimler herkese açıktır. Kişisel bilgi ekleme.|Beschreibe Ort, Schritte, erwartetes und tatsächliches Ergebnis. Berichte sind öffentlich. Lass private Angaben weg.|Indica lugar, pasos, resultado esperado y lo ocurrido. Los informes son públicos. Omite los datos privados.|اذكر الموقع والخطوات والنتيجة المتوقعة وما حدث. البلاغات علنية فلا تذكر بيانات خاصة.
 New topic|Yeni konu|Neues Thema|Nuevo tema|موضوع جديد
 Sign in to post|Yazmak için giriş yap|Zum Schreiben anmelden|Entra para publicar|سجّل الدخول للنشر
 All topics|Tüm konular|Alle Themen|Todos los temas|كل المواضيع
@@ -135,15 +170,17 @@ Download patcher ↓|Yama aracını indir ↓|Patcher herunterladen ↓|Descarga
 Download ZIP ↓|ZIP indir ↓|ZIP herunterladen ↓|Descargar ZIP ↓|تنزيل ZIP ↓
 RustyRoad Press Kit|RustyRoad Basın Kiti|RustyRoad Pressemappe|Kit de prensa de RustyRoad|الحزمة الإعلامية لـ RustyRoad
 72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark.|72 yükleme ekranı, ultra geniş duvar kâğıtları, başlatıcı görselleri, simgeler ve RustyRoad logosu.|72 Ladebilder, ultrabreite Hintergrundbilder, Launcher-Grafiken, Symbole und das RustyRoad-Logo.|72 pantallas de carga, fondos panorámicos, ilustraciones, iconos y el logotipo de RustyRoad.|٧٢ شاشة تحميل وخلفيات عريضة ورسومات المشغّل وأيقونات وشعار RustyRoad.
-Give the official Global launcher RustyRoad artwork and icons. Connect to Pep Media or your own server for updates, notices, website links, game login and the F10 Item Mall.|Resmî başlatıcıya RustyRoad görselleri ve simgeleri ekle. Güncellemeler, duyurular, bağlantılar, giriş ve F10 için Pep Media veya kendi sunucuna bağlan.|Gib dem offiziellen Launcher den RustyRoad-Look. Verbinde ihn für Updates, Meldungen, Links, Login und F10 mit Pep Media oder deinem Server.|Personaliza el lanzador oficial con el arte de RustyRoad. Conéctalo a Pep Media o a tu servidor para actualizar, leer avisos, abrir enlaces, entrar y usar F10.|أضف رسومات RustyRoad وأيقوناتها إلى المشغّل الرسمي. اتصل بخادم Pep Media أو خادمك للتحديثات والإشعارات والروابط والدخول ومتجر F10.
+Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall.|Resmî başlatıcıya RustyRoad görselleri ve simgeleri ekle. Güncellemeler, duyurular, bağlantılar, giriş ve F10 için RustyRoad veya kendi sunucuna bağlan.|Gib dem offiziellen Launcher den RustyRoad-Look. Verbinde ihn für Updates, Meldungen, Links, Login und F10 mit RustyRoad oder deinem Server.|Personaliza el lanzador oficial con el arte de RustyRoad. Conéctalo a RustyRoad o a tu servidor para actualizar, leer avisos, abrir enlaces, entrar y usar F10.|أضف رسومات RustyRoad وأيقوناتها إلى المشغّل الرسمي. اتصل بخادم RustyRoad أو خادمك للتحديثات والإشعارات والروابط والدخول ومتجر F10.
 Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup.|Başlatıcıyı sro_client.exe yanına çıkar. Kurulum için START-HERE.txt dosyasına bak.|Entpacke den Launcher neben sro_client.exe. Hinweise stehen in START-HERE.txt.|Extrae el lanzador junto a sro_client.exe. Consulta START-HERE.txt.|فك ضغط المشغّل بجانب sro_client.exe وراجع START-HERE.txt للإعداد.
 Upgrading from 1.2.0?|1.2.0’dan mı yükseltiyorsun?|Update von 1.2.0?|¿Actualizas desde 1.2.0?|تحدّث من 1.2.0؟
 This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.|Start hatası giderildi. Eski yama aracını değiştirip bir kez uygula. Restore gerekmez. Sunucu adresini koruyabilirsin.|Der Startfehler wurde behoben. Ersetze den Patcher und wende ihn einmal an. Überspringe Restore und behalte die Serveradresse.|Se corrige el error de Start. Sustituye el parcheador y aplícalo una vez. Puedes omitir Restore y conservar el servidor.|أصلحنا خطأ بدء اللعبة. استبدل الأداة وطبّق التحديث مرة واحدة. يمكنك تخطي Restore والاحتفاظ بعنوان خادمك.
 Close the game and launcher. Extract the ZIP beside|Oyunu ve başlatıcıyı kapat. ZIP’i şu dosyanın yanına çıkar|Schließe Spiel und Launcher. Entpacke das ZIP neben|Cierra el juego y el lanzador. Extrae el ZIP junto a|أغلق اللعبة والمشغّل وفك الضغط بجانب
 , run the patcher and select|, yama aracını açıp şunu seç|, starte den Patcher und wähle|, ejecuta el parcheador y elige|، شغّل الأداة واختر
-. For Pep Media, keep the default settings. Open|. Pep Media için varsayılan ayarları koru. Şunu aç|. Verwende für Pep Media die Vorgaben. Öffne|. Para Pep Media conserva los ajustes predeterminados. Abre|. استخدم الإعدادات الافتراضية لخادم Pep Media. افتح
+. For RustyRoad, keep the default settings. Open|. RustyRoad için varsayılan ayarları koru. Şunu aç|. Verwende für RustyRoad die Vorgaben. Öffne|. Para RustyRoad conserva los ajustes predeterminados. Abre|. استخدم الإعدادات الافتراضية لخادم RustyRoad. افتح
 to update and play.|ve oyunu güncelle.|zum Aktualisieren und Spielen.|para actualizar y jugar.|للتحديث واللعب.
 Keep the backups for Restore. The patcher and patched launcher are unsigned.|Restore için yedekleri sakla. Araç ve güncellenen başlatıcı imzasızdır.|Bewahre die Sicherungen für Restore auf. Patcher und angepasster Launcher sind unsigniert.|Conserva las copias para Restore. El parcheador y el lanzador modificado no tienen firma digital.|احتفظ بالنسخ الاحتياطية لخيار Restore. الأداة والمشغّل المعدّل غير موقّعين رقميًا.
+The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.|Mini haritanın altındaki düğme artık Facebook yerine Hata bildirimleri bölümünü açıyor. Dış bağlantılar varsayılan tarayıcında açılır. Güncellemek için yamayı bir kez daha uygula.|Die Schaltfläche unter der Minikarte öffnet jetzt die Fehlerberichte statt Facebook. Externe Links öffnen sich im Standardbrowser. Wende den Patch zum Aktualisieren erneut an.|El botón bajo el minimapa ahora abre los informes de errores en lugar de Facebook. Los enlaces externos se abren en tu navegador predeterminado. Vuelve a aplicar el parche para actualizar.|يفتح الزر أسفل الخريطة المصغرة الآن قسم بلاغات الأخطاء بدلًا من فيسبوك. تُفتح الروابط الخارجية في متصفحك الافتراضي. أعد تطبيق التصحيح مرة واحدة للتحديث.
+Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.|Restore için yedekleri sakla. Yama aracı imzasızdır. Yamayı uygulamak Silkroad.exe ve sro_client.exe dosyalarının yayıncı imzalarını geçersiz kılar.|Bewahre die Sicherungen für Restore auf. Der Patcher ist unsigniert. Der Patch macht die Herstellersignaturen von Silkroad.exe und sro_client.exe ungültig.|Conserva las copias para Restore. El parcheador no tiene firma. Aplicar el parche invalida las firmas del editor de Silkroad.exe y sro_client.exe.|احتفظ بالنسخ الاحتياطية لخيار Restore. الأداة غير موقّعة. يؤدي تطبيق التصحيح إلى إبطال توقيعي الناشر على Silkroad.exe وsro_client.exe.
 Admin history|Yönetici geçmişi|Adminverlauf|Historial de administración|سجل الإدارة
 Administration|Yönetim|Verwaltung|Administración|الإدارة
 All activity|Tüm işlemler|Alle Aktivitäten|Toda la actividad|كل الأنشطة

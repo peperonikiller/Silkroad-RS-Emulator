@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS road_profiles (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS road_one_featured ON road_profiles(user_id) WHERE featured;
 CREATE TABLE IF NOT EXISTS road_topics (
-    id serial PRIMARY KEY, board text NOT NULL CHECK(board IN ('general','parties','trading','help')),
+    id serial PRIMARY KEY, board text NOT NULL CHECK(board IN ('general','parties','trading','help','bugs')),
     user_id integer REFERENCES road_accounts(user_id) ON DELETE SET NULL,
     title text NOT NULL CHECK(length(title) BETWEEN 3 AND 96),
     body text NOT NULL CHECK(length(body) BETWEEN 1 AND 4000),
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS road_mail (
 
 -- News and staff discussions share the moderated reply stream.
 ALTER TABLE road_topics DROP CONSTRAINT IF EXISTS road_topics_board_check;
-ALTER TABLE road_topics ADD CONSTRAINT road_topics_board_check CHECK(board IN ('general','parties','trading','help','news','staff'));
+ALTER TABLE road_topics ADD CONSTRAINT road_topics_board_check CHECK(board IN ('general','parties','trading','help','bugs','news','staff'));
 ALTER TABLE road_topics ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS staff_character integer REFERENCES characters(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS road_post_history ON road_replies(user_id,created DESC);

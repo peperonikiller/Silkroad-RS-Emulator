@@ -1,6 +1,7 @@
+import {library, moderate} from "./moderation.mjs";
 import { requireThat,field,transaction } from "./accounts.mjs";
 function id(v){requireThat(Number.isSafeInteger(v)&&v>0&&v<=2147483647);return v}
-const boards=["general","parties","trading","help"];
+const boards=["general","parties","trading","help","bugs"];
 export function world(pool,server,observe,agent) {
     const all=async(sql,args=[]) => (await pool.query(sql,args)).rows;
     const cached=new Map();
@@ -76,14 +77,18 @@ export function world(pool,server,observe,agent) {
         if(path==="home")return {stats:await stats(),ranks:(await ranks("level")).slice(0,5),topics:(await topics("all",0)).slice(0,4),news:(await topics("news",0)).slice(0,3)};
         if(path==="stats")return stats();
         if(path==="ranks")return ranks(query.get("kind")||"level");
+        if(path==="moderation")return library(pool,u,query,offset);
         if(path==="topics")return topics(query.get("board")||"all",offset,!!u?.admin);
         if(path==="topic"){
             const n=id(Number(query.get("id")));
-            const [post]=await all(`SELECT t.id,t.created,t.title,t.body,t.locked,t.board,t.pinned,${identity} FROM road_topics t
-                ${byline("t")} WHERE t.id=$2 AND NOT t.hidden AND (t.board<>'staff' OR $3)`,[server,n,!!u?.admin]);
+            const review=query.get("review")==="1";
+            if(review)requireThat(u?.admin===true,"Administrator required.",403);
+            const visible=review?"t.hidden AND (t.trashed_at IS NULL OR t.trashed_at > now()-interval '72 hours')":"NOT t.hidden";
+            const [post]=await all(`SELECT t.id,t.created,t.title,t.body,t.locked,t.board,t.pinned,t.edited_at,t.revision,${identity} FROM road_topics t
+                ${byline("t")} WHERE t.id=$2 AND ${visible} AND (t.board<>'staff' OR $3)`,[server,n,!!u?.admin]);
             requireThat(post,"This discussion is unavailable.",404);
-            return {...post,replies:await all(`SELECT r.id,r.body,r.created,${identity} FROM road_replies r ${byline("r")}
-                WHERE r.topic_id=$2 AND NOT r.hidden ORDER BY r.id LIMIT 21 OFFSET $3`,[server,n,offset])};
+            return {...post,replies:await all(`SELECT r.id,r.body,r.created,r.edited_at,r.revision,${identity} FROM road_replies r ${byline("r")}
+                WHERE r.topic_id=$2 AND NOT r.hidden AND EXISTS(SELECT 1 FROM road_topics t WHERE t.id=r.topic_id AND ${visible}) ORDER BY r.id LIMIT 21 OFFSET $3`,[server,n,offset])};
         }
         if(path==="player"){
             requireThat(u,"Please sign in.",401);
@@ -186,13 +191,7 @@ export function world(pool,server,observe,agent) {
             requireThat(code===200,data.error||"Crest not changed.",code);
             cached.clear();return {ok:true};
         }
-        if(path==="moderate"){
-            requireThat(u.admin,"Administrator required.",403);
-            const sql=new Map([["lock","UPDATE road_topics SET locked=true WHERE id=$1"],["unlock","UPDATE road_topics SET locked=false WHERE id=$1"],
-                ["hide","UPDATE road_topics SET hidden=true WHERE id=$1"],["remove","UPDATE road_replies SET hidden=true WHERE id=$1"]]).get(b.action);
-            requireThat(sql);
-            await pool.query(sql,[id(b.id)]);return {ok:true};
-        }
+        if(path==="moderate")return moderate(pool,server,u,b);
         requireThat(false,"Not found.",404);
     }
     return {read,write};

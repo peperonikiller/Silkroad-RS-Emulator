@@ -101,8 +101,8 @@ fn mapped(mut src: &[u8], ip: Ipv4Addr) -> Result<Vec<u8>> {
 }
 
 use crate::journal::{self, Journal};
-use crate::{mall, skin};
-type Records = (Vec<u8>, Vec<u8>, mall::Tables, skin::Theme);
+use crate::{mall, report, skin};
+type Records = (Vec<u8>, Vec<u8>, mall::Tables, skin::Theme, report::Icons);
 type Gateway = (Vec<u8>, Vec<u8>);
 const ORIGINAL: &str = "RustyRoad-Gateway.backup.json";
 
@@ -122,7 +122,14 @@ pub(crate) fn settings(file: &mut File) -> Result<Records> {
         skin::check(index, &data)?;
         theme.push(data);
     }
-    Ok((archive.read(DIV)?, archive.read(PORT)?, tables, theme))
+    let mut icons=vec![];
+    for name in report::ICONS {
+        let mut data=Vec::new();
+        archive.open_file(name)?.take(6549).read_to_end(&mut data)?;
+        ensure!(data.len()==6548);
+        icons.push(data);
+    }
+    Ok((archive.read(DIV)?, archive.read(PORT)?, tables, theme,icons))
 }
 
 // The official reader fetches a complete 4 KiB block even for a short final
@@ -163,6 +170,7 @@ fn commit(file: &mut File, pending: &Path, before: &Records, after: &Records) ->
                         .enumerate()
                         .map(|(i, (name, _))| (*name, &before.3[i], &after.3[i])),
                 )
+                .chain(report::ICONS.into_iter().enumerate().map(|(i,name)|(name,&before.4[i],&after.4[i])))
             {
                 if old != data {
                     let mut entry = archive.create_file_truncate(name)?;
@@ -200,9 +208,12 @@ pub fn matches_target(root: &Path, target: &Target) -> Result<bool> {
 
 #[cfg(test)]
 fn prepare(root: &Path, target: Option<&Target>) -> Result<()> {
-    prepare_web(root, target, target.map_or("", |t| t.host.as_str()))
+    prepare_inner(root, target, target.map_or("", |t| t.host.as_str()),false)
 }
 pub fn prepare_web(root: &Path, target: Option<&Target>, host: &str) -> Result<()> {
+    prepare_inner(root,target,host,true)
+}
+fn prepare_inner(root:&Path,target:Option<&Target>,host:&str,report_link:bool)->Result<()>{
     ensure!(
         root.join("sro_client.exe").is_file() && root.join("Media.pk2").is_file(),
         "Place RustyRoad Launcher Patcher beside sro_client.exe and Media.pk2."
@@ -246,11 +257,14 @@ pub fn prepare_web(root: &Path, target: Option<&Target>, host: &str) -> Result<(
         );
         saved
     };
+    let mut tables=mall::prepare(root, &before.2, target.map(|_| host))?;
+    let icons=if report_link {report::media(root,&before.4,&mut tables[2],target.is_some())?} else {before.4.clone()};
     let after = (
         gateway.0,
         gateway.1,
-        mall::prepare(root, &before.2, target.map(|_| host))?,
+        tables,
         skin::prepare(root, &before.3, target.map(|_| host))?,
+        icons,
     );
     commit(&mut file, &pending, &before, &after)
         .context("Could not update the launcher theme, gateway and Item Mall settings")?;
@@ -305,6 +319,7 @@ mod tests {
         let original = b"\x12\x01\x05\0\0\0DIV01\0\x02\x09\0\0\x00127.0.0.1\0\x09\0\0\x00127.0.0.1\0";
         {
             let mut p = Pk2::create_new(&path, KEY)?;
+            for name in report::ICONS {p.create_file(name)?.write_all(&vec![0;6548])?;}
             for (name, data) in mall::FILES.into_iter().zip(mall::fixture()) {
                 let mut f = p.create_file(name)?;
                 f.write_all(&data)?;
@@ -368,7 +383,8 @@ mod tests {
                 original.to_vec(),
                 b"15779\0\0\0".to_vec(),
                 mall::fixture(),
-                skin::render("original.example")?
+                skin::render("original.example")?,
+                vec![vec![0;6548];2]
             )
         );
         assert_eq!(Pk2::open_readonly(&path, KEY)?.read("/other")?, b"untouched");
