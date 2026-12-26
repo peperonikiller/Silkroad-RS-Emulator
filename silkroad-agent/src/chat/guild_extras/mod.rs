@@ -8,6 +8,7 @@ mod alliances;
 pub(super) mod election;
 pub(super) mod guard;
 mod history;
+mod hunting;
 mod names;
 mod recall;
 pub(super) mod rules;
@@ -60,6 +61,14 @@ pub(crate) fn enabled(config: Res<GameConfig>) -> bool {
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Work>()
+        .init_resource::<crate::game::exp::HuntingSp>()
+        .add_systems(
+            Update,
+            hunting::credit
+                .after(crate::game::exp::receive_experience)
+                .before(super::guild::handle)
+                .run_if(enabled),
+        )
         .init_resource::<Plates>()
         .init_resource::<Spent>()
         .init_resource::<election::Openings>()
