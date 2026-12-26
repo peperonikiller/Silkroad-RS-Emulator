@@ -64,7 +64,7 @@ The client reads a player with a hunter or thief outfit differently: three more 
 - **While it is worn.** Others see the alias. A party or a trade works only between players of the same side. Two players without an outfit are the same side.
 - **Closed in the outfit.** Own stalls, consignment, the guild storage and all name changes. The client has a text for each. Guild name and title stay hidden. Party, union and trade need the same side.
 - **Letters.** The client does not send a letter to an alias (00D4301A). The server knows real names only.
-- When the outfit changes, the player disappears for everybody nearby and comes back one tick later. The client reads the name and guild only when a player appears.
+- When the outfit changes, the player disappears for everybody nearby and comes back one tick later. The client reads the name and guild only when a player appears. Until then nearby clients get nothing that names the player. The client reads 3038 and 3039 without checking that it knows the character (00DD7AD8, 00DD7F93, 00A0C8AC), so either of them in between stops it. The new appearance already carries the outfit. `synchronize_updates` therefore asks each viewer whether it knows the source. The `-Outfit` switch of `tools/recovery/Test-Recovery1696.ps1` checks the order with two connections.
 - The database answers before the player sees a result. If the answer is lost, wallet and bag stay locked and the player is disconnected.
 
 ## Job experience
