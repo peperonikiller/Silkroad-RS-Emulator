@@ -18,6 +18,31 @@ The deadline currently runs in real time, including offline. The exact offline p
 3. Remove it during the cast and after release. Verify cancellation, no further grants and normal HP/MP limits. Repeat with +3 and +6 for the higher ranks and secondary skill.
 4. Try extension while worn and on a fresh item. Neither should spend the extension. Renew a bag item and verify exactly one extension consumed. Reconnect and verify the new timer.
 
+## Awakening Enhancement Scroll
+
+Item 39738 (3,3,3,17) raises an awakened spirit in the bag by 1 to 10 levels for three hours. The accessory shops sell it for 100,000 gold. It has not been tested with the official client yet.
+
+Read from the client and its data:
+
+- The scroll turns the pointer into a target pointer (`00C92907`). 704C then has the u8 slot of the scroll, its u32 type and the u8 raw slot of the target (`00888B32` to `00888C44`).
+- After B04C the result arrives in 3040 (`00DC34C0`): kind 0, u8 slot, u16 flags `0100` and the four binding lists. List 3 (`01061C94`) has one entry: u8 0 and a u64 with the added levels in bits 16 to 31 and the seconds in the upper half. The client adds the levels to the enhancement level. With a spirit it shows "For the next %d minute(s), the grade of the %s enhancement will be adjusted to %d." (`00DC4644`).
+- The item text gives 1 to 10 levels, three hours and "Cannot be used while item is equipped". The three hours are parameter 1 of the item.
+- `refabilitybyitemoptleveldata.txt` ends at +10. Spirits for events have only +0, and a client text says that they cannot be reinforced.
+
+Errors in B04C, from the table at `00CDE1B2`: `18DD` failed to enhance, `18DE` spirit for events, `18F8` only after awakening, `1803` everything else, `181E` busy.
+
+Server choices, not read:
+
+- Every possible number of levels is equally likely. The sum never passes +10, so a +7 spirit gets 1 to 3. A +10 spirit is refused.
+- A second scroll while one is running is refused with `18DD` and kept.
+- The time also runs while the player is away or the spirit is in a chest.
+- At the end the abilities fall back at once. The client gets no message, because it would answer a 3040 with "You have failed to enhance Awakening Item". Its tooltip keeps the old level with no time left until the next sign-in.
+- Other players see the own level of the spirit, without the added levels.
+
+The levels and the end are stored in the first socket word of the spirit, as a number below -1. Spirits have no sockets, so no migration is needed and the levels move with the item. An older server ignores the word.
+
+Live check: use the scroll on a fresh spirit, on a worn one and on a +10 one. All three are refused and the scroll stays. Use it on an awakened +0 spirit in the bag. One scroll is gone, the message names the levels and 180 minutes, and the tooltip has the time. Put the spirit on and compare HP and MP with the table. Sign out and in and check the level and the time again. After three hours HP and MP fall back without any action.
+
 ## Storage dialogue
 
 1.696 can send 0x704B to close dialogue immediately before 0x7046 option 3. A standard storage NPC advertising mask 13 is eligible for the same brief selection handoff as a shop. The actual open still verifies the selected NPC identity, advertised option, character state and distance. Test both initial and cached opens and return after claiming a chest reward.

@@ -47,6 +47,8 @@ impl FromStr for RefBiologicalType {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ItemCombatStats {
     pub item_class: u8,          // col 61
+    /// Row of refsetitemgroup.txt, 0 for items without a set.
+    pub set_id: u8,              // col 62
     pub dur_l: f32,              // col 63
     pub dur_u: f32,              // col 64
     pub pd_l: f32,               // col 65
@@ -367,6 +369,7 @@ impl FromStr for RefItemData {
 
         let combat = ItemCombatStats {
             item_class: col_u8(61),
+            set_id: col_u8(62),
             dur_l: col_f32(63),
             dur_u: col_f32(64),
             pd_l: col_f32(65),

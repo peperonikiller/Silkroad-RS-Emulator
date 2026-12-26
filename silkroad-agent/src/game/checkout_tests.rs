@@ -1354,6 +1354,59 @@ fn devil_extension_commits_both_items_or_neither() {
     });
 }
 
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn spirit_boost_spends_the_scroll_and_raises_the_spirit_together() -> Result<(), sqlx::Error> {
+    use crate::game::devil;
+    let pool = merchant_test_pool().await?;
+    let now = chrono::Utc::now().timestamp() as u64;
+    let mut bag = PlayerInventory::for_test(32);
+    for (slot, item) in devil::tests::setup().items() {
+        bag.set_item(slot, *item).unwrap();
+    }
+    let mut scroll = *bag.get_item_at(bag.slot_from_raw(18).unwrap()).unwrap();
+    scroll.reference = crate::world::packed_test_items().find_id(39738).unwrap();
+    let cell = bag.slot_from_raw(18).unwrap();
+    bag.set_item(cell, scroll).unwrap();
+    let awake = ItemUseRequest { slot: 17, type_id: [0x30, 4, 14, 1], extra: vec![] };
+    let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+    devil::use_item(&mut draft.inventory, &awake, 110, now).unwrap();
+    bag.accept_merchant(draft.inventory);
+    let variance = bag.get_item_at(bag.slot_from_raw(17).unwrap()).unwrap().variance.unwrap() as i64;
+    sqlx::raw_sql("INSERT INTO characters VALUES (11, 7, NULL, 1000)").execute(&pool).await?;
+    sqlx::query(
+        "INSERT INTO character_items (character_id, slot, item_obj_id, upgrade_level, variance, amount)
+         VALUES (11,17,24391,0,$1,1), (11,18,39738,0,NULL,1)",
+    )
+    .bind(variance)
+    .execute(&pool)
+    .await?;
+    sqlx::raw_sql("ALTER TABLE character_items ADD CONSTRAINT fail_boost CHECK(slot <> 17) NOT VALID")
+        .execute(&pool)
+        .await?;
+
+    let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+    let boost = ItemUseRequest { slot: 18, type_id: [0x30, 12, 3, 17], extra: vec![17] };
+    devil::boost::use_scroll(&mut draft.inventory, &boost, 110, now, |_| 6).unwrap();
+    let commit = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+    let state = || {
+        sqlx::query_as::<_, (i16, Option<i16>, Vec<i64>)>(
+            "SELECT slot, upgrade_level, sockets FROM pg_temp.character_items ORDER BY slot",
+        )
+        .fetch_all(&pool)
+    };
+    assert!(commit.write(&pool).await.is_err());
+    let untouched = |slot| (slot, Some(0), vec![-1; 3]);
+    assert_eq!(state().await?, [untouched(17), untouched(18)]);
+    sqlx::query("ALTER TABLE character_items DROP CONSTRAINT fail_boost").execute(&pool).await?;
+    assert!(matches!(commit.write(&pool).await?, Outcome::Saved));
+    // The scroll is gone. The levels and their end stay with the spirit for the next sign-in.
+    let word = -((6 << 32) | (now as i64 + 10_800));
+    assert_eq!(state().await?, [(17, Some(0), vec![word, -1, -1])]);
+    assert!(matches!(commit.write(&pool).await?, Outcome::Reload));
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
 fn undressing_stores_both_pieces_or_neither_and_blocks_a_second_request() {
