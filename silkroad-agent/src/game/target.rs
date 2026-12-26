@@ -149,7 +149,7 @@ pub(crate) fn player_update_target(
                     if available_return_point(gate.teleport_id, &navmesh).is_some() {
                         menu |= 1u64 << GATE_MENU_BIT_RETURN_POINT;
                     }
-                    if has_city_route(
+                    if crate::game::instance::leads_inside(gate.teleport_id, &settings) || has_city_route(
                         gate.teleport_id,
                         level.current_level(),
                         settings.max_level,

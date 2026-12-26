@@ -18,7 +18,8 @@ The layouts are complete. The meaning is not: the client shows the points of two
 
 - What earns a point, for whom, and how many. The texts belong to a war between the job unions around the temple.
 - When a period starts and ends, and what the two times announce.
-- Sphinx, Sekhmet, Nephthys, Horus and Osiris (32752 to 32766) are no field bosses. Their regions belong to `Pharaoh_Novice`, `Expert` and `Master`, and `gameworlddata` makes these instance worlds behind gate 164, whose building (25593) the client places nowhere. They stay out.
+- Sphinx, Sekhmet, Nephthys, Horus and Osiris (32752 to 32766) are no field bosses. Their regions belong to `Pharaoh_Novice`, `Expert` and `Master`, and `gameworlddata` makes these instance worlds behind gate 164. See [Pharaoh's Tomb](pharaoh-tomb.md).
+- Quests 552 to 557 need the gods of the shrines. No gate leads to the shrines, and Haroeris (26681) has no place in the data.
 - What points buy or allow. No request that spends them was found.
 
 Sending zeros would show a contest that nobody can take part in. The requests therefore stay unhandled. The owner has to decide first whether job unions may fight there at all.

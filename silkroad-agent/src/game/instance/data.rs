@@ -1,5 +1,6 @@
 //! What the game data says about the battlefields, and the fights that the
 //! owner fills in.
+use crate::comp::exp::Leveled;
 use crate::comp::pos::Position;
 use crate::ext::Navmesh;
 use crate::world::WorldData;
@@ -12,7 +13,8 @@ use silkroad_game_base::{GlobalLocation, Heading, LocalPosition};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// One of the eight Battlefields of Infinity. All of them use the same map.
+/// One of the eight Battlefields of Infinity, which use the same map, or one depth of the
+/// Pharaoh's Tomb.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Arena {
     /// The name in the config file.
@@ -22,10 +24,11 @@ pub(crate) struct Arena {
     pub(super) manager: u32,
     pub(super) party: bool,
     pub(super) levels: (u8, u8),
+    pub(super) tomb: Option<super::tomb::Depth>,
 }
 
 const fn arena(name: &'static str, gate: u16, manager: u32, party: bool, lowest: u8) -> Arena {
-    Arena { name, gate, manager, party, levels: (lowest, lowest + 9) }
+    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None }
 }
 
 /// teleportdata.txt and gameworldconfigdata.txt of Media.pk2. The limit is
@@ -41,7 +44,7 @@ pub(super) static ARENAS: [Arena; 8] = [
     arena("party-105", 235, 40426, true, 101),
 ];
 
-/// gameworldconfigdata.txt. For each battlefield.
+/// gameworldconfigdata.txt. For each battlefield and each depth of the tomb.
 pub(super) const ENTRIES_PER_DAY: u8 = 2;
 /// gameworlddata.txt.
 pub(super) const MAX_COPIES: usize = 200;
@@ -54,20 +57,32 @@ const SHADOWS: [u16; 2] = [340, 341];
 
 /// A place that nobody may reach in the open world.
 pub(crate) fn separate_copy(gate: u16) -> bool {
-    ARENAS.iter().any(|arena| arena.gate == gate) || SHADOWS.contains(&gate)
+    Arena::of_gate(gate.into()).is_some() || SHADOWS.contains(&gate)
 }
 
 impl Arena {
     pub(super) fn of_gate(gate: u32) -> Option<&'static Self> {
-        ARENAS.iter().find(|arena| u32::from(arena.gate) == gate)
+        ARENAS.iter().chain(&super::tomb::DEPTHS).find(|arena| u32::from(arena.gate) == gate)
     }
 
     pub(super) fn capacity(&self) -> usize {
         if self.party { PARTY_SIZE } else { 1 }
     }
 
-    pub(super) fn admits(&self, level: u8) -> bool {
+    /// The battlefields ask for the highest level that a character ever had, the tomb for the
+    /// one that it has (LEVEL_MINIMUM_NUM without MAX).
+    pub(super) fn admits(&self, level: &Leveled) -> bool {
+        let level = if self.tomb.is_some() { level.current_level() } else { level.max_level_reached() };
         (self.levels.0..=self.levels.1).contains(&level)
+    }
+
+    pub(super) fn entrance(&self) -> Position {
+        self.tomb.as_ref().map_or_else(entrance, |depth| depth.entrance())
+    }
+
+    pub(super) fn holds(&self, position: &Position) -> bool {
+        let region = position.position().region();
+        self.tomb.as_ref().map_or(region.id() == REGION, |depth| depth.holds(region))
     }
 }
 
@@ -75,15 +90,26 @@ pub(super) fn entrance() -> Position {
     Position::new(LocalPosition(Region::from(REGION), ENTRANCE).to_global(), Heading::from(0u16))
 }
 
-pub(super) fn on_the_map(position: &Position) -> bool {
-    position.position().region().id() == REGION
-}
-
-/// `[game.dungeons]`. Without it every battlefield is closed.
+/// `[game.dungeons]`. Without it every battlefield is closed. The tomb needs no entry.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct DungeonConfig {
     pub(crate) battlefields: BTreeMap<String, FightConfig>,
+    pub(crate) pharaoh_tomb: TombConfig,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub(crate) struct TombConfig {
+    /// How long a copy stays open.
+    pub(crate) minutes: u64,
+}
+
+impl Default for TombConfig {
+    /// Local choice. The data has warnings before the end, but not the time itself.
+    fn default() -> Self {
+        Self { minutes: 120 }
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -117,7 +143,7 @@ fn an_hour() -> u64 {
 }
 
 /// Local limits, so that a slip in the config file cannot flood the server.
-const LONGEST_MINUTES: u64 = 180;
+pub(super) const LONGEST_MINUTES: u64 = 180;
 const MOST_WAVES: usize = 50;
 const MOST_MONSTERS: usize = 100;
 

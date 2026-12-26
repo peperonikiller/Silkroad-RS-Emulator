@@ -948,6 +948,10 @@ pub enum GameNotification {
     /// "After %d minute, instance dungeon will vanish." (00D9E880)
     #[silkroad(value = 0xc1a)]
     DungeonCloses { minutes: u8 },
+    /// "Party master chooses %s difficulty." The number of the world in gameworlddata.txt: 57 to
+    /// 59 for the Pharaoh's Tomb (00DA089E).
+    #[silkroad(value = 0xc1b)]
+    TombDepthChosen { world: u16 },
 }
 
 impl GameNotification {

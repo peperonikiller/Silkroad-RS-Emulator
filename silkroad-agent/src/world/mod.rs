@@ -199,9 +199,14 @@ impl Plugin for WorldPlugin {
         if app.world().resource::<GameConfig>().systems.fortress_war {
             crate::game::fortress::catalog::load(&media_pk2).expect("Should be able to load fortress regions");
         }
-        register_teleport_gate_refs(WorldData::return_gates().map(|(_, building, tax)| (building.common.ref_id, tax)).collect());
+        let gates = WorldData::return_gates().map(|(_, building, tax)| (building.common.ref_id, tax));
+        register_teleport_gate_refs(gates.chain(crate::game::instance::buildings().map(|id| (id, false))).collect());
 
         let systems = &app.world().resource::<GameConfig>().systems;
+        if !systems.pharaoh_tomb {
+            // Without its monsters the quests of the tomb are not offered.
+            npcs.retain(|spawn| !crate::game::instance::in_tomb(spawn.region.into()));
+        }
         let job_quests = systems.jobs && systems.companions && systems.job_progress;
         let starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
         let navmesh = Navmesh::from(navmesh);

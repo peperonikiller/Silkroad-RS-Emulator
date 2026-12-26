@@ -26,6 +26,9 @@ use silkroad_protocol::world::{GameNotification, GateTravelResult, WorldReset};
 use skrillax_server::{Connection, DetachedPeer};
 use tokio::runtime::Runtime;
 
+#[path = "tomb_tests.rs"]
+mod tomb_tests;
+
 const SOLO: usize = 0;
 const PARTY: usize = 2;
 const TOWN_NPC: u32 = 900;
@@ -755,7 +758,7 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
     let config = |code: &str, x| {
         let monsters = vec![data::GroupConfig { code: code.into(), count: 3, x, z: 1000. }];
         let fight = data::FightConfig { minutes: 60, waves: vec![data::WaveConfig { seconds: 60, monsters }] };
-        DungeonConfig { battlefields: [("solo-75".to_owned(), fight)].into() }
+        DungeonConfig { battlefields: [("solo-75".to_owned(), fight)].into(), ..Default::default() }
     };
     let open = fights(&config("MOB_MUHAN_AM_CRAB", 800.), &navmesh);
     assert_eq!(open[&228].waves[0].monsters.len(), 3);
