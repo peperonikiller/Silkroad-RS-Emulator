@@ -31,9 +31,10 @@ fn follow_selection(
     helped: Query<(&Position, &Target), (With<Player>, Without<Invisible>)>,
     monsters: Query<(&GameEntity, &Health), With<Monster>>,
     lookup: Res<EntityLookup>,
+    sight: super::stealth::Sight,
 ) {
     for request in requests.read() {
-        let Some(other) = lookup.get_entity_for_id(request.input.player).filter(|&other| other != request.player) else {
+        let Some(other) = lookup.get_entity_for_id(request.input.player).filter(|&other| other != request.player && sight.can_see(request.player, other)) else {
             continue;
         };
         let (Ok((here, health)), Ok((there, target))) = (askers.get(request.player), helped.get(other)) else {

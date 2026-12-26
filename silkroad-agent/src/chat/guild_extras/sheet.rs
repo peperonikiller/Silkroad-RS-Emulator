@@ -11,6 +11,7 @@ use silkroad_protocol::guild_war::RoleChange;
 use silkroad_protocol::local_guild::{GuildBegin, GuildChange, GuildEnd, GuildRoster, GuildRow, GuildState};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::chat) struct Person {
@@ -184,6 +185,53 @@ impl Presence {
     }
 }
 
+/// Members cross regions often, so the others hear of it with a pause.
+const REGION_PAUSE: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::chat) struct Place {
+    pub level: u8,
+    pub highest: u8,
+    pub region: u16,
+}
+
+/// Level and region of the online members, as the others were told.
+#[derive(Default)]
+pub(in crate::chat) struct Whereabouts(HashMap<u32, (Place, Duration)>);
+
+impl Whereabouts {
+    pub(in crate::chat) fn get(&self, character: u32) -> Option<Place> {
+        self.0.get(&character).map(|(place, _)| *place)
+    }
+
+    pub(in crate::chat) fn changes(
+        &mut self,
+        members: impl Iterator<Item = (u32, Place)>,
+        now: Duration,
+    ) -> Vec<MemberInfo> {
+        let mut before = std::mem::take(&mut self.0);
+        let mut changes = Vec::new();
+        for (id, place) in members {
+            let Some((mut told, mut next)) = before.remove(&id) else {
+                // The other windows still show where the member logged off.
+                changes.push(MemberInfo::region(id, place.region));
+                self.0.insert(id, (place, now + REGION_PAUSE));
+                continue;
+            };
+            if place.level != told.level {
+                changes.push(MemberInfo::level(id, place.level, place.highest));
+                (told.level, told.highest) = (place.level, place.highest);
+            }
+            if place.region != told.region && now >= next {
+                changes.push(MemberInfo::region(id, place.region));
+                (told.region, next) = (place.region, now + REGION_PAUSE);
+            }
+            self.0.insert(id, (told, next));
+        }
+        changes
+    }
+}
+
 /// These guilds and every guild that is allied with one of them.
 pub(in crate::chat) async fn with_allies(db: &mut PgConnection, guilds: Vec<i32>) -> Result<Vec<i32>, sqlx::Error> {
     if guilds.is_empty() {
@@ -329,6 +377,22 @@ mod tests {
         assert!(!crested.needs_roster(Some(&allied)));
         let change = CrestChange::Alliance { alliance: 1, guilds: vec![], number: 8 };
         assert_eq!(crested.updates(&allied), [Update::Crest(change)]);
+    }
+
+    #[test]
+    fn levels_are_told_at_once_and_regions_with_a_pause() {
+        let mut known = Whereabouts::default();
+        let place = |level, region| Place { level, highest: 20, region };
+        let at = Duration::from_millis;
+        let mut step = |level, region, ms| known.changes([(1, place(level, region))].into_iter(), at(ms));
+        assert_eq!(step(20, 7, 0), [MemberInfo::region(1, 7)]);
+        assert!(step(20, 7, 100).is_empty());
+        assert_eq!(step(19, 8, 200), [MemberInfo::level(1, 19, 20)]);
+        assert!(step(19, 9, 2999).is_empty());
+        assert_eq!(step(19, 9, 3000), [MemberInfo::region(1, 9)], "only the latest one");
+        assert!(step(19, 7, 5999).is_empty() && step(19, 9, 6000).is_empty(), "came back");
+        assert_eq!(known.get(1), Some(place(19, 9)));
+        assert!(known.changes(std::iter::empty(), at(7000)).is_empty() && known.get(1).is_none());
     }
 
     #[test]

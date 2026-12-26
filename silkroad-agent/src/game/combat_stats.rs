@@ -7,7 +7,7 @@ use crate::game::alchemy::stones::BlueBonuses;
 use crate::sync::{SynchronizationCollector, Update};
 use bevy::prelude::*;
 use silkroad_game_base::{
-    compute_character_combat_stats, CombatStatModifiers, ComputedCombatStats, SpawningState,
+    compute_character_combat_stats, CombatStatModifiers, ComputedCombatStats, SpawningState, Stats,
 };
 use silkroad_protocol::character::CharacterStatsMessage;
 
@@ -36,11 +36,22 @@ pub(crate) fn vital_limits(
     bonuses: BlueBonuses,
     status: Option<&ActiveStatusEffects>,
 ) -> (u32, u32) {
+    let bonuses = status.map_or(bonuses, |status| status.blessed(bonuses, points.stats()));
     let (hp, mp) = bonuses.limits(points.stats(), level);
     (
         hp.saturating_add(status.map_or(0, ActiveStatusEffects::total_bonus_hp)),
         mp.saturating_add(status.map_or(0, ActiveStatusEffects::total_bonus_mp)),
     )
+}
+
+/// STR and INT with equipment and blessings, as the character window shows them.
+pub(crate) fn effective_stats(
+    points: &StatPoints,
+    inventory: Option<&PlayerInventory>,
+    status: Option<&ActiveStatusEffects>,
+) -> Stats {
+    let gear = equipment_bonuses(inventory);
+    status.map_or(gear, |status| status.blessed(gear, points.stats())).stats(points.stats())
 }
 
 /// Returns the player's highest mastery level (used for weapon/force scaling and mastery gap).
@@ -60,7 +71,7 @@ pub(crate) fn compute_player_combat_stats(
     status: Option<&ActiveStatusEffects>,
 ) -> ComputedCombatStats {
     let blue = equipment_bonuses(inventory);
-    let effective = blue.stats(stat_points.stats());
+    let effective = effective_stats(stat_points, inventory, status);
     let mut mods = status
         .map(ActiveStatusEffects::aggregate_modifiers)
         .unwrap_or_else(CombatStatModifiers::default);
@@ -112,7 +123,7 @@ pub(crate) fn build_character_stats_message(
 ) -> CharacterStatsMessage {
     let computed = compute_player_combat_stats(level, stat_points, inventory, masteries, status);
     let blue = equipment_bonuses(inventory);
-    let effective = blue.stats(stat_points.stats());
+    let effective = effective_stats(stat_points, inventory, status);
     let (hp, mp) = vital_limits(level, stat_points, blue, status);
 
     CharacterStatsMessage::new(

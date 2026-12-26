@@ -166,6 +166,13 @@ fn marks(text: &str) -> Vec<u64> {
     text.match_indices(LINK_START).filter_map(|(at, _)| mark(&text[at..])).map(|(link, _)| link).collect()
 }
 
+/// Characters of a line in UTF-16 units, not counting its link marks. The
+/// client shows a name there.
+pub(super) fn visible_length(text: &str) -> usize {
+    let mark_length = |link: u64| link.to_string().len() + LINK_START.len_utf8() + LINK_END.len_utf8();
+    text.encode_utf16().count() - marks(text).into_iter().map(mark_length).sum::<usize>()
+}
+
 /// Same rules as [`chat_line`], but whole link marks stay.
 fn linked_line(text: &str) -> Option<String> {
     chat_line(text)?;

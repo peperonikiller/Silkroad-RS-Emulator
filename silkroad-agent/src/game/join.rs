@@ -9,7 +9,6 @@ use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::combat_stats::build_character_stats_message;
-use crate::game::daylight::DaylightCycle;
 use crate::game::inventory::current_unix_ms;
 use crate::game::item_chest::{queue_login_notify_check, PendingItemChest};
 use crate::game::recovery::Recovery;
@@ -22,7 +21,7 @@ use silkroad_game_base::{MovementSpeed, SpawningState};
 use silkroad_protocol::character::FinishLoading;
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use silkroad_protocol::movement::ChangeSpeed;
-use silkroad_protocol::world::{AliveState, CelestialUpdate, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
+use silkroad_protocol::world::{AliveState, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
 use skrillax_packet::Packet;
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -36,7 +35,6 @@ pub(crate) struct PendingSpeedDrugRestore {
 pub(crate) fn load_finished(
     mut reader: MessageReader<PlayerInputEvent<FinishLoading>>,
     settings: Res<GameConfig>,
-    daycycle: Res<DaylightCycle>,
     time: Res<Time<Real>>,
     game_time: Res<Time>,
     mut query: Query<(
@@ -52,6 +50,7 @@ pub(crate) fn load_finished(
         &mut Agent,
         &Buffed,
         Option<&Recovery>,
+        Option<&mut crate::comp::visibility::Visibility>,
     )>,
     mut commands: Commands,
     collector: Res<SynchronizationCollector>,
@@ -74,6 +73,7 @@ pub(crate) fn load_finished(
             mut agent,
             buffs,
             recovery,
+            mut view,
         ) = match query.get_mut(event.player) {
             Ok(data) => data,
             _ => continue,
@@ -96,13 +96,6 @@ pub(crate) fn load_finished(
             Some(masteries),
             Some(status),
         ));
-        let clock = daycycle.snapshot();
-        client.send(CelestialUpdate {
-            unique_id: game_entity.unique_id,
-            moon_position: clock.day,
-            hour: clock.hour,
-            minute: clock.minute,
-        });
         client.send(CharacterFinished::default());
         // 1.696 dispatches 3536 to 00DC6170 and answers with preference
         // byte 3537. Query once on first world entry, not on a gate reset.
@@ -120,8 +113,14 @@ pub(crate) fn load_finished(
 
         // A world reset clears the local timers. Reuse the live tokens and time left,
         // including any resurrection follow-up added after consent.
+        let mut tell = |buff: TimedItemBuffAdded| {
+            if let Some(view) = view.as_deref_mut() {
+                view.announced_buffs.insert(buff.token);
+            }
+            client.send(buff);
+        };
         for buff in &status.buffs {
-            client.send(TimedItemBuffAdded {
+            tell(TimedItemBuffAdded {
                 entity: game_entity.unique_id,
                 skill_id: buff.skill_id,
                 token: buff.token,
@@ -130,7 +129,7 @@ pub(crate) fn load_finished(
             });
         }
         if let Some(flower) = buffs.flower_buff.as_ref().filter(|b| b.expires_at > game_time.elapsed()) {
-            client.send(TimedItemBuffAdded {
+            tell(TimedItemBuffAdded {
                 entity: game_entity.unique_id,
                 skill_id: flower.skill_id,
                 token: flower.token,
@@ -146,7 +145,7 @@ pub(crate) fn load_finished(
                 let remaining_ms = (sd.expires_at.saturating_sub(now).as_millis() as u32).clamp(1, sd.duration_ms);
                 let running_speed = sd.base_run_speed * (1.0 + sd.bonus_percent as f32 / 100.0);
                 agent.set_speed(MovementSpeed::Running, running_speed);
-                client.send(TimedItemBuffAdded {
+                tell(TimedItemBuffAdded {
                     entity: game_entity.unique_id,
                     skill_id: sd.skill_id,
                     token: sd.token,

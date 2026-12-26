@@ -13,6 +13,7 @@ use crate::comp::visibility::{Invisible, Visibility};
 use crate::comp::{EntityReference, GameEntity};
 use crate::game::companions::raid::Cart;
 use crate::game::player_activity::PlayerActivity;
+use crate::game::stealth::{self, Detector, Hidden};
 use bevy::prelude::*;
 use cgmath::num_traits::Pow;
 use silkroad_data::DataEntry;
@@ -33,7 +34,7 @@ use silkroad_protocol::world::{
 use std::collections::{BTreeMap, HashSet};
 use tracing::{instrument, trace};
 
-static EMPTY_VEC: Vec<(Entity, &Position, &GameEntity)> = vec![];
+static EMPTY_VEC: Vec<(Entity, &Position, &GameEntity, Option<&Hidden>)> = vec![];
 
 /// Where to look for what somebody at this position sees in a region.
 pub(crate) fn bucket(position: &Position, region: Region) -> (u32, Region) {
@@ -43,31 +44,38 @@ pub(crate) fn bucket(position: &Position, region: Region) -> (u32, Region) {
 #[instrument(level = "trace", skip_all)]
 pub(crate) fn visibility_update(
     activity: Res<PlayerActivity>,
-    mut query: Query<(Entity, &GameEntity, &mut Visibility, &Position), Without<Recovery>>,
-    lookup: Query<(Entity, &Position, &GameEntity), (Without<Invisible>, Without<Recovery>, Without<Cart>)>,
+    parties: Option<Res<super::party::Parties>>,
+    mut query: Query<(Entity, &GameEntity, &mut Visibility, &Position, Option<&Detector>), Without<Recovery>>,
+    lookup: Query<(Entity, &Position, &GameEntity, Option<&Hidden>), (Without<Invisible>, Without<Recovery>, Without<Cart>)>,
 ) {
     // All copies of a map share their regions, so each copy has its own groups.
     let grouped = lookup.iter().fold(
         BTreeMap::new(),
-        |mut acc: BTreeMap<(u32, Region), Vec<(Entity, &Position, &GameEntity)>>, (entity, pos, game_entity)| {
+        |mut acc: BTreeMap<(u32, Region), Vec<(Entity, &Position, &GameEntity, Option<&Hidden>)>>, (entity, pos, game_entity, hidden)| {
             acc.entry(bucket(pos, pos.position().region()))
                 .or_default()
-                .push((entity, pos, game_entity));
+                .push((entity, pos, game_entity, hidden));
             acc
         },
     );
 
-    query.par_iter_mut().for_each(|(entity, game_entity, mut visibility, position)| {
+    query.par_iter_mut().for_each(|(entity, game_entity, mut visibility, position, detector)| {
         let my_region = position.position().region();
         let close_regions = my_region.with_grid_neighbours();
         if close_regions.clone().any(|region| activity.is_region_active(&region)) {
             let entities_in_range: HashSet<EntityReference> = close_regions
                     .flat_map(|region| grouped.get(&bucket(position, region)).unwrap_or(&EMPTY_VEC))
-                    .filter(|(other_entity, _, _)| other_entity.index() != entity.index())
-                    .filter(|(_, other_position, _)| {
-                        position.distance_to(other_position) < (visibility.visibility_radius.pow(2))
+                    .filter(|(other_entity, ..)| other_entity.index() != entity.index())
+                    .filter(|(other, other_position, _, hidden)| {
+                        let distance = position.distance_to(other_position);
+                        distance < (visibility.visibility_radius.pow(2))
+                            && hidden.is_none_or(|hidden| {
+                                hidden.found(detector, distance)
+                                    || parties.as_ref().and_then(|parties| parties.members(entity))
+                                        .is_some_and(|members| members.contains(other))
+                            })
                     })
-                .map(|(entity, _, game_entity)| EntityReference(*entity, **game_entity))
+                .map(|(entity, _, game_entity, _)| EntityReference(*entity, **game_entity))
                 .collect();
 
             let removed: Vec<EntityReference> = visibility
@@ -125,6 +133,7 @@ pub(crate) fn player_visibility_update(
 ) {
     for (viewer, client, player, account, mut visibility, viewer_dress) in query.iter_mut() {
         let mut spawns = Vec::new();
+        let mut announced = Vec::new();
         let mut appearances = Vec::new();
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
@@ -154,6 +163,7 @@ pub(crate) fn player_visibility_update(
                         if let Some(b)=&items.speed_drug {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
                         if let Some(b)=&items.flower_buff {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
                     }
+                    announced.extend(state.active_buffs.iter().map(|buff| buff.token));
                     if seated && !dead {
                         state.action_state = ActionState::Sitting;
                     }
@@ -196,12 +206,14 @@ pub(crate) fn player_visibility_update(
                     .with_stall(stall.map(|banner| banner.0.clone()))));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();
+                    let state = entity_state_from_agent(agent, dead, status_opt);
+                    announced.extend(state.active_buffs.iter().map(|buff| buff.token));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::monster(
                         entity.ref_id,
                         entity.unique_id,
                         pos.as_protocol(),
                         spawn_motion(),
-                        entity_state_from_agent(agent, dead, status_opt),
+                        state,
                         // Somehow doesn't matter right now *shrug*
                         InteractOptions::None,
                         monster.rarity,
@@ -242,6 +254,7 @@ pub(crate) fn player_visibility_update(
         }
 
         send_group_spawn_packet(client, GroupSpawnType::Spawn, spawns);
+        visibility.announced_buffs.extend(announced);
         // The native client resolves the actor immediately when reading B402.
         for update in appearances {
             client.send(update);
@@ -276,7 +289,7 @@ fn entity_state_from_agent(
         alive: if dead { AliveState::Dead } else { AliveState::Alive },
         unknown1: 0,
         action_state: ActionState::None,
-        body_state: if status.is_some_and(ActiveStatusEffects::is_berserk) { BodyState::Berserk { enhanced:false } } else {BodyState::None},
+        body_state: status.map_or(BodyState::None, stealth::body_state),
         unknown2: 0,
         walk_speed: agent.walking_speed,
         run_speed: agent.running_speed,
@@ -327,10 +340,13 @@ fn spawndata_from_item(
     }
 }
 
-pub(crate) fn clear_visibility(mut query: Query<&mut Visibility, Without<Player>>) {
-    for mut visibility in query.iter_mut() {
-        visibility.added_entities.clear();
-        visibility.removed_entities.clear();
+pub(crate) fn clear_visibility(mut query: Query<(&mut Visibility, Has<Player>)>) {
+    for (mut visibility, is_player) in query.iter_mut() {
+        visibility.announced_buffs.clear();
+        if !is_player {
+            visibility.added_entities.clear();
+            visibility.removed_entities.clear();
+        }
     }
 }
 
@@ -341,3 +357,7 @@ fn send_group_spawn_packet(client: &Client, mode: GroupSpawnType, spawns: Vec<Gr
         client.send(GroupEntitySpawnEnd);
     }
 }
+
+#[cfg(test)]
+#[path = "buff_icon_tests.rs"]
+mod buff_icon_tests;

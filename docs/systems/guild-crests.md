@@ -34,6 +34,7 @@ Parameters: target 1 guild or 2 alliance, action 1 register or 2 delete. The gui
 
 - The item in the bag decides what happens. The server accepts a picture of exactly 256 bytes with a register item, and no extra bytes with a delete item.
 - Only the guild master can use the items. For an alliance crest the guild must lead the alliance.
+- A guild crest needs guild level 4, an alliance crest needs level 5 of the leading guild (`SRO_GGW_GDG_CREST`). The level is read in the same transaction. Older crests of smaller guilds stay and can be deleted.
 - An old crest must be deleted first, as the client says. Deleting without a crest is refused. A refused item stays in the bag.
 - Crest and item are one transaction. The bag is locked until its result is known. If it stays unknown, the player is disconnected and loads the stored state.
 - Every picture gets a new number, so no client shows an old file.
@@ -58,7 +59,7 @@ Parameters: target 1 guild or 2 alliance, action 1 register or 2 delete. The gui
 
 ## Test with the official client
 
-1. Put a 24 bit bitmap with 16 by 16 pixels as `guildmark.bmp` into the client folder. Buy item 9268 at a guild manager as the master and use it.
+1. The guild needs level 4. Below that the item is refused and stays. Put a 24 bit bitmap with 16 by 16 pixels as `guildmark.bmp` into the client folder. Buy item 9268 at a guild manager as the master and use it.
 2. The crest must appear in the guild window and above the members, also for a player of another guild.
 3. Log in with a client that has never seen it. It must load the picture.
 4. Use a second register item without deleting the old crest. The item must stay.

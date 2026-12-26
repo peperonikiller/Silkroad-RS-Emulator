@@ -35,7 +35,7 @@ use silkroad_data::skilldata::SkillParam;
 use crate::game::attack::{check_hands, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
-    calc_phy_str_balance, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
+    calc_phy_str_balance, cursed_defense, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
     OrdinaryDamageInput, SpawningState, Vector3Ext, HIT_FLAG_BERSERK, HIT_FLAG_CRITICAL, HIT_FLAG_NONE,
     HIT_FLAG_SKILL_FLAT_ADD,
 };
@@ -299,7 +299,7 @@ pub(crate) fn pickup(
                     continue;
                 }
                 let origin = *stands;
-                parties.assign_shared_item(party, |member| {
+                let recipient = parties.assign_shared_item(party, |member| {
                     let Ok((player, recipient, recipient_position, health, mut inventory, _, _)) = players.get_mut(member)
                     else { return false };
                     player.character.state == SpawningState::Finished
@@ -307,7 +307,14 @@ pub(crate) fn pickup(
                         && !inventory.busy()
                         && crate::game::party::in_range(&origin, recipient_position)
                         && receive_pickup(recipient, &mut inventory, drop.item)
-                })
+                });
+                if let Some(recipient) = recipient {
+                    parties.tell_loot(recipient, &drop.item, |member| {
+                        let (player, client, .., object) = players.get(member).ok()?;
+                        (player.character.state == SpawningState::Finished).then_some((client, object.unique_id))
+                    });
+                }
+                recipient.is_some()
             } else {
                 receive_pickup(client, &mut inventory, drop.item)
             };
@@ -537,7 +544,8 @@ pub(crate) fn action(
                 }
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
-                    AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference)) + 20.0;
+                    AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference))
+                        + attacker_status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference))) + 20.0;
                 let monster_combat = monster || target_monster;
                 if position.distance_to(target_pos) > range * range
                     || (monster_combat
@@ -756,6 +764,19 @@ fn hit_count(skill: &silkroad_data::skilldata::RefSkillData) -> usize {
     hits.unwrap_or(1)
 }
 
+/// Several attacks hit harder while the target lies on the ground. The client
+/// prints `da` as "Down-attack damage %d%% Increase". Skills without a bonus
+/// carry 100, so 150 is read as one and a half times and not as 150 more.
+fn down_attack_factor(skill: &silkroad_data::skilldata::RefSkillData, target: Option<&ActiveStatusEffects>) -> f32 {
+    if !target.is_some_and(|status| status.bad_status.has(silkroad_game_base::BadStatusType::KnockDown)) {
+        return 1.0;
+    }
+    skill.params.iter().find_map(|p| match *p {
+        SkillParam::DownAttack(percent) => Some(f32::from(percent.max(100)) / 100.0),
+        _ => None,
+    }).unwrap_or(1.0)
+}
+
 struct ComputedHit {
     amount: u32,
     is_crit: bool,
@@ -895,7 +916,8 @@ fn compute_combat_damage(
             .unwrap_or_default();
         let def_pct = if is_magical { t_mods.mag_def_pct } else { t_mods.phy_def_pct };
         let def_flat = if is_magical { t_mods.mag_def_flat } else { t_mods.phy_def_flat };
-        let eff_def = ((base_def * rarity_mult + def_flat) * (1.0 + def_pct / 100.0)).max(0.0);
+        let curse = if is_magical { t_mods.mag_def_curse } else { t_mods.phy_def_curse };
+        let eff_def = cursed_defense(((base_def * rarity_mult + def_flat) * (1.0 + def_pct / 100.0)).max(0.0), curse);
         let eff_parry = ((parry + t_mods.parry_rate_flat) * (1.0 + t_mods.parry_rate_pct / 100.0)).max(1.0);
         (i32::from(lvl), eff_def, 0.0f32, eff_parry, 0.0f32)
     } else {
@@ -943,10 +965,11 @@ fn compute_combat_damage(
             let hit_rate = mob_def
                 .map(|c| if c.hit_rate > 0.0 { c.hit_rate } else { 10.0 + lvl_f })
                 .unwrap_or(10.0 + lvl_f);
-            let ratio = calc_attack_parry_ratio(hit_rate, target_parry, i32::from(lvl), target_lvl);
             let a_mods = attacker_status
                 .map(ActiveStatusEffects::aggregate_modifiers)
                 .unwrap_or_default();
+            let hit_rate = (hit_rate + a_mods.hit_rate_flat).max(1.0);
+            let ratio = calc_attack_parry_ratio(hit_rate, target_parry, i32::from(lvl), target_lvl);
             let atk_pct = if is_magical { a_mods.mag_atk_pct } else { a_mods.phy_atk_pct };
             let rolled = (min_atk + (max_atk - min_atk) * ratio) * (1.0 + atk_pct / 100.0).max(0.1);
             (i32::from(lvl), rolled, 0u32, 0.85f32, 3.0f32, false, 0.0f32)
@@ -954,7 +977,7 @@ fn compute_combat_damage(
             let lvl = attacker_level.map_or(1, Leveled::current_level);
             let default_stats = StatPoints::new(silkroad_game_base::Stats::new_preallocated(20, 20), 0);
             let stats = attacker_stats.unwrap_or(&default_stats);
-            let effective = crate::game::combat_stats::equipment_bonuses(attacker_inventory).stats(stats.stats());
+            let effective = crate::game::combat_stats::effective_stats(stats, attacker_inventory, attacker_status);
             let computed = compute_player_combat_stats(
                 lvl,
                 stats,
@@ -979,7 +1002,10 @@ fn compute_combat_damage(
 
             let ratio = calc_attack_parry_ratio(computed.hit_rate, target_parry, i32::from(lvl), target_lvl);
             let jitter = rng.random_range(0.95f32..=1.05f32);
-            let mut rolled = (atk_min + (atk_max - atk_min) * ratio) * jitter;
+            let passive = attacker_status.map_or(0.0, |s| crate::game::passive::attack_bonus(s, skill, is_magical));
+            let mastery = crate::game::combat_stats::highest_mastery_level(attacker_masteries);
+            let mut rolled = (atk_min + (atk_max - atk_min) * ratio) * jitter
+                * silkroad_game_base::balance::passive_attack_factor(mastery, passive);
 
             // Add active Weapon Imbue bonus damage (Cold/Lightning/Fire)
             if let Some(imbue) = attacker_status.and_then(ActiveStatusEffects::active_imbue) {
@@ -1051,6 +1077,9 @@ fn compute_combat_damage(
         attacker_balance: balance,
         berserk_bonus_p189: berserk_bonus,
         avatar_bonus_pct: f32::from(attacker_status.map_or(0, |s| s.equipment.damage_pct)),
+        target_coeff: (1.0 + target_status.map_or(0.0, |s| s.aggregate_modifiers().damage_taken_pct) / 100.0)
+            * (1.0 + attacker_status.map_or(0.0, |s| s.aggregate_modifiers().damage_dealt_pct) / 100.0).max(0.1)
+            * down_attack_factor(skill, target_status),
         ..Default::default()
     };
 
@@ -1295,3 +1324,7 @@ fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
     drop.owner = None;
     assert!(may_pick_up(&drop, mate, &id(8, 1907), 80, &keeps));
 }
+
+#[cfg(test)]
+#[path = "skill_damage_tests.rs"]
+mod skill_damage_tests;
