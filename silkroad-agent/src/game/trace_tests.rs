@@ -158,3 +158,34 @@ fn a_new_mark_renews_the_old_one_or_ends_the_oldest() {
     field.mark(3, skill);
     assert_eq!(field.pass(10), [End(second), Start(4), Place(4)]);
 }
+
+/// The mark carries a name. After a change of the outfit it would tell which
+/// player stands behind an alias, or which alias a player has.
+#[test]
+fn putting_an_outfit_on_or_off_ends_the_mark_before_any_place() {
+    use crate::comp::inventory::PlayerInventory;
+    use crate::game::jobs::dress_for_test;
+    for undresses in [false, true] {
+        let mut field = Field::new();
+        let target = field.people[1].0;
+        let dress = |field: &mut Field, on: bool| {
+            let world = field.app.world_mut();
+            world.entity_mut(target).insert(PlayerInventory::for_test(20));
+            if on {
+                dress_for_test(world, target, 3);
+            }
+        };
+        dress(&mut field, undresses);
+        field.mark(1, skill(1_000, 1));
+        assert_eq!(field.pass(10), [Start(2), Place(2)]);
+        let token = field.token();
+        // The change comes with a loading screen.
+        dress(&mut field, !undresses);
+        field.app.world_mut().entity_mut(target).insert(Recovery::for_test());
+        field.go(1, 50.);
+        assert_eq!(field.pass(2_000), [End(token)], "undresses: {undresses}");
+        field.app.world_mut().entity_mut(target).remove::<Recovery>();
+        assert_eq!(field.pass(2_000), []);
+        assert!(field.app.world().resource::<Traces>().0.is_empty());
+    }
+}

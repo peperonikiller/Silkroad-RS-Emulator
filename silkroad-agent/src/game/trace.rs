@@ -57,6 +57,8 @@ pub(super) struct Put {
 
 struct Trace {
     target: EntityReference,
+    /// What the caster was told. A job outfit changes it.
+    name: String,
     token: u32,
     skill: u32,
     range: f32,
@@ -119,15 +121,17 @@ pub(super) fn run(
             end(client, &own.remove(0));
         }
         let token = next_token(&ids);
+        // The name that everybody sees, so an alias stays an alias.
+        let name = dress.public_name(&player.character.name);
         client.send(TraceStarted {
             skill_id: put.skill.ref_id,
             token,
             target: identity.unique_id,
-            // The name that everybody sees, so an alias stays an alias.
-            name: dress.public_name(&player.character.name),
+            name: name.clone(),
         });
         own.push(Trace {
             target,
+            name,
             token,
             skill: put.skill.ref_id,
             range: mark.range,
@@ -141,7 +145,10 @@ pub(super) fn run(
         let Ok(client) = clients.get(caster) else { return false };
         let here = casters.get(caster).ok().map(|(_, place)| place);
         own.retain_mut(|trace| {
-            let target = marked.get(trace.target.0).ok().filter(|row| *row.0 == trace.target.1);
+            // Another name on the same mark would tell who is behind an alias. So
+            // it ends with the change, also in the middle of a loading screen.
+            let target = marked.get(trace.target.0).ok().filter(|(identity, player, _, dress, _)|
+                **identity == trace.target.1 && dress.public_name(&player.character.name) == trace.name);
             let (Some(here), Some((identity, _, place, _, loading)), true) = (here, target, now < trace.until) else {
                 end(client, trace);
                 return false;
