@@ -1,3 +1,4 @@
+use crate::comp::inventory::PlayerInventory;
 use crate::comp::net::{Client, LastAction};
 use crate::comp::Health;
 use crate::config::{get_config, GameConfig};
@@ -295,21 +296,25 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
 }
 
 pub(crate) fn handle_packet_inputs(
-    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>)>,
+    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>, Option<&PlayerInventory>)>,
     mut cmd: Commands,
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,
     mut disconnect_events: MessageWriter<ClientDisconnectedEvent>,
     mut unhandled: Local<LogLimit>,
 ) {
-    for (entity, client, mut last_action, health, recovery, stall) in query.iter_mut() {
+    for (entity, client, mut last_action, health, recovery, stall, bag) in query.iter_mut() {
         let mut had_action = false;
         let budget = if health.is_some() { PACKET_BUDGET } else { LOBBY_PACKET_BUDGET };
         for _ in 0..budget {
             match client.next_received() {
                 Ok(Some(Received { packet, length })) => {
                     had_action = true;
-                    if !accepts_player_packet(packet.opcode(), health, recovery, time.elapsed())
+                    // The only item that the client sends for a dead player (00C92034).
+                    let rises = recovery.is_none() && bag.is_some_and(|bag| {
+                        packet.as_packet::<ItemUseRequest>().is_some_and(|request| crate::game::boosters::raises_the_dead(bag, request))
+                    });
+                    if !(rises || accepts_player_packet(packet.opcode(), health, recovery, time.elapsed()))
                         || (stall && crate::game::stall::blocked_for_owner(packet.opcode()))
                     {
                         continue;

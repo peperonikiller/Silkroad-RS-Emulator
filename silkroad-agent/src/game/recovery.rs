@@ -30,8 +30,9 @@ use bevy::prelude::*;
 use cgmath::Vector3;
 use silkroad_agent_persistence::{CharacterOwner, CharacterWriteError};
 use silkroad_game_base::{Heading, LocalLocation, LocalPosition, MovementSpeed, Race, SpawningState};
+use silkroad_data::teleport::TeleportLink;
 use silkroad_protocol::character::FinishLoading;
-use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget, RebirthRequest, SetReturnPoint, SetReturnPointResult, WorldReset, WorldResetReady};
+use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget, JobType, RebirthRequest, SetReturnPoint, SetReturnPointResult, WorldReset, WorldResetReady};
 use skrillax_packet::Packet;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -227,16 +228,16 @@ pub(crate) fn finish_return_point(
     }
 }
 
-fn city_route(
-    link: &silkroad_data::teleport::TeleportLink,
-    level: u8,
+/// Where this way ends, if the server offers it. Who may use it is up to `gate_refusal`.
+fn open_route(
+    link: &TeleportLink,
     max_level: u8,
     navmesh: &Navmesh,
     disabled_regions: &HashSet<u16>,
 ) -> Option<Position> {
     let source = WorldData::teleports().get(&link.source_id)?;
     let destination = WorldData::teleports().get(&link.target_id)?;
-    if !link.available(level, max_level)
+    if !link.in_service(max_level)
         || super::instance::separate_copy(link.target_id)
         || !source.active
         || !destination.active
@@ -257,8 +258,57 @@ pub(crate) fn has_city_route(
     disabled_regions: &HashSet<u16>,
 ) -> bool {
     WorldData::gate_links().iter().any(|link| {
-        link.source_id == source_id && city_route(link, level, max_level, navmesh, disabled_regions).is_some()
+        link.source_id == source_id
+            && link.fits_level(level)
+            && open_route(link, max_level, navmesh, disabled_regions).is_some()
     })
+}
+
+/// Codes of B05A. The client has a text for each of them (00CD8030).
+mod gate_codes {
+    /// "Invalid object".
+    pub(super) const NO_SUCH_WAY: u16 = 0;
+    /// "The object is too far."
+    pub(super) const TOO_FAR: u16 = 4;
+    pub(super) const NOT_ENOUGH_GOLD: u16 = 0x1C07;
+    /// "Cannot use a riverside ferry. Too far from the dock."
+    pub(super) const FERRY_TOO_FAR: u16 = 0x1C13;
+    pub(super) const NO_JOB_SUIT: u16 = 0x1C2E;
+    pub(super) const WRONG_JOB_SUIT: u16 = 0x1C2F;
+}
+
+/// The suit that opens the way into the temple of Egypt. The texts of the two buildings say
+/// "Only Merchants/Hunters may enter" and "Only Thieves may enter". The way out is free.
+fn suit_for(destination: &str) -> Option<JobType> {
+    match destination {
+        "GATE_TEMPLE_MERCHANT_HUNTER_GATE" => Some(JobType::Hunter),
+        "GATE_TEMPLE_THIEF_GATE" => Some(JobType::Thief),
+        _ => None,
+    }
+}
+
+struct Traveller {
+    level: u8,
+    gold: u64,
+    suit: Option<JobType>,
+    transport: bool,
+}
+
+/// Why this traveller cannot take an open way.
+fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Traveller) -> Option<u16> {
+    if !link.fits_level(traveller.level) {
+        Some(super::caves::LEVEL_TOO_LOW)
+    } else if needed.is_some() && traveller.suit.is_none() {
+        Some(gate_codes::NO_JOB_SUIT)
+    } else if needed.is_some() && traveller.suit != needed {
+        Some(gate_codes::WRONG_JOB_SUIT)
+    } else if traveller.transport && link.forbids_transport() {
+        Some(super::caves::WITH_TRANSPORT)
+    } else if traveller.gold < link.cost {
+        Some(gate_codes::NOT_ENOUGH_GOLD)
+    } else {
+        None
+    }
 }
 
 pub(crate) fn begin_gate_travel(
@@ -291,8 +341,8 @@ pub(crate) fn begin_gate_travel(
 
         // A successful request sets Loading in this same system. Exchange
         // admission requires Finished, so the fare cannot overlap a trade.
-        if inventory.busy() || keeper.is_some_and(super::companions::PetKeeper::has_cargo) {
-            client.send(GateTravelResult::Failure { code: 0x1C1C });
+        if inventory.busy() {
+            client.send(GateTravelResult::Failure { code: super::caves::BUSY });
             continue;
         }
         if let GateTravelTarget::City(gate) = request.input.target {
@@ -301,34 +351,51 @@ pub(crate) fn begin_gate_travel(
                 continue;
             }
         }
-        let selected_route = match request.input.target {
-            GateTravelTarget::City(destination_id) => target
+        let traveller = Traveller {
+            level: level.current_level(),
+            gold: gold.amount(),
+            suit: super::jobs::side_of(inventory),
+            transport: keeper.is_some_and(super::companions::PetKeeper::has_cargo),
+        };
+        let route = || {
+            let GateTravelTarget::City(destination_id) = request.input.target else {
+                return Err(gate_codes::NO_SUCH_WAY);
+            };
+            let (gate_position, gate, npc) = target
                 .filter(|selected| Some(selected.entity()) == lookup.get_entity_for_id(request.input.unique_id))
                 .and_then(|selected| gates.get(selected.entity()).ok())
-                .filter(|(gate_pos, ..)| position.gap_to(gate_pos) < MAX_TARGET_DISTANCE)
-                .and_then(|(_, gate, npc)| gate.map(|gate| gate.teleport_id).or_else(|| npc?.travel))
-                .and_then(|source| {
-                    WorldData::gate_links().iter().find_map(|link| {
-                        if link.source_id != source || u32::from(link.target_id) != destination_id
-                            || gold.amount() < link.cost
-                        {
-                            return None;
-                        }
-                        city_route(
-                            link,
-                            level.current_level(),
-                            settings.max_level,
-                            &navmesh,
-                            &settings.disabled_regions,
-                        )
-                        .map(|destination| (destination, link.cost))
-                    })
-                }),
-            _ => None,
+                .ok_or(gate_codes::NO_SUCH_WAY)?;
+            let source = gate
+                .map(|gate| gate.teleport_id)
+                .or_else(|| npc?.travel)
+                .ok_or(gate_codes::NO_SUCH_WAY)?;
+            if position.gap_to(gate_position) >= MAX_TARGET_DISTANCE {
+                return Err(if gate.is_some() { gate_codes::TOO_FAR } else { gate_codes::FERRY_TOO_FAR });
+            }
+            let (link, destination) = WorldData::gate_links()
+                .iter()
+                .filter(|link| link.source_id == source && u32::from(link.target_id) == destination_id)
+                .find_map(|link| {
+                    let place = open_route(link, settings.max_level, &navmesh, &settings.disabled_regions)?;
+                    Some((link, place))
+                })
+                .ok_or(gate_codes::NO_SUCH_WAY)?;
+            // Without the job system nobody can put on a suit.
+            let needed = WorldData::teleports()
+                .get(&link.target_id)
+                .filter(|_| settings.systems.jobs)
+                .and_then(|gate| suit_for(&gate.code));
+            match gate_refusal(link, needed, &traveller) {
+                Some(code) => Err(code),
+                None => Ok((destination, link.cost)),
+            }
         };
-        let Some((destination, fare)) = selected_route else {
-            client.send(GateTravelResult::Failure { code: 0x1C1C });
-            continue;
+        let (destination, fare) = match route() {
+            Ok(route) => route,
+            Err(code) => {
+                client.send(GateTravelResult::Failure { code });
+                continue;
+            },
         };
         if destination.position().region().is_dungeon() && riders.mounted(request.player) {
             client.send(GateTravelResult::Failure { code: super::caves::WHILE_RIDING });
@@ -396,10 +463,16 @@ pub(crate) fn begin_recovery(
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
     time: Res<Time<Real>>,
+    risen: Query<Entity, With<super::boosters::Risen>>,
     mut commands: Commands,
 ) {
     use super::revival::{Restore, RevivalEffect};
-    for (entity,req,answer) in requests.read().map(|r|(r.player,Some(&r.input),None))
+    for entity in &risen {
+        commands.entity(entity).try_remove::<super::boosters::Risen>();
+    }
+    // A paid scroll comes first. The other ways need no payment.
+    for (entity,req,answer) in risen.iter().map(|player|(player,None,None))
+        .chain(requests.read().map(|r|(r.player,Some(&r.input),None)))
         .chain(answers.read().filter(|r| r.owner == super::prompts::Owner::Revival).map(|r|(r.player,None,Some(r.input)))) {
         let Ok((client,mut player,health,level,position,mut visibility))=players.get_mut(entity) else{continue};
         if !health.is_dead() || player.character.state!=SpawningState::Finished {continue;}
@@ -408,6 +481,8 @@ pub(crate) fn begin_recovery(
             (req.mode == RebirthRequest::PRESENT_POINT, RevivalEffect { vitals: Restore(0,100,0,0), followup: None })
         }else if let Some(restore)=answer.and_then(|reply|offers.answer(entity,game_time.elapsed(),reply)){
             (true,restore)
+        }else if risen.contains(entity) && answer.is_none() {
+            (true,super::boosters::RISEN)
         }else{continue};
         let destination = if present {
             *position
@@ -595,6 +670,43 @@ mod tests {
     use crate::event::EntityDeath;
     use crate::sync::SynchronizationCollector;
     use silkroad_game_base::{BadStatusType, GlobalPosition};
+
+    /// Each reason has its own text in the client. The first one that applies is told.
+    #[test]
+    fn a_gate_tells_why_it_stays_shut() {
+        let link = |cost, restrictions: &[(i32, i32, i32)]| {
+            let mut rules = [(0, 0, 0); 5];
+            rules[..restrictions.len()].copy_from_slice(restrictions);
+            TeleportLink {
+                active: true, source_id: 1, target_id: 2, cost, division_level: 1, restrictions: rules, bind_method: 0, runtime_method: 0,
+            }
+        };
+        let (gate, ferry) = (link(5000, &[(1, 90, 999), (2, 0, 0)]), link(500, &[]));
+        let traveller = |level, gold, transport| Traveller { level, gold, suit: None, transport };
+        assert_eq!(gate_refusal(&gate, None, &traveller(90, 5000, false)), None);
+        assert_eq!(gate_refusal(&gate, None, &traveller(89, 0, true)), Some(0x1C15));
+        assert_eq!(gate_refusal(&gate, None, &traveller(90, 0, true)), Some(0x1C10));
+        assert_eq!(gate_refusal(&gate, None, &traveller(90, 4999, false)), Some(0x1C07));
+        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 500, true)), None);
+        assert_eq!(gate_refusal(&ferry, None, &traveller(1, 499, true)), Some(0x1C07));
+
+        let temple = link(0, &[(1, 105, 999), (2, 0, 0)]);
+        let sides = [("GATE_TEMPLE_MERCHANT_HUNTER_GATE", JobType::Hunter), ("GATE_TEMPLE_THIEF_GATE", JobType::Thief)];
+        for (code, side) in sides {
+            assert_eq!(suit_for(code), Some(side));
+            for (suit, answer) in [
+                (None, Some(0x1C2E)),
+                (Some(JobType::Hunter), (side != JobType::Hunter).then_some(0x1C2F)),
+                (Some(JobType::Thief), (side != JobType::Thief).then_some(0x1C2F)),
+            ] {
+                let who = Traveller { level: 105, gold: 0, suit, transport: false };
+                assert_eq!(gate_refusal(&temple, suit_for(code), &who), answer);
+            }
+        }
+        for code in ["GATE_DESERT_MERCHANT_HUNTER_GATE", "GATE_DESERT_THIEF_GATE", "GATE_CH"] {
+            assert_eq!(suit_for(code), None, "the way out and other gates ask for no suit");
+        }
+    }
 
     #[test]
     fn damage_over_time_waits_for_the_teleport_and_kills_normally_afterwards() {

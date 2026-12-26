@@ -97,6 +97,33 @@ fn verify(app: &mut App, e: Entity, gold: u64, durability: [u32; 2], history: us
     );
 }
 
+/// Only a scroll that was really paid lets the player rise.
+#[test]
+fn a_paid_resurrection_scroll_raises_the_player() {
+    use crate::game::boosters::{Reply, Risen};
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    for (outcome, rises) in [(Outcome::Saved, true), (Outcome::RolledBack, false)] {
+        let mut app = app();
+        let (bag, gold) = (fixture(), GoldPouch::new(0));
+        let draft = Draft::new(&bag, gold);
+        let entity = app.world_mut().spawn((bag, gold)).id();
+        let mut vitals = VitalWrites::default();
+        let write = ProgressionWrites::default().enqueue_wallet(&mut vitals, &tasks, 1, 11, async move { outcome }).unwrap();
+        let used = silkroad_protocol::inventory::ItemUseResponse::Success { slot: 17, remaining_amount: 2, type_id: [0; 4] };
+        let receipt = Receipt::Scroll(Reply::Rise { used });
+        app.world_mut().resource_mut::<Pending>().0.push(Order { entity, draft, receipt, write, discarding: false });
+        app.insert_resource(vitals);
+        let start = std::time::Instant::now();
+        while !app.world().resource::<Pending>().0.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            app.update();
+            std::thread::yield_now();
+        }
+        assert_eq!(app.world().entity(entity).contains::<Risen>(), rises);
+    }
+}
+
 #[test]
 fn merchant_holds_inventory_and_wallet_until_reconciliation_or_final_disconnect() {
     let runtime = Arc::new(Runtime::new().unwrap());

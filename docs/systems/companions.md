@@ -116,7 +116,7 @@ More about kits, cures and states:
 - Goods exist only in a transport. The merchant must sell goods to buy any. The price comes from the shop list of the server, the outfit is checked again, and goods, wallet and answer belong to one transaction.
 - Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged. They fall to the ground only when the transport is destroyed.
 - The outfit cannot be changed while a transport is out. If it is gone for another reason, the transport leaves.
-- Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. Stored goods hold nobody back who has no job, or while the switch `jobs` is off. A return after death is allowed, and the transport follows.
+- Return scrolls, reverse scrolls and the gates of towns are refused while a transport is out or while any stored transport carries goods. Stored goods hold nobody back who has no job, or while the switch `jobs` is off. A return after death is allowed, and the transport follows. So does a ferry, an airship or a tunnel, see [caves](caves.md#why-a-building-refuses).
 - A return scroll or recall that is still counting down ends when a transport appears.
 - A guild recall is refused with a transport or stored goods.
 - Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
@@ -298,7 +298,7 @@ For transports the switch `jobs` must be on too, which is the default:
 1. Buy a donkey scroll from a trade merchant. Check that the client shows it correctly before a new login. This is the least certain step.
 2. Wear a hunter outfit and use the scroll. The transport appears and follows. A second player sees the alias.
 3. Buy 5 goods, then 10 of the same kind. The slot shows 15 and the gold is right. Split the stack.
-4. Try a return scroll, a gate and taking off the outfit. All must fail.
+4. Try a return scroll, a town gate and taking off the outfit. All must fail. Then take a ferry with the donkey. Both arrive.
 5. Dismiss the transport and try the return scroll again. It must still fail.
 6. Walk to another trade merchant, summon and sell. Log in again and compare goods and gold.
 
