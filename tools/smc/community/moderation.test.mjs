@@ -98,3 +98,46 @@ test("trash sweeper starts immediately, repeats every minute and stops with the 
     t.mock.timers.tick(1);assert.equal(calls,2);
     stop();t.mock.timers.tick(60000);assert.equal(calls,2);
 });
+
+test("bug status is public, admin-controlled, audited and independent of locking",{skip:!url},async t=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    assert.match(new URL(url).pathname,/^\/(?:rr_|test_|qa_)/);
+    const pool=new pg.Pool({connectionString:url});
+    t.after(()=>pool.end());
+    const game=world(pool,1),reader={id:null,admin:false},admin={admin:true,id:null,username:"QA moderator"};
+    const report=await game.write("thread",reader,{board:"bugs",title:"Status test",body:"Details",bug_status:"Fixed"});
+    const other=await game.write("thread",reader,{board:"general",title:"Regular topic",body:"Details"});
+    const read=()=>game.read("topic",null,new URLSearchParams(report));
+    const change=(status,revision,extra={},actor=admin)=>game.write("moderate",actor,{...report,action:"status",status,revision,...extra});
+    const check=async status=>{
+        const row=await read();
+        assert.equal(row.bug_status,status);
+        const list=await game.read("topics",null,new URLSearchParams({board:"bugs"}));
+        assert.equal(list.find(t=>t.id===report.id).bug_status,status);
+        assert.equal(row.locked,false);
+    };
+    await check("Open");
+    await assert.rejects(change("Fixed",0,{},null),{status:401});
+    await assert.rejects(change("Fixed",0,{},reader),{status:403});
+    await assert.rejects(change("Fixed",0,other),{status:409});
+    await assert.rejects(change("Fixed",undefined),{status:409});
+    await assert.rejects(change("Unknown",0),{status:400});
+    await change("In Progress",0);await check("In Progress");
+    await assert.rejects(change("Closed",0),{status:409});
+    await change("Fixed",1);await check("Fixed");
+    await change("Closed",2);await check("Closed");
+    await game.write("reply",reader,{...report,body:"Still seeing this."});
+    const reply=(await read()).replies[0];
+    await assert.rejects(change("Open",0,{kind:"reply",id:reply.id}),{status:409});
+    await game.write("moderate",admin,{...report,action:"archive"});
+    await assert.rejects(change("Open",4),{status:409});
+    await game.write("moderate",admin,{...report,action:"restore"});
+    await check("Closed");
+    await change("Open",5);await check("Open");
+    await change("Open",6);
+    assert.equal((await read()).revision,6);
+    const {rows}=await pool.query("SELECT kind FROM road_admin_history WHERE subject=$1 AND operator_name=$2 AND kind LIKE 'Bug status%'",["Topic #"+report.id,admin.username]);
+    assert.equal(rows.length,4);
+    assert.ok(rows.some(x=>x.kind==="Bug status · In Progress → Fixed"));
+    for(const row of [report,other])await game.write("moderate",admin,{...row,action:"archive"});
+});

@@ -70,9 +70,21 @@ function ranked(rows,kind="level"){
       <div class="grow">${kind==="guilds"?guild(r):author(r)}<small>${kind==="guilds"?num(r.members)+" members · "+num(r.points)+" GP":'<span translate="no">'+e(r.motto||"")+'</span>'}</small></div>
       <span class="badge">${kind==="jobs"?"Job ":""}Lv. ${num(r.rank_level??r.level)}</span></div>`).join("")||'<p class="empty">No entries yet.</p>';
 }
+const bugStates=new Map([["Open","open"],["In Progress","progress"],["Fixed","fixed"],["Closed","closed"]]);
+function bugBadge(t){
+    if(t.board!=="bugs"||!bugStates.has(t.bug_status))return "";
+    return `<span class="bug-state bug-${bugStates.get(t.bug_status)}" translate="no">${e(translate(t.bug_status))}</span>`;
+}
+function bugControl(t){
+    if(!user?.admin||t.board!=="bugs")return "";
+    const options=Array.from(bugStates.keys(),state=>`<option value="${state}"${state===t.bug_status?" selected":""}>${state}</option>`).join("");
+    return `<div class="bug-control">${form("moderate",hidden("action","status")+hidden("kind","topic")+
+        hidden("id",t.id)+hidden("revision",t.revision)+
+        `<label>Report status<select name="status">${options}</select></label>`,"Update status")}</div>`;
+}
 function discussions(rows){
-    return rows.map(t=>`<div class="line">${face(t)}<div class="grow"><strong>${link((t.pinned?"Pinned · ":"")+t.title,"#topic/"+t.id)}</strong>
-       <small>${e(translate(boards[t.board]))} · ${player(t)} · ${when(t.bumped)}</small></div><span class="badge">${t.locked?"Closed":num(t.replies)+(" "+translate(t.replies===1?"reply":"replies"))}</span></div>`).join("")||
+    return rows.map(t=>`<div class="line">${face(t)}<div class="grow"><div class="thread-title"><strong>${link((t.pinned?"Pinned · ":"")+t.title,"#topic/"+t.id)}</strong>${bugBadge(t)}</div>
+       <small>${e(translate(boards[t.board]))} · ${player(t)} · ${when(t.bumped)}</small></div><span class="badge">${t.locked?(t.board==="bugs"?"Locked":"Closed"):num(t.replies)+(" "+translate(t.replies===1?"reply":"replies"))}</span></div>`).join("")||
         '<p class="empty">No discussions here yet.</p>';
 }
 const excerpt=s=>e(s.replace(/^#{1,6} +|^> +/gm,"").replace(/\*\*|\x60/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1"));
@@ -190,8 +202,8 @@ async function topic(id,page=0,review=false){
     const t=await api("topic?id="+Number(id)+"&page="+page+(review?"&review=1":""));
     const content=(v,kind)=>`<div class="spread">${signature(v)}<small>${when(v.created)}${v.edited_at?" · "+e(message("Edited by staff {0}",when(v.edited_at))):""}</small></div>
         <div class="prose">${v.html}</div>${review?"":modTools(v,kind)}`;
-    return `<section class="compact">${link("← "+boards[t.board],"#forum/"+t.board)}${moderationBar()}<article class="card panelgap"><h1 class="post">${e(t.title)}</h1>
-        ${content(t,"topic")}
+    return `<section class="compact">${link("← "+boards[t.board],"#forum/"+t.board)}${moderationBar()}<article class="card panelgap"><h1 class="post">${e(t.title)}${bugBadge(t)}</h1>
+        ${content(t,"topic")}${review?"":bugControl(t)}
         ${t.replies.slice(0,20).map(r=>`<div class="comment">${content(r,"reply")}</div>`).join("")}
         ${pager((review?"#review/":"#topic/")+t.id,page,t.replies.length>20)}
         ${review||t.locked?"This discussion is closed.":user?form("reply",hidden("id",t.id)+postBox,"Add reply"):link("Sign in to reply","#login")}</article></section>`;
