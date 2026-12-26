@@ -33,7 +33,7 @@ The [local server console](tools/smc/README.md#local-windows-server) shows servi
 
 Remote Rust sign-in now uses the [HTTPS launcher service](docs/launcher-service.md#remote-sign-in). Deploy the service and allow `POST /v1/login` through the HTTPS proxy before distributing the new client. No new migration is required for login or cooldowns. Existing official clients keep their native login path.
 
-HP, MP and Vigor each have a separate cooldown. The item consumed sets the timer for its whole group, even if the player switches stacks. See [cooldown durations, status effects and test cases](docs/auto-potion.md#recovery-item-cooldowns).
+HP, MP and Vigor each have a separate cooldown. The item consumed sets the timer for its whole group, even if the player switches stacks. See [scaled recovery, instant grains, cooldowns and test cases](docs/auto-potion.md#recovery-amounts).
 
 The [roadmap](ROADMAP.md#current-progress) tracks open live checks for repairs, player exchange, riding and alchemy. The Rust alchemy window is still pending.
 
