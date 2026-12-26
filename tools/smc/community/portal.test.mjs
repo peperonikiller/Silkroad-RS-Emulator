@@ -141,6 +141,7 @@ test("native release serves only indexed archive entries of the correct length",
         assert.equal((await fetch(base+name)).status,404);
     }
     const url=base+"media.pk2/news.txt";
+    assert.equal((await (await fetch(base+"media/news.txt")).arrayBuffer()).byteLength,20);
     assert.equal((await (await fetch(url)).arrayBuffer()).byteLength,20);
     writeFileSync(file,Buffer.alloc(19));
     assert.equal((await fetch(url)).status,404);

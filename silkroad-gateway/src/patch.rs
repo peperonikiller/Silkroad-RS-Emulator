@@ -75,10 +75,15 @@ fn release(config: &PatchConfig) -> Option<Vec<PatchFile>> {
             return None;
         }
         let (folder, name) = path.rsplit_once('/')?;
+        // 1.696 CDNDownloadMgr indexes open containers by their logical
+        // stem (media), not their physical filename (Media.pk2).
+        let (archive, subdir) = folder.split_once('/').unwrap_or((folder, ""));
+        let stem = archive.strip_suffix(".pk2")?;
+        let logical = if subdir.is_empty() { stem.into() } else { format!("{stem}/{subdir}") };
         files.push(PatchFile::new(
             i as u32 + 1,
             name.into(),
-            folder.replace('/', "\\"),
+            logical.replace('/', "\\"),
             size,
             true,
         ));
@@ -96,6 +101,13 @@ impl Patcher {
     }
     pub(crate) fn allow_all() -> Self {
         Self(None)
+    }
+
+    pub(crate) fn for_peer(&self, peer: std::net::IpAddr, module: &str, version: u32) -> PatchInformation {
+        if self.0.as_ref().is_some_and(|(cfg, _)| cfg.loopback_only) && !peer.to_canonical().is_loopback() {
+            return PatchInformation::UpToDate;
+        }
+        self.get_patch_information(module, version)
     }
 
     pub fn get_patch_information(&self, module: &str, version: u32) -> PatchInformation {
@@ -133,6 +145,7 @@ mod tests {
             dir: dir.to_str().unwrap().into(),
             expected_client_version: 697,
             minimum_client_version: 695,
+            loopback_only: true,
         };
         fs::write(root.join("index.txt"), "21 media.pk2/ui/news.txt\n").unwrap();
         assert!(release(&cfg).is_none());
@@ -145,8 +158,10 @@ mod tests {
         else {
             panic!()
         };
+        assert!(matches!(patcher.for_peer("192.0.2.1".parse().unwrap(), "SR_Client", 696), PatchInformation::UpToDate));
+        assert!(matches!(patcher.for_peer("127.0.0.1".parse().unwrap(), "SR_Client", 696), PatchInformation::RequiresUpdate { .. }));
         assert_eq!(host, "https://example.org/community/patch/697");
-        assert_eq!(files[0].file_path, r"media.pk2\ui");
+        assert_eq!(files[0].file_path, r"media\ui");
         assert_eq!(files[0].filename, "news.txt");
         assert!(files[0].in_pk2);
         assert!(matches!(

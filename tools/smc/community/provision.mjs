@@ -47,6 +47,8 @@ try{
             GRANT SELECT(id,name,level,points,server_id) ON local_guild TO rusty_website;
             GRANT SELECT(guild_id,character_id) ON local_guild_member TO rusty_website;
             GRANT SELECT(character_id,server_id,level,exp) ON character_jobs TO rusty_website`);
+        if((await db.query("SELECT to_regclass('public.silk_wallet') AS wallet")).rows[0].wallet)
+            await db.query(readFileSync(new URL("./silk.sql",import.meta.url),"utf8"));
         writeFileSync(target,encrypted,{flag:"wx",mode:0o600});
         wrote=true;
     });

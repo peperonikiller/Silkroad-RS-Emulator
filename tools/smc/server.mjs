@@ -222,7 +222,12 @@ const server = createServer(async (request, response) => {
         if (!viaHttps && authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
             return reply(response, 403, { error: "Invalid host" });
         }
-        if ((request.headers.origin !== undefined || (community && request.method !== "GET"))
+        // The embedded game browser can omit Origin on form submits. Only
+        // the dedicated HTTPS checkout accepts this, with its own paired
+        // cookie and one-use order nonce. A supplied Origin must still match.
+        const nativeForm = viaHttps && request.method === "POST" && request.url === "/community/game-shop"
+            && request.headers.origin === undefined && !request.headers["sec-fetch-site"];
+        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET"))
             && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }

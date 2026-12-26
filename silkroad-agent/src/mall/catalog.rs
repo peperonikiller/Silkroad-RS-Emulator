@@ -1,0 +1,173 @@
+use crate::{ext::DbPool, game::attendance::rewards::rows, server_plugin::ServerId, tasks::TaskCreator};
+use bevy::prelude::*;
+use pk2_sync::sync::Pk2;
+use serde::Serialize;
+use silkroad_data::{datamap::DataMap, itemdata::RefItemData, FileError};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Seek},
+    sync::OnceLock,
+};
+
+#[derive(Serialize)]
+struct Offer {
+    package_id: i32,
+    tab: String,
+    title: String,
+    code: String,
+    ref_id: i32,
+    amount: i32,
+    premium: bool,
+    price: i32,
+}
+static CATALOG: OnceLock<Vec<Offer>> = OnceLock::new();
+
+fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<Vec<Offer>, FileError> {
+    let mut tabs = BTreeMap::new();
+    rows(media, "refshoptab.txt", |r| {
+        if let Some(&tab) = r.get(3) {
+            if tab.starts_with("MALL_") || tab.starts_with("PRE_MALL_") {
+                tabs.insert(tab.to_owned(), tab.starts_with("PRE_"));
+            }
+        }
+    })?;
+    let mut goods = BTreeMap::new();
+    rows(media, "refshopgoods.txt", |r| {
+        if let [_, _, tab, key, ..] = r {
+            if let Some(&premium) = tabs.get(*tab) {
+                goods.insert(key.to_string(), (tab.to_string(), premium));
+            }
+        }
+    })?;
+    let mut prices = BTreeMap::new();
+    rows(media, "refpricepolicyofitem.txt", |r| {
+        if let [_, _, key, currency, _, cost, ..] = r {
+            if let Some((_, premium)) = goods.get(*key) {
+                if *currency == if *premium { "2048" } else { "2" } {
+                    let price = cost.parse::<i32>().ok().filter(|n| *n > 0);
+                    prices.entry(key.to_string()).and_modify(|v| *v = None).or_insert(price);
+                }
+            }
+        }
+    })?;
+    let mut contents = BTreeMap::new();
+    rows(media, "refscrapofpackageitem.txt", |r| {
+        if let [_, _, key, code, "0", "0", units, ..] = r {
+            let item = items.find_code(code).filter(|x| x.common.service);
+            let single = item
+                .zip(units.parse::<u16>().ok())
+                .map(|(x, n)| (x.common.ref_id, code.to_string(), n.max(1)));
+            contents
+                .entry(key.to_string())
+                .and_modify(|v| *v = None)
+                .or_insert(single);
+        } else if let Some(&key) = r.get(2) {
+            contents.insert(key.to_string(), None);
+        }
+    })?;
+    let mut names = BTreeMap::new();
+    for table in ["textdata_object.txt", "textdata_equip&skill.txt", "textuisystem.txt"] {
+        rows(media, table, |r| {
+            if let (Some(&key), Some(&label)) = (
+                r.get(2),
+                [9, 13, 14]
+                    .into_iter()
+                    .filter_map(|i| r.get(i))
+                    .find(|s| !s.is_empty() && **s != "0"),
+            ) {
+                names.insert(key.to_owned(), label.to_owned());
+            }
+        })?;
+    }
+    let mut result = vec![];
+    rows(media, "refpackageitem.txt", |r| {
+        let [_, _, id, key, _, _, name, ..] = r else { return };
+        let Some((tab, premium)) = goods.get(*key) else { return };
+        let Some(Some(&price)) = prices.get(*key).map(Option::as_ref) else {
+            return;
+        };
+        let Some(Some((reference, code, n))) = contents.get(*key) else {
+            return;
+        };
+        let Ok(package_id) = id.parse::<i32>() else { return };
+        let title = names
+            .get(*name)
+            .cloned()
+            .unwrap_or_else(|| code.trim_start_matches("ITEM_").replace('_', " "));
+        result.push(Offer {
+            package_id,
+            tab: tab.clone(),
+            title,
+            code: code.clone(),
+            ref_id: *reference as i32,
+            amount: i32::from(*n),
+            premium: *premium,
+            price,
+        });
+    })?;
+    Ok(result)
+}
+pub(crate) fn load(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) {
+    match read(media, items) {
+        Ok(offers) => {
+            info!(count = offers.len(), "Read Silk shop listings");
+            let _ = CATALOG.set(offers);
+        },
+        Err(err) => warn!(%err,"Unable to load Silk shop listings"),
+    }
+}
+
+async fn sync(db: &sqlx::PgPool, server: i32, offers: &[Offer]) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    sqlx::query("DELETE FROM silk_catalog WHERE server_id=$1")
+        .bind(server)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO silk_catalog SELECT $1,p.* FROM jsonb_to_recordset($2::jsonb) AS p(package_id integer,tab text,title text,code text,ref_id integer,amount integer,premium boolean,price integer)")
+ .bind(server).bind(serde_json::to_string(offers).expect("plain scalar fields")).execute(&mut *tx).await?;
+    tx.commit().await
+}
+pub(super) fn publish(db: Res<DbPool>, server: Res<ServerId>, tasks: Res<TaskCreator>) {
+    let pool = sqlx::PgPool::clone(&db);
+    let id = i32::from(server.0);
+    tasks.spawn(async move {
+        if let Err(e) = sync(&pool, id, CATALOG.get().map_or(&[], Vec::as_slice)).await {
+            warn!(%e,"Silk catalog sync failed");
+        }
+    });
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "1.696 Media and disposable test DB"]
+    fn local_catalog() {
+        let pk = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+            crate::world::BLOWFISH_KEY,
+        )
+        .unwrap();
+        let items = crate::world::packed_test_items();
+        let table = read(&pk, items).unwrap();
+        println!(
+            "rows {} premium {}",
+            table.len(),
+            table.iter().filter(|v| v.premium).count()
+        );
+        assert_eq!(table.len(), 837);
+        assert_eq!(table.iter().filter(|v| v.premium).count(), 415);
+        assert!(table.iter().all(|v| v.price > 0
+            && v.amount > 0
+            && v.amount <= i32::from(items.find_code(&v.code).unwrap().max_stack_size.max(1))));
+        if let Ok(url) = std::env::var("SILKROAD_MALL_TEST_DATABASE") {
+            tokio::runtime::Runtime::new().unwrap().block_on(async {
+                let pool = sqlx::PgPool::connect(&url).await.unwrap();
+                let server: i32 = sqlx::query_scalar("SELECT min(id)::integer FROM servers")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                sync(&pool, server, &table).await.unwrap();
+            });
+        }
+    }
+}

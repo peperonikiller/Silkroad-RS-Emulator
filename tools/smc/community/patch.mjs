@@ -4,7 +4,9 @@ import {pipeline} from "node:stream/promises";
 
 // A URL can only name a published archive entry, never a local loose file or index.
 export async function download(root,path,res){
-    const [,version,name]=/^\/community\/patch\/([1-9]\d{0,9})\/((?:media|data|map|music|particles)\.pk2(?:\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+)$/.exec(path)||[];
+    const [,version,wirePath]=/^\/community\/patch\/([1-9]\d{0,9})\/((?:media|data|map|music|particles)(?:\.pk2)?(?:\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+)$/.exec(path)||[];
+    // The native CDN sends logical mount names, the immutable index uses disk names.
+    const name=wirePath?.replace(/^([a-z]+)\//,"$1.pk2/");
     if(!version || name.length>180 || name.split("/").some(p=>p.endsWith(".")))return false;
     const dir=resolve(root,"launcher-patches",version);
     let handle;
@@ -22,6 +24,7 @@ export async function download(root,path,res){
             "Cache-Control":"public, max-age=86400, immutable","X-Content-Type-Options":"nosniff",
             "Content-Security-Policy":"default-src 'none'; sandbox","Content-Disposition":"attachment"});
         await pipeline(handle.createReadStream(),res);
+        console.info("Native archive entry served",version,name,stat.size);
         return true;
     }catch{
         return res.headersSent;

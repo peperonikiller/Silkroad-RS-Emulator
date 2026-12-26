@@ -59,3 +59,11 @@ h2,.rank.top{color:var(--gold)}
 .crop:active{cursor:grabbing}.release code{display:block;color:var(--gold);overflow-wrap:anywhere}.release p{margin-top:18px}
 @media(max-width:760px){.hero:before{background-position:68% center;opacity:.63}.hero p{color:white;text-shadow:0 1px 6px black}nav{justify-content:flex-start}.hero:after{opacity:.3}.roster .card{padding:14px}}
 @media(prefers-reduced-motion:reduce){.hero:after,.idle{animation:none}}
+
+.shopGrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));margin:20px 0}
+.shopGrid article{display:flex;flex-direction:column;overflow-wrap:anywhere}
+.shopGrid article[hidden]{display:none}
+.shopGrid h2{font-size:21px;line-height:1.25;margin:.45em 0}
+.shopGrid form{margin-top:auto;padding-top:14px}
+.shopGrid small{font-size:11px;letter-spacing:.04em}
+#shopTab,#shopFilter{width:100%;min-width:0}

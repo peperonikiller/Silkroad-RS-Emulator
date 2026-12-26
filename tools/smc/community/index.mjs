@@ -1,3 +1,5 @@
+import {gameShop} from "./game-shop.mjs";
+import {store} from "./mall.mjs";
 import {extras,markdown} from "./extras.mjs";
 import {download} from "./patch.mjs";
 import pg from "pg";
@@ -23,6 +25,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     if(!role || role.elevated)throw Error("Website requires restricted database permissions");
     const mail=mailAdapter||brevo(dir,"https://"+host);
     const users=accounts(pool,mail);
+    const mall=store(pool,settings.server);
     const extra=extras({pool,server:settings.server,dir,root,agent});
     const game=world(pool,settings.server,observe,agent);
     let faces;
@@ -46,6 +49,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         if(!limits.has(key)||limits.get(key).until<=now)limits.set(key,{until:now+ms,count:0});
         requireThat(++limits.get(key).count<=n,"Please slow down and try again later.",429);
     }
+    const native=gameShop(host,limit);
     const escape=s=>s.replace(/[&<>"']/g,ch=>"&#"+ch.charCodeAt(0)+";");
     async function panel(res){
         const {rows:[cover]}=await pool.query("SELECT n.id,n.title FROM news n JOIN road_launcher_art a ON n.id=a.id WHERE n.visible ORDER BY n.date DESC,n.id DESC LIMIT 1");
@@ -75,6 +79,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         if(!posted){
             if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
+            if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
             if(path==="downloads")return extra.releases();
             if(path==="notices")return extra.notices(u);
             if(path==="notice-art")return extra.art(Number(query.get("id")),!!u?.admin);
@@ -94,6 +99,12 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
+        if(path==="game-link"&&secure)return native.pair(u,b.code,users.gameApproval(req,secure));
+        if(path==="mall"||path==="silk"){
+            requireThat(u,"Sign in first.",401);
+            limit("silk:"+u.id,30);
+            return mall.apply(u,b,path==="silk");
+        }
         if(["login","signup","reset","password"].includes(path)){
             limit("hash:"+ip,12);
             limit("global:hash",50);
@@ -131,7 +142,13 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             const [path,qs]=req.url.split("?");
             if(!assets.has(path)&&!path.startsWith("/community/"))return false;
             try{
-                if(req.method==="GET" && path==="/community/download"){
+                if(req.method==="GET" && path==="/community/gameMallGate.asp"){
+                    limit("mallGate",300);
+                    requireThat(secure,"Use HTTPS.",403);
+                    await mall.gate(new URLSearchParams(qs),res,native);
+                }else if(path==="/community/game-shop"&&secure){
+                    await native.handle(req,res,new URLSearchParams(qs),mall);
+                }else if(req.method==="GET" && path==="/community/download"){
                     await extra.send(new URLSearchParams(qs).get("file"),res);
                 }else if(req.method==="GET" && path.startsWith("/community/patch/")){
                     if(!await download(root,path,res))reply(res,404,{error:"File unavailable."});

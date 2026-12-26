@@ -217,10 +217,10 @@ async function render(){
     let [page,a,b]=(location.hash.slice(1)||"home").split("/");
     try{
         ({user,mail,local}=await api("me"));
-        if(!user&&["account","security","new","notices","sender","verify","player","guild"].includes(page))page="login";
+        if(!user&&["account","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         access(page);
-        const handlers={notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
+        const handlers={mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=view;badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
@@ -236,6 +236,19 @@ document.addEventListener("submit",async ev=>{
     if(button.disabled)return;
     button.disabled=true;error.textContent="";
     try{
+        if(action==="game-link"){
+            if(!confirm("Allow Silk purchases for 10 minutes on the F10 screen showing "+b.code+"? Only approve a code you see in your own game."))return;
+            await api(action,b);f.reset();toast("Approved. Click Refresh inside F10.");return;
+        }
+        if(action==="silk"||action==="mall"){
+            const premium=b.currency==="premium"||b.op==="rate",amount=Number(b.units),cost=num(amount)+(premium?" Premium":" Normal")+" Silk";
+            const prompt=b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
+                "Spend "+cost+" on "+f.closest("article").querySelector("h2").textContent+" for "+user.username+"?";
+            if(!confirm(prompt))return;
+            await api(action,{...b,units:amount,premium,id:Number(b.id),ref:Number(b.ref)});
+            toast(action==="mall"?"Purchased. Open the Item Chest in game.":"Silk settings saved.");
+            await render();return;
+        }
         if(action==="notices"){
             const canvas=f.querySelector("canvas");delete b.cover;b.id=Number(b.id);b.clear=!!b.clear;b.visible=!!b.visible;
             if(canvas.dataset.loaded)b.crop=cropPixels(canvas);
@@ -256,7 +269,7 @@ document.addEventListener("submit",async ev=>{
             await api("sender",b);toast(b.action==="test"?"Check your inbox for a setup code.":"Delivery enabled. Confirm your own email from Account.");render();return;
         }
         const data=await api(action==="link"?"signup":action,b);
-        if(action==="login" && (location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
         else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
@@ -382,4 +395,48 @@ document.addEventListener("change",async ev=>{
         if(img.width<400||img.height<300){img.close();throw Error("Image must be at least 400 × 300 pixels.")}
         canvas.hidden=false;loadCrop(canvas,img);
     }catch(err){f.value="";toast(err.message)}finally{save.disabled=false}
+});
+
+async function silk(){
+    const w=await api("silk");
+    const amt=(label,min,init="")=>input(label,"units","number",'min="'+min+'" max="1000000" step="1" value="'+init+'"');
+    return heading("Silk management","Administration",btn("Admin portal","/admin"))+`<div class="columns">
+    <article class="card"><h2>Grant Silk</h2><p>The balance belongs to every character on this account.</p>
+    ${form("silk",hidden("op","grant")+hidden("request",crypto.randomUUID())+
+    input("Exact character name","target","text",'maxlength="40" autocomplete="off"')+
+    '<label>Currency<select name="currency"><option value="normal">Normal Silk</option><option value="premium">Premium Silk</option></select></label>'+
+    amt("Amount",1),"Review grant")}</article>
+    <article class="card"><h2>Online rewards</h2><p>Accounts earn Premium Silk every 60 minutes in the world. Progress carries across logins. Set zero to pause.</p>
+    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+amt("Premium Silk per hour",0,w.hourly),"Save hourly rate")}</article></div>`;
+}
+async function mall(currency="normal",category="all"){
+    const w=await api("mall");
+    const premium=currency==="premium",kind=premium?"Premium":"Normal";
+    const offers=w.offers.filter(o=>o.premium===premium);
+    const categories=[...new Set(offers.map(o=>o.tab))];
+    const label=key=>key.replace(/^(PRE_)?MALL_/,"").replaceAll("_"," ").toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+    const href="#mall/"+(premium?"premium":"normal")+"/";
+    const tab=categories.includes(category)?category:"all";
+    return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
+    <section class="card"><div class="spread"><div class="buttons">
+    ${btn(num(w.normal)+" Normal Silk","#mall/normal",!premium)}${btn(num(w.premium)+" Premium Silk","#mall/premium",premium)}</div>
+    <small>${w.hourly?num(w.hourly)+" Premium Silk / hour · "+Math.floor(w.seconds/60)+" of 60 minutes":"Hourly rewards paused"}</small></div>
+    <details><summary>Connect your in-game F10 shop</summary>
+    <p>Only enter a code from your own game. Approval enables purchases for 10 minutes. Sign out to end access sooner.</p>
+    ${form("game-link",input("8-digit code from F10","code","text",'pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="off"'),"Approve F10")}</details>
+    <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
+    <div class="spread"><label class="grow">Browse ${kind} Silk<select id="shopTab"><option value="${href}all">All categories</option>
+    ${categories.map(t=>'<option value="'+e(href+t)+'" '+(tab===t?'selected':'')+'>'+e(label(t))+'</option>').join("")}</select></label>
+    <label class="grow">Search within category<input id="shopFilter" type="search" placeholder="Item name or code"></label></div></section>
+    <div class="shopGrid">${offers.filter(o=>tab==="all"||o.tab===tab).map(o=>`<article class="card" data-product="${e(o.title+" "+o.code)}">
+    <small>${e(label(o.tab))}</small><h2>${e(o.title)}${o.amount>1?" × "+num(o.amount):""}</h2>
+    <small>${e(o.code)}</small>
+    ${form("mall",hidden("op","purchase")+hidden("request",crypto.randomUUID())+hidden("id",o.id)+hidden("ref",o.ref)+
+      hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+kind+" Silk")}</article>`).join("")||'<p>No active offers.</p>'}</div>`;
+}
+document.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
+document.addEventListener("input",ev=>{
+    if(ev.target.id!=="shopFilter")return;
+    const term=ev.target.value.trim().toLowerCase();
+    for(const card of document.querySelectorAll("[data-product]"))card.hidden=!card.dataset.product.toLowerCase().includes(term);
 });

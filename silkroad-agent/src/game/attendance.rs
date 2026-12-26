@@ -11,7 +11,7 @@ use silkroad_protocol::item_chest::{ItemChestNotify, ITEM_CHEST_SOURCE_EVENT};
 use silkroad_protocol::spawn::AttendanceEventEntry;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
-mod rewards;
+pub(crate) mod rewards;
 pub(crate) use rewards::load;
 use rewards::{Rotation, DAYS};
 
