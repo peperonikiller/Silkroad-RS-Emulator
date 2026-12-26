@@ -4,6 +4,8 @@ GuildTest's session in `logs/agent-hwan.err` on 2026-12-21 UTC showed skill 951 
 
 The client handler at 0xDB6800 treats the second byte of B074 as pending action count and releases input for values below two. The previous MP rejection sent B074 with payload `02 04`. The new rejection path sends B070 with `02 04 30` for the insufficient MP message followed by B074 with `02 00` to release input. The Rust client also handles the failure. See the protocol test `rejected_cast_reports_reason_and_releases_action`.
 
+B074 does not end the wait animation of a skill. Only B071 does, see "When a curse lands" in [skill-parity.md](skill-parity.md).
+
 ## Live check still needed
 
 1. Sign in through Play Local Silkroad. Select a live monster within range with arrows equipped.

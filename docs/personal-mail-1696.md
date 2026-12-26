@@ -28,7 +28,7 @@ Both dates of a header are packed like the server time in `3013`: year since 200
 
 ## Guild mail
 
-In Community > Mail, choose Guild mail and enter comma-separated character names. The agent accepts kind 2 for named members of the sender's guild. It normalizes duplicate names and checks current membership in the same transaction as delivery. It does not implicitly broadcast. The Rust input currently holds 56 UTF-16 units for guild names combined. Failed recipients remain in the draft after partial success. Kind 3 (union) is unsupported.
+In Community > Mail, choose Guild mail and enter comma-separated character names. The agent accepts kind 2 for named members of the sender's guild. It normalizes duplicate names and checks current membership in the same transaction as delivery. It does not implicitly broadcast. The Rust input currently holds 56 UTF-16 units for guild names combined. Failed recipients remain in the draft after partial success. The guild needs level 3 (`SRO_GGW_GDG_PAPER`), otherwise the letter is refused with the general code. This rule is off while `guild-extras` is off, because no guild can rise then. Kind 3 (union) is unsupported.
 
 ## Server-issued items
 

@@ -18,7 +18,23 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 const MAX_FRIENDS: usize = 50;
 const MAX_GROUPS: i64 = 10;
+const ANSWER_TIME: Duration = Duration::from_secs(30);
+/// The client has no text for this one. It is for requests that its window
+/// does not offer.
 const INVALID: u16 = 0x641f;
+
+/// Reasons why a friend request fails (00CDA1F2). The group functions have
+/// their own codes from 6418 on.
+mod refusal {
+    pub const OWN_LIST_FULL: u16 = 0x6408;
+    pub const ALREADY_FRIENDS: u16 = 0x6409;
+    pub const NO_ANSWER: u16 = 0x640a;
+    /// Carries a kind and a name.
+    pub const REFUSED: u16 = 0x640b;
+    pub const NOT_HERE: u16 = 0x640d;
+    pub const ALREADY_ASKED: u16 = 0x640e;
+    pub const THEIR_LIST_FULL: u16 = 0x640f;
+}
 
 #[derive(Clone, Debug)]
 enum Op {
@@ -107,7 +123,7 @@ async fn run(pool: &PgPool, server: u16, owner: u32, op: &Op) -> Result<Outcome,
         },
         Op::Link(_) => {
             if people.len() != 2 {
-                return Ok(Outcome::Failed(INVALID));
+                return Ok(Outcome::Failed(refusal::NOT_HERE));
             }
             for (a, b) in [(id, other), (other, id)] {
                 let count: i64 =
@@ -116,7 +132,8 @@ async fn run(pool: &PgPool, server: u16, owner: u32, op: &Op) -> Result<Outcome,
                         .fetch_one(&mut *tx)
                         .await?;
                 if count >= MAX_FRIENDS as i64 {
-                    return Ok(Outcome::Failed(INVALID));
+                    let full = if a == id { refusal::OWN_LIST_FULL } else { refusal::THEIR_LIST_FULL };
+                    return Ok(Outcome::Failed(full));
                 }
                 if sqlx::query(
                     "INSERT INTO friends (character_id,friend_id,status) VALUES ($1,$2,'ACCEPTED')
@@ -130,7 +147,7 @@ async fn run(pool: &PgPool, server: u16, owner: u32, op: &Op) -> Result<Outcome,
                 .rows_affected()
                     != 1
                 {
-                    return Ok(Outcome::Failed(INVALID));
+                    return Ok(Outcome::Failed(refusal::ALREADY_FRIENDS));
                 }
             }
             let entry = |i: usize| {
@@ -281,17 +298,55 @@ impl Directory {
             if let Some(client) = self.client(players, recipient) {
                 let name = self.sessions.get(&other).map(|s| s.name.clone()).unwrap_or_default();
                 client.send(AddFriendReply::Failure {
-                    reason: 0x640b,
+                    reason: refusal::REFUSED,
                     refusal: Some(FriendRefusal { kind, name }),
                 });
             }
         }
     }
+    /// The time is over. Only kind 2 of a refusal closes the question (00DC52B8) of
+    /// the invited player, so that side still gets one.
+    fn unanswered(&self, players: &Players, invite: &Invitation) {
+        if let Some(client) = self.client(players, invite.from) {
+            client.send(AddFriendReply::Failure { reason: refusal::NO_ANSWER, refusal: None });
+        }
+        if let Some(client) = self.client(players, invite.to) {
+            let name = self.sessions.get(&invite.from).map(|s| s.name.clone()).unwrap_or_default();
+            client.send(AddFriendReply::Failure {
+                reason: refusal::REFUSED,
+                refusal: Some(FriendRefusal { kind: 2, name }),
+            });
+        }
+    }
+    /// The other player and its client, or the reason why it cannot be asked.
+    fn askable<'a>(&self, players: &'a Players, id: u32, name: &str) -> Result<(u32, &'a Client), u16> {
+        let me = &self.sessions[&id];
+        let target = self.sessions.iter().find(|(_, s)| s.name.eq_ignore_ascii_case(name.trim()));
+        let Some((&to, other)) = target.filter(|(to, _)| **to != id) else { return Err(refusal::NOT_HERE) };
+        if me.friends.contains(&to) {
+            return Err(refusal::ALREADY_FRIENDS);
+        }
+        if me.friends.len() >= MAX_FRIENDS {
+            return Err(refusal::OWN_LIST_FULL);
+        }
+        if other.friends.len() >= MAX_FRIENDS {
+            return Err(refusal::THEIR_LIST_FULL);
+        }
+        // One open question for each player, asked or asking.
+        if self.requests.iter().any(|r| [r.from, r.to].iter().any(|x| *x == id || *x == to)) {
+            return Err(refusal::ALREADY_ASKED);
+        }
+        let ready = me.ready && other.ready;
+        self.client(players, to).filter(|_| ready).map(|peer| (to, peer)).ok_or(refusal::NOT_HERE)
+    }
     fn expire(&mut self, players: &Players, now: Duration) {
         let mut index = 0;
         while index < self.requests.len() {
             let r = &self.requests[index];
-            if r.expires <= now || !self.sessions.contains_key(&r.from) || !self.sessions.contains_key(&r.to) {
+            if r.expires <= now && self.sessions.contains_key(&r.from) && self.sessions.contains_key(&r.to) {
+                let request = self.requests.swap_remove(index);
+                self.unanswered(players, &request);
+            } else if !self.sessions.contains_key(&r.from) || !self.sessions.contains_key(&r.to) {
                 self.refuse(players, r, 2);
                 self.requests.swap_remove(index);
             } else {
@@ -326,41 +381,19 @@ impl Directory {
         }
         let op = match cmd {
             FriendCommand::Add(AddFriend { name }) => {
-                let target = self
-                    .sessions
-                    .iter()
-                    .find(|(_, s)| s.name.eq_ignore_ascii_case(name.trim()));
-                if let Some((to, peer)) = target.and_then(|(&to, other)| {
-                    (me.ready
-                        && other.ready
-                        && to != id
-                        && !me.friends.contains(&to)
-                        && me.friends.len() < MAX_FRIENDS
-                        && other.friends.len() < MAX_FRIENDS
-                        && !self
-                            .requests
-                            .iter()
-                            .any(|r| [r.from, r.to].iter().any(|x| *x == id || *x == to)))
-                    .then(|| self.client(players, to).map(|peer| (to, peer)))
-                    .flatten()
-                }) {
-                    self.next = self.next.wrapping_add(1).max(1);
-                    self.requests.push(Invitation {
-                        from: id,
-                        to,
-                        request: self.next,
-                        expires: now + Duration::from_secs(30),
-                    });
-                    peer.send(FriendInvite {
-                        request: self.next,
-                        sender: id,
-                        name: me.name.clone(),
-                    });
-                } else {
-                    client.send(AddFriendReply::Failure {
-                        reason: INVALID,
-                        refusal: None,
-                    });
+                match self.askable(players, id, name) {
+                    Ok((to, peer)) => {
+                        self.next = self.next.wrapping_add(1).max(1);
+                        let name = me.name.clone();
+                        self.requests.push(Invitation {
+                            from: id,
+                            to,
+                            request: self.next,
+                            expires: now + ANSWER_TIME,
+                        });
+                        peer.send(FriendInvite { request: self.next, sender: id, name });
+                    },
+                    Err(reason) => client.send(AddFriendReply::Failure { reason, refusal: None }),
                 }
                 return;
             },
@@ -606,6 +639,73 @@ mod tests {
         assert!(!i.matches(2, &a));
     }
 
+    type Said = Vec<(u16, Option<u8>)>;
+
+    /// The failures that this client was told, with the kind of a refusal.
+    fn failures(peer: &skrillax_server::DetachedPeer) -> Said {
+        crate::chat::fixture::received::<AddFriendReply>(peer)
+            .into_iter()
+            .map(|reply| match reply {
+                AddFriendReply::Failure { reason, refusal } => (reason, refusal.map(|r| r.kind)),
+                AddFriendReply::Success => (0, None),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_failed_request_names_its_reason() {
+        use crate::chat::fixture::join;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = App::new();
+        let people: Vec<_> = (1..=4).map(|id| join(&mut app, id, &format!("P{id}"))).collect();
+        let mut state = Directory::default();
+        for (id, (entity, _)) in (1..).zip(&people) {
+            let session = Session { entity: *entity, name: format!("P{id}"), friends: HashSet::new(), ready: true };
+            state.sessions.insert(id, session);
+        }
+        let start = Duration::from_secs(1);
+        let actors: Vec<_> = people.iter().map(|(entity, _)| *entity).collect();
+        let ask = move |state: &mut Directory, players: &Players, from: usize, name: &str| {
+            state.request(players, actors[from - 1], &FriendCommand::Add(AddFriend { name: name.into() }), start);
+        };
+        app.world_mut()
+            .run_system_once(move |players: Players| {
+                ask(&mut state, &players, 1, "Nobody");
+                ask(&mut state, &players, 1, "p1");
+                state.sessions.get_mut(&1).unwrap().friends.insert(2);
+                ask(&mut state, &players, 1, "P2");
+                state.sessions.get_mut(&3).unwrap().friends = (100..150).collect();
+                ask(&mut state, &players, 1, "P3");
+                ask(&mut state, &players, 3, "P1");
+                assert!(state.requests.is_empty());
+                // One question at a time, and nobody answers it.
+                ask(&mut state, &players, 1, " p4 ");
+                ask(&mut state, &players, 2, "P4");
+                state.expire(&players, start + ANSWER_TIME - Duration::from_millis(1));
+                assert_eq!(state.requests.len(), 1);
+                state.expire(&players, start + ANSWER_TIME);
+                assert!(state.requests.is_empty());
+                // Somebody says no.
+                ask(&mut state, &players, 2, "P4");
+                let answer = FriendAnswer { request: state.next, sender: 2, accept: 0 };
+                state.request(&players, players.iter().find(|p| p.2.character.id == 4).unwrap().0, &FriendCommand::Answer(answer), start);
+            })
+            .unwrap();
+        assert_eq!(
+            failures(&people[0].1),
+            [
+                (refusal::NOT_HERE, None),
+                (refusal::NOT_HERE, None),
+                (refusal::ALREADY_FRIENDS, None),
+                (refusal::THEIR_LIST_FULL, None),
+                (refusal::NO_ANSWER, None),
+            ]
+        );
+        assert_eq!(failures(&people[1].1), [(refusal::ALREADY_ASKED, None), (refusal::REFUSED, Some(0))]);
+        assert_eq!(failures(&people[2].1), [(refusal::OWN_LIST_FULL, None)]);
+        assert_eq!(failures(&people[3].1), [(refusal::REFUSED, Some(2))], "closes the question");
+    }
+
     #[tokio::test]
     #[ignore = "local Postgres with temporary tables only"]
     async fn friends_round_trip() -> Result<(), sqlx::Error> {
@@ -633,10 +733,19 @@ mod tests {
             async move { run(&p, 1, owner, &op).await.unwrap() }
         };
         for id in [1, 3] {
-            assert!(matches!(check(1, Op::Link(id)).await, Outcome::Failed(_)));
+            assert!(matches!(check(1, Op::Link(id)).await, Outcome::Failed(refusal::NOT_HERE)));
         }
         assert!(matches!(check(2, Op::Link(1)).await, Outcome::Added(_)));
-        assert!(matches!(check(1, Op::Link(2)).await, Outcome::Failed(_)));
+        assert!(matches!(check(1, Op::Link(2)).await, Outcome::Failed(refusal::ALREADY_FRIENDS)));
+        // The fourth has a full list.
+        sqlx::raw_sql(
+            "INSERT INTO pg_temp.characters VALUES(4,'Popular',1907,1,NULL);
+             INSERT INTO pg_temp.friends(character_id,friend_id,status) SELECT 4,n,'ACCEPTED' FROM generate_series(100,149) n;",
+        )
+        .execute(&pool)
+        .await?;
+        assert!(matches!(check(1, Op::Link(4)).await, Outcome::Failed(refusal::THEIR_LIST_FULL)));
+        assert!(matches!(check(4, Op::Link(1)).await, Outcome::Failed(refusal::OWN_LIST_FULL)));
         let Outcome::Created(g) = check(1, Op::Create("Team".into())).await else {
             panic!()
         };

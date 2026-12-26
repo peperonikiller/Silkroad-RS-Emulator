@@ -3,7 +3,7 @@ use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::player::StatPoints;
 use crate::comp::pos::Position;
 use crate::comp::{Health, Mana};
-use crate::sync::equipment::collect_equipment_changes;
+pub(crate) use crate::sync::equipment::collect_equipment_changes;
 use crate::sync::reset::AppResetExt;
 use crate::sync::system::{
     collect_body_states, collect_deaths, collect_gold_changes, collect_mastery_changes,

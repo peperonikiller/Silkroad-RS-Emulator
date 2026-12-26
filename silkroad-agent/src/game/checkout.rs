@@ -48,6 +48,7 @@ pub(in crate::game) enum Receipt {
     ItemExchange(silkroad_protocol::item_exchange::ItemExchangeReply),
     Event(crate::game::events::Reply),
     Avatar(crate::game::avatar_options::Reply),
+    Scroll(crate::game::boosters::Reply),
 }
 
 impl Receipt {
@@ -69,6 +70,7 @@ impl Receipt {
             Self::ItemExchange(reply) => client.send(reply),
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
+            Self::Scroll(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
             Self::Berserk { used, source, .. } => {
                 client.send(used);
@@ -102,6 +104,7 @@ impl Receipt {
             Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
             Self::Event(reply) => reply.reject(client),
             Self::Avatar(reply) => reply.reject(client),
+            Self::Scroll(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
@@ -284,6 +287,29 @@ impl Stored {
     }
 }
 
+struct ExpectedItem {
+    row: Stored,
+    consumable: bool,
+}
+
+impl ExpectedItem {
+    fn at(slot: i16, item: &Item) -> Self {
+        Self {
+            row: Stored::at(slot, item),
+            consumable: matches!(item.type_data, ItemTypeData::Consumable { .. }),
+        }
+    }
+
+    fn matches(&self, mut actual: Stored) -> bool {
+        // Login omits durability on consumables. Older console grants wrote
+        // zero instead of NULL. On equipment zero still means broken.
+        if self.consumable && actual.durability == Some(0) {
+            actual.durability = None;
+        }
+        self.row == actual
+    }
+}
+
 struct Commit {
     account: i32,
     character: u32,
@@ -294,7 +320,7 @@ struct Commit {
     bill: Option<Bill>,
     tax: Option<crate::game::fortress::Tax>,
     slots: Vec<i16>,
-    expected: Vec<Stored>,
+    expected: Vec<ExpectedItem>,
     changes: Vec<InventoryChange>,
     progress: Option<Progress>,
 }
@@ -319,7 +345,7 @@ impl Commit {
             let raw = i16::from(storage_slot(u8::from(slot)));
             slots
                 .entry(raw)
-                .or_insert_with(|| live.get_item_at(slot).map(|item| Stored::at(raw, item)));
+                .or_insert_with(|| live.get_item_at(slot).map(|item| ExpectedItem::at(raw, item)));
         };
         for change in &changes {
             match *change {
@@ -412,7 +438,9 @@ impl Commit {
             .bind(&self.slots)
             .fetch_all(&mut *tx)
             .await?;
-            if actual != self.expected {
+            if actual.len() != self.expected.len()
+                || !self.expected.iter().zip(actual).all(|(expected, row)| expected.matches(row))
+            {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
             }
@@ -621,6 +649,9 @@ pub(crate) fn finish(
                 }
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
+                }
+                if matches!(receipt, Receipt::Scroll(crate::game::boosters::Reply::Rise { .. })) {
+                    cmd.entity(entity).try_insert(crate::game::boosters::Risen);
                 }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts, player.as_deref_mut());

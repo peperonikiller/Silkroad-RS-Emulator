@@ -35,6 +35,15 @@ pub(super) async fn change(pool: PgPool, actor: u32, guild: u32, order: Order, i
     })
 }
 
+/// The lowest level of the guild whose master registers a crest
+/// (SRO_GGW_GDG_CREST). A crest from before this rule stays and can be deleted.
+fn lowest_level(kind: Kind) -> i16 {
+    match kind {
+        Kind::Guild => 4,
+        Kind::Alliance => 5,
+    }
+}
+
 /// Only `Done` may be committed.
 pub(super) async fn write(
     db: &mut PgConnection,
@@ -61,6 +70,15 @@ pub(super) async fn write(
     .fetch_optional(&mut *db)
     .await?;
     let Some(owner) = owner else { return Ok(Outcome::Refused) };
+    if order.picture.is_some() {
+        let level: i16 = sqlx::query_scalar("SELECT level FROM local_guild WHERE id = $1")
+            .bind(guild)
+            .fetch_one(&mut *db)
+            .await?;
+        if level < lowest_level(order.kind) {
+            return Ok(Outcome::Refused);
+        }
+    }
     let changed = match (&order.picture, order.kind) {
         // The client asks the player to delete the old crest first.
         (Some(pixels), Kind::Guild) => {

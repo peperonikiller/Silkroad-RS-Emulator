@@ -253,7 +253,23 @@ async fn execute(
     };
     Ok(Outcome::Ok { data })
 }
-async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool) -> Response {
+/// From this level on a guild can send letters to its members (SRO_GGW_GDG_PAPER).
+const GUILD_LETTER_LEVEL: i16 = 3;
+
+async fn guild_may_write(db: &mut PgConnection, actor: i32) -> Result<bool, sqlx::Error> {
+    // The level stays the same until the letters are stored.
+    sqlx::query("SELECT pg_advisory_xact_lock(781036721)").execute(&mut *db).await?;
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM local_guild_member m JOIN local_guild g ON g.id=m.guild_id
+         WHERE m.character_id=$1 AND g.level>=$2)",
+    )
+    .bind(actor)
+    .bind(GUILD_LETTER_LEVEL)
+    .fetch_one(db)
+    .await
+}
+
+async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool, guild_levels: bool) -> Response {
     let mut tx = pool.begin().await?;
     let mut delivery = Vec::new();
     let refusing = match &cmd {
@@ -262,6 +278,9 @@ async fn apply(pool: PgPool, actor: i32, cmd: Command, block_lists: bool) -> Res
         },
         _ => HashSet::new(),
     };
+    if guild_levels && matches!(cmd, Command::Send { kind: 2, .. }) && !guild_may_write(&mut tx, actor).await? {
+        return Ok((failed(operation(&cmd)), delivery));
+    }
     let out = execute(&mut tx, actor, cmd, &mut delivery, &refusing).await?;
     tx.commit().await?;
     Ok((out, delivery))
@@ -369,7 +388,14 @@ pub(super) fn handle(
             player,
             character,
             op: operation(&cmd),
-            result: tasks.create_task(apply((**pool).clone(), character, cmd, config.systems.block_list)),
+            result: tasks.create_task(apply(
+                (**pool).clone(),
+                character,
+                cmd,
+                config.systems.block_list,
+                // Without the switch no guild can rise above level 1.
+                config.systems.guild_extras,
+            )),
         });
     }
 }
@@ -470,7 +496,7 @@ mod queue_tests {
 async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let pool = PgPool::connect(&std::env::var("DATABASE_URL").unwrap()).await?;
     let mut tx = pool.begin().await?;
-    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false,sender_id int);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7)").execute(&mut *tx).await?;
+    sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,server_id int,charname text,deletion_end timestamp,user_id int);INSERT INTO characters VALUES(1,1,'Sender',NULL,1),(2,1,'Reader',NULL,2),(3,2,'Other',NULL,3);CREATE TEMP TABLE personal_mail(id bigserial primary key,recipient int,sender text,subject text,body text,sent timestamptz default now(),opened boolean default false,kind smallint default 1,item_ref int,quantity smallint default 1,claimed boolean default false,sender_id int);CREATE TEMP TABLE local_guild_member(character_id int,guild_id int);INSERT INTO local_guild_member VALUES (1,7),(2,7);CREATE TEMP TABLE local_guild(id int,level smallint);INSERT INTO local_guild VALUES(7,2)").execute(&mut *tx).await?;
     async fn execute(db: &mut PgConnection, actor: i32, cmd: Command) -> Result<Outcome, sqlx::Error> {
         let mut delivery = Vec::new();
         let result = self::execute(db, actor, cmd, &mut delivery, &HashSet::new()).await?;
@@ -539,6 +565,9 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
             data: Data::Status { total: 0, .. }
         }
     ));
+    assert!(!guild_may_write(&mut tx, 1).await?);
+    sqlx::query("UPDATE local_guild SET level=3").execute(&mut *tx).await?;
+    assert!(guild_may_write(&mut tx, 1).await? && !guild_may_write(&mut tx, 3).await?);
     let mut delivered = vec![];
     let request = Command::Send {
         kind: 2,

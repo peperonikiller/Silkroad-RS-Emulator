@@ -35,7 +35,7 @@ pub struct NetworkPlugin {
     runtime: Arc<Runtime>,
 }
 
-fn agent_packet_registry() -> PacketRegistry {
+pub(crate) fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::party::register_agent_packets(PacketRegistry::builder());
     #[cfg(feature = "player-exchange")]
     let packets = silkroad_protocol::exchange::register_agent_packets(packets);
@@ -45,6 +45,7 @@ fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::withdrawal::register_agent_packets(packets);
     let packets = silkroad_protocol::crafting::register_agent_packets(packets);
     let packets = silkroad_protocol::item_exchange::register_agent_packets(packets);
+    let packets = silkroad_protocol::boosters::register_agent_packets(packets);
     let packets = silkroad_protocol::dungeon::register_agent_packets(packets);
     let packets = silkroad_protocol::balloon::register_agent_packets(packets);
     let packets = silkroad_protocol::prize_draw::register_agent_packets(packets);

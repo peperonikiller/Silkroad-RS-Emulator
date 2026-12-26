@@ -41,6 +41,7 @@ fn world(runtime: &Arc<tokio::runtime::Runtime>) -> App {
         .add_message::<StateTransitionEvent>()
         .add_message::<AgentGoalReachedEvent>()
         .add_message::<DamageReceiveEvent>()
+        .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<PlayerInputEvent<PerformAction>>()
         .add_systems(Update, (handle_action, apply_goal, run_transitions).chain());
     #[cfg(feature = "riding-horses")]
@@ -87,7 +88,7 @@ fn packed_debuffs_out_of_range_walk_closer_and_pay_only_on_arrival() {
             super::super::attack::check_hands(skill, &bag).is_ok().then_some(bag)
         })
     };
-    let mut tested = 0;
+    let (mut tested, mut instant) = (0, 0);
     for skill in WorldData::skills().iter().filter(|skill| {
         skill.mastery.is_some()
             && skill.requires_target
@@ -98,11 +99,13 @@ fn packed_debuffs_out_of_range_walk_closer_and_pay_only_on_arrival() {
     }) {
         let Some(bag) = hands(skill) else { continue };
         let mut app = world(&runtime);
-        let (connection, _peer) = Connection::detached();
+        app.add_systems(PostUpdate, crate::sync::synchronize_updates);
+        let (connection, peer) = Connection::detached();
         let id = |unique_id| GameEntity { unique_id, ref_id: 1907 };
         let caster = app.world_mut().spawn((
             (Client(connection), Player::for_test("caster"), id(1), at(0.), GoalTracker::default()),
-            (AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default(), MovementState::default_player()),
+            (AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default(), MovementState::default_player(),
+                Visibility::with_radius(500.)),
             (Health::new(1_000_000), Mana::with_max(1_000_000), SkillBook::new(&[(skill.group, skill.level)]), bag, Idle),
         )).id();
         let mob = app.world_mut().spawn((
@@ -128,13 +131,160 @@ fn packed_debuffs_out_of_range_walk_closer_and_pay_only_on_arrival() {
         step(&mut app);
         step(&mut app);
         assert_eq!(paid(&app).0, skill.consumed_mp, "{} was not cast on arrival", skill.id);
-        assert_eq!(app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain().count(), 1, "{}", skill.id);
+        let threats = |app: &mut App| app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain().count();
+        let delay = skill.timings.preparation_time + skill.timings.cast_time;
+        if delay > 0 {
+            assert_eq!((threats(&mut app), talk(&peer)), (0, vec!["B070"]), "{} before the release", skill.id);
+            wait(&mut app, delay);
+            assert_eq!(talk(&peer), ["B071 1", "B074"], "{}", skill.id);
+        } else {
+            instant += 1;
+            assert_eq!(talk(&peer), ["B070", "B074"], "{}", skill.id);
+        }
+        assert_eq!(threats(&mut app), 1, "{}", skill.id);
         assert!(!app.world().get::<GoalTracker>(caster).unwrap().has_goal());
         step(&mut app);
         assert_eq!(paid(&app).0, skill.consumed_mp, "{} was cast twice", skill.id);
         tested += 1;
     }
     assert!(tested > 100, "only {tested} debuffs were cast");
+    println!("{tested} debuffs, {instant} without a wind-up");
+}
+
+fn wait(app: &mut App, ms: u32) {
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms.into()));
+    app.update();
+}
+
+/// Cast, release and end as this client gets them. Each packet has to pass the
+/// registry of the server. 1 is a release and 2 an interruption.
+fn talk(peer: &skrillax_server::DetachedPeer) -> Vec<&'static str> {
+    use silkroad_protocol::world::TimedItemBuffAdded;
+    let registry = crate::net::agent_packet_registry();
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| {
+        let line = if packet.as_packet::<PerformActionUpdate>().is_some() {
+            Some("B070")
+        } else if let Some(release) = packet.as_packet::<SkillRelease>() {
+            Some(if matches!(release, SkillRelease::Success { .. }) { "B071 1" } else { "B071 2" })
+        } else if let Some(PerformActionResponse::Stop(_)) = packet.as_packet::<PerformActionResponse>() {
+            Some("B074")
+        } else {
+            packet.as_packet::<TimedItemBuffAdded>().map(|_| "B0BD")
+        };
+        registry.encode(packet, &Default::default()).unwrap();
+        line
+    }).collect()
+}
+
+/// 8997, the fear of the wizard, kept its caster in the pose of the wind-up.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_curses_on_a_player_land_at_the_release_or_not_at_all() {
+    use crate::agent::state::MovementTarget;
+    use crate::game::free_pvp::FreePvp;
+    use silkroad_game_base::BadStatusType;
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let fear = WorldData::skills().find_id(8997).unwrap();
+    // It lowers the parry rate, needs no luck and has no wind-up.
+    let instant = WorldData::skills().find_id(157).unwrap();
+    assert!(is_timed_curse(instant) && instant.timings.preparation_time + instant.timings.cast_time == 0);
+    let cases = ["none", "stun", "caster dead", "walking", "stop", "caster travels", "target dead", "target gone",
+        "target far", "target peaceful", "target travels", "target hides", "both in town"];
+    let mut landings = 0;
+    // The fear has a chance of its own, so it is tried more than once.
+    for (skill, case) in cases.map(|case| (fear, case)).into_iter().chain([(fear, "none"); 30]).chain([(instant, "none")]) {
+        let mut app = world(&runtime);
+        app.world_mut().resource_mut::<GameConfig>().systems.free_pvp = true;
+        app.add_systems(PostUpdate, crate::sync::synchronize_updates);
+        let bag = WorldData::items().iter().filter(|item| matches!(item.common.type_id, TypeId(3, 1, 6, _))).find_map(|weapon| {
+            let mut bag = PlayerInventory::for_test(20);
+            bag.set_item(MainInventorySlot::from_raw(6).unwrap(), Item {
+                magic: [0; 11], advanced: 0, sockets: [-1; 3], reference: weapon, variance: None,
+                type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+            }).unwrap();
+            super::super::attack::check_hands(skill, &bag).is_ok().then_some(bag)
+        }).unwrap();
+        let mut bag = Some(bag);
+        let [(caster, own), (victim, theirs)] = [1u32, 2].map(|uid| {
+            let (connection, peer) = Connection::detached();
+            let mut player = Player::for_test("player");
+            player.character.state = silkroad_game_base::SpawningState::Finished;
+            let entity = app.world_mut().spawn((
+                (Client(connection), player, GameEntity { unique_id: uid, ref_id: 1907 }, at(uid as f32), GoalTracker::default()),
+                (AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default(), MovementState::default_player()),
+                (Health::new(1_000), Mana::with_max(100_000), SkillBook::new(&[(skill.group, skill.level)]), Idle),
+                (FreePvp::in_team(uid as u8), Visibility::with_radius(500.)),
+                bag.take().unwrap_or_else(|| PlayerInventory::for_test(20)),
+            )).id();
+            app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+            (entity, peer)
+        });
+        for (viewer, other, uid) in [(caster, victim, 2), (victim, caster, 1)] {
+            app.world_mut().get_mut::<Visibility>(viewer).unwrap().entities_in_radius
+                .insert(EntityReference(other, GameEntity { unique_id: uid, ref_id: 1907 }));
+        }
+        let act = |app: &mut App, action| app.world_mut().write_message(PlayerInputEvent::new(caster, action));
+        act(&mut app, PerformAction::Do(DoActionType::UseSkill { ref_id: skill.ref_id, target: ActionTarget::Entity(2) }));
+        step(&mut app);
+        let landed = |app: &mut App| {
+            let threats = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain().count();
+            let cursed = app.world().get::<ActiveStatusEffects>(victim).is_some_and(|status| !status.buffs.is_empty()
+                || status.bad_status.has(BadStatusType::Fear));
+            (threats, cursed)
+        };
+        if skill.ref_id == instant.ref_id {
+            assert_eq!((talk(&own), talk(&theirs), landed(&mut app)),
+                (vec!["B070", "B0BD", "B074"], vec!["B070", "B0BD"], (1, true)));
+            wait(&mut app, 1_000);
+            assert_eq!((talk(&own), landed(&mut app).0), (vec![], 0));
+            continue;
+        }
+        assert_eq!((talk(&own), talk(&theirs), landed(&mut app)), (vec!["B070"], vec!["B070"], (0, false)), "{}", skill.id);
+        let delay = skill.timings.preparation_time + skill.timings.cast_time;
+        wait(&mut app, delay - 20);
+        assert_eq!((talk(&own), landed(&mut app)), (vec![], (0, false)), "{} too early", skill.id);
+        let world = app.world_mut();
+        match case {
+            "stun" => { world.get_mut::<ActiveStatusEffects>(caster).unwrap().bad_status.apply(BadStatusType::Stun, 5_000, 0, 1, 9); },
+            "caster dead" => world.get_mut::<Health>(caster).unwrap().reduce(1_000),
+            "walking" => { world.entity_mut(caster).insert(Moving::new(MovementTarget::Direction(Heading(90.)))); },
+            "stop" => { act(&mut app, PerformAction::Stop); step(&mut app); },
+            "caster travels" => { world.entity_mut(caster).insert(crate::game::recovery::Recovery::for_test()); },
+            "target dead" => world.get_mut::<Health>(victim).unwrap().reduce(1_000),
+            "target gone" => { world.despawn(victim); },
+            "target far" => { world.entity_mut(victim).insert(at(900.)); },
+            // Jangan, from data/town-regions-1696.tsv.
+            "both in town" => for one in [caster, victim] {
+                let place = silkroad_game_base::LocalPosition(silkroad_definitions::Region::new(25000), cgmath::Vector3::new(500., 0., 500.));
+                world.entity_mut(one).insert(Position::new(place.to_global(), Heading(0.)));
+            },
+            "target peaceful" => { world.entity_mut(victim).insert(FreePvp::default()); },
+            "target hides" => {
+                world.entity_mut(victim).insert(crate::comp::visibility::Invisible::default());
+                world.get_mut::<Visibility>(caster).unwrap().entities_in_radius.clear();
+            },
+            "target travels" => { world.entity_mut(victim).insert(crate::game::recovery::Recovery::for_test()); },
+            _ => {},
+        }
+        wait(&mut app, 20);
+        let (threats, cursed) = landed(&mut app);
+        // Somebody who travels hears nothing until the new place is loaded.
+        let lines = talk(&own);
+        if case == "none" {
+            landings += u32::from(cursed);
+            assert_eq!((threats, lines, talk(&theirs)), (1, vec!["B071 1", "B074"], vec!["B071 1"]));
+        } else {
+            assert_eq!((threats, cursed), (0, false), "{} {case}", skill.id);
+            assert_eq!(lines, if case == "caster travels" { vec![] } else { vec!["B071 2", "B074"] }, "{} {case}", skill.id);
+        }
+        // Nothing is left over: the caster may act again.
+        wait(&mut app, 5_000);
+        assert_eq!((talk(&own), landed(&mut app).0), (vec![], 0), "{} {case}", skill.id);
+    }
+    assert!(landings > 0);
 }
 
 #[test]
@@ -179,6 +329,9 @@ fn ghost_walk_dash_reaches_caster_and_observer_without_a_position_snap() {
             (Health::new(100_000), Mana::with_max(100_000), SkillBook::new(&[(skill.group, skill.level)]),
                 PlayerInventory::for_test(20), MovementState::default_player()),
         )).id();
+        let mut known = Visibility::with_radius(500.);
+        known.entities_in_radius.insert(EntityReference(caster, GameEntity { unique_id: 1, ref_id: 1907 }));
+        app.world_mut().entity_mut(witness).insert(known);
         if count % 2 == 0 {
             app.world_mut().entity_mut(caster).insert(Moving::new(MovementTarget::Direction(Heading(90.))));
         } else {

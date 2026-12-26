@@ -1,0 +1,419 @@
+//! Scrolls that raise the experience of kills for a while, and scrolls that let a dead player
+//! rise on the spot. The bag and the effect are stored in one transaction.
+use super::inventory::checkout::{Draft, Progress, Receipt, Store};
+use super::crafting::{free, Occupied};
+use super::inventory::current_unix_ms;
+use super::revival::{Restore, RevivalEffect};
+use crate::comp::{exp::Leveled, gold::GoldPouch, inventory::PlayerInventory, net::Client, player::Player, Health};
+use crate::ext::DbPool;
+use crate::input::PlayerInputEvent;
+use crate::persistence::ProgressionWrites;
+use crate::tasks::TaskCreator;
+use crate::world::WorldData;
+use bevy::prelude::*;
+use silkroad_data::itemdata::RefItemData;
+use silkroad_definitions::TypeId;
+use silkroad_game_base::{Inventory, Item, MainInventorySlot, SpawningState};
+use silkroad_protocol::boosters::{BoosterIcon, ItemEffectEnded, ItemEffectStarted};
+use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
+use silkroad_protocol::character::FinishLoading;
+use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+
+const BOOSTER: TypeId = TypeId(3, 3, 13, 21);
+const EFFECT: TypeId = TypeId(3, 3, 3, 10);
+const PACKAGE: TypeId = TypeId(3, 3, 13, 14);
+const RESURRECTION: TypeId = TypeId(3, 3, 13, 6);
+
+/// `[UIU1:..],[UIU1:..]` in the second parameter text of a package: the two items whose effects
+/// it starts, first experience and then skill experience.
+const PACKAGES: [(u32, [u32; 2]); 8] = [
+    (24196, [24288, 24290]),
+    (24197, [24289, 24291]),
+    (25606, [25607, 25608]),
+    (26397, [26398, 26399]),
+    (42623, [24288, 24290]),
+    (42624, [24289, 24291]),
+    (43058, [24288, 24290]),
+    (43059, [43060, 43061]),
+];
+
+/// Texts of B04C, from the table at 00CDE199.
+mod codes {
+    pub const INVALID_ITEM: u16 = 0x1803;
+    pub const BUSY: u16 = 0x181E;
+    /// "It is not allowed to be used."
+    pub const CANNOT_BE_USED: u16 = 0x183E;
+    pub const LEVEL_TOO_LOW: u16 = 0x186C;
+    /// UIIT_MSG_STRGERR_ONLY_THE_DEAD_CAN_USE_RESURRECT_SCROLL
+    pub const ONLY_FOR_THE_DEAD: u16 = 0x1887;
+    /// "The selected item cannot be used together or the skill is already in use."
+    pub const ALREADY_IN_USE: u16 = 0x1894;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Kind {
+    Experience = 1,
+    SkillExperience = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct Boost {
+    kind: Kind,
+    /// The item whose icon the client shows.
+    item: u32,
+    percent: u32,
+    /// Unix time in milliseconds. It also runs while the player is away.
+    until: i64,
+}
+
+/// What still runs. A player gets this component when the stored rows are loaded.
+#[derive(Component, Default)]
+pub(crate) struct Boosters {
+    running: Vec<Boost>,
+    announced: bool,
+}
+
+impl Boosters {
+    /// The experience of a kill with the scroll of this kind.
+    pub(crate) fn raise(&self, kind: Kind, points: u64, now: i64) -> u64 {
+        let percent = self.running.iter().find(|boost| boost.kind == kind && boost.until > now).map_or(0, |b| b.percent);
+        points.saturating_add((u128::from(points) * u128::from(percent) / 100) as u64)
+    }
+
+    pub(in crate::game) fn start(&mut self, boosts: Vec<Boost>) {
+        self.running.retain(|old| boosts.iter().all(|new| new.kind != old.kind));
+        self.running.extend(boosts);
+    }
+
+    /// One of each kind at a time. The client itself refuses the same scroll a second time
+    /// (00887C4C), and the item data leaves out that a scroll adds to a booster.
+    fn blocks(&self, boosts: &[Boost], now: i64) -> bool {
+        self.running.iter().any(|old| old.until > now && boosts.iter().any(|new| new.kind == old.kind))
+    }
+}
+
+fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefItemData>, now: i64) -> Vec<Boost> {
+    let boost = |kind, item: &RefItemData| {
+        let (seconds, percent) = (item.params[0], item.params[2]);
+        (seconds > 0 && percent > 0).then(|| Boost {
+            kind,
+            item: item.common.ref_id,
+            percent: percent as u32,
+            until: now + seconds as i64 * 1000,
+        })
+    };
+    let effect = |item: &RefItemData| match &(item.params[1] as u32).to_be_bytes() {
+        b"peru" => boost(Kind::Experience, item),
+        b"psru" | b"seru" => boost(Kind::SkillExperience, item),
+        _ => None,
+    };
+    let found: Vec<_> = match reference.common.type_id {
+        BOOSTER => {
+            let kinds: &[Kind] = match reference.params[1] {
+                1 => &[Kind::Experience],
+                2 => &[Kind::SkillExperience],
+                3 => &[Kind::Experience, Kind::SkillExperience],
+                _ => &[],
+            };
+            kinds.iter().map(|&kind| boost(kind, reference)).collect()
+        },
+        EFFECT => vec![effect(reference)],
+        PACKAGE => PACKAGES
+            .iter()
+            .find(|(package, _)| *package == reference.common.ref_id)
+            .map_or_else(Vec::new, |(_, parts)| parts.iter().map(|&part| find(part).and_then(effect)).collect()),
+        _ => Vec::new(),
+    };
+    // A package with a part that is not understood does nothing.
+    found.into_iter().collect::<Option<Vec<_>>>().unwrap_or_default()
+}
+
+fn icon(boost: &Boost, now: i64, client: &Client) {
+    let Some(reference) = WorldData::items().find_id(boost.item) else { return };
+    let left = (boost.until - now).max(0);
+    let seconds = (left as u64).div_ceil(1000) as u32;
+    if reference.common.type_id == BOOSTER {
+        client.send(BoosterIcon::new(boost.item, seconds));
+        return;
+    }
+    let (item, effect) = (boost.item, reference.params[1] as u32);
+    if seconds == 0 {
+        client.send(ItemEffectEnded { job: 0, item, effect });
+    } else {
+        client.send(ItemEffectStarted { job: 0, item, effect, value: boost.percent, seconds });
+    }
+}
+
+fn icons(boosts: &[Boost], now: i64, client: &Client) {
+    for (index, boost) in boosts.iter().enumerate() {
+        // One item can raise both, and has one icon.
+        if boosts[..index].iter().all(|other| other.item != boost.item) {
+            icon(boost, now, client);
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::game) enum Reply {
+    Boost { used: ItemUseResponse, boosts: Vec<Boost> },
+    Rise { used: ItemUseResponse },
+}
+
+impl Reply {
+    pub(in crate::game) fn send(self, client: &Client) {
+        match self {
+            Self::Boost { used, boosts } => {
+                client.send(used);
+                icons(&boosts, current_unix_ms(), client);
+            },
+            Self::Rise { used } => client.send(used),
+        }
+    }
+
+    pub(in crate::game) fn reject(&self, client: &Client) {
+        client.send(ItemUseResponse::Failure { error_code: codes::BUSY });
+    }
+}
+
+/// The scroll is paid. The player rises as soon as the recovery sees this.
+#[derive(Component)]
+pub(in crate::game) struct Risen;
+
+/// The item data says how much of the vitality comes back and gives one number for it. That it
+/// means HP alone, as for the free revival of beginners, is an assumption.
+pub(in crate::game) const RISEN: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), followup: None };
+
+fn scroll_at(bag: &Inventory, raw: u8) -> Option<(MainInventorySlot, Item)> {
+    let slot = bag.slot_from_raw(raw & 0x7F).ok().filter(|slot| matches!(slot, MainInventorySlot::Bag(_)))?;
+    let item = *bag.get_item_at(slot)?;
+    let kind = item.reference.common.type_id;
+    let ours = kind == RESURRECTION
+        || !effects(item.reference, |id| WorldData::items().find_id(id), 0).is_empty();
+    ours.then_some((slot, item))
+}
+
+/// The item use belongs to this module and not to the general handler.
+pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool {
+    scroll_at(bag, request.slot).is_some()
+}
+
+/// Whether this request names a resurrection scroll that is really in the bag.
+pub(crate) fn raises_the_dead(bag: &Inventory, request: &ItemUseRequest) -> bool {
+    scroll_at(bag, request.slot).is_some_and(|(_, item)| item.reference.common.type_id == RESURRECTION)
+}
+
+/// Takes one scroll from the draft.
+fn plan(
+    draft: &mut Draft,
+    request: &ItemUseRequest,
+    level: u8,
+    dead: bool,
+    boosters: &Boosters,
+    now: i64,
+) -> Result<Reply, u16> {
+    let (slot, item) = scroll_at(&draft.inventory, request.slot).ok_or(codes::INVALID_ITEM)?;
+    let kind = item.reference.common.type_id;
+    if !request.is_for(kind) || !request.extra.is_empty() {
+        return Err(codes::INVALID_ITEM);
+    }
+    if item.reference.required_level.is_some_and(|required| required.get() > level) {
+        return Err(codes::LEVEL_TOO_LOW);
+    }
+    if item.reference.equip_requirements.up_to.is_some_and(|limit| level > limit.get()) {
+        return Err(codes::CANNOT_BE_USED);
+    }
+    let boosts = effects(item.reference, |id| WorldData::items().find_id(id), now);
+    if kind == RESURRECTION {
+        if !dead {
+            return Err(codes::ONLY_FOR_THE_DEAD);
+        }
+    } else if boosters.blocks(&boosts, now) {
+        return Err(codes::ALREADY_IN_USE);
+    }
+    draft.inventory.take_from_slot(slot, 1).map_err(|_| codes::INVALID_ITEM)?;
+    let used = ItemUseResponse::Success {
+        slot: request.slot & 0x7F,
+        remaining_amount: draft.inventory.get_item_at(slot).map_or(0, Item::stack_size),
+        type_id: request.type_id,
+    };
+    if kind == RESURRECTION {
+        return Ok(Reply::Rise { used });
+    }
+    draft.progress = Some(Progress::Boost(boosts.clone()));
+    Ok(Reply::Boost { used, boosts })
+}
+
+fn use_scroll(
+    mut requests: MessageReader<PlayerInputEvent<ItemUseRequest>>,
+    mut players: Query<(
+        &Client,
+        &Player,
+        &mut PlayerInventory,
+        &GoldPouch,
+        &Leveled,
+        &Health,
+        Option<&Boosters>,
+        Occupied,
+        Has<super::arena::Contestant>,
+        Has<Risen>,
+    )>,
+    mut store: Store,
+) {
+    for event in requests.read() {
+        let Ok((client, player, mut bag, gold, level, health, boosters, occupied, contestant, risen)) =
+            players.get_mut(event.player)
+        else {
+            continue;
+        };
+        let Some((_, item)) = scroll_at(&bag, event.input.slot) else { continue };
+        let dead = health.is_dead();
+        let resurrection = item.reference.common.type_id == RESURRECTION;
+        let ready = if dead && resurrection {
+            player.character.state == SpawningState::Finished && !occupied.2 && !risen
+        } else {
+            free(player, health, occupied)
+        };
+        let planned = match boosters {
+            Some(_) if resurrection && contestant => Err(codes::CANNOT_BE_USED),
+            Some(boosters) if ready && !bag.busy() => {
+                let mut draft = Draft::new(&bag, *gold);
+                plan(&mut draft, &event.input, level.current_level(), dead, boosters, current_unix_ms())
+                    .map(|reply| (draft, reply))
+            },
+            _ => Err(codes::BUSY),
+        };
+        match planned {
+            Ok((draft, reply)) => store.submit(event.player, player, &mut bag, draft, Receipt::Scroll(reply), client),
+            Err(error_code) => {
+                tracing::info!(
+                    character = player.character.id,
+                    item = item.reference.common.ref_id,
+                    slot = event.input.slot,
+                    word = ?event.input.type_id,
+                    code = %format_args!("{error_code:#06x}"),
+                    rest = event.input.extra.len(),
+                    dead,
+                    "704C scroll refused"
+                );
+                client.send(ItemUseResponse::Failure { error_code });
+            },
+        }
+    }
+}
+
+impl Boost {
+    fn stored((kind, item, percent, until): (i16, i32, i32, i64)) -> Option<Self> {
+        let kind = match kind {
+            1 => Kind::Experience,
+            2 => Kind::SkillExperience,
+            _ => return None,
+        };
+        Some(Self { kind, item: item as u32, percent: percent as u32, until })
+    }
+
+    /// False when the stored one still runs, so that no transaction shortens it.
+    pub(in crate::game) async fn write(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        character: i32,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let written = sqlx::query(
+            "INSERT INTO character_boosters AS stored(character_id, kind, item_ref_id, percent, expires_at_ms)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT(character_id, kind) DO UPDATE SET item_ref_id = EXCLUDED.item_ref_id,
+             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms WHERE stored.expires_at_ms <= $6",
+        )
+        .bind(character)
+        .bind(self.kind as i16)
+        .bind(self.item as i32)
+        .bind(self.percent as i32)
+        .bind(self.until)
+        .bind(now)
+        .execute(connection)
+        .await?;
+        Ok(written.rows_affected() == 1)
+    }
+}
+
+type Rows = Vec<(i16, i32, i32, i64)>;
+
+#[derive(Component)]
+struct Loading(Option<Receiver<Result<Rows, sqlx::Error>>>);
+
+fn load(
+    mut waiting: Query<(Entity, &Player, Option<&mut Loading>), (With<Client>, Without<Boosters>)>,
+    mut writes: ResMut<ProgressionWrites>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+    mut cmd: Commands,
+) {
+    for (entity, player, loading) in &mut waiting {
+        let Some(mut loading) = loading else {
+            let (pool, character) = ((**pool).clone(), player.character.id as i32);
+            // Behind every queued change, from this session or the last.
+            let result = writes.enqueue(&tasks, player.user.id, async move {
+                sqlx::query_as(
+                    "SELECT kind, item_ref_id, percent, expires_at_ms FROM character_boosters WHERE character_id = $1",
+                )
+                .bind(character)
+                .fetch_all(&pool)
+                .await
+            });
+            cmd.entity(entity).try_insert(Loading(Some(result)));
+            continue;
+        };
+        let Some(result) = loading.0.as_mut().map(Receiver::try_recv) else { continue };
+        match result {
+            Err(TryRecvError::Empty) => {},
+            Ok(Ok(rows)) => {
+                let now = current_unix_ms();
+                let running = rows.into_iter().filter_map(Boost::stored).filter(|boost| boost.until > now).collect();
+                cmd.entity(entity).try_remove::<Loading>().try_insert(Boosters { running, announced: false });
+            },
+            // Without them every use is refused until the next login.
+            failed => {
+                tracing::warn!(character = player.character.id, ?failed, "Failed to load boosters");
+                loading.0 = None;
+            },
+        }
+    }
+}
+
+/// A loading screen clears the icons.
+fn announce(
+    mut loaded: MessageReader<PlayerInputEvent<FinishLoading>>,
+    mut players: Query<(&Client, &Player, &mut Boosters)>,
+) {
+    for event in loaded.read() {
+        if let Ok((.., mut boosters)) = players.get_mut(event.player) {
+            boosters.announced = false;
+        }
+    }
+    let now = current_unix_ms();
+    for (client, player, mut boosters) in &mut players {
+        if player.character.state != SpawningState::Finished {
+            continue;
+        }
+        if !boosters.announced {
+            boosters.announced = true;
+            let running: Vec<_> = boosters.running.iter().filter(|boost| boost.until > now).copied().collect();
+            icons(&running, now, client);
+        }
+        if boosters.running.iter().any(|boost| boost.until <= now) {
+            let over: Vec<_> = boosters.running.extract_if(.., |boost| boost.until <= now).collect();
+            icons(&over, now, client);
+        }
+    }
+}
+
+pub(super) fn install(app: &mut App) {
+    app.add_message::<PlayerInputEvent<ItemUseRequest>>()
+        .add_systems(Update, (load, use_scroll).chain().after(super::inventory::checkout::finish))
+        .add_systems(PostUpdate, announce.after(super::join::load_finished));
+}
+
+#[cfg(test)]
+#[path = "boosters_tests.rs"]
+mod tests;

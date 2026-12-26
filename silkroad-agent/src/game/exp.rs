@@ -8,6 +8,8 @@ use crate::comp::pos::Position;
 use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::config::GameConfig;
 use crate::event::EntityDeath;
+use crate::game::boosters::{Boosters, Kind};
+use crate::game::inventory::current_unix_ms;
 use crate::game::combat_stats::{highest_mastery_level, vital_limits};
 use crate::game::party::Parties;
 use crate::world::{EntityLookup, WorldData};
@@ -175,12 +177,18 @@ pub(crate) struct LevelUpEvent {
 pub(crate) fn receive_experience(
     mut experience_events: MessageReader<ReceiveExperienceEvent>,
     mut level_up_events: MessageWriter<LevelUpEvent>,
-    mut query: Query<(&mut Leveled, &mut Experienced, &mut SP)>,
+    mut query: Query<(&mut Leveled, &mut Experienced, &mut SP, Option<&Boosters>)>,
     config: Res<GameConfig>,
 ) {
+    let now = current_unix_ms();
     for event in experience_events.read() {
-        let Ok((mut level, mut experienced, mut sp)) = query.get_mut(event.target.0) else {
+        let Ok((mut level, mut experienced, mut sp, boosters)) = query.get_mut(event.target.0) else {
             continue;
+        };
+        // Scrolls raise what a kill gives, not what a command gives. Quests do not come here.
+        let raise = |kind, points| match boosters {
+            Some(boosters) if event.source.is_some() => boosters.raise(kind, points, now),
+            _ => points,
         };
 
         apply_gain(
@@ -188,8 +196,8 @@ pub(crate) fn receive_experience(
             &mut experienced,
             &mut sp,
             config.max_level,
-            event.exp,
-            event.sp,
+            raise(Kind::Experience, event.exp),
+            raise(Kind::SkillExperience, event.sp),
             event.source,
             |level| {
                 level_up_events.write(LevelUpEvent {

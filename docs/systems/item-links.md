@@ -24,6 +24,7 @@ The text of `7025` and `3026` was written and read as UTF-16 before. Every line 
 - A link shows the item as it was when the link was made.
 - The server keeps the announced links until the chat line arrives. It then sends the items to exactly the players who receive the line, just before the line itself. The writer gets them too.
 - A link in a line stays only if the writer made it and announced it for this kind of chat and recipient. Every other mark loses its control characters, as before.
+- A line on a [global chat scroll](global-chat.md) works the same way. Its `7504` has kind 6.
 - The chat limits for length, rate and permission stay the same.
 - Links are not stored. They end with the session of the writer. Readers keep what they already received.
 

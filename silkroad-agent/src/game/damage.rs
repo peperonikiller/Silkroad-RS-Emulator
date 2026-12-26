@@ -408,7 +408,7 @@ pub(crate) fn attack_player(
         ),
         (With<Monster>, Without<Dead>),
     >,
-    players: Query<(&GameEntity, &Position), (With<Player>, Without<Dead>, Without<Recovery>)>,
+    players: Query<(&GameEntity, &Position), (With<Player>, Without<Dead>, Without<Recovery>, Without<super::stealth::Hidden>)>,
     lookup: Res<EntityLookup>,
     mut events: MessageReader<DamageReceiveEvent>,
 ) {

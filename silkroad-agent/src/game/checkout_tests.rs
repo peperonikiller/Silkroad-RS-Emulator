@@ -47,6 +47,27 @@ fn honor_repair_refreshes_only_changed_magic_options() {
     }
 }
 
+#[test]
+fn legacy_zero_durability_matches_only_consumables_and_only_at_the_same_count() {
+    let mut item = weapon(0);
+    let broken = ExpectedItem::at(17, &item);
+    item.type_data = ItemTypeData::Equipment { upgrade_level: 7, durability: None };
+    let full = ExpectedItem::at(17, &item);
+    assert!(!full.matches(broken.row.clone()));
+    assert!(!broken.matches(full.row.clone()));
+
+    item.type_data = ItemTypeData::Consumable { amount: 3 };
+    let stack = ExpectedItem::at(17, &item);
+    let mut row = stack.row.clone();
+    assert!(stack.matches(row.clone()));
+    row.durability = Some(1);
+    assert!(!stack.matches(row.clone()));
+    row.durability = Some(0);
+    assert!(stack.matches(row.clone()));
+    row.amount -= 1;
+    assert!(!stack.matches(row));
+}
+
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<Pending>()
@@ -74,6 +95,33 @@ fn verify(app: &mut App, e: Entity, gold: u64, durability: [u32; 2], history: us
         }),
         durability
     );
+}
+
+/// Only a scroll that was really paid lets the player rise.
+#[test]
+fn a_paid_resurrection_scroll_raises_the_player() {
+    use crate::game::boosters::{Reply, Risen};
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    for (outcome, rises) in [(Outcome::Saved, true), (Outcome::RolledBack, false)] {
+        let mut app = app();
+        let (bag, gold) = (fixture(), GoldPouch::new(0));
+        let draft = Draft::new(&bag, gold);
+        let entity = app.world_mut().spawn((bag, gold)).id();
+        let mut vitals = VitalWrites::default();
+        let write = ProgressionWrites::default().enqueue_wallet(&mut vitals, &tasks, 1, 11, async move { outcome }).unwrap();
+        let used = silkroad_protocol::inventory::ItemUseResponse::Success { slot: 17, remaining_amount: 2, type_id: [0; 4] };
+        let receipt = Receipt::Scroll(Reply::Rise { used });
+        app.world_mut().resource_mut::<Pending>().0.push(Order { entity, draft, receipt, write, discarding: false });
+        app.insert_resource(vitals);
+        let start = std::time::Instant::now();
+        while !app.world().resource::<Pending>().0.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            app.update();
+            std::thread::yield_now();
+        }
+        assert_eq!(app.world().entity(entity).contains::<Risen>(), rises);
+    }
 }
 
 #[test]
@@ -1125,6 +1173,10 @@ fn portable_repair_packed_transaction() -> Result<(), sqlx::Error> {
         let mut systems = SystemState::<(Store, Query<(&mut PlayerInventory, &GoldPouch)>)>::new(app.world_mut());
         for retry in [false, true] {
             if retry {
+                // Older console grants saved zero durability on consumables.
+                sqlx::query("UPDATE pg_temp.character_items SET durability=0 WHERE slot=17")
+                    .execute(&pool)
+                    .await?;
                 sqlx::query("ALTER TABLE pg_temp.character_items DROP CONSTRAINT fail_bag")
                     .execute(&pool)
                     .await?;

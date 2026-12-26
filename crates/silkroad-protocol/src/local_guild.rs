@@ -149,9 +149,27 @@ pub struct GuildRow {
     pub remaining: u32,
     pub siege: u8,
     pub region: u16,
+    /// The last logout, see [`packed_date`]. Shown while the member is offline.
     pub last_seen: u32,
+    /// When the member reached the highest level, in the same format. The
+    /// window marks the level for a week (00708078 to 0070813D). 0 is long ago.
     pub reserved: u32,
     pub status: u8,
+}
+
+/// The dates of a guild row (00707F54). Month and day start at 1, unlike in
+/// `PackedSilkroadTime`. 0 when the client cannot show the year.
+pub fn packed_date(time: chrono::DateTime<chrono::Utc>) -> u32 {
+    use chrono::{Datelike, Timelike};
+    if !(2000..=2063).contains(&time.year()) {
+        return 0;
+    }
+    (time.year() - 2000) as u32
+        | time.month() << 6
+        | time.day() << 10
+        | time.hour() << 15
+        | time.minute() << 20
+        | time.second() << 26
 }
 
 // 1.696 guild officer and Guild Manager requests.

@@ -105,7 +105,13 @@ impl Rides {
     pub(crate) fn mount_for_test(&mut self, owner: Entity, speed: f32) {
         let object = GameEntity { unique_id: 900, ref_id: 900 };
         let horse = Horse { object, hp: 1, speeds: Agent::new(speed, speed, speed) };
-        self.0.insert(owner, Ride { transport: false, rider: object, horse, ending: false, viewers: HashSet::new() });
+        self.0.insert(owner, Ride { rider: object, horse, ending: false, viewers: HashSet::new(), transport: false });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mount_rider_for_test(&mut self, owner: Entity, rider: GameEntity) {
+        let horse = Horse { object: rider, hp: 1, speeds: Agent::default() };
+        self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), transport: false });
     }
 
     pub(crate) fn mounted(&self, owner: Entity) -> bool {
