@@ -211,7 +211,10 @@ impl Plugin for WorldPlugin {
             npcs.retain(|spawn| !crate::game::instance::in_tomb(spawn.region.into()));
         }
         let job_quests = systems.jobs && systems.companions && systems.job_progress;
-        let starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
+        let mut starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
+        if !systems.test_arena {
+            starter_quests.close_test_arena();
+        }
         let navmesh = Navmesh::from(navmesh);
         npcs.retain(|spawn| !effective_disabled_regions.contains(&spawn.region));
         app.insert_resource(LootResource::new(loot_tables))

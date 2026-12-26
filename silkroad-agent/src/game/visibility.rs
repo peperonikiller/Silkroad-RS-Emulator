@@ -128,7 +128,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<&super::hwan::BerserkLevel>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -141,7 +141,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, berserk))) =
                 lookup.get(added)
             {
                 // The spawn has no field for burns, poison and the like.
@@ -191,7 +191,7 @@ pub(crate) fn player_visibility_update(
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::character(
                         entity.ref_id,
                         player.character.scale,
-                        0,
+                        berserk.map_or(0, |berserk| berserk.0),
                         pvp.map_or(PvpCape::None, |pvp| pvp.cape()),
                         player.character.beginner_mark,
                         inventory_opt.map(|inv| inv.size() as u8).unwrap_or(0),

@@ -259,6 +259,7 @@ fn loaded_character() -> WorldJoinCharacter {
         current_hp: 100,
         current_mp: 100,
         berserk_points: 0,
+        berserk_level: 0,
         gold: 0,
         beginner_mark: false,
         game_master: false,

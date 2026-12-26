@@ -19,6 +19,10 @@ const TOMB_WARNINGS: &[u8] = &[30, 10, 5];
 
 impl MapCopy {
     fn warning(&mut self, now: Duration) -> Option<u8> {
+        if self.arena.trial.is_some() {
+            // It has words of its own.
+            return None;
+        }
         let left = self.closes_at.saturating_sub(now);
         // The shortest one that is due, so that nobody reads four at once.
         let warnings = if self.arena.tomb.is_some() { TOMB_WARNINGS } else { BATTLEFIELD_WARNINGS };

@@ -58,6 +58,19 @@ SPEECHES = {
     '540-544 546-550 574-578 585-589 598-602 644-650 652-658': {},
     '545 551 643 651 659 661 663 665': TALK,
     '660 662 664 666': PARCEL,
+    # The Test Arena and the berserk level. The pages at the way in, the traps and the pill are in
+    # berserk_quests.rs.
+    '346 360': dict(turn=7, ready=9),
+    '347 355 361 369': TALK,
+    '348 362': dict(turn=5, ready=7),
+    '349 363': dict(accepted=3, refused=4, progress=5, full=6, turn=7, ready=9),
+    '350 364': dict(full=4, turn=5, ready=6),
+    '351 365': dict(refused=10, progress=12, full=11, turn=6, ready=8),
+    '352 366': dict(refused=5, progress=3, full=8, turn=6, ready=7),
+    '353 359 367 373': PARCEL,
+    '354 368': dict(accepted=3, refused=2, full=6, turn=10, ready=12),
+    '356 357 370 371': dict(turn=5, ready=8),
+    '358 372': dict(refused=5, progress=3, full=6, turn=7, ready=8),
     '413': dict(full=5, turn=6, ready=7),
     '414': dict(full=5, turn=6, ready=13),
     '416': dict(full=5, turn=11, ready=31),
@@ -70,10 +83,8 @@ SPEECHES = {
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
 NAMED = {256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 135: 90}
-# Links of QuestContentsData to quests outside of this file. 359 and 373 end the
-# Test Arena chains, which have no rules, so 659 and 663 stay locked and with
-# them everything up to 666.
-AFTER = {540: 539, 659: 359, 663: 373}
+# Links of QuestContentsData to quests outside of this file.
+AFTER = {540: 539}
 # Which of several items a quest uses, if it is not each of them in order.
 ITEMS = {
     549: ['2'],  # The objective counts Akeru samples. 1 is a Mhont Killer sample.
@@ -86,6 +97,32 @@ ITEMS = {
 REWARD_ITEM = {269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 419: 10}
 GUILD_MANAGERS = ['NPC_CA_GUILD', 'NPC_EU_GUILD', 'NPC_WC_GUILD', 'NPC_KT_GUILD', 'NPC_SD_M_AREA_GUILD',
                   'NPC_SD_T_AREA_GUILD2', 'NPC_AR_GUILD', 'NPC_CH_GENARAL_SP']
+# The quests for the berserk level. The client has no text for their objectives, only one key for
+# each, so each needs one thing: an item (by the end of its code) or a victory. The monsters are
+# those of the texts and of QuestData, where NpcPos has none of them: the Test Arena, the bell and
+# the rituals bring them. The code of some items has WHAN instead of HWAN.
+ARENA = {
+    346: (None, ['MOB_QT_CH_SOLDIER_01_1']),
+    348: ('CH_HWAN_1_3_01', ['MOB_TQ_TOMBSTONEGHOST_CLON2', 'MOB_TQ_TOMBSTONEGHOST_CLON', 'MOB_TQ_TOMBSTONEGHOST']),
+    349: ('CH_HWAN_1_3_03', ['MOB_QT_CH_TOMBSTONE_01']),
+    351: ('CH_HWAN_1_4_01', []),
+    352: ('CH_HWAN_1_5_02', ['MOB_QT_CH_CHARGHOST_01']),
+    354: (None, ['MOB_QT_CH_SOLDIER_02_1']),
+    356: ('CH_WHAN_2_3_02', []),
+    357: ('CH_WHAN_2_4_02', []),
+    358: ('CH_HWAN_2_5_02', ['MOB_QT_CH_CHARGHOST_02']),
+    360: (None, ['MOB_QT_EU_SOLDIER_01_1']),
+    362: ('CH_HWAN_1_3_01', ['MOB_RM_ROCKY']),
+    368: (None, ['MOB_QT_EU_SOLDIER_02_1']),
+}
+ARENA |= {i + 14: ARENA[i] for i in (349, 351, 352, 356, 357, 358)}
+# What the giver hands over for the next person.
+ARENA_PACKAGES = {350: 'CH_HWAN_1_4_03', 364: 'EU_HWAN_1_4_01', 353: 'CH_HWAN_1_5_02', 367: 'CH_HWAN_1_5_02',
+                  359: 'CH_HWAN_2_5_02', 373: 'CH_HWAN_2_5_02'}
+ARENA_QUESTS = range(346, 374)
+# The European quests 370 to 372 name the Chinese exorcist. Their texts and the quests around them
+# mean the witch of Constantinople. 364 and 365 have the key of a name instead of a code.
+ARENA_PEOPLE = {'NPC_CH_SHAMAN': 'NPC_EU_WITCH', 'SN_NPC_EU_HUNTER': 'NPC_EU_HUNTER'}
 # People on the way: who, items taken, items given, objectives fulfilled, and
 # the speeches: greeting, handing over, coming back, full bag, screen notice.
 # A quest starts with the items of the first entry and returns those of the last.
@@ -126,7 +163,8 @@ def load(root):
 
     def rows(name):
         path = files[name.lower().removesuffix('.txt') + '.txt']
-        return [line.split('\t') for line in path.read_text(encoding='utf-16').splitlines() if line]
+        # A row ends with CR LF. A speech can have a plain LF inside.
+        return [line.split('\t') for line in path.read_bytes().decode('utf-16').split('\r\n') if line]
 
     def table(name):
         return [row for (part,) in rows(name) for row in rows(part) if row[0] == '1']
@@ -162,6 +200,9 @@ def repeats(data, row):
         '(?:Format|Type) (.*?) \u25c8', plain(data.texts[row[8]]))[1]
     if 'Once per day' in note:
         return 'Daily'
+    if int(row[1]) in ARENA_QUESTS:
+        require(re.search(r'Available (?:1 Time Only|once)', note, re.I), (row[2], note))
+        return 'Once'
     if re.search(r'Can be repeat|Unlimited Repeatable', note):
         return 'Unlimited'
     match = re.search(r'(?:Available )?(\d+) [Tt]imes?', note)
@@ -241,6 +282,11 @@ def generate(data):
     yield 'const MORE: &[More] = &['
     yield from out
     yield '];'
+    levels = [(i, int(data.rewards[i][16])) for i in sorted(speech) if i in data.rewards and int(data.rewards[i][16])]
+    require(set(levels) == {(353, 1), (359, 2), (367, 1), (373, 2), (660, 3), (662, 4), (664, 3), (666, 4)}, levels)
+    yield '/// The berserk level after these quests.'
+    yield '#[rustfmt::skip]'
+    yield f'pub(super) const BERSERK_LEVELS: &[(u32, u8)] = {rust(levels)};'
     yield '/// Offered only in a party that shares experience and items. The others hear speech 7.'
     yield '#[rustfmt::skip]'
     yield f'const PARTY_ONLY: &[u32] = {rust(ids(PARTY_ONLY))};'
@@ -251,7 +297,8 @@ def quest(data, i, lines, previous, bands, daily):
     code = row[2]
     info = data.contents[code]
     actor = {name: int(r[1]) for name, r in data.actors.items()}
-    texts = [data.texts[key] for key in info[5:13] if key != 'xxx']
+    texts = [data.texts.get(key, '') for key in info[5:13] if key != 'xxx']
+    require(all(texts) or i in ARENA_QUESTS, (code, 'an objective without text'))
     pay = data.rewards.get(i)
     exp, sp_exp, sp, gold, job_exp = (int(pay[n]) for n in (11, 12, 13, 10, 19)) if pay else (0,) * 5
     prefix = 'ITEM_' + code.replace('BAEKRYOUNG', 'BAEKRYEONG') + '_'
@@ -262,7 +309,8 @@ def quest(data, i, lines, previous, bands, daily):
 
     def people(names):
         codes = [n.strip() for n in names.lstrip('(').rstrip(')').split(',')]
-        found = [actor[n] for n in (RENAMED.get(n, n) for n in codes) if n in actor]
+        renamed = ARENA_PEOPLE if code.startswith('QNO_EU_HWAN_') else RENAMED
+        found = [actor[n] for n in (renamed.get(n, n) for n in codes) if n in actor]
         found = [n for n in found if reachable(data, n)]
         require(found, (code, names))
         return found
@@ -282,7 +330,23 @@ def quest(data, i, lines, previous, bands, daily):
     talk = talk.replace('BAEKRYOUNG', 'BAEKRYEONG')
 
     counts = [re.match(r'(\w+) +(\d+) ', text) for text in texts]
-    if i in ERRANDS:
+    if i in ARENA_QUESTS:
+        require(len(texts) == 1 and not texts[0], code)
+        item, names = ARENA.get(i, (None, []))
+        sources = [actor[name] for name in names]
+        monsters = [(0, 1)]
+        if i in ARENA_PACKAGES:
+            packages = [data.items['ITEM_QNO_' + ARENA_PACKAGES[i]]]
+        elif item:
+            # A field monster shows the way to the hunt. The others come when they are called.
+            if sources and all(reachable(data, n) for n in sources):
+                require(set(names) == set(data.mobs[code]), code)
+                monsters = [(sources[0], 1)]
+            drops = [(n, 100) for n in sources]
+            collection = f'Some(CollectionDefinition {{ items: {rust([data.items["ITEM_QNO_" + item]])}, sources: {rust(drops)} }})'
+        else:
+            also = [(n, 0) for n in sources]
+    elif i in ERRANDS:
         first, stops, last = ERRANDS[i]
         packages, returns = [items[k] for k in first], [items[k] for k in last]
         monsters = [(0, 1)] * len(texts)

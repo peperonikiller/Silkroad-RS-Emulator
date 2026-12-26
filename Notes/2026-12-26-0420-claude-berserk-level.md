@@ -1,0 +1,32 @@
+# Berserk level and the Test Arena
+
+Claude (RobinNoop) · In progress · Roadmap: official-client compatibility, quests. Assigned by the owner. The berserk level of a character, the Test Arena and the quest chains that raise the level. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089335733).
+
+**Branch and pull request:** `feature/berserk-level`, on top of `feature/pharaoh-tomb`
+
+**Matching work in the other repository:** none yet.
+
+**Files and packets:** a migration, quest transaction and quest rules, `game/instance`, `game/ground.rs`, `game/visibility.rs`, `login/charselect.rs`, `tools/more_quests.py`; `30DF`, `3013`, the spawn of players, `704C`, `B04C`
+
+## Changes
+
+- Migration `20261231020000_berserk_level.sql`: `characters.berserk_level`. The quest reward writes it in the transaction of the quest. It never falls.
+- `30DF` to the player and everybody near, and the level in `3013` and in the spawn of other players. Code that needs the level reads the component `crate::game::hwan::BerserkLevel`.
+- The Test Arena and the summoning rituals as copies for one player, in `game/instance/trial.rs`. Switch `test-arena`, on by default.
+- Rules for quests 346 to 373, and the levels for 660, 662, 664 and 666. Quests 643 to 666 are no longer locked. The audit has 785 available quests instead of 733.
+- `tools/more_quests.py` lost speeches with a line break inside. It reads them now. This also fills in speech numbers that were 0 in 133 older quests. No other value of them changed.
+- What the data says, what is inferred and what is a local choice: [Test Arena](../docs/systems/test-arena.md).
+
+## Verification
+
+- Automatic, focused runs, all passed: 198 and 240 tests of the agent (they overlap), 8 of the persistence crate and 73 of the protocol, and `cargo check --workspace`. With the client archives: both arena maps, monsters and levels, the trap skills, the quest routes, every further quest from offer to reward, the tomb and the Donwhang cave.
+- They cover success, failure, death, surviving, refusals, full bag, abandoning, a lost connection, a new login, two players in separate copies, and one level update for the others nearby. The spawn of another player has the level too.
+- Did not run: the tests that need a database, among them the new column in a real transaction, and the full suite.
+- Official client: not tested. The steps are in the document.
+- Rust client: not tested. It needs the shared crates of this revision for `30DF`.
+
+## Next
+
+- Apply the migration and restart the agent.
+- Test with the official client. Most uncertain: whether the client lets a player use the quest items (bell, traps, energy, crystals), and whether the soldiers are a fair fight.
+- The check of the level for an energy of life belongs to `feature/energy-of-life`.

@@ -68,6 +68,7 @@ pub(crate) fn handle_damage(
             Option<&Client>,
             Option<&Invincible>,
             Option<&PerformingSkill>,
+            Has<super::instance::Warded>,
         ),
         Without<Recovery>,
     >,
@@ -94,7 +95,7 @@ pub(crate) fn handle_damage(
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
         let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper, longer) = {
-            let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill)) =
+            let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill, _)) =
                 entities.get(damage_event.source.0)
             else {
                 continue;
@@ -147,6 +148,7 @@ pub(crate) fn handle_damage(
             _maybe_client,
             invincible,
             _,
+            warded,
         )) = entities.get_mut(damage_event.target.0)
         else {
             continue;
@@ -206,7 +208,7 @@ pub(crate) fn handle_damage(
                 hit_parts.push(SkillPartDamage::Default(DamageValue::new(DamageKind::Standard, 0)));
                 continue;
             }
-            let raw_amount = if invincible.is_some() || hit.is_blocked {
+            let raw_amount = if invincible.is_some() || warded || hit.is_blocked {
                 0
             } else {
                 hit.amount
@@ -671,6 +673,21 @@ mod tests {
         hit(&mut app, a, m, &[40]);
         app.update();
         assert_eq!((hp(&app, b), hp(&app, m)), (60, 60));
+    }
+
+    #[test]
+    fn a_warded_ghost_takes_nothing_until_the_ward_falls() {
+        let mut app = arena();
+        let a = player(&mut app, 1);
+        let ghost = mob(&mut app, 3, 100);
+        app.world_mut().entity_mut(ghost.0).insert(crate::game::instance::Warded);
+        hit(&mut app, a, ghost, &[40]);
+        app.update();
+        assert_eq!(hp(&app, ghost), 100);
+        app.world_mut().entity_mut(ghost.0).remove::<crate::game::instance::Warded>();
+        hit(&mut app, a, ghost, &[40]);
+        app.update();
+        assert_eq!(hp(&app, ghost), 60);
     }
 
     #[test]

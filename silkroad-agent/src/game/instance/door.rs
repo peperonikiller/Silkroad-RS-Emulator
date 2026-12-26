@@ -1,6 +1,6 @@
 //! Who may enter a copy, and the way in and out.
 use super::data::{Arena, MAX_COPIES};
-use super::{entries, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
+use super::{entries, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -19,7 +19,7 @@ use crate::game::exchange::Exchanges;
 use crate::game::free_pvp::FreePvp;
 use crate::game::jobs::side_of;
 use crate::game::party::Parties;
-use crate::game::recovery::{start_scroll_teleport, Recovery, ReturnGate, ReturnPointSave};
+use crate::game::recovery::{start_teleport, Recovery, ReturnGate, ReturnPointSave};
 use crate::game::stall::Stalls;
 use crate::game::arena::Contestant;
 use crate::game::target::MAX_TARGET_DISTANCE;
@@ -217,7 +217,7 @@ impl Door<'_, '_> {
             Some(Refusal::Riding)
         } else if side_of(row.bag).is_some() {
             Some(Refusal::JobOutfit)
-        } else if arena.tomb.is_none() && !crate::world::monster_data::is_town(row.position.location().region()) {
+        } else if arena.tomb.is_none() && arena.trial.is_none() && !crate::world::monster_data::is_town(row.position.location().region()) {
             Some(Refusal::NotInTown)
         } else if !arena.admits(row.level) {
             Some(Refusal::Level)
@@ -350,6 +350,7 @@ impl Door<'_, '_> {
             warned: fight.lifetime.as_secs() / 60,
             empty_since: None,
             fight: Some(fight),
+            trial: None,
         });
         Some(number.get())
     }
@@ -372,6 +373,7 @@ impl Door<'_, '_> {
             warned: tomb.lifetime.as_secs() / 60,
             empty_since: None,
             fight: None,
+            trial: None,
         });
         // "Party master chooses %s difficulty."
         let world = arena.tomb.as_ref()?.world;
@@ -383,8 +385,47 @@ impl Door<'_, '_> {
         Some(number.get())
     }
 
-    /// Through the same steps as a scroll, so any later teleport leaves the copy.
-    fn teleport(&mut self, player: Entity, to: impl FnOnce(&Position) -> Position, before: impl FnOnce(&Client)) {
+    /// A copy of the Test Arena for this player alone. Nobody counts these entries.
+    pub(super) fn enter_trial(&mut self, player: Entity, arena: &'static Arena) -> Result<(), Refusal> {
+        if let Some(refusal) = self.unfit(player, arena) {
+            return Err(refusal);
+        }
+        let now = self.now();
+        let instances = &mut *self.instances;
+        if instances.admissions.iter().any(|admission| admission.player == player) {
+            return Err(Refusal::Busy);
+        }
+        let grounds = arena.trial.as_ref().zip(instances.trials.as_ref());
+        let ground = grounds.and_then(|(trial, grounds)| grounds.get(&trial.quest)).cloned().ok_or(Refusal::Closed)?;
+        if instances.copies.values().filter(|copy| copy.arena == arena).count() >= trial::MAX_COPIES {
+            return Err(Refusal::Full);
+        }
+        let number = instances.last_number.checked_add(1).and_then(NonZeroU32::new).ok_or(Refusal::Closed)?;
+        let character = self.players.get(player).map_err(|_| Refusal::Busy)?.player.character.id;
+        let arrival = ground.arrival;
+        instances.last_number = number.get();
+        instances.copies.insert(number.get(), MapCopy {
+            arena,
+            fight: None,
+            trial: Some(trial::Run::new(player, ground, now)),
+            party: None,
+            entered: BTreeSet::from([character]),
+            anchor: arrival.inside(Copied::new(number, arrival.position())),
+            stage: Stage::Waiting,
+            // `trial::run` ends it long before.
+            closes_at: now + Duration::from_secs(60 * 60),
+            warned: 0,
+            empty_since: None,
+        });
+        self.teleport(player, false, |place| arrival.inside(Copied::new(number, place.position())), |_| {});
+        Ok(())
+    }
+
+    /// Through the same steps as a scroll, so any later teleport leaves the copy. Without `risen` a
+    /// dead player stays dead.
+    fn teleport(
+        &mut self, player: Entity, risen: bool, to: impl FnOnce(&Position) -> Position, before: impl FnOnce(&Client),
+    ) {
         let (timeout, now) = (self.settings.client_timeout, self.time.elapsed());
         let Ok(mut row) = self.players.get_mut(player) else { return };
         let destination = to(row.position);
@@ -392,20 +433,27 @@ impl Door<'_, '_> {
         before(row.client);
         // A scroll that still runs would start a second teleport later.
         self.commands.entity(player).try_remove::<PendingReturnScroll>();
-        start_scroll_teleport(
+        let vitals = (risen && row.health.is_dead()).then_some(crate::game::boosters::RISEN);
+        start_teleport(
             player, row.client, &mut row.player, &mut row.visibility, &mut row.goals, &mut row.queue,
-            destination, timeout.into(), now, &mut self.commands,
+            destination, vitals, now + Duration::from_secs(timeout.into()), &mut self.commands,
         );
     }
 
     /// Back to where the player entered.
     pub(super) fn send_home(&mut self, player: Entity, before: impl FnOnce(&Client)) {
-        self.teleport(player, |place| Position::new(place.saved(), place.rotation()), before);
+        self.teleport(player, false, |place| Position::new(place.saved(), place.rotation()), before);
+    }
+
+    /// The same, and whoever died in the Test Arena lives again. The texts only speak of the way
+    /// back, so this is a local choice.
+    pub(super) fn send_home_alive(&mut self, player: Entity) {
+        self.teleport(player, true, |place| Position::new(place.saved(), place.rotation()), |_| {});
     }
 
     /// Back into the middle of the same copy.
     pub(super) fn send_to_entrance(&mut self, player: Entity, arena: &Arena) {
-        self.teleport(player, |place| place.beside(arena.entrance().position(), place.rotation()), |_| {});
+        self.teleport(player, false, |place| place.beside(arena.entrance().position(), place.rotation()), |_| {});
     }
 
     fn let_in(&mut self, admission: &Admission) -> Result<(), Refusal> {
@@ -422,6 +470,7 @@ impl Door<'_, '_> {
         let number = NonZeroU32::new(number).ok_or(Refusal::Closed)?;
         self.teleport(
             admission.player,
+            false,
             |place| admission.arena.entrance().inside(Copied::new(number, place.position())),
             |client| match admission.origin {
                 Origin::Gate => client.send(GateTravelResult::Success),

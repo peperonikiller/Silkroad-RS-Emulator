@@ -18,6 +18,11 @@ use silkroad_game_base::MovementSpeed;
 use silkroad_protocol::world::{BerserkRequest, BodyState, CharacterPointsUpdate, EntityUpdateState};
 use std::{collections::HashMap, time::Duration};
 
+/// The rank of the berserk mode, 0 to 6. The quests of the Test Arena and those after them give it,
+/// and it never falls. Every player has this component from the login on.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BerserkLevel(pub(crate) u8);
+
 #[derive(Default)]
 pub(crate) struct Timers {
     pub alchemy_until: Duration,

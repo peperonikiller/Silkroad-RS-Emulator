@@ -449,6 +449,11 @@ impl Recovery {
         Self { phase: Phase::AwaitingFinish, deadline: Duration::MAX }
     }
 
+    #[cfg(test)]
+    pub(crate) fn revives_for_test(&self) -> bool {
+        matches!(self.phase, Phase::AwaitingReset { restore_vitals: Some(_), .. })
+    }
+
     /// None once the player has been moved there.
     pub(crate) fn destination(&self) -> Option<Position> {
         match self.phase {
@@ -551,6 +556,7 @@ pub(crate) struct RecoveringPlayer {
     pets: Option<&'static super::companions::PetKeeper>,
     career: Option<&'static super::jobs::Career>,
     pvp: &'static super::free_pvp::FreePvp,
+    berserk: Option<&'static super::hwan::BerserkLevel>,
 }
 
 // A death in the same tick as the teleport request can still reach this point
@@ -645,6 +651,7 @@ pub(crate) fn finish_reset(
             &character,
             &player.player.user,
             player.player.preferences.guide_flags,
+            player.berserk.copied().unwrap_or_default(),
             player.pvp.team(),
             player.inventory,
             &player.position,

@@ -13,6 +13,9 @@ use silkroad_protocol::community::{AddFriend, FriendCommand, MentorPageRequest};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[path = "berserk_quest_tests.rs"]
+mod berserk;
+
 const LEVEL: u8 = 110;
 const GOLD: u64 = 1_000_000;
 
@@ -71,6 +74,7 @@ struct Stored {
     rows: BTreeMap<u32, StoredQuest>,
     bag: BTreeMap<u8, (u32, u16)>,
     gold: u64,
+    level: u8,
 }
 
 struct Game {
@@ -121,6 +125,7 @@ impl Game {
                 Update,
                 (apply_writes, open_dialogue, select_dialogue, abandon, pickup, credit_kills, credit_deeds).chain(),
             );
+        berserk::register(&mut app);
         let player = app.world_mut().spawn_empty().id();
         drop(_guard);
         let mut game = Self {
@@ -158,7 +163,7 @@ impl Game {
         self.player = self.app.world_mut().spawn((
             (player, actor, Client(client), place(1000.0), Health::new(100)),
             (Leveled::new(LEVEL, LEVEL), Experienced::new(0, 0), SP::new(0), GoldPouch::new(self.stored.gold)),
-            (bag, journal, QuestSession::default()),
+            (bag, journal, QuestSession::default(), crate::game::hwan::BerserkLevel(self.stored.level)),
         )).id();
     }
 
@@ -230,7 +235,7 @@ impl Game {
     /// The transition that the open page would confirm.
     fn offered(&self) -> Option<QuestTransition> {
         self.player::<QuestSession, _>(|session| match session.dialogue.as_ref()?.page {
-            DialoguePage::Confirm { action, .. } => Some(action),
+            DialoguePage::Confirm { action, .. } | DialoguePage::Steps { action, .. } => Some(action),
             DialoguePage::Mode { .. } => Some(QuestTransition::Accept),
             _ => None,
         })
@@ -273,6 +278,9 @@ impl Game {
                     Some(item) => self.stored.bag.insert(slot.slot, item),
                     None => self.stored.bag.remove(&slot.slot),
                 };
+            }
+            if matches!(&result, QuestWriteResult::Saved(row) if row.state == QuestState::Completed) {
+                self.stored.level = self.stored.level.max(terms.berserk_level);
             }
             match gold {
                 Some(QuestGold::Fee(price)) => self.stored.gold -= price,
@@ -427,7 +435,11 @@ impl Game {
             self.talk_about(visit.npcs[0], id);
             assert_ne!(self.offered(), Some(QuestTransition::Visit { done: visit.done, total: visit.done.into() }), "{id}");
         }
-        if !self.rule(id).definition.delivery() {
+        let special = feats::of(id).is_some();
+        if special {
+            self.feat(id);
+        }
+        if !special && !self.rule(id).definition.delivery() {
             let sources = |index: usize| -> Vec<u32> {
                 let named = match &definition.collection {
                     Some(collection) if collection.items.len() == 1 => collection.sources.iter().map(|s| s.0).collect(),
@@ -467,9 +479,12 @@ impl Game {
         self.talk_about(npc, id);
         assert_eq!(self.offered(), Some(QuestTransition::Complete), "{id}: {:?}", self.page());
         self.choose(FIRST_CHOICE);
+        self.step_through();
         assert_eq!(self.open_writes(), 1, "{id}");
         assert!(matches!(self.answer(false), QuestWriteResult::Saved(_)), "{id}");
         assert_eq!(self.state(id), Some(QuestState::Completed), "{id}");
+        let level = self.player::<crate::game::hwan::BerserkLevel, _>(|level| level.0);
+        assert_eq!(level, self.stored.level, "{id}");
     }
 }
 
@@ -560,8 +575,7 @@ fn the_further_rules_are_consistent() {
     for more in more::rules().map(|rule| more::find(rule.id).unwrap()) {
         let rule = &more.rule;
         for previous in rule.previous {
-            // These two end the Test Arena chains, which are closed.
-            assert!(ids.contains(previous) || [359, 373].contains(previous), "{} must follow {previous}", rule.code);
+            assert!(ids.contains(previous), "{} must follow {previous}", rule.code);
         }
         assert!(ids.insert(rule.id), "{} twice", rule.code);
         assert_eq!((more.givers[0], more.receivers[0]), (rule.giver, rule.turn_in));
@@ -570,7 +584,9 @@ fn the_further_rules_are_consistent() {
         assert_eq!(done.iter().fold(0, |all, bit| all ^ bit), done.iter().fold(0, |all, bit| all | bit));
         // Something to gain: points, items or job experience.
         let job = more.job.as_ref().map_or(0, |job| job.exp);
-        assert!(rule.exp > 0 || rule.sp > 0 || rule.item_reward.is_some() || job > 0, "{}", rule.code);
+        assert!(rule.exp > 0 || rule.sp > 0 || rule.item_reward.is_some() || job > 0
+            // The way to the berserk level pays only at its end.
+            || (346..=373).contains(&rule.id), "{}", rule.code);
         for other in more.same_day {
             let other = more::find(*other).unwrap();
             assert_eq!(more.same_day, other.same_day);
@@ -900,7 +916,9 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
         }
         let sources = rule.collection.iter().flat_map(|collection| collection.sources).map(|source| source.0);
         let hunted = rule.monsters.iter().map(|monster| monster.0).filter(|&id| id != 0);
-        for monster in sources.chain(hunted).chain(more.also.iter().map(|also| also.0)) {
+        // The Test Arena, the rituals and the bell bring these.
+        let called = |id: &u32| (23473..=23483).contains(id) && npcs.positions_of(*id).next().is_none();
+        for monster in sources.chain(hunted).chain(more.also.iter().map(|also| also.0)).filter(|id| !called(id)) {
             assert!(appears(monster), "{}: {monster} does not appear", rule.code);
         }
     }
