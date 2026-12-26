@@ -46,7 +46,7 @@ fn console_player_round_trip() {
         let search = |term: &str| {
             Json(Search {
                 term: term.into(),
-                offset: 0,
+                offset: 0, min_level: None, max_level: None, family: None,
             })
         };
         let find = || players::players(State(admin.clone()), search("examp"));
@@ -105,5 +105,19 @@ fn console_player_round_trip() {
                 .unwrap(),
             2
         );
+        let gold = |mode: &str, amount: &str| json!({"kind":"Gold","mode":mode,"amount":amount});
+        let r = &receipt["revision"];
+        let saved = run(r, 3, gold("Set", "9007199254740993")).await.unwrap().0;
+        assert_eq!(saved["gold"], "9007199254740993");
+        assert!(run(r, 4, gold("Add", "3")).await.is_err());
+        let rev = &saved["revision"];
+        assert!(run(rev, 3, gold("Add", "3")).await.is_err());
+        assert!(run(rev, 4, gold("Remove", "9007199254740994")).await.is_err());
+        assert!(run(rev, 4, gold("Add", "9223372036854775807")).await.is_err());
+        let add = run(rev, 4, gold("Add", "7")).await.unwrap().0;
+        let sub = run(&add["revision"], 5, gold("Remove", "9")).await.unwrap().0;
+        assert_eq!(sub["gold"], "9007199254740991");
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT gold FROM characters WHERE id=1").fetch_one(&pool).await.unwrap(),9007199254740991);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM smc_player_actions WHERE new_gold IS NOT NULL").fetch_one(&pool).await.unwrap(),3);
     });
 }

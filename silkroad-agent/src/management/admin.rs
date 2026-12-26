@@ -65,6 +65,12 @@ struct Search {
     term: String,
     #[serde(default)]
     offset: i64,
+    #[serde(default)]
+    min_level: Option<i16>,
+    #[serde(default)]
+    max_level: Option<i16>,
+    #[serde(default)]
+    family: Option<String>,
 }
 impl Search {
     fn query(&self) -> Result<&str, Failure> {

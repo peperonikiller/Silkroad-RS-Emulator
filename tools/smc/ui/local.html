@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Silkroad · Server console</title>
+<title>RustyRoad · Administration</title>
 <link rel="stylesheet" href="/smc.css">
 <script src="/smc.js" defer></script>
 </head>
@@ -11,8 +11,8 @@
 <header><div class="wrap row">
 <div class="brand"><svg aria-hidden="true" width="38" height="38" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2">
 <path d="M20 2 38 20 20 38 2 20Z M8 26l10-16 9 15 4-6 4 4M13 29l5-9 6 12"/></svg>
-<strong>Silkroad</strong><span>Server console</span></div>
-<div class="row"><div id="role">Local access</div><button id="logout" class="secondary" hidden>Sign out</button></div>
+<strong>RustyRoad</strong><span>Administration</span></div>
+<div class="row"><a id="mailSettings" hidden href="/#sender">Email delivery</a><a id="communityBack" hidden href="/#account">My account</a><div id="role">Local access</div><button id="logout" class="secondary" hidden>Sign out</button></div>
 </div></header>
 <section class="wrap card signin" id="loginPanel" aria-labelledby="loginTitle">
 <small>LOCAL SERVER</small>
@@ -100,10 +100,21 @@
 <label>Skill points<input type="number" id="newSp" required min="0" max="2147483647" step="1"></label>
 <button id="changeStats">Review changes</button>
 </form>
+<form id="wallet">
+<div class="row"><strong>Character gold</strong><strong id="balance"></strong></div>
+<div class="search"><label>Operation<select id="operation"><option value="Add">Give</option><option value="Set">Set balance</option><option value="Remove">Remove</option></select></label>
+<label>Gold amount<input id="coins" inputmode="numeric" required maxlength="25" autocomplete="off" placeholder="1,000,000"></label><button id="saveGold">Review gold</button></div>
+</form>
 <form id="itemSearch">
 <label for="itemTerm">Item catalogue</label>
-<div class="search"><input id="itemTerm" required maxlength="100" placeholder="Name, item code or ID" autocomplete="off"><button class="secondary">Search</button></div>
+<div class="search"><input id="itemTerm" maxlength="100" placeholder="Try wolf, sword seal, ITEM_MALL or #62" autocomplete="off"><button class="secondary">Search</button></div>
 </form>
+<div class="filterRow">
+<label>Category<select id="family"><option value="">All items</option><option value="mall">Item Mall</option><option value="ch">Chinese equipment</option><option value="eu">European equipment</option><option value="event">Event items</option><option value="etc">Consumables &amp; materials</option></select></label>
+<label>Min. level<input id="low" type="number" min="0" max="255" placeholder="0"></label>
+<label>Max. level<input id="high" type="number" min="0" max="255" placeholder="Any"></label>
+</div>
+<div id="presets"><button type="button" class="secondary">Potion</button><button type="button" class="secondary">Wolf</button><button type="button" class="secondary">Elixir</button><button type="button" class="secondary">Arrow</button><button type="button" class="secondary">Devil</button><button type="button" class="secondary">Clear</button></div>
 <div id="itemResults" class="matches" role="group" aria-label="Items"></div>
 <div id="itemPager" class="row" hidden><button class="secondary" id="itemPrev">Previous</button><button class="secondary" id="itemNext">Next</button></div>
 <form id="grant" class="search" hidden>
@@ -128,7 +139,7 @@
 <div class="buttons"><span id="saveStatus" role="status"></span><button type="submit">Save settings</button></div>
 </form>
 </section>
-<footer>Silkroad SMC &nbsp; · &nbsp; Local access only</footer>
+<footer>RustyRoad &nbsp; · &nbsp; Administrator access</footer>
 </main>
 </body>
 </html>

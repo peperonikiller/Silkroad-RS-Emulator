@@ -92,3 +92,23 @@ dialog p{margin:14px 0;white-space:pre-line;overflow-wrap:anywhere;font-size:15p
 .scheduleInfo p{font-size:13px}
 @media(max-width:850px){.scheduleOptions{grid-template-columns:auto 135px;gap:12px}.scheduleOptions fieldset{grid-column:1/-1}.scheduleInfo{grid-template-columns:1fr;gap:12px}}
 @media(max-width:440px){.scheduleOptions{grid-template-columns:1fr}#scheduleDays{gap:3px}#scheduleDays span{font-size:12px}}
+
+:root{--gold:#f5be78}
+body{background:#0e151c;color:#f9efe1}
+header{background:#101821}
+.card{background:#151f29;border-color:#35424d}
+#communityBack{color:var(--gold);font-size:14px}
+#balance{color:#ffd598;font-variant-numeric:tabular-nums}
+#wallet,#itemSearch{border-top:1px solid #394451;padding-top:18px;margin-top:20px}
+#wallet .search{align-items:end;margin-top:12px}
+#wallet label{flex:1;min-width:0}
+#wallet input,#wallet select,.filterRow select,.filterRow input{width:100%;margin-top:5px}
+#players .desk{grid-template-columns:minmax(200px,1fr) minmax(0,2.3fr)}
+.filterRow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:10px}
+.filterRow label{min-width:0}
+#presets{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+#presets button{padding:6px 11px;min-height:30px;font-size:12px}
+#itemResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:7px;max-height:390px}
+#itemResults button{min-width:0;height:100%;overflow-wrap:anywhere}
+#itemResults button span{color:#acbdca;font-size:11px}
+@media(max-width:850px){#players .desk{grid-template-columns:1fr}#wallet .search{flex-wrap:wrap}#wallet label{min-width:125px}.filterRow{grid-template-columns:1fr 1fr}.filterRow label:first-child{grid-column:span 2}header .row{flex-wrap:wrap}}

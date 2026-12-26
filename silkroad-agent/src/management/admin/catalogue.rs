@@ -217,11 +217,26 @@ pub(super) async fn items(
     Json(search): Json<Search>,
 ) -> Result<Json<Vec<ResultItem>>, Failure> {
     let q = search.query()?;
+    let family = match search.family.as_deref().unwrap_or("") {
+        "" => "", "mall" => "ITEM_MALL_", "event" => "ITEM_EVENT_",
+        "ch" => "ITEM_CH_", "eu" => "ITEM_EU_", "etc" => "ITEM_ETC_",
+        _ => return Err(Failure::Bad("Unknown catalogue category.")),
+    };
+    let words: Vec<_> = q.split_whitespace().filter(|w| *w != "*").map(str::to_lowercase).collect();
+    let (low, high) = (search.min_level.unwrap_or(0), search.max_level.unwrap_or(i16::MAX));
+    if low < 0 || high < low || words.len() > 12 {
+        return Err(Failure::Bad("Check the level range or use fewer words."));
+    }
     admin.index().await?;
     let mut result=sqlx::query_as::<_,ResultItem>("SELECT item_id AS id,name,code,required_level AS level,stack_limit AS stack,icon AS path
-        FROM smc_item_lookup WHERE server_id=$1 AND (item_id::text=$2 OR strpos(lower(name),lower($2))>0 OR strpos(lower(code),lower($2))>0)
-        ORDER BY (item_id::text=$2) DESC,(lower(name)=lower($2)) DESC,name,item_id LIMIT 18 OFFSET $3")
-        .bind(admin.server).bind(q).bind(search.offset).fetch_all(&admin.pool).await?;
+        FROM smc_item_lookup WHERE server_id=$1 AND required_level BETWEEN $4 AND $5
+        AND starts_with(code,$6) AND (item_id::text=$2 OR NOT EXISTS (
+            SELECT FROM unnest($7::text[]) AS token
+            WHERE strpos(lower(name || ' ' || code),token)=0))
+        ORDER BY (item_id::text=$2) DESC,(lower(code)=lower($2)) DESC,(lower(name)=lower($2)) DESC,
+        starts_with(lower(name),lower($2)) DESC, name,required_level,item_id LIMIT 18 OFFSET $3")
+        .bind(admin.server).bind(q.trim_start_matches('#')).bind(search.offset)
+        .bind(low).bind(high).bind(family).bind(words).fetch_all(&admin.pool).await?;
     tokio::task::spawn_blocking(move || {
         if let Ok(media) = Pk2::open_readonly(&*admin.media, BLOWFISH_KEY) {
             for r in &mut result {

@@ -7,8 +7,8 @@ use silkroad_agent_persistence::{QuestState, StoredQuest};
 use sqlx::{Postgres, Transaction};
 
 pub(super) async fn players(State(admin): State<Admin>, Json(search): Json<Search>) -> Result<Json<Value>, Failure> {
-    let result = sqlx::query_as::<_, (i32, i32, String, i16, i32, String)>(
-        "SELECT id,user_id,charname,level,sp,xmin::text FROM characters
+    let result = sqlx::query_as::<_, (i32, i32, String, i16, i32, i64, String)>(
+        "SELECT id,user_id,charname,level,sp,gold,xmin::text FROM characters
         WHERE server_id=$1 AND deletion_end IS NULL AND (id::text=$2 OR strpos(lower(charname),lower($2))>0)
         ORDER BY (id::text=$2) DESC,(lower(charname)=lower($2)) DESC, lower(charname),id LIMIT 18 OFFSET $3",
     )
@@ -19,9 +19,9 @@ pub(super) async fn players(State(admin): State<Admin>, Json(search): Json<Searc
     .await?;
     let players = result
         .into_iter()
-        .map(|(id, user, name, level, sp, revision)| {
+        .map(|(id, user, name, level, sp, gold, revision)| {
             json!({
-                "id":id,"name":name,"level":level,"sp":sp,"revision":revision,"busy":admin.queue.account_busy(user)
+                "id":id,"name":name,"level":level,"sp":sp,"gold":gold.to_string(),"revision":revision,"busy":admin.queue.account_busy(user)
             })
         })
         .collect::<Vec<_>>();
@@ -42,9 +42,26 @@ pub(super) struct Change {
 enum Action {
     Set { level: i16, sp: i32 },
     Give { item: i32, quantity: i32 },
+    Gold { mode: GoldMode, amount: String },
 }
 
 type Tx<'a> = Transaction<'a, Postgres>;
+
+#[derive(Deserialize)]
+enum GoldMode { Set, Add, Remove }
+
+fn balance(old: i64, mode: GoldMode, amount: &str) -> Result<i64, Failure> {
+    let invalid = || Failure::Bad("Enter a non-negative whole amount within the gold limit.");
+    if amount.is_empty() || !amount.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let value: i64 = amount.parse().map_err(|_| invalid())?;
+    match mode {
+        GoldMode::Set => Some(value),
+        GoldMode::Add => old.checked_add(value),
+        GoldMode::Remove => old.checked_sub(value),
+    }.filter(|v| *v >= 0 && *v != old).ok_or_else(invalid)
+}
 
 async fn grant(tx: &mut Tx<'_>, server: i32, id: i32, item: i32, quantity: i32) -> Result<Vec<i16>, Failure> {
     let invalid = Failure::Bad("Choose an active item from the catalogue.");
@@ -152,8 +169,8 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
     }
     let stale = Failure::Conflict("Character changed. Search again to review current values.");
     let mut tx = admin.pool.begin().await?;
-    let Some((account, old_level, old_sp, free, version)) = sqlx::query_as::<_, (i32, i16, i32, i16, String)>(
-        "SELECT user_id,level,sp,stat_points,xmin::text FROM characters
+    let Some((account, old_level, old_sp, free, old_gold, version)) = sqlx::query_as::<_, (i32, i16, i32, i16, i64, String)>(
+        "SELECT user_id,level,sp,stat_points,gold,xmin::text FROM characters
          WHERE server_id=$1 AND id=$2 AND deletion_end IS NULL FOR UPDATE",
     )
     .bind(admin.server)
@@ -173,7 +190,12 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
     if !admin.tasks.idle() {
         return Err(Failure::Conflict("A character save is in progress. Try again shortly."));
     }
+    let mut gold = old_gold;
     let (level, sp, item, qty) = match action {
+        Action::Gold { mode, amount } => {
+            gold = balance(old_gold, mode, &amount)?;
+            (old_level, old_sp, None, None)
+        },
         Action::Set { level, sp } => {
             if level < 1 || level > admin.cap as i16 || sp < 0 {
                 return Err(Failure::Bad("Level or skill points out of range."));
@@ -192,10 +214,14 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
     };
     let receipt=sqlx::query("INSERT INTO smc_player_actions(request_id,server_id,character_id,old_level,old_sp,new_level,new_sp,item_id,quantity)
         VALUES($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING")
-        .bind(request).bind(admin.server).bind(id).bind(old_level).bind(old_sp).bind(level).bind(sp).bind(item).bind(qty)
+        .bind(&request).bind(admin.server).bind(id).bind(old_level).bind(old_sp).bind(level).bind(sp).bind(item).bind(qty)
         .execute(&mut *tx).await?;
     if receipt.rows_affected() != 1 {
         return Err(Failure::Conflict("This change was already applied."));
+    }
+    if old_gold != gold {
+        sqlx::query("UPDATE smc_player_actions SET old_gold=$2,new_gold=$3 WHERE request_id=$1::text::uuid")
+            .bind(&request).bind(old_gold).bind(gold).execute(&mut *tx).await?;
     }
     let slots = if let (Some(item), Some(qty)) = (item, qty) {
         grant(&mut tx, admin.server, id, item, qty).await?
@@ -204,7 +230,7 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
     };
     // Follow normal level-up stats. Advancing xmin on grants also invalidates other open reviews.
     let version: String = sqlx::query_scalar(
-        "UPDATE characters SET sp=$2,level=$3,max_level=greatest(max_level,$3),
+        "UPDATE characters SET gold=$5,sp=$2,level=$3,max_level=greatest(max_level,$3),
         exp=CASE WHEN level=$3 THEN exp ELSE 0 END,strength=strength+$4,intelligence=intelligence+$4,
         stat_points=stat_points+3*$4 WHERE id=$1 RETURNING xmin::text",
     )
@@ -212,10 +238,11 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
     .bind(sp)
     .bind(level)
     .bind(level - old_level)
+    .bind(gold)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(Json(
-        json!({"id":id,"revision":version,"level":level,"sp":sp,"slots":slots}),
+        json!({"id":id,"revision":version,"level":level,"sp":sp,"gold":gold.to_string(),"slots":slots}),
     ))
 }

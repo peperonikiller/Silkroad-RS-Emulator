@@ -1,0 +1,12 @@
+# RustyRoad community site
+
+The community site is optional. Without community.json the local console keeps its original sign-in. Use Node 22 or later on Windows. The game agent and site share the game database. Back it up before applying changes.
+
+1. Build the matching agent and apply the normal migrations including 20261231143000_console_gold.sql. Install the locked packages in this directory with `npm ci --omit=dev --ignore-scripts`.
+2. Set SILKROAD_SMC_ROOT to the game server directory. Its .env needs DATABASE_URL. From this directory, pipe a private JSON object containing character, email and numeric server into `node setup.mjs`. The character must belong to the intended operator and have no email or the same email. This grants website admin rights only. On a manually migrated installation, `--apply-gold` can apply just the gold migration from this checkout. Keep personal details out of source control.
+3. Copy the application files and installed dependencies under the deployed SMC directory. Create %LOCALAPPDATA%/SilkyRoad/SMC/community.json with `{"publicHost":"game.example.org","server":1}` using your actual host and server ID. Restart the panel with Local-SMC.ps1. Keep its listener on loopback. The local operator fallback is /operator.
+4. Terminate HTTPS at Caddy. Proxy only /, /community/*, /admin, /smc.css, /smc.js and the dashboard endpoints /api/{logout,config,overview,players,items,change,settings,schedule,notice,restart}. Pass the original host, overwrite X-Rusty-Portal with caddy and let Caddy set the forwarding headers. Keep operator sign-in, health and diagnostics private.
+5. Sign in using the linked email and game password. Existing players use /#link. Players can feature a character on the forum, edit a motto and opt out of leaderboards. Gold and item changes require the whole target account to be offline.
+6. On the host, open http://localhost:17888/#sender to configure Brevo. Verify the sender with Brevo first, then confirm the test code. Verify your own address under Account to allow password recovery. Unconfirmed addresses cannot reset a password. Turning delivery off also removes the saved key. Windows protects it for the user running the panel.
+
+Run `node --test portal.test.mjs` here. RUSTY_PORTAL_TEST_DATABASE must point to a disposable loopback PostgreSQL copy with the game and website schemas installed. The integration test creates sample records. The provider test uses a mock and never sends mail.
