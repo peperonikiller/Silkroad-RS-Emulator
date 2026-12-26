@@ -37,7 +37,7 @@ impl Offers {
         self.0.remove(&e);
     }
 }
-pub(super) fn is_followup(code: &str) -> bool {
+pub(crate) fn is_followup(code: &str) -> bool {
     code.starts_with("SKILL_EU_CLERIC_REBIRTHA_SPECIAL_") && code.contains("_BUFF_")
 }
 pub(super) struct Cast {

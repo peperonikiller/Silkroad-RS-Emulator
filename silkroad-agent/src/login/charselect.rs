@@ -47,7 +47,8 @@ use silkroad_protocol::character::{
 use silkroad_protocol::inventory::{
     BagContent, InventoryItemData,
 };
-use silkroad_protocol::skill::{HotbarItem, MasteryData, SkillData};
+use silkroad_protocol::skill::{HotbarItem, MasteryData};
+
 use silkroad_protocol::spawn::{CharacterSpawn, CharacterSpawnEnd, CharacterSpawnStart};
 use silkroad_protocol::world::{ActionState, AliveState, BodyState, CelestialSync, CelestialUpdate, EntityState};
 use silkroad_protocol::PackedSilkroadTime;
@@ -57,6 +58,8 @@ use std::net::IpAddr;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot::error::TryRecvError;
 use tracing::{debug, warn};
+
+mod skills;
 
 pub(crate) fn handle_list_request(
     pool: Res<DbPool>,
@@ -456,6 +459,7 @@ pub(crate) fn handle_character_join_received(
             crate::game::events::client_flags(&settings),
             &settings.masteries,
             &hotbar,
+            &macro_session,
             &quest_journal,
             &starter_quests,
             &blocks,
@@ -463,7 +467,6 @@ pub(crate) fn handle_character_join_received(
             career.as_ref(),
             daycycle.snapshot(),
         );
-        send_spawn_extras(client, game_entity.unique_id, &macro_session);
         let mut quest_session = QuestSession::default();
         quest_session.reset_projection(markers);
 
@@ -687,6 +690,7 @@ pub(crate) fn send_spawn(
     event_flags: u32,
     mastery_config: &MasteryConfig,
     hotbar: &Hotbar,
+    macros: &MacroSession,
     journal: &QuestJournal,
     starter_quests: &StarterQuests,
     blocks: &BlockList,
@@ -728,7 +732,7 @@ pub(crate) fn send_spawn(
         if avatar.is_some() { avatar_items.push(entry); } else { inventory_items.push(entry); }
     }
 
-    let skill_data = WorldData::skills();
+    let mut skills = skills::SpawnSkills::new(&character_data.skills, WorldData::skills(), crate::agent::chain::is_follow_up);
 
     let now = Utc::now();
     let mut spawn = CharacterSpawn::new(
@@ -763,32 +767,7 @@ pub(crate) fn send_spawn(
             WorldData::masteries(),
             mastery_config,
         ),
-        character_data
-            .skills
-            .iter()
-            .flat_map(|(group, level)| {
-                let skills_of_group = skill_data
-                    .iter()
-                    .filter(|skill_ref| skill_ref.group == *group)
-                    .collect::<Vec<_>>();
-
-                let max = skills_of_group
-                    .iter()
-                    .map(|skill_ref| skill_ref.level)
-                    .max()
-                    .unwrap_or(1);
-                let reached_max = max == *level;
-
-                skills_of_group
-                    .into_iter()
-                    .filter(|skill_ref| skill_ref.level <= *level)
-                    .map(|skill_ref| SkillData {
-                        id: skill_ref.ref_id,
-                        flag: !reached_max as u8,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect(),
+        std::mem::take(&mut skills.learned),
         journal.completed(),
         starter_quests.active(journal),
         entity.unique_id,
@@ -804,14 +783,7 @@ pub(crate) fn send_spawn(
         // the arena compare it with the unique IDs that the server sends there.
         entity.unique_id,
         user.permissions.can_open_console(),
-        hotbar
-            .used_entries()
-            .map(|(slot, kind, data)| HotbarItem {
-                slot,
-                action_flag: kind,
-                action_data: data,
-            })
-            .collect(),
+        skills.shortcuts(hotbar),
     );
     if let Some(career) = career {
         spawn.specialty_bag = career.specialty_bag(user.job, character_data.skills.iter().copied());
@@ -833,6 +805,7 @@ pub(crate) fn send_spawn(
     for &marker in additional {
         client.send(marker);
     }
+    send_spawn_extras(client, entity.unique_id, macros, &skills);
     markers
 }
 
@@ -844,8 +817,8 @@ fn finish_spawn(client: &Client, unique_id: u32, clock: CelestialSync) {
     client.send(CelestialUpdate::new(unique_id, clock.day, clock.hour, clock.minute));
 }
 
-pub(crate) fn send_spawn_extras(client: &Client, unique_id: u32, macro_session: &MacroSession) {
-    client.send(macro_session.projection());
+fn send_spawn_extras(client: &Client, unique_id: u32, macros: &MacroSession, skills: &skills::SpawnSkills) {
+    client.send(skills.macros(macros.projection()));
     client.send(AchievementUpdate::from(UnknownLargePacket::known()));
     client.send(TitleUpdate::List { titles: OwnedTitles::default() });
     client.send(TitleResponse::Worn { unique_id, title: 0 });
@@ -988,6 +961,7 @@ mod tests {
             0,
             &MasteryConfig::default(),
             &Hotbar::default(),
+            &MacroSession::default(),
             &QuestJournal::default(),
             &StarterQuests::default(),
             &BlockList::default(),

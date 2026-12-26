@@ -25,6 +25,14 @@ Static inspection of the 1.696 executable and the local macro configuration reso
 | 7 | Broken gear | Hammer or return. A missing hammer falls back to a Return Scroll at `006E5B30`. |
 | 8, 10 | Pickup and pillar exclusion | Follow the options on the hunting page. |
 
+## Skill lists on world entry
+
+The character stores one learned rank per skill group. On login and return to the world, the agent sends just that rank in the acquired list. Linked combo hits and revival effects are internal actions. Previously, a level 9 skill could contribute nine separate entries before counting linked hits.
+
+For the same snapshot, skill hotkeys and both Auto-Skills lists resolve earlier ranks to the current learned ID. Attack and buff lists keep their own slot numbers, order and gear assignments. If earlier ranks map to the same skill, the first valid entry wins. Unlearned entries, extra hits and conflicting slots are omitted from the displayed lists. The agent leaves the database row untouched until a successful save. The usual tagged updates still preserve omitted fields.
+
+To check occupied slots in 1.696, use a disposable Chinese character with Heuksal group 196 learned to rank 9 and four saved attack slots containing other skills. Reconnect, open SRO Macro → Auto-Skills → Configure Attack Skills, then drag Wolf Bite Spear Lv 9 (ID 708, 94 MP) over the first occupied slot. Check that the client stays open, save, reopen and reconnect. Compare the visible list and stored skill IDs. Repeat with an empty target slot and with Cancel.
+
 ## Verification still needed
 
 Use a disposable character outside town. Save and reopen both lists in the official client, then switch clients. Check reordering, clearing, gear swaps, blocked targets, cooldowns, town entry and reconnect. Try the return and hammer cases with expendable items only. The Rust targeting order, retry intervals and handling of obstructions are local choices pending side-by-side play. Energy of Life, Spirit and consumption of resurrection scrolls still require validated server actions. No new migration or server restart is needed for the shared readers.

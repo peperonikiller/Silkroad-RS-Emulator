@@ -18,7 +18,7 @@ use crate::ext::{CharacterPersistenceResource, DbPool, Navmesh};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
 use crate::game::daylight::DaylightCycle;
-use crate::login::charselect::{send_spawn, send_spawn_extras, starter_gate};
+use crate::login::charselect::{send_spawn, starter_gate};
 use crate::game::macro_settings::MacroSession;
 use crate::persistence::{ProgressionWrites, VitalSnapshot, VitalWrites};
 use crate::server_plugin::ServerId;
@@ -627,6 +627,7 @@ pub(crate) fn finish_reset(
             character.id,
             VitalSnapshot::new(&player.position, &player.health, &player.mana, &player.gold),
         );
+        player.macro_session.stop();
         let markers = send_spawn(
             player.client,
             player.entity,
@@ -641,6 +642,7 @@ pub(crate) fn finish_reset(
             crate::game::events::client_flags(&settings),
             &settings.masteries,
             player.hotbar,
+            &player.macro_session,
             player.journal,
             &starter_quests,
             player.blocks,
@@ -649,8 +651,6 @@ pub(crate) fn finish_reset(
             daycycle.snapshot(),
         );
         player.quest_session.reset_projection(markers);
-        player.macro_session.stop();
-        send_spawn_extras(player.client, player.entity.unique_id, &player.macro_session);
     }
 }
 
