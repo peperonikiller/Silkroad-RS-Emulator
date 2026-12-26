@@ -208,7 +208,6 @@ pub(crate) struct PlayerBundle {
     race: CharacterRace,
     hotbar: Hotbar,
     status: ActiveStatusEffects,
-    natural_recovery: crate::game::natural_recovery::NaturalRecovery,
 }
 
 impl PlayerBundle {
@@ -268,7 +267,6 @@ impl PlayerBundle {
             race,
             hotbar,
             status: ActiveStatusEffects::default(),
-            natural_recovery: Default::default(),
         }
     }
 }
