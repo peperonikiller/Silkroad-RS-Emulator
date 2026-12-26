@@ -15,8 +15,8 @@ Claude (RobinNoop) · Handoff · Priority 13, server and shared protocol, assign
 
 ## Verification
 
-- Agent and protocol tests for the fortress, spawns, schedule, configuration, free PvP, damage, movement, targets, recovery, arenas and the whole schedule pass with 1.696 data.
-- `war_transactions` and `fortress_transactions` need a disposable database (`SILKROAD_TEST_DATABASE_URL`) and did not run here. No SQL of this branch has run yet.
+- Agent and protocol tests for the fortress, spawns, schedule, configuration, free PvP, damage, movement, targets, recovery, arenas and the whole schedule pass with 1.696 data after merging main 1ee91f4.
+- `war_transactions` and `fortress_transactions` need a disposable database (`SILKROAD_TEST_DATABASE_URL`) and did not run here. No SQL of this branch has run yet. No test sends a structure through the visibility system to a client; the bytes are checked in the shared crate only.
 - Official client: not tested. Rust client: not tested.
 
 ## Next
