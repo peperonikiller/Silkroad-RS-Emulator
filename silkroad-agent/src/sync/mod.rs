@@ -75,6 +75,7 @@ impl Update {
 
 #[derive(From, Debug)]
 pub(crate) enum SelfUpdate {
+    PersonalStatus(silkroad_protocol::world::PersonalStatus),
     EntityBarsUpdate(EntityBarsUpdate),
     CharacterPointsUpdate(CharacterPointsUpdate),
     CharacterEquipmentUpdate(CharacterEquipmentUpdate),
@@ -101,6 +102,7 @@ pub(crate) enum SelfUpdate {
 impl Into<DynamicPacket> for SelfUpdate {
     fn into(self) -> DynamicPacket {
         match self {
+            SelfUpdate::PersonalStatus(p) => p.into(),
             SelfUpdate::EntityBarsUpdate(p) => p.into(),
             SelfUpdate::CharacterPointsUpdate(p) => p.into(),
             SelfUpdate::CharacterEquipmentUpdate(p) => p.into(),

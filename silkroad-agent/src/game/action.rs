@@ -266,9 +266,10 @@ pub(crate) fn handle_action(
     #[cfg(not(feature = "riding-horses"))]
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
-    knowledge: Query<&crate::comp::skill::SkillBook>,
+    // Both look at the pets of a player: one changes them, the other asks for cargo.
+    (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
-    (sight, obstacles, mut marks): (stealth::Sight, stealth::Obstacles, MessageWriter<stealth::MarkAround>),
+    (sight, mut marks): (stealth::Sight, MessageWriter<stealth::MarkAround>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -414,6 +415,35 @@ pub(crate) fn handle_action(
                     continue;
                 }
             }
+            if matches!(skill.group, 983 | 984) {
+                let Ok((Some(client), actor, _, _, Some(mut player), hp, _, status, ..)) =
+                    actors.get_mut(event.player) else { continue };
+                let self_cast = match target {
+                    ActionTarget::None => true,
+                    ActionTarget::Entity(id) => *id == 0 || *id == actor.unique_id,
+                    _ => false,
+                };
+                // Both instruments are instant, free, learned self casts in 1.696.
+                let eligible = learned && self_cast && !hp.is_dead() && !status.is_action_blocked()
+                    && skill.consumed_hp == 0 && skill.consumed_mp == 0
+                    && skill.timings.preparation_time == 0 && skill.timings.cast_time == 0;
+                if !eligible || positions.get(event.player).ok().zip(weapons.get(event.player).ok())
+                    .and_then(|(pos, bag)| pets.p0().call(event.player, *actor, &player, pos, bag, skill)).is_none()
+                {
+                    client.reject_action(PerformActionError::InvalidTarget);
+                    continue;
+                }
+                player.timers.cast(skill.group, skill.timings.cooldown, skill.timings.next_delay, time.elapsed());
+                client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+                let instance = match action_ids.next() { 0 => action_ids.next(), id => id };
+                collector.send_update(Update::update_all(event.player, PerformActionUpdate::Success {
+                    cast_type: SkillCastType::Buff, unknown: 0x30, skill_id: skill.ref_id,
+                    source: actor.unique_id, instance, unknown_4: 0, target: actor.unique_id,
+                    unknown_5: 1, kind: ActionType::None,
+                }));
+                finish(event.player, &collector);
+                continue;
+            }
             // Support skills bypass the attack goal. Enforce the same weapon
             // and shield requirements before starting a cooldown or charging MP.
             if let Err(error) = weapons.get(event.player)
@@ -514,7 +544,7 @@ pub(crate) fn handle_action(
                             continue;
                         }
                     }
-                    if hiding && obstacles.forbid(event.player, &status) {
+                    if hiding && pets.p1().forbid(event.player, &status) {
                         client.reject_action(PerformActionError::InvalidTarget);
                         continue;
                     }

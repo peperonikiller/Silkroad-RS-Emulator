@@ -73,6 +73,7 @@ fn world() -> World_ {
         .init_resource::<crate::chat::guild::Directory>()
         .init_resource::<Parties>()
         .init_resource::<Exchanges>()
+        .init_resource::<crate::game::companions::Companions>()
         .init_resource::<crate::game::pulses::Pulses>()
         .init_resource::<crate::game::revival::Offers>()
         .init_resource::<crate::game::inventory::checkout::Pending>()

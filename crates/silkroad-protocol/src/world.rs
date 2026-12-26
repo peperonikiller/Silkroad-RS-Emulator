@@ -982,6 +982,36 @@ pub struct EntityBarsUpdate {
     pub updates: EntityBarUpdates,
 }
 
+/// Owner status table in 1.696 (30D2). One record per set bit, in bit order.
+/// The client allocates its status slots here before processing 3057.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Debug, Packet)]
+#[packet(opcode = 0x30D2)]
+pub struct PersonalStatus {
+    pub effects: u32,
+    #[silkroad(list_type = "calculated", calculate = "effects.count_ones()")]
+    pub entries: Vec<StatusDetail>,
+}
+
+#[derive(Serialize, ByteSize, Deserialize, Clone, Debug)]
+pub struct StatusDetail {
+    pub remaining_ticks: u32,
+    pub duration_ticks: u16,
+    pub value: u16,
+}
+
+#[test]
+fn personal_status_has_no_uid_or_count_and_uses_eight_bytes_per_effect() {
+    let ctx = SerdeContext::default();
+    let mut bytes = bytes::BytesMut::new();
+    let data = [8, 64, 0, 0, 59, 0, 0, 0, 60, 0, 1, 0, 20, 0, 0, 0, 30, 0, 5, 0];
+    let packet = PersonalStatus::read_from(&mut &data[..], &ctx).unwrap();
+    assert_eq!(packet.entries.len(), 2);
+    assert_eq!(packet.entries[1].value, 5);
+    packet.write_to(&mut bytes, &ctx).unwrap();
+    assert_eq!(&bytes[..], &data);
+    assert!(PersonalStatus::read_from(&mut &data[..19], &ctx).is_err());
+}
+
 impl EntityBarUpdates {
     /// `levels` holds one level for every set bit, from the lowest bit up.
     pub fn status(effects: u32, levels: &[u8]) -> Self {
@@ -1323,6 +1353,7 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<NpcTalkRequest>()
             .register::<NpcTalkResponse>()
             .register::<UnTargetEntityResponse>()
+            .register::<PersonalStatus>()
             .register::<EntityBarsUpdate>()
             .register::<LevelUpEffect>()
             .register::<PlayerPickupAnimation>()

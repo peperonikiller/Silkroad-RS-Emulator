@@ -286,6 +286,10 @@ impl PetKeeper {
         self.pets.get_mut(&id)
     }
 
+    pub(super) fn clear_called_transport(&mut self) {
+        self.pets.remove(&super::summons::CALLED);
+    }
+
     pub(super) fn put(&mut self, pet: Pet) {
         self.pets.insert(pet.id, pet);
     }
