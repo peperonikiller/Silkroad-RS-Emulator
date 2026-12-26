@@ -287,6 +287,11 @@ fn suit_for(destination: &str) -> Option<JobType> {
     }
 }
 
+// Only the intercity portals. Ferry, airship and job temple links have their own rules.
+fn intercity(source: &str, destination: &str) -> bool {
+    WorldData::city_gate(source) && WorldData::city_gate(destination)
+}
+
 struct Traveller {
     level: u8,
     /// The fare depends on it.
@@ -384,6 +389,12 @@ pub(crate) fn begin_gate_travel(
                 })
                 .ok_or(gate_codes::NO_SUCH_WAY)?;
             // Without the job system nobody can put on a suit.
+            if settings.systems.jobs && traveller.suit.is_some()
+                && WorldData::teleports().get(&source).zip(WorldData::teleports().get(&link.target_id))
+                    .is_some_and(|(from, to)| intercity(&from.code, &to.code))
+            {
+                return Err(gate_codes::WRONG_JOB_SUIT);
+            }
             let needed = WorldData::teleports()
                 .get(&link.target_id)
                 .filter(|_| settings.systems.jobs)
@@ -675,6 +686,14 @@ mod tests {
     use silkroad_game_base::{BadStatusType, GlobalPosition};
 
     /// Each reason has its own text in the client. The first one that applies is told.
+    #[test]
+    fn job_intercity_restriction_excludes_ferries_and_temples() {
+        assert!(intercity("GATE_CH", "GATE_WC"));
+        assert!(intercity("GATE_KT", "GATE_SD1"));
+        assert!(!intercity("NPC_CH_FERRY", "GATE_CH"));
+        assert!(!intercity("GATE_SD2", "GATE_TEMPLE_THIEF_GATE"));
+    }
+
     #[test]
     fn a_gate_tells_why_it_stays_shut() {
         let link = |cost, restrictions: &[(i32, i32, i32)]| {

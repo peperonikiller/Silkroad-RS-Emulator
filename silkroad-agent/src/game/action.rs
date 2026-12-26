@@ -15,7 +15,7 @@ use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::stealth;
+use crate::game::{hostility, stealth};
 use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, roll_and_apply_debuffs};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
@@ -82,14 +82,21 @@ impl Curse {
             collector: &SynchronizationCollector, damage: &mut MessageWriter<DamageReceiveEvent>) {
         let caster = self.caster.1.unique_id;
         let Ok((_, victim, _, _, player, hp, _, mut status, ..)) = actors.get_mut(self.target.0) else { return };
-        if player.is_some() { status.note_player_source(caster); }
-        roll_and_apply_debuffs(self.skill, None, caster, &mut status);
-        if is_timed_curse(self.skill) {
-            let token = match ids.next() { 0 => ids.next(), id => id };
-            let curse = build_skill_buff(self.skill, token, hp.max_health, 0);
-            apply_curse(self.target.0, victim.unique_id, caster, &mut status, curse, collector);
-        }
+        afflict(self.skill, caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, &mut status, ids, collector);
         damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
+    }
+}
+
+/// What a skill without damage does to one enemy.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn afflict(skill: &RefSkillData, caster: u32, (victim, uid): (Entity, u32), player: bool, max_health: u32,
+                      status: &mut ActiveStatusEffects, ids: &ActionIdCounter, collector: &SynchronizationCollector) {
+    if player { status.note_player_source(caster); }
+    roll_and_apply_debuffs(skill, None, caster, status);
+    if is_timed_curse(skill) {
+        let token = match ids.next() { 0 => ids.next(), id => id };
+        let curse = build_skill_buff(skill, token, max_health, 0);
+        apply_curse(victim, uid, caster, status, curse, collector);
     }
 }
 
@@ -260,21 +267,25 @@ pub(crate) fn handle_action(
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
     #[cfg(feature = "riding-horses")]
-    gear: (Query<&crate::comp::inventory::PlayerInventory>, Res<super::mounts::Rides>),
+    gear: (
+        Query<&crate::comp::inventory::PlayerInventory>,
+        Res<super::mounts::Rides>,
+        Query<&crate::comp::drop::Drop>,
+    ),
     #[cfg(not(feature = "riding-horses"))]
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
     // Both look at the pets of a player: one changes them, the other asks for cargo.
     (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
-    (sight, mut marks): (stealth::Sight, MessageWriter<stealth::MarkAround>),
+    (sight, mut marks, mut strikes): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
     mut reader: MessageReader<PlayerInputEvent<PerformAction>>,
 ) {
     #[cfg(feature = "riding-horses")]
-    let (weapons, rides) = gear;
+    let (weapons, rides, drops) = gear;
     let (mut positions, moving, returns, away) = motion;
     let (lookup, kinds, mut damage) = targets;
     revival.expire(time.elapsed());
@@ -313,10 +324,20 @@ pub(crate) fn handle_action(
                 Support::Players(c) if stealth::SightEffect::is_mark(c.skill) => {
                     marks.write(stealth::MarkAround { caster: cast.actor, skill: c.skill });
                 },
+                Support::Players(c) if hostility::strikes_around(c.skill) => {
+                    if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
+                        strikes.write(hostility::Strike { caster: EntityReference(cast.actor, identity), center: cast.actor, skill: c.skill, instance });
+                    }
+                },
                 Support::Players(c)=>c.release(cast.actor,targets.as_deref().unwrap_or_default(),&mut actors,
                     &action_ids,&collector,&mut pulses),
                 Support::Revive(c)=>revival.release(cast.actor,cast.source,c,&positions,&navmesh,time.elapsed()),
-                Support::Curse(c)=>c.land(instance,&mut actors,&action_ids,&collector,&mut damage),
+                Support::Curse(c)=>{
+                    c.land(instance,&mut actors,&action_ids,&collector,&mut damage);
+                    if hostility::spreads(c.skill) {
+                        strikes.write(hostility::Strike { caster: c.caster, center: c.target.0, skill: c.skill, instance });
+                    }
+                },
             }
         }
         finish(cast.actor, &collector);
@@ -334,7 +355,12 @@ pub(crate) fn handle_action(
             continue;
         }
         #[cfg(feature = "riding-horses")]
-        if rides.mounted(event.player) && !matches!(event.input, PerformAction::Stop) {
+        if rides.mounted(event.player) && !matches!(event.input, PerformAction::Stop)
+            && !matches!(&event.input,
+                PerformAction::Do(DoActionType::PickupItem { target: ActionTarget::Entity(uid) })
+                    if rides.on_transport(event.player) && find(*uid).and_then(|target| drops.get(target).ok())
+                        .is_some_and(|drop| super::companions::is_trade_goods(drop.item.reference)))
+        {
             if let Ok((Some(client), ..)) = actors.get(event.player) {
                 client.reject_action(PerformActionError::InvalidTarget);
             }
@@ -387,6 +413,9 @@ pub(crate) fn handle_action(
                 }
                 continue;
             };
+
+            // The client may name the selected monster. These need nobody.
+            let target = if hostility::strikes_around(skill) { &ActionTarget::None } else { target };
 
             // Socket ranks are borrowed only while the granting gear is worn.
             let learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level));
@@ -554,7 +583,10 @@ pub(crate) fn handle_action(
                     let destination = if let Some(range) = blink {
                         let Some(dest) = positions.get(event.player).ok()
                             .filter(|_| !status.is_movement_blocked())
-                            .and_then(|pos| blink_destination(pos, target, range, &navmesh)) else {
+                            .and_then(|pos| {
+                                let dest = blink_destination(pos, target, range, &navmesh)?;
+                                pets.p0().in_transport_range(event.player, pos, dest.to_location()).then_some(dest)
+                            }) else {
                             client.reject_action(PerformActionError::InvalidDistance);
                             continue;
                         };
@@ -660,6 +692,8 @@ pub(crate) fn handle_action(
                         }
                         if stealth::SightEffect::is_mark(skill) {
                             marks.write(stealth::MarkAround { caster: event.player, skill });
+                        } else if hostility::strikes_around(skill) {
+                            strikes.write(hostility::Strike { caster: EntityReference(event.player, caster), center: event.player, skill, instance });
                         } else {
                             cast.release(event.player,&recipients,&mut actors,&action_ids,&collector,&mut pulses);
                         }
@@ -672,6 +706,9 @@ pub(crate) fn handle_action(
                             continue;
                         }
                         curse.land(instance,&mut actors,&action_ids,&collector,&mut damage);
+                        if hostility::spreads(skill) {
+                            strikes.write(hostility::Strike { caster: curse.caster, center: curse.target.0, skill, instance });
+                        }
                     }
                     finish(event.player, &collector);
                 }

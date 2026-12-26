@@ -39,7 +39,7 @@ impl LootResource {
 /// through the existing drop pipeline.
 pub(crate) fn generate_loot(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&GameEntity, &Monster, &Position)>,
+    monsters: Query<(&GameEntity, &Monster, &Position), Without<super::companions::ambush::Raider>>,
     tables: Res<LootResource>,
     parties: Res<Parties>,
     mut drops: MessageWriter<SpawnDrop>,

@@ -43,7 +43,8 @@ pub(super) fn pet_requests(
             .filter(|pet| (pet.kind == Kind::Transport) == transport);
         let error = if pet.is_none() {
             Some(INVALID_ITEM)
-        } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked) || companions.pinned(player, uid) {
+        } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked || (transport && keeper.target_trade))
+            || (transport && owner.inventory.busy()) || companions.pinned(player, uid) {
             Some(BUSY)
         } else {
             None

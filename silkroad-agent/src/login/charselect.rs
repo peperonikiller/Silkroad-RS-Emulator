@@ -492,6 +492,7 @@ pub(crate) fn handle_character_join_received(
             cmd.entity(entity).insert(Dead);
         }
         if let Some(mut pets) = pets {
+            pets.target_trade = career.as_ref().is_some_and(|c| c.target_trade);
             pets.working = career.is_some() && playing.0.job != 0;
             cmd.entity(entity).insert(pets);
         }

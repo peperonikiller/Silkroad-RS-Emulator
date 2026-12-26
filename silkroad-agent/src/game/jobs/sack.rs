@@ -25,7 +25,7 @@ const STACK: u16 = 5;
 const GROUP: u32 = 985;
 
 impl Career {
-    fn capacity(&self, job: i16, mut skills: impl Iterator<Item = (u32, u8)>) -> u8 {
+    pub(super) fn capacity(&self, job: i16, mut skills: impl Iterator<Item = (u32, u8)>) -> u8 {
         if job_type(job) == JobType::None {
             return 0;
         }
@@ -90,6 +90,7 @@ impl Pickup {
         player: Entity, target: Entity, owner: &Player, learned: Option<(&Career, &SkillBook)>, amount: u16,
     ) -> Result<Self, Error> {
         let (career, book) = learned.ok_or(Error::RequiresSpecialtyBag)?;
+        if career.target_trade { return Err(Error::Busy); }
         let job = owner.user.job;
         let after = added(career.boxes, amount, career.capacity(job, book.entries()))?;
         Ok(Self {
@@ -102,7 +103,7 @@ impl Pickup {
         // Compare the old count so a retry cannot grant the same boxes twice.
         let changed = sqlx::query(
             "UPDATE characters c SET specialty_boxes = $1 FROM user_servers s
-             WHERE c.id = $2 AND c.user_id = $3 AND c.specialty_boxes = $4
+             WHERE c.id = $2 AND c.user_id = $3 AND c.specialty_boxes = $4 AND NOT c.job_target_trade
                AND c.user_id = s.user_id AND c.server_id = s.server_id AND s.job = $5 AND c.deletion_end IS NULL",
         )
         .bind(self.after as i16)
@@ -136,6 +137,7 @@ struct DeathDrop {
     player: Entity,
     character: u32,
     origin: Position,
+    failed: bool,
     item: Item,
     result: tokio::sync::oneshot::Receiver<Option<i16>>,
 }
@@ -161,7 +163,7 @@ async fn empty_sack(pool: sqlx::PgPool, account: i32, character: u32, before: u1
                  WHERE id = $1 AND user_id = $2 AND deletion_end IS NULL
                    AND specialty_boxes IN ($3, $4) FOR UPDATE
              )
-             UPDATE characters c SET specialty_boxes = 0 FROM victim v
+             UPDATE characters c SET specialty_boxes = 0, job_target_trade = false FROM victim v
              WHERE c.id = v.id RETURNING v.specialty_boxes",
         )
         .bind(character as i32)
@@ -179,20 +181,27 @@ async fn empty_sack(pool: sqlx::PgPool, account: i32, character: u32, before: u1
     }
 }
 
+/// Recorded when the cart is destroyed, before its body disappears.
+#[derive(Component)]
+pub(crate) struct Wreck(pub Position);
+
 pub(super) fn fall(
     mut events: MessageReader<EntityDeath>,
-    mut players: Query<(&GameEntity, &Player, &Health, &Position, &mut Career)>,
+    wrecks: Query<(Entity, &Wreck)>,
+    mut commands: Commands,
+    mut players: Query<(&GameEntity, &Player, &Health, &Position, &mut Career, Option<&mut crate::game::companions::PetKeeper>)>,
     mut pending: ResMut<Pending>,
     mut writes: ResMut<ProgressionWrites>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) {
-    for death in events.read() {
-        let entity = death.died.0;
-        let Ok((object, player, hp, place, mut career)) = players.get_mut(entity) else { continue };
-        if object.unique_id != death.died.1.unique_id || !hp.is_dead() || pending.dropping(entity) {
-            continue;
-        }
+    let losses = events.read().map(|death| (death.died.0, Some(death.died.1), None))
+        .chain(wrecks.iter().map(|(owner, wreck)| (owner, None, Some(wreck.0))));
+    for (entity, died, wreck) in losses {
+        if wreck.is_some() { commands.entity(entity).remove::<Wreck>(); }
+        let Ok((object, player, hp, place, mut career, keeper)) = players.get_mut(entity) else { continue };
+        if pending.dropping(entity) || died.is_some_and(|id| *object != id || !hp.is_dead())
+            || (wreck.is_some() && !career.target_trade) {continue;}
         let character = player.character.id;
         let pickup = pending.pickups.iter_mut().map(|p| &mut p.0)
             .find(|p| p.player == entity && p.character == character && !p.lost_on_death);
@@ -209,11 +218,15 @@ pub(super) fn fall(
         }).unwrap_or(career.boxes);
         // Reserve the contents now so even immediate revival uses an empty
         // 3013 bag. A failed or ambiguous write requires a fresh load.
+        if let Some(mut keeper) = keeper {
+            keeper.target_trade = false;
+        }
+        let failed = std::mem::take(&mut career.target_trade);
         let before = std::mem::take(&mut career.boxes);
         let account = player.user.id;
         let result = writes.enqueue(&tasks, account, empty_sack((**pool).clone(), account, character, before, possible));
         pending.deaths.push(DeathDrop {
-            player: entity, character, origin: *place, result,
+            player: entity, character, origin: wreck.unwrap_or(*place), failed, result,
             item: Item {
                 magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None,
                 type_data: ItemTypeData::Consumable { amount: 1 },
@@ -231,6 +244,7 @@ pub(super) fn release(
     mut pending: ResMut<Pending>,
     mut drops: MessageWriter<SpawnDrop>,
     players: Query<&Player>,
+    clients: Query<&Client>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
     pending.deaths.retain_mut(|death| {
@@ -245,6 +259,11 @@ pub(super) fn release(
                 return false;
             },
         };
+        if death.failed && players.get(death.player).is_ok_and(|p| p.character.id == death.character) {
+            if let Ok(client) = clients.get(death.player) {
+                client.send(silkroad_protocol::jobs::JobProgress::TargetFailed);
+            }
+        }
         for amount in stacks(count) {
             let item = Item { type_data: ItemTypeData::Consumable { amount }, ..death.item };
             let origin = crate::game::companions::raid::scattered(&death.origin);
@@ -331,4 +350,42 @@ fn sack_addition_is_all_or_nothing() {
     assert!(matches!(added(0, 6, 8), Err(Error::CannotBePicked)));
     assert_eq!(added(39, 1, 8).unwrap(), 40);
     assert_eq!(added(115, 5, 24).unwrap(), 120);
+}
+/// Local rates. The installed help describes hunting out of uniform and
+/// raiding the other side's caravan in uniform. Never farm summoned mobs.
+fn earns_box(level: u8, monster: u8, roll: u8) -> bool {
+    level.abs_diff(monster) <= 9 && roll == 0
+}
+
+pub(crate) fn hunting(
+    mut deaths: MessageReader<EntityDeath>,
+    monsters: Query<(&Position, &crate::comp::monster::SpawnedBy), With<crate::comp::monster::Monster>>,
+    players: Query<(&Player, &crate::comp::exp::Leveled, &Career, &SkillBook, &PlayerInventory)>,
+    mut drops: MessageWriter<SpawnDrop>,
+) {
+    use crate::comp::monster::SpawnedBy;
+    use rand::RngExt;
+    for death in deaths.read() {
+        let Some(killer) = death.killer else {continue};
+        let Ok((place, SpawnedBy::Spawner(_))) = monsters.get(death.died.0) else {continue};
+        let Ok((player,level,career,skills,bag)) = players.get(killer.0) else {continue};
+        if career.target_trade || super::side_of(bag).is_some() {continue;}
+        let Some(data) = WorldData::characters().find_id(death.died.1.ref_id) else {continue};
+        if !earns_box(level.current_level(), data.level, rand::rng().random_range(0..100))
+            || career.boxes >= u16::from(career.capacity(player.user.job, skills.entries())) * STACK {continue;}
+        let Some(reference) = WorldData::items().find_id(SPECIAL_BOX) else {continue};
+        let item = Item {
+            magic: [0;11], advanced: 0, sockets: [-1;3], reference, variance: None,
+            type_data: ItemTypeData::Consumable { amount: 1 },
+        };
+        drops.write(SpawnDrop::new(item,place,Some(killer)));
+    }
+}
+
+#[test]
+fn hunting_box_drop_rate_and_level_window() {
+    for level in 1..=140 {
+        let wins = (0..100).filter(|&roll| earns_box(60,level,roll)).count();
+        assert_eq!(wins,usize::from((51..=69).contains(&level)));
+    }
 }

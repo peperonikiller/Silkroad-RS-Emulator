@@ -106,6 +106,7 @@ mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
 pub(crate) mod links;
+pub(crate) mod hostility;
 pub(crate) mod titles;
 pub(crate) mod toggles;
 pub(crate) mod academy;
@@ -127,6 +128,10 @@ impl Plugin for GamePlugin {
         mounts::install(app);
         companions::install(app);
         jobs::install(app);
+        app.add_systems(Update, companions::ambush::waves.run_if(jobs::robbery_enabled)
+            .run_if(|settings: Res<crate::config::GameConfig>| settings.systems.companions));
+        app.add_systems(PostUpdate, jobs::sack::hunting.run_if(|settings: Res<crate::config::GameConfig>|
+            settings.systems.jobs && settings.systems.job_progress));
         prompts::install(app);
         block_list::install(app);
         union::install(app);
@@ -150,6 +155,7 @@ impl Plugin for GamePlugin {
         target_support::install(app);
         titles::install(app);
         stealth::install(app);
+        hostility::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()

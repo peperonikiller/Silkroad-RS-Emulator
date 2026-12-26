@@ -53,7 +53,7 @@ fn can_send_message(message: &ChatMessage, player: &Player) -> bool {
 }
 
 pub(crate) fn handle_chat(
-    mut query: Query<(Entity, &Client, &GameEntity, &Visibility, &Player)>,
+    mut query: Query<(Entity, &Client, &GameEntity, &Visibility, &Player, Has<crate::game::jobs::Career>, crate::game::jobs::Dress)>,
     lookup: Res<EntityLookup>,
     others: Query<(&Client, &Player)>,
     sight: crate::game::stealth::Sight,
@@ -69,7 +69,7 @@ pub(crate) fn handle_chat(
     mut rate: Local<ChatRate>,
 ) {
     for event in reader.read() {
-        let Ok((entity, client, game_entity, visibility, player)) = query.get_mut(event.player) else {
+        let Ok((entity, client, game_entity, visibility, player, has_job_data, dress)) = query.get_mut(event.player) else {
             continue;
         };
 
@@ -126,6 +126,24 @@ pub(crate) fn handle_chat(
                 client.send(ChatMessageResponse::new(result,message.target,message.index));
             },
             ChatTarget::All => {
+                // Local compatibility for old cart inventory. Never broadcast
+                // this preference or pass it into the staff command parser.
+                if matches!(text.as_str(), ".jobshops on" | ".jobshops off") {
+                    let enabled = text == ".jobshops on";
+                    let reply = if !has_job_data {
+                        "Job shops are unavailable."
+                    } else {
+                        cmds.entity(entity).try_insert(crate::game::jobs::ShopMode(enabled));
+                        if enabled {
+                            "Legacy cargo shops enabled until logout. Reopen the merchant. Use .jobshops off to restore town NPCs."
+                        } else {
+                            "Town NPCs restored. Reopen the merchant."
+                        }
+                    };
+                    client.send(ChatMessageResponse::new(ChatMessageResult::Success, message.target, message.index));
+                    client.send(ChatUpdate::new(ChatSource::Notice, reply.to_owned()));
+                    continue;
+                }
                 if player.user.permissions.is_developer() && message.message.starts_with('.') {
                     let message_without_dot = message.message.trim_start_matches('.');
                     cmds.enqueue_chat_command(Sender::Player(entity), message_without_dot.to_string());
@@ -171,6 +189,14 @@ pub(crate) fn handle_chat(
                     message.target,
                     message.index,
                 ));
+            },
+            ChatTarget::PrivateMessage if dress.side().is_some() => {
+                client.send(ChatMessageResponse::new(
+                    ChatMessageResult::error(ChatErrorCode::WhisperMuted),
+                    message.target,
+                    message.index,
+                ));
+                client.send(ChatUpdate::new(ChatSource::Notice, "Cannot whisper under job status.".to_owned()));
             },
             ChatTarget::PrivateMessage => {
                 let recipient = message.recipient.as_ref().and_then(|target| lookup.get_entity_for_name(target));
@@ -497,6 +523,20 @@ mod tests {
         app.update();
         assert_eq!(heard(&listener_peer), ["again"]);
         assert_eq!(heard(&sender_peer), ["not affected"]);
+    }
+
+    #[test]
+    fn job_suit_prevents_outgoing_whispers() {
+        let mut app = app();
+        let (sender, sender_peer) = speaker(&mut app, 1, "Sender");
+        let (_, listener_peer) = speaker(&mut app, 2, "Listener");
+        app.world_mut().entity_mut(sender).insert(crate::comp::inventory::PlayerInventory::for_test(60));
+        crate::game::jobs::dress_for_test(app.world_mut(), sender, 3);
+        say(&mut app, sender, ChatTarget::PrivateMessage, "hello");
+        app.update();
+        assert!(heard(&listener_peer).is_empty());
+        assert!(matches!(received::<ChatMessageResponse>(&sender_peer).as_slice(),
+            [ChatMessageResponse { result: ChatMessageResult::Failure { code: ChatErrorCode::WhisperMuted }, .. }]));
     }
 
     #[test]

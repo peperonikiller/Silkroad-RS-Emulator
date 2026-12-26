@@ -102,6 +102,7 @@ pub(crate) struct Fighters<'w, 's> {
     contests: Query<'w, 's, &'static Contests, With<Player>>,
     monsters: Query<'w, 's, (), With<Monster>>,
     carts: Query<'w, 's, &'static Cart>,
+    raiders: Query<'w, 's, &'static super::companions::ambush::Raider>,
     parties: Option<Res<'w, Parties>>,
     sight: super::stealth::Sight<'w, 's>,
 }
@@ -127,6 +128,10 @@ impl Fighters<'_, '_> {
     /// Also asked for damage that a link moves: nobody aims at the carrier, so
     /// hiding must not free the carrier from it.
     pub(crate) fn rule_allows(&self, source: Entity, target: Entity) -> bool {
+        if let Ok(raid) = self.raiders.get(source) {
+            return self.carts.get(raid.cart).is_ok_and(|cart|
+                !cart.in_town && cart.owner == raid.owner && (target == raid.cart || target == raid.owner));
+        }
         if let Ok(cart) = self.carts.get(target) {
             return may_raid(self.get(source), target, cart, [source, cart.owner].map(|player| self.contests.get(player).ok()));
         }

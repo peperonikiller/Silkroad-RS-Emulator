@@ -41,6 +41,12 @@ pub struct CountdownStart {
 }
 
 impl CountdownStart {
+    /// 00DB6ED0, actions 1 and 2 both feed the overhead timer at 00A12B80.
+    /// This packet does not change teams or equip a cape.
+    pub fn job_outfit(entity: u32, wearing: bool, seconds: u8) -> Self {
+        Self { entity, kind: 2, action: if wearing { 1 } else { 2 }, seconds }
+    }
+
     pub fn free_pvp(entity: u32, seconds: u8) -> Self {
         Self { entity, kind: 2, action: 1, seconds }
     }
