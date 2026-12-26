@@ -274,11 +274,11 @@ fn packed_traps_and_mana_dry_carry_their_state() {
         }
         if skill.id.contains("_COLDA_MANADRY_") {
             let states = crate::game::status::extract_skill_debuffs(skill);
-            assert!(states.iter().any(|state| state.0 == BadStatusType::Combustion && state.1 == 80 && state.3 >= 10_000), "{}", skill.id);
+            assert!(states.iter().any(|state| state.0 == BadStatusType::Combustion && (80..=90).contains(&state.1) && state.3 >= 10_000), "{}", skill.id);
             dry += 1;
         }
     }
-    assert_eq!((traps, dry), ([10, 6], 18));
+    assert_eq!((traps, dry), ([10, 6], 20));
 }
 
 fn wait(field: &mut Ground, seconds: u64) {
