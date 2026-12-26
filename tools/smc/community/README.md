@@ -40,3 +40,11 @@ Review flags use absolute changes per receipt of at least 10,000,000 gold, 10,00
 For an existing site apply `psql -1 -v ON_ERROR_STOP=1 -f bug-reports.sql` on the portal database as owner. Update the /b allowlist in portal-routes.caddy and reload the website. The shortcut redirects only to /#forum/bugs and discards query parameters. Reports are public. The existing account, moderation, verification and posting limits apply. The sign-in prompt from this board returns to the bug editor.
 
 Use the matching launcher patcher for the button, not a general Media.pk2 release. Without the matching executable change the old control still goes to Facebook.
+
+## Forum moderation
+
+For existing installations, back up the play database and apply `moderation.sql` as its owner after the website role, grants and `history.sql` are installed. Use `psql -1 -v ON_ERROR_STOP=1`. Fresh provisioning installs the moderation migration. Restart the website only.
+
+Admins can edit, pin, lock, archive or trash a discussion. Replies have their own edit, archive and trash controls. News edits require a GM character too. Staff edits preserve attribution and show a timestamp. History records the operator, action and topic or reply ID without copying the text. Archived posts and previously hidden posts remain private to admins until restored.
+
+Trash is private. Restoring a post returns it to its prior state. A trashed topic includes its replies. Restore the parent before managing individual replies. After 72 hours the post becomes inaccessible even to admins. Cleanup runs at website startup and every minute, including after downtime. The restricted website role can invoke the expiry function but has no general DELETE permission on posts. The integration test must use a disposable loopback database with a name beginning with rr_, test_ or qa_.

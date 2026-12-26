@@ -1,3 +1,4 @@
+import {schedulePurge} from "./moderation.mjs";
 import {adminHistory} from "./history.mjs";
 import {gameShop} from "./game-shop.mjs";
 import {store} from "./mall.mjs";
@@ -139,7 +140,6 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(path==="thread" || path==="reply")limit(path+":"+u.id,path==="thread"?4:12,60000);
             if(path!=="moderate")requireThat(u.verified||!mail.enabled||u.admin,"Confirm your email from Account to post or change a profile.",403);
             const result=await game.write(path,u,b);
-            if(path==="moderate")await history.record(u,"Moderation · "+b.action,"#"+b.id);
             if(path==="thread"&&["news","staff"].includes(b.board))await history.record(u,"Published · "+b.board,"#"+result.id);
             if(path==="reply"&&u.admin)await history.record(u,"Forum reply","#"+b.id);
             return result;
@@ -160,7 +160,8 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         return users.handle(path,b,u,req,res,secure);
     }
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
-    return {host,history,close:()=>pool.end(),current:users.current,logout:users.logout,
+    const stopPurge=schedulePurge(pool);
+    return {host,history,close:()=>{stopPurge();return pool.end()},current:users.current,logout:users.logout,
         async handle(req,res,secure){
             const [path,qs]=req.url.split("?");
             // A short, fixed path fits the official client shortcut. Never forward input.

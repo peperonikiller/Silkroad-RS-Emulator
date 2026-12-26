@@ -4,6 +4,38 @@
 const roadLanguage=(()=>{
     const keys=["en","tr","de","es","ar"],choice=document.getElementById("language");
     const words=new Map(`Home|Ana sayfa|Startseite|Inicio|الرئيسية
+Moderation|Moderasyon|Moderation|Moderación|الإشراف
+Archive|Arşiv|Archiv|Archivo|الأرشيف
+Trash|Çöp kutusu|Papierkorb|Papelera|سلة المحذوفات
+History|Geçmiş|Verlauf|Historial|السجل
+Move to trash|Çöpe taşı|In den Papierkorb|Mover a la papelera|نقل إلى سلة المحذوفات
+Restore|Geri yükle|Wiederherstellen|Restaurar|استعادة
+Return to archive|Arşive geri al|Zurück ins Archiv|Devolver al archivo|إعادة إلى الأرشيف
+Pin|Sabitle|Anheften|Fijar|تثبيت
+Unpin|Sabitlemeyi kaldır|Loslösen|Desfijar|إلغاء التثبيت
+Edit|Düzenle|Bearbeiten|Editar|تعديل
+Cancel|İptal|Abbrechen|Cancelar|إلغاء
+Save changes|Değişiklikleri kaydet|Änderungen speichern|Guardar cambios|حفظ التغييرات
+Topic|Konu|Thema|Tema|موضوع
+Reply|Yanıt|Antwort|Respuesta|رد
+View discussion|Tartışmayı görüntüle|Diskussion ansehen|Ver discusión|عرض النقاش
+View content|İçeriği göster|Inhalt ansehen|Ver contenido|عرض المحتوى
+Nothing here yet.|Henüz bir şey yok.|Noch keine Einträge.|Todavía no hay nada.|لا يوجد شيء هنا بعد.
+Deletes {0}|Silinme {0}|Löschung am {0}|Se elimina el {0}|الحذف في {0}
+Archived {0}|Arşivlendi {0}|Archiviert am {0}|Archivado el {0}|أُرشف في {0}
+Edited by staff {0}|Ekip tarafından düzenlendi {0}|Vom Team bearbeitet am {0}|Editado por el equipo el {0}|عدّله المشرفون في {0}
+The parent topic is archived.|Ana konu arşivde.|Das Thema ist archiviert.|El tema está archivado.|الموضوع الأصلي مؤرشف.
+Archived posts are visible only to admins and kept until restored or moved to trash.|Arşivlenen gönderileri sadece yöneticiler görür. Geri yüklenene veya çöpe taşınana kadar saklanırlar.|Nur Admins sehen archivierte Beiträge. Sie bleiben bis zur Wiederherstellung oder zum Verschieben in den Papierkorb erhalten.|Solo los administradores ven las publicaciones archivadas. Se conservan hasta que se restauren o se muevan a la papelera.|لا يرى المنشورات المؤرشفة إلا المسؤولون. تبقى حتى استعادتها أو نقلها إلى سلة المحذوفات.
+Trash is permanently deleted after 72 hours. Restoring an archived post returns it to the archive.|Çöp kutusundaki gönderiler 72 saat sonra kalıcı olarak silinir. Arşivden gelen gönderiler arşive geri yüklenir.|Nach 72 Stunden werden Beiträge endgültig gelöscht. Archivierte Beiträge werden im Archiv wiederhergestellt.|La eliminación es definitiva tras 72 horas. Al restaurar una publicación archivada se devuelve al archivo.|تُحذف العناصر نهائيًا بعد 72 ساعة. تعود المنشورات المؤرشفة إلى الأرشيف عند استعادتها.
+Move this topic and all replies to trash? They will be permanently deleted in 72 hours.|Konu ve tüm yanıtlar çöpe taşınsın mı? 72 saat sonra kalıcı olarak silinecekler.|Thema mit allen Antworten in den Papierkorb verschieben? Nach 72 Stunden werden sie endgültig gelöscht.|¿Mover el tema y todas las respuestas a la papelera? Se eliminarán definitivamente en 72 horas.|هل تريد نقل الموضوع وكل الردود إلى سلة المحذوفات؟ ستُحذف نهائيًا بعد 72 ساعة.
+Move this reply to trash? It will be permanently deleted in 72 hours.|Yanıt çöpe taşınsın mı? 72 saat sonra kalıcı olarak silinecek.|Antwort in den Papierkorb verschieben? Sie wird nach 72 Stunden endgültig gelöscht.|¿Mover la respuesta a la papelera? Se eliminará definitivamente en 72 horas.|هل تريد نقل الرد إلى سلة المحذوفات؟ سيُحذف نهائيًا بعد 72 ساعة.
+Archive this post? Only admins will be able to see it.|Gönderi arşivlensin mi? Sadece yöneticiler görebilir.|Beitrag archivieren? Nur Admins können ihn dann sehen.|¿Archivar la publicación? Solo los administradores podrán verla.|هل تريد أرشفة المنشور؟ لن يراه إلا المسؤولون.
+Restore this post?|Gönderi geri yüklensin mi?|Beitrag wiederherstellen?|¿Restaurar esta publicación?|هل تريد استعادة المنشور؟
+Apply this moderation action?|Moderasyon işlemi uygulansın mı?|Aktion durchführen?|¿Aplicar esta acción de moderación?|هل تريد تطبيق إجراء الإشراف؟
+Administrator required.|Yönetici izni gerekli.|Adminrechte erforderlich.|Se requiere ser administrador.|صلاحيات المسؤول مطلوبة.
+This post changed or expired. Refresh and try again.|Gönderi değişti veya süresi doldu. Sayfayı yenile.|Der Beitrag wurde geändert oder ist abgelaufen. Bitte neu laden.|La publicación cambió o caducó. Actualiza la página.|تغيّر المنشور أو انتهت مهلته. حدّث الصفحة وحاول مجددًا.
+Post unavailable.|Gönderi bulunamadı.|Beitrag nicht verfügbar.|Publicación no disponible.|المنشور غير متاح.
+Restore the topic first.|Önce konuyu geri yükle.|Zuerst das Thema wiederherstellen.|Restaura primero el tema.|استعد الموضوع أولًا.
 Forum|Forum|Forum|Foro|المنتدى
 Leaderboards|Sıralamalar|Ranglisten|Clasificaciones|الترتيب
 Server stats|Sunucu durumu|Serverdaten|Estadísticas|إحصاءات الخادم
