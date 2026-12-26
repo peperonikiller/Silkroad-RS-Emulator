@@ -36,6 +36,9 @@ pub(crate) fn do_spawn_mobs(
         let unique_id = id_pool.request_id().unwrap();
         let near = event.beside.map(|near| near.position());
         let height = match near {
+            Some(near) if matches!(event.spawner, Some(SpawnedBy::Ambush { .. })) => {
+                mesh.raider_walk(near, event.location, |_| true)
+            },
             Some(near) if near.region().is_dungeon() => mesh.footing(near, event.location),
             _ => mesh.height_for(event.location),
         };

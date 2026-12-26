@@ -138,7 +138,7 @@ pub(crate) fn waves(
         for i in 0..rng.random_range(risk..=2 * risk) {
             let Some(location) = (0..8)
                 .map(|_| GlobalLocation(pos.location().0.random_in_radius(100.0)))
-                .find(|p| !is_town(p.region()) && mesh.walkable_height_near(*p, pos.position().y).is_some())
+                .find(|p| mesh.raider_walk(pos.position(), *p, |step| !is_town(step.region())).is_some())
             else {
                 continue;
             };

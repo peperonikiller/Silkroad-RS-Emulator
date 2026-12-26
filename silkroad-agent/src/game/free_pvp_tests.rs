@@ -426,7 +426,7 @@ fn burn_details_precede_first_owner_mask_and_are_private() {
             assert_eq!(info.effects, 8);
             assert_eq!(info.entries.len(), 1);
             assert_eq!(info.entries[0].duration_ticks, 60);
-            assert_eq!(info.entries[0].remaining_ticks, 59);
+            assert_eq!(info.entries[0].elapsed_ticks, 1);
             return Some(0x30d2);
         }
         match p.as_packet::<EntityBarsUpdate>()?.updates {
@@ -439,6 +439,39 @@ fn burn_details_precede_first_owner_mask_and_are_private() {
     assert_eq!(packets(&near), [0x3057]);
     step(&mut app, 100);
     assert!(packets(&own).is_empty() && packets(&near).is_empty());
+
+    // Same bit, new countdown. The owner's status table must be rebuilt.
+    app.world_mut().get_mut::<ActiveStatusEffects>(victim.0).unwrap()
+        .bad_status.apply(BadStatusType::Burn, 6000, 100, 3, 99);
+    step(&mut app, 100);
+    assert_eq!(packets(&own), [0x30d2, 0x3057]);
+    assert_eq!(packets(&near), [0x3057]);
+}
+
+#[test]
+fn overlapping_player_timers_keep_their_own_elapsed_time() {
+    use silkroad_protocol::world::PersonalStatus;
+    let mut app = arena();
+    app.add_systems(Update, tick_status_and_buffs);
+    let (victim, own) = player(&mut app, 2, 2, field(0.));
+    let mut status = ActiveStatusEffects::default();
+    status.bad_status.apply(BadStatusType::Frostbite, 8000, 0, 1, 99);
+    put(&mut app, victim, status);
+    let times = || std::iter::from_fn(|| own.sent()).filter_map(|packet| {
+        let table = packet.as_packet::<PersonalStatus>()?;
+        Some(table.entries.iter().map(|entry| (entry.duration_ticks, entry.elapsed_ticks)).collect::<Vec<_>>())
+    }).collect::<Vec<_>>();
+    step(&mut app, 1200);
+    assert_eq!(times(), [vec![(80, 12)]]);
+    app.world_mut().get_mut::<ActiveStatusEffects>(victim.0).unwrap()
+        .bad_status.apply(BadStatusType::Freezing, 2000, 0, 1, 99);
+    step(&mut app, 100);
+    assert_eq!(times(), [vec![(20, 1), (80, 13)]]);
+    step(&mut app, 1900);
+    assert_eq!(times(), [vec![(80, 32)]]);
+    step(&mut app, 4800);
+    assert!(times().is_empty());
+    assert!(app.world().get::<ActiveStatusEffects>(victim.0).unwrap().bad_status.is_empty());
 }
 
 /// Stun, bind, sleep and slow are effects of the same list as damage over time.
