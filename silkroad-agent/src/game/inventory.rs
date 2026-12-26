@@ -118,6 +118,7 @@ pub(crate) fn handle_inventory_input(
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut wardrobe: super::jobs::Wardrobe,
     treasury: crate::chat::guild_extras::Treasury,
+    academies: Option<Res<super::academy::Academies>>,
 ) {
     // The bag and wallet stay locked until the player is gone, so the final save
     // cannot overwrite what the database really has.
@@ -367,6 +368,9 @@ pub(crate) fn handle_inventory_input(
                         let before = draft.gold.amount();
                         super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
                         draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
+                        if let Some(academies) = &academies {
+                            draft.honor = academies.honor_price(player.character.id, shop, &event.input.data)?;
+                        }
                         let pets = keeper.zip(companions.as_deref())
                             .filter(|_| wardrobe.companions())
                             .map(|(keeper, active)| (event.player, keeper, active));

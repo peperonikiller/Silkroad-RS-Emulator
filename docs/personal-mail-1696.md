@@ -1,6 +1,6 @@
 # Personal mail on 1.696
 
-The local agent handles text messages in both clients. Apply migrations/20261220000001_personal_mail.sql and migrations/20261220000002_mail_items.sql to the character database before starting the agent. The Rust UI is under Community > Mail. A second click confirms deletion. Open messages are marked read on the server. The original client can submit an empty subject.
+The local agent handles text messages in both clients. Apply all migrations up to `20261230130000_academy_honor.sql`, which allows alliance mail, to the character database before starting the agent. The Rust UI is under Community > Mail. A second click confirms deletion. Open messages are marked read on the server. The original client can submit an empty subject.
 
 ## Evidence
 
@@ -28,7 +28,15 @@ Both dates of a header are packed like the server time in `3013`: year since 200
 
 ## Guild mail
 
-In Community > Mail, choose Guild mail and enter comma-separated character names. The agent accepts kind 2 for named members of the sender's guild. It normalizes duplicate names and checks current membership in the same transaction as delivery. It does not implicitly broadcast. The Rust input currently holds 56 UTF-16 units for guild names combined. Failed recipients remain in the draft after partial success. The guild needs level 3 (`SRO_GGW_GDG_PAPER`), otherwise the letter is refused with the general code. This rule is off while `guild-extras` is off, because no guild can rise then. Kind 3 (union) is unsupported.
+In Community > Mail, choose Guild mail and enter comma-separated character names. The agent accepts kind 2 for named members of the sender's guild. It normalizes duplicate names and checks current membership in the same transaction as delivery. It does not implicitly broadcast. The Rust input currently holds 56 UTF-16 units for guild names combined. Failed recipients remain in the draft after partial success. The guild needs level 3 (`SRO_GGW_GDG_PAPER`), otherwise the letter is refused with the general code. This rule is off while `guild-extras` is off, because no guild can rise then.
+
+## Alliance mail
+
+Kind 3 is "union" in the client. `00ED8530` picks the kind from the open tab and `00D44E20` writes it like guild mail. The client sends it only from a guild of level 4 (`00ED9DDC` to `00ED9EA2`). Its list of recipients (`00EFC1E0`, type 2) holds the masters of the allied guilds. `SRO_GGW_GDG_PAPER` says that any guild member may write such a letter.
+
+The server checks all of this again in the transaction that stores the letter: the guild has level 4, and each recipient is the master of another guild in the same alliance at that moment. Everybody else is reported as failed. The list of the client can also name the master of the own guild, because the alliance contains the own guild. This name is skipped without an error. If nobody is left, the letter is refused. Masters who are offline find the letter at their next login. The limits for text, inbox, sender and rate are those of all letters. While `guild-extras` is off there are no alliances, so the server refuses the kind.
+
+To check it: ally two guilds of level 4, write from an ordinary member, and read the letter as the other master, once online and once after a login. Not yet done with the official client.
 
 ## Server-issued items
 

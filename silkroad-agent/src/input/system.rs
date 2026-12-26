@@ -161,6 +161,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::academy::AcademyUnpublish,
             silkroad_protocol::academy::AcademyApply,
             silkroad_protocol::academy::AcademyApplicantAnswer,
+            silkroad_protocol::academy::AcademyRankingRequest,
+            silkroad_protocol::academy::AcademyPassBuff,
             silkroad_protocol::guild_extras::NoticeRequest,
             silkroad_protocol::guild_extras::ContributeRequest,
             silkroad_protocol::guild_extras::LevelUpRequest,
