@@ -31,10 +31,12 @@ $ports = @()
 foreach ($p in (Get-Random -InputObject (21000..29000) -Count 100)) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $p)
     try { $listener.Start(); $ports += $p } catch {} finally { $listener.Stop() }
-    if ($ports.Count -eq 5) { break }
+    if ($ports.Count -eq 6) { break }
 }
-if ($ports.Count -ne 5) { throw 'Five scratch ports required' }
-$dbPort,$agentPort,$rpcPort,$gatewayPort,$smcPort = $ports
+if ($ports.Count -ne 6) { throw 'Six scratch ports required' }
+$dbPort,$agentPort,$rpcPort,$gatewayPort,$smcPort,$noShardPort = $ports
+# Nothing listens there. The default address belongs to a real local shard.
+$env:SR_SHARD_ADDR = "127.0.0.1:$noShardPort"
 $panel = $null
 $root = "http://127.0.0.1:$smcPort"
 $repoToml = $repo.Replace('\','/')

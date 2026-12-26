@@ -4,6 +4,7 @@ use super::*;
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
 use crate::game::chest::Vault;
+use crate::game::exchange::storage::refused;
 use crate::game::guild_storage::{self, GuildStorage};
 #[path = "storage_checkout.rs"]
 mod storage;
@@ -380,7 +381,7 @@ impl Commit {
         // result and the same preconditions. Never replay an uncertain commit.
         for _ in 0..2 {
             let result = self.write_once(pool).await;
-            if !matches!(&result, Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("40001")) {
+            if !matches!(&result, Err(error) if refused(error)) {
                 return result;
             }
         }
@@ -450,12 +451,12 @@ impl Commit {
         }
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
-        // A connection loss at COMMIT cannot safely be treated as a rollback.
-        Ok(if tx.commit().await.is_ok() {
-            Outcome::Saved
-        } else {
-            Outcome::Reload
-        })
+        match tx.commit().await {
+            Ok(()) => Ok(Outcome::Saved),
+            Err(error) if refused(&error) => Err(error),
+            // A connection loss at COMMIT cannot safely be treated as a rollback.
+            Err(_) => Ok(Outcome::Reload),
+        }
     }
 }
 
