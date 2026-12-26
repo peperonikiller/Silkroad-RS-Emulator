@@ -183,3 +183,21 @@ test("official tab names map to English store categories",async()=>{
     assert.deepEqual(["ARCHEMY_ATHANASIA","ARCHEMY_ASTRAL","PREMIUM_NASRUN","PREMIUM_NASRUN_ETC","PREMIUM_PREMIUM"].map(k=>categoryName("PRE_MALL_"+k)),
         ["Alchemy Immortal","Alchemy Astral","Devil's Spirit","Extension Gear","Premium Tickets"]);
 });
+
+test("launcher patcher, client and multi-client have independent downloads", async t=>{
+    const {extras}=await import("./extras.mjs");
+    const dir=mkdtempSync(join(tmpdir(),"release-"));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    mkdirSync(join(dir,"downloads"));
+    const add=name=>writeFileSync(join(dir,"downloads",name+".zip"),"abc");
+    add("RustyRoad-Launcher-Patcher-1.9.0");
+    add("RustyRoad-Launcher-Patcher-1.10.0");
+    add("Rusty-Multi-client-1.2.0");
+    const {releases,send}=extras({dir});
+    const list=await releases();
+    assert.deepEqual(list.map(x=>x.name),["RustyRoad-Launcher-Patcher-1.10.0.zip","Rusty-Multi-client-1.2.0.zip"]);
+    assert.equal(list[0].hash,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    await assert.rejects(send("RustyRoad-Launcher-Patcher-1.9.0.zip",{}),/unavailable/);
+    add("RustyRoad-1.0");
+    assert.equal((await extras({dir}).releases())[2].name,"RustyRoad-1.0.zip");
+});
