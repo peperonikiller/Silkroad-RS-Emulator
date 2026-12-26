@@ -327,8 +327,61 @@ impl Navmesh {
         Some(center(tile))
     }
 
-    /// The same search on the floors of a dungeon. A tile can be there once for each floor.
+    /// Job pursuers must use the same connected object floors as a player. In
+    /// particular, the terrain under a bridge can be impassable water.
+    pub(crate) fn raider_walk(
+        &self, from: GlobalPosition, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<f32> {
+        use silkroad_navmesh::stride::Stride;
+        if from.region().is_dungeon() {
+            return self.walk(from, to, allowed);
+        }
+        let start = from.to_location().0;
+        let distance = start.distance(to.0);
+        if !distance.is_finite() || distance > 3840. {
+            return None;
+        }
+        let steps = (distance / 8.).ceil().max(1.) as u32;
+        let mut here = from;
+        for i in 1..=steps {
+            let next = GlobalLocation(start + (to.0 - start) * (i as f32 / steps as f32));
+            if !allowed(next) || !self.has_region(next.region()) {
+                return None;
+            }
+            let height = match self.player_stride(here, next) {
+                Stride::Blocked | Stride::Unknown => return None,
+                Stride::Object(y) => y,
+                Stride::Ground => {
+                    let local = next.to_local();
+                    self.mesh_ref_for(local.0)?.walkable_height(local.1.x, local.1.y)?
+                },
+            };
+            here = next.with_y(height);
+        }
+        Some(here.0.y)
+    }
+
+    pub(crate) fn raider_waypoint(
+        &self, from: GlobalPosition, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<GlobalLocation> {
+        if self.raider_walk(from, to, &allowed).is_some() {
+            return Some(to);
+        }
+        Self::layer_waypoint(from.into(), to.into(), |origin, end| {
+            self.raider_walk(origin.location.with_y(origin.y?), end.location, &allowed)
+        })
+    }
+
     fn next_dungeon_waypoint(&self, from: Spot, to: Spot, allowed: impl Fn(GlobalLocation) -> bool) -> Option<GlobalLocation> {
+        Self::layer_waypoint(from, to, |origin, end| {
+            let y = self.walk(origin, end.location, &allowed)?;
+            end.y.is_none_or(|target| (y - target).abs() <= silkroad_navmesh::collision::OBJECT_VERTICAL_TOLERANCE)
+                .then_some(y)
+        })
+    }
+
+    /// Keep the reached height for each tile so the next step starts on that floor.
+    fn layer_waypoint(from: Spot, to: Spot, walk: impl Fn(Spot, Spot) -> Option<f32>) -> Option<GlobalLocation> {
         use std::cmp::Reverse;
         use std::collections::{BinaryHeap, HashMap};
         const TILE: f32 = 20.0;
@@ -353,13 +406,13 @@ impl Navmesh {
                 break;
             }
             let origin = visited[&current].2;
-            if distance(current) == 0 && self.clear_segment(origin, to, &allowed) {
+            if distance(current) == 0 && walk(origin, to).is_some() {
                 found = Some(current);
                 break;
             }
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let place = centre((current.0 + dx, current.1 + dz, 0));
-                let Some(y) = self.walk(origin, place, &allowed) else { continue };
+                let Some(y) = walk(origin, place.into()) else { continue };
                 let (neighbor, next_cost) = (tile(place, y), cost + 1);
                 if visited.get(&neighbor).is_some_and(|(best, ..)| *best <= next_cost) {
                     continue;
@@ -371,7 +424,7 @@ impl Navmesh {
         let mut current = found?;
         while current != start {
             let (_, previous, spot) = visited[&current];
-            if self.clear_segment(from, spot, &allowed) {
+            if walk(from, spot).is_some() {
                 return Some(spot.location);
             }
             current = previous;

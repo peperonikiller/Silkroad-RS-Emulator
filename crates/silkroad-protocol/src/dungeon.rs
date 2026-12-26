@@ -219,7 +219,15 @@ pub mod codes {
 
     /// Category 0D (B05A, B519 and B51C).
     pub mod enter {
+        /// "The object is too far."
+        pub const TOO_FAR: u16 = 4;
         pub const BUSY: u16 = 0x1c0b;
+        /// "Entering opportunity meets the max. Therefore unable to move."
+        pub const TOMB_ENTRIES_USED: u16 = 0x1c27;
+        /// "Party master has not move or difficulty does not match party masters choice."
+        pub const LEADER_CHOOSES: u16 = 0x1c28;
+        /// "Party over 2 members are able to enter."
+        pub const PARTY_OF_TWO: u16 = 0x1c2a;
         /// "Unable to create instance dungeon now. Try later."
         pub const UNAVAILABLE: u16 = 0x1c29;
         pub const FULL: u16 = 0x1c25;

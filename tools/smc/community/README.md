@@ -1,0 +1,56 @@
+# RustyRoad community site
+
+The community site is optional. Without community.json the local console keeps its original sign-in. Use Node 22 or later on Windows. The game agent and site share the game database. Back it up before applying changes.
+
+1. Build the matching agent and apply the normal migrations including 20261231143000_console_gold.sql. Install the locked packages in this directory with `npm ci --omit=dev --ignore-scripts`.
+2. Set SILKROAD_SMC_ROOT to the game server directory. Its .env needs DATABASE_URL. From this directory, pipe a private JSON object containing character, email and numeric server into `node setup.mjs`. The character must belong to the intended operator and have no email or the same email. This grants website admin rights only. On a manually migrated installation, `--apply-gold` can apply just the gold migration from this checkout. Keep personal details out of source control.
+3. Run `node provision.mjs` once as the Windows user who starts the panel. It creates the restricted rusty_website role and saves the Windows-protected connection under %LOCALAPPDATA%/SilkyRoad/SMC. The site will refuse to run with broad database privileges. Do not copy that file to another machine. Keep the setup scripts off the public path. Copy the application files and installed dependencies under the deployed SMC directory. Create %LOCALAPPDATA%/SilkyRoad/SMC/community.json with `{"publicHost":"game.example.org","server":1}` using your actual host and server ID. Restart the panel with Local-SMC.ps1. Keep its listener on loopback. The local operator fallback is /operator.
+4. Terminate HTTPS at Caddy. Proxy only /, /b, /community/*, /admin, /smc.css, /smc.js and the dashboard endpoints /api/{logout,config,overview,players,items,change,settings,schedule,notice,restart}. Pass the original host, overwrite X-Rusty-Portal with caddy and let Caddy set the forwarding headers. Keep operator sign-in, health and diagnostics private.
+5. Sign in using the linked email and game password. Existing players use /#link. The forum uses the highest listed character by level, XP, last logout and ID. This schema has no cumulative playtime. Players may edit a motto or opt out of public listings. Gold and item changes require the whole target account to be offline.
+6. On the host, open http://localhost:17888/#sender to configure Brevo. Verify the sender with Brevo first, then confirm the test code. Verify your own address under Account to allow password recovery. Unconfirmed addresses cannot reset a password. Turning delivery off also removes the saved key. Windows protects it for the user running the panel.
+
+Run `node --test portal.test.mjs` here. RUSTY_PORTAL_TEST_DATABASE must point to a disposable loopback PostgreSQL copy with the game and website schemas installed. The integration test creates sample records. The provider test uses a mock and never sends mail.
+
+## News and profiles
+
+The dashboard links to /#new/news and /#forum/staff. The newest news entry supplies the 400 × 300, scriptless /community/launcher panel. The original launcher has a compiled third-party banner address, separate from the notices and Media links. Hosting this route alone does not redirect it.
+
+Only staff can see staff discussions. The database owner can pin a trusted staff topic by setting pinned and staff_character on a staff post owned by that character's user. Normal website roles cannot write these fields. Player histories exclude staff posts and hidden content. Signed-in players can open listed profiles and guilds. For a crest, log out of the game and select a 16 × 16 PNG or BMP on the guild page. Guild level 4 or leading union guild level 5 and the proper scroll are required to register. Deletion requires the corresponding removal scroll. The game agent validates and spends it.
+
+To upgrade an existing portal, back up the database, stop the website and apply schema.sql and upgrade-grants.sql together as the database owner. Preserve the protected website connection and run the updated agent before opening the portal. See [native launcher releases](../../../docs/systems/launcher-updates.md).
+
+## Portal artwork and distribution
+
+Only accounts with a non-deleted GM character on this server can publish News. The website chooses the highest-level eligible GM at publication. Markdown supports headings, lists, emphasis, code, quotes and HTTPS links. Raw HTML and embedded external images are disabled. STR and INT bylines indicate a stat more than 15% above the other, with Hybrid for the middle band.
+
+For animated portraits build the optional offline renderer with `tools/smc/build-wardrobe.ps1 -Client CLIENT_CHECKOUT -Server SERVER_CHECKOUT -Build FRESH_DIRECTORY` under PowerShell 7. Use the matching Rust client source (tested with 53a4ed8) and set CARGO_TARGET_DIR explicitly. Install the resulting debug/silkroad-rust-client.exe as wardrobe.exe in the protected SMC profile. This separate build renders idle poses and base equipment from server-side packs into a PNG strip. It never opens the game. A portrait is the fallback. Omit the renderer from public downloads.
+
+Install reviewed ZIPs named RustyRoad-Launcher-Patcher-VERSION.zip, Rusty-Multi-client-VERSION.zip or RustyRoad-VERSION.zip under downloads in the protected SMC profile. Restart the site after adding a release. The site selects the newest version per product and computes SHA-256 from the served file. Launcher notices use the existing gateway news table. The newest visible cropped artwork appears on /community/launcher. Save the schema and grants before upgrading and reinstall locked Node dependencies.
+
+## Admin history and community languages
+
+For an existing site, apply the console and Silk migrations first. As the database owner run `psql -1 -v ON_ERROR_STOP=1 -f history.sql` on the website database before updating the Node files. Provisioning installs the same objects for new sites. Serve languages.js with the other static assets. The language picker remembers English, Turkish, German, Spanish or Arabic on this browser. Keep player content, game labels and official button names intact.
+
+History under Community management requires a website admin. Character receipts show committed changes and use a single-use operator binding made before dispatch. Abandoned requests never count as grants. Old receipts without a binding carry no operator. The separate local console has no individual website account. Silk grants and hourly settings attach their target in the same statement as the journal entry. The ledger excludes player purchases and automatic earnings. Administrative actions store event labels and IDs without message bodies, credentials or login email addresses.
+
+Review flags use absolute changes per receipt of at least 10,000,000 gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk, plus all hourly rate changes. Flags are review prompts. They do not block actions or detect split grants. Keep database backups private.
+
+## Bug reports
+
+For an existing site apply `psql -1 -v ON_ERROR_STOP=1 -f bug-reports.sql` on the portal database as owner. Update the /b allowlist in portal-routes.caddy and reload the website. The shortcut redirects only to /#forum/bugs and discards query parameters. Reports are public. The existing account, moderation, verification and posting limits apply. The sign-in prompt from this board returns to the bug editor.
+
+Use the matching launcher patcher for the button, not a general Media.pk2 release. Without the matching executable change the old control still goes to Facebook.
+
+## Forum moderation
+
+For existing installations, back up the play database and apply `moderation.sql` as its owner after the website role, grants and `history.sql` are installed. Use `psql -1 -v ON_ERROR_STOP=1`. Fresh provisioning installs the moderation migration. Restart the website only.
+
+Admins can edit, pin, lock, archive or trash a discussion. Replies have their own edit, archive and trash controls. News edits require a GM character too. Staff edits preserve attribution and show a timestamp. History records the operator, action and topic or reply ID without copying the text. Archived posts and previously hidden posts remain private to admins until restored.
+
+Trash is private. Restoring a post returns it to its prior state. A trashed topic includes its replies. Restore the parent before managing individual replies. After 72 hours the post becomes inaccessible even to admins. Cleanup runs at website startup and every minute, including after downtime. The restricted website role can invoke the expiry function but has no general DELETE permission on posts. The integration test must use a disposable loopback database with a name beginning with rr_, test_ or qa_.
+
+## Bug report status
+
+For existing sites run `psql -1 -v ON_ERROR_STOP=1 -f bug-status.sql` as the database owner after installing moderation. Restart the website. Fresh provisioning includes this migration.
+
+Reports start Open. An admin can open a report, select Open, In Progress, Fixed or Closed and press Update status. The status is public. History records each transition with the moderator and topic ID. Lock and Unlock control replies independently. Archiving or restoring a report preserves its status.

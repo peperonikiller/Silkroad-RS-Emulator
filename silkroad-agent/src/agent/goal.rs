@@ -195,6 +195,7 @@ pub(crate) fn apply_goal(
             Option<&PerformingSkill>,
             Option<&PlayerInventory>,
             Option<&RandomStroll>,
+            Has<crate::game::companions::ambush::Raider>,
             Option<&MacroSession>,
             Option<&Client>,
             Option<&ActiveStatusEffects>,
@@ -208,7 +209,7 @@ pub(crate) fn apply_goal(
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
 ) {
-    for (entity, game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, macro_session, client, status) in query.iter_mut() {
+    for (entity, game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, raider, macro_session, client, status) in query.iter_mut() {
         // Hold the goal while stunned. A rooted agent may still act in place.
         if goal.has_goal() && status.is_some_and(ActiveStatusEffects::is_action_blocked) {
             continue;
@@ -291,7 +292,9 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
-                let can_reach = if stroll.is_none() {
+                let can_reach = if raider {
+                    navmesh.raider_walk(position.position(), target_pos.location(), |_| true).is_some()
+                } else if stroll.is_none() {
                     !navmesh.separated(position, target_pos)
                 } else {
                     navmesh.clear_segment(position, target_pos, |_| true)
@@ -314,8 +317,12 @@ pub(crate) fn apply_goal(
                     };
                     let new_target_position = if let Some(stroll) = stroll {
                         let allowed = |point| stroll.in_pursuit_area(point);
-                        let goal_spot = destination.with_y(target_pos.position().y);
-                        let Some(wp) = navmesh.next_waypoint(position, goal_spot, allowed) else {
+                        let waypoint = if raider {
+                            navmesh.raider_waypoint(position.position(), destination, allowed)
+                        } else {
+                            navmesh.next_waypoint(position, destination.with_y(target_pos.position().y), allowed)
+                        };
+                        let Some(wp) = waypoint else {
                             goal.reset();
                             continue;
                         };
@@ -330,7 +337,13 @@ pub(crate) fn apply_goal(
                     } else {
                         destination
                     };
-                    let new_height = if stroll.is_some() {
+                    let new_height = if raider {
+                        let Some(y) = navmesh.raider_walk(position.position(), new_target_position, |_| true) else {
+                            goal.reset();
+                            continue;
+                        };
+                        y
+                    } else if stroll.is_some() {
                         navmesh
                             .footing(position.position(), new_target_position)
                             .unwrap_or(target_pos.position().y)

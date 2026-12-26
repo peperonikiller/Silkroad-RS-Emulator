@@ -4,7 +4,8 @@ use super::inventory::checkout::{Draft, Progress, Receipt, Store};
 use super::crafting::{free, Occupied};
 use super::inventory::current_unix_ms;
 use super::revival::{Restore, RevivalEffect};
-use crate::comp::{exp::Leveled, gold::GoldPouch, inventory::PlayerInventory, net::Client, player::Player, Health};
+use crate::comp::status::ActiveStatusEffects;
+use crate::comp::{exp::Leveled, gold::GoldPouch, inventory::PlayerInventory, net::Client, player::Player, GameEntity, Health};
 use crate::ext::DbPool;
 use crate::input::PlayerInputEvent;
 use crate::persistence::ProgressionWrites;
@@ -14,33 +15,47 @@ use bevy::prelude::*;
 use silkroad_data::itemdata::RefItemData;
 use silkroad_definitions::TypeId;
 use silkroad_game_base::{Inventory, Item, MainInventorySlot, SpawningState};
-use silkroad_protocol::boosters::{BoosterIcon, ItemEffectEnded, ItemEffectStarted};
+use silkroad_protocol::boosters::{BoosterIcon, ItemEffectEnded, ItemEffectStarted, LentItem, LentItemEnded, UseLentItem, UseLentItemResponse};
 use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
 use silkroad_protocol::character::FinishLoading;
+use silkroad_protocol::world::CharacterPointsUpdate;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+#[path="tickets.rs"]
+pub(crate) mod tickets;
 const BOOSTER: TypeId = TypeId(3, 3, 13, 21);
 const EFFECT: TypeId = TypeId(3, 3, 3, 10);
 const PACKAGE: TypeId = TypeId(3, 3, 13, 14);
 const RESURRECTION: TypeId = TypeId(3, 3, 13, 6);
 
 /// `[UIU1:..],[UIU1:..]` in the second parameter text of a package: the two items whose effects
-/// it starts, first experience and then skill experience.
-const PACKAGES: [(u32, [u32; 2]); 8] = [
-    (24196, [24288, 24290]),
-    (24197, [24289, 24291]),
-    (25606, [25607, 25608]),
-    (26397, [26398, 26399]),
-    (42623, [24288, 24290]),
-    (42624, [24289, 24291]),
-    (43058, [24288, 24290]),
-    (43059, [43060, 43061]),
+/// it starts, first experience and then skill experience. Or the longer berserk alone.
+const PACKAGES: [(u32, &[u32]); 12] = [
+    (24196, &[24288, 24290]),
+    (24197, &[24289, 24291]),
+    (25606, &[25607, 25608]),
+    (26397, &[26398, 26399]),
+    (42623, &[24288, 24290]),
+    (42624, &[24289, 24291]),
+    (43058, &[24288, 24290]),
+    (43059, &[43060, 43061]),
+    // Energy of life, 1st to 4th degree.
+    (23448, &[23442]),
+    (23449, &[23443]),
+    (23450, &[23444]),
+    (23451, &[23445]),
 ];
+
+/// `[UIL1:ITEM_ETC_SECOND_HWAN,A,3600,1]` of the energy of life: a potion that gives five berserk
+/// points, once in 3600 seconds. The package runs as long, so there is one.
+const REFILL: u32 = 23441;
 
 /// Texts of B04C, from the table at 00CDE199.
 mod codes {
     pub const INVALID_ITEM: u16 = 0x1803;
     pub const BUSY: u16 = 0x181E;
+    /// "The item cannot be used at the moment."
+    pub const NOT_NOW: u16 = 0x187A;
     /// "It is not allowed to be used."
     pub const CANNOT_BE_USED: u16 = 0x183E;
     pub const LEVEL_TOO_LOW: u16 = 0x186C;
@@ -55,14 +70,22 @@ mod codes {
 pub(crate) enum Kind {
     Experience = 1,
     SkillExperience = 2,
+    Berserk = 3,
+    Time = 4,
+    SkillTime = 5,
+    Expert = 6,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) struct Boost {
+    budget: tickets::Budget,
     kind: Kind,
     /// The item whose icon the client shows.
     item: u32,
+    /// Seconds for the berserk.
     percent: u32,
+    /// How often the player may still take the potion that comes with the longer berserk.
+    refills: u8,
     /// Unix time in milliseconds. It also runs while the player is away.
     until: i64,
 }
@@ -72,13 +95,36 @@ pub(in crate::game) struct Boost {
 pub(crate) struct Boosters {
     running: Vec<Boost>,
     announced: bool,
+    last_ticket: i64,
+    next_ticket: i64,
 }
 
 impl Boosters {
     /// The experience of a kill with the scroll of this kind.
     pub(crate) fn raise(&self, kind: Kind, points: u64, now: i64) -> u64 {
-        let percent = self.running.iter().find(|boost| boost.kind == kind && boost.until > now).map_or(0, |b| b.percent);
+        let percent: u32 = self.running.iter().map(|b| b.bonus(kind,now)).sum();
         points.saturating_add((u128::from(points) * u128::from(percent) / 100) as u64)
+    }
+
+    /// How much longer a berserk lasts that starts now.
+    pub(crate) fn longer_berserk(&self, now: i64) -> std::time::Duration {
+        std::time::Duration::from_secs(self.energy(now).map_or(0, |boost| boost.percent.into()))
+    }
+
+    #[cfg(test)]
+    pub(in crate::game) fn energy_for_test(until: i64) -> Self {
+        let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until };
+        Self { running: vec![energy], announced: true, ..Default::default() }
+    }
+
+    fn energy(&self, now: i64) -> Option<&Boost> {
+        self.running.iter().find(|boost| boost.kind == Kind::Berserk && boost.until > now)
+    }
+
+    pub(in crate::game) fn spend_refill(&mut self) {
+        for boost in self.running.iter_mut().filter(|boost| boost.kind == Kind::Berserk) {
+            boost.refills = boost.refills.saturating_sub(1);
+        }
     }
 
     pub(in crate::game) fn start(&mut self, boosts: Vec<Boost>) {
@@ -89,23 +135,30 @@ impl Boosters {
     /// One of each kind at a time. The client itself refuses the same scroll a second time
     /// (00887C4C), and the item data leaves out that a scroll adds to a booster.
     fn blocks(&self, boosts: &[Boost], now: i64) -> bool {
-        self.running.iter().any(|old| old.until > now && boosts.iter().any(|new| new.kind == old.kind))
+        self.running.iter().any(|old| old.until > now && boosts.iter().any(|new| tickets::incompatible(old,new)))
     }
 }
 
 fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefItemData>, now: i64) -> Vec<Boost> {
+    if let Some(t)=tickets::get(reference.common.ref_id){
+        return vec![Boost{kind:t.kind, budget:Default::default(),item:reference.common.ref_id,
+            percent:t.xp.max(t.sp).max(1),refills:0,until:now+t.period}];
+    }
     let boost = |kind, item: &RefItemData| {
         let (seconds, percent) = (item.params[0], item.params[2]);
         (seconds > 0 && percent > 0).then(|| Boost {
+            budget:Default::default(),
             kind,
             item: item.common.ref_id,
             percent: percent as u32,
+            refills: u8::from(kind == Kind::Berserk && reference.common.type_id == PACKAGE),
             until: now + seconds as i64 * 1000,
         })
     };
     let effect = |item: &RefItemData| match &(item.params[1] as u32).to_be_bytes() {
         b"peru" => boost(Kind::Experience, item),
         b"psru" | b"seru" => boost(Kind::SkillExperience, item),
+        b"\0pht" => boost(Kind::Berserk, item),
         _ => None,
     };
     let found: Vec<_> = match reference.common.type_id {
@@ -130,12 +183,26 @@ fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefIte
 }
 
 fn icon(boost: &Boost, now: i64, client: &Client) {
-    let Some(reference) = WorldData::items().find_id(boost.item) else { return };
+    if let Some(reference) = WorldData::items().find_id(boost.item) {
+        show(boost, reference, now, client);
+    }
+}
+
+fn show(boost: &Boost, reference: &RefItemData, now: i64, client: &Client) {
+    if boost.display(now, client){return}
     let left = (boost.until - now).max(0);
     let seconds = (left as u64).div_ceil(1000) as u32;
     if reference.common.type_id == BOOSTER {
         client.send(BoosterIcon::new(boost.item, seconds));
         return;
+    }
+    // The longer berserk has no icon of its own. The client shows the one of its package, and
+    // the list behind that icon keeps an old entry until it is taken away.
+    if let Some(package) = boost.package() {
+        client.send(LentItemEnded { package, item: REFILL });
+        if seconds > 0 {
+            client.send(LentItem { package, seconds, item: REFILL, uses: boost.refills });
+        }
     }
     let (item, effect) = (boost.item, reference.params[1] as u32);
     if seconds == 0 {
@@ -158,6 +225,7 @@ fn icons(boosts: &[Boost], now: i64, client: &Client) {
 pub(in crate::game) enum Reply {
     Boost { used: ItemUseResponse, boosts: Vec<Boost> },
     Rise { used: ItemUseResponse },
+    Refill { package: u32, source: u32 },
 }
 
 impl Reply {
@@ -168,11 +236,18 @@ impl Reply {
                 icons(&boosts, current_unix_ms(), client);
             },
             Self::Rise { used } => client.send(used),
+            Self::Refill { package, source } => {
+                client.send(UseLentItemResponse::Success { package, item: REFILL });
+                client.send(CharacterPointsUpdate::Berserk { amount: 5, source });
+            },
         }
     }
 
     pub(in crate::game) fn reject(&self, client: &Client) {
-        client.send(ItemUseResponse::Failure { error_code: codes::BUSY });
+        match self {
+            Self::Refill { .. } => client.send(UseLentItemResponse::Failure { error_code: codes::BUSY }),
+            _ => client.send(ItemUseResponse::Failure { error_code: codes::BUSY }),
+        }
     }
 }
 
@@ -302,14 +377,73 @@ fn use_scroll(
     }
 }
 
+/// Whether the player may drink the potion of this package now.
+fn refill(boosters: &Boosters, request: &UseLentItem, points: u8, now: i64) -> Result<Progress, u16> {
+    let energy = boosters
+        .energy(now)
+        .filter(|energy| energy.package() == Some(request.package) && request.item == REFILL)
+        .ok_or(codes::INVALID_ITEM)?;
+    // The macro of the client asks again and again, also when none is left.
+    if points >= 5 || energy.refills == 0 {
+        return Err(codes::NOT_NOW);
+    }
+    Ok(Progress::Berserk { from: points, lent: true })
+}
+
+fn use_refill(
+    mut requests: MessageReader<PlayerInputEvent<UseLentItem>>,
+    mut players: Query<(
+        &Client,
+        &GameEntity,
+        &Player,
+        &mut PlayerInventory,
+        &GoldPouch,
+        &Health,
+        &ActiveStatusEffects,
+        Option<&Boosters>,
+        Occupied,
+    )>,
+    mut store: Store,
+) {
+    for event in requests.read() {
+        let Ok((client, id, player, mut bag, gold, health, status, boosters, occupied)) = players.get_mut(event.player)
+        else {
+            continue;
+        };
+        let ready = free(player, health, occupied) && !bag.busy() && !status.is_action_blocked() && !status.is_berserk();
+        let planned = match boosters.filter(|_| ready) {
+            Some(boosters) => refill(boosters, &event.input, player.character.berserk_points, current_unix_ms()),
+            None => Err(codes::BUSY),
+        };
+        match planned {
+            Ok(progress) => {
+                let mut draft = Draft::new(&bag, *gold);
+                draft.progress = Some(progress);
+                let reply = Reply::Refill { package: event.input.package, source: id.unique_id };
+                store.submit(event.player, player, &mut bag, draft, Receipt::Scroll(reply), client);
+            },
+            Err(error_code) => client.send(UseLentItemResponse::Failure { error_code }),
+        }
+    }
+}
+
 impl Boost {
-    fn stored((kind, item, percent, until): (i16, i32, i32, i64)) -> Option<Self> {
+    /// The item of the bag that started the longer berserk.
+    fn package(&self) -> Option<u32> {
+        PACKAGES.iter().find(|(_, parts)| self.kind == Kind::Berserk && **parts == [self.item]).map(|(package, _)| *package)
+    }
+
+    fn stored((kind, item, percent, refills, until, day, spent, carry, hit): Row) -> Option<Self> {
         let kind = match kind {
             1 => Kind::Experience,
             2 => Kind::SkillExperience,
+            3 => Kind::Berserk,
+            4 => Kind::Time,
+            5 => Kind::SkillTime,
+            6 => Kind::Expert,
             _ => return None,
         };
-        Some(Self { kind, item: item as u32, percent: percent as u32, until })
+        Some(Self { budget:tickets::Budget{day,spent,carry,hit},kind, item: item as u32, percent: percent as u32, refills: refills as u8, until })
     }
 
     /// False when the stored one still runs, so that no transaction shortens it.
@@ -320,10 +454,10 @@ impl Boost {
         now: i64,
     ) -> Result<bool, sqlx::Error> {
         let written = sqlx::query(
-            "INSERT INTO character_boosters AS stored(character_id, kind, item_ref_id, percent, expires_at_ms)
-             VALUES ($1, $2, $3, $4, $5)
+            "INSERT INTO character_boosters AS stored(character_id, kind, item_ref_id, percent, expires_at_ms, refills)
+             VALUES ($1, $2, $3, $4, $5, $7)
              ON CONFLICT(character_id, kind) DO UPDATE SET item_ref_id = EXCLUDED.item_ref_id,
-             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms WHERE stored.expires_at_ms <= $6",
+             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms, refills = EXCLUDED.refills, ticket_day=0,ticket_spent=0,ticket_carry=0,ticket_hit=0 WHERE stored.expires_at_ms <= $6",
         )
         .bind(character)
         .bind(self.kind as i16)
@@ -331,16 +465,36 @@ impl Boost {
         .bind(self.percent as i32)
         .bind(self.until)
         .bind(now)
+        .bind(i16::from(self.refills))
         .execute(connection)
         .await?;
         Ok(written.rows_affected() == 1)
     }
 }
 
-type Rows = Vec<(i16, i32, i32, i64)>;
+/// False when the potion is not there any more. The caller fills the points up.
+pub(in crate::game) async fn write_refill(
+    connection: &mut sqlx::PgConnection,
+    character: i32,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    let written = sqlx::query(
+        "UPDATE character_boosters SET refills = refills - 1
+         WHERE character_id = $1 AND kind = $2 AND refills > 0 AND expires_at_ms > $3",
+    )
+    .bind(character)
+    .bind(Kind::Berserk as i16)
+    .bind(now)
+    .execute(connection)
+    .await?;
+    Ok(written.rows_affected() == 1)
+}
+
+/// Kind, item, percent, refills and the end.
+type Row = (i16, i32, i32, i16, i64, i64, i64, i64, i64);
 
 #[derive(Component)]
-struct Loading(Option<Receiver<Result<Rows, sqlx::Error>>>);
+struct Loading(Option<Receiver<Result<Vec<Row>, sqlx::Error>>>);
 
 fn load(
     mut waiting: Query<(Entity, &Player, Option<&mut Loading>), (With<Client>, Without<Boosters>)>,
@@ -355,7 +509,7 @@ fn load(
             // Behind every queued change, from this session or the last.
             let result = writes.enqueue(&tasks, player.user.id, async move {
                 sqlx::query_as(
-                    "SELECT kind, item_ref_id, percent, expires_at_ms FROM character_boosters WHERE character_id = $1",
+                    "SELECT kind, item_ref_id, percent, refills, expires_at_ms, ticket_day,ticket_spent,ticket_carry,ticket_hit FROM character_boosters WHERE character_id = $1",
                 )
                 .bind(character)
                 .fetch_all(&pool)
@@ -370,7 +524,7 @@ fn load(
             Ok(Ok(rows)) => {
                 let now = current_unix_ms();
                 let running = rows.into_iter().filter_map(Boost::stored).filter(|boost| boost.until > now).collect();
-                cmd.entity(entity).try_remove::<Loading>().try_insert(Boosters { running, announced: false });
+                cmd.entity(entity).try_remove::<Loading>().try_insert(Boosters { running, ..Default::default() });
             },
             // Without them every use is refused until the next login.
             failed => {
@@ -410,8 +564,9 @@ fn announce(
 
 pub(super) fn install(app: &mut App) {
     app.add_message::<PlayerInputEvent<ItemUseRequest>>()
-        .add_systems(Update, (load, use_scroll).chain().after(super::inventory::checkout::finish))
-        .add_systems(PostUpdate, announce.after(super::join::load_finished));
+        .add_message::<PlayerInputEvent<UseLentItem>>()
+        .add_systems(Update, (load, use_scroll, use_refill).chain().after(super::inventory::checkout::finish))
+        .add_systems(PostUpdate, (tickets::combat,tickets::maintain,announce).chain().after(super::join::load_finished));
 }
 
 #[cfg(test)]

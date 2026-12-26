@@ -74,9 +74,29 @@ impl Target {
         Target(entity)
     }
 
+    pub(super) fn new(entity: Entity) -> Self {
+        Target(entity)
+    }
+
     pub fn entity(&self) -> Entity {
         self.0
     }
+}
+
+/// The options that a teleport building shows.
+pub(super) fn gate_menu(gate: &ReturnGate, level: u8, navmesh: &Navmesh, settings: &crate::config::GameConfig) -> u64 {
+    let mut menu = 1u64 << silkroad_protocol::world::NPC_MENU_BIT_TALK_END;
+    if crate::game::instance::leads_inside(gate.teleport_id, settings) {
+        // It is no return point.
+        return menu | 1u64 << GATE_MENU_BIT_TRAVEL;
+    }
+    if available_return_point(gate.teleport_id, navmesh).is_some() {
+        menu |= 1u64 << GATE_MENU_BIT_RETURN_POINT;
+    }
+    if has_city_route(gate.teleport_id, level, settings.max_level, navmesh, &settings.disabled_regions) {
+        menu |= 1u64 << GATE_MENU_BIT_TRAVEL;
+    }
+    menu
 }
 
 pub(crate) fn player_update_target(
@@ -113,7 +133,9 @@ pub(crate) fn player_update_target(
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     arenas: super::arena::Menus,
     sight: super::stealth::Sight,
+    mut tomb: crate::game::instance::TombClicks,
 ) {
+    let mut just_clicked = std::collections::HashSet::new();
     // The 1.696 store can close the dialogue and request the shop in the
     // same input batch. Keep only the selection, never the old OpenShop.
     let opening: Vec<_> = talks.read().filter(|e| transfers_menu(e.input.option))
@@ -123,6 +145,11 @@ pub(crate) fn player_update_target(
             continue;
         };
 
+        // The click before this one gets its answer first, so the last answer belongs to the last click.
+        let earlier = tomb.take(entity);
+        if earlier.is_some() {
+            crate::game::instance::refuse(client);
+        }
         if let Ok(mut session) = conversations.get_mut(entity) {
             session.end_conversation();
         }
@@ -146,19 +173,18 @@ pub(crate) fn player_update_target(
                 }
 
                 if let Some(gate) = gate {
-                    let mut menu = 1u64 << silkroad_protocol::world::NPC_MENU_BIT_TALK_END;
-                    if available_return_point(gate.teleport_id, &navmesh).is_some() {
-                        menu |= 1u64 << GATE_MENU_BIT_RETURN_POINT;
+                    if model.is_some_and(|model| model.ref_id == silkroad_protocol::world::TOMB_GATE_BUILDING) {
+                        // The answer has the entries of this character. `answer_clicks` sends it.
+                        let character = target_lookup.get(entity).ok().and_then(|row| row.4).map(|player| player.character.id);
+                        let building = (target.unique_id, target_entity);
+                        if character.is_some_and(|id| tomb.wait(entity, id, building, earlier, time.elapsed())) {
+                            just_clicked.insert(entity);
+                        } else {
+                            crate::game::instance::refuse(client);
+                        }
+                        continue;
                     }
-                    if has_city_route(
-                        gate.teleport_id,
-                        level.current_level(),
-                        settings.max_level,
-                        &navmesh,
-                        &settings.disabled_regions,
-                    ) {
-                        menu |= 1u64 << GATE_MENU_BIT_TRAVEL;
-                    }
+                    let menu = gate_menu(gate, level.current_level(), &navmesh, &settings);
                     let mut reply = TargetEntityResult::success_teleport_gate(
                         target.unique_id,
                         menu,
@@ -232,6 +258,14 @@ pub(crate) fn player_update_target(
         let Ok((entity, client, _, current_target, _, chest, shopping, _)) = query.get_mut(event.player) else {
             continue;
         };
+
+        // The player closed the tomb before its answer came. A click of this same batch may be the
+        // newer request, because the client closes the old window first. It stays.
+        let uid = event.input.unique_id;
+        if !just_clicked.contains(&entity) && tomb.waits_for(entity).is_some_and(|waiting| uid == 0 || uid == waiting) {
+            tomb.take(entity);
+            crate::game::instance::refuse(client);
+        }
 
         // 0x0087EA60 sends either the selected UID or zero.
         // Acknowledge 0x704B whenever unique_id == 0 or the target entity still exists in the world,

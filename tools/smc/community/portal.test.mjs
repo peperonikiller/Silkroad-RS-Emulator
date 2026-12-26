@@ -1,0 +1,207 @@
+import {download} from "./patch.mjs";
+import {createServer} from "node:http";
+import {mkdirSync,writeFileSync} from "node:fs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync,readFileSync,rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import pg from "pg";
+import bcrypt from "bcryptjs";
+import { accounts,email } from "./accounts.mjs";
+import { brevo } from "./mail.mjs";
+import { world } from "./world.mjs";
+
+test("account addresses normalize and reject invalid input",()=>{
+    assert.equal(email(" Test@Example.Org "),"test@example.org");
+    for(const v of ["bad","a..b@example.org","test@invalid","x@a.net\r\nBCC:fake"])assert.throws(()=>email(v));
+});
+
+test("Windows setup requires emailed code and saves only protected key",{skip:process.platform!=="win32"},async t=>{
+    const dir=mkdtempSync(join(tmpdir(),"sender-"));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    const key="xkeysib-"+randomBytes(36).toString("hex"),owner={id:1,email:"owner@example.invalid"};
+    let sent;
+    t.mock.method(globalThis,"fetch",async(url,o)=>{
+        assert.equal(url,"https://api.brevo.com/v3/smtp/email");
+        assert.ok(o.headers["api-key"]===key);
+        sent=JSON.parse(o.body);
+        return {ok:true,json:async()=>({messageId:"mock"})};
+    });
+    const setup=()=>brevo(dir,"https://site.example.org");
+    const m=setup();
+    await m.test(owner.email,key,owner);
+    const code=sent.textContent.match(/[A-F0-9]{10}/)[0];
+    assert.equal(m.enabled,false);
+    assert.equal(m.enable(code,{id:2}),false);
+    assert.ok(m.enable(code,owner));
+    assert.ok(!readFileSync(join(dir,"community-sender.json"),"utf8").includes(key));
+    await setup().deliver("reset",owner.email,"ticket");
+    assert.ok(sent.textContent.includes("https://site.example.org/#reset/ticket"));
+    m.disable();
+    assert.equal(setup().enabled,false);
+});
+
+const url=process.env.RUSTY_PORTAL_TEST_DATABASE;
+test("disposable portal account, password reset, forum moderation and character ownership",{skip:!url},async t=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    const pool=new pg.Pool({connectionString:url});
+    t.after(()=>pool.end());
+    const login="Qa"+randomBytes(5).toString("hex"),address=login.toLowerCase()+"@example.invalid";
+    const password=randomBytes(10).toString("hex");
+    let token,resolve;
+    const mail={enabled:true,deliver:async(action,to,v)=>{token=v;resolve?.()}};
+    const api=accounts(pool,mail),req={headers:{}};
+    const res={setHeader:(name,v)=>{assert.match(v,/HttpOnly; SameSite=Strict;.*Secure/);req.headers.cookie=v.split(";")[0]}};
+    const call=async(path,b)=>api.handle(path,b,await api.current(req,true),req,res,true);
+    await call("signup",{login,email:address,password});
+    const u=await api.current(req,true);
+    assert.ok(u && !u.admin && !u.verified && !u.password);
+    assert.equal(await api.current(req,false),null);
+    const verification=token;
+    await call("verify",{token});
+    await assert.rejects(call("verify",{token:verification}));
+    assert.ok((await api.current(req,true)).verified);
+    const game=world(pool,1);
+    const report=await game.write("thread",u,{board:"bugs",title:"Broken bridge",body:"Test report"});
+    assert.ok((await game.read("topics",null,new URLSearchParams("board=bugs"))).some(r=>r.id===report.id));
+    await assert.rejects(game.write("profile",u,{id:2147483647,listed:true,featured:true,motto:"test"}),{status:404});
+    const {id}=await game.write("thread",u,{board:"general",title:"QA topic",body:"QA body"});
+    await assert.rejects(game.write("moderate",u,{action:"lock",id}),{status:403});
+    await game.write("moderate",{...u,admin:true},{action:"lock",id});
+    await assert.rejects(game.write("reply",u,{id,body:"later"}),{status:409});
+    await game.write("moderate",{...u,admin:true},{action:"hide",id});
+    await assert.rejects(game.read("topic",u,new URLSearchParams({id})),{status:404});
+    const admin={...u,admin:true}, draft={title:"Server news",body:"Welcome aboard!"};
+    const query=params=>new URLSearchParams(params);
+    for(const board of ["news","staff"]) {
+        await assert.rejects(game.write("thread",u,{...draft,board}),{status:403});
+    }
+    const staff=await game.write("thread",admin,{...draft,board:"staff"});
+    await assert.rejects(game.read("topic",u,query(staff)),{status:404});
+    await assert.rejects(game.read("topics",null,query({board:"staff"})),{status:404});
+    await assert.rejects(game.write("reply",u,{...staff,body:"Hello"}),{status:409});
+    assert.equal((await game.read("topic",admin,query(staff))).board,"staff");
+    await assert.rejects(game.write("thread",admin,{...draft,board:"news",staff_character:1}),{status:403});
+    const {rows:[owner]}=await pool.query("SELECT user_id id FROM characters WHERE server_id=1 AND gm AND deletion_end IS NULL LIMIT 1");
+    if(owner){
+    const news=await game.write("thread",owner,{...draft,board:"news"});
+    const post=await game.read("topic",null,query(news));
+    assert.ok((await pool.query("SELECT id FROM characters WHERE gm AND id=$1 AND user_id=$2",[post.character,owner.id])).rowCount);
+    await game.write("reply",u,{...news,body:"Hello"});
+    assert.equal((await game.read("topic",null,query(news))).replies.length,1);
+    assert.ok((await game.read("launcher",null,query())).some(item=>item.id===news.id));
+    assert.ok((await game.read("topics",admin,query())).every(item=>!["news","staff"].includes(item.board)));
+    await game.write("moderate",admin,{...news,action:"hide"});
+    }
+    for(const path of ["player","guild"])await assert.rejects(game.read(path,null,query({id:1})),{status:401});
+    const fake=world(pool,1,null,{call:async (action,payload)=>{
+        assert.equal(action,"crest");assert.equal(payload.account,u.id);return [200,{}];
+    }});
+    const crest={guild:1,account:999,character:1,expected:0,alliance:false,pixels:Array(256).fill(0)};
+    await assert.rejects(fake.write("crest",u,{...crest,pixels:[256]}));
+    await fake.write("crest",u,crest);
+    await game.write("moderate",admin,{...staff,action:"hide"});
+
+    const next=password+"2";
+    async function resetLink(){
+        const delivered=new Promise(r=>{resolve=r});
+        await call("forgot",{email:address});
+        await delivered;
+        return {token,password:next};
+    }
+    const expired=await resetLink();
+    await pool.query("UPDATE road_mail SET expires=now()-interval '1 minute' WHERE user_id=$1",[u.id]);
+    await assert.rejects(call("reset",expired));
+    const valid=await resetLink();
+    await call("reset",valid);
+    await assert.rejects(call("reset",valid));
+    assert.equal(await api.current(req,true),null);
+    const {rows:[row]}=await pool.query("SELECT password FROM users WHERE id=$1",[u.id]);
+    assert.ok(await bcrypt.compare(next,row.password));
+    await assert.rejects(call("login",{email:address,password}));
+    await call("login",{email:address,password:next,remember:true});
+    const restored=accounts(pool,mail),copy={headers:{...req.headers}};
+    assert.equal((await restored.current(copy,true)).id,u.id);
+    await call("logout",{});
+    assert.ok(!await accounts(pool,mail).current(copy,true));
+    await call("login",{email:address,password:next});
+    assert.equal((await api.current(req,true)).id,u.id);
+});
+
+test("native release serves only indexed archive entries of the correct length", async t=>{
+    const root=mkdtempSync(join(tmpdir(),"launcher-"));
+    t.after(()=>rmSync(root,{recursive:true,force:true}));
+    const dir=join(root,"launcher-patches","697");
+    mkdirSync(join(dir,"media.pk2"),{recursive:true});
+    writeFileSync(join(dir,"index.txt"),"20 media.pk2/news.txt\n");
+    const file=join(dir,"media.pk2","news.txt");
+    writeFileSync(file,Buffer.alloc(20));
+    const server=createServer(async(req,res)=>{
+        if(!await download(root,req.url,res)){res.writeHead(404);res.end()}
+    });
+    await new Promise(r=>server.listen(0,"127.0.0.1",r));
+    t.after(()=>server.close());
+    const base="http://127.0.0.1:"+server.address().port+"/community/patch/697/";
+    for(const name of ["index.txt","media.pk2/missing","media.pk2/%2e%2e/index.txt","media.pk2/a%5cb"]){
+        assert.equal((await fetch(base+name)).status,404);
+    }
+    const url=base+"media.pk2/news.txt";
+    assert.equal((await (await fetch(base+"media/news.txt")).arrayBuffer()).byteLength,20);
+    assert.equal((await (await fetch(url)).arrayBuffer()).byteLength,20);
+    writeFileSync(file,Buffer.alloc(19));
+    assert.equal((await fetch(url)).status,404);
+});
+
+test("Markdown rejects executable markup and remote image embeds",async()=>{
+    const {markdown}=await import("./extras.mjs");
+    const html=markdown("## Hello\n\n**Bold** <svg onload=alert(1)> [bad](javascript:alert(1)) ![](https://example.invalid)");
+    assert.match(html,/<h2>Hello/);assert.match(html,/<strong>Bold/);
+    assert.doesNotMatch(html,/<svg|<img|href="javascript:/);
+});
+
+test("standalone launcher art preserves notices and requires a staff account",{skip:!url},async t=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    const pool=new pg.Pool({connectionString:url});
+    const db=await pool.connect();
+    t.after(async()=>{await db.query("ROLLBACK");db.release();await pool.end()});
+    await db.query("BEGIN");
+    const {extras}=await import("./extras.mjs");
+    const {cover}=extras({pool:db}),admin={admin:true};
+    const before=async()=> (await db.query("select id,title from news order by id")).rows;
+    const notices=await before(),crop=Buffer.alloc(480000,170).toString("base64");
+    await assert.rejects(cover({}, {crop}));
+    await assert.rejects(cover(admin,{crop:"bad"}));
+    await cover(admin,{crop});
+    const png=await cover();
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[400,300]);
+    await cover(admin,{remove:true});
+    assert.ok(!await cover());
+    assert.deepEqual(await before(),notices);
+});
+test("official tab names map to English store categories",async()=>{
+    const {categoryName}=await import("./mall.mjs");
+    assert.deepEqual(["ARCHEMY_ATHANASIA","ARCHEMY_ASTRAL","PREMIUM_NASRUN","PREMIUM_NASRUN_ETC","PREMIUM_PREMIUM"].map(k=>categoryName("PRE_MALL_"+k)),
+        ["Alchemy Immortal","Alchemy Astral","Devil's Spirit","Extension Gear","Premium Tickets"]);
+});
+
+test("launcher patcher, client and multi-client have independent downloads", async t=>{
+    const {extras}=await import("./extras.mjs");
+    const dir=mkdtempSync(join(tmpdir(),"release-"));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    mkdirSync(join(dir,"downloads"));
+    const add=name=>writeFileSync(join(dir,"downloads",name+".zip"),"abc");
+    add("RustyRoad-Launcher-Patcher-1.9.0");
+    add("RustyRoad-Launcher-Patcher-1.10.0");
+    add("Rusty-Multi-client-1.2.0");
+    const {releases,send}=extras({dir});
+    const list=await releases();
+    assert.deepEqual(list.map(x=>x.name),["RustyRoad-Launcher-Patcher-1.10.0.zip","Rusty-Multi-client-1.2.0.zip"]);
+    assert.equal(list[0].hash,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    await assert.rejects(send("RustyRoad-Launcher-Patcher-1.9.0.zip",{}),/unavailable/);
+    add("RustyRoad-Press-Kit-1.701");
+    assert.equal((await extras({dir}).releases())[2].product,"RustyRoad-Press-Kit");
+    add("RustyRoad-1.0");
+    assert.equal((await extras({dir}).releases())[3].name,"RustyRoad-1.0.zip");
+});

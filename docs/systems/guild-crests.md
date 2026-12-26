@@ -2,7 +2,7 @@
 
 Switch: `guild-crests` under `[game.systems]`, on by default. It needs the switch `guild-extras`. While it is off, the requests are ignored without a reply, the items are not sold and all crests are hidden. Migration `20261229000015_guild_crests.sql`.
 
-A guild master registers a picture with an item. Clients ask for pictures that they have no file for. No separate file server is needed. Not tested with the official client or against a database yet.
+A guild master registers a picture with an item. Clients ask for pictures that they have no file for. No separate file server is needed. The database integration test verifies registration, permissions, deletion and lookups across allied guilds. A live registration and second-client visual check are still pending.
 
 ## Messages
 

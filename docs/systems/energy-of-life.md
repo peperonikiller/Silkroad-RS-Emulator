@@ -1,6 +1,6 @@
 # Energy of life
 
-Items 23448 to 23451, 1st to 4th degree. **Not built.** The server refuses them as before and keeps the item. This page has what was read and what is missing.
+Items 23448 to 23451, 1st to 4th degree. For one hour a berserk lasts longer, and the player gets one free potion with five berserk points. Not yet played in the official client.
 
 ## What the items are (read)
 
@@ -13,18 +13,32 @@ Items 23448 to 23451, 1st to 4th degree. **Not built.** The server refuses them 
 
 Each is a package of type 3,3,13,14. Its second parameter text names two parts that run for 3600 seconds:
 
-- `UIL1:ITEM_ETC_SECOND_HWAN,A,3600,1`: item 23441, a refill of five berserk points like type 3,3,1,8, with a reuse time of 20 minutes in group C9.
-- `UIU1:ITEM_ETC_INCREASE_HWAN_TIME_01` to `_04`: items 23442 to 23445 of type 3,3,3,10 with the four letters `pht` and the seconds from the table. The client shows "Berserker time %d sec. increased" (`01042313`).
+- `UIL1:ITEM_ETC_SECOND_HWAN,A,3600,1`: item 23441, a refill of five berserk points like type 3,3,1,8, with a reuse time of 20 minutes in group C9. The numbers are a period in seconds and the uses in one period. The Premium packages have the same form with a day and one revival. The package runs for one period, so there is **one** refill (inferred).
+- `UIU1:ITEM_ETC_INCREASE_HWAN_TIME_01` to `_04`: items 23442 to 23445 of type 3,3,3,10 with the four letters `pht` and the seconds from the table.
 
-## How the client starts them (read)
+## Messages (read)
 
-1. The item in the bag is used with a plain 704C, u8 slot and u32 type (`008872EA`, `00887B4E`, `008883A3`). Nothing follows.
-2. While it runs, the refill is an entry of a separate item list, not of the bag. The client uses it with 715F: u32 first word and u32 second word of the entry (`00D3D590`). The berserk macro looks for one of the four package names in that list first, and uses a new package only if the list has none (`006DBCC8` to `006DBD29`, `006DBE4F`). It does so while the player has fewer than five points.
-3. B15F answers 715F, see [companions](companions.md).
+| ID | Layout | What the client does |
+| --- | --- | --- |
+| 704C | u8 slot, u32 type | Uses the package from the bag (`008872EA`) |
+| 325F | u32, u32 item, u32 letters, u32 value, u32 seconds | With `pht` the berserk gauge gets that many more seconds (`009F9E80`, `00C13DC0`). No icon, as the fourth parameter of these items is -1 |
+| 3261 | u32, u32 item, u32 letters | With `pht` the seconds go back to 0 (`00E04C40`) |
+| 3159 | u32 package, u32 seconds left, u32 item, u8 uses | Shows the icon of the package and keeps the refill in a list of its own, not in the bag (`00DF9C00`). It does not overwrite an entry |
+| 315B | u32 package, u32 item | Removes both (`00DF9CE0`) |
+| 715F | u32 package, u32 item | The refill, from the hotkey or the berserk macro (`00D3D590`) |
+| B15F | u8 1, u32 package, u32 item, or u8 2, u16 code | A success takes one use off. The code is shown like that of B04C (`00DF9E80`) |
 
-## What is missing
+The macro does not look at the uses left. It asks again while the player has fewer than five points, so the server refuses with 187A.
 
-- **A store for running effects** with icon messages 325F and 3261. The branch `fix/world-gates-uniques` has one in `game/boosters.rs`, only for experience. Its table allows kinds 1 and 2 only, so berserk time needs a kind of its own, a migration and seconds in place of a percentage. `game/hwan.rs` then adds these seconds to its fixed 60.
-- **The separate item list.** The message that fills it has not been found. Without it the refill cannot be used, so an item sold for 200,000 gold would give only half of its effect.
-- **The 769 requirement.** Columns 34 and 35 hold a requirement next to the level. That it means the berserk title of the same number is inferred.
-- **The A in the first part,** and whether 1 is the number of uses at a time. Inferred: the refill can be used again every 20 minutes for one hour.
+## What the server does
+
+- `game/boosters.rs` stores the package with the experience scrolls, in `character_boosters` as kind 3. `percent` holds the seconds, `refills` the potions left. It runs in real time, also while the player is away.
+- A second package is refused while one runs (1894).
+- `game/hwan.rs` adds the seconds to the 60 of a berserk that starts while the package runs. A berserk that already runs stays as it is.
+- The refill and the new points are one transaction. It is refused with five points, during a berserk, and when none is left.
+- 315B and 3159 are sent again after each loading screen.
+
+## Open
+
+- **The 769 requirement.** Columns 34 and 35 hold a requirement next to the level, most likely a berserk level of 1 to 4: error 18F7 reads "Insufficient ... Berserk Level". The client does not check it before it sends the request, so the server has to. The server has no berserk level yet, so it does not ask for one. Once `feature/berserk-level` is merged, a level that is too low must be refused with `18F7`.
+- **The A in the first part.** It is A in every package.

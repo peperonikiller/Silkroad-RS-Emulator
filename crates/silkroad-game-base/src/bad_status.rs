@@ -77,6 +77,7 @@ pub struct BadStatusTickOutcome {
 #[derive(Clone, Debug, Default)]
 pub struct BadStatusState {
     active: BTreeMap<BadStatusType, ActiveBadStatus>,
+    applied: u32,
 }
 
 impl BadStatusState {
@@ -92,6 +93,7 @@ impl BadStatusState {
         if duration_ms == 0 {
             return false;
         }
+        self.applied |= kind.bit();
         let had = self.active.contains_key(&kind);
         let interval = match kind {
             BadStatusType::Burn | BadStatusType::Poison | BadStatusType::Bleed | BadStatusType::Combustion => 2000,
@@ -112,6 +114,11 @@ impl BadStatusState {
             },
         );
         !had
+    }
+
+    /// Applications since the last status sync, including refreshes of existing timers.
+    pub fn take_applications(&mut self) -> u32 {
+        std::mem::take(&mut self.applied)
     }
 
     /// Sets how strong an active curse is. `apply` starts it with no strength.

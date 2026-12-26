@@ -58,6 +58,11 @@ impl WorldData {
         CHARACTERS.get()?.find_id(ref_id).map(|character| character.common.id.as_str())
     }
 
+    /// What the character row says, whatever the living monster is. None without data.
+    pub(crate) fn character_rarity(ref_id: u32) -> Option<silkroad_definitions::rarity::EntityRarity> {
+        CHARACTERS.get()?.find_id(ref_id).map(|character| character.rarity)
+    }
+
     #[cfg(test)]
     pub(crate) fn loaded() -> bool {
         ITEMS.get().is_some()
@@ -69,6 +74,7 @@ impl WorldData {
         let characters = load_character_map(media_pk2)?;
         let items = load_item_map(media_pk2)?;
         crate::game::attendance::load(media_pk2, &items);
+        crate::mall::catalog::load(media_pk2, &items);
         crate::game::alchemy::stones::load(media_pk2)?;
         if let Err(error) = crate::game::jobs::load_tables(media_pk2) {
             tracing::warn!(%error, "Job tables are missing. Nobody can be promoted.");
@@ -108,6 +114,7 @@ impl WorldData {
             })
             .collect();
         let skills = load_skill_map(media_pk2)?;
+        crate::game::boosters::tickets::load(media_pk2,&items,&skills)?;
         let masteries = load_mastery_map(media_pk2)?;
         let quests = QuestCatalog::load(media_pk2)?;
         let teleports = load_teleport_map(media_pk2)?;
@@ -253,11 +260,17 @@ impl WorldData {
             (gate.active
                 && building.common.service
                 && (building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0)
-                    && (gate.respawn_point || Self::city_gate(&gate.code) || crate::game::caves::is_entrance(gate))
+                    && (gate.respawn_point || Self::city_gate(&gate.code) || crate::game::caves::is_entrance(gate)
+                        || gate.ref_id == crate::game::instance::TOMB_GATE)
                     || building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 1)
                         && crate::game::fortress::catalog::is_gate(gate.ref_id)))
                 .then(|| (gate, building, fortresses.contains(&gate.code)))
         })
+    }
+
+    /// A building that teleports.
+    pub(crate) fn gate_building(id: u32) -> Option<&'static TeleportBuilding> {
+        TELEPORT_BUILDINGS.get()?.find_id(id).filter(|building| building.common.service)
     }
 
     pub fn masteries() -> &'static DataMap<RefMasteryData> {

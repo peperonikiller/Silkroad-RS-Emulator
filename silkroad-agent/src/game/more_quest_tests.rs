@@ -380,6 +380,11 @@ impl Game {
 
     fn accept(&mut self, id: u32, safe_mode: bool) {
         self.equip(id);
+        if self.rule(id).more.is_some_and(|more| more.party_line().is_some()) {
+            // Only for this talk. The kills are those of a single player.
+            let parties = Parties::for_test(&[self.player, Entity::from_bits(9_999)], 3);
+            self.app.insert_resource(parties);
+        }
         let rule = self.rule(id);
         let giver = rule.more.map_or(rule.definition.giver, |more| more.givers[0]);
         self.talk_about(giver, id);
@@ -388,6 +393,7 @@ impl Game {
         self.choose(if job && !safe_mode { SECOND_CHOICE } else { FIRST_CHOICE });
         assert_eq!(self.open_writes(), 1, "{id}");
         assert!(matches!(self.answer(safe_mode), QuestWriteResult::Saved(_)), "{id}");
+        self.app.insert_resource(Parties::default());
     }
 
     fn fulfil(&mut self, id: u32) {
@@ -554,7 +560,8 @@ fn the_further_rules_are_consistent() {
     for more in more::rules().map(|rule| more::find(rule.id).unwrap()) {
         let rule = &more.rule;
         for previous in rule.previous {
-            assert!(ids.contains(previous), "{} must follow {previous}", rule.code);
+            // These two end the Test Arena chains, which are closed.
+            assert!(ids.contains(previous) || [359, 373].contains(previous), "{} must follow {previous}", rule.code);
         }
         assert!(ids.insert(rule.id), "{} twice", rule.code);
         assert_eq!((more.givers[0], more.receivers[0]), (rule.giver, rule.turn_in));
@@ -783,6 +790,28 @@ fn job_quests_need_the_job_the_outfit_and_the_transport() {
 }
 
 #[test]
+fn the_gods_of_the_tomb_are_only_for_a_sharing_party() {
+    let mut game = game(&[540, 574]);
+    for (id, npc, previous) in [(540, 26756, 539), (574, 26747, 560)] {
+        game.join(id, Race::European);
+        game.stored.rows.insert(previous, StoredQuest::new(previous, QuestState::Completed));
+        game.relog();
+        let speech = game.rule(id).line(7);
+        for settings in [None, Some(0), Some(1), Some(2)] {
+            let member = Entity::from_bits(9_999);
+            let party = settings.map(|settings| Parties::for_test(&[game.player, member], settings));
+            game.app.insert_resource(party.unwrap_or_default());
+            game.talk(npc);
+            assert_eq!((game.offered(), game.page().as_deref()), (None, Some("Message")), "{id}: {speech}");
+        }
+        game.accept(id, false);
+        // Later nobody asks for the party again.
+        game.fulfil(id);
+        game.turn_in(id, npc);
+    }
+}
+
+#[test]
 fn a_part_of_the_goods_is_paid_by_the_piece() {
     let mut game = game(&[815]);
     game.accept(815, false);
@@ -855,7 +884,10 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
     let ground = crate::ext::Navmesh::from(mesh);
     let appears = |id: u32| {
         let monster = WorldData::characters().find_id(id).unwrap();
-        npcs.positions_of(id).filter(|spawn| crate::world::spawning::is_nest(spawn, monster)).any(|spawn| {
+        let stands = |spawn: &&NpcPosition| {
+            crate::world::spawning::is_nest(spawn, monster) || crate::game::instance::is_god(spawn, monster)
+        };
+        npcs.positions_of(id).filter(stands).any(|spawn| {
             let nest = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             ground.dungeon_floor(nest).or_else(|| ground.walkable_height(nest.to_location())).is_some()
         })

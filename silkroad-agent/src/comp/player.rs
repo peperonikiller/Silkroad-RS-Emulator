@@ -40,7 +40,8 @@ impl CharacterRace {
 }
 
 impl Player {
-    pub fn from_loaded(user: ServerUser, loaded: &WorldJoinCharacter, inventory: &PlayerInventory) -> Self {
+    pub fn from_loaded(mut user: ServerUser, loaded: &WorldJoinCharacter, inventory: &PlayerInventory) -> Self {
+        user.permissions = user.permissions.for_character(loaded.game_master, &loaded.name);
         let race = match loaded.race {
             LoadedRace::Chinese => Race::Chinese,
             LoadedRace::European => Race::European,

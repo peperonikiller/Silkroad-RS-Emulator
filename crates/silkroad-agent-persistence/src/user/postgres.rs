@@ -8,10 +8,15 @@ pub(super) async fn load_server_user(
 ) -> Result<Option<ServerUser>, UserReadError> {
     let Some((username, role, command_grants)) = sqlx::query_as::<_, (String, String, Vec<i16>)>(
         "SELECT users.username, COALESCE(account.role, 'player'), ARRAY(
-            SELECT command_id FROM game_role_command_grants WHERE role = account.role
+            SELECT command_id FROM game_role_command_grants WHERE role = CASE
+              WHEN COALESCE(account.role,'player')='player' AND EXISTS (
+                SELECT 1 FROM characters c WHERE c.user_id=users.id AND c.server_id=$2 AND c.gm
+                  AND c.deletion_end IS NULL AND left(c.charname,4)='[GM]'
+              ) THEN 'character_gm' ELSE account.role END
          ) FROM users LEFT JOIN game_user_roles account ON account.user_id = users.id WHERE users.id = $1",
     )
         .bind(id as i32)
+        .bind(i32::from(server_id))
         .fetch_optional(pool)
         .await?
     else {

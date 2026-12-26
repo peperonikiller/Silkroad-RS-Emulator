@@ -34,6 +34,24 @@ pub(super) async fn give_back(pool: &PgPool, character: u32, gate: u16) -> Resul
     .map(|_| ())
 }
 
+/// Entries that this character has left today, for each of these gates.
+pub(super) async fn left_at<const N: usize>(
+    pool: &PgPool, character: u32, gates: [u16; N],
+) -> Result<[u8; N], sqlx::Error> {
+    let used: Vec<(i16, i16)> = sqlx::query_as(
+        "SELECT gate, entries FROM character_dungeon_entries
+         WHERE character_id = $1 AND gate = ANY($2) AND day = (now() AT TIME ZONE 'utc')::date",
+    )
+    .bind(character as i32)
+    .bind(gates.map(|gate| gate as i16).to_vec())
+    .fetch_all(pool)
+    .await?;
+    Ok(gates.map(|gate| {
+        let used = used.iter().find(|row| row.0 == gate as i16).map_or(0, |row| row.1);
+        ENTRIES_PER_DAY.saturating_sub(used.clamp(0, 255) as u8)
+    }))
+}
+
 /// Entries that are left today, for each of these characters.
 pub(super) async fn left(pool: &PgPool, characters: Vec<i32>, gate: u16) -> Result<HashMap<u32, u8>, sqlx::Error> {
     let used: Vec<(i32, i16)> = sqlx::query_as(

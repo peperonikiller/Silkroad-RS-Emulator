@@ -204,6 +204,11 @@ fn settle(
     mut players: Query<Owner>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
+    if let Ok(mut changed) = WEB_CHANGES.lock() {
+        if !changed.is_empty() {
+            queue.sync(std::mem::take(&mut *changed));
+        }
+    }
     for i in (0..crests.jobs.len()).rev() {
         let outcome = match crests.jobs[i].result.try_recv() {
             Err(TryRecvError::Empty) => continue,
@@ -296,3 +301,44 @@ fn show(
 
 #[cfg(test)]
 mod tests;
+
+static WEB_CHANGES: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn web_changed(guild: i32) {
+    if let Ok(mut updates) = WEB_CHANGES.lock() {
+        if !updates.contains(&guild) {
+            updates.push(guild);
+        }
+    }
+}
+
+pub(crate) async fn web_write(
+    db: &mut sqlx::PgConnection, actor: i32, guild: i32, alliance: bool,
+    pixels: Option<Vec<u8>>, expected: i32,
+) -> Result<bool, sqlx::Error> {
+    use super::guild_extras::lock_guilds;
+    lock_guilds(db).await?;
+    let kind = if alliance { Kind::Alliance } else { Kind::Guild };
+    let current: Option<i32> = sqlx::query_scalar(if alliance {
+        "SELECT c.number FROM local_alliance a JOIN local_alliance_crest c ON c.alliance_id=a.id WHERE a.leader=$1"
+    } else {
+        "SELECT number FROM local_guild_crest WHERE guild_id=$1"
+    }).bind(guild).fetch_optional(&mut *db).await?;
+    if current.unwrap_or(0) != expected || pixels.is_some() == current.is_some() {
+        return Ok(false);
+    }
+    let id = match (alliance, pixels.is_none()) {
+        (false, false) => 9268, (false, true) => 9269,
+        (true, false) => 9270, (true, true) => 9271,
+    };
+    let Some(reference) = crate::world::WorldData::items().find_id(id) else { return Ok(false) };
+    let Some(order) = Order::read(reference.params, pixels.as_deref().unwrap_or_default()) else { return Ok(false) };
+    if !reference.common.service || reference.common.type_id != CREST_ITEM || order.kind != kind
+        || order.picture.is_some() != pixels.is_some() { return Ok(false); }
+    let stored: Option<(i16,i16)> = sqlx::query_as(
+        "SELECT slot,amount FROM character_items WHERE character_id=$1 AND item_obj_id=$2
+         AND slot BETWEEN 17 AND 252 AND amount>0 ORDER BY slot LIMIT 1 FOR UPDATE"
+    ).bind(actor).bind(id as i32).fetch_optional(&mut *db).await?;
+    let Some(item) = stored.and_then(|(slot,n)| Spend::stored_crest(slot,id as i32,n)) else { return Ok(false) };
+    Ok(store::write(db, actor, guild, &order, item).await? == Outcome::Done)
+}
