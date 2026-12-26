@@ -218,6 +218,29 @@ fn mana_switch_turns_damage_of_the_partner_into_mp_of_the_bard() {
 }
 
 #[test]
+fn mana_switch_on_a_monster_feeds_the_bard_until_it_dies() {
+    let mut app = stage();
+    let (bard, _g) = player(&mut app, 1, 0, field(0.));
+    let (victim, _w) = player(&mut app, 2, 0, field(0.));
+    let monster = mob(&mut app, 3, field(0.));
+    tie(&mut app, mana_switch(), bard, monster);
+    let mp = |app: &App| app.world().get::<Mana>(bard.0).unwrap().current_mana;
+    app.world_mut().get_mut::<Mana>(bard.0).unwrap().spend(100);
+    let before = mp(&app);
+    hit(&mut app, monster, victim, 20, spell(SWING));
+    step(&mut app, 10);
+    assert_eq!(mp(&app), before + 10);
+    // Damage that it takes gives nothing.
+    hit(&mut app, victim, monster, 20, spell(SWING));
+    step(&mut app, 10);
+    assert_eq!((mp(&app), buffs(&app, bard).len(), buffs(&app, monster).len()), (before + 10, 1, 1));
+    hit(&mut app, victim, monster, 1_000, spell(SWING));
+    step(&mut app, 10);
+    step(&mut app, 10);
+    assert!(buffs(&app, bard).is_empty());
+}
+
+#[test]
 fn a_link_ends_for_both_with_either_side() {
     use crate::game::recovery::Recovery;
     for side in [0, 1] {

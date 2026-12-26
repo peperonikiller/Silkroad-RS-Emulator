@@ -1,5 +1,6 @@
 //! Links between two players (`lnks`): the damage share of warriors and Chinese
-//! weapon skills, the three warrior fences and the Mana Switch of the bard.
+//! weapon skills, the three warrior fences and the Mana Switch of the bard. The
+//! Mana Switch may also tie the bard to a monster.
 //!
 //! Both sides carry the buff. A link ends for both when either side dies, signs
 //! out, travels, goes out of reach, cancels it or leaves the party. Damage that a
@@ -9,7 +10,7 @@ use super::toggles::{end, ended, next_token, share_class};
 use crate::{
     agent::state::Dead,
     comp::{
-        damage::Invincible, inventory::PlayerInventory, player::Player, pos::Position,
+        damage::Invincible, inventory::PlayerInventory, monster::Monster, player::Player, pos::Position,
         status::{ActiveSkillBuff, ActiveStatusEffects, Origin},
         GameEntity, Health,
     },
@@ -72,7 +73,7 @@ pub(super) fn of(skill: &RefSkillData) -> Option<(Effect, f32)> {
     Some((effect, range as f32))
 }
 
-/// Why the caster cannot link to this player, who may be in the same party.
+/// Why the caster cannot link to this player, who may be in the same party, or to this monster.
 pub(super) fn refusal(
     skill: &RefSkillData,
     grouped: bool,
@@ -128,7 +129,7 @@ type Linked<'w, 's> = Query<'w, 's, (
     Option<&'static PlayerInventory>,
     Has<Dead>,
     Has<Recovery>,
-), (With<Player>, With<GameEntity>)>;
+), (Or<(With<Player>, With<Monster>)>, With<GameEntity>)>;
 
 /// Ends links that lost one side.
 pub(super) fn run(mut players: Linked, parties: Res<Parties>, collector: Res<SynchronizationCollector>) {

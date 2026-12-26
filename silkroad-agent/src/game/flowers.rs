@@ -16,6 +16,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
+use silkroad_definitions::Region;
 use silkroad_protocol::world::SingleBuffRemoved;
 use std::collections::HashMap;
 
@@ -42,6 +43,12 @@ fn circle(skill: &RefSkillData) -> Option<Circle> {
 /// The flower helps the party of its planter. Everybody in reach gets the icon.
 pub(super) fn helps(skill: &RefSkillData) -> bool {
     circle(skill).is_some_and(|circle| circle.party)
+}
+
+/// "Cannot be used in the fortress war, Secret Tomb, Temple of Destruction, and
+/// in towns" (text of the scrolls). There are no fortress wars yet.
+pub(super) fn forbidden(region: Region) -> bool {
+    crate::world::monster_data::is_town(region) || matches!(region.id(), 0x800A..=0x8010 | 0x801B | 0x801C)
 }
 
 /// On the flower itself.

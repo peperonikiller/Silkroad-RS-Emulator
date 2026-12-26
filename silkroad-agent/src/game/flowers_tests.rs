@@ -167,6 +167,19 @@ fn flowers_for_monsters_slow_the_near_ones_and_draw_them_to_a_planter_beside_it(
 }
 
 #[test]
+fn flowers_do_not_grow_in_towns_the_temple_and_the_secret_tomb() {
+    // Jangan, the seven parts of the temple, both floors of the tomb.
+    for region in [25_000].into_iter().chain(0x800A..=0x8010).chain([0x801B, 0x801C]) {
+        assert!(forbidden(Region::new(region)), "{region:#x}");
+    }
+    // A field, the Donwhang cave, the places around the temple and the tomb.
+    for region in [0x8001, 0x8009, 0x8011, 0x801A, 0x801D] {
+        assert!(!forbidden(Region::new(region)), "{region:#x}");
+    }
+    assert!(!forbidden(at(0.).location().region()));
+}
+
+#[test]
 #[ignore = "requires local Media.pk2"]
 fn packed_flowers_have_their_circle_and_effect() {
     let flowers: Vec<_> = crate::world::packed_test_skills().iter().filter(|skill| skill.id.starts_with("SKILL_SUMMON_FLOWER_")).collect();

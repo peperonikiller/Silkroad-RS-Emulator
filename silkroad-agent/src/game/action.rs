@@ -75,13 +75,25 @@ impl Curse {
             && kinds.get(target).is_ok_and(|(player, monster, ..)| player || monster)
             && may_attack(caster, target, kinds, positions)
             && super::attack::check_hands(self.skill, bag).is_ok()
+            && self.link_refusal(actors).is_none()
             && debuff_reach(self.skill, bag.weapon().map(|item| item.reference),
                 actors.get(caster).map_or(0.0, |row| super::training::reach(Some(row.7), self.skill)), from, to) == Reach::Ready
+    }
+
+    fn link_refusal(&self, actors: &Actors) -> Option<PerformActionError> {
+        let (Ok(caster), Ok(target)) = (actors.get(self.caster.0), actors.get(self.target.0)) else { return None };
+        super::links::refusal(self.skill, false, (self.caster.0, caster.7), (self.target.0, target.7))
     }
 
     fn land(&self, instance: u32, actors: &mut Actors, ids: &ActionIdCounter,
             collector: &SynchronizationCollector, damage: &mut MessageWriter<DamageReceiveEvent>) {
         let caster = self.caster.1.unique_id;
+        if super::links::of(self.skill).is_some() {
+            super::links::start(self.skill, (self.caster.0, caster), (self.target.0, self.target.1.unique_id), ids, collector,
+                |entity, change| if let Ok(mut row) = actors.get_mut(entity) { change(&mut row.7) });
+            damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
+            return;
+        }
         let extra = actors.get(self.caster.0).map_or_else(|_| Default::default(), |row| super::training::Extra::of(row.7, self.skill));
         let Ok((_, victim, _, _, player, hp, _, mut status, ..)) = actors.get_mut(self.target.0) else { return };
         afflict(self.skill, self.caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, extra, &mut status, ids, collector);
@@ -575,6 +587,12 @@ pub(crate) fn handle_action(
                         if !(opponent || kinds.get(main).is_ok_and(|(_, monster, ..)| monster))
                             || !actors.get(main).is_ok_and(|row| !row.5.is_dead()) {
                             client.reject_action(PerformActionError::InvalidTarget);
+                            continue;
+                        }
+                        let bearer = |entity| actors.get(entity).ok().map(|row| (entity, row.7));
+                        if let Some(error) = bearer(event.player).zip(bearer(main))
+                            .and_then(|(caster, target)| super::links::refusal(skill, false, caster, target)) {
+                            client.reject_action(error);
                             continue;
                         }
                         let weapon = weapons.get(event.player).ok().and_then(|bag| bag.weapon()).map(|item| item.reference);
