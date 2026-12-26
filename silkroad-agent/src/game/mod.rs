@@ -89,6 +89,7 @@ pub(crate) mod prompts;
 pub(crate) mod exchange;
 mod hawk;
 pub(crate) mod natural_recovery;
+pub(crate) mod potion;
 pub(crate) mod passive;
 mod reflect;
 mod pulses;
@@ -192,7 +193,7 @@ impl Plugin for GamePlugin {
                     (inventory::checkout::finish, handle_inventory_input, alchemy::handle).chain().after(open_npc_shop),
                     (reverse::handle.before(handle_item_use_input), chest::handle_storage_open_request),
                     (handle_repair_input, inventory::handle_buyback_input).chain().after(handle_inventory_input),
-                    handle_item_use_input,
+                    (potion::tick, handle_item_use_input).chain(),
                     scroll::cancel_return.after(handle_item_use_input),
                     tick_pending_return_scrolls.after(scroll::cancel_return).before(handle_action),
                     (macro_settings::finish_writes, macro_settings::handle_input).chain(),

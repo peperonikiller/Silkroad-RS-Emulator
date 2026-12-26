@@ -156,11 +156,64 @@ fn pet_id(item: &Item) -> Option<u64> {
     item.variance.filter(|&id| id != 0 && is_companion_scroll(item.reference))
 }
 
-/// A used scroll owns a pet and possibly a full pet bag. It must stay with its
-/// character, so every way out of the main bag refuses it. This does not depend
-/// on the switch or on loaded pets.
+/// Only a final NPC sale can retire a used scroll, after verifying the pet's bag.
 pub(crate) fn is_used_scroll(item: &Item) -> bool {
     pet_id(item).is_some()
+}
+
+/// A pet and its scroll leave the character in the same merchant transaction.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct PetSale {
+    id: i64,
+    scroll: i32,
+    model: i32,
+}
+
+impl PetSale {
+    pub(in crate::game) fn plan(
+        item: &Item,
+        pets: Option<(Entity, &PetKeeper, &Companions)>,
+    ) -> Result<Option<Self>, silkroad_protocol::inventory::InventoryOperationError> {
+        use silkroad_protocol::inventory::InventoryOperationError::Indisposable;
+        if !is_companion_scroll(item.reference) {
+            return Ok(None);
+        }
+        let (owner, keeper, active) = pets.ok_or(Indisposable)?;
+        let pet = keeper.of_scroll(item).ok().flatten().ok_or(Indisposable)?;
+        if keeper.locked || keeper.resume.contains(&pet.id)
+            || !matches!(pet.kind, Kind::Pickup | Kind::Attack)
+            || Kind::of_scroll(item.reference) != Some(pet.kind)
+            || active.active(owner, pet.kind) == Some(pet.id)
+            || pet.bag.items().next().is_some() || item.stack_size() != 1
+        {
+            return Err(Indisposable);
+        }
+        Ok(Some(Self {
+            id: i64::try_from(pet.id).map_err(|_| Indisposable)?,
+            scroll: pet.scroll_ref as i32,
+            model: pet.model.common.ref_id as i32,
+        }))
+    }
+
+    pub(in crate::game) async fn write(
+        self, tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, character: i32,
+    ) -> Result<bool, sqlx::Error> {
+        // The bag has ON DELETE CASCADE. Never delete a pet with even one saved item.
+        let deleted = sqlx::query(
+            "DELETE FROM character_pets p
+             WHERE id=$1 AND character_id=$2 AND scroll_ref=$3 AND model_ref=$4 AND NOT summoned
+               AND NOT EXISTS (SELECT 1 FROM character_pet_items WHERE pet_id=p.id)
+               AND (SELECT count(*) FROM character_items
+                    WHERE character_id=$2 AND item_obj_id=$3 AND variance=$1) = 1",
+        )
+        .bind(self.id).bind(character).bind(self.scroll).bind(self.model)
+        .execute(&mut **tx).await?;
+        Ok(deleted.rows_affected() == 1)
+    }
+
+    pub(in crate::game) fn apply(self, keeper: &mut PetKeeper) {
+        keeper.retire(self.id as u64);
+    }
 }
 
 /// Whether this system answers the item use instead of the general handler.

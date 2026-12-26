@@ -165,7 +165,7 @@ impl EquipmentRequirements {
 pub struct RefItemData {
     pub common: RefCommon,
     pub price: u64,
-    /// PK2 vendor value. None for restricted or zero-value items.
+    /// NPC resale value, including zero. None for disabled sales or invalid prices.
     pub npc_sell_price: Option<u64>,
     pub repair_cost: u64,
     pub broken_repair_cost: u64,
@@ -426,16 +426,12 @@ impl FromStr for RefItemData {
         };
 
         let type_id = common.type_id;
-        // Bound Honor weapons and trade goods can have an NPC sale price
-        // even when the player exchange flag is clear.
-        let vendor_only = matches!(type_id, silkroad_definitions::TypeId(3, 3, 8, _))
-            || (is_honor_weapon(&common) && elements.get(7) == Some(&"0") && elements.get(16) == Some(&"0"));
         Ok(Self {
             common,
             price: elements.get(26).ok_or(ParseError::MissingColumn(26))?.parse()?,
-            npc_sell_price: if (elements.get(16) == Some(&"1") || vendor_only) && elements.get(17) == Some(&"1")
-            {
-                elements.get(31).and_then(|v| v.parse::<u64>().ok()).filter(|&p| p != 0)
+            // NPC sales have their own permission, independent of player exchange.
+            npc_sell_price: if elements.get(17) == Some(&"1") {
+                elements.get(31).and_then(|v| v.parse().ok())
             } else {
                 None
             },
@@ -645,7 +641,7 @@ mod test {
     }
 
     #[test]
-    fn honor_weapon_vendor_value_preserves_binding_and_sale_restrictions() {
+    fn honor_weapon_vendor_value_preserves_binding() {
         let mut row = item_row();
         for (column, value) in [
             (2, "ITEM_EU_SWORD_08_A_RARE_HONOR"), (10, "1"), (11, "6"),
@@ -657,26 +653,20 @@ mod test {
         assert!(!sword.standard_exchange_flags);
         assert!(!sword.can_store);
         assert_eq!(sword.npc_sell_price, Some(1_080_000));
-        for (column, value) in [(2, "ITEM_EU_SWORD_08_A"), (7, "1"), (11, "4"), (17, "0"), (31, "0")] {
-            let mut restricted = row.clone();
-            restricted[column] = value.into();
-            assert_eq!(parse_row(restricted).unwrap().npc_sell_price, None);
-        }
     }
 
     #[test]
-    fn merchant_sale_value_uses_pk2_flags_and_sell_column() {
+    fn merchant_sale_value_is_independent_of_binding_and_purchase_price() {
         let mut row = item_row();
-        row[16] = "1".into();
-        row[17] = "1".into();
-        row[31] = "7".into();
-        let item = parse_row(row.clone()).unwrap();
-        assert_eq!(item.price, 150);
-        assert_eq!(item.npc_sell_price, Some(7));
-        for col in [16, 17, 31] {
-            let mut restricted = row.clone();
-            restricted[col] = "0".into();
-            assert_eq!(parse_row(restricted).unwrap().npc_sell_price, None);
+        for flags in [["1", "1"], ["0", "1"], ["1", "0"], ["0", "0"]] {
+            row[16] = flags[0].into();
+            row[17] = flags[1].into();
+            for (value, expected) in [("0", Some(0)), ("7", Some(7)), ("?", None)] {
+                row[31] = value.into();
+                let item = parse_row(row.clone()).unwrap();
+                assert_eq!(item.price, 150);
+                assert_eq!(item.npc_sell_price, if flags[1] == "1" { expected } else { None });
+            }
         }
     }
 

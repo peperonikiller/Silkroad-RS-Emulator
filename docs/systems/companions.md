@@ -96,7 +96,7 @@ More about kits, cures and states:
 ## Rules
 
 - A scroll gets a random number on its first use. The number is saved in the item's variance column, and the pet and its bag are saved under that number.
-- A used scroll cannot be dropped, sold, stored or traded. This also holds while the switch is off. Mail and gift storage only hand out new items. **Every new system that moves items out of a bag must call `companions::is_used_scroll`.**
+- A used scroll cannot be dropped, stored or traded. The only [NPC sale](../npc-merchants.md#zero-gold-sales-and-protected-items) allowed is a final sale of a used, dismissed pickup or attack pet with an empty bag while companions are enabled. Mail and gift storage only hand out new items. **Every new system that moves items out of a bag must call `companions::is_used_scroll`.**
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
 - A player whose status blocks actions, for example a stunned one, cannot summon.
 - A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
@@ -290,7 +290,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 4. Move a stack into the pet, split it there, take it back and drop one item from the pet.
 5. Kill monsters alone and in a party with item sharing. Check items, gold and a drop that belongs to someone else.
 6. Teleport with the pet out. Log out with items in it, log in and summon it.
-7. Try to sell, drop, store and trade the used scroll. All must fail.
+7. Try to sell, drop, store and trade the used scroll while it carries an item. All must fail. Empty the bag, dismiss the pet and sell the scroll. Check that no buyback entry appears and the pet stays gone after login.
 8. Use the time extension on the scroll while the pet is out and while it is away.
 
 For transports the switch `jobs` must be on too, which is the default:

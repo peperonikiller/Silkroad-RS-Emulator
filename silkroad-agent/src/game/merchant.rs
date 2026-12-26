@@ -1,6 +1,7 @@
 //! Server-authoritative NPC purchases. Validate the complete trade, including
 //! every token stack and destination, before changing the live inventory.
 use super::*;
+use crate::game::companions::{Companions, PetKeeper, PetSale};
 use crate::world::ShopOffer;
 use silkroad_data::itemdata::RefItemData;
 use silkroad_protocol::inventory::InventoryOperationError as Error;
@@ -195,7 +196,6 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     }
     if !item.reference.common.service
         || crate::game::quest::is_quest_item(item)
-        || crate::game::companions::is_used_scroll(item)
         || !matches!(
             item.type_data,
             ItemTypeData::Consumable { .. } | ItemTypeData::Equipment { .. }
@@ -203,12 +203,11 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     {
         return Err(Error::Indisposable);
     }
-    let mut price = item.reference.npc_sell_price
-        .filter(|&value| value > 0)
-        .ok_or(Error::Indisposable)?;
+    let mut price = item.reference.npc_sell_price.ok_or(Error::Indisposable)?;
     // Both 1.696 dialogs quote one gold for specific repair restrictions.
     // The buyback list records the actual proceeds, including this adjustment.
-    if matches!(item.type_data, ItemTypeData::Equipment { .. })
+    if price > 0
+        && matches!(item.type_data, ItemTypeData::Equipment { .. })
         && crate::game::alchemy::stones::one_gold_resale(item)
     {
         price = 1;
@@ -249,6 +248,7 @@ pub(super) fn trade(
     draft: &mut checkout::Draft,
     shop: u32,
     request: InventoryOperationRequest,
+    pets: Option<(Entity, &PetKeeper, &Companions)>,
 ) -> Result<InventoryOperationResponseData, Error> {
     match request {
         InventoryOperationRequest::BuyItem { tab, slot, amount, .. } => {
@@ -268,7 +268,16 @@ pub(super) fn trade(
             amount,
             npc_unique_id,
         } => {
+            let source = draft.inventory.slot_from_raw(slot).map_err(|_| Error::InvalidTarget)?;
+            let item = draft.inventory.get_item_at(source).ok_or(Error::InvalidTarget)?;
+            let pet = PetSale::plan(item, pets)?;
             let sale = sell(&mut draft.inventory, &mut draft.gold, slot, amount)?;
+            if let Some(pet) = pet {
+                draft.pet_sale = Some(pet);
+                // 1.696 adds even a slot-zero SellItem to buyback. A final
+                // sale only removes the scroll after checkout commits.
+                return Ok(InventoryOperationResponseData::RemovedByServer { slot, reason: 0 });
+            }
             Ok(InventoryOperationResponseData::sell_item(
                 slot,
                 amount,
@@ -464,16 +473,93 @@ pub(super) mod tests {
             assert_eq!((item.upgrade_level(), item.durability(), item.variance), (2, 7, Some(0)));
         }
 
-        // A restriction cannot turn a non-saleable item into a one-gold sale.
+        // A repair restriction cannot create proceeds on a free item.
         inv.changes();
-        for price in [None, Some(0)] {
-            let mut def = sword.reference.clone();
-            def.npc_sell_price = price;
-            let invalid = Item { reference: Box::leak(Box::new(def)), ..sword };
-            bag(&mut inv, 17, invalid);
-            assert!(matches!(sell(&mut inv, &mut gold, 17, 1), Err(Error::Indisposable)));
-            assert!(inv.changes().is_empty());
-            assert_eq!(gold.amount(), 9_832);
+        let mut def = sword.reference.clone();
+        def.npc_sell_price = Some(0);
+        bag(&mut inv, 17, Item { reference: Box::leak(Box::new(def)), ..sword });
+        assert_eq!(sell(&mut inv, &mut gold, 17, 1).unwrap().1, 0);
+        assert_eq!(gold.amount(), 9_832);
+    }
+
+    #[test]
+    fn zero_gold_partial_sale_and_buyback_work_with_an_empty_wallet() {
+        let mut inv = PlayerInventory::for_test(19);
+        let mut gold = GoldPouch::new(0);
+        bag(&mut inv, 17, stack(5, 3, Some(0)));
+        let sale = sell(&mut inv, &mut gold, 17, 2).unwrap();
+        assert_eq!((sale.0.stack_size(), sale.1), (2, 0));
+        assert_eq!(record_sale(&mut inv, sale), 1);
+        assert!(sell(&mut inv, &mut gold, 17, 2).is_err());
+        assert_eq!(inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap().stack_size(), 1);
+        assert!(matches!(buyback(&mut inv, &mut gold, 0).unwrap(),
+            InventoryOperationResponseData::Buyback { destination: 18, index: 0, amount: 2 }));
+        assert!(buyback(&mut inv, &mut gold, 0).is_err());
+        assert_eq!(gold.amount(), 0);
+    }
+
+    #[test]
+    fn quest_items_and_unverified_scrolls_reject_sale_before_recording_buyback() {
+        use silkroad_definitions::TypeId;
+        for (kind, variance) in [
+            (TypeId(3, 3, 9, 0), None), (TypeId(3, 3, 9, 1), None),
+            (TypeId(3, 2, 1, 1), None), (TypeId(3, 2, 1, 2), None),
+            (TypeId(3, 2, 1, 3), None), (TypeId(3, 2, 1, 4), None),
+            (TypeId(3, 2, 1, 2), Some(42)),
+        ] {
+            for price in [0, 400] {
+                let mut inv = PlayerInventory::for_test(18);
+                let mut item = stack(42, 1, Some(price));
+                let mut def = item.reference.clone();
+                def.common.type_id = kind;
+                item.reference = Box::leak(Box::new(def));
+                item.variance = variance;
+                bag(&mut inv, 17, item);
+                let mut draft = checkout::Draft::new(&inv, GoldPouch::new(10));
+                let request = InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 };
+                assert!(matches!(trade(&mut draft, 2003, request, None), Err(Error::Indisposable)));
+                assert!(draft.inventory.changes().is_empty() && draft.inventory.sold.is_empty());
+                assert_eq!(draft.gold.amount(), 10);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn bound_and_ordinary_potions_use_the_native_quote() {
+        let items = crate::world::packed_test_items();
+        assert!(!items.find_id(24610).unwrap().standard_exchange_flags);
+        for (id, price) in [(24610, 0), (5, 0), (12, 0), (7, 140), (19, 83)] {
+            let mut inv = PlayerInventory::for_test(18);
+            let mut gold = GoldPouch::new(0);
+            let reference = items.find_id(id).unwrap();
+            bag(&mut inv, 17, Item { reference, ..stack(id, 1, None) });
+            let sale = sell(&mut inv, &mut gold, 17, 1).unwrap();
+            assert_eq!((sale.1, gold.amount()), (price, price));
+            record_sale(&mut inv, sale);
+            buyback(&mut inv, &mut gold, 0).unwrap();
+            assert_eq!(gold.amount(), 0);
+            assert_eq!(inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap().reference.ref_id(), id);
+        }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn dismissed_wolves_pay_the_scroll_resale_price_without_buyback() {
+        let items = crate::world::packed_test_items();
+        for (id, price) in [(7488, 350_000), (10123, 0)] {
+            let (bag, keeper) = crate::game::companions::tests::shop_wolf(items.find_id(id).unwrap());
+            let mut draft = checkout::Draft::new(&bag, GoldPouch::new(9_832));
+            let active = Companions::default();
+            let reply = trade(
+                &mut draft, 2003,
+                InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 },
+                Some((Entity::PLACEHOLDER, &keeper, &active)),
+            ).unwrap();
+            assert!(matches!(reply, InventoryOperationResponseData::RemovedByServer { slot: 17, .. }));
+            assert_eq!(draft.gold.amount(), 9_832 + price);
+            assert!(draft.pet_sale.is_some());
+            assert!(buyback(&mut draft.inventory, &mut draft.gold, 0).is_err());
         }
     }
 

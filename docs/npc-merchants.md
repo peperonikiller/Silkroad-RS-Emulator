@@ -19,7 +19,7 @@ Policy bits 8192, 16384 and 32768 correspond to the three level token tiers. The
 
 Transport scrolls and trade goods are enabled only together with the `companions` switch. Goods go into a transport and never into the bag. See [companions](systems/companions.md).
 
-Unsupported rows include other summon layouts, honor and guild point costs and survival currency. Five guild goods are supported. The recall scroll and four crest goods cost both gold and guild points. The purchase checks guild level 3 or higher and master rank. See [guild extras](systems/guild-extras.md). There is no fallback from a missing currency to gold. The ordinary merchant sale path checks the item's flags and PK2 sell value and rejects invalid counts, equipment slots and quest items.
+Unsupported rows include other summon layouts, honor and guild point costs and survival currency. Five guild goods are supported. The recall scroll and four crest goods cost both gold and guild points. The purchase checks guild level 3 or higher and master rank. See [guild extras](systems/guild-extras.md). There is no fallback from a missing currency to gold. The agent accepts sales only from bag slots and checks the amount against the stack.
 
 ## Fellow Items
 
@@ -45,6 +45,18 @@ For positive Data the same reader iterates once per purchased package. `00876080
 
 Run the merchant and buy_item tests, including the optional disposable database rollback test. In the official client, buy 3 potions from NPC 2005 tab 0 slot 0 with 47 already in the bag. Verify 50 and a deduction of 180 gold. At NPC 38655 tab 9 slot 4, buy two packages with 14 tokens of type 38990. Check for two separate stacks of ten items of type 39019. Repeat with insufficient room after token deductions. Compare counts and costs after reconnect. These UI checks are pending.
 
+### Zero-gold sales and protected items
+
+For a bag sale (`7034/09`), Media column 17 must allow NPC sales and column 31 must contain a valid price. Zero is a valid price. Column 16 controls player exchange independently. A bound item can therefore be sold to a merchant without enabling player exchange. The agent refuses quest items at every price. Pet food and equipment follow the ordinary item rules.
+
+A used pickup or attack pet scroll can be sold only with companions enabled, the pet dismissed and its bag empty. The agent verifies ownership, scroll and model, checks for pending changes and checks the saved bag again in the transaction that removes the pet and scroll. The sale is final. The agent sends the normal slot removal (`B034/0F`) after commit. The 1.696 client adds an icon to buyback even for a sale reply with index zero. Unused scrolls, transports, unreadable pets and pets waiting to resume stay protected.
+
+An ordinary free sale takes a normal place in the five-item history. Buyback (`7168`) costs zero and still requires a free slot. Neither operation changes gold. The one-gold adjustment for repair restrictions applies only to positive prices. Transport cargo keeps its separate price checks.
+
+Eligible pet sales use the same per-unit resale field as other items. In the local 1.696 test, the Grey Wolf Summon Scroll (7488) paid 350,000 gold after dismissal. The White Wolf (10123) and Rabbit (10366) each paid zero. None appeared in buyback.
+
+At Balbardo, compare a Lacerta Bronze Staff (10960), bound HP potions (24610), ordinary HP potions (5) and a paid potion (7). Check the quoted price, wallet, stack, sale history and restored item. Try an unused rabbit scroll (10366) and a quest item (10128). Both must remain in the bag without changing the wallet or history. Try two used, dismissed rabbits, one empty and one carrying an item. Only the empty rabbit should disappear. Reconnect and verify the saved items and pet records.
+
 ### Saving purchases, sales, buyback and NPC repairs
 
 The agent keeps the proposed bag, gold, sale list and replies private until PostgreSQL commits. It waits for earlier writes, checks the character owner, wallet and each affected slot, then saves all changes together. An empty destination must still be empty. Other requests that would change the bag are blocked while saving. A disconnect can save health and location without overwriting the wallet. The next login waits for the result. Sale history still expires at logout.
@@ -65,7 +77,7 @@ At Balbardo, compare two +2 Sagittarius Long Swords (10775) with variance zero a
 
 ### Honor weapon resale
 
-Character binding prevents player exchange of Honor weapons. It does not prevent the NPC sale when Media enables selling and lists a positive value. Keep the binding, magic options, upgrade, variance and durability on buyback.
+Character binding prevents player exchange of Honor weapons. It does not prevent the NPC sale when Media enables selling and supplies a price. Keep the binding, magic options, upgrade, variance and durability on buyback.
 
 At Balbardo, use a +2 Dame Blade (23388), variance zero, with seven durability points. Check both confirmations, the wallet after each operation and the item after reconnecting. The 1.696 price depends on whether the Honor repair option is present.
 
