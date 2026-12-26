@@ -1,6 +1,6 @@
 # Special resurrection, trace mark and transformations
 
-Claude (RobinNoop) · In progress · Assigned by the owner: every part of the official client. Skill effects that were still missing.
+Claude (RobinNoop) · Handoff · Assigned by the owner: every part of the official client. Skill effects that were still missing.
 
 **Branch and pull request:** `feature/transformations-and-trace`. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089532356)
 
