@@ -27,6 +27,7 @@ Only the caster gets them. The marked player and everybody else hear nothing, ex
 | A marked player who hides stays marked, but no place is sent as long as the caster cannot see them | Local choice. No text lets the skill find hidden players |
 | Marking the same player again starts anew. One mark too many ends the oldest | Local choice |
 | The name is the one that everybody sees, so a job alias stays an alias | Local choice |
+| It ends when that name changes, so when the marked player puts a job outfit on or off. Otherwise the caster would learn who is behind an alias | Local choice |
 
 ## Transformations (`msch`)
 
@@ -39,7 +40,11 @@ Only the caster gets them. The marked player and everybody else hear nothing, ex
 
 ### Messages
 
-`3207` changes the look: u32 object, u32 model. If the model is a player character, then also u8, u8 count and u32 item for each piece (`00DB8710`, `00A110DF`). It has no time. The client ignores it while a player already looks different (`009D99C5`), and it goes back by itself when `B072` takes the buff away (`00A22884`). It is sent directly after `B0BD`. The spawn of a player carries the same block behind the avatar items, after a flag byte, for everybody who arrives later. Kind 3 needs only `B0BD`.
+`3207` changes the look: u32 object, u32 model. If the model is a player character, then also u8, u8 count and u32 item for each piece (`00DB8710`, `00A110DF`). It has no time. The client ignores it while a player already looks different (`009D99C5`), and it goes back by itself when `B072` takes the buff away (`00A22884`). It is sent directly after `B0BD`. The spawn of a player carries the same block behind the avatar items, after a flag byte, for everybody who arrives later.
+
+Kind 3 needs only the buff. The client picks the other person where it sets up the effect of a skill (`00A20930`). Both `B0BD` (`00DCDA90`) and the buff list of a spawn (read in `009DF1F0`, set up in `009DCB90`) go through there. So whoever arrives later sees an illusion as well, but another person than before. Read from the code, not seen.
+
+The handler of `3207` does not ask whether the client is still loading. It reaches the functions of movement and posture (`009DF680`), and it is unclear whether these need the windows that a loading client lacks. So the server holds `3207` back from a viewer on a loading screen, as it does with movement, and sends the looks around them once they have loaded.
 
 A Death Essence has the u32 ID of its monster where other items have their count (`0106291B`). The server keeps the ID in the column where equipment has its variance, so it survives trading, storing and signing out.
 
@@ -52,10 +57,14 @@ The skills 7995 to 7999, 8000 to 8005, 37094 and 37095 and the socket stones 361
 | Rule | How sure |
 | --- | --- |
 | Only a general monster, up to the level of the skill | Read: texts and data |
-| One essence for each corpse, and only with a free place in the bag. Otherwise nothing is paid | Local choice |
+| One essence for each corpse. Without a free place in the bag, or while a trade window or a stall holds it, the skill is refused (`3049`) and nothing is paid | Local choice |
+| If the bag fills or a trade begins during the wind-up, the essence waits and comes as soon as there is room. Signing out loses it | Local choice |
 | The skill has no range in the data, so the range of the weapon counts, with 2 m to spare. There is no approach to a corpse | Local choice |
 | A player in the look of a monster uses no skill (`3030`), only the ordinary attack | Read for the error text. The second family of essences promises the skills of the monster, see below |
 | Buffs that raise the damage and imbues rest during that time. What lowers it stays | The first is read (`UIIT_MSG_TRANS_MONSTER_CONFIRMATION`), the second is a local choice |
+| An attack skill that is under way when its player uses an essence is dropped, a drawn bow with `B071`. An ordinary blow lands | Local choice |
+| Not in a job outfit, a PvP cape or an arena, as for Duplicate (`187A`) | Local choice |
+| A monster cannot call a horse (`18C3`) or mount a transport | Local choice, the other side of the next rule |
 | Not while berserk, on a mount or under another `msch` buff. The buff of the special resurrection counts, or the essence would spare its price | Local choice. The code `18C3` is read |
 
 ### Duplicate and Illusion
@@ -63,6 +72,8 @@ The skills 7995 to 7999, 8000 to 8005, 37094 and 37095 and the socket stones 361
 | Rule | How sure |
 | --- | --- |
 | Duplicate: not when one of the two wears a job outfit or a PvP cape (`3039`), nor on a player above the level of the skill (`3035`) | Read: texts and data |
+| The same in an arena | Local choice |
+| Guild wars do not matter for any look | Local choice. No text names them |
 | Neither of them while berserk (`3031`) | Read |
 | Duplicate does not work on somebody who looks like a monster or is under Illusion | Read for monsters, local choice for Illusion: the true look would come out |
 | Copying a copy gives the look that is shown and not the one behind it | Local choice |
@@ -78,6 +89,7 @@ Name, guild, level and health of the player stay as they are. A copy shows only 
 | Time over, cancelled, death | Ends | Ends |
 | Loading screen | Ends (read: texts) | Stays (local choice) |
 | Signing out | Ends | Ends |
+| Job outfit, PvP cape (at the end of its countdown) or arena | Ends (local choice: the cape is not refused) | Stays (local choice: no text forbids an illusion there) |
 
 No look lets the berserk gauge start.
 
