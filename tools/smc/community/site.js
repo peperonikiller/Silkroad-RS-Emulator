@@ -340,10 +340,15 @@ document.addEventListener("change",async ev=>{
 
 async function downloads(){
     const files=await api("downloads");
+    const products={
+        "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Point the official Global launcher at Pep Media or your own server for notices, artwork, updates, game login and the F10 Item Mall. Close the game and launcher, then extract the ZIP beside Silkroad.exe and run Apply patch. Keep the backups for Restore. The utility and patched launcher are unsigned."],
+        "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
+        RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
+    };
     return heading("Downloads","RustyRoad · Windows")+files.map(f=>`<article class="card release"><div class="spread">
-        <div><h2>${f.product==="RustyRoad"?"RustyRoad":"Rusty Multi-client"}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
+        <div><h2>${e(products[f.product][0])}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>Download ZIP ↓</a></div>
-        <p>${f.product==="RustyRoad"?"Extract the archive before starting the launcher.":"Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."}</p>
+        <p>${e(products[f.product][1])}</p>
         <small>SHA-256</small><code>${e(f.hash)}</code></article>`).join("")+
         (files.some(f=>f.product==="RustyRoad")?"":'<article class="card"><h2>RustyRoad client</h2><p>Coming soon</p></article>');
 }

@@ -152,7 +152,11 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             const [path,qs]=req.url.split("?");
             if(!assets.has(path)&&!path.startsWith("/community/"))return false;
             try{
-                if(req.method==="GET" && path==="/community/gameMallGate.asp"){
+                if(req.method==="GET" && path==="/community/mall-preview"){
+                    // Send web previews to the catalog without forwarding any client query.
+                    res.writeHead(303,{"Location":"/#mall","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
+                    res.end();
+                }else if(req.method==="GET" && path==="/community/gameMallGate.asp"){
                     limit("mallGate",300);
                     requireThat(secure,"Use HTTPS.",403);
                     await mall.gate(new URLSearchParams(qs),res,native);

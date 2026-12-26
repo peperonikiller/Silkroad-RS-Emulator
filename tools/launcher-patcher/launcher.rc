@@ -10,9 +10,9 @@ BEGIN
     LTEXT "&Gateway port", -1, 256, 58, 66, 11
     EDITTEXT 101, 13, 71, 232, 16, 0x50810080
     EDITTEXT 102, 256, 71, 64, 16, 0x50812080
-    LTEXT "&Website host for the 400 x 300 panel (blank uses server address)", -1, 13, 95, 310, 12
+    LTEXT "&Website host for panel and Item Mall (blank uses server address)", -1, 13, 95, 310, 12
     EDITTEXT 103, 13, 109, 307, 16, 0x50810080
-    LTEXT "Use a host name only. The panel loads /community/launcher over HTTPS. Updates and notices come from the login gateway.", -1, 13, 133, 308, 26
+    LTEXT "The website serves the 400 x 300 panel, F10 shop and Silk Charge links. Updates and notices use the gateway.", -1, 13, 133, 308, 26
     LTEXT "The patched launcher is unsigned. Your original is kept for Restore.", -1, 13, 163, 308, 24
     PUSHBUTTON "&Restore", 104, 13, 193, 73, 19
     DEFPUSHBUTTON "&Apply patch", 1, 168, 193, 78, 19

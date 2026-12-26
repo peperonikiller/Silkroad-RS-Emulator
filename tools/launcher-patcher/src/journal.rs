@@ -6,10 +6,10 @@ use std::{
     os::windows::io::AsRawHandle,
     path::Path,
 };
-use windows_sys::Win32::Storage::FileSystem::{
-    GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-};
+use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
 
+// Four store tables plus two gateway records and their directory blocks.
+const LIMIT: u64 = 2 * 1024 * 1024;
 type Record = (u64, Vec<u8>);
 type Undo = ([u32; 3], u64, Vec<Record>);
 
@@ -18,11 +18,7 @@ pub(crate) fn identity(file: &File) -> io::Result<[u32; 3]> {
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok([
-        info.dwVolumeSerialNumber,
-        info.nFileIndexHigh,
-        info.nFileIndexLow,
-    ])
+    Ok([info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow])
 }
 
 pub fn save(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -51,20 +47,17 @@ pub fn recover(file: &mut File, path: &Path) -> Result<()> {
     if !path.try_exists()? {
         return Ok(());
     }
-    ensure!(
-        path.metadata()?.len() < 128 * 1024,
-        "Unrecognized pending update."
-    );
+    ensure!(path.metadata()?.len() < LIMIT * 5, "Unrecognized pending update.");
     let (id, len, records): Undo = serde_json::from_slice(&fs::read(path)?)?;
     let current = file.metadata()?.len();
     ensure!(
         id == identity(file)?
             && current >= len
-            && current - len <= 4096
-            && records.len() <= 32
+            && current - len <= LIMIT
+            && records.len() <= 128
             && records.iter().all(|(off, data)| *off >= 256
                 && *off <= len
-                && data.len() <= 4096
+                && data.len() as u64 <= LIMIT
                 && data.len() as u64 <= len - *off),
         "Pending update does not match this Media.pk2. Check the game files."
     );
@@ -104,9 +97,10 @@ impl Write for Journal<'_> {
         let offset = self.file.stream_position()?;
         let len = self.undo.1;
         if offset < 256
-            || buf.len() > 4096
-            || offset + buf.len() as u64 > len + 4096
-            || self.undo.2.len() >= 32
+            || buf.len() as u64 > LIMIT
+            || self.undo.2.iter().map(|r| r.1.len() as u64).sum::<u64>() + buf.len() as u64 > LIMIT
+            || offset + buf.len() as u64 > len + LIMIT
+            || self.undo.2.len() >= 128
         {
             return Err(io::Error::other("Unexpected archive write"));
         }

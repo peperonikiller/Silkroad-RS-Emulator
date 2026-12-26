@@ -30,18 +30,13 @@ impl Target {
                 && host.split('.').all(|label| (1..=63).contains(&label.len())
                     && !label.starts_with('-')
                     && !label.ends_with('-')
-                    && label
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'-')),
+                    && label.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')),
             "Enter an IPv4 address or host name without a port, URL or path."
         );
         if host.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
             host.parse::<Ipv4Addr>().context("Invalid IPv4 address")?;
         }
-        let port: u16 = port
-            .trim()
-            .parse()
-            .context("Enter a port between 1 and 65535")?;
+        let port: u16 = port.trim().parse().context("Enter a port between 1 and 65535")?;
         ensure!(port > 0, "The gateway port must be between 1 and 65535.");
         Ok(Self { host, port })
     }
@@ -50,11 +45,9 @@ impl Target {
             .to_socket_addrs()
             .context("Could not resolve this server name")?
             .find_map(|a| match a.ip() {
-                std::net::IpAddr::V4(ip)
-                    if !ip.is_unspecified() && !ip.is_broadcast() && !ip.is_multicast() =>
-                {
+                std::net::IpAddr::V4(ip) if !ip.is_unspecified() && !ip.is_broadcast() && !ip.is_multicast() => {
                     Some(ip)
-                }
+                },
                 _ => None,
             })
             .context("This client needs an IPv4 server address.")
@@ -77,10 +70,7 @@ fn field<'a>(src: &mut &'a [u8]) -> Result<&'a [u8]> {
     let mut n = [0u8; 4];
     src.read_exact(&mut n)?;
     let len = u32::from_le_bytes(n) as usize;
-    ensure!(
-        len > 0 && src.get(len) == Some(&0),
-        "Invalid server record."
-    );
+    ensure!(len > 0 && src.get(len) == Some(&0), "Invalid server record.");
     let value = &src[..len];
     *src = &src[len + 1..];
     Ok(value)
@@ -110,12 +100,21 @@ fn mapped(mut src: &[u8], ip: Ipv4Addr) -> Result<Vec<u8>> {
 }
 
 use crate::journal::{self, Journal};
-type Records = (Vec<u8>, Vec<u8>);
+use crate::mall;
+type Records = (Vec<u8>, Vec<u8>, mall::Tables);
+type Gateway = (Vec<u8>, Vec<u8>);
 const ORIGINAL: &str = "RustyRoad-Gateway.backup.json";
 
-fn settings(file: &mut File) -> Result<Records> {
+pub(crate) fn settings(file: &mut File) -> Result<Records> {
     let archive = Pk2::open_in(file, KEY)?;
-    Ok((archive.read(DIV)?, archive.read(PORT)?))
+    let mut tables = Vec::new();
+    for path in mall::FILES {
+        let mut data = Vec::new();
+        archive.open_file(path)?.take(262145).read_to_end(&mut data)?;
+        ensure!(!data.is_empty() && data.len() <= 262144, "Unexpected shop file size");
+        tables.push(data);
+    }
+    Ok((archive.read(DIV)?, archive.read(PORT)?, tables))
 }
 
 // The official reader fetches a complete 4 KiB block even for a short final
@@ -134,7 +133,7 @@ fn finish_blocks(file: &File) -> Result<()> {
 }
 
 fn commit(file: &mut File, pending: &Path, before: &Records, after: &Records) -> Result<()> {
-    // Also repair an previous installation when the target hasn't changed.
+    // Also repair a previous installation when the target hasn't changed.
     finish_blocks(file)?;
     if before == after {
         return Ok(());
@@ -142,7 +141,15 @@ fn commit(file: &mut File, pending: &Path, before: &Records, after: &Records) ->
     let changed = (|| -> Result<()> {
         {
             let mut archive = Pk2::open_in(Journal::new(file, pending)?, KEY)?;
-            for (name, old, data) in [(DIV, &before.0, &after.0), (PORT, &before.1, &after.1)] {
+            for (name, old, data) in [(DIV, &before.0, &after.0), (PORT, &before.1, &after.1)]
+                .into_iter()
+                .chain(
+                    mall::FILES
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, name)| (name, &before.2[i], &after.2[i])),
+                )
+            {
                 if old != data {
                     let mut entry = archive.create_file_truncate(name)?;
                     entry.write_all(data)?;
@@ -152,19 +159,13 @@ fn commit(file: &mut File, pending: &Path, before: &Records, after: &Records) ->
         }
         finish_blocks(file)?;
         file.sync_all()?;
-        ensure!(
-            settings(file)? == *after,
-            "Could not verify the server settings."
-        );
+        ensure!(settings(file)? == *after, "Could not verify the server settings.");
         fs::remove_file(pending)?;
         Ok(())
     })();
     if changed.is_err() {
         journal::recover(file, pending)?;
-        ensure!(
-            settings(file)? == *before,
-            "Check Media.pk2 before continuing."
-        );
+        ensure!(settings(file)? == *before, "Check Media.pk2 before continuing.");
     }
     changed
 }
@@ -177,15 +178,16 @@ pub fn matches_target(root: &Path, target: &Target) -> Result<bool> {
     );
     let mut file = File::open(root.join("Media.pk2"))
         .context("The running game has locked Media.pk2. This folder cannot be shared.")?;
-    let (division, port) = settings(&mut file)?;
+    let (division, port, _) = settings(&mut file)?;
     Ok(mapped(&division, target.ip()?)? == division
-        && std::str::from_utf8(&port)?
-            .trim_end_matches('\0')
-            .parse::<u16>()?
-            == target.port)
+        && std::str::from_utf8(&port)?.trim_end_matches('\0').parse::<u16>()? == target.port)
 }
 
-pub fn prepare(root: &Path, target: Option<&Target>) -> Result<()> {
+#[cfg(test)]
+fn prepare(root: &Path, target: Option<&Target>) -> Result<()> {
+    prepare_web(root, target, target.map_or("", |t| t.host.as_str()))
+}
+pub fn prepare_web(root: &Path, target: Option<&Target>, host: &str) -> Result<()> {
     ensure!(
         root.join("sro_client.exe").is_file() && root.join("Media.pk2").is_file(),
         "Place RustyRoad Launcher Patcher beside sro_client.exe and Media.pk2."
@@ -205,12 +207,12 @@ pub fn prepare(root: &Path, target: Option<&Target>) -> Result<()> {
         "Unrecognized gateway settings."
     );
     let original = root.join(ORIGINAL);
-    let after = if let (Some(t), Some(ip)) = (target, resolved) {
+    let gateway = if let (Some(t), Some(ip)) = (target, resolved) {
         let mut port = t.port.to_string().into_bytes();
         port.resize(8, 0);
         let changed = (mapped(&before.0, ip)?, port);
         if !original.try_exists()? {
-            journal::save(&original, &serde_json::to_vec(&before)?)?;
+            journal::save(&original, &serde_json::to_vec(&(&before.0, &before.1))?)?;
         }
         changed
     } else {
@@ -218,25 +220,23 @@ pub fn prepare(root: &Path, target: Option<&Target>) -> Result<()> {
             original.is_file(),
             "No saved original settings. Choose a server and play first."
         );
-        ensure!(
-            original.metadata()?.len() < 32768,
-            "Invalid saved settings."
-        );
-        let saved: Records = serde_json::from_slice(&fs::read(original)?)?;
+        ensure!(original.metadata()?.len() < 32768, "Invalid saved settings.");
+        let saved: Gateway = serde_json::from_slice(&fs::read(original)?)?;
         mapped(&saved.0, Ipv4Addr::LOCALHOST)?;
         ensure!(
             saved.0.len() < 4096
                 && saved.1.len() <= 32
-                && std::str::from_utf8(&saved.1)?
-                    .trim_end_matches('\0')
-                    .parse::<u16>()?
-                    > 0,
+                && std::str::from_utf8(&saved.1)?.trim_end_matches('\0').parse::<u16>()? > 0,
             "Invalid original gateway settings."
         );
         saved
     };
-    commit(&mut file, &pending, &before, &after)
-        .context("Could not update the two gateway records")?;
+    let after = (
+        gateway.0,
+        gateway.1,
+        mall::prepare(root, &before.2, target.map(|_| host))?,
+    );
+    commit(&mut file, &pending, &before, &after).context("Could not update the gateway and Item Mall settings")?;
     let preference = root.join(SERVER);
     if let Some(t) = target {
         journal::save(&preference, format!("{}:{}", t.host, t.port).as_bytes())?;
@@ -285,10 +285,14 @@ mod tests {
         File::create(root.join("sro_client.exe"))?;
         assert_eq!(Target::saved(root).host, PUBLIC);
         let path = root.join("Media.pk2");
-        let original =
-            b"\x12\x01\x05\0\0\0DIV01\0\x02\x09\0\0\x00127.0.0.1\0\x09\0\0\x00127.0.0.1\0";
+        let original = b"\x12\x01\x05\0\0\0DIV01\0\x02\x09\0\0\x00127.0.0.1\0\x09\0\0\x00127.0.0.1\0";
         {
             let mut p = Pk2::create_new(&path, KEY)?;
+            for (name, data) in mall::FILES.into_iter().zip(mall::fixture()) {
+                let mut f = p.create_file(name)?;
+                f.write_all(&data)?;
+                f.flush()?;
+            }
             for (name, value) in [
                 (DIV, &original[..]),
                 (PORT, &b"15779\0\0\0"[..]),
@@ -307,8 +311,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("rr-direct-{}-test", std::process::id()));
         create_fixture(&root)?;
         let path = root.join("Media.pk2");
-        let original =
-            b"\x12\x01\x05\0\0\0DIV01\0\x02\x09\0\0\x00127.0.0.1\0\x09\0\0\x00127.0.0.1\0";
+        let original = b"\x12\x01\x05\0\0\0DIV01\0\x02\x09\0\0\x00127.0.0.1\0\x09\0\0\x00127.0.0.1\0";
         let t = Target::parse("203.0.113.125", "15001")?;
         let lock = File::open(&path)?;
         assert!(prepare(&root, Some(&t)).is_err());
@@ -331,25 +334,17 @@ mod tests {
             .set_len(first.len() as u64 - 1)?;
         prepare(&root, Some(&t))?;
         assert_eq!(fs::read(&path)?, first);
-        let (div, gate) = settings(&mut File::open(&path)?)?;
-        assert_eq!(
-            div.windows(t.host.len())
-                .filter(|v| *v == t.host.as_bytes())
-                .count(),
-            2
-        );
+        let (div, gate, _) = settings(&mut File::open(&path)?)?;
+        assert_eq!(div.windows(t.host.len()).filter(|v| *v == t.host.as_bytes()).count(), 2);
         assert_eq!(gate, b"15001\0\0\0");
         prepare(&root, Some(&Target::parse(LOCAL, "15779")?))?;
         assert_eq!(path.metadata()?.len() % 4096, 0);
         prepare(&root, None)?;
         assert_eq!(
             settings(&mut File::open(&path)?)?,
-            (original.to_vec(), b"15779\0\0\0".to_vec())
+            (original.to_vec(), b"15779\0\0\0".to_vec(), mall::fixture())
         );
-        assert_eq!(
-            Pk2::open_readonly(&path, KEY)?.read("/other")?,
-            b"untouched"
-        );
+        assert_eq!(Pk2::open_readonly(&path, KEY)?.read("/other")?, b"untouched");
         assert!(!root.join("RustyRoad-Direct.pending").exists());
         fs::remove_dir_all(root)?;
         Ok(())
