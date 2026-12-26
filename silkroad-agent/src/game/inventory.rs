@@ -779,6 +779,21 @@ fn take(inventory: &mut Inventory, slot: MainInventorySlot, effect: ItemUseEffec
     Ok((taken, effect, remaining))
 }
 
+// A zero-count B04C can leave 1.696 waiting for a bag move. Refill the
+// exhausted slot with one identical reserve using the normal whole-stack move.
+fn refill_potion(inventory: &mut Inventory, empty: u8, used: &Item) -> Option<InventoryOperationResult> {
+    let dest @ MainInventorySlot::Bag(_) = inventory.slot_from_raw(empty).ok()? else { return None };
+    if inventory.get_item_at(dest).is_some() { return None; }
+    let (source, amount) = inventory.items()
+        .filter(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && item.same_stack_kind(used))
+        .map(|(slot, item)| (slot, item.stack_size()))
+        .min_by_key(|(slot, _)| u8::from(*slot))?;
+    inventory.move_item(source, dest, amount).ok()?;
+    Some(InventoryOperationResult::Success(InventoryOperationResponseData::move_item(
+        source.into(), empty, amount,
+    )))
+}
+
 // Check the deadline set by the previous successful use. The next item's
 // duration (or a changed status mask) must never shorten or extend it.
 fn ready_item_reuse(
@@ -813,7 +828,8 @@ pub(crate) fn handle_item_use_input(
             &GameEntity,
             &Leveled,
             &mut Player,
-            (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>),
+            (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>,
+                Option<&super::macro_settings::MacroSession>),
             &mut PlayerInventory,
             (&mut Health, &mut Mana, &mut ActiveStatusEffects, Option<&crate::comp::player::StatPoints>,
                 &mut super::potion::PotionRecovery),
@@ -854,7 +870,7 @@ pub(crate) fn handle_item_use_input(
             game_entity,
             level,
             mut player,
-            (pending_return_point,pending,keeper),
+            (pending_return_point,pending,keeper,macros),
             mut inventory,
             (mut health, mut mana, mut status, points, mut potions),
             agent,
@@ -1115,6 +1131,11 @@ pub(crate) fn handle_item_use_input(
                 super::action::apply_buff(event.player, game_entity.unique_id, &mut status, buff, &collector);
             },
             ItemUseEffect::Recovery(recovery) => {
+                if remaining_amount == 0 && macros.is_some_and(|m| m.uses_potion(reference.common.ref_id)) {
+                    if let Some(update) = refill_potion(&mut inventory, raw_slot, &item) {
+                        client.send(update);
+                    }
+                }
                 let stats = points.map_or(player.character.stats, |points| {
                     super::combat_stats::effective_stats(points, Some(&inventory), Some(&status))
                 });
@@ -1634,6 +1655,31 @@ mod item_use_tests {
         assert!(inv.changes().is_empty());
         assert_eq!(answered_word(&request, transport), flagged);
         assert_eq!(answered_word(&request, REPAIR_HAMMER_TYPE), REPAIR_HAMMER_TYPE);
+    }
+
+    #[test]
+    fn exhausted_mp_stack_selects_only_the_first_identical_reserve_without_spending_it() {
+        let (mut bag, first) = inventory_with(ObjectConsumable::Recovery(ObjectConsumableRecovery::MP));
+        let potion = *bag.get_item_at(first).unwrap();
+        let slot = |n| MainInventorySlot::Bag(BagSlot::new(n).unwrap());
+        let mut other = potion;
+        let mut reference = potion.reference.clone();
+        reference.common.ref_id += 1;
+        other.reference = Box::leak(Box::new(reference));
+        bag.set_item(slot(1), other).unwrap();
+        bag.take_from_slot(first, 2).unwrap();
+        assert!(refill_potion(&mut bag, first.into(), &potion).is_none());
+        bag.set_item(slot(9), potion).unwrap();
+        bag.set_item(slot(4), potion).unwrap();
+        bag.changes();
+        assert!(refill_potion(&mut bag, first.into(), &potion).is_some());
+        assert_eq!(bag.get_item_at(first).unwrap().stack_size(), 2);
+        assert!(bag.get_item_at(slot(4)).is_none());
+        assert_eq!(bag.get_item_at(slot(9)).unwrap().stack_size(), 2);
+        assert_eq!(bag.get_item_at(slot(1)).unwrap().reference.common.ref_id, other.reference.common.ref_id);
+        bag.changes();
+        assert!(refill_potion(&mut bag, first.into(), &potion).is_none());
+        assert!(bag.changes().is_empty());
     }
 
     #[test]
