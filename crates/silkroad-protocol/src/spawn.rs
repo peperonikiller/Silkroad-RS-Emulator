@@ -697,6 +697,19 @@ fn is_character_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
+// 1.696 monster reader 009E89B2 consumes one extra appearance selector
+// for job hunters and thieves. Without it the next group entry loses its tag.
+fn has_job_appearance(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectMonster;
+    cfg!(feature = "v657")
+        && matches!(
+            REF_ID_TO_OBJ.get().and_then(|map| map.get(&id)),
+            Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(
+                ObjectMonster::Thief | ObjectMonster::Hunter
+            ))))
+        )
+}
+
 fn is_monster_ref(id: u32) -> bool {
     let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
     found_ref
@@ -940,6 +953,8 @@ pub enum EntityTypeSpawnData {
         interaction_options: InteractOptions,
         rarity: EntityRarity,
         unknown: u32,
+        #[silkroad(when = "has_job_appearance(tag)")]
+        job_appearance: Option<u8>,
     },
     #[silkroad(when = "is_teleport_gate_ref(tag)")]
     TeleportGate {
@@ -1105,6 +1120,9 @@ impl EntityTypeSpawnData {
             interaction_options,
             rarity,
             unknown,
+            // Stable across visibility changes. The client reduces this
+            // selector modulo the number of available appearances.
+            job_appearance: has_job_appearance(ref_id).then_some(unique_id as u8),
         }
     }
 

@@ -1,6 +1,7 @@
 //! Pickup pets: summon from the scroll, their own bag, collecting drops and
 //! their lifetime. Transports: their cargo and the trade in goods.
 //! Runs only with the `companions` switch. See docs/systems/companions.md.
+pub(crate) mod ambush;
 mod cargo;
 mod quotes;
 pub(in crate::game) use quotes::specialty_quotes;

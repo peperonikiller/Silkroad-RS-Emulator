@@ -267,7 +267,11 @@ pub(crate) fn handle_action(
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
     #[cfg(feature = "riding-horses")]
-    gear: (Query<&crate::comp::inventory::PlayerInventory>, Res<super::mounts::Rides>),
+    gear: (
+        Query<&crate::comp::inventory::PlayerInventory>,
+        Res<super::mounts::Rides>,
+        Query<&crate::comp::drop::Drop>,
+    ),
     #[cfg(not(feature = "riding-horses"))]
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
@@ -281,7 +285,7 @@ pub(crate) fn handle_action(
     mut reader: MessageReader<PlayerInputEvent<PerformAction>>,
 ) {
     #[cfg(feature = "riding-horses")]
-    let (weapons, rides) = gear;
+    let (weapons, rides, drops) = gear;
     let (mut positions, moving, returns, away) = motion;
     let (lookup, kinds, mut damage) = targets;
     revival.expire(time.elapsed());
@@ -351,7 +355,12 @@ pub(crate) fn handle_action(
             continue;
         }
         #[cfg(feature = "riding-horses")]
-        if rides.mounted(event.player) && !matches!(event.input, PerformAction::Stop) {
+        if rides.mounted(event.player) && !matches!(event.input, PerformAction::Stop)
+            && !matches!(&event.input,
+                PerformAction::Do(DoActionType::PickupItem { target: ActionTarget::Entity(uid) })
+                    if rides.on_transport(event.player) && find(*uid).and_then(|target| drops.get(target).ok())
+                        .is_some_and(|drop| super::companions::is_trade_goods(drop.item.reference)))
+        {
             if let Ok((Some(client), ..)) = actors.get(event.player) {
                 client.reject_action(PerformActionError::InvalidTarget);
             }
@@ -574,7 +583,10 @@ pub(crate) fn handle_action(
                     let destination = if let Some(range) = blink {
                         let Some(dest) = positions.get(event.player).ok()
                             .filter(|_| !status.is_movement_blocked())
-                            .and_then(|pos| blink_destination(pos, target, range, &navmesh)) else {
+                            .and_then(|pos| {
+                                let dest = blink_destination(pos, target, range, &navmesh)?;
+                                pets.p0().in_transport_range(event.player, pos, dest.to_location()).then_some(dest)
+                            }) else {
                             client.reject_action(PerformActionError::InvalidDistance);
                             continue;
                         };

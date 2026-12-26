@@ -365,12 +365,37 @@ fn a_new_dress_replaces_the_character_for_everybody_who_sees_it() {
 }
 
 #[test]
+fn regular_outfits_keep_named_merchants_and_legacy_shops_are_per_session() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut game = Game::new();
+    let (hunter, _first) = game.join(1, &[(8, outfit(7))]);
+    let (other, _second) = game.join(2, &[(8, outfit(7))]);
+    game.app.update();
+    let models = |game: &mut Game, entity| {
+        game.app.world_mut().run_system_once(move |players: Query<Dress>| {
+            let dress = players.get(entity).unwrap();
+            assert_eq!(dress.side(), Some(JobType::Hunter));
+            [35148, 35153, 2010, 35152, 35157, 2077].map(|id| merchants::catalog(id, dress.shop_side(id), true))
+        }).unwrap()
+    };
+    let native = [35148, 35153, 2010, 35152, 35157, 2077];
+    assert_eq!(models(&mut game, hunter), native);
+    for on in [true, false] {
+        game.app.world_mut().entity_mut(hunter).insert(ShopMode(on));
+        game.app.update();
+        assert_eq!(models(&mut game, hunter), if on { [42905, 35153, 42907, 42905, 35157, 42910] } else { native });
+        assert_eq!(models(&mut game, other), native);
+    }
+}
+
+#[test]
 fn changing_outfit_refreshes_only_the_wearers_merchant_and_closes_the_old_shop() {
     use crate::game::target::OpenShop;
 
     let mut game = Game::new();
     let (hunter, _first) = game.join(1, &[]);
     let (other, _second) = game.join(2, &[]);
+    game.app.world_mut().entity_mut(hunter).insert(ShopMode(true));
     let dealer = EntityReference(game.npc, GameEntity { ref_id: 2010, unique_id: NPC_UID });
     game.app.update();
     for player in [hunter, other] {
@@ -713,6 +738,8 @@ fn specialty_sack_matches_media_and_persists_pickups() {
             INSERT INTO character_jobs VALUES (1,'Al',3,0,0);").execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!("../../../../migrations/20261229000031_specialty_sack.sql"))
             .execute(&pool).await.unwrap();
+        sqlx::raw_sql(include_str!("../../../../migrations/20261231000001_job_trade_runs.sql"))
+            .execute(&pool).await.unwrap();
         pool
     });
     game.app.insert_resource::<DbPool>(pool.clone().into())
@@ -844,7 +871,28 @@ fn specialty_sack_matches_media_and_persists_pickups() {
     assert_eq!(game.runtime.block_on(load(&pool, 2)).unwrap().boxes, 0);
     assert_eq!(game.get::<Career>(other).boxes, 0);
     assert!(game.app.world().get::<Drop>(target).is_none());
-    std::mem::drop(receiver);
+
+    // A destroyed Bugle transport spills the sealed sack without killing
+    // its owner. A repeated wreck cannot mint another drop.
+    game.runtime.block_on(sqlx::query("UPDATE characters SET specialty_boxes=6, job_target_trade=true WHERE id=2")
+        .execute(&pool)).unwrap();
+    let mut career = game.app.world_mut().get_mut::<Career>(other).unwrap();
+    career.boxes = 6;
+    career.target_trade = true;
+    game.app.world_mut().entity_mut(other).insert(sack::Wreck(place(2000.0)));
+    game.app.update();
+    let wreck = wait_for_drops(&mut game.app, other);
+    assert_eq!(wreck.iter().map(|d| d.item.stack_size()).collect::<Vec<_>>(), [5,1]);
+    assert!(wreck.iter().all(|d| d.origin.distance_to(&place(2000.0)) <= 40.1 * 40.1));
+    assert!(!game.get::<Career>(other).target_trade);
+    let failures = std::iter::from_fn(|| receiver.sent())
+        .filter_map(|p| p.into_packet::<silkroad_protocol::jobs::JobProgress>().ok()).collect::<Vec<_>>();
+    assert_eq!(failures, [silkroad_protocol::jobs::JobProgress::TargetFailed]);
+    let saved = game.runtime.block_on(load(&pool, 2)).unwrap();
+    assert!(!saved.target_trade && saved.boxes == 0);
+    game.app.world_mut().entity_mut(other).insert(sack::Wreck(place(2000.0)));
+    game.app.update();
+    assert!(wait_for_drops(&mut game.app, other).is_empty());
 
     // Saved count changed under the victim. Do not overwrite it or mint items.
     game.app.world_mut().get_mut::<Career>(other).unwrap().boxes = 3;

@@ -18,16 +18,18 @@ const TOWNS: [(u32, [u32; 4]); 7] = [
 ];
 
 // Origin rows, destination columns in TOWNS order. Fixed, symmetric estimates.
+// SROCodex trade-run ratios for Jangan to Donwhang, Hotan and Samarkand
+// use the installed 10,000 gold base. Other routes remain local estimates.
 // Preserve the existing 5,000 buyback at origin and the stolen-goods fence.
 const BUYBACK: u32 = 5000;
 #[rustfmt::skip]
 const ESTIMATES: [[u32; 7]; 7] = [
-    [BUYBACK, 12400, 12800, 20700, 34400, 20700, 32300],
-    [12400, BUYBACK, 11600, 18600, 31400, 18600, 29400],
-    [12800, 11600, BUYBACK, 13500, 27000, 13500, 25400],
-    [20700, 18600, 13500, BUYBACK, 15900, BUYBACK, 15000],
+    [BUYBACK, 18800, 30200, 45300, 34400, 45300, 32300],
+    [18800, BUYBACK, 11600, 18600, 31400, 18600, 29400],
+    [30200, 11600, BUYBACK, 13500, 27000, 13500, 25400],
+    [45300, 18600, 13500, BUYBACK, 15900, BUYBACK, 15000],
     [34400, 31400, 27000, 15900, BUYBACK, 15900, 14500],
-    [20700, 18600, 13500, BUYBACK, 15900, BUYBACK, 15000],
+    [45300, 18600, 13500, BUYBACK, 15900, BUYBACK, 15000],
     [32300, 29400, 25400, 15000, 14500, 15000, BUYBACK],
 ];
 
@@ -82,8 +84,11 @@ mod tests {
             }
         }
         assert_eq!(routes, 42);
-        assert_eq!(price(42909, 43102), Some(12400));
-        assert_eq!(price(42907, 43153), Some(20700));
+        assert_eq!(price(42909, 43102), Some(18800));
+        assert_eq!(price(42907, 43110), Some(30200));
+        assert_eq!(price(42907, 43153), Some(45300));
+        // CA actually sells SD goods. Returning from either shop must pay the CA rate.
+        assert_eq!(price(42907, 43115), Some(45300));
         assert_eq!(price(42909, 99999), None);
         assert_eq!(price(2059, 43102), None);
         assert!(specialty_quotes(42905).is_none());

@@ -19,7 +19,7 @@ use std::time::Duration;
 pub(crate) fn movement_monster(
     mut monsters: Query<
         (
-            (&Position, &GameEntity),
+            (Entity, &Position, &GameEntity, Option<&super::companions::ambush::Raider>),
             &mut RandomStroll,
             &mut GoalTracker,
             &mut AgentStateQueue,
@@ -32,9 +32,12 @@ pub(crate) fn movement_monster(
         (Without<Dead>, Without<Player>),
     >,
     players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
+    carts: Query<(&super::companions::raid::Cart, &Position, &Health), Without<Monster>>,
     delta: Res<Time>,
     navmesh: Res<Navmesh>,
     settings: Res<crate::config::GameConfig>,
+    views: Query<&crate::comp::visibility::Visibility>,
+    mut commands: Commands,
     mut scan_elapsed: Local<Duration>,
 ) {
     *scan_elapsed += delta.delta();
@@ -42,7 +45,51 @@ pub(crate) fn movement_monster(
     if scan {
         *scan_elapsed = Duration::ZERO;
     }
-    for ((pos, identity), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle) in &mut monsters {
+    for ((entity, pos, identity, raid), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle) in &mut monsters {
+        if let Some(raid) = raid {
+            // A caravan can travel arbitrarily far from the spawn. Keep the
+            // pathfinder's town exclusion but move the leash with the pursuer.
+            let pursuit = || {
+                let (_, owner, hp, player, _) = players.get(raid.owner).ok()?;
+                let (cart, transport, cart_hp) = carts.get(raid.cart).ok()?;
+                let radius = views.get(raid.owner).ok()?.visibility_radius;
+                if cart.owner != raid.owner || cart.in_town || hp.is_dead() || cart_hp.is_dead()
+                    || player.character.state != silkroad_game_base::SpawningState::Finished
+                    || crate::world::monster_data::is_town(pos.location().region())
+                    || crate::world::monster_data::is_town(owner.location().region())
+                    || crate::world::monster_data::is_town(transport.location().region())
+                    || pos.distance_to(owner) > radius * radius
+                    || transport.copy_number() != pos.copy_number()
+                {
+                    return None;
+                }
+                let target = match goal.attack_target().or(monster.target) {
+                    Some(id) if id == raid.cart && pos.distance_to(transport) <= radius * radius => id,
+                    _ => raid.owner,
+                };
+                Some((target, radius))
+            };
+            let Some((target, radius)) = pursuit() else {
+                goal.reset();
+                commands.entity(entity).try_despawn();
+                continue;
+            };
+            stroll.center = pos.location();
+            stroll.leash = radius;
+            if goal.attack_target() != Some(target) {
+                // Reacquire after a failed waypoint or a lost attack goal.
+                goal.switch_goal(AgentGoal::attacking(target));
+                if !idle {
+                    states.push(Transition::force(AgentState::Idle));
+                }
+            }
+            monster.target = Some(target);
+            if **speed != MovementSpeed::Running {
+                **speed = MovementSpeed::Running;
+            }
+            continue;
+        }
+
         let target = goal.attack_target();
         if monster.target.is_some() && target.is_none() {
             stroll.returning = true;
@@ -57,6 +104,12 @@ pub(crate) fn movement_monster(
                     position.copy_number() == pos.copy_number() && p.character.state == silkroad_game_base::SpawningState::Finished
                         && !health.is_dead() && stroll.in_pursuit_area(position.location())
                 });
+            // A road raider pursues the transport body, which has no Player.
+            // Fighters still restricts damage to the assigned shipment.
+            let valid = valid || carts.get(target).is_ok_and(|(cart, place, hp)| {
+                !cart.in_town && !hp.is_dead() && place.copy_number() == pos.copy_number()
+                    && stroll.in_pursuit_area(place.location())
+            });
             if valid && stroll.in_pursuit_area(pos.location()) {
                 if **speed != MovementSpeed::Running {
                     **speed = MovementSpeed::Running;
@@ -154,6 +207,53 @@ pub(crate) fn movement_monster(
         }
         let seconds = rng().random_range(stroll.movement_timer_range.clone());
         stroll.check_timer = Timer::new(Duration::from_secs(seconds), TimerMode::Once);
+    }
+}
+
+#[test]
+fn raiders_follow_a_moving_shipment_until_draw_range_or_safety() {
+    use crate::comp::visibility::Visibility;
+    use super::companions::{ambush::Raider, raid::Cart};
+    use silkroad_definitions::rarity::EntityRarityType;
+    use silkroad_game_base::{GlobalPosition, Heading, SpawningState};
+    let at = |x| Position::new(GlobalPosition(cgmath::Vector3::new(x, 0., 10_000.)), Heading(0.));
+    for on_cart in [true, false] {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<crate::config::GameConfig>()
+            .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+            .add_systems(Update, movement_monster);
+        let mut player = Player::for_test("carrier");
+        player.character.state = SpawningState::Finished;
+        let owner = app.world_mut().spawn((player, at(10_000.), Health::new(100), Visibility::with_radius(550.))).id();
+        let cart = app.world_mut().spawn((Cart { owner, in_town: false }, at(10_000.), Health::new(100))).id();
+        let target = if on_cart { cart } else { owner };
+        let mut goal = GoalTracker::default();
+        goal.switch_goal(AgentGoal::attacking(target));
+        let mob = app.world_mut().spawn((
+            GameEntity { unique_id: 2, ref_id: 3324 }, at(10_000.), Health::new(100),
+            RandomStroll::new(at(10_000.).location(), 300., 1..2),
+            goal, AgentStateQueue::default(), MovementState::default_monster(),
+            Monster { target: Some(target), rarity: EntityRarityType::Normal.into() },
+            DamageReceiver::default(), Raider { owner, cart },
+        )).id();
+        for x in [10_000., 10_400., 10_800.] {
+            app.world_mut().entity_mut(mob).insert(at(x));
+            for entity in [owner, cart] {
+                app.world_mut().entity_mut(entity).insert(at(x + 550.));
+            }
+            app.world_mut().get_mut::<GoalTracker>(mob).unwrap().reset();
+            app.update();
+            assert_eq!(app.world().get::<GoalTracker>(mob).unwrap().attack_target(), Some(target));
+            assert!(app.world().get::<RandomStroll>(mob).unwrap().in_pursuit_area(at(x + 550.).location()));
+        }
+        if on_cart {
+            app.world_mut().get_mut::<Cart>(cart).unwrap().in_town = true;
+        } else {
+            app.world_mut().entity_mut(owner).insert(at(11_351.));
+        }
+        app.update();
+        assert!(app.world().get_entity(mob).is_err());
     }
 }
 

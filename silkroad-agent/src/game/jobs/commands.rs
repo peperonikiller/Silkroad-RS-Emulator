@@ -46,7 +46,9 @@ pub(crate) struct Worker {
     gold: &'static mut GoldPouch,
     bag: &'static mut PlayerInventory,
     recovering: Has<Recovery>,
-    pets: Option<&'static PetKeeper>,
+    pets: Option<&'static mut PetKeeper>,
+    book: Option<&'static crate::comp::skill::SkillBook>,
+    quests: Option<&'static crate::game::quest::QuestJournal>,
 }
 
 #[derive(SystemParam)]
@@ -106,6 +108,23 @@ pub(super) fn settle(
                 *worker.career = Career { shown, boxes: worker.career.boxes, ..Career::default() };
                 JobResponse::left()
             },
+            (_, Write::Trade(trade)) => {
+                // A death can have reserved the sack for scattering while the
+                // database write was in flight. Never restore its contents here.
+                if trade.consumes() {
+                    worker.career.boxes = 0;
+                }
+                if trade.target() {
+                    worker.career.target_trade = matches!(trade, runs::Trade::Start(_)) && worker.career.boxes > 0;
+                    if let Some(keeper) = worker.pets.as_deref_mut() {
+                        keeper.target_trade = worker.career.target_trade;
+                    }
+                }
+                if trade.pays() {
+                    worker.client.send(silkroad_protocol::item_chest::ItemChestNotify);
+                }
+                JobResponse::trade(&change.request)
+            },
             (_, Write::Alias(alias)) => {
                 worker.career.alias = Some(alias.clone());
                 JobResponse::alias(alias)
@@ -135,8 +154,9 @@ pub(super) fn settle(
 pub(super) fn requests(
     mut events: MessageReader<PlayerInputEvent<JobRequest>>,
     mut workers: Query<Worker>,
-    npcs: Query<(&NPC, &Position)>,
+    npcs: Query<(&NPC, &Position, Option<&crate::comp::GameEntity>)>,
     lookup: Res<EntityLookup>,
+    companions: Option<Res<crate::game::companions::Companions>>,
     exchanges: Res<Exchanges>,
     settings: Res<GameConfig>,
     mut store: Store,
@@ -161,8 +181,9 @@ pub(super) fn requests(
         let manager = lookup.get_entity_for_id(request.npc()).and_then(|npc| npcs.get(npc).ok());
         let plan = match manager {
             None => Err(JobError::InvalidTarget),
-            Some((_, position)) if position.distance_to(worker.position) >= MAX_TARGET_DISTANCE => Err(JobError::TooFar),
-            Some((npc, _)) => plan(&worker, npc.option_mask, request),
+            Some((_, position, _)) if position.copy_number() != worker.position.copy_number()
+                || position.distance_to(worker.position) >= MAX_TARGET_DISTANCE => Err(JobError::TooFar),
+            Some((npc, _, object)) => plan(&worker, npc.option_mask, object.map(|o| o.ref_id), request),
         };
         let write = match plan {
             Ok(write) => write,
@@ -171,6 +192,13 @@ pub(super) fn requests(
                 continue;
             },
         };
+        if matches!(&write, Write::Trade(trade) if trade.target())
+            && !manager.is_some_and(|(_, position, _)| companions.as_ref()
+                .is_some_and(|pets| pets.bugle_near(event.player, position)))
+        {
+            worker.client.send(refuse(JobError::InvalidOperation));
+            continue;
+        }
         let player = &*worker.player;
         let actor = Actor {
             account: player.user.id,
@@ -199,7 +227,7 @@ pub(super) fn requests(
     }
 }
 
-fn plan(worker: &WorkerItem, options: u64, request: &JobRequest) -> Result<Write, JobError> {
+fn plan(worker: &WorkerItem, options: u64, npc: Option<u32>, request: &JobRequest) -> Result<Write, JobError> {
     let job = worker.player.user.job;
     if job_type(job) == JobType::None {
         return Err(JobError::NoJob);
@@ -229,10 +257,10 @@ fn plan(worker: &WorkerItem, options: u64, request: &JobRequest) -> Result<Write
                 return Err(JobError::LeaveWithOutfit);
             }
             // Without a job nobody could sell these goods.
-            if worker.pets.is_some_and(PetKeeper::leads_transport) {
+            if worker.pets.as_deref().is_some_and(PetKeeper::leads_transport) {
                 return Err(JobError::TransportOut);
             }
-            if worker.pets.is_some_and(PetKeeper::has_cargo) {
+            if worker.pets.as_deref().is_some_and(PetKeeper::has_cargo) {
                 return Err(JobError::TradeUnfinished);
             }
             if worker.gold.amount() < LEAVE_FEE {
@@ -253,15 +281,14 @@ fn plan(worker: &WorkerItem, options: u64, request: &JobRequest) -> Result<Write
             let bag = take_items(&worker.bag, &cost.items).ok_or(JobError::PromotionItems)?;
             Ok(Write::Promote { level: career.level, from: career.rank, to, fee: cost.gold, bag: bag.into() })
         },
-        // Neither can begin without the special goods boxes and a schedule that
-        // the client does not contain. Each window says so in its own words.
         _ if !dressed => Err(JobError::OutfitNeeded),
-        JobRequest::OpenInvestment { .. } | JobRequest::Invest { .. } => Err(JobError::InvestmentClosed),
-        JobRequest::SettleInvestment { .. } => Err(JobError::NothingToSettle),
-        JobRequest::StartTargetTrade { .. } if career.boxes == 0 => Err(JobError::NoSpecialBoxes),
-        // There is no configured target trade. Keep the sack intact.
-        JobRequest::StartTargetTrade { .. } => Err(JobError::InvalidOperation),
-        JobRequest::FinishTargetTrade { .. } => Err(JobError::NoTargetTrade),
+        _ if side_of(&worker.bag) != Some(job_type(job)) => Err(JobError::OutfitNeeded),
+        JobRequest::Invest { .. } | JobRequest::StartTargetTrade { .. }
+            if career.boxes > 0 && career.alias.is_some() && !worker.book.is_some_and(|book|
+                u16::from(career.capacity(job, book.entries())) * 5 >= career.boxes)
+            => Err(JobError::InvalidOperation),
+        _ => runs::plan(request, job, career, npc, worker.pets.as_deref().is_some_and(PetKeeper::has_bugle_cart),
+            worker.quests.is_some_and(crate::game::quest::QuestJournal::safe_mode)).map(Write::Trade),
     }
 }
 

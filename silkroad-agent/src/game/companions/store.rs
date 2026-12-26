@@ -29,6 +29,14 @@ pub(crate) struct StoredPet {
 type PetRow = (i64, i32, i32, String, i64, i64, i64, i32, Option<i64>, bool);
 type ItemRow = (i64, i16, i32, i16, Option<i64>, i16, Option<i32>, Vec<i64>, i16, Vec<i64>);
 
+// Reserve a disjoint high range for the one recovery bag per character.
+// The world uses owner-local pet 0. Only the bag persists, never the summon.
+pub(super) const CALLED_BASE: i64 = i64::MAX - u32::MAX as i64;
+
+fn called_id(character: u32) -> i64 {
+    CALLED_BASE + i64::from(character)
+}
+
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>, sqlx::Error> {
     let pets: Vec<PetRow> = sqlx::query_as(
         "SELECT id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp, summoned
@@ -64,7 +72,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
     Ok(pets
         .into_iter()
         .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp, summoned)| StoredPet {
-            id,
+            id: if scroll_ref == 0 && id == called_id(character) { super::summons::CALLED as i64 } else { id },
             scroll_ref,
             model_ref,
             name,
@@ -89,7 +97,7 @@ impl PetKeeper {
             let id = row.id;
             let summoned = row.summoned;
             let pet = restore(row);
-            if summoned && pet.is_some() {
+            if summoned && id as u64 != super::summons::CALLED && pet.is_some() {
                 resume.push(id as u64);
             }
             if pet.is_none() {
@@ -146,7 +154,7 @@ impl PetWrite {
     pub fn of(character: u32, pet: &mut Pet) -> Self {
         Self {
             character,
-            id: pet.id as i64,
+            id: if pet.id == super::summons::CALLED { called_id(character) } else { pet.id as i64 },
             scroll_ref: pet.scroll_ref as i32,
             model_ref: pet.model.ref_id() as i32,
             name: pet.name.clone(),
@@ -328,4 +336,39 @@ impl StoredPet {
     pub(super) fn stacks(&self) -> Vec<(u8, u32, u16)> {
         self.items.iter().map(|item| (item.slot, item.reference_id, item.amount)).collect()
     }
+}
+
+#[tokio::test]
+#[ignore = "requires migrated PostgreSQL and 1.696 media"]
+async fn skill_cart_recovery_is_owner_local_across_reconnects() -> Result<(), sqlx::Error> {
+    use super::{cargo_tests::goods, summons::CALLED};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&std::env::var("DATABASE_URL").unwrap()).await?;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE character_pets (LIKE public.character_pets INCLUDING ALL);
+         CREATE TEMP TABLE character_pet_items (LIKE public.character_pet_items INCLUDING ALL);"
+    ).execute(&pool).await?;
+    let goods_id = WorldData::items().iter().find(|item| super::is_trade_goods(item) && item.max_stack_size == 40).unwrap().ref_id();
+    for (character, model) in [(1, 35752), (2, 35755)] {
+        let mut pet = Pet::new(CALLED, 0, Kind::Transport, WorldData::characters().find_id(model).unwrap(), i64::MAX);
+        pet.bag.set(1, Some(goods(goods_id, character as u16)));
+        let mut tx = pool.begin().await?;
+        PetWrite::of(character, &mut pet).apply(&mut tx).await?;
+        tx.commit().await?;
+    }
+    for character in [1, 2] {
+        let keeper = PetKeeper::from_stored(load(&pool, character).await?);
+        assert!(keeper.resume.is_empty() && !keeper.leads_transport());
+        let mut pet = keeper.get(CALLED).unwrap().clone();
+        assert_eq!(pet.bag.get(1).unwrap().stack_size(), character as u16);
+        pet.bag.set(1, None);
+        let mut tx = pool.begin().await?;
+        PetWrite::of(character, &mut pet).apply(&mut tx).await?;
+        tx.commit().await?;
+        assert!(!PetKeeper::from_stored(load(&pool, character).await?).has_goods());
+    }
+    Ok(())
 }

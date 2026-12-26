@@ -110,7 +110,7 @@ More about kits, cures and states:
 
 ## Rules for transports
 
-- The scrolls 43087 to 43101 and the active goods 43102 to 43113 and 43115 to 43126 are in the shop lists of the trade merchants. The server maps existing NPCs to their specialty catalogs, see [jobs](jobs.md). Older transport scrolls of another item type stay unhandled.
+- The scrolls 43087 to 43101 and the active goods 43102 to 43113 and 43115 to 43126 are in the shop lists of the trade merchants. Use `.jobshops on` in local All chat to map existing NPCs to their legacy specialty catalogs, see [jobs](jobs.md). Older transport scrolls of another item type stay unhandled.
 - A player needs the outfit of a hunter or thief. A thief cannot summon in a town. The level on a scroll is a job level (requirement type 6, used by these scrolls only). The donkey, the lizard and the behemoth have none. The job level grows with sold goods, see [jobs](jobs.md).
 - One transport at a time. With riding-horses enabled, the owner can board a live transport within 5 m (local rule). It uses its own speed and keeps its world ID, health and cargo. Dismount before releasing it. While unmounted it follows its owner. For an observer crossing the visibility boundary, unlink the rider before either despawn. On re-entry send both spawns before linking the rider. Test both directions with the observer stationary.
 - Goods exist only in a transport. The merchant must sell goods to buy any. The price comes from the shop list of the server, the outfit is checked again, and goods, wallet and answer belong to one transaction.
@@ -176,21 +176,23 @@ The server chooses the destination from the validated NPC and outfit. After succ
 shop dialogue it sends all 28 item quotes, including local goods, to overwrite old
 prices. Checkout uses the same table. No dynamic stock, time adjustments or new taxes.
 These estimates are local balance choices, pending an official server reference.
-The [Tianlu community guide](https://tianlusro.com/learn/trader) uses a similar
-10,000-gold economy. We rounded its example routes to hundreds and picked values
-inside its other bands, assuming equal prices in both directions. The older
-[383-gold economy](https://srocodex.com/mechanics/jobs) uses different goods prices.
+Use the [SROCodex trade-run rules](https://srocodex.com/guide/tutorials/trade-run)
+for listed routes that have an identifiable origin and destination. Apply the
+1.88, 3.02 and 4.53 ratios to the installed 10,000-gold item base, assuming
+symmetric routes. The other estimates still use the [Tianlu guide](https://tianlusro.com/learn/trader).
+Prices are static. In particular the Samarkand rate also applies to Alexandria goods
+on the shared route to Jangan because the item IDs are identical.
 
 Gold per unit, with purchase towns in rows and sale towns in columns.
 
 | From | Jangan | Donwhang | Hotan | Samarkand | Constantinople | Alexandria | Arabia |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Jangan | 5000 | 12400 | 12800 | 20700 | 34400 | 20700 | 32300 |
-| Donwhang | 12400 | 5000 | 11600 | 18600 | 31400 | 18600 | 29400 |
-| Hotan | 12800 | 11600 | 5000 | 13500 | 27000 | 13500 | 25400 |
-| Samarkand | 20700 | 18600 | 13500 | 5000 | 15900 | 5000 | 15000 |
+| Jangan | 5000 | 18800 | 30200 | 45300 | 34400 | 45300 | 32300 |
+| Donwhang | 18800 | 5000 | 11600 | 18600 | 31400 | 18600 | 29400 |
+| Hotan | 30200 | 11600 | 5000 | 13500 | 27000 | 13500 | 25400 |
+| Samarkand | 45300 | 18600 | 13500 | 5000 | 15900 | 5000 | 15000 |
 | Constantinople | 34400 | 31400 | 27000 | 15900 | 5000 | 15900 | 14500 |
-| Alexandria | 20700 | 18600 | 13500 | 5000 | 15900 | 5000 | 15000 |
+| Alexandria | 45300 | 18600 | 13500 | 5000 | 15900 | 5000 | 15000 |
 | Arabia | 32300 | 29400 | 25400 | 15000 | 14500 | 15000 | 5000 |
 
 Media's refmappingshopgroup.txt links both CA and SD merchant groups to
@@ -295,7 +297,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 
 For transports the switch `jobs` must be on too, which is the default:
 
-1. Buy a donkey scroll from a trade merchant. Check that the client shows it correctly before a new login. This is the least certain step.
+1. Use `.jobshops on` in All chat after login to test cart sales. Buy a donkey scroll from a trade merchant. Check that the client shows it correctly before a new login. This is the least certain step.
 2. Wear a hunter outfit and use the scroll. The transport appears and follows. A second player sees the alias.
 3. Buy 5 goods, then 10 of the same kind. The slot shows 15 and the gold is right. Split the stack.
 4. Try a return scroll, a town gate and taking off the outfit. All must fail. Then take a ferry with the donkey. Both arrive.

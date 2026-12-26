@@ -87,7 +87,7 @@ pub(crate) fn distribute_experience(
     mut death_events: MessageReader<EntityDeath>,
     mut experience_writer: MessageWriter<ReceiveExperienceEvent>,
     // A defeated player and a destroyed transport are worth nothing.
-    dead_query: Query<(&DamageReceiver, &Position, Option<&Monster>), (Without<Player>, Without<super::companions::raid::Cart>)>,
+    dead_query: Query<(&DamageReceiver, &Position, Option<&Monster>), (Without<Player>, Without<super::companions::raid::Cart>, Without<super::companions::ambush::Raider>)>,
     lookup: Res<EntityLookup>,
     parties: Res<Parties>,
     receiver_query: Query<(
