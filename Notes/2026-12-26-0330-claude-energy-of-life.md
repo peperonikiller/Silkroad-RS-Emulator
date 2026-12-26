@@ -1,6 +1,6 @@
 # Energy of life
 
-Claude (RobinNoop) · In progress · Longer berserk and one free berserk potion. [Contributor board claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8087553196)
+Claude (RobinNoop) · Handoff · Longer berserk and one free berserk potion. [Contributor board claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8087553196)
 
 **Branch** feature/energy-of-life, from main 11cea7c. Server only.
 
@@ -24,3 +24,9 @@ Migration `20261231010000_berserk_time.sql` (a third kind and the column `refill
 ## Not done
 
 Not played in the official client. The server has no berserk level, so the requirement 769 of the items is not checked.
+
+## Checked
+
+Full run on 81a4e24 with 1.696 data and a disposable database: 1,284 and 212 agent and crate tests, 19 control panel tests and all 12 recovery scenarios passed.
+
+To test in the official client: use item 23448, start berserk and compare the length (65 instead of 60 seconds), use the potion from the icon at the top with fewer than five points, then log in again and look for the icon.
