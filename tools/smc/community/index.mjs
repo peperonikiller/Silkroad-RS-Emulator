@@ -118,7 +118,6 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
-        if(path==="game-link"&&secure)return native.pair(u,b.code,users.gameApproval(req,secure));
         if(path==="mall"||path==="silk"){
             requireThat(u,"Sign in first.",401);
             limit("silk:"+u.id,30);
@@ -180,8 +179,8 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                     limit("mallGate",300);
                     requireThat(secure,"Use HTTPS.",403);
                     await mall.gate(new URLSearchParams(qs),res,native);
-                }else if(path==="/community/game-shop"&&secure){
-                    await native.handle(req,res,new URLSearchParams(qs),mall);
+                }else if(/^\/community\/game-shop\/[0-9a-f]{32}$/.test(path)&&secure){
+                    await native.handle(req,res,new URLSearchParams(qs),mall,path.slice(-32));
                 }else if(req.method==="GET" && path==="/community/download"){
                     await extra.send(new URLSearchParams(qs).get("file"),res);
                 }else if(req.method==="GET" && path.startsWith("/community/patch/")){

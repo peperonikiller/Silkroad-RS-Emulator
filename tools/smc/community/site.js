@@ -297,10 +297,6 @@ document.addEventListener("submit",async ev=>{
             await api(action,{...b,id:Number(b.id),revision:Number(b.revision)});
             toast("Changes saved.");await render();return;
         }
-        if(action==="game-link"){
-            if(!confirm(message("Allow Silk purchases for 10 minutes on the F10 screen showing {0}? Only approve a code you see in your own game.",b.code)))return;
-            await api(action,b);f.reset();toast("Approved. Click Refresh inside F10.");return;
-        }
         if(action==="silk"||action==="mall"){
             const premium=b.currency==="premium"||b.op==="rate",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
             const prompt=b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
@@ -430,10 +426,11 @@ async function downloads(){
         <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
+        ${version==="1.4.0"?`<p>F10 signs you in with your current game character. No website code is needed.</p>`:""}
         ${version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
         ${version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
         ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For RustyRoad, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
-        <p><small>${version==="1.3.0"?"Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.":"Keep the backups for Restore. The patcher and patched launcher are unsigned."}</small></p>`:""}
+        <p><small>${["1.3.0","1.4.0"].includes(version)?"Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.":"Keep the backups for Restore. The patcher and patched launcher are unsigned."}</small></p>`:""}
         <small>SHA-256</small><code>${e(f.hash)}</code></article>`;
     }).join("")+
         (files.some(f=>f.product==="RustyRoad")?"":'<article class="card"><h2>RustyRoad client</h2><p>Coming soon</p></article>');
@@ -529,9 +526,7 @@ async function mall(currency="normal",category="all"){
     <section class="card"><div class="spread"><div class="buttons">
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
     <small>${w.hourly?num(w.hourly)+" "+translate("Premium Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes"):"Hourly rewards paused"}</small></div>
-    <details open><summary>Connect your in-game F10 shop</summary>
-    <p>Only enter a code from your own game. Approval enables purchases for 10 minutes. Sign out to end access sooner.</p>
-    ${form("game-link",input("8-digit code from F10","code","text",'pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="off"'),"Approve F10")}</details>
+    <p>F10 signs you in with your current game character. No website code is needed.</p>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
     <div class="spread"><label class="grow">Browse ${kind} Silk<select id="shopTab"><option value="${href}all">All categories</option>
     ${categories.map(t=>'<option value="'+e(href+t)+'" '+(tab===t?'selected':'')+'>'+e(label(t))+'</option>').join("")}</select></label>
