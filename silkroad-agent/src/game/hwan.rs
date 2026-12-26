@@ -60,6 +60,7 @@ fn charge(points: u8, gap: u8, rarity: EntityRarityType, roll: u32, king: bool) 
     (points + u8::from(roll < chance)).min(5)
 }
 pub(crate) fn update(
+    orders: Option<Res<super::inventory::checkout::Pending>>,
     mut players: Query<(
         Entity,
         &GameEntity,
@@ -120,6 +121,10 @@ pub(crate) fn update(
         let Ok((_, _, client, mut player, hp, status, _, _, lvl)) = players.get_mut(killer.0) else {
             continue;
         };
+        // A kill must not enqueue a stale partial gauge behind a full refill.
+        if orders.as_ref().is_some_and(|orders| orders.refilling(killer.0)) {
+            continue;
+        }
         let old = player.character.berserk_points;
         if old >= 5 || hp.is_dead() || status.is_berserk() {
             continue;

@@ -25,6 +25,28 @@ fn quote(inventory: &PlayerInventory, gold: GoldPouch) -> (Draft, Receipt) {
     (draft, Receipt::Repair(updates))
 }
 
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn honor_repair_refreshes_only_changed_magic_options() {
+    crate::game::alchemy::stones::load_test_catalog();
+    let items = crate::world::packed_test_items();
+    for (limit, expected_pickups) in [(0, 0), ((2u64 << 32) | 241, 1)] {
+        let mut inv = PlayerInventory::for_test(49);
+        let slot = inv.slot_from_raw(17).unwrap();
+        let mut blade = weapon(7);
+        blade.reference = items.find_id(23388).unwrap();
+        blade.variance = Some(0);
+        blade.magic[0] = limit;
+        inv.set_item(slot, blade).unwrap();
+        let mut draft = Draft::new(&inv, GoldPouch::new(10_000));
+        let (_, updates) = repair(&mut draft.inventory, &mut draft.gold, 95, request(Some(17))).unwrap();
+        draft.refresh_repair_limits(&inv, &updates);
+        assert_eq!(updates.len(), 1);
+        assert_eq!((updates[0].slot, updates[0].durability), (17, 78));
+        assert_eq!(draft.debits.len(), expected_pickups);
+    }
+}
+
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<Pending>()
@@ -894,6 +916,95 @@ fn storage_gold_transaction_and_reload() {
             100
         );
     });
+}
+
+#[test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> {
+    use silkroad_protocol::world::CharacterPointsUpdate;
+    use skrillax_server::Connection;
+
+    let items = crate::world::packed_test_items();
+    let mut inv = PlayerInventory::for_test(49);
+    let slot = inv.slot_from_raw(17).unwrap();
+    let request = ItemUseRequest { slot: 17, type_id: [0x31, 12, 1, 8], extra: vec![] };
+    let gold = GoldPouch::new(123);
+    let family = u32::from_le_bytes(BERSERK_REFILL_TYPE);
+    let plan = |bag: &PlayerInventory, req: &ItemUseRequest, points| {
+        Draft::berserk_refill(bag, gold, req, 110, points, 77, (family, 1000))
+    };
+    for id in [5921, 10485, 41709, 23274, 23441, 24336, 32897, 40377, 40378, 41617, 24778] {
+        inv.set_item(slot, Item {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], reference: items.find_id(id).unwrap(),
+            variance: None, type_data: ItemTypeData::Consumable { amount: if id == 24778 { 2 } else { 1 } },
+        }).unwrap();
+        assert_eq!(plan(&inv, &request, 2).is_ok(), !matches!(id, 5921 | 10485 | 41709), "item {id}");
+    }
+    assert!(plan(&inv, &request, 5).is_err());
+    for bad in [
+        ItemUseRequest { slot: 6, ..request.clone() },
+        ItemUseRequest { type_id: [0x30, 12, 1, 1], ..request.clone() },
+        ItemUseRequest { extra: vec![1], ..request.clone() },
+    ] {
+        assert!(plan(&inv, &bad, 2).is_err());
+    }
+    let runtime = Arc::new(Runtime::new().unwrap());
+    runtime.block_on(async {
+        let pool = merchant_test_pool().await?;
+        sqlx::raw_sql(
+            "ALTER TABLE pg_temp.characters ADD COLUMN berserk_points SMALLINT NOT NULL DEFAULT 2;
+             INSERT INTO characters (id,user_id,gold) VALUES (11,1,123);
+             INSERT INTO character_items (character_id,slot,item_obj_id,amount,upgrade_level) VALUES (11,17,24778,2,0);
+             ALTER TABLE pg_temp.character_items ADD CONSTRAINT reject_dose CHECK (amount <> 1)",
+        ).execute(&pool).await?;
+        let _ = inv.changes();
+        let (mut stale, _) = plan(&inv, &request, 1).unwrap();
+        let commit = Commit::prepare(1, 11, &inv, &mut stale).unwrap();
+        assert!(matches!(commit.write(&pool).await?, Outcome::Reload));
+        let mut app = app();
+        app.insert_resource(DbPool::from(pool.clone())).insert_resource(TaskCreator::from(runtime.clone()));
+        let (connection, peer) = Connection::detached();
+        let mut player = repair_player();
+        player.character.berserk_points = 2;
+        let e = app.world_mut().spawn((inv, gold, player, Client(connection))).id();
+        let mut systems = SystemState::<(Store, Query<&mut PlayerInventory>)>::new(app.world_mut());
+        for retry in [false, true] {
+            if retry {
+                sqlx::query("ALTER TABLE pg_temp.character_items DROP CONSTRAINT reject_dose").execute(&pool).await?;
+            }
+            let (mut store, mut players) = systems.get_mut(app.world_mut()).unwrap();
+            let mut bag = players.get_mut(e).unwrap();
+            for first in [true, false] {
+                let (draft, receipt) = plan(&bag, &request, 2).unwrap();
+                assert_eq!(store.start(e, 1, 11, &mut bag, draft, receipt).is_ok(), first);
+            }
+            assert!(app.world().resource::<Pending>().refilling(e));
+            assert!(peer.sent().is_none());
+            settle(&mut app).await;
+            let bag = app.world().get::<PlayerInventory>(e).unwrap();
+            let player = app.world().get::<Player>(e).unwrap();
+            let (points, count) = if retry { (5, 1) } else { (2, 2) };
+            assert_eq!(player.character.berserk_points, points);
+            assert_eq!(player.timers.items.contains_key(&family), retry);
+            assert_eq!(bag.get_item_at(slot).unwrap().stack_size(), count);
+            assert!(!bag.busy());
+            let stored = sqlx::query_as::<_, (i16, i16)>(
+                "SELECT berserk_points,amount FROM characters JOIN character_items ON character_id=id WHERE id=11 AND slot=17",
+            ).fetch_one(&pool).await?;
+            assert_eq!(stored, (i16::from(points), count as i16));
+            let packet = peer.sent().unwrap();
+            let reply = packet.as_packet::<ItemUseResponse>().unwrap();
+            if retry {
+                assert_eq!(*reply, ItemUseResponse::Success { slot: 17, remaining_amount: 1, type_id: request.type_id });
+                assert!(matches!(peer.sent().unwrap().as_packet::<CharacterPointsUpdate>(),
+                    Some(CharacterPointsUpdate::Berserk { amount: 5, source: 77 })));
+            } else {
+                assert!(matches!(reply, ItemUseResponse::Failure { .. }));
+            }
+            assert!(peer.sent().is_none());
+        }
+        Ok(())
+    })
 }
 
 fn repair_player() -> Player {

@@ -2,7 +2,15 @@
 
 Switch: `avatar-options` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply and blacksmiths do not show the menu entry.
 
-It lets a player give magic options to an avatar item at a blacksmith. It needs no migration. It has not been tested with the official client or against a database yet.
+It lets a player give magic options to an avatar item at a blacksmith. It needs no migration.
+
+## Official 1.696 check
+
+At Weapon Trader Balbardo, choose **Grant magic option on avatar item**. The client closes the menu with `704B` before requesting option 30. Without the merchant transition this showed **Invalid object**. The close and request were observed in the same batch. The same merchant can also accept the request within the existing 350 ms handoff when the messages arrive on separate ticks. The NPC must still offer the option and be in range.
+
+After the fix the client opened Att Grant and the inventory. Placing an unmodified Imperial Twelve-Symbol Robe (M) in the window and confirming the first STR entry showed STR +1 on the tooltip. The local database stored one option (ID 246, value 1) and the gold balance stayed unchanged.
+
+The Rust client then loaded STR +1 and added INT +1 through the same service. On reconnect, 1.696 displayed both increases on the same robe. Both grants were tested in the bag, without equipping the item.
 
 ## Messages
 

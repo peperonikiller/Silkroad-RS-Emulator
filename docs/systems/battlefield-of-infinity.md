@@ -59,6 +59,14 @@ The region must be loaded: `MUHAN = 1` in `configs/cluster/region_bind_assoc.tom
 - 60 minutes if the fight names no time. At most 180 minutes, 50 waves and 100 monsters in a wave.
 - With `dungeon-calls` off, the manager inside offers no exit. A return scroll, a logout or the end of the time leaves the copy.
 
+## Battle Nostrum
+
+Item 39746 (`ITEM_ETC_MUHAN_ALL_SPOTION`, type 3/3/1/13) restores 70% of maximum HP and MP, capped at each maximum. The 1.696 item parameters and the description `SN_ITEM_ETC_ALL_SPOTION_MUHAN_TT_DESC` agree on the amounts and the battlefield restriction.
+
+The agent accepts a normal `704C` only for an admitted, living character in a waiting or fighting copy before its deadline. It uses the existing potion recovery rules, `B04C` stack count and `3057` bar update. Allowing use while waiting and the existing one-second reuse interval for this subtype are local choices pending a live comparison. This change opens no fights.
+
+With a configured test fight, try two doses from town and from inside the battlefield. Starting at 10/100 HP and 90/200 MP, the town attempt should leave both doses intact. One successful use inside should leave 80/100 HP, 200/200 MP and one dose. Retry immediately, then reconnect to check the remaining stack. Compare official iSRO 1.696 with Rust. The automated test `battle_nostrum_only_restores_both_bars_in_the_admitted_copy` needs local Media.
+
 ## Unknown
 
 - Which menu entry opens the return box that sends kind 3. The exit of entry 3E does the same.
