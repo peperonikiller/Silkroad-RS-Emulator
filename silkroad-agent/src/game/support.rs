@@ -99,6 +99,10 @@ impl Cast {
         if hp.is_dead() || id.unique_id != self.target {
             return Err(invalid);
         }
+        // It stays where its caster stands.
+        if super::super::ground::lies(self.skill) {
+            return Ok(vec![(actor, 100)]);
+        }
         // It starts on its caster. The members in reach follow from there.
         if toggles::upkeep(self.skill).is_some() {
             let refusal = actors.get(actor).ok().and_then(|(_, _, _, _, _, _, _, status, ..)| toggles::refusal(self.skill, status));

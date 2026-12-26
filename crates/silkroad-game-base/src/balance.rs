@@ -50,3 +50,7 @@ pub const TRAP_FUSES_MS: [u32; 3] = [5_000, 10_000, 15_000];
 /// Most of the full HP of a player that one Bloody Trap takes. The damage in the
 /// data is made for monsters and would kill any player at once.
 pub const TRAP_MOST_OF_A_PLAYER_PCT: u32 = 30;
+
+/// How long the poison field of the rogue lies on the ground. The data holds no
+/// time. It lasts until the skill, with its 60 seconds, can be used again.
+pub const POISON_FIELD_MS: u32 = 60_000;

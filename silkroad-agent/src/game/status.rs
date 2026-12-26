@@ -19,6 +19,7 @@ use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBa
 /// rather than a direct physical/magical attack swing.
 pub(crate) fn is_buff_or_imbue_skill(skill: &RefSkillData) -> bool {
     matches!(skill.type_, SkillType::Imbue)
+        || super::ground::lies(skill)
         || (skill.directed_damage().is_none() && !skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. })))
 }
 

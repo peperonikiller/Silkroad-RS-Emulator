@@ -841,6 +841,23 @@ pub(crate) fn companion_hits(
     (hits, threat)
 }
 
+type Planter<'a> = (&'a GameEntity, Option<&'a PlayerInventory>, Option<&'a Leveled>, Option<&'a StatPoints>,
+                    Option<&'a MasteryKnowledge>, &'a ActiveStatusEffects);
+type Stepper<'a> = (&'a GameEntity, Option<&'a Monster>, Option<&'a Leveled>, Option<&'a StatPoints>,
+                    Option<&'a PlayerInventory>, Option<&'a MasteryKnowledge>, &'a ActiveStatusEffects);
+
+/// The hit of a trap, as strong as its planter is when it goes off.
+pub(crate) fn trap_hit(skill: &silkroad_data::skilldata::RefSkillData, planter: Planter, victim: Stepper) -> DamageHitInstance {
+    let (source, source_bag, source_level, source_stats, source_masteries, source_status) = planter;
+    let (target, monster, level, stats, bag, masteries, status) = victim;
+    let hit = compute_combat_damage(
+        source, skill, source_bag, None, source_level, source_stats, source_masteries, Some(source_status),
+        target, monster, level, stats, bag, masteries, Some(status),
+    );
+    // The damage travels without a hit of its own, so nobody can be thrown.
+    DamageHitInstance { amount: hit.amount, is_crit: hit.is_crit, is_blocked: hit.is_blocked, is_knockdown: false, is_knockback: false }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compute_combat_damage(
     attacker_entity: &GameEntity,

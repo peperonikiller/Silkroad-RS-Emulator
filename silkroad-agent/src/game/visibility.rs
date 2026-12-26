@@ -70,9 +70,11 @@ pub(crate) fn visibility_update(
                         let distance = position.distance_to(other_position);
                         distance < (visibility.visibility_radius.pow(2))
                             && hidden.is_none_or(|hidden| {
-                                hidden.found(detector, distance)
+                                let friend = hidden.friend(*other);
+                                friend == entity
+                                    || hidden.found(detector, distance)
                                     || parties.as_ref().and_then(|parties| parties.members(entity))
-                                        .is_some_and(|members| members.contains(other))
+                                        .is_some_and(|members| members.contains(&friend))
                             })
                     })
                 .map(|(entity, _, game_entity, _)| EntityReference(*entity, **game_entity))
@@ -126,7 +128,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -138,7 +140,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground))) =
                 lookup.get(added)
             {
                 let spawn_motion = || {
@@ -222,6 +224,10 @@ pub(crate) fn player_visibility_update(
                 } else if let Some(drop) = item_opt {
                     spawns.push(GroupSpawnDataContent::spawn(spawndata_from_item(
                         entity, pos, drop, drop_owner(drop, viewer, player, account, &parties),
+                    )));
+                } else if let Some(ground) = ground {
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::skill_object(
+                        ground.skill.ref_id, entity.unique_id, pos.as_protocol(),
                     )));
                 } else if gate {
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::TeleportGate {

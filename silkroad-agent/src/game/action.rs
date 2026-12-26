@@ -15,7 +15,7 @@ use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::{hostility, stealth};
+use crate::game::{ground, hostility, stealth};
 use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, extract_skill_debuffs, roll_states};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
@@ -308,7 +308,7 @@ pub(crate) fn handle_action(
     // Both look at the pets of a player: one changes them, the other asks for cargo.
     (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
-    (sight, mut marks, mut strikes): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>),
+    (sight, mut marks, mut strikes, mut plants): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>, MessageWriter<ground::Plant>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -353,6 +353,11 @@ pub(crate) fn handle_action(
             match &cast.effect {
                 Support::Players(c) if stealth::SightEffect::is_mark(c.skill) => {
                     marks.write(stealth::MarkAround { caster: cast.actor, skill: c.skill });
+                },
+                Support::Players(c) if ground::lies(c.skill) => {
+                    if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
+                        plants.write(ground::Plant { planter: EntityReference(cast.actor, identity), skill: c.skill });
+                    }
                 },
                 Support::Players(c) if hostility::strikes_around(c.skill) => {
                     if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
@@ -440,7 +445,7 @@ pub(crate) fn handle_action(
             };
 
             // The client may name the selected monster. These need nobody.
-            let target = if hostility::strikes_around(skill) { &ActionTarget::None } else { target };
+            let target = if hostility::strikes_around(skill) || ground::lies(skill) { &ActionTarget::None } else { target };
 
             // Socket ranks are borrowed only while the granting gear is worn.
             let learned = knowledge.get(event.player).is_ok_and(|book| book.knows_rank(skill.group, skill.level));
@@ -711,6 +716,8 @@ pub(crate) fn handle_action(
                         }
                         if stealth::SightEffect::is_mark(skill) {
                             marks.write(stealth::MarkAround { caster: event.player, skill });
+                        } else if ground::lies(skill) {
+                            plants.write(ground::Plant { planter: EntityReference(event.player, caster), skill });
                         } else if hostility::strikes_around(skill) {
                             strikes.write(hostility::Strike { caster: EntityReference(event.player, caster), center: event.player, skill, instance });
                         } else {
