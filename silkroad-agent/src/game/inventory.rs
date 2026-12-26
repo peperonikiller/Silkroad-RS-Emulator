@@ -1275,7 +1275,7 @@ pub(crate) fn handle_item_use_input(
                     let flower_character = WorldData::characters().find_id(structure_ref_id);
                     let hp = flower_character.map_or(10000, |c| c.hp);
 
-                    cmd.spawn((
+                    let mut flower = cmd.spawn((
                         MonsterBundle {
                             monster: Monster {
                                 target: None,
@@ -1298,14 +1298,21 @@ pub(crate) fn handle_item_use_input(
                         },
                         Despawn::despawn_after_seconds(u64::from(duration_ms) / 1000),
                     ));
+                    let effect = WorldData::skills().find_id(skill_id);
+                    if let Some(effect) = effect {
+                        flower.insert(super::flowers::Flower::new(effect, player.character.id));
+                    }
+                    // The flower itself gives this icon to everybody it helps.
 
-                    let token = match tokens.next() {
-                        0 => tokens.next(),
-                        token => token,
-                    };
-                    let expires_at = time.elapsed() + Duration::from_millis(u64::from(duration_ms));
-                    start_flower_buff(&mut buffs, FlowerBuff { token, skill_id, expires_at }, event.player,
-                        game_entity.unique_id, duration_ms, &collector);
+                    if !effect.is_some_and(super::flowers::helps) {
+                        let token = match tokens.next() {
+                            0 => tokens.next(),
+                            token => token,
+                        };
+                        let expires_at = time.elapsed() + Duration::from_millis(u64::from(duration_ms));
+                        start_flower_buff(&mut buffs, FlowerBuff { token, skill_id, expires_at }, event.player,
+                            game_entity.unique_id, duration_ms, &collector);
+                    }
                 }
             },
         }

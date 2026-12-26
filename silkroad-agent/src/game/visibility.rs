@@ -137,12 +137,17 @@ pub(crate) fn player_visibility_update(
         let mut spawns = Vec::new();
         let mut announced = Vec::new();
         let mut appearances = Vec::new();
+        let mut states = Vec::new();
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
             if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground))) =
                 lookup.get(added)
             {
+                // The spawn has no field for burns, poison and the like.
+                if let Some(status) = status_opt.filter(|status| !dead && status.bad_status.bitmask_u32() != 0) {
+                    states.push(status.bars_update(entity.unique_id));
+                }
                 let spawn_motion = || {
                     let mode = match speed.map(|speed| **speed) {
                         Some(MovementSpeed::Walking) => MovementType::Walking,
@@ -261,6 +266,9 @@ pub(crate) fn player_visibility_update(
 
         send_group_spawn_packet(client, GroupSpawnType::Spawn, spawns);
         visibility.announced_buffs.extend(announced);
+        for update in states {
+            client.send(update);
+        }
         // The native client resolves the actor immediately when reading B402.
         for update in appearances {
             client.send(update);

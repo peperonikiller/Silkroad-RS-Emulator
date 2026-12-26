@@ -45,7 +45,7 @@ pub(crate) fn load_finished(
         &StatPoints,
         &PlayerInventory,
         &MasteryKnowledge,
-        &ActiveStatusEffects,
+        &mut ActiveStatusEffects,
         &Health,
         &mut Agent,
         &Buffed,
@@ -68,7 +68,7 @@ pub(crate) fn load_finished(
             stat_points,
             inventory,
             masteries,
-            status,
+            mut status,
             health,
             mut agent,
             buffs,
@@ -94,7 +94,7 @@ pub(crate) fn load_finished(
             stat_points,
             Some(inventory),
             Some(masteries),
-            Some(status),
+            Some(&*status),
         ));
         client.send(CharacterFinished::default());
         // 1.696 dispatches 3536 to 00DC6170 and answers with preference
@@ -122,6 +122,8 @@ pub(crate) fn load_finished(
         for buff in &status.buffs {
             tell(buff.added(game_entity.unique_id));
         }
+        // The new world knows no burns or poison either. The next tick sends them.
+        status.last_sent_bad_status_mask = 0;
         if let Some(flower) = buffs.flower_buff.as_ref().filter(|b| b.expires_at > game_time.elapsed()) {
             tell(BuffAdded {
                 entity: game_entity.unique_id,
