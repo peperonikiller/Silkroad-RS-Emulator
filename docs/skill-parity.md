@@ -57,12 +57,14 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 | `da` | 1.5 times the damage against a target that lies on the ground, 1.25 times for the first Chinese family | Read as down-attack damage in percent. The client says "150% Increase", so 2.5 times is possible. Skills without a bonus carry 100, so 1.5 is used, inferred |
 | `thrd`, `terd` | A curse of ten seconds on the hit rate or the parry rate of a player or a monster. The victim cannot cancel it. It ends with a free PvP fight | Points read (0104CC90, 0104CB60) |
 | `dmgr` | Returns part of a direct hit to an attacker in reach. A deadly hit, a drain and returned damage are not returned | Chance, physical percent, magical percent and radius read |
+| `atca` | More damage against a target in one of the states of the mask: 50% for the warrior against sleep, bind, dull and stun, 20% for the warlock against the four curses. Several states do not add up | Mask read from the state bits, percent inferred from the texts of the skills |
+| `hwir` | The berserk gain of a kill with a skill that asks for the value of the warlock passive (DTDR) is 200 to 300% of the usual one. This server gives points by chance, so the chance grows | "increase N% berserk gain" read, and that it is for "skills from the Dark Mentalist Line". Taking 300 as the new total and not as an addition is a local decision, as for the 120 of the crown |
 | `real` | Lowers the chance of the states in its mask up to its grade | Chance, grade and mask read. The percentage is taken from the chance (80% becomes 40%), inferred. Two sources multiply |
 
 Not built:
 
-- `reat` lowers the strength of the first six states. What a lower strength does is unknown.
-- `hwir`, more Berserk points while a warlock passive holds.
+- `reat` lowers the strength ("Effect reduced") of the states in its mask by 18 to 272 points. That is the scale of the strength that a state brings along and that cures are measured by. No number says what a freeze of 40 does less than one of 60, and `reat` never stands without `real`, which works. So it stays out.
+- `hwir` of the VIP buff 37576. Nothing on this server grants that buff.
 - Trace (`hntp`) and the transformations (`msch`, `mcap`).
 - `reqc`: the client only offers some attacks against a fallen target. The server does not check it.
 - `da` of the socket stones KDD, and `real` against being knocked down.

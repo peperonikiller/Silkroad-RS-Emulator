@@ -117,6 +117,38 @@ fn buffed(mods: CombatStatModifiers) -> ActiveStatusEffects {
     status
 }
 
+/// Warriors strike the bound, sleeping, dull and stunned harder, a warlock the cursed.
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn some_skills_hit_harder_when_the_target_has_one_of_their_states() {
+    use silkroad_data::skilldata::SkillParam;
+    use BadStatusType::*;
+    let held = [Sleep, Bind, Dull, Stun];
+    let curses = [Decay, Weaken, Impotent, Division];
+    let mut seen = std::collections::BTreeMap::new();
+    for skill in packed_test_skills().iter() {
+        let Some((mask, percent)) = skill.params.iter().find_map(|p| match *p {
+            SkillParam::AgainstStates { mask, percent } => Some((mask, percent)),
+            _ => None,
+        }) else { continue };
+        let factor = |kinds: &[BadStatusType]| {
+            let mut status = ActiveStatusEffects::default();
+            for &kind in kinds {
+                status.bad_status.apply(kind, 9_000, 0, 1, 1);
+            }
+            (weakened_target_factor(skill, Some(&status)) * 100.).round() as u32
+        };
+        let (own, others) = if skill.id.contains("WARLOCK") { (curses, held) } else { (held, curses) };
+        assert_eq!(own.map(|kind| factor(&[kind])), [100 + percent; 4], "{}", skill.id);
+        assert_eq!(factor(&own), 100 + percent, "{}", skill.id);
+        assert_eq!((factor(&others), factor(&[Burn, Poison])), (100, 100), "{}", skill.id);
+        assert_eq!(weakened_target_factor(skill, None), 1.0);
+        *seen.entry((skill.id.contains("WARLOCK"), mask, percent)).or_insert(0) += 1;
+    }
+    let kinds: Vec<_> = seen.keys().copied().collect();
+    assert_eq!(kinds, [(false, 16832, 50), (true, 1966080, 20)], "{seen:?}");
+}
+
 /// Prints the numbers in docs/skill-parity.md. "Before" repeats the old
 /// percentages: a curse took 20 percent, Division 35 percent of the defence.
 #[test]

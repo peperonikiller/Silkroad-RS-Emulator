@@ -781,6 +781,16 @@ fn down_attack_factor(skill: &silkroad_data::skilldata::RefSkillData, target: Op
     }).unwrap_or(1.0)
 }
 
+/// Some blows are harder against a target that is bound, asleep, stunned, dull
+/// or cursed (`atca`). One state is enough, and more do not add up.
+fn weakened_target_factor(skill: &silkroad_data::skilldata::RefSkillData, target: Option<&ActiveStatusEffects>) -> f32 {
+    let states = target.map_or(0, |status| status.bad_status.bitmask_u32());
+    skill.params.iter().find_map(|p| match *p {
+        SkillParam::AgainstStates { mask, percent } if states & mask != 0 => Some(1.0 + percent as f32 / 100.0),
+        _ => None,
+    }).unwrap_or(1.0)
+}
+
 struct ComputedHit {
     amount: u32,
     is_crit: bool,
@@ -1104,7 +1114,8 @@ fn compute_combat_damage(
         avatar_bonus_pct: f32::from(attacker_status.map_or(0, |s| s.equipment.damage_pct)),
         target_coeff: (1.0 + target_status.map_or(0.0, |s| s.aggregate_modifiers().damage_taken_pct) / 100.0)
             * (1.0 + attacker_status.map_or(0.0, |s| s.aggregate_modifiers().damage_dealt_pct) / 100.0).max(0.1)
-            * down_attack_factor(skill, target_status),
+            * down_attack_factor(skill, target_status)
+            * weakened_target_factor(skill, target_status),
         ..Default::default()
     };
 
