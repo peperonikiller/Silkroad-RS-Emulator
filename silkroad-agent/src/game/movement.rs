@@ -31,7 +31,7 @@ pub(crate) fn movement_monster(
         ),
         (Without<Dead>, Without<Player>),
     >,
-    players: Query<(Entity, &Position, &Health, &Player, &ActiveStatusEffects), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
+    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
     delta: Res<Time>,
     navmesh: Res<Navmesh>,
     settings: Res<crate::config::GameConfig>,
@@ -99,7 +99,7 @@ pub(crate) fn movement_monster(
                     if p.character.state != silkroad_game_base::SpawningState::Finished {
                         return None;
                     }
-                    if crate::game::hostility::ignores(status, &monster, identity) {
+                    if status.is_some_and(|status| crate::game::hostility::ignores(status, &monster, identity)) {
                         return None;
                     }
                     let distance = pos.distance_to(player);
