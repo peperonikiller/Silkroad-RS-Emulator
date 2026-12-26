@@ -268,7 +268,7 @@ fn explode(
         let caster = trap.source.0;
         // The warlock may have left, come back as somebody else, or made peace.
         if !victims.get(caster).is_ok_and(|row| row.1.unique_id == trap.source.1.unique_id)
-            || !(monster || fighters.allowed(caster, target.0))
+            || !(monster || fighters.rule_allows(caster, target.0))
         {
             continue;
         }

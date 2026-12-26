@@ -258,6 +258,31 @@ fn packed_skills_around_the_caster_and_weapon_heals() {
     assert!(heals > 150 && quiet > 40, "{heals} {quiet}");
 }
 
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_traps_and_mana_dry_carry_their_state() {
+    let (mut traps, mut dry) = ([0, 0], 0);
+    let reference = EntityReference(Entity::PLACEHOLDER, GameEntity { unique_id: 1, ref_id: 1 });
+    for skill in crate::world::packed_test_skills().iter().filter(|skill| skill.mastery.is_some()) {
+        if skill.id.contains("_BLOODA_EXPLOSION_") {
+            let mut status = ActiveStatusEffects::default();
+            for _ in 0..200 {
+                Trap::plant(skill, reference, 0, &mut status);
+            }
+            let trap = status.trap.unwrap_or_else(|| panic!("{} plants nothing", skill.id));
+            assert!((2_000..100_000).contains(&trap.damage) && TRAP_FUSES_MS.contains(&trap.left_ms), "{} {trap:?}", skill.id);
+            assert_eq!(spreads(skill), skill.id.contains("_EXPLOSION_B_"), "{}", skill.id);
+            traps[usize::from(spreads(skill))] += 1;
+        }
+        if skill.id.contains("_COLDA_MANADRY_") {
+            let states = crate::game::status::extract_skill_debuffs(skill);
+            assert!(states.iter().any(|state| state.0 == BadStatusType::Combustion && state.1 == 80 && state.3 >= 10_000), "{}", skill.id);
+            dry += 1;
+        }
+    }
+    assert_eq!((traps, dry), ([10, 6], 18));
+}
+
 fn wait(field: &mut Ground, seconds: u64) {
     for _ in 0..seconds {
         field.0.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs(1));
