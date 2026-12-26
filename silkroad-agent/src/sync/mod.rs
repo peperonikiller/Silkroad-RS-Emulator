@@ -3,7 +3,7 @@ use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::player::StatPoints;
 use crate::comp::pos::Position;
 use crate::comp::{Health, Mana};
-use crate::sync::equipment::collect_equipment_changes;
+pub(crate) use crate::sync::equipment::collect_equipment_changes;
 use crate::sync::reset::AppResetExt;
 use crate::sync::system::{
     collect_body_states, collect_deaths, collect_gold_changes, collect_mastery_changes,
@@ -75,6 +75,7 @@ impl Update {
 
 #[derive(From, Debug)]
 pub(crate) enum SelfUpdate {
+    PersonalStatus(silkroad_protocol::world::PersonalStatus),
     EntityBarsUpdate(EntityBarsUpdate),
     CharacterPointsUpdate(CharacterPointsUpdate),
     CharacterEquipmentUpdate(CharacterEquipmentUpdate),
@@ -101,6 +102,7 @@ pub(crate) enum SelfUpdate {
 impl Into<DynamicPacket> for SelfUpdate {
     fn into(self) -> DynamicPacket {
         match self {
+            SelfUpdate::PersonalStatus(p) => p.into(),
             SelfUpdate::EntityBarsUpdate(p) => p.into(),
             SelfUpdate::CharacterPointsUpdate(p) => p.into(),
             SelfUpdate::CharacterEquipmentUpdate(p) => p.into(),

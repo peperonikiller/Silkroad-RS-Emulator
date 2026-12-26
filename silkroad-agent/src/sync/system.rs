@@ -10,11 +10,12 @@ use crate::comp::player::{Player, StatPoints};
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::{Invisible, Visibility};
-use crate::comp::{GameEntity, Health, Mana};
+use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::game::combat_stats::build_character_stats_message;
 use crate::game::exp::LevelUpEvent;
 use crate::game::recovery::Recovery;
-use crate::sync::{SynchronizationCollector, Update};
+use crate::game::stealth::{self, Sight};
+use crate::sync::{SelfUpdate, SynchronizationCollector, Update};
 use bevy::prelude::*;
 use silkroad_game_base::{Heading, LocalPosition, MovementSpeed};
 use silkroad_protocol::character::CharacterStatsMessage;
@@ -25,20 +26,37 @@ use silkroad_protocol::movement::{
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
     AliveState, BodyState, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
-    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, UpdatedState,
+    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, TimedItemBuffAdded, UpdatedState,
 };
 use std::ops::Deref;
 
+/// This client already got the buff in this frame, in a spawn message or in the
+/// list after loading. The official client makes a new icon for each B0BD, even
+/// for a token that it knows. The first icon then never ends, and the client
+/// damages its memory once its character disappears (00DCDA90, 010535D0, 01053910).
+fn announced(view: &Visibility, buff: &TimedItemBuffAdded) -> bool {
+    view.announced_buffs.contains(&buff.token)
+}
+
 pub(crate) fn synchronize_updates(
     mut update_collector: ResMut<SynchronizationCollector>,
-    source_query: Query<(Option<&Client>, &Visibility), Without<Recovery>>,
-    others: Query<(&Client, &Player), Without<Recovery>>,
+    source_query: Query<(Option<&Client>, &Visibility, &GameEntity), Without<Recovery>>,
+    others: Query<(&Client, &Player, &Visibility), Without<Recovery>>,
+    sight: Sight,
 ) {
+    let concealed = sight.concealed();
     for update in update_collector.collect_updates() {
-        if let Ok((client, visibility)) = source_query.get(update.source) {
+        if let Ok((client, visibility, identity)) = source_query.get(update.source) {
             if let Some(client) = client {
                 if let Some(self_packet) = update.change_self {
-                    client.send(self_packet);
+                    // `load_finished` lists the own buffs, in this frame or later.
+                    let listed = matches!(&self_packet, SelfUpdate::TimedItemBuffAdded(buff)
+                        if others.get(update.source).is_ok_and(|(_, player, view)| {
+                            player.character.state != silkroad_game_base::SpawningState::Finished || announced(view, buff)
+                        }));
+                    if !listed {
+                        client.send(self_packet);
+                    }
                 }
             }
 
@@ -50,16 +68,28 @@ pub(crate) fn synchronize_updates(
                     OtherUpdate::EntityUpdateState(EntityUpdateState { update: UpdatedState::Movement(_), .. })
                     | OtherUpdate::PlayerMovementResponse(_) | OtherUpdate::EntityMovementInterrupt(_) | OtherUpdate::ChangeSpeed(_)
                 );
-                for (client, player) in visibility
+                let source = EntityReference(update.source, *identity);
+                for (viewer, client, player, view) in visibility
                     .entities_in_radius
                     .iter()
-                    .map(|reference| others.get(reference.0))
-                    .filter_map(|res| res.ok())
+                    .filter_map(|reference| others.get(reference.0).ok().map(|(client, player, view)| (reference.0, client, player, view)))
                 {
+                    // The source sees this player, but may be hidden or just
+                    // taken away from their client. 3038 and 3039 for an unknown
+                    // character stop the official client (00A0C8AC).
+                    if !view.entities_in_radius.contains(&source) || !sight.can_see(viewer, update.source) {
+                        continue;
+                    }
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
                         continue;
                     }
-                    client.send(other_packet.clone());
+                    if matches!(&other_packet, OtherUpdate::TimedItemBuffAdded(buff) if announced(view, buff)) {
+                        continue;
+                    }
+                    let Some(packet) = stealth::without_unseen(&other_packet, &concealed, |target| sight.can_see(viewer, target)) else {
+                        continue;
+                    };
+                    client.send(packet);
                 }
             }
         }
@@ -473,7 +503,7 @@ pub(crate) fn collect_body_states(
     invincible_query: Query<(Entity, &GameEntity), Added<Invincible>>,
     mut visible: RemovedComponents<Invisible>,
     mut vulnerable: RemovedComponents<Invincible>,
-    bodies: Query<(&GameEntity, Option<&Invisible>, Option<&Invincible>)>,
+    bodies: Query<(&GameEntity, Option<&Invisible>, Option<&Invincible>, Option<&ActiveStatusEffects>)>,
 ) {
     for (entity, game_entity) in invisible_query.iter() {
         let update = EntityUpdateState::body(game_entity.unique_id, BodyState::GMInvisible);
@@ -494,13 +524,13 @@ pub(crate) fn collect_body_states(
     }
 
     for entity in visible.read().chain(vulnerable.read()) {
-        if let Ok((game_entity, invisible, invincible)) = bodies.get(entity) {
+        if let Ok((game_entity, invisible, invincible, status)) = bodies.get(entity) {
             let state = if invisible.is_some() {
                 BodyState::GMInvisible
             } else if invincible.is_some() {
                 BodyState::GMInvincible
             } else {
-                BodyState::None
+                status.map_or(BodyState::None, stealth::body_state)
             };
             let update = EntityUpdateState::body(game_entity.unique_id, state);
             let update = if invisible.is_some() {

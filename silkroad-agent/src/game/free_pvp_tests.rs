@@ -21,6 +21,9 @@ use bevy::ecs::system::RunSystemOnce;
 use silkroad_protocol::combat::PerformAction;
 use skrillax_server::{Connection, DetachedPeer};
 
+#[path = "skill_effects_tests.rs"]
+mod skill_effects;
+
 fn field(x: f32) -> Position {
     Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.))
 }
@@ -164,6 +167,7 @@ fn a_team_starts_after_the_countdown_and_everyone_nearby_sees_it() {
     let (a, own) = player(&mut app, 1, 0, field(0.));
     let (b, near) = player(&mut app, 2, 0, field(10.));
     see(&mut app, a, &[b]);
+    see(&mut app, b, &[a]);
     ask(&mut app, a, 3);
     step(&mut app, 10);
     assert_eq!(team(&app, a), 0);
@@ -401,6 +405,38 @@ fn a_monster_that_dies_of_damage_over_time_names_its_killer_in_full() {
     assert!(death.died == prey && death.killer == Some(hunter));
 }
 
+#[test]
+fn burn_details_precede_first_owner_mask_and_are_private() {
+    use silkroad_protocol::world::{EntityBarUpdates, EntityBarsUpdate, PersonalStatus};
+    let mut app = arena();
+    app.add_systems(Update, tick_status_and_buffs);
+    let (victim, own) = player(&mut app, 2, 2, field(0.));
+    let (viewer, near) = player(&mut app, 3, 0, field(0.));
+    see(&mut app, victim, &[viewer]);
+    see(&mut app, viewer, &[victim]);
+    let mut status = ActiveStatusEffects::default();
+    status.bad_status.apply(BadStatusType::Burn, 6000, 100, 3, 99);
+    put(&mut app, victim, status);
+    let packets = |peer: &DetachedPeer| std::iter::from_fn(|| peer.sent()).filter_map(|p| {
+        if let Some(info) = p.as_packet::<PersonalStatus>() {
+            assert_eq!(info.effects, 8);
+            assert_eq!(info.entries.len(), 1);
+            assert_eq!(info.entries[0].duration_ticks, 60);
+            assert_eq!(info.entries[0].remaining_ticks, 59);
+            return Some(0x30d2);
+        }
+        match p.as_packet::<EntityBarsUpdate>()?.updates {
+            EntityBarUpdates::Status { effects: 8, .. } => Some(0x3057),
+            _ => None,
+        }
+    }).collect::<Vec<_>>();
+    step(&mut app, 100);
+    assert_eq!(packets(&own), [0x30d2, 0x3057]);
+    assert_eq!(packets(&near), [0x3057]);
+    step(&mut app, 100);
+    assert!(packets(&own).is_empty() && packets(&near).is_empty());
+}
+
 /// Stun, bind, sleep and slow are effects of the same list as damage over time.
 #[test]
 fn control_effects_of_a_player_end_with_the_fight_and_the_clients_hear_it() {
@@ -427,6 +463,7 @@ fn control_effects_of_a_player_end_with_the_fight_and_the_clients_hear_it() {
         let (b, own) = player(&mut app, 2, 2, field(0.));
         let (bystander, near) = player(&mut app, 3, 0, field(0.));
         see(&mut app, b, &[a, bystander]);
+        see(&mut app, bystander, &[b]);
         let mut status = ActiveStatusEffects::default();
         for kind in ours {
             status.bad_status.apply(kind, 60_000, 0, 1, 1);

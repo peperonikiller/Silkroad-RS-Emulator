@@ -19,6 +19,14 @@ const GUILD_GOODS: [&str; 5] = ["9267", "9268", "9269", "9270", "9271"];
 pub(super) type Catalog = HashMap<(u32, u8, u8), ShopOffer>;
 
 pub(super) fn catalog() -> Catalog {
+    let mut offers = package_catalog();
+    // 1.696 leaves the Talisman of Exorcism cells empty at the grocer.
+    // Keep the event packages in the source data, out of ordinary sales.
+    offers.retain(|_, offer| offer.item_id != 33237);
+    offers
+}
+
+fn package_catalog() -> Catalog {
     let mut result = Catalog::new();
     for line in include_str!("../../data/npc-shops-1696.tsv").lines().skip(1) {
         let cols = line.split('\t').collect::<Vec<_>>();
@@ -68,6 +76,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grocery_stock_excludes_unavailable_talismans_without_shifting_slots() {
+        let stock = catalog();
+        for (key, offer) in package_catalog() {
+            assert_eq!(stock.contains_key(&key), offer.item_id != 33237, "{key:?}");
+        }
+        for npc in [2008, 7498] {
+            for (slot, item) in [(0, 61), (1, 2198), (2, 39738), (3, 40761)] {
+                assert_eq!(stock[&(npc, 1, slot)].item_id, item);
+            }
+            for slot in 4..=7 {
+                assert!(!stock.contains_key(&(npc, 1, slot)), "NPC {npc}, slot {slot}");
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
     fn merchant_catalog_matches_packed_items() {
         use silkroad_definitions::type_id::{ObjectItem, ObjectType};
@@ -101,7 +125,7 @@ mod tests {
 
     #[test]
     fn merchant_catalog_preserves_slots_and_package_costs() {
-        let catalog = catalog();
+        let catalog = package_catalog();
         // Eight guild managers sell the recall scroll and four crest items besides the
         // goods for gold and tokens.
         assert_eq!(catalog.len(), 5801 + 8 + 32);

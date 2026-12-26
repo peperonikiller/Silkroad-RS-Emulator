@@ -2,6 +2,8 @@
 //! their lifetime. Transports: their cargo and the trade in goods.
 //! Runs only with the `companions` switch. See docs/systems/companions.md.
 mod cargo;
+mod quotes;
+pub(in crate::game) use quotes::specialty_quotes;
 mod combat;
 mod commands;
 mod defence;
@@ -11,6 +13,10 @@ pub(crate) use defence::PetDefence;
 mod pet;
 pub(crate) mod raid;
 mod show;
+mod summons;
+pub(super) use summons::Summons;
+#[cfg(feature = "riding-horses")]
+pub(super) use show::replicate as replicate_companions;
 mod store;
 #[cfg(test)]
 mod cargo_tests;
@@ -64,6 +70,7 @@ pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.companions;
     let extras = |settings: Res<GameConfig>| settings.systems.pet_extras;
     app.init_resource::<world::Companions>()
+        .add_message::<crate::event::EntityDeath>()
         .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
         .add_message::<PlayerInputEvent<DismissPet>>()

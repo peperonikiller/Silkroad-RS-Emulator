@@ -74,8 +74,11 @@ pub(crate) fn do_spawn_mobs(
             status: ActiveStatusEffects::default(),
         });
 
+        let mut stroll = RandomStroll::new(position.to_location(), 300., 10..60);
+        // Without its floor a monster in a dungeon would not find the way home.
+        stroll.home_floor = Some(position.0.y).filter(|_| position.region().is_dungeon());
         spawning.insert(MonsterAiBundle {
-            stroll: RandomStroll::new(position.to_location(), 300., 10..60),
+            stroll,
             goal: GoalTracker::default(),
         });
         if effective_rarity.kind() == EntityRarityType::Unique {

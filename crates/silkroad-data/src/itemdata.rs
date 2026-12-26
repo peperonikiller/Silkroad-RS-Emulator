@@ -109,12 +109,17 @@ impl ItemCombatStats {
     }
 }
 
+/// Kind of the first two requirements of a scroll that names a lowest and a highest level.
+const LEVEL_SPAN: &str = "1025";
+
 /// Equipment checks in 1.696 read four (kind, minimum) pairs. Character
 /// level is mandatory, while a single matching combat mastery suffices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EquipmentRequirements {
     pub level: u8,
     masteries: [(u16, u8); 4],
+    /// Highest level that may use a scroll, from its second requirement ("1~49Lv").
+    pub up_to: Option<NonZeroU8>,
 }
 
 impl EquipmentRequirements {
@@ -260,6 +265,10 @@ pub fn reuse_with_status(
 ) -> (u32, u32, u32) {
     let key = u32::from_le_bytes(kind);
     match kind {
+        // Timed Hwan refills share a link with the ordinary one-second items.
+        [0x30, 0x0c, 1, 8] if params[0] == 5 && params[1] > 0 => {
+            (key, params[1].clamp(1000, 1_200_000) as u32, 0)
+        }
         [0x30, 0x0c, 1, link @ 1..=3] => {
             let base = if params[1] != 0 || params[3] != 0 {
                 4000
@@ -305,6 +314,10 @@ impl DataEntry for RefItemData {
     }
 }
 
+pub fn is_honor_weapon(common: &RefCommon) -> bool {
+    common.id.ends_with("_HONOR") && matches!(common.type_id, silkroad_definitions::TypeId(3, 1, 6, _))
+}
+
 impl FromStr for RefItemData {
     type Err = ParseError;
 
@@ -319,6 +332,10 @@ impl FromStr for RefItemData {
             // Preserve the character-level check on ammunition.
             EquipmentRequirements {
                 level: required_level,
+                up_to: match (elements.get(32), elements.get(34), elements.get(35)) {
+                    (Some(&LEVEL_SPAN), Some(&LEVEL_SPAN), Some(highest)) => NonZeroU8::new(highest.parse()?),
+                    _ => None,
+                },
                 ..Default::default()
             }
         };
@@ -399,13 +416,14 @@ impl FromStr for RefItemData {
         };
 
         let type_id = common.type_id;
+        // Bound Honor weapons and trade goods can have an NPC sale price
+        // even when the player exchange flag is clear.
+        let vendor_only = matches!(type_id, silkroad_definitions::TypeId(3, 3, 8, _))
+            || (is_honor_weapon(&common) && elements.get(7) == Some(&"0") && elements.get(16) == Some(&"0"));
         Ok(Self {
             common,
             price: elements.get(26).ok_or(ParseError::MissingColumn(26))?.parse()?,
-            // Trade goods cannot be exchanged, but merchants take them.
-            npc_sell_price: if (elements.get(16) == Some(&"1")
-                || matches!(type_id, silkroad_definitions::TypeId(3, 3, 8, _)))
-                && elements.get(17) == Some(&"1")
+            npc_sell_price: if (elements.get(16) == Some(&"1") || vendor_only) && elements.get(17) == Some(&"1")
             {
                 elements.get(31).and_then(|v| v.parse::<u64>().ok()).filter(|&p| p != 0)
             } else {
@@ -468,6 +486,17 @@ impl FromStr for RefItemData {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn berserk_refill_interval_comes_from_the_consumed_variant() {
+        let kind = [0x30, 0x0c, 1, 8];
+        for (interval, ms) in [(-1, 1000), (180_000, 180_000), (600_000, 600_000), (1_200_000, 1_200_000)] {
+            assert_eq!(
+                reuse(kind, [5, interval, -1, -1], true),
+                (u32::from_le_bytes(kind), ms, 0)
+            );
+        }
+    }
 
     #[test]
     fn potion_timing_uses_the_consumed_item_and_only_its_link_penalty() {
@@ -589,6 +618,26 @@ mod test {
             let mut restricted = row.clone();
             restricted[i] = value.into();
             assert!(!parse_row(restricted).unwrap().standard_exchange_flags);
+        }
+    }
+
+    #[test]
+    fn honor_weapon_vendor_value_preserves_binding_and_sale_restrictions() {
+        let mut row = item_row();
+        for (column, value) in [
+            (2, "ITEM_EU_SWORD_08_A_RARE_HONOR"), (10, "1"), (11, "6"),
+            (12, "7"), (16, "0"), (17, "1"), (18, "1"), (19, "0"), (31, "1080000"),
+        ] {
+            row[column] = value.into();
+        }
+        let sword = parse_row(row.clone()).unwrap();
+        assert!(!sword.standard_exchange_flags);
+        assert!(!sword.can_store);
+        assert_eq!(sword.npc_sell_price, Some(1_080_000));
+        for (column, value) in [(2, "ITEM_EU_SWORD_08_A"), (7, "1"), (11, "4"), (17, "0"), (31, "0")] {
+            let mut restricted = row.clone();
+            restricted[column] = value.into();
+            assert_eq!(parse_row(restricted).unwrap().npc_sell_price, None);
         }
     }
 

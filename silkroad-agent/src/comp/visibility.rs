@@ -8,6 +8,9 @@ pub struct Visibility {
     pub entities_in_radius: HashSet<EntityReference>,
     pub added_entities: Vec<EntityReference>,
     pub removed_entities: Vec<EntityReference>,
+    /// Tokens of the buffs that this client got in this frame outside the
+    /// queued updates: in a spawn message or in the list after loading.
+    pub announced_buffs: HashSet<u32>,
 }
 
 impl Visibility {
@@ -17,6 +20,7 @@ impl Visibility {
             entities_in_radius: HashSet::new(),
             added_entities: vec![],
             removed_entities: vec![],
+            announced_buffs: HashSet::new(),
         }
     }
 }

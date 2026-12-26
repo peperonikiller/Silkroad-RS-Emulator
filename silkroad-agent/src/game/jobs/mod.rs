@@ -2,14 +2,23 @@
 //! character behind its alias. The job itself is chosen on the character list
 //! (login/jobs.rs). See docs/systems/jobs.md.
 mod commands;
+mod kills;
 pub(crate) mod merchants;
 mod progress;
 pub(crate) mod robbery;
+pub(crate) mod sack;
 mod store;
+#[cfg(test)]
+mod dress_tests;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use progress::{for_goods, for_quest, Gain};
+
+/// Local rule for an opposing, loaded transport. Use the same cap as a sale.
+pub(crate) fn for_transport(career: &Career, character_level: u8) -> Option<Gain> {
+    TABLES.get()?.grow(career, 80, character_level)
+}
 pub(crate) use robbery::BUYER_OF_STOLEN_GOODS;
 pub(crate) use store::load;
 
@@ -45,7 +54,16 @@ const THIEF_OPTION: u64 = 1 << 0x13;
 
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.jobs;
-    app.init_resource::<commands::Pending>()
+    app.init_resource::<sack::Pending>()
+        .add_systems(Update, (sack::settle, sack::release).chain())
+        .add_systems(PostUpdate, sack::fall.run_if(robbery_enabled))
+        .init_resource::<kills::Rewards>()
+        .add_message::<crate::event::EntityDeath>()
+        .add_systems(PostUpdate, (
+            kills::credit.run_if(|cfg: Res<GameConfig>| cfg.systems.jobs && cfg.systems.job_progress && cfg.systems.job_robbery),
+            kills::flush,
+        ).chain())
+        .init_resource::<commands::Pending>()
         .add_message::<PlayerInputEvent<JobRequest>>()
         .add_systems(
             Update,
@@ -166,6 +184,7 @@ impl Tables {
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Career {
     pub(super) alias: Option<String>,
+    boxes: u16,
     level: u8,
     exp: u64,
     rank: u8,
@@ -177,7 +196,7 @@ pub(crate) struct Career {
 
 impl Default for Career {
     fn default() -> Self {
-        Self { alias: None, level: 1, exp: 0, rank: 0, undressed: None, shown: None }
+        Self { alias: None, boxes: 0, level: 1, exp: 0, rank: 0, undressed: None, shown: None }
     }
 }
 

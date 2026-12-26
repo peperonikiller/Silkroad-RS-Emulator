@@ -15,7 +15,8 @@ use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, roll_and_apply_debuffs};
+use crate::game::stealth;
+use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, roll_and_apply_debuffs};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
 use crate::persistence::ProgressionWrites;
@@ -57,9 +58,41 @@ pub(crate) struct PendingBuff {
     due: Duration,
     effect: Support,
 }
-enum Support { Players(support::Cast), Revive(super::revival::Cast) }
+enum Support { Players(support::Cast), Revive(super::revival::Cast), Curse(Curse) }
 
-fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
+/// A skill without damage on its way to an enemy. The state lands with the
+/// release, as the damage of an attack does.
+struct Curse { skill: &'static RefSkillData, caster: EntityReference, target: EntityReference }
+
+impl Curse {
+    /// The rules of the request, asked again at the release.
+    fn may_land(&self, actors: &Actors, kinds: &Kinds, positions: &Query<&mut Position>,
+                bag: Option<&crate::comp::inventory::PlayerInventory>) -> bool {
+        let (caster, target) = (self.caster.0, self.target.0);
+        let (Ok(from), Ok(to), Some(bag)) = (positions.get(caster), positions.get(target), bag) else { return false };
+        actors.get(target).is_ok_and(|row| row.1.unique_id == self.target.1.unique_id && !row.5.is_dead())
+            && kinds.get(target).is_ok_and(|(player, monster, ..)| player || monster)
+            && may_attack(caster, target, kinds, positions)
+            && super::attack::check_hands(self.skill, bag).is_ok()
+            && debuff_reach(self.skill, bag.weapon().map(|item| item.reference), from, to) == Reach::Ready
+    }
+
+    fn land(&self, instance: u32, actors: &mut Actors, ids: &ActionIdCounter,
+            collector: &SynchronizationCollector, damage: &mut MessageWriter<DamageReceiveEvent>) {
+        let caster = self.caster.1.unique_id;
+        let Ok((_, victim, _, _, player, hp, _, mut status, ..)) = actors.get_mut(self.target.0) else { return };
+        if player.is_some() { status.note_player_source(caster); }
+        roll_and_apply_debuffs(self.skill, None, caster, &mut status);
+        if is_timed_curse(self.skill) {
+            let token = match ids.next() { 0 => ids.next(), id => id };
+            let curse = build_skill_buff(self.skill, token, hp.max_health, 0);
+            apply_curse(self.target.0, victim.unique_id, caster, &mut status, curse, collector);
+        }
+        damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
+    }
+}
+
+pub(super) fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
               buff: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
     let packet = TimedItemBuffAdded {
         entity: source, skill_id: buff.skill_id, token: buff.token,
@@ -69,6 +102,19 @@ fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEffects,
         collector.send_update(Update::update_all(actor, SingleBuffRemoved { count: 1, token }));
     }
     collector.send_update(Update::update_all(actor, packet));
+}
+
+/// Everybody sees the curse on its victim, a player or a monster.
+fn apply_curse(victim: Entity, victim_uid: u32, caster: u32, status: &mut ActiveStatusEffects,
+               curse: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
+    let packet = TimedItemBuffAdded {
+        entity: victim_uid, skill_id: curse.skill_id, token: curse.token,
+        timer_mode: 0, remaining_ms: curse.remaining_ms,
+    };
+    for token in status.add_curse(curse, caster) {
+        collector.send_update(Update::update_all(victim, SingleBuffRemoved { count: 1, token }));
+    }
+    collector.send_update(Update::update_all(victim, packet));
 }
 
 fn finish(actor: Entity, collector: &SynchronizationCollector) {
@@ -210,7 +256,8 @@ pub(crate) fn handle_action(
     mut actors: Actors,
     time: Res<Time>,
     navmesh: Res<Navmesh>,
-    motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>, Query<&crate::comp::player::PendingReturnScroll>),
+    motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>, Query<&crate::comp::player::PendingReturnScroll>,
+             Query<(), With<super::recovery::Recovery>>),
     mut revival: super::revival::Revival,
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
@@ -219,8 +266,10 @@ pub(crate) fn handle_action(
     #[cfg(not(feature = "riding-horses"))]
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
-    knowledge: Query<&crate::comp::skill::SkillBook>,
+    // Both look at the pets of a player: one changes them, the other asks for cargo.
+    (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
+    (sight, mut marks): (stealth::Sight, MessageWriter<stealth::MarkAround>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -228,7 +277,7 @@ pub(crate) fn handle_action(
 ) {
     #[cfg(feature = "riding-horses")]
     let (weapons, rides) = gear;
-    let (mut positions, moving, returns) = motion;
+    let (mut positions, moving, returns, away) = motion;
     let (lookup, kinds, mut damage) = targets;
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
@@ -236,10 +285,11 @@ pub(crate) fn handle_action(
             return false;
         };
         if actor.unique_id != cast.source { return false; }
-        let interrupted = hp.is_dead() || status.is_action_blocked();
+        let interrupted = hp.is_dead() || status.is_action_blocked()
+            || matches!(cast.effect, Support::Curse(_)) && (moving.contains(cast.actor) || away.contains(cast.actor));
         if !interrupted && time.elapsed() < cast.due { return true; }
         let targets=match &cast.effect {
-            Support::Players(c) if !interrupted && (!super::devil::spirit_skill(c.skill)
+            Support::Players(c) if !interrupted && sight.can_see(cast.actor, c.main) && (!super::devil::spirit_skill(c.skill)
                 || weapons.get(cast.actor).is_ok_and(|bag| super::devil::grants(bag, c.skill.ref_id))) => c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok(),
             _=>None,
         };
@@ -250,19 +300,25 @@ pub(crate) fn handle_action(
             Support::Players(_) => targets.is_none(),
             Support::Revive(c) => !c.recipients.iter().any(|&target|
                 revival.valid(cast.actor, target, c, &positions, &navmesh)),
+            Support::Curse(c) => away.contains(c.target.0) || !sight.can_see(c.caster.0, c.target.0)
+                || !c.may_land(&actors, &kinds, &positions, weapons.get(cast.actor).ok()),
         };
         let instance = cast.instance;
         let release = if interrupted {
             SkillRelease::Failure { error: 0, instance }
         } else {
-            SkillRelease::Success { instance, target: match &cast.effect {Support::Revive(c)=>c.target,Support::Players(c)=>c.target}, kind: ActionType::None }
+            SkillRelease::Success { instance, target: match &cast.effect {Support::Revive(c)=>c.target,Support::Players(c)=>c.target,Support::Curse(c)=>c.target.1.unique_id}, kind: ActionType::None }
         };
         collector.send_update(Update::update_all(cast.actor, release));
         if !interrupted {
             match &cast.effect {
+                Support::Players(c) if stealth::SightEffect::is_mark(c.skill) => {
+                    marks.write(stealth::MarkAround { caster: cast.actor, skill: c.skill });
+                },
                 Support::Players(c)=>c.release(cast.actor,targets.as_deref().unwrap_or_default(),&mut actors,
                     &action_ids,&collector,&mut pulses),
                 Support::Revive(c)=>revival.release(cast.actor,cast.source,c,&positions,&navmesh,time.elapsed()),
+                Support::Curse(c)=>c.land(instance,&mut actors,&action_ids,&collector,&mut damage),
             }
         }
         finish(cast.actor, &collector);
@@ -270,6 +326,8 @@ pub(crate) fn handle_action(
         false
     });
     for event in reader.read() {
+        // A request about a hidden player gets the answer for one that does not exist.
+        let find = |uid: u32| lookup.get_entity_for_id(uid).filter(|&other| sight.can_see(event.player, other));
         // Trace, approach, pickup and dash skills can move an actor without a 7021.
         if returns.get(event.player).is_ok_and(|scroll| scroll.town()) && !matches!(event.input, PerformAction::Stop) {
             if let Ok((Some(client), ..)) = actors.get(event.player) {
@@ -299,7 +357,7 @@ pub(crate) fn handle_action(
         // Read-only pre-check for Trace target (avoids borrowing two entities simultaneously)
         if let PerformAction::Do(DoActionType::Trace { target }) = &event.input {
             let target_entity = match target {
-                ActionTarget::Entity(uid) => lookup.get_entity_for_id(*uid),
+                ActionTarget::Entity(uid) => find(*uid),
                 _ => None,
             };
             let target_is_alive_player = target_entity.is_some_and(|ent| {
@@ -357,6 +415,35 @@ pub(crate) fn handle_action(
                     continue;
                 }
             }
+            if matches!(skill.group, 983 | 984) {
+                let Ok((Some(client), actor, _, _, Some(mut player), hp, _, status, ..)) =
+                    actors.get_mut(event.player) else { continue };
+                let self_cast = match target {
+                    ActionTarget::None => true,
+                    ActionTarget::Entity(id) => *id == 0 || *id == actor.unique_id,
+                    _ => false,
+                };
+                // Both instruments are instant, free, learned self casts in 1.696.
+                let eligible = learned && self_cast && !hp.is_dead() && !status.is_action_blocked()
+                    && skill.consumed_hp == 0 && skill.consumed_mp == 0
+                    && skill.timings.preparation_time == 0 && skill.timings.cast_time == 0;
+                if !eligible || positions.get(event.player).ok().zip(weapons.get(event.player).ok())
+                    .and_then(|(pos, bag)| pets.p0().call(event.player, *actor, &player, pos, bag, skill)).is_none()
+                {
+                    client.reject_action(PerformActionError::InvalidTarget);
+                    continue;
+                }
+                player.timers.cast(skill.group, skill.timings.cooldown, skill.timings.next_delay, time.elapsed());
+                client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+                let instance = match action_ids.next() { 0 => action_ids.next(), id => id };
+                collector.send_update(Update::update_all(event.player, PerformActionUpdate::Success {
+                    cast_type: SkillCastType::Buff, unknown: 0x30, skill_id: skill.ref_id,
+                    source: actor.unique_id, instance, unknown_4: 0, target: actor.unique_id,
+                    unknown_5: 1, kind: ActionType::None,
+                }));
+                finish(event.player, &collector);
+                continue;
+            }
             // Support skills bypass the attack goal. Enforce the same weapon
             // and shield requirements before starting a cooldown or charging MP.
             if let Err(error) = weapons.get(event.player)
@@ -378,7 +465,6 @@ pub(crate) fn handle_action(
                 let mut revive=None;
                 let mut friendly=None;
                 let mut approach=None;
-                let mut opponent=false;
                 if let Some(limit)=cap {
                     let Ok((Some(client),actor,..))=actors.get(event.player) else {continue};
                     let uid=match target {ActionTarget::Entity(uid) if *uid!=0=>*uid,_=>actor.unique_id};
@@ -386,7 +472,7 @@ pub(crate) fn handle_action(
                         client.reject_action(PerformActionError::InvalidTarget);continue;
                     };
                     if cast.group {cast.target=actor.unique_id;}
-                    cast.recipients=revival.candidates(event.player,lookup.get_entity_for_id(uid),cast.group)
+                    cast.recipients=revival.candidates(event.player,find(uid),cast.group)
                         .into_iter().filter(|&e|revival.valid(event.player,e,&cast,&positions,&navmesh)).collect();
                     if cast.recipients.is_empty(){client.reject_action(PerformActionError::InvalidTarget);continue;}
                     revive=Some(cast);
@@ -404,10 +490,10 @@ pub(crate) fn handle_action(
                         client.reject_action(PerformActionError::InvalidTarget);
                         continue;
                     }
-                    let main=if uid==actor.unique_id {Some(event.player)} else {lookup.get_entity_for_id(uid)};
+                    let main=if uid==actor.unique_id {Some(event.player)} else {find(uid)};
                     let Some(main)=main else {client.reject_action(PerformActionError::InvalidTarget);continue};
                     // A debuff for enemies only. Anything an ally may receive stays support.
-                    opponent=main!=event.player && skill.target.intersects(T::ENEMY_PLAYER)
+                    let opponent=main!=event.player && skill.target.intersects(T::ENEMY_PLAYER)
                         && !skill.target.intersects(T::ALLY|T::PARTY)
                         && kinds.get(main).is_ok_and(|(player,..)|player)
                         && may_attack(event.player,main,&kinds,&positions);
@@ -441,8 +527,9 @@ pub(crate) fn handle_action(
                     }
                 }
                 let mut result = ActionType::None;
+                let hiding = stealth::SightEffect::is_hiding(skill);
                 let (caster, resolved_target_uid) = {
-                    let Ok((Some(client), game_entity, mind, _, Some(_), mut health, mut mana, status, _, queue)) =
+                    let Ok((Some(client), game_entity, mind, _, Some(_), mut health, mut mana, mut status, _, queue)) =
                         actors.get_mut(event.player)
                     else {
                         continue;
@@ -452,10 +539,14 @@ pub(crate) fn handle_action(
                         continue;
                     }
                     if let ActionTarget::Entity(uid) = target {
-                        if *uid != 0 && *uid != game_entity.unique_id && lookup.get_entity_for_id(*uid).is_none() {
+                        if *uid != 0 && *uid != game_entity.unique_id && find(*uid).is_none() {
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         }
+                    }
+                    if hiding && pets.p1().forbid(event.player, &status) {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                        continue;
                     }
                     if health.current_health <= skill.consumed_hp {
                         client.reject_action(PerformActionError::InsufficientHP);
@@ -484,6 +575,9 @@ pub(crate) fn handle_action(
                         }
                         continue;
                     }
+                    if !hiding {
+                        stealth::end(event.player, &mut status, false, &collector);
+                    }
                     if let Some(mana) = mana.as_mut().filter(|_| skill.consumed_mp > 0) {
                         mana.spend(skill.consumed_mp);
                     }
@@ -511,7 +605,8 @@ pub(crate) fn handle_action(
                         }};
                     } else if !skill.is_grass_walk_speed_buff() {
                         if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
-                            stop_cast_movement(&mut mind, &mut queue, moving.contains(event.player));
+                            // Otherwise the next swing of a running attack would end hiding at once.
+                            stop_cast_movement(&mut mind, &mut queue, hiding || moving.contains(event.player));
                         }
                     }
                     let target_uid = match target {
@@ -527,18 +622,11 @@ pub(crate) fn handle_action(
                     id => id,
                 };
 
-                if friendly.is_none() && revive.is_none() && blink.is_none() {
-                    if let Some(e)=lookup.get_entity_for_id(resolved_target_uid) {
-                        if let Ok((_,victim,_,_,player,hp,_,mut status,..))=actors.get_mut(e) {
-                            if !hp.is_dead() && player.is_some()==opponent {
-                                if opponent {status.note_player_source(caster_uid);}
-                                roll_and_apply_debuffs(skill,None,caster_uid,&mut status);
-                                damage.write(debuff_threat(EntityReference(event.player, caster),
-                                    EntityReference(e, *victim), skill, instance));
-                            }
-                        }
-                    }
-                }
+                let curse = if friendly.is_none() && revive.is_none() && blink.is_none() {
+                    find(resolved_target_uid)
+                        .and_then(|e| actors.get(e).ok().map(|row| EntityReference(e, *row.1)))
+                        .map(|target| Curse { skill, caster: EntityReference(event.player, caster), target })
+                } else { None };
                 if let Ok((Some(client), _, _, _, Some(mut player), ..)) = actors.get_mut(event.player) {
                     player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
                     let delay = skill.timings.preparation_time.saturating_add(skill.timings.cast_time);
@@ -569,7 +657,20 @@ pub(crate) fn handle_action(
                                 effect:Support::Players(cast),due:time.elapsed()+Duration::from_millis(delay.into())});
                             continue;
                         }
-                        cast.release(event.player,&recipients,&mut actors,&action_ids,&collector,&mut pulses);
+                        if stealth::SightEffect::is_mark(skill) {
+                            marks.write(stealth::MarkAround { caster: event.player, skill });
+                        } else {
+                            cast.release(event.player,&recipients,&mut actors,&action_ids,&collector,&mut pulses);
+                        }
+                    }
+                    // The client keeps the pose of a wind-up until B071 (00A29A80).
+                    if let Some(curse)=curse {
+                        if delay>0 {
+                            pending.push(PendingBuff{actor:event.player,source:caster_uid,instance,
+                                effect:Support::Curse(curse),due:time.elapsed()+Duration::from_millis(delay.into())});
+                            continue;
+                        }
+                        curse.land(instance,&mut actors,&action_ids,&collector,&mut damage);
                     }
                     finish(event.player, &collector);
                 }
@@ -590,7 +691,7 @@ pub(crate) fn handle_action(
                             client.send(PerformActionResponse::Stop(PerformActionError::Completed));
                             continue;
                         }
-                        let Some(target) = lookup.get_entity_for_id(*unique_id) else {
+                        let Some(target) = find(*unique_id) else {
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
@@ -605,7 +706,7 @@ pub(crate) fn handle_action(
                 },
                 DoActionType::PickupItem { target } => match target {
                     ActionTarget::Entity(unique_id) => {
-                        let Some(target) = lookup.get_entity_for_id(*unique_id) else {
+                        let Some(target) = find(*unique_id) else {
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
@@ -622,7 +723,7 @@ pub(crate) fn handle_action(
                     }
                     match target {
                         ActionTarget::Entity(unique_id) => {
-                            let Some(target) = lookup.get_entity_for_id(*unique_id) else {
+                            let Some(target) = find(*unique_id) else {
                                 client.reject_action(PerformActionError::InvalidTarget);
                                 continue;
                             };

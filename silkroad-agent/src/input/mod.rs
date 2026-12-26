@@ -4,6 +4,8 @@ mod system;
 use crate::input::system::{handle_identity_information, handle_packet_inputs};
 use bevy::prelude::*;
 pub use events::PlayerInputEvent;
+#[cfg(test)]
+pub(crate) use system::handle_packet_inputs as read_packets;
 use silkroad_protocol::auth::AuthRequest;
 use silkroad_protocol::character::{CharacterJoinRequest, CharacterListRequest, FinishLoading, MacroRequest};
 use silkroad_protocol::chat::ChatMessage;

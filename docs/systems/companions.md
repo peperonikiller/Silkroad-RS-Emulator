@@ -52,6 +52,7 @@ Transports add these:
 | --- | --- | --- | --- | --- |
 | 3015 | update | A transport has owner name, owner job u8, a state u8, owner u32 and the event u8. We send state 0 | Read | 00754C80, spawn codec tests |
 | 30C8 | update | Pet u32, model u32, HP u32, max HP u32, bag size u8, bag, u32. No settings, name or scroll slot | Read | 00DD4840 |
+| 30E3 | server | Count u8 followed by that many pairs of item ID u32 and gold per unit u32, little endian | Replaces matching prices in the client cache | 00DC3430, 00CCC3A0 |
 | 7034 `13` | request | Buy goods: pet u32, tab u8, shop slot u8, count u16, NPC u32 | Read | 00DAC660 |
 | B034 `13` | reply | Pet u32, tab u8, shop slot u8, count u16, number of slots u8, the slots, then one rent record for each slot | Read. The client writes the count into the slot, so it is the final count | 01063120 |
 | 7034 `14` | request | Sell goods: pet u32, slot u8, count u16, NPC u32 | Read | 00DAC660 |
@@ -98,7 +99,7 @@ More about kits, cures and states:
 - A used scroll cannot be dropped, sold, stored or traded. This also holds while the switch is off. Mail and gift storage only hand out new items. **Every new system that moves items out of a bag must call `companions::is_used_scroll`.**
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
 - A player whose status blocks actions, for example a stunned one, cannot summon.
-- A player has one pet of each kind in the world. On logout the world object leaves, but the server remembers the active scroll in `character_pets.summoned`. Apply migration `20261229000030_pet_resume.sql` before restarting the agent. Existing rows start dismissed. On login the agent checks the scroll again once loading finishes and restores each eligible pet or job transport through the usual 3040, 30C8 and 3015 messages. No item use or timer extension occurs. Dismissal, death, destruction and expiry clear the flag. Expired bags still require manual retrieval. Riding horses are separate. It follows through a teleport and gets a new world ID.
+- A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
 - If a pet owner dies, the pet stays. Bag and pickup requests are refused until the owner is alive. Pickup pets cannot be hurt.
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
@@ -109,19 +110,94 @@ More about kits, cures and states:
 
 ## Rules for transports
 
-- The scrolls 43087 to 43101 and the goods 43102 to 43126 are in the shop lists of the trade merchants. The client places none of these merchants, so the server does, see [jobs](jobs.md). Older transport scrolls of another item type stay unhandled.
+- The scrolls 43087 to 43101 and the active goods 43102 to 43113 and 43115 to 43126 are in the shop lists of the trade merchants. The server maps existing NPCs to their specialty catalogs, see [jobs](jobs.md). Older transport scrolls of another item type stay unhandled.
 - A player needs the outfit of a hunter or thief. A thief cannot summon in a town. The level on a scroll is a job level (requirement type 6, used by these scrolls only). The donkey, the lizard and the behemoth have none. The job level grows with sold goods, see [jobs](jobs.md).
-- One transport at a time. It walks behind its owner. Riding it is refused.
+- One transport at a time. With riding-horses enabled, the owner can board a live transport within 5 m (local rule). It uses its own speed and keeps its world ID, health and cargo. Dismount before releasing it. While unmounted it follows its owner. For an observer crossing the visibility boundary, unlink the rider before either despawn. On re-entry send both spawns before linking the rider. Test both directions with the observer stationary.
 - Goods exist only in a transport. The merchant must sell goods to buy any. The price comes from the shop list of the server, the outfit is checked again, and goods, wallet and answer belong to one transaction.
 - Goods can be moved and split inside the transport. They cannot be taken out, dropped, stored or exchanged. They fall to the ground only when the transport is destroyed.
 - The outfit cannot be changed while a transport is out. If it is gone for another reason, the transport leaves.
-- Return scrolls, reverse scrolls and gates are refused while a transport is out or while any stored transport carries goods. Stored goods hold nobody back who has no job, or while the switch `jobs` is off. A return after death is allowed, and the transport follows.
+- Return scrolls, reverse scrolls and the gates of towns are refused while a transport is out or while any stored transport carries goods. Stored goods hold nobody back who has no job, or while the switch `jobs` is off. A return after death is allowed, and the transport follows. So does a ferry, an airship or a tunnel, see [caves](caves.md#why-a-building-refuses).
 - A return scroll or recall that is still counting down ends when a transport appears.
 - A guild recall is refused with a transport or stored goods.
 - Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
 - Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are lost only with a destroyed transport. On the death of the owner the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
 - Only the robbery between jobs can hurt a transport, see [jobs](jobs.md). With `job_robbery = false` nothing can. Then thieves trade at the normal merchants.
 - With `pet_extras` on a kit heals a transport that was hit. At full health it is refused with `187A`. States never stay on a transport, so there is nothing to cure. It starts with full health each time it is called.
+
+## Specialty prices
+
+REA and Ghidra identified the same x86 1.696 executable (SHA-256 prefix 52118aaf07587785).
+The handler at 00DC3430 updates a map by item ID through 00CCC3A0. Lookup at 00CC8DF0
+checks for specialty goods and uses the item resale field at +A8 on a miss. The item
+parser at 0072D940 reads that field after the purchase price and four cost fields.
+The sale dialog at 00CA5490 applies 00D1E3F0 to the unit quote, then multiplies by
+the selected count. It subtracts purchase cost times count to display the difference.
+For an effective tax rate r the sale adjustment subtracts trunc(float32(price) *
+(float32(r) / 100)) per unit. The current fortress catalog assigns zero tax to
+these shops. The client never sends an amount of gold with a cargo sale.
+
+### Buying in the 1.696 client
+
+With a trade animal summoned, Ctrl + left-click a specialty good in the shop.
+The 00C893D0 path passes shop 0x0F and transport bag 0x7A to 00881020.
+In this executable 0087FE90 clears the request field at +0x24. The buy
+branch at 00882DE2 leaves it clear, and 008767A8 serializes it before the
+shop fields. This is a static trace. Confirm the live request on a retest.
+
+Only for 7034/13, a zero ID selects the sender's visible, intact trade
+animal. A nonzero ID must still match the sender's animal. Normal shop,
+outfit, distance, stock, payment and capacity checks apply. On success
+B034/13 has the animal's actual world ID and the slot's new total. An
+ordinary bag purchase cannot load goods. Sales still require an explicit ID.
+
+### Selling in the 1.696 client
+
+Dropping a transport item on the shop triggers UIIT_MSG_COSPETERR_CANT_TRADE_SHOP
+locally (00CC5FF0 and 00CC9A70 check slot parent 0x7A). A warning here does
+not imply a rejected server request.
+
+For a quick sale, keep both the shop and the transport bag open. Hold Ctrl and
+left-click the stack in the transport bag. Expect an immediate full-stack sale.
+00C893D0 checks GetKeyState(VK_CONTROL), the open-shop flag (0088C830), slot
+parent 0x7A and the open cargo inventory. At 00C8A79B it calls 00881020 with
+source 0x7A, slot page * 28 + index, destination 0x0F and the stack count.
+That branch requires a transport (kind 2) and emits 7034 operation 0x14.
+The quick path does not call the single-item price dialog. Its entry point
+00AD1060 calls 00CA5490 but no active caller of 00AD1060 was found.
+
+Transport control 35 is labeled Sell All. 00ACFFB0 requests confirmation and
+00AD0660 starts 00AD1D50, which sells one occupied slot at a time and continues
+after the reply at 00DB1CCB. The installed resource gives the control a zero-size
+rectangle. Visibility in this build is unconfirmed. Avoid using it to preview a price.
+
+### Local estimates
+
+The server chooses the destination from the validated NPC and outfit. After successful
+shop dialogue it sends all 28 item quotes, including local goods, to overwrite old
+prices. Checkout uses the same table. No dynamic stock, time adjustments or new taxes.
+These estimates are local balance choices, pending an official server reference.
+The [Tianlu community guide](https://tianlusro.com/learn/trader) uses a similar
+10,000-gold economy. We rounded its example routes to hundreds and picked values
+inside its other bands, assuming equal prices in both directions. The older
+[383-gold economy](https://srocodex.com/mechanics/jobs) uses different goods prices.
+
+Gold per unit, with purchase towns in rows and sale towns in columns.
+
+| From | Jangan | Donwhang | Hotan | Samarkand | Constantinople | Alexandria | Arabia |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Jangan | 5000 | 12400 | 12800 | 20700 | 34400 | 20700 | 32300 |
+| Donwhang | 12400 | 5000 | 11600 | 18600 | 31400 | 18600 | 29400 |
+| Hotan | 12800 | 11600 | 5000 | 13500 | 27000 | 13500 | 25400 |
+| Samarkand | 20700 | 18600 | 13500 | 5000 | 15900 | 5000 | 15000 |
+| Constantinople | 34400 | 31400 | 27000 | 15900 | 5000 | 15900 | 14500 |
+| Alexandria | 20700 | 18600 | 13500 | 5000 | 15900 | 5000 | 15000 |
+| Arabia | 32300 | 29400 | 25400 | 15000 | 14500 | 15000 | 5000 |
+
+Media's refmappingshopgroup.txt links both CA and SD merchant groups to
+STORE_SD_SPECIALTY. Both offer items 43115 through 43118. The four nominal
+CA items (43114 and 43151 through 43153) have definitions but are absent from
+these offers. Either shop buys back its own goods at 5000 with no escort XP.
+Paying a route premium between them would allow immediate resale at a profit.
 
 ## Rules for attack pets
 
@@ -168,7 +244,7 @@ With `pet_extras` on, these are added:
 | Cost of a death | The revival item only. The client has a text for lost pet experience, but no amount |
 | Strength of a cure | It ends states up to a level equal to its points |
 | Dismissal during a fight | Allowed. The client has a text (`18A7`) that the original may have refused it |
-| Price of goods | 10000 to buy and 5000 to sell, everywhere. Both come from the item data. A trade therefore only costs gold until price rules exist |
+| Price of goods | 10000 to buy. The local server estimates intercity sale prices. Local goods and the thief fence retain 5000 per unit. See [specialty prices](#specialty-prices) |
 | Count in one purchase | One stack, into one slot |
 
 ## Not built
@@ -181,7 +257,6 @@ With `pet_extras` on, these are added:
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. REA finds no caller of the sender 00893BD0, so it is never sent |
 | 715F | Not a pet request, see below |
 | 758A, 758B, 7591 | Not pet requests either, see [item-exchange](item-exchange.md) |
-| 30E3 | It may carry changing prices of goods. It is not read, so prices are fixed |
 
 ### 715F
 
@@ -214,7 +289,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 3. Name the pet. Change the pickup options and close the window. Dismiss, summon again and check both.
 4. Move a stack into the pet, split it there, take it back and drop one item from the pet.
 5. Kill monsters alone and in a party with item sharing. Check items, gold and a drop that belongs to someone else.
-6. Teleport with the pet out. Log out with items in it. Log in without using a scroll and check for one pet, one window, unchanged contents and the original expiry. Repeat with a wolf out too. Dismiss only one and reconnect again. Check both the owner and an observer.
+6. Teleport with the pet out. Log out with items in it, log in and summon it.
 7. Try to sell, drop, store and trade the used scroll. All must fail.
 8. Use the time extension on the scroll while the pet is out and while it is away.
 
@@ -223,7 +298,7 @@ For transports the switch `jobs` must be on too, which is the default:
 1. Buy a donkey scroll from a trade merchant. Check that the client shows it correctly before a new login. This is the least certain step.
 2. Wear a hunter outfit and use the scroll. The transport appears and follows. A second player sees the alias.
 3. Buy 5 goods, then 10 of the same kind. The slot shows 15 and the gold is right. Split the stack.
-4. Try a return scroll, a gate and taking off the outfit. All must fail.
+4. Try a return scroll, a town gate and taking off the outfit. All must fail. Then take a ferry with the donkey. Both arrive.
 5. Dismiss the transport and try the return scroll again. It must still fail.
 6. Walk to another trade merchant, summon and sell. Log in again and compare goods and gold.
 
@@ -231,7 +306,7 @@ For attack pets:
 
 1. Use the flute at level 5 or higher. The window shows level 1, no experience and a full stomach.
 2. Select a monster and order an attack. Check the attack and damage numbers, then let the monster retaliate against the engaged wolf. Compare both health bars.
-3. Kill a nearby monster before the wolf can attack. Check the pet XP bar, then repeat with a wolf attack. On level-up check the new model and remaining XP. After relogging, verify automatic return with the same model and XP.
+3. Kill a nearby monster before the wolf can attack. Check the pet XP bar, then repeat with a wolf attack. On level-up check the new model and remaining XP. After relogging, summon again to verify persistence.
 4. Order the pet back during a fight. Order an attack on another player and in a town. Both must fail.
 5. Below 99% satiety, feed it. Heal a wounded wolf. Reconnect and compare HP, level, experience, hunger and supply counts.
 6. Let an engaged monster kill the wolf. Check the player is alive and the scroll stays dead after reconnect. Confirm summoning fails. Use a revival item on that scroll, check one item was spent, summon and reconnect. A second revival on the living pet must leave the stack unchanged.

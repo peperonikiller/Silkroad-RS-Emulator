@@ -1,7 +1,12 @@
 use crate::comp::exp::{Leveled, SP};
 use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::net::Client;
-use crate::comp::player::CharacterRace;
+use crate::comp::player::{CharacterRace, Player};
+use crate::game::jobs::{job_type, Career};
+use silkroad_data::skilldata::SkillParam;
+use silkroad_protocol::world::JobType;
+
+const JOB_MASTERY: u32 = 1000;
 use crate::comp::skill::SkillBook;
 use crate::config::GameConfig;
 use crate::input::PlayerInputEvent;
@@ -41,7 +46,7 @@ pub(crate) fn handle_mastery_levelup(
         if !valid_step(current_level, mastery_levelup.amount, level.current_level())
             || !matches!(
                 (race.inner(), mastery_levelup.mastery),
-                (Race::Chinese, 257..=259 | 276 | 277) | (Race::European, 513..=518) | (_, 1000)
+                (Race::Chinese, 257..=259 | 276 | 277) | (Race::European, 513..=518)
             )
         {
             client.send(LevelUpMasteryResponse::Failure(LevelUpMasteryError::MasteryMaxLevel));
@@ -76,6 +81,8 @@ pub(crate) fn handle_mastery_levelup(
 }
 
 pub(crate) fn learn_skill(
+    config: Res<GameConfig>,
+    careers: Query<(&Player, &Career)>,
     mut query: Query<(&Client, &MasteryKnowledge, &mut SkillBook, &CharacterRace, &mut SP, Has<ProgressHold>)>,
     mut reader: MessageReader<PlayerInputEvent<LearnSkill>>,
 ) {
@@ -106,18 +113,29 @@ pub(crate) fn learn_skill(
             continue;
         }
 
-        if let Some(mastery_id) = &skill.mastery {
-            let mastery_id = mastery_id.get();
-            let Some(mastery_level) = mastery_knowledge.level_of(mastery_id as u32) else {
-                client.send(LearnSkillResponse::Failure(LevelUpMasteryError::InsufficientSP)); // TODO
-                continue;
+        // Job Skills is a view of career progression. There is no spendable
+        // mastery row for it. The required job level is in the jobs parameter.
+        if let Some(mastery) = skill.mastery {
+            let id = u32::from(mastery.get());
+            let eligible = if id == JOB_MASTERY {
+                let required = skill.params.iter().find_map(|param| match param {
+                    SkillParam::Extension { tag, values } if tag == "jobs" => values.first().copied(),
+                    _ => None,
+                });
+                let level = careers.get(event.player).ok()
+                    .filter(|(player, _)| config.systems.jobs && job_type(player.user.job) != JobType::None)
+                    .map(|(_, career)| u32::from(career.level()));
+                let allowed = matches!((level, required), (Some(have), Some(need)) if need > 0 && have >= need);
+                info!(skill = learn.0, ?level, ?required, allowed, "70A1 job skill level check");
+                allowed
+            } else {
+                mastery_knowledge.level_of(id).is_some_and(|level| {
+                    skill.mastery_level.is_none_or(|need| level >= need.get())
+                })
             };
-
-            if let Some(required_level) = &skill.mastery_level {
-                if required_level.get() > mastery_level {
-                    client.send(LearnSkillResponse::Failure(LevelUpMasteryError::InsufficientSP)); // TODO
-                    continue;
-                }
+            if !eligible {
+                client.send(LearnSkillResponse::Failure(LevelUpMasteryError::InsufficientSP));
+                continue;
             }
         }
 
@@ -126,7 +144,9 @@ pub(crate) fn learn_skill(
             continue;
         }
 
-        sp.spend(skill.sp);
+        if skill.sp > 0 {
+            sp.spend(skill.sp);
+        }
         skill_book.learn_skill(skill);
         client.send(LearnSkillResponse::Success(learn.0));
     }

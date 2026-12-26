@@ -118,6 +118,41 @@ fn collector(app: &mut App, uid: u32, place: Position) -> Entity {
     )).id()
 }
 
+#[test]
+fn the_others_read_who_got_a_shared_item() {
+    use crate::chat::fixture::received;
+    use silkroad_protocol::party::{LootAmount, PartyLoot};
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = ground(&runtime);
+    let members = [1, 2, 3, 4].map(|uid| collector(&mut app, uid, copy(1)));
+    let peers = members.map(|member| {
+        let (connection, peer) = Connection::detached();
+        app.world_mut().entity_mut(member).insert(Client(connection));
+        peer
+    });
+    // The third one is loading and the fourth one is in no party.
+    app.world_mut().get_mut::<Player>(members[2]).unwrap().character.state = silkroad_game_base::SpawningState::Loading;
+    app.insert_resource(Parties::for_test(&members[..3], 2));
+    let party = app.world().resource::<Parties>().loot_party(members[0]);
+    let heard = || peers.each_ref().map(received::<PartyLoot>);
+    // Whoever picks it up, the others hear who got it.
+    for turn in [1, 2] {
+        let drop = drop_item(&mut app, party);
+        let item = app.world().get::<Drop>(drop).unwrap().item;
+        let amount = if item.reference.common.type_id.1 == 3 { LootAmount::Stack(3) } else { LootAmount::Single };
+        pick_up(&mut app, members[0], drop);
+        let loot = PartyLoot { member: turn, item: item.reference.common.ref_id, amount };
+        let mut expected = [vec![], vec![], vec![], vec![]];
+        expected[2 - turn as usize] = vec![loot];
+        assert_eq!(heard(), expected);
+        app.world_mut().entity_mut(members[0]).remove::<PickingUp>();
+    }
+    // An item of the killer alone is nobody else's business.
+    let drop = drop_item(&mut app, None);
+    pick_up(&mut app, members[0], drop);
+    assert!(heard().iter().all(Vec::is_empty));
+}
+
 fn pick_up(app: &mut App, player: Entity, target: Entity) {
     app.world_mut().entity_mut(player).insert(PickingUp::new(PickupParameter { target }));
     app.update();

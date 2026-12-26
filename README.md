@@ -72,6 +72,10 @@ Accounts can check in once per UTC day. Every other Monday at 00:00 UTC a new 14
 
 The iSRO 1.696 calendar uses the event ID from character spawn to ask for the available choices. The shared packet still calls this field `page` for compatibility. See [attendance behavior and verification](docs/attendance.md) for the packet sequence and test procedure.
 
+## Item Chest
+
+An Item Chest claim needs enough free backpack slots for the entire reward. Each piece of equipment takes one slot. Stackable items split at the item's stack limit. For example, a reward of 33 swords stays available with 32 free slots. Free one more slot and claim again to receive all 33 together.
+
 ## Auto-Skills and Auto-Hunt
 
 The agent already saves both settings sections and stops active hunting in town. The shared protocol now exposes ordered skill lists, gear assignments and hunting options to the Rust client. See the [automation contract and test plan](docs/automation.md) for packet details, remaining gaps and cross-client checks.
