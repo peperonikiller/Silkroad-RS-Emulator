@@ -1,0 +1,297 @@
+"use strict";
+const $=id=>document.getElementById(id),main=$("main");
+const e=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=v=>v==null?"—":/^-?\d+$/.test(v)?BigInt(v).toLocaleString("en-US"):e(v);
+const when=v=>new Date(v).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+
+let user,mail,local,sequence=0,toastTimer;
+function toast(text){
+    $("toast").textContent=text;$("toast").hidden=false;clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>$("toast").hidden=true,5200);
+}
+async function api(path,body){
+    const response=await fetch("/community/"+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},
+        mode:"same-origin",referrerPolicy:"same-origin",redirect:"error",body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(26000)});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||"Request failed.");
+    return data;
+}
+const btn=(title,target,primary=false)=>`<a class="btn ${primary?"":"outline"}" href="${e(target)}">${e(title)}</a>`;
+const link=(title,target)=>`<a class="link" href="${e(target)}">${e(title)}</a>`;
+const heading=(name,sub,right="")=>`<section class="page"><div class="eyebrow">${e(sub)}</div><div class="spread"><h1>${e(name)}</h1>${right}</div></section>`;
+const form=(action,fields,title,extra="")=>`<form method="post" data-action="${action}">${fields}<div class="error" role="alert"></div><button>${e(title)}</button>${extra}</form>`;
+const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`;
+const input=(label,name,type="text",attrs="",hint="")=>`<label>${e(label)}<input type="${type}" name="${name}" required ${attrs}>${hint?`<small>${e(hint)}</small>`:""}</label>`;
+const pass=(name="password",current=false)=>input(current?"Current password":"Password",name,"password",current?'autocomplete="current-password" maxlength="72"':'autocomplete="new-password" minlength="8" maxlength="32" pattern="[!-~]{8,32}"',current?"":"8–32 visible letters, numbers or symbols. No spaces.");
+const emailBox=input("Email address","email","email",'autocomplete="email" maxlength="254"');
+const postBox=`<label>Message<textarea name="body" maxlength="4000" required rows="5"></textarea></label>`;
+function access(page){
+    $("access").innerHTML=user?`${user.admin?btn("Admin portal","/admin"):""}${btn("Account","#account")}<button class="quiet" data-op="logout">Sign out</button>`:
+        `<a href="#login" class="btn quiet">Sign in</a>${btn("Join now","#signup",true)}`;
+    for(const a of document.querySelectorAll("nav a"))a.classList.toggle("current",a.hash==="#"+(["topic","new"].includes(page)?"forum":page));
+}
+function badge(s){
+    return `<span class="pill ${s.online?"":"down"}"><i class="dot"></i>${s.online?"Online":"Offline"}</span>`;
+}
+const metrics=s=>`<section class="metrics" id="metrics">
+<div><small>Rusty · Game server</small><strong>${badge(s)}</strong></div>
+<div><small>Players online</small><strong>${num(s.players)}</strong></div>
+<div><small>Characters</small><strong>${num(s.characters)}</strong></div>
+<div><small>Level cap</small><strong>${num(s.cap)}</strong></div></section>`;
+const boards={general:"General",parties:"Party finder",trading:"Marketplace",help:"Help & guides",news:"News",staff:"Staff room"};
+const face=v=>v.model?`<img class="face" loading="lazy" alt="" src="/community/portrait?id=${Number(v.model)}">`:"";
+const player=v=>user&&v.character?link(v.author||v.name,"#player/"+v.character):e(v.author||v.name);
+const crest=v=>[v.union_crest,v.crest].filter(Boolean).map(id=>`<canvas width="16" height="16" aria-hidden="true" data-crest="${Number(id)}"></canvas>`).join("");
+const guild=v=>v.guild?`<span class="guild">${crest(v)}${user?link(v.guild,"#guild/"+v.guild_id):e(v.guild)}</span>`:"";
+let colors;
+function palette(){
+    return colors??=api("portrait?id=palette").catch(err=>{colors=null;throw err});
+}
+function drawBadge(canvas,pixels,table){
+    const ctx=canvas.getContext("2d"),im=ctx.createImageData(16,16);
+    pixels.forEach((p,i)=>im.data.set([...table.slice(3*p,3*p+3),255],4*(i^240)));
+    ctx.putImageData(im,0,0);
+}
+function badges(){
+    const icons=new Map();
+    for(const canvas of main.querySelectorAll("canvas[data-crest]")){
+        const id=canvas.dataset.crest;
+        if(!icons.has(id))icons.set(id,Promise.all([api("badge?id="+id),palette()]));
+        icons.get(id).then(([p,c])=>drawBadge(canvas,p,c)).catch(()=>{canvas.hidden=true});
+    }
+}
+const author=v=>`<div class="byline">${face(v)}<div><strong>${player(v)}</strong>${guild(v)}</div></div>`;
+function ranked(rows,kind="level"){
+    return rows.map((r,i)=>`<div class="line"><span class="rank ${i<3?"top":""}">${String(i+1).padStart(2,"0")}</span>
+      <div class="grow">${kind==="guilds"?guild(r):author(r)}<small>${kind==="guilds"?num(r.members)+" members · "+num(r.points)+" GP":e(r.motto||"")}</small></div>
+      <span class="badge">${kind==="jobs"?"Job ":""}Lv. ${num(r.rank_level??r.level)}</span></div>`).join("")||'<p class="empty">No entries yet.</p>';
+}
+function discussions(rows){
+    return rows.map(t=>`<div class="line">${face(t)}<div class="grow"><strong>${link((t.pinned?"Pinned · ":"")+t.title,"#topic/"+t.id)}</strong>
+       <small>${e(boards[t.board])} · ${player(t)} · ${when(t.bumped)}</small></div><span class="badge">${t.locked?"Closed":num(t.replies)+(t.replies===1?" reply":" replies")}</span></div>`).join("")||
+        '<p class="empty">No discussions here yet.</p>';
+}
+function newsFeed(news){
+    return `<section class="card news"><div class="spread"><h2>News</h2>${user?.admin?btn("Publish news","#new/news"):""}${link("Archive ↗","#forum/news")}</div>
+    ${news.map(t=>`<article><div class="date"><b>${new Date(t.created).getDate()}</b>${new Date(t.created).toLocaleString("en-US",{month:"short"})}</div>
+        <div class="grow"><h3>${link(t.title,"#topic/"+t.id)}</h3><p class="post">${e(t.excerpt)}${t.excerpt.length===400?"…":""}</p>
+        <small>${player(t)} · ${link("Read more · "+num(t.replies)+" comments","#topic/"+t.id)}</small></div></article>`).join("")||'<p>Server updates will appear here.</p>'}</section>`;
+}
+async function profilePage(id,page=0){
+    page=Number(page)||0;
+    const v=await api("player?id="+Number(id)+"&page="+page);
+    return `<section class="compact">${heading(v.name,"Player profile",face(v))}<div class="card">${guild(v)}
+    <p>Level ${num(v.level)} · ${e(v.race)}</p><p>${e(v.motto)}</p></div><h2>Post history</h2>
+    ${v.history.slice(0,20).map(t=>`<article class="card"><small>${when(t.created)} · ${e(boards[t.board])}</small><h3>${link((t.reply?"Re · ":"")+t.title,"#topic/"+t.id)}</h3><p class="post">${e(t.excerpt)}</p></article>`).join("")||"<p>No public posts yet.</p>"}
+    ${pager("#player/"+v.character,page,v.history.length>20)}</section>`;
+}
+function crestForm(g,union){
+    const n=union?g.union_crest:g.crest,level=union?5:4,item=(union?9270:9268)+(n?1:0);
+    const kind=union?"Union":"Guild",title=(n?"Delete ":"Register ")+kind.toLowerCase()+" icon";
+    return `<article class="card"><h3>${kind} icon</h3>
+       ${!n&&g.level<level?"Requires guild level "+level+".":!g.master.scrolls?.includes(item)?"Requires "+kind.toLowerCase()+" icon "+(n?"deletion":"registration")+" scroll ("+item+") in your inventory.":
+       form("crest",hidden("guild",g.guild_id)+hidden("character",g.master.id)+hidden("alliance",union)+hidden("expected",n||0)+
+       (n?"":'<label>16 × 16 image<input type="file" required name="image" accept="image/png,image/bmp"><canvas width="16" height="16" class="preview"></canvas></label>')+
+       `<p>Log out of the game first. This uses one scroll (${item}).</p>`,title)}</article>`;
+}
+async function guildPage(id){
+    const g=await api("guild?id="+Number(id));
+    return `<section class="compact"><div class="eyebrow">Guild · Level ${num(g.level)} · ${num(g.points)} GP</div>
+       <h1>${crest(g)} ${e(g.guild)}</h1>
+       ${g.allies.length?`<article class="card"><h2>Union</h2>${g.allies.map(v=>guild(v)+(v.guild_id===g.leader?" · Leader":"")).join(" &nbsp; ")}</article>`:""}
+       ${g.master?crestForm(g,false)+(g.leader===g.guild_id&&g.allies.length>1?crestForm(g,true):""):""}
+       <article class="card"><h2>Members</h2>${g.members.map(v=>`<div class="line">${face(v)}<strong class="grow">${player(v)}</strong>${v.grade===3?"Master":e(v.title||"")}<span class="badge">Lv. ${v.level}</span></div>`).join("")}</article></section>`;
+}
+async function home(){
+    const {stats:s,topics,ranks,news}=await api("home");
+    return `<section class="hero"><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1>Rusty<span>Road</span></h1>
+    <p>Gather a party in Jangan, escort a caravan across the desert, or take your chances in Pharaoh’s Tomb.</p>
+    <div class="buttons">${user?btn("My characters","#account",true):btn("Create account","#signup",true)}${btn("Visit the forum","#forum")}</div>
+    </div></section>${metrics(s)}${newsFeed(news)}
+    <section class="columns"><article class="card"><div class="spread"><h2>Latest discussions</h2>${link("All topics ↗","#forum")}</div>${discussions(topics)}</article>
+    <article class="card"><div class="spread"><h2>Top players</h2>${link("Leaderboards ↗","#rankings")}</div>${ranked(ranks)}</article></section>`;
+}
+const details=pairs=>`<div class="details">${pairs.map(([k,v])=>`<div><small>${e(k)}</small><strong>${v}</strong></div>`).join("")}</div>`;
+async function stats(){
+    const s=await api("stats");
+    const chart=(title,pairs)=>`<article class="card"><h2>${title}</h2>${pairs.map(([k,n])=>`<div class="spread"><span>${k}</span><b>${num(n)}</b></div><progress aria-label="${k}" value="${Number(n)||0}" max="${s.characters||1}"></progress>`).join("")}</article>`;
+    return heading("Server statistics","Rusty · Live status")+metrics(s)+`<div class="tiles">
+    ${chart("Character levels",[["1–29",s.starting],["30–59",s.growing],["60–89",s.advanced],["90+",s.veteran]])}
+    ${chart("Origins",[["Chinese",s.chinese],["European",s.european]])}
+    <article class="card"><h2>World details</h2>${details([["Guilds",num(s.guilds)],["Loaded regions",num(s.regions)],["XP rate",num(s.xp)+"×"],["SP rate",num(s.sp)+"×"],["Loot rate",num(s.loot)+"×"],["Logged out in 7 days",num(s.recent)]])}</article></div>`;
+}
+const tabs=(choices,active,path)=>`<div class="tabs">${Object.entries(choices).map(([key,value])=>btn(value,"#"+path+"/"+key,active===key)).join("")}</div>`;
+async function rankings(kind="level"){
+    if(!["level","guilds","jobs"].includes(kind))kind="level";
+    return heading("Leaderboards","Rusty · Top 50")+tabs({level:"Characters",jobs:"Job levels",guilds:"Guilds"},kind,"rankings")+
+        `<section class="card">${ranked(await api("ranks?kind="+kind),kind)}</section>`;
+}
+const pager=(path,p,next)=>`<div class="spread panelgap">${p?btn("← Previous",path+"/"+(p-1)):""}${next?btn("Next →",path+"/"+(p+1)):""}</div>`;
+async function forum(board="all",page=0){
+    if(!Object.hasOwn(boards,board)||(!user?.admin&&board==="staff"))board="all";page=Number(page)||0;
+    const rows=await api("topics?board="+board+"&page="+page);
+    return heading("Community forum","RustyRoad",(!user?.admin&&board==="news"?"":btn(user?"New topic":"Sign in to post",user?"#new/"+(board==="all"?"general":board):"#login",true)))+
+        tabs({all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))},board,"forum")+`<div class="card">${discussions(rows.slice(0,20))}</div>`+pager("#forum/"+board,page,rows.length>20);
+}
+function editor(board="general"){
+    return heading(board==="news"?"Publish news":"New topic","Community forum",link("← Forum","#forum"))+`<section class="card compact">${form("thread",
+        `<label>Board<select name="board">${Object.entries(boards).filter(([k])=>user?.admin||!["staff","news"].includes(k)).map(([k,t])=>`<option value="${k}" ${board===k?"selected":""}>${t}</option>`).join("")}</select></label>`+
+        input("Topic title","title","text",'minlength="3" maxlength="96"')+postBox,"Publish topic")}</section>`;
+}
+async function topic(id,page=0){
+    page=Number(page)||0;
+    const t=await api("topic?id="+Number(id)+"&page="+page);
+    const mod=(action,label,n)=>user?.admin?`<button class="outline" data-op="${action}" data-id="${n}">${label}</button>`:"";
+    const content=(v,ops)=>`<div class="spread">${author(v)}<small>${when(v.created)}</small>${ops}</div><p class="post">${e(v.body)}</p>`;
+    return `<section class="compact">${link("← "+boards[t.board],"#forum/"+t.board)}<article class="card panelgap"><h1 class="post">${e(t.title)}</h1>
+        ${content(t,mod(t.locked?"unlock":"lock",t.locked?"Unlock":"Lock",t.id)+mod("hide","Hide topic",t.id))}
+        ${t.replies.slice(0,20).map(r=>`<div class="comment">${content(r,mod("remove","Hide reply",r.id))}</div>`).join("")}
+        ${pager("#topic/"+t.id,page,t.replies.length>20)}
+        ${t.locked?"This discussion is closed.":user?form("reply",hidden("id",t.id)+postBox,"Add reply"):link("Sign in to reply","#login")}</article></section>`;
+}
+function auth(page,token){
+    const setup=page==="signup",linking=page==="link";
+    const options={
+        signup:["Create account",emailBox+input("Game login","login","text",'autocomplete="username" pattern="[A-Za-z0-9_]{3,16}"',"3–16 letters, numbers or underscores.")+pass(),"Create account",link("Already playing? Link your game account","#link")],
+        link:["Link game account",emailBox+input("Existing game login","login","text",'autocomplete="username"')+pass("password",true),"Link account",link("Sign in with email","#login")],
+        login:["Welcome back",emailBox+input("Password","password","password",'autocomplete="current-password"'),"Sign in",`<div class="spread">${link("Create account","#signup")}${mail?link("Forgot password?","#forgot"):""}</div>${link("Link an existing game account","#link")}`],
+        forgot:["Recover password",emailBox,"Send reset link",link("Back to sign in","#login")],
+        reset:["Reset password",hidden("token",token)+pass(),"Update both passwords",""],
+        verify:["Confirm email",hidden("token",token),"Confirm email",""]
+    };
+    const [title,fields,submit,after]=options[page];
+    return `<section class="auth"><aside class="authart"><div><div class="eyebrow">RustyRoad</div><h2>One account. Two ways in.</h2><p>Use your email here and your game login in the client. Both share one password.</p></div></aside>${form(page,
+        `<h1>${title}</h1>${setup||linking||page==="reset"?"<p>Your email signs you in here. Your game login and the same password work in the client.</p>":""}${linking?"<p>Use the email on file. If none is set, enter the address you want to link.</p>":""}`+fields,submit,after)}</section>`;
+}
+function character(c){
+    return `<article class="card"><div class="spread"><h2>${e(c.name)}</h2><span class="badge">Lv. ${num(c.level)}</span></div>
+    <p>${e(c.race)} · ${guild(c)||"No guild"}${c.job_level?" · Job Lv. "+num(c.job_level):""}</p>
+    ${details([["Gold",num(c.gold)],["Skill points",num(c.sp)],["HP",num(c.current_hp)],["MP",num(c.current_mp)],["Strength",num(c.strength)],["Intelligence",num(c.intelligence)],["Stat points",num(c.stat_points)],["Experience",num(c.exp)],["Bag slots used",num(c.slots)],["Pets",num(c.pets)]])}
+    <details><summary>Equipped gear (${c.gear?.length||0})</summary>${(c.gear||[]).map(v=>`<div class="line">${e(v.name)} ${v.plus?"+"+num(v.plus):""}</div>`).join("")||"Nothing equipped."}</details>
+    <div class="panelgap">${form("profile",hidden("id",c.id)+`<label>Leaderboard motto<input name="motto" value="${e(c.motto)}" maxlength="100" placeholder="Optional public message"></label>
+    <label><input name="listed" type="checkbox" ${c.listed?"checked":""}>Show on leaderboards</label>
+`,"Save profile")}</div></article>`;
+}
+async function account(){
+    const chars=await api("characters");
+    return heading("My characters","Account · "+user.username,btn("Manage account","#security"))+
+        (mail&&!user.verified?`<div class="card spread"><span>Confirm your email to enable recovery.</span><button data-op="resend">Send confirmation</button></div>`:"")+
+        (chars.length?`<p>Your highest-level listed character represents you on the forum. Select a guild name to view its members or manage its icons.</p><div class="tiles">${chars.map(character).join("")}</div>`:
+        `<div class="card"><h2>Your first character</h2><p>Sign in to Rusty with <strong>${e(user.username)}</strong> and create a character. Come back here after saving to manage its profile.</p>${btn("Refresh characters","#account")}</div>`);
+}
+function security(){
+    return `<div class="compact">${heading("Account settings","RustyRoad",link("My characters","#account"))}<section class="card">
+    ${details([["Email",e(user.email)],["Game login",e(user.username)],["Email status",user.verified?"Confirmed":mail?"Unconfirmed":"Delivery off"]])}
+    ${mail&&!user.verified?'<button data-op="resend">Send confirmation</button>':""}
+    ${user.admin?(local?btn("Email delivery","#sender"):'<p>Manage email delivery on the server computer.</p>'):""}
+    <h2 class="panelgap">Change password</h2><p>This changes both logins and signs you out of other browser sessions.</p>
+    ${form("password",pass("current",true)+pass(),"Change password")}</section></div>`;
+}
+async function sender(){
+    const s=await api("sender");
+    return `<div class="compact">${heading("Email delivery","Local administrator",link("← Account","#security"))}<article class="card">
+    <div class="spread"><h2>Brevo Free</h2><span class="badge">${s.enabled?"Enabled":"Off"}</span></div>
+    <p>${s.enabled?"Sending as "+e(s.sender)+".":"Email confirmation and recovery stay off until you complete this check."}</p>
+    <ol><li><a class="link" target="_blank" rel="noreferrer" href="https://onboarding.brevo.com/account/register">Create a free Brevo account ↗</a> or sign in.</li>
+    <li><a class="link" target="_blank" rel="noreferrer" href="https://app.brevo.com/senders">Verify your sender address ↗</a>. Choose a mailbox you’re comfortable showing players.</li>
+    <li><a class="link" target="_blank" rel="noreferrer" href="https://app.brevo.com/settings/keys/api">Create a dedicated API key ↗</a>. Paste it only here. Disable link tracking for account messages in Brevo.</li></ol>
+    ${form("testSender",input("Verified sender","sender","email",'autocomplete="off"')+input("Brevo API key","key","password",'autocomplete="new-password"',"Stored with Windows protection after confirmation. The key is never displayed again."),"Send test to my account")}
+    <p>Enter the code delivered to ${e(user.email)} within 10 minutes.</p>
+    ${form("enableSender",input("Setup code","code","text",'maxlength="10" autocomplete="one-time-code"'),"Enable delivery")}
+    ${s.enabled?'<button data-op="disable" class="outline">Turn off and remove key</button>':""}</article></div>`;
+}
+async function render(){
+    const n=++sequence;
+    let [page,a,b]=(location.hash.slice(1)||"home").split("/");
+    try{
+        ({user,mail,local}=await api("me"));
+        if(!user&&["account","security","new","sender","verify","player","guild"].includes(page))page="login";
+        if(user&&["login","signup","link"].includes(page))page="account";
+        access(page);
+        const handlers={player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
+        const view=Object.hasOwn(handlers,page)?await handlers[page](a,b):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
+        if(n!==sequence)return;
+        main.innerHTML=view;badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
+    }catch(err){
+        if(n!==sequence)return;
+        main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${link("Return home","#home")}</section>`;
+    }
+}
+function go(hash){if(location.hash===hash)render();else location.hash=hash}
+document.addEventListener("submit",async ev=>{
+    ev.preventDefault();
+    const f=ev.target,action=f.dataset.action,b=Object.fromEntries(new FormData(f)),button=f.querySelector("button"),error=f.querySelector(".error");
+    if(button.disabled)return;
+    button.disabled=true;error.textContent="";
+    try{
+        if(action==="profile"){b.id=Number(b.id);b.listed=!!b.listed}
+        if(action==="crest"){
+            const {guild,character,alliance,expected}=b;
+            const pixels=Number(expected)>0?null:await convertIcon(b.image);
+            if(!confirm("Use one scroll to "+(pixels?"register":"delete")+" this icon?"))return;
+            await api("crest",{guild:Number(guild),character:Number(character),alliance:alliance==="true",expected:Number(expected),pixels});
+            toast("Icon updated. One scroll was consumed.");render();return;
+        }
+        if(action==="reply")b.id=Number(b.id);
+        if(action==="link")b.link=true;
+        if(action==="testSender"||action==="enableSender"){
+            b.action=action==="testSender"?"test":"enable";
+            await api("sender",b);toast(b.action==="test"?"Check your inbox for a setup code.":"Delivery enabled. Confirm your own email from Account.");render();return;
+        }
+        const data=await api(action==="link"?"signup":action,b);
+        if(action==="login" && (location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        else if(action==="thread")go("#topic/"+data.id);
+        else if(action==="reply"){toast("Reply posted.");render()}
+        else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
+        else if(action==="reset"){toast("Password updated. Sign in again.");location.replace("#login")}
+        else if(action==="verify"){toast("Email confirmed.");location.replace("#account")}
+        else{if(action!=="login")toast("Changes saved.");go("#account")}
+    }catch(err){error.textContent=err.message}
+    finally{button.disabled=false;for(const node of f.querySelectorAll('input[type="password"]'))node.value=""}
+});
+document.addEventListener("click",async ev=>{
+    const a=ev.target.closest("a");
+    if(a?.hash && a.hash===location.hash){ev.preventDefault();render();return}
+    const b=ev.target.closest("button[data-op]");if(!b)return;
+    const action=b.dataset.op;b.disabled=true;
+    try{
+        if(action==="logout"){await api("logout",{});go("#home")}
+        else if(action==="resend"){await api("resend",{});toast("Check your inbox. Allow a minute before requesting another message.")}
+        else if(action==="disable"){if(confirm("Disable email delivery and remove the Brevo key?")){await api("sender",{action});render()}}
+        else if(confirm("Apply this moderation action?")){await api("moderate",{id:Number(b.dataset.id),action});action==="hide"?go("#forum"):render()}
+    }catch(err){toast(err.message)}finally{b.disabled=false}
+});
+setInterval(async()=>{
+    const current=$("metrics");if(document.hidden||!current)return;
+    try{current.outerHTML=metrics(await api("stats"))}catch{current.outerHTML=metrics({online:false})}
+},30000);
+addEventListener("hashchange",render);
+addEventListener("pageshow",ev=>{if(ev.persisted)render()});
+render();
+
+async function convertIcon(file){
+    if(!file||!file.size||file.size>65536||!/^image\/(bmp|png|x-ms-bmp)$/.test(file.type))throw Error("Select a 16 × 16 BMP or PNG up to 64 KB.");
+    const buf=new DataView(await file.arrayBuffer());
+    const bmp=buf.getUint16(0)===0x424d;
+    if(buf.byteLength<26 || (bmp?buf.getInt32(18,true)!==16||Math.abs(buf.getInt32(22,true))!==16:
+       buf.getUint32(0)!==0x89504e47||buf.getUint32(16)!==16||buf.getUint32(20)!==16))throw Error("Select a 16 × 16 image.");
+    const image=await createImageBitmap(file),canvas=document.createElement("canvas");
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="#000";ctx.fillRect(0,0,16,16);ctx.drawImage(image,0,0);image.close();
+    const table=await palette(),rgba=ctx.getImageData(0,0,16,16).data;
+    return Array.from({length:256},(_,i)=>{
+        const j=4*(i^240);let best=Infinity,index=0;
+        for(let k=0;k<768;k+=3){
+            const d=Math.abs(table[k]-rgba[j])+Math.abs(table[k+1]-rgba[j+1])+Math.abs(table[k+2]-rgba[j+2]);
+            if(d<=best){best=d;index=k/3}
+        }
+        return index;
+    });
+}
+document.addEventListener("change",async ev=>{
+    const f=ev.target;
+    if(f.name!=="image")return;
+    const preview=f.form.querySelector("canvas.preview");
+    try{drawBadge(preview,await convertIcon(f.files[0]),await palette())}
+    catch(err){preview.width=16;f.value="";toast(err.message)}
+});

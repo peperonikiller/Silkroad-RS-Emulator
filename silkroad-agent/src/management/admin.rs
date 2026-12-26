@@ -24,6 +24,7 @@ use tokio::sync::OnceCell;
 pub(crate) struct Admin {
     server: i32,
     cap: u8,
+    crests: bool,
     pool: PgPool,
     queue: LoginQueue,
     shutdown: ShutdownRequest,
@@ -65,6 +66,12 @@ struct Search {
     term: String,
     #[serde(default)]
     offset: i64,
+    #[serde(default)]
+    min_level: Option<i16>,
+    #[serde(default)]
+    max_level: Option<i16>,
+    #[serde(default)]
+    family: Option<String>,
 }
 impl Search {
     fn query(&self) -> Result<&str, Failure> {
@@ -127,6 +134,7 @@ pub(crate) fn routes(
     let admin = Admin {
         server: server.into(),
         cap: game.max_level,
+        crests: game.systems.guild_crests && game.systems.guild_extras,
         pool,
         queue,
         shutdown,
@@ -138,6 +146,8 @@ pub(crate) fn routes(
         .route("/smc/restart", post(restart))
         .route("/smc/players", post(players::players))
         .route("/smc/items", post(catalogue::items))
+        .route("/smc/portraits", post(catalogue::portraits))
+        .route("/smc/crest", post(players::crest))
         .route("/smc/change", post(players::change))
         .layer(DefaultBodyLimit::max(2048))
         .layer(middleware::from_fn_with_state(key, authorize))

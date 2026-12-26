@@ -34,6 +34,7 @@ fn console_player_round_trip() {
         .await
         .unwrap();
         let admin = Admin {
+            crests: true,
             server: 1,
             cap: 110,
             pool: pool.clone(),
@@ -43,10 +44,39 @@ fn console_player_round_trip() {
             media: Arc::new(media),
             indexed: Arc::default(),
         };
+        assert!(catalogue::portraits(State(admin.clone())).await.unwrap().0["faces"]["1907"].is_string());
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE local_guild(id int PRIMARY KEY,level smallint);
+             CREATE TEMP TABLE local_guild_member(guild_id int,character_id int,grade int);
+             CREATE TEMP TABLE local_guild_crest(guild_id int PRIMARY KEY,number int DEFAULT 41,pixels bytea);
+             CREATE TEMP TABLE local_alliance(id int PRIMARY KEY,leader int);
+             CREATE TEMP TABLE local_alliance_guild(guild_id int,alliance_id int);
+             CREATE TEMP TABLE local_alliance_crest(alliance_id int PRIMARY KEY,number int DEFAULT 42,pixels bytea);
+             INSERT INTO local_guild VALUES(1,4);
+             INSERT INTO local_guild_member VALUES(1,1,3);
+             INSERT INTO local_alliance VALUES(2,1);
+             INSERT INTO local_alliance_guild VALUES(1,2),(3,2);
+             INSERT INTO character_items(character_id,slot,item_obj_id,amount) VALUES
+                (1,20,9268,1),(1,21,9269,1),(1,22,9270,1),(1,23,9271,1)"
+        ).execute(&pool).await.unwrap();
+        let crest = |account,alliance,expected,pixels| players::crest(State(admin.clone()), Json(players::Crest {
+            account, character:1, guild:1, alliance, expected, pixels
+        }));
+        assert!(crest(33,false,0,Some(vec![1;256])).await.is_err());
+        assert!(crest(22,true,0,Some(vec![1;256])).await.is_err());
+        assert!(crest(22,false,0,Some(vec![1;255])).await.is_err());
+        assert!(crest(22,false,0,Some(vec![1;256])).await.is_ok());
+        assert!(crest(22,false,0,Some(vec![2;256])).await.is_err());
+        assert!(crest(22,false,40,None).await.is_err());
+        assert!(crest(22,false,41,None).await.is_ok());
+        sqlx::query("UPDATE local_guild SET level=5").execute(&pool).await.unwrap();
+        assert!(crest(22,true,0,Some(vec![2;256])).await.is_ok());
+        assert!(crest(22,true,42,None).await.is_ok());
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM character_items").fetch_one(&pool).await.unwrap(),0);
         let search = |term: &str| {
             Json(Search {
                 term: term.into(),
-                offset: 0,
+                offset: 0, min_level: None, max_level: None, family: None,
             })
         };
         let find = || players::players(State(admin.clone()), search("examp"));
@@ -105,5 +135,19 @@ fn console_player_round_trip() {
                 .unwrap(),
             2
         );
+        let gold = |mode: &str, amount: &str| json!({"kind":"Gold","mode":mode,"amount":amount});
+        let r = &receipt["revision"];
+        let saved = run(r, 3, gold("Set", "9007199254740993")).await.unwrap().0;
+        assert_eq!(saved["gold"], "9007199254740993");
+        assert!(run(r, 4, gold("Add", "3")).await.is_err());
+        let rev = &saved["revision"];
+        assert!(run(rev, 3, gold("Add", "3")).await.is_err());
+        assert!(run(rev, 4, gold("Remove", "9007199254740994")).await.is_err());
+        assert!(run(rev, 4, gold("Add", "9223372036854775807")).await.is_err());
+        let add = run(rev, 4, gold("Add", "7")).await.unwrap().0;
+        let sub = run(&add["revision"], 5, gold("Remove", "9")).await.unwrap().0;
+        assert_eq!(sub["gold"], "9007199254740991");
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT gold FROM characters WHERE id=1").fetch_one(&pool).await.unwrap(),9007199254740991);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM smc_player_actions WHERE new_gold IS NOT NULL").fetch_one(&pool).await.unwrap(),3);
     });
 }

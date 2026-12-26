@@ -164,6 +164,10 @@ const schedule = args.local && scheduler({
 });
 
 const access = args.local && localAccess(localDir);
+const siteFile = args.local && join(localDir, "community.json");
+const community = siteFile && existsSync(siteFile) && await (await import("./community/index.mjs")).site({
+    agent, settings: readJson(siteFile), root: localRoot, dir: localDir, observe: observedStatus, reply, jsonBody,
+});
 const secret = !args.local && randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
 const staticFiles = new Map([
@@ -176,7 +180,10 @@ function reply(response, status, data, type = "application/json; charset=utf-8")
     response.writeHead(status, {
         "Content-Type": type,
         "Cache-Control": "no-store",
-        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "X-Frame-Options": "DENY",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
         "X-Content-Type-Options": "nosniff",
         "Cross-Origin-Resource-Policy": "same-origin",
         "Referrer-Policy": "no-referrer",
@@ -209,17 +216,36 @@ async function jsonBody(request, limit = 262144) {
 const server = createServer(async (request, response) => {
     try {
         const authority = request.headers.host;
-        if (authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
+        const viaHttps = !!community && authority === community.host && request.headers["x-forwarded-host"] === authority
+            && request.headers["x-forwarded-proto"] === "https" && request.headers["x-rusty-portal"] === "caddy";
+        const origin = (viaHttps ? "https://" : "http://") + authority;
+        if (!viaHttps && authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
             return reply(response, 403, { error: "Invalid host" });
         }
-        if (request.headers.origin && request.headers.origin !== "http://" + authority) {
+        if ((request.headers.origin !== undefined || (community && request.method !== "GET"))
+            && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }
         if (args.local && (request.socket.remoteAddress !== "127.0.0.1"
-            || Object.keys(request.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-")))) {
+            || (!viaHttps && Object.keys(request.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-"))))) {
             return reply(response, 403, { error: "Open the console directly on this PC." });
         }
-        const route = request.url;
+        let route = request.url;
+        let websiteAdmin = false;
+        if (community) {
+            if (await community.handle(request, response, viaHttps)) return;
+            if (viaHttps && ["/api/local-session","/api/health","/operator"].includes(route))
+                return reply(response,404,{error:"Not found"});
+            if (route === "/operator" && !viaHttps) route = "/";
+            else if (route !== "/api/health" && route !== "/api/local-session" && (viaHttps || !authorized(request))) {
+                websiteAdmin = (await community.current(request,viaHttps))?.admin === true;
+                if (route === "/admin") {
+                    if (!websiteAdmin) return reply(response,403,{error:"Administrator sign-in required."});
+                    route = "/";
+                }
+                if (viaHttps && !websiteAdmin) return reply(response,403,{error:"Administrator sign-in required."});
+            }
+        }
         if (request.method === "GET" && staticFiles.has(route)) {
             const [file, type] = staticFiles.get(route);
             return reply(response, 200, readFileSync(join(here, "ui", file)), type);
@@ -238,10 +264,11 @@ const server = createServer(async (request, response) => {
             audit("portal-login", { status });
             return reply(response, status, result);
         }
-        if (!authorized(request)) return reply(response, 401, { error: args.local
+        if (!websiteAdmin && !authorized(request)) return reply(response, 401, { error: args.local
             ? "Sign in to the server console." : "افتح رابط اللوحة من نافذة التشغيل." });
         if (args.local && request.method === "POST" && route === "/api/logout") {
-            access.logout(request.headers.authorization.slice(7));
+            if (websiteAdmin) community.logout(request,response,viaHttps);
+            else access.logout(request.headers.authorization.slice(7));
             return reply(response, 200, { ok: true });
         }
         if (args.local && request.method === "GET" && route === "/api/overview") {

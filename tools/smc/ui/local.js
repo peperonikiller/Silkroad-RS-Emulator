@@ -21,7 +21,7 @@ async function api(path, method = "GET", value) {
         method, headers, body: JSON.stringify(value), redirect: "error",
         signal: AbortSignal.timeout(path === "restart" ? 235000 : 35000),
     });
-    if (res.status === 401 && key) location.replace("/");
+    if ((res.status === 401 || res.status === 403) && (key || location.pathname === "/admin")) location.replace("/");
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || "Request failed.");
     return result;
@@ -290,12 +290,13 @@ function updateControls() {
     text("restartHint", reason || restartResult || "No active or pending logins");
     $("tuning").querySelectorAll("input,select,button").forEach(el => el.disabled = busy || saving);
     $("players").hidden = !admin;
-    $("players").querySelectorAll("input,button").forEach(el => {
+    $("players").querySelectorAll("input,button,select").forEach(el => {
         el.disabled = busy || changing || el.dataset.boundary === "true";
     });
     if (player?.busy) {
         $("changeStats").disabled = true;
         $("give").disabled = true;
+        $("saveGold").disabled = true;
     }
 }
 function confirmChange(title, detail, action) {
@@ -341,12 +342,15 @@ function selectCharacter(p) {
     $("presence").className = p.busy ? "error" : "live";
     $("newLevel").value = p.level;
     $("newSp").value = p.sp;
+    wallet(p);
+    $("itemSearch").reset();
     updateControls();
 }
 function selectItem(entry) {
     item = entry;
     $("grant").hidden = false;
     $("quantity").value = 1;
+    $("quantity").focus({preventScroll:true});
     text("selectedItem", entry.name + " · #" + entry.id + " · " + entry.stack + " per slot");
 }
 function describe(p) {
@@ -358,6 +362,7 @@ function lookup(prefix, select) {
     const prev = $(prefix + "Prev");
     const next = $(prefix + "Next");
     let offset = 0, term, generation = 0;
+    let filters = {};
     async function run(page) {
         const attempt = ++generation;
         const target = player;
@@ -374,7 +379,7 @@ function lookup(prefix, select) {
         }
         feedback(characters ? "Searching characters…" : "Searching the item catalogue…");
         try {
-            const data = await api(prefix + "s", "POST", { term, offset });
+            const data = await api(prefix + "s", "POST", { term, offset, ...filters });
             if (attempt !== generation || (!characters && player !== target)) return;
             const rows = characters ? data.players : data;
             if (characters) $("newLevel").max = data.cap;
@@ -420,6 +425,11 @@ function lookup(prefix, select) {
     $(prefix + "Search").onsubmit = e => {
         e.preventDefault();
         term = $(prefix + "Term").value.trim();
+        if (!characters) {
+            term ||= "*";
+            filters = { family: $("family").value, min_level: $("low").valueAsNumber || 0,
+                max_level: $("high").value === "" ? null : $("high").valueAsNumber };
+        }
         run(0);
     };
     prev.onclick = () => run(Math.max(0, offset - 18));
@@ -430,8 +440,10 @@ lookup("item", selectItem);
 async function changePlayer(action, detail) {
     if (!player || player.busy || changing) return;
     const give = action.kind === "Give";
+    const selected = player;
     const change = { id: player.id, revision: player.revision, request: crypto.randomUUID(), action };
     if (!await confirmChange(player.name + " · #" + player.id, detail, give ? "Give item" : "Save changes")) return;
+    if (player !== selected || player.revision !== change.revision || changing) return;
     changing = true;
     updateControls();
     feedback("Saving…");
@@ -440,6 +452,7 @@ async function changePlayer(action, detail) {
         Object.assign(player, saved);
         $("newLevel").value = saved.level;
         $("newSp").value = saved.sp;
+        wallet(player);
         for (const button of $("playerResults").children) {
             if (button.dataset.character === String(saved.id)) button.querySelector("span").textContent = describe(player);
         }
@@ -466,3 +479,44 @@ $("grant").onsubmit = e => {
     changePlayer({ kind: "Give", item: item.id, quantity }, "Give " + quantity + " × " + item.name + " (#" + item.id +
         ")?\n" + item.code + "\n\nRequires " + Math.ceil(quantity / item.stack) + " empty inventory slot(s).");
 };
+
+function wallet(p) {
+    $("wallet").hidden = typeof p.gold !== "string";
+    if (!$("wallet").hidden) text("balance", BigInt(p.gold).toLocaleString("en-US"));
+    $("wallet").reset();
+}
+$("wallet").onsubmit = ev => {
+    ev.preventDefault();
+    const mode = $("operation").value;
+    const raw = $("coins").value.trim();
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(raw)) return feedback("Enter a whole amount of gold.",true);
+    const amount = BigInt(raw.replaceAll(",",""));
+    const old = BigInt(player.gold);
+    const next = mode === "Set" ? amount : mode === "Remove" ? old - amount : old + amount;
+    if (next < 0n || next > 9223372036854775807n || next === old) return feedback("Choose a different balance within the gold limit.",true);
+    changePlayer({kind:"Gold",mode,amount:String(amount)}, "Gold balance\n" + old.toLocaleString("en-US") + " → " + next.toLocaleString("en-US") + "\n\nChange  " + (next>old?"+":"") + (next-old).toLocaleString("en-US"));
+};
+$("presets").onclick = event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    $("itemSearch").reset();
+    if (button.textContent !== "Clear") $("itemTerm").value = button.textContent;
+    $("itemSearch").requestSubmit();
+};
+let lookupTimer;
+$("itemSearch").oninput = () => {
+    clearTimeout(lookupTimer);
+    $("grant").hidden = true;
+    lookupTimer = setTimeout(() => {
+        if (player && !changing && !$("itemTerm").disabled) $("itemSearch").requestSubmit();
+    }, 330);
+};
+if (location.pathname === "/admin") {
+    $("communityBack").hidden = $("publishNews").hidden = $("staffForum").hidden = false;
+    $("mailSettings").hidden = location.protocol !== "http:";
+    $("loginPanel").hidden = true;
+    $("logout").hidden = false;
+    $("dashboard").hidden = false;
+    text("role", "Administrator");
+    refresh();
+}
