@@ -61,8 +61,9 @@ fn the_item_data_names_the_effect() {
     assert_eq!(kinds(2, EFFECT, [60, letters(b"peru"), 30, 1], none), [(exp, 2, 30)]);
     assert_eq!(kinds(3, EFFECT, [60, letters(b"psru"), 30, 1], none), [(skill, 3, 30)]);
     assert_eq!(kinds(4, EFFECT, [60, letters(b"seru"), 30, 1], none), [(skill, 4, 30)]);
-    // The berserk scrolls, an unknown kind, and values that say nothing.
-    assert!(kinds(5, EFFECT, [60, letters(b"\0pht"), 5, 0], none).is_empty());
+    // The berserk scrolls hold seconds.
+    assert_eq!(kinds(5, EFFECT, [60, letters(b"\0pht"), 5, 0], none), [(Kind::Berserk, 5, 5)]);
+    // An unknown kind, and values that say nothing.
     assert!(kinds(6, BOOSTER, [60, 4, 50, 0], none).is_empty());
     assert!(kinds(7, BOOSTER, [0, 1, 50, 0], none).is_empty());
     assert!(kinds(8, BOOSTER, [60, 1, -1, 0], none).is_empty());
@@ -235,18 +236,21 @@ fn every_scroll_of_the_client_data_is_understood() {
             .count()
     };
     assert_eq!((count(BOOSTER, true), count(BOOSTER, false)), (66, 0));
-    // The other four prolong berserk.
-    assert_eq!((count(EFFECT, true), count(EFFECT, false)), (26, 4));
+    assert_eq!((count(EFFECT, true), count(EFFECT, false)), (30, 0));
     for (package, parts) in PACKAGES {
         let item = find(package).unwrap();
         assert!(item.common.type_id == PACKAGE && item.common.service);
         let boosts = effects(item, find, NOW);
         assert_eq!(boosts.iter().map(|b| b.item).collect::<Vec<_>>(), parts);
-        assert_eq!(boosts.iter().map(|b| b.kind).collect::<Vec<_>>(), [Kind::Experience, Kind::SkillExperience]);
+        let kinds: &[Kind] = if parts.len() == 1 { &[Kind::Berserk] } else { &[Kind::Experience, Kind::SkillExperience] };
+        assert_eq!(boosts.iter().map(|b| b.kind).collect::<Vec<_>>(), kinds);
         assert!(boosts.iter().all(|b| b.until == NOW + item.params[0] as i64 * 1000));
-        // The icon shows only with this flag (00E04C06).
-        assert!(parts.iter().all(|&part| find(part).unwrap().params[3] == 1));
+        // The icon shows only with this flag (00E04C06). The longer berserk has none.
+        let flag = if parts.len() == 1 { -1 } else { 1 };
+        assert!(parts.iter().all(|&part| find(part).unwrap().params[3] == flag), "{package}");
     }
+    let seconds = |package| effects(find(package).unwrap(), find, NOW)[0].percent;
+    assert_eq!([23448, 23449, 23450, 23451].map(seconds), [5, 8, 11, 14]);
     let span = |id| find(id).map(|item| (item.required_level.map(|l| l.get()), item.equip_requirements.up_to.map(|l| l.get())));
     assert_eq!(span(41359), Some((Some(1), Some(49))));
     assert_eq!(span(41360), Some((Some(50), Some(100))));
@@ -277,4 +281,43 @@ async fn the_database_keeps_a_running_scroll() -> Result<(), sqlx::Error> {
     assert!(later.write(&mut tx, 1, NOW + 1000).await?, "it is over");
     assert_eq!(Boost::stored(sqlx::query_as(query).fetch_one(&mut *tx).await?), Some(later));
     tx.rollback().await
+}
+
+#[test]
+fn berserk_lasts_longer_only_while_the_effect_runs() {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::comp::status::ActiveStatusEffects;
+    use crate::persistence::ProgressionWrites;
+    use silkroad_protocol::world::BerserkRequest;
+    use std::time::Duration;
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<crate::event::EntityDeath>()
+        .add_message::<PlayerInputEvent<BerserkRequest>>()
+        .add_systems(Update, crate::game::hwan::update);
+    let now = current_unix_ms();
+    let boost = |until| Boost { kind: Kind::Berserk, item: 23445, percent: 14, until };
+    for (index, (until, seconds)) in [(None, 60), (Some(now + 3_600_000), 74), (Some(now - 1), 60)].into_iter().enumerate() {
+        let (player, _peer) = crate::chat::fixture::join(&mut app, index as u32 + 1, &format!("Rage{index}"));
+        let mut running = Boosters::default();
+        running.start(until.map(boost).into_iter().collect());
+        app.world_mut().entity_mut(player).insert((
+            (Health::new(100), ActiveStatusEffects::default(), MovementState::default_player()),
+            (Agent::default(), Leveled::new(95, 95), running, GameEntity { unique_id: index as u32 + 1, ref_id: 1907 }),
+        ));
+        app.world_mut().get_mut::<Player>(player).unwrap().character.berserk_points = 5;
+        app.world_mut().write_message(PlayerInputEvent::new(player, BerserkRequest(1)));
+        app.update();
+        let started = app.world().resource::<Time>().elapsed();
+        let end = app.world().get::<ActiveStatusEffects>(player).unwrap().frenzy_until;
+        assert_eq!(end, Some(started + Duration::from_secs(seconds)), "{until:?}");
+    }
 }

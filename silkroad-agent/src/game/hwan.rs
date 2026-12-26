@@ -71,6 +71,7 @@ pub(crate) fn update(
         &mut MovementState,
         &mut Agent,
         &Leveled,
+        Option<&super::boosters::Boosters>,
     )>,
     monsters: Query<&Monster>,
     mut deaths: MessageReader<EntityDeath>,
@@ -98,7 +99,7 @@ pub(crate) fn update(
             }
         });
     };
-    for (entity, ge, _, _, hp, mut status, mut movement, mut agent, _) in &mut players {
+    for (entity, ge, _, _, hp, mut status, mut movement, mut agent, ..) in &mut players {
         if let Some(end) = status.frenzy_until {
             if hp.is_dead() || now >= end {
                 status.frenzy_until = None;
@@ -118,7 +119,7 @@ pub(crate) fn update(
         let Some(data) = WorldData::characters().find_id(death.died.1.ref_id) else {
             continue;
         };
-        let Ok((_, _, client, mut player, hp, status, _, _, lvl)) = players.get_mut(killer.0) else {
+        let Ok((_, _, client, mut player, hp, status, _, _, lvl, _)) = players.get_mut(killer.0) else {
             continue;
         };
         // A kill must not enqueue a stale partial gauge behind a full refill.
@@ -146,7 +147,7 @@ pub(crate) fn update(
         }
     }
     for event in requests.read() {
-        let Ok((entity, ge, client, mut player, hp, mut status, mut movement, mut agent, _)) =
+        let Ok((entity, ge, client, mut player, hp, mut status, mut movement, mut agent, _, boosters)) =
             players.get_mut(event.player)
         else {
             continue;
@@ -167,7 +168,8 @@ pub(crate) fn update(
         }
         player.character.berserk_points = 0;
         save(&player, &mut writes);
-        status.frenzy_until = Some(now + Duration::from_secs(60));
+        let longer = boosters.map_or(Duration::ZERO, |running| running.longer_berserk(super::inventory::current_unix_ms()));
+        status.frenzy_until = Some(now + Duration::from_secs(60) + longer);
         agent.berserk_speed = agent.running_speed * 2.;
         **movement = MovementSpeed::Berserk;
         client.send(CharacterPointsUpdate::Berserk {

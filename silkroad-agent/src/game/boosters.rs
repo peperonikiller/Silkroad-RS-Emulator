@@ -25,16 +25,21 @@ const PACKAGE: TypeId = TypeId(3, 3, 13, 14);
 const RESURRECTION: TypeId = TypeId(3, 3, 13, 6);
 
 /// `[UIU1:..],[UIU1:..]` in the second parameter text of a package: the two items whose effects
-/// it starts, first experience and then skill experience.
-const PACKAGES: [(u32, [u32; 2]); 8] = [
-    (24196, [24288, 24290]),
-    (24197, [24289, 24291]),
-    (25606, [25607, 25608]),
-    (26397, [26398, 26399]),
-    (42623, [24288, 24290]),
-    (42624, [24289, 24291]),
-    (43058, [24288, 24290]),
-    (43059, [43060, 43061]),
+/// it starts, first experience and then skill experience. Or the longer berserk alone.
+const PACKAGES: [(u32, &[u32]); 12] = [
+    (24196, &[24288, 24290]),
+    (24197, &[24289, 24291]),
+    (25606, &[25607, 25608]),
+    (26397, &[26398, 26399]),
+    (42623, &[24288, 24290]),
+    (42624, &[24289, 24291]),
+    (43058, &[24288, 24290]),
+    (43059, &[43060, 43061]),
+    // Energy of life, 1st to 4th degree.
+    (23448, &[23442]),
+    (23449, &[23443]),
+    (23450, &[23444]),
+    (23451, &[23445]),
 ];
 
 /// Texts of B04C, from the table at 00CDE199.
@@ -55,6 +60,7 @@ mod codes {
 pub(crate) enum Kind {
     Experience = 1,
     SkillExperience = 2,
+    Berserk = 3,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +68,7 @@ pub(in crate::game) struct Boost {
     kind: Kind,
     /// The item whose icon the client shows.
     item: u32,
+    /// Seconds for the berserk.
     percent: u32,
     /// Unix time in milliseconds. It also runs while the player is away.
     until: i64,
@@ -79,6 +86,12 @@ impl Boosters {
     pub(crate) fn raise(&self, kind: Kind, points: u64, now: i64) -> u64 {
         let percent = self.running.iter().find(|boost| boost.kind == kind && boost.until > now).map_or(0, |b| b.percent);
         points.saturating_add((u128::from(points) * u128::from(percent) / 100) as u64)
+    }
+
+    /// How much longer a berserk lasts that starts now.
+    pub(crate) fn longer_berserk(&self, now: i64) -> std::time::Duration {
+        let running = self.running.iter().find(|boost| boost.kind == Kind::Berserk && boost.until > now);
+        std::time::Duration::from_secs(running.map_or(0, |boost| boost.percent.into()))
     }
 
     pub(in crate::game) fn start(&mut self, boosts: Vec<Boost>) {
@@ -106,6 +119,7 @@ fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefIte
     let effect = |item: &RefItemData| match &(item.params[1] as u32).to_be_bytes() {
         b"peru" => boost(Kind::Experience, item),
         b"psru" | b"seru" => boost(Kind::SkillExperience, item),
+        b"\0pht" => boost(Kind::Berserk, item),
         _ => None,
     };
     let found: Vec<_> = match reference.common.type_id {
@@ -307,6 +321,7 @@ impl Boost {
         let kind = match kind {
             1 => Kind::Experience,
             2 => Kind::SkillExperience,
+            3 => Kind::Berserk,
             _ => return None,
         };
         Some(Self { kind, item: item as u32, percent: percent as u32, until })
