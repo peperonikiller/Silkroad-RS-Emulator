@@ -11,7 +11,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Area | Pages |
 | --- | --- |
 | Pets and trade | [Companions](companions.md), [jobs](jobs.md) |
-| Items | [Cures](cures.md), [item extras](item-extras.md), [item exchange](item-exchange.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
+| Items | [Cures](cures.md), [item extras](item-extras.md), [energy of life](energy-of-life.md), [item exchange](item-exchange.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
 | World | [Weather](weather.md) |
 | Health | [Natural recovery](natural-recovery.md) |
@@ -21,7 +21,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md), [stealth and detection](stealth.md) |
 | Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md), [Pharaoh's Tomb](pharaoh-tomb.md) |
 | Events | [Overview](events.md) |
-| Not built, layouts only | [Energy of life](energy-of-life.md), [Mercenaries](mercenaries.md), [Egypt temple](egypt-temple.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
+| Not built, layouts only | [Mercenaries](mercenaries.md), [Egypt temple](egypt-temple.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
 | Single requests | [Request identification](request-identification.md) |
 | Item effects | [Set effects](set-effects.md), [Devil's Spirit and its scrolls](../devil-spirit.md) |
 

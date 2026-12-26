@@ -9,7 +9,8 @@ use crate::game::events::claims::{Claim, Claims};
 /// equals the live state from which the change was planned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Progress {
-    Berserk { from: u8 },
+    /// Five points, from a potion of the bag or from the one that the energy of life lends.
+    Berserk { from: u8, lent: bool },
     Skill { group: u32, from: u8, to: u8, refund: u32, sp: u32 },
     Mastery { mastery: u32, to: u8, refund: u32, sp: u32 },
     Recipe { recipe: u32 },
@@ -50,7 +51,10 @@ impl Progress {
             return Ok(true);
         }
         let changed = match *self {
-            Self::Berserk { from } => {
+            Self::Berserk { from, lent } => {
+                if lent && !crate::game::boosters::write_refill(&mut **tx, character, current_unix_ms()).await? {
+                    return Ok(false);
+                }
                 sqlx::query(
                     "UPDATE characters SET berserk_points = 5
                      WHERE id = $1 AND berserk_points = $2 AND berserk_points < 5",
@@ -122,7 +126,10 @@ impl Progress {
         player: Option<&mut Player>,
     ) {
         let refund = match self {
-            Self::Berserk { .. } => {
+            Self::Berserk { lent, .. } => {
+                if let Some(boosters) = boosters.as_mut().filter(|_| lent) {
+                    boosters.spend_refill();
+                }
                 if let Some(player) = player {
                     player.character.berserk_points = 5;
                 }
