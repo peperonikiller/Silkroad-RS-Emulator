@@ -32,7 +32,9 @@ Run with the 1.696 archives:
 
 - `full_schedule_initialises_and_runs` and `full_schedule_runs_without_the_new_systems`, each alone: passed.
 - After the review fixes and with main at `1ee91f4`: tests of the changed parts (resurrection, buffs, damage, berserk, passives, trace, disguises, stealth, summons, spawn, sync) and of free PvP, arena, mounts, jobs, raids and attacks. 347 passed in the agent and 27 in the protocol. Seven more in arena, jobs and login need a test database and stopped for lack of one.
-- Not run: the whole test suite, tests that need a database, and anything with the official client.
+- Full run at `53d4d8e`, on main `34b0dc6`: 1,335 regular tests and 222 with PostgreSQL passed, and all 12 scripted play scenarios.
+- Not run there: `gm_is_limited_to_the_selected_slot` (needs a prepared GM character) and three portal test files (npm packages not installed). Both came with main.
+- Not run: anything with the official client.
 
 ## To check with the official client
 
