@@ -152,6 +152,73 @@ fn load() -> [(u8, Item); 2] {
     [(0, goods(30, 40)), (2, goods(31, 7))]
 }
 
+#[test]
+fn transport_stays_on_the_road_and_owner_can_return() {
+    let mut game = road(true);
+    let (owner, _peer) = game.leader(1, HUNTER, &load());
+    let uid = game.cart(owner).unwrap();
+    let goods = game.cargo(owner);
+    let pets = game.app.world().resource::<Companions>();
+    let origin = pets.position(owner, uid).unwrap();
+    let x = origin.location().0.x;
+    let edge = place(x + 1000.0);
+    let beyond = place(x + 1010.0);
+    assert!(pets.tether_limit(owner, &origin, edge.location()).is_none());
+    assert_eq!(pets.tether_limit(owner, &edge, beyond.location()).unwrap().0, edge.location().0);
+    assert!(pets.tether_limit(owner, &beyond, edge.location()).is_none());
+    assert!(pets.tether_limit(owner, &place(x + 1050.0), beyond.location()).is_none());
+    let diagonal = origin.location() + cgmath::Vector2::new(720.0, 960.0);
+    assert_eq!(pets.tether_limit(owner, &origin, diagonal).unwrap().0 - origin.location().0,
+        cgmath::Vector2::new(600.0, 800.0));
+    game.app.world_mut().entity_mut(owner).insert(edge);
+    game.app.update();
+    game.app.update();
+    assert_eq!(game.cart(owner), Some(uid));
+    assert_eq!(game.cargo(owner), goods);
+    let cart = game.app.world().resource::<Companions>().position(owner, uid).unwrap();
+    assert!(super::world::apart(&cart, &edge) > 700.0);
+    game.pause(1);
+    let pets = game.app.world().resource::<Companions>();
+    let walking = pets.position(owner, uid).unwrap();
+    assert!(super::world::apart(&walking, &edge) < super::world::apart(&cart, &edge));
+    assert!(super::world::apart(&walking, &edge) > 700.0);
+    assert!(pets.tether_limit(owner, &edge, beyond.location()).is_none());
+}
+
+#[test]
+fn walking_and_running_stop_at_transport_boundary_and_reset_prediction() {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::agent::state::{Idle, MovementTarget, Moving, StateTransitionEvent};
+    use crate::comp::pos::Position;
+    use silkroad_game_base::Heading;
+
+    let mut game = road(true);
+    let (owner, _peer) = game.leader(1, HUNTER, &load());
+    let uid = game.cart(owner).unwrap();
+    game.app.add_message::<StateTransitionEvent>();
+    let world = game.app.world_mut();
+    let start = world.resource::<Companions>().position(owner, uid).unwrap().location().0.x;
+    world.resource_mut::<Time>().advance_by(Duration::from_secs(1));
+    for (speed, target) in [
+        (MovementState::default_player(), MovementTarget::Location(place(start + 1100.0).position())),
+        (MovementState::default_monster(), MovementTarget::Direction(Heading(0.0))),
+    ] {
+        world.entity_mut(owner).remove::<Idle>().insert((
+            place(start + 995.0), Agent::default(), speed, Moving::new(target),
+        ));
+        world.run_system_once(crate::agent::system::movement).unwrap();
+        assert_eq!(world.get::<Position>(owner).unwrap().location().0.x, start + 1000.0);
+        assert!(world.get::<Position>(owner).unwrap().needs_correction());
+        assert!(world.get::<Moving>(owner).is_none());
+        assert!(world.get::<Idle>(owner).is_some());
+    }
+    world.entity_mut(owner).remove::<Idle>().insert(Moving::new(
+        MovementTarget::Location(place(start + 990.0).position()),
+    ));
+    world.run_system_once(crate::agent::system::movement).unwrap();
+    assert_eq!(world.get::<Position>(owner).unwrap().location().0.x, start + 990.0);
+}
+
 fn named(errors: &[Error]) -> Vec<String> {
     errors.iter().map(|error| format!("{error:?}")).collect()
 }

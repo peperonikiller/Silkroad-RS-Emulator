@@ -1116,6 +1116,7 @@ fn compute_combat_damage(
 }
 
 pub(crate) fn movement(
+    companions: Option<Res<crate::game::companions::Companions>>,
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<
@@ -1205,6 +1206,16 @@ pub(crate) fn movement(
             }
         }
 
+        // Check each actual stride against the moving cart, including directional
+        // walking and automatic approaches. Mounted transports move with the rider.
+        #[cfg(feature = "riding-horses")]
+        let tethered = is_player && !rides.on_transport(entity);
+        #[cfg(not(feature = "riding-horses"))]
+        let tethered = is_player;
+        let edge = companions.as_deref().filter(|_| tethered)
+            .and_then(|pets| pets.tether_limit(entity, &pos, next_location));
+        let next_location = edge.unwrap_or(next_location);
+        let target_y = if edge.is_some() { None } else { target_y };
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
             || navmesh.leaves_navmesh(pos.location(), next_location);
         if !blocked && pos.location().region().is_dungeon() {
@@ -1243,6 +1254,12 @@ pub(crate) fn movement(
             }
         }
 
+        if edge.is_some() && !blocked {
+            // The client already predicted the longer leg. Correct the owner too.
+            let here = pos.position();
+            pos.move_to(here);
+            blocked = true;
+        }
         if finished || blocked {
             transitions.write(StateTransitionEvent {
                 entity,

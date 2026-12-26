@@ -153,6 +153,12 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 | Goods on the ground | Free for everybody at once. They scatter up to 40 units |
 | Distance for taking goods | The transport within 200 units of the drop |
 
+## Leading a transport
+
+On foot the owner may travel up to 100 metres horizontally from the current transport position. This is a local rule. At the edge the server stops the owner and corrects the predicted movement for everyone. The owner can turn back immediately or continue once the cart catches up. The same limit applies to automatic approaches. A dash beyond the limit is refused before spending resources. An already separated owner can move closer.
+
+The cart walks to catch up, keeping its identity and cargo. Ordinary pets still use their own 70-metre catch-up rule. Riding the transport moves both together.
+
 ## Road encounters and shipments
 
 Use [SROCodex trade runs](https://srocodex.com/guide/tutorials/trade-run) as the implementation rules. Follow the installed iSRO 1.696 client where the versions differ. Separate client values from inferred server rates. See also [job mechanics](https://srocodex.com/mechanics/jobs).

@@ -583,7 +583,10 @@ pub(crate) fn handle_action(
                     let destination = if let Some(range) = blink {
                         let Some(dest) = positions.get(event.player).ok()
                             .filter(|_| !status.is_movement_blocked())
-                            .and_then(|pos| blink_destination(pos, target, range, &navmesh)) else {
+                            .and_then(|pos| {
+                                let dest = blink_destination(pos, target, range, &navmesh)?;
+                                pets.p0().in_transport_range(event.player, pos, dest.to_location()).then_some(dest)
+                            }) else {
                             client.reject_action(PerformActionError::InvalidDistance);
                             continue;
                         };

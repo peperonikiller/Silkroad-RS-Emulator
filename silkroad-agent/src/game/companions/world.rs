@@ -24,7 +24,7 @@ use crate::world::EntityLookup;
 use bevy::ecs::query::QueryData;
 use cgmath::{InnerSpace, Vector2};
 use silkroad_data::DataEntry;
-use silkroad_game_base::{GlobalPosition, Heading, ItemTypeData, SpawningState};
+use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, ItemTypeData, SpawningState};
 use silkroad_protocol::inventory::{
     InventoryOperationResponseData as Reply, InventoryOperationResult, ItemInfo, ItemPickupData,
 };
@@ -92,6 +92,35 @@ pub(super) struct Active {
 pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
+    /// Clip a step to the 100 m circle around the actual cart. An owner already
+    /// outside (e.g. after displacement) can always move closer. Ignore elevation.
+    pub(crate) fn tether_limit(&self, owner: Entity, from: &Position, next: GlobalLocation) -> Option<GlobalLocation> {
+        const RADIUS: f32 = 1000.0; // ten world units per metre
+        let cart = self.0.get(&(owner, Kind::Transport))?;
+        if cart.hidden || cart.ending || cart.farewell || cart.wrecked()
+            || cart.position.copy_number() != from.copy_number()
+        {
+            return None;
+        }
+        let here = from.location();
+        let center = cart.position.location().0;
+        let offset = here.0 - center;
+        let start_sq = offset.magnitude2();
+        let end_sq = (next.0 - center).magnitude2();
+        if end_sq <= RADIUS * RADIUS || end_sq < start_sq {
+            return None;
+        }
+        let step = next.0 - here.0;
+        let len_sq = step.magnitude2();
+        if start_sq >= RADIUS * RADIUS || len_sq < f32::EPSILON {
+            return Some(here);
+        }
+        // Intersect the path, keeping the original direction even for diagonal clicks.
+        let dot = offset.dot(step);
+        let t = ((dot * dot + len_sq * (RADIUS * RADIUS - start_sq)).sqrt() - dot) / len_sq;
+        Some(here + step * t.clamp(0.0, 1.0))
+    }
+
     /// A target shipment requires the owner's actual visible transport.
     pub(crate) fn bugle_near(&self, owner: Entity, manager: &Position) -> bool {
         self.0.get(&(owner, Kind::Transport)).is_some_and(|cart| {
@@ -387,7 +416,8 @@ pub(super) fn advance(
             active.destination = None;
             continue;
         }
-        if apart(&active.position, &owner_position) > LOST {
+        // A trade cart stays on the road. Only ordinary pets catch up by respawning.
+        if active.kind != Kind::Transport && apart(&active.position, &owner_position) > LOST {
             active.lost = true;
         }
         active.step(time.delta_secs());

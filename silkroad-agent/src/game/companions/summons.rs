@@ -52,6 +52,12 @@ pub(in crate::game) struct Summons<'w, 's> {
 }
 
 impl Summons<'_, '_> {
+    pub(in crate::game) fn in_transport_range(
+        &self, owner: Entity, from: &Position, target: silkroad_game_base::GlobalLocation,
+    ) -> bool {
+        self.companions.tether_limit(owner, from, target).is_none()
+    }
+
     pub(in crate::game) fn call(
         &mut self,
         entity: Entity,
