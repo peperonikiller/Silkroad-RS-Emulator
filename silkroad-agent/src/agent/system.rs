@@ -1141,7 +1141,8 @@ pub(crate) fn movement(
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<
-        (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Option<&Health>, Option<&mut GoalTracker>,
+        (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Has<crate::game::companions::ambush::Raider>,
+            Option<&Health>, Option<&mut GoalTracker>,
             Option<&ActiveStatusEffects>, Has<Player>),
         Without<Dead>,
     >,
@@ -1151,7 +1152,7 @@ pub(crate) fn movement(
     mut transitions: MessageWriter<StateTransitionEvent>,
 ) {
     let delta = time.delta_secs();
-    for (entity, mut pos, agent, mut movement, speed_state, monster, health, goal, status, is_player) in query.iter_mut() {
+    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, health, goal, status, is_player) in query.iter_mut() {
         if health.is_some_and(Health::is_dead) {
             cmd.entity(entity).try_remove::<Moving>();
             continue;
@@ -1253,7 +1254,12 @@ pub(crate) fn movement(
                 },
             }
         } else if !blocked && monster {
-            if let Some(height) = navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region())) {
+            let floor = if raider {
+                navmesh.raider_walk(pos.position(), next_location, |point| !is_town(point.region()))
+            } else {
+                navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region()))
+            };
+            if let Some(height) = floor {
                 pos.step(next_location.with_y(height), heading);
             } else {
                 blocked = true;

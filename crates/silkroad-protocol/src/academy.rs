@@ -281,7 +281,7 @@ pub struct AcademyMember {
 pub struct AcademySnapshot {
     pub academy: u32,
     pub founded: ExpandedSilkroadTime,
-    /// 0 shows no honor grade, 1 is the best and 4 the last with a known meaning.
+    /// Guardian honor texture. Grades 1–4 are ranked. We use the star (5) for unranked.
     pub honor_grade: u8,
     pub notice: AcademyNotice,
     /// The client stops at more than eight.
@@ -343,7 +343,7 @@ pub enum AcademyUpdate {
     /// For the player whose invitation or application went through.
     #[silkroad(value = 10)]
     Entered(AcademyEntered),
-    /// 0xe02465 stops the client at 0, so a lost grade needs the whole list.
+    /// 0xe02465 rejects zero. Send the unranked star when a place is lost.
     #[silkroad(value = 12)]
     Grade { grade: u8 },
     #[silkroad(value = 13)]

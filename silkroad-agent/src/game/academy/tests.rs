@@ -227,6 +227,7 @@ fn members_are_shown_their_academy_once_they_are_in_the_world() {
     game.app.update();
     let shown = game.got::<AcademyInfo>(0);
     assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0.honor_grade, 5);
     let offline: Vec<_> = shown[0].0.members.iter().map(|member| (member.id, member.offline)).collect();
     assert_eq!(offline, [(100, false), (101, false), (77, true)]);
     assert!(game.people[1].1.sent().is_none() && game.people[2].1.sent().is_none());
@@ -443,6 +444,8 @@ fn page(game: &mut Game, viewer: usize) -> (u8, u8, usize) {
 #[test]
 fn listings_are_shown_while_the_guardian_is_here() {
     let mut game = Game::with([60, 50, 20, 20, 20, 20], listed(RECRUIT_APPRENTICES));
+    game.send(3, MentorPageRequest { page: 0 });
+    assert_eq!(game.got::<MentorPageResponse>(3)[0].rows[0].honor_grade, 5);
     assert_eq!(page(&mut game, 3), (1, 0, 1));
     assert_eq!(page(&mut game, 0), (0, 0, 1), "the own listing is not counted in the pages");
     let guardian = game.e(0);
@@ -534,7 +537,7 @@ fn founding_charges_only_after_it_is_stored() {
     founded(&mut game, Founded::Created(report));
     assert!(!busy(&game) && game.gold(0) == 50_000);
     let answers = game.got::<AcademyFoundResponse>(0);
-    assert!(matches!(&answers[..], [AcademyFoundResponse(AcademyFounded::Success { academy })] if academy.academy == 7));
+    assert!(matches!(&answers[..], [AcademyFoundResponse(AcademyFounded::Success { academy })] if academy.academy == 7 && academy.honor_grade == 5));
     game.app.update();
     assert!(game.people[0].1.sent().is_none(), "the answer already showed the academy");
     game.send(0, AcademyFound { npc: KEEPER });
@@ -794,15 +797,17 @@ fn the_ranking_is_shown_at_a_storage_keeper() {
     assert_eq!(game.got::<AcademyRanking>(3), [AcademyRanking::Success { rows }], "one answer for each frame");
     game.send(3, AcademyRankingRequest { npc: 1 });
     assert_eq!(game.got::<AcademyRanking>(3), [AcademyRanking::Failure { reason: reason::FAILED }]);
-    // The client cannot be told that a grade is gone, so the list is sent again.
+    // Losing a place replaces the medal with a star without resending the roster.
     game.quiet();
     game.app.insert_resource(ranking::Ranking::for_test(vec![]));
     game.app.update();
     for i in [0, 1, 2] {
-        assert!(game.got::<AcademyUpdate>(i).is_empty());
+        assert_eq!(game.got::<AcademyUpdate>(i), [AcademyUpdate::Grade { grade: 5 }]);
+        assert!(game.got::<AcademyInfo>(i).is_empty());
     }
-    let grades: Vec<_> = [1, 5, 6, 15, 16, 30, 31, 50, 51].map(ranking::grade).to_vec();
-    assert_eq!(grades, [1, 1, 2, 2, 3, 3, 4, 4, 0]);
+    assert_eq!(game.app.world().resource::<ranking::Ranking>().rank_of(100), 0);
+    let grades = [0, 1, 5, 6, 15, 16, 30, 31, 50, 51].map(ranking::grade);
+    assert_eq!(grades, [5, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
 }
 
 #[test]

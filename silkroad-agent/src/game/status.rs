@@ -554,15 +554,18 @@ pub(crate) fn tick_status_and_buffs(
 
         // 4. Broadcast 0x3057 Status bitmask whenever active debuffs change
         let current_mask = status.bad_status.bitmask_u32();
-        if current_mask != status.last_sent_bad_status_mask {
+        let applied = status.bad_status.take_applications();
+        let timer_reset = player_opt.is_some() && applied & current_mask != 0;
+        if current_mask != status.last_sent_bad_status_mask || timer_reset {
             status.last_sent_bad_status_mask = current_mask;
             // The 3057 receiver allocates detail slots only for other entities.
             // The owner needs 30D2 first, even for a single burn.
             if player_opt.is_some() && current_mask != 0 {
                 use silkroad_protocol::world::{PersonalStatus, StatusDetail, STATES_WITH_LEVEL};
                 let entries = status.bad_status.in_bit_order().map(|state| StatusDetail {
-                    remaining_ticks: state.remaining_ms.div_ceil(100),
-                    duration_ticks: state.duration_ms.div_ceil(100).min(u16::MAX.into()) as u16,
+                    duration_ticks: state.duration_ms.div_ceil(100),
+                    elapsed_ticks: (state.duration_ms.div_ceil(100) - state.remaining_ms.div_ceil(100))
+                        .min(u16::MAX.into()) as u16,
                     // The first six effects have a 16-bit field. Use the
                     // server's effect level until a distinct power is known.
                     value: if state.kind.bit() & (STATES_WITH_LEVEL | 0x3f) != 0 {
