@@ -2,7 +2,7 @@
 
 Codex (Pep) · Done · Owner assignment. Restyle the official launcher and explain the 1.2.1 upgrade on Downloads.
 
-[Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8092937706) · Local branch `feature/launcher-gold` based on `0e23ab6`. No new PR. [PR #113](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/113) merged previously.
+[Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8092937706) · Local branch `feature/launcher-gold` based on `0e23ab6`. [PR #113](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/113) merged previously.
 
 **Files and packets** · `tools/launcher-patcher` sources, Windows resources, original RustyRoad artwork, docs and package version. Downloads in `tools/smc/community/site.js`. No packet changes or matching Rust client work.
 
@@ -17,3 +17,5 @@ Ten release checks passed on Windows with a disposable 1.701 official client, in
 ## Next
 
 Users with 1.2.0 should close the launcher and game, replace the patcher, and apply once with their usual settings. Existing server notice text is independent. Official update 1.701 was verified separately with all 254 files and enabled remotely with owner approval. The older Rust client still requests 1.696. Owner to check HUD in game and F10. No database or game restart needed for the patcher.
+
+[PR #114](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/114) · Tested branch ready for main. Owner deployment follows merge.
