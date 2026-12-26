@@ -44,6 +44,10 @@ pub(crate) fn load_test_catalog() {
     load(&archive).unwrap();
 }
 
+pub(crate) fn repair_invalid(magic: &[u64]) -> bool {
+    CATALOG.get().is_some_and(|catalog| catalog.index_of(magic, "MATTR_NOT_REPARABLE").is_some())
+}
+
 /// Honor weapons use MATTR_REPAIR charges. Ordinary equipment never needs one.
 pub(crate) fn honor_weapon(item: &silkroad_game_base::Item) -> bool {
     item.reference.common.id.ends_with("_HONOR") && matches!(item.reference.common.type_id, TypeId(3, 1, 6, _))
