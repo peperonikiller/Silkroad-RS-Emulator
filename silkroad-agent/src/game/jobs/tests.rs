@@ -365,12 +365,37 @@ fn a_new_dress_replaces_the_character_for_everybody_who_sees_it() {
 }
 
 #[test]
+fn regular_outfits_keep_named_merchants_and_legacy_shops_are_per_session() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut game = Game::new();
+    let (hunter, _first) = game.join(1, &[(8, outfit(7))]);
+    let (other, _second) = game.join(2, &[(8, outfit(7))]);
+    game.app.update();
+    let models = |game: &mut Game, entity| {
+        game.app.world_mut().run_system_once(move |players: Query<Dress>| {
+            let dress = players.get(entity).unwrap();
+            assert_eq!(dress.side(), Some(JobType::Hunter));
+            [35148, 35153, 2010, 35152, 35157, 2077].map(|id| merchants::catalog(id, dress.shop_side(), true))
+        }).unwrap()
+    };
+    let native = [35148, 35153, 2010, 35152, 35157, 2077];
+    assert_eq!(models(&mut game, hunter), native);
+    for on in [true, false] {
+        game.app.world_mut().entity_mut(hunter).insert(ShopMode(on));
+        game.app.update();
+        assert_eq!(models(&mut game, hunter), if on { [42905, 35153, 42907, 42905, 35157, 42910] } else { native });
+        assert_eq!(models(&mut game, other), native);
+    }
+}
+
+#[test]
 fn changing_outfit_refreshes_only_the_wearers_merchant_and_closes_the_old_shop() {
     use crate::game::target::OpenShop;
 
     let mut game = Game::new();
     let (hunter, _first) = game.join(1, &[]);
     let (other, _second) = game.join(2, &[]);
+    game.app.world_mut().entity_mut(hunter).insert(ShopMode(true));
     let dealer = EntityReference(game.npc, GameEntity { ref_id: 2010, unique_id: NPC_UID });
     game.app.update();
     for player in [hunter, other] {

@@ -84,6 +84,13 @@ mod tests {
         ).unwrap();
         WorldData::load_data_from(&media).unwrap();
         let positions = NpcPosition::from(&media).unwrap();
+        // Hotan and Jangan each contain one trader, one smuggler and
+        // one specialty seller. Catalog models have no town placement.
+        for (id, region) in [(35148,25000), (35153,24999), (2010,25000),
+                             (35152,23687), (35157,23431), (2077,23687)] {
+            let regions: Vec<_> = positions.iter().filter(|p| p.npc_id == id).map(|p| p.region).collect();
+            assert_eq!(regions, [region], "merchant {id}");
+        }
         let mut routes = 0;
         for pos in &positions {
             for side in [JobType::Hunter, JobType::Thief] {

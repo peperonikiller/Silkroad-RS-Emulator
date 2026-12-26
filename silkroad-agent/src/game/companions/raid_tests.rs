@@ -422,6 +422,8 @@ impl Game {
         let object = GameEntity { ref_id: reference, unique_id: SHOP };
         let npc = self.app.world_mut().spawn((npc, object, place(1000.0))).id();
         self.app.world_mut().resource_mut::<EntityLookup>().add_entity(SHOP, npc);
+        // This fixture opens a cart catalog, as requested by .jobshops on.
+        self.app.world_mut().get_mut::<Career>(customer).unwrap().classic_shops = true;
         self.app.world_mut().entity_mut(customer).insert((OpenShop(npc), Target::for_test(npc)));
     }
 
@@ -481,6 +483,11 @@ fn official_cargo_purchase_replies_with_the_summoned_transport_id() {
     let uid = game.cart(buyer).unwrap();
     assert_ne!(uid, 0);
     game.merchant(2059, buyer);
+    game.app.world_mut().get_mut::<Career>(buyer).unwrap().classic_shops = false;
+    game.send(buyer, purchase(0, tab, slot));
+    assert_eq!(failures(&peer), named(&[Error::NoTradeGoodsDealer]));
+    assert_eq!(game.pending(), 0);
+    game.app.world_mut().get_mut::<Career>(buyer).unwrap().classic_shops = true;
     game.app.world_mut().entity_mut(buyer).insert(GoldPouch::new(50_000));
     game.send(buyer, purchase(0, tab, slot));
     assert_eq!(game.pending(), 1);

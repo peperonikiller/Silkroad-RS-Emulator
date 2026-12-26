@@ -669,6 +669,11 @@ pub(crate) fn finish(
                 cmd.entity(entity).try_remove::<crate::game::crafting::Crafting>();
             }
             if matches!(result, Outcome::Saved) {
+                // Start the job timer only for a committed slot change. Loading a
+                // saved outfit and rejected inventory writes must never warp.
+                if let Some(change) = crate::game::jobs::ChangingOutfit::between(&bag, &draft.inventory) {
+                    cmd.entity(entity).try_insert(change);
+                }
                 if let Some(sale) = draft.pet_sale {
                     if let Ok(mut keeper) = keepers.get_mut(entity) {
                         sale.apply(&mut keeper);

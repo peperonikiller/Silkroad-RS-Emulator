@@ -296,14 +296,14 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
 }
 
 pub(crate) fn handle_packet_inputs(
-    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>, Option<&PlayerInventory>)>,
+    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>, Option<&PlayerInventory>, Has<crate::game::jobs::ChangingOutfit>)>,
     mut cmd: Commands,
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,
     mut disconnect_events: MessageWriter<ClientDisconnectedEvent>,
     mut unhandled: Local<LogLimit>,
 ) {
-    for (entity, client, mut last_action, health, recovery, stall, bag) in query.iter_mut() {
+    for (entity, client, mut last_action, health, recovery, stall, bag, changing_outfit) in query.iter_mut() {
         let mut had_action = false;
         let budget = if health.is_some() { PACKET_BUDGET } else { LOBBY_PACKET_BUDGET };
         for _ in 0..budget {
@@ -315,6 +315,8 @@ pub(crate) fn handle_packet_inputs(
                         packet.as_packet::<ItemUseRequest>().is_some_and(|request| crate::game::boosters::raises_the_dead(bag, request))
                     });
                     if !(rises || accepts_player_packet(packet.opcode(), health, recovery, time.elapsed()))
+                        || (changing_outfit && !matches!(packet.opcode(), KeepAlive::ID | LogoutRequest::ID
+                            | CancelLogout::ID | ChatMessage::ID | WorldResetReady::ID | FinishLoading::ID))
                         || (stall && crate::game::stall::blocked_for_owner(packet.opcode()))
                     {
                         continue;

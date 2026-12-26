@@ -239,7 +239,7 @@ pub(crate) fn player_visibility_update(
                     let movement = EntityMovementState::standing(MovementType::Running, 0, npc.raw_heading);
                     let model = settings.as_ref().filter(|c| c.systems.jobs && c.systems.companions)
                         .map_or(entity.ref_id, |c| super::jobs::merchants::catalog(
-                            entity.ref_id, viewer_dress.side(), c.systems.job_robbery,
+                            entity.ref_id, viewer_dress.shop_side(), c.systems.job_robbery,
                         ));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::npc(
                         model,

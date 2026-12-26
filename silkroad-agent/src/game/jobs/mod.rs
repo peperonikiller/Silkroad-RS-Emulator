@@ -2,6 +2,8 @@
 //! character behind its alias. The job itself is chosen on the character list
 //! (login/jobs.rs). See docs/systems/jobs.md.
 mod commands;
+mod transition;
+pub(crate) use transition::ChangingOutfit;
 mod kills;
 mod runs;
 pub(crate) mod merchants;
@@ -56,6 +58,7 @@ const THIEF_OPTION: u64 = 1 << 0x13;
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.jobs;
     app.init_resource::<sack::Pending>()
+        .add_systems(Update, transition::advance.before(super::inventory::checkout::finish))
         .add_systems(Update, (sack::settle, sack::release).chain())
         .add_systems(PostUpdate, sack::fall.run_if(robbery_enabled))
         .init_resource::<kills::Rewards>()
@@ -192,13 +195,16 @@ pub(crate) struct Career {
     rank: u8,
     /// When the outfit was taken off. Not kept over a new login.
     undressed: Option<Duration>,
+    /// Only a session that explicitly opts into the legacy cart catalogs
+    /// may substitute a shop model for the real NPC.
+    pub(super) classic_shops: bool,
     /// The outfit that nearby players know about.
     shown: Option<JobType>,
 }
 
 impl Default for Career {
     fn default() -> Self {
-        Self { alias: None, boxes: 0, target_trade: false, level: 1, exp: 0, rank: 0, undressed: None, shown: None }
+        Self { alias: None, boxes: 0, target_trade: false, level: 1, exp: 0, rank: 0, undressed: None, classic_shops: false, shown: None }
     }
 }
 
@@ -287,7 +293,7 @@ struct Scene {
 /// Lets the inventory system ask whether the outfit may change.
 #[derive(SystemParam)]
 pub(crate) struct Wardrobe<'w, 's> {
-    careers: Query<'w, 's, &'static mut Career>,
+    careers: Query<'w, 's, &'static Career>,
     parties: Res<'w, Parties>,
     #[cfg(feature = "riding-horses")]
     rides: Res<'w, super::mounts::Rides>,
@@ -310,7 +316,7 @@ impl Career {
 impl Wardrobe<'_, '_> {
     /// Whether transports and their goods can be bought.
     pub(crate) fn shop(&self, entity: Entity, bag: &Inventory, npc: u32) -> u32 {
-        if self.companions() && self.careers.contains(entity) {
+        if self.companions() && self.careers.get(entity).is_ok_and(|career| career.classic_shops) {
             merchants::catalog(npc, side_of(bag), self.settings.systems.job_robbery)
         } else {
             npc
@@ -325,7 +331,7 @@ impl Wardrobe<'_, '_> {
         &mut self, entity: Entity, player: &Player, bag: &Inventory, town: bool,
         source: MainInventorySlot, target: MainInventorySlot,
     ) -> Result<(), Error> {
-        let Ok(mut career) = self.careers.get_mut(entity) else { return Ok(()) };
+        let Ok(career) = self.careers.get(entity) else { return Ok(()) };
         // An outfit may not use the guild storage, so it cannot be put on there.
         if self.rooms.contains(entity) && [source, target].contains(&OUTFIT) {
             return Err(Error::Busy);
@@ -337,9 +343,6 @@ impl Wardrobe<'_, '_> {
         let transport = self.keepers.get(entity).is_ok_and(super::companions::PetKeeper::leads_transport);
         let scene = Scene { town, party: self.parties.members(entity).is_some(), riding, transport, now: self.time.elapsed() };
         career.may_dress(player.user.job, bag, source, target, scene)?;
-        if source == OUTFIT && side_of(bag).is_some() {
-            career.undressed = Some(scene.now);
-        }
         Ok(())
     }
 }
@@ -357,6 +360,10 @@ pub(crate) struct Dress {
 }
 
 impl DressItem<'_, '_> {
+    pub(crate) fn shop_side(&self) -> Option<JobType> {
+        self.career.filter(|career| career.classic_shops).and_then(|_| self.side())
+    }
+
     pub(crate) fn side(&self) -> Option<JobType> {
         self.career.and(self.bag).and_then(|bag| side_of(bag))
     }
@@ -393,21 +400,30 @@ impl Sides<'_, '_> {
     }
 }
 
+#[derive(Component)]
+pub(crate) struct ShopMode(pub bool);
+
 /// Other clients read name and guild only when a character appears. Let it
 /// disappear for them now. The next frame shows it again in its new dress.
 fn show_changed_dress(
-    mut players: Query<(Entity, &PlayerInventory, &mut Career)>,
+    mut players: Query<(Entity, &PlayerInventory, &mut Career, Option<&ShopMode>)>,
     mut viewers: Query<&mut Visibility>,
     mut commands: Commands,
     npcs: Query<(), With<crate::comp::npc::NPC>>,
     settings: Option<Res<GameConfig>>,
 ) {
-    for (entity, bag, mut career) in &mut players {
+    for (entity, bag, mut career, request) in &mut players {
         let side = side_of(bag);
-        if career.shown == side {
+        let changed_dress = career.shown != side;
+        let prior = career.shown.filter(|_| career.classic_shops);
+        if let Some(mode) = request {
+            commands.entity(entity).try_remove::<ShopMode>();
+            career.classic_shops = mode.0;
+        }
+        let current = side.filter(|_| career.classic_shops);
+        if !changed_dress && prior == current {
             continue;
         }
-        let prior = career.shown;
         career.shown = side;
         if let Some(config) = settings.as_ref().filter(|c| c.systems.companions) {
             // The same client tab/slot may now name a different product.
@@ -415,7 +431,7 @@ fn show_changed_dress(
             if let Ok(mut view) = viewers.get_mut(entity) {
                 let catalog = |id, job| merchants::catalog(id, job, config.systems.job_robbery);
                 let changed: Vec<_> = view.entities_in_radius.iter().copied()
-                    .filter(|r| npcs.contains(r.0) && catalog(r.1.ref_id, prior) != catalog(r.1.ref_id, side))
+                    .filter(|r| npcs.contains(r.0) && catalog(r.1.ref_id, prior) != catalog(r.1.ref_id, current))
                     .collect();
                 for entry in changed {
                     if view.added_entities.iter().any(|added| added.0 == entry.0) {
@@ -425,6 +441,9 @@ fn show_changed_dress(
                     view.removed_entities.push(entry);
                 }
             }
+        }
+        if !changed_dress {
+            continue;
         }
         for mut viewer in &mut viewers {
             let Some(known) = viewer.entities_in_radius.iter().find(|known| known.0 == entity).copied() else {

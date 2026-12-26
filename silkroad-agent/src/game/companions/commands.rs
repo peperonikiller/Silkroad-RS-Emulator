@@ -817,6 +817,9 @@ pub(super) fn bag_operations(
         } else if let Operation::BuyCargo { npc_unique_id, .. } | Operation::SellCargo { npc_unique_id, .. } = operation {
             let place = companions.position(event.player, uid);
             pet.zip(place).ok_or(Error::NoTransport).and_then(|(pet, place)| {
+                if !owner.career.as_ref().is_some_and(|career| career.classic_shops) {
+                    return Err(Error::NoTradeGoodsDealer);
+                }
                 let side = owner.side().ok_or(Error::NoTransport)?;
                 let context = (owner.health, owner.shop.0, owner.shop.1);
                 let shop = merchant::shop_id(&lookup, &npcs, owner.position, npc_unique_id, context)

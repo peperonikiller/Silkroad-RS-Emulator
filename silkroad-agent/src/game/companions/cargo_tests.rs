@@ -97,13 +97,13 @@ fn donwhang_settles_only_delivered_jangan_units_at_the_displayed_price() {
     let shop = shop();
     let sell_here = |pet, gold, n| plan(pet, gold, sell(0, n), 42909, &shop);
     let first = sell_here(loaded.clone(), 600_000, 10).ok().unwrap();
-    assert_eq!(first.gold, 724_000);
+    assert_eq!(first.gold, 788_000);
     assert_eq!(stacks(&first.pet), [(0, 43102, 20)]);
     let last = sell_here(first.pet, first.gold, 20).ok().unwrap();
-    assert_eq!(last.gold, 972_000);
+    assert_eq!(last.gold, 1_164_000);
     assert!(stacks(&last.pet).is_empty());
     assert!(sell_here(last.pet, last.gold, 20).is_err());
-    assert!(sell_here(loaded.clone(), i64::MAX as u64 - 12_399, 1).is_err());
+    assert!(sell_here(loaded.clone(), i64::MAX as u64 - 18_799, 1).is_err());
     assert!(sell_here(loaded.clone(), 0, 31).is_err());
     let fence = super::cargo::sell(loaded.clone(), 0, sell(0, 30), 42914).ok().unwrap();
     assert_eq!(fence.gold, 150_000);

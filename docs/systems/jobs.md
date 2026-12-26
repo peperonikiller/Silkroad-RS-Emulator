@@ -116,13 +116,15 @@ Keep the NPCs from `npcpos.txt`. The server never places a second trade merchant
 
 Ghidra confirmed the union president names `NPC_SD_M_AREA_HUNTER` and `NPC_SD_T_AREA_THIEF` in the 1.696 menu code at 00D1C8DC. The alias sender at 00D413B0 uses action 2 of 7533. The local REA resource report identifies the matching executable. It does not establish menu behavior.
 
-The local 1.696 shop groups bind different products to different model references. The server chooses a shop model for each viewer and uses the same mapping for checkout. This mapping is a local compatibility choice pending live verification.
+The normal 1.696 view always uses the placed NPC's model, including in job clothes. The 1.696 commerce managers keep their names and job options. The separate specialty catalogs are unplaced models whose English name is literally *0*. The placement check covers the Hunter manager, Thief manager and specialty seller in each of Hotan and Jangan, plus all 24 catalog mappings. Do not add a second NPC or edit the client pack.
 
-| Existing NPC | Without a suit | With a matching suit |
+For testing old cart transactions only, type `.jobshops on` in local All chat and reopen the dealer. This local choice lasts until `.jobshops off` or logout and can show the catalog's *0* label. The server consumes the command privately. It refreshes the same NPC and invalidates open shops. Visibility, menu and checkout must agree. The standard job dialog and specialty sack are distinct from cart purchases.
+
+| Placed NPC | Default in any outfit | Optional cart mode with matching suit |
 | --- | --- | --- |
 | Hunter and Thief outfit merchants | Original outfit catalog | 42905 for Hunter or 42906 for Thief |
-| Seven regional specialty merchants | Ordinary dialogue | Local goods catalog 42907–42913 for Hunters |
-| Three buyers in thief areas | Ordinary dialogue | Stolen goods buyer 42914 for Thieves with robbery enabled |
+| Seven regional specialty merchants | Original dialogue | Local goods catalog 42907–42913 for Hunters |
+| Three buyers in thief areas | Original dialogue | Stolen goods buyer 42914 for Thieves with robbery enabled |
 
 When robbery is disabled, Thieves can use the specialty merchants. The character record supports Hunter and Thief. Trading is a merchant activity. The old Trader model 42904 and legacy Trader suits remain excluded.
 
@@ -151,7 +153,21 @@ The sampled 1.696 suits 35723–35725 and 35729–35731 have no base attack rati
 
 ## Road encounters and shipments
 
-The [classic job guide](https://srocodex.com/mechanics/jobs) and [trade run](https://srocodex.com/guide/tutorials/trade-run) are comparisons. This server keeps the two 1.696 careers. Hunter trades, Thief steals and sells at a fence. Keep the 10,000 gold local shop units. The following balance choices are local estimates.
+Use [SROCodex trade runs](https://srocodex.com/guide/tutorials/trade-run) as the implementation rules. Follow the installed iSRO 1.696 client where the versions differ. Separate client values from inferred server rates. See also [job mechanics](https://srocodex.com/mechanics/jobs).
+
+| Guide rule | 1.696 check and server behavior |
+| --- | --- |
+| Choose a job from level 20 and use an alias | UIIT_MSG_JOBGUILD_JOIN_ERR_LEVEL and outfits 35723 and 35729 give 20. The menu and character record use Hunter and Thief. Hunter covers trading and escorting. The client also retains older Trader catalog entries. |
+| Town change, no party or mount, ten minutes before wearing again | Existing checks cover town, alias, party and riding. The ten-minute limit is session-local. UIIT_MSG_JOBITEM_WEAR_ERR_CHAO also blocks murderers. The server currently sends no murder status. Recheck the cooldown after reconnect. A saved change starts the native 3041 job timer (kind 2, actions 1 and 2), then reloads at the current town portal. UIIT_MSG_STRGERR_WAIT_FOR_JOBCHANGE_COMPLETE mentions a ten-second unequip lock. Using that duration in both directions is a local choice. Verify the yellow bar, alias and removal on screen. |
+| Leave for 12 hours and retain progress | Conflict. UIIT_MSG_JOBGUILD_JOIN_ERR_EXPIRE and UIIT_STT_JOBGUILD_WITHD_WINDOW say seven days and reset. Account-wide withdrawal has separate text. Do not infer an active timer from a legacy string. Our withdrawal clears job data and charges 10 million. Rejoin policy needs live evidence. |
+| Restrict stalls, whispers, mixed parties and city gates | UIIT_MSG_WHISPER_NOTUSE_JOB and UIIT_MSG_INTERACTION_FAIL_OUT_OF_REQUIRED_JOB_FOR_TELEPORT support blocking outgoing whispers and town-to-town portals. Keep ferry, airship, temple and soldier links subject to their own fares, level and transport rules. No blanket 500-gold override. |
+| Horse versus camel or ox | Legacy COS_T scrolls match levels 20/30/45/60/75. Active CART scrolls 43088–43093 and 43095–43100 require job levels 30/70/80/90/100/120 at 1200/2100/3000/3600/4300/5000 gold. RefShopGoods assigns them to job shops. Character rows agree for horse and camel run speeds 48 and 36 (4.8 and 3.6 m/s). Example HP values 6571, 21552, 13141 and 113036 all match. The listed CART horses are absent from the ordinary stable tabs. |
+| Capacity and cost | Specialty item 43102 has stack 40 and base price 10000, conflicting with 383 gold. Model slot values 33/47/60/74/88 and 44/62/81/99/117 match the level 30–90 examples. A player-level scaling formula and the level 20 limits of 24/32 are unconfirmed. The server uses the model limit. Never resize a loaded bag from that table. |
+| Load stars and roadside danger | Use the guide boundaries below. Prices ignore stars. Exact wave timing, level offset, optional safe-trade credits and attacker counts cannot be established from client data. Safe-trade credits are not implemented. |
+| Stay near the cart, defend it, recover dropped goods and share rewards | Cart checks, loss and escort rules are server-side. Local eligibility, payout and XP values need live comparison. |
+| Sale and stock | See [unit prices](companions.md#specialty-prices). 30E3 carries absolute prices. Only three listed routes map to nominal town pairs. Bandit and Niya sources need separate verified catalogs. Stock pressure per 150–250 units and ten-minute recovery remain pending. |
+
+Local balance assumptions and shipment rules follow.
 
 * A natural monster within nine levels has a 1% chance to drop a specialty box for an unsuited killer with room in a learned sack. Temporary summons and road attackers do not supply these boxes.
 * With robbery enabled, a loaded transport in the open world attracts the opposing side. The first wave is due after 45 seconds, then every 90 seconds while eligible. Towns, copies and dungeons are excluded. One to five stars use load boundaries of 14%, 32%, 50% and 75%. Capacity is 40 units per cargo slot or 120 boxes for the sealed shipment. A wave is between one and two enemies per star, at character level plus stars minus one, capped at 140. A raider can pursue its shipment or its owner. It expires after 75 seconds and has no ordinary loot or combat XP.
