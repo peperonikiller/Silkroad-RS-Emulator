@@ -5,7 +5,16 @@ use bevy::prelude::*;
 use silkroad_definitions::inventory::EquipmentSlot;
 use silkroad_protocol::world::{CharacterEquipmentRemove, CharacterEquipmentUpdate};
 
-const EQUIPMENT_SLOT_COUNT: usize = EquipmentSlot::Extra16 as usize + 1;
+const EQUIPMENT_SLOT_COUNT: usize = EquipmentSlot::Extra16 as usize + 2;
+
+/// The slot for other avatar clothes lies behind the bag, so it comes last here.
+fn index(slot: EquipmentSlot) -> usize {
+    (slot as usize).min(EQUIPMENT_SLOT_COUNT - 1)
+}
+
+fn slot_at(index: usize) -> EquipmentSlot {
+    EquipmentSlot::try_from(index as u8).unwrap_or(EquipmentSlot::AvatarExtra)
+}
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 struct SynchronizedEquipmentItem {
@@ -24,7 +33,7 @@ impl LastSynchronizedEquipment {
         let mut items = [None; EQUIPMENT_SLOT_COUNT];
         for (slot, item) in inventory.equipment_items() {
             if crate::game::devil::is_spirit(item) && !crate::game::devil::active(item) { continue; }
-            items[slot as usize] = Some(SynchronizedEquipmentItem {
+            items[index(slot)] = Some(SynchronizedEquipmentItem {
                 item_id: item.reference.common.ref_id,
                 upgrade_level: item.upgrade_level(),
             });
@@ -40,8 +49,7 @@ impl LastSynchronizedEquipment {
                 continue;
             }
 
-            let slot = EquipmentSlot::try_from(raw_slot as u8)
-                .expect("every synchronized equipment index should have a slot definition");
+            let slot = slot_at(raw_slot);
             if let Some(previous) = previous {
                 changes.push(EquipmentChange::Remove {
                     slot,
@@ -124,7 +132,7 @@ mod tests {
             items: [None; EQUIPMENT_SLOT_COUNT],
         };
         for &(slot, item_id, upgrade_level) in items {
-            equipment.items[slot as usize] = Some(SynchronizedEquipmentItem { item_id, upgrade_level });
+            equipment.items[index(slot)] = Some(SynchronizedEquipmentItem { item_id, upgrade_level });
         }
         equipment
     }
@@ -177,6 +185,17 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn every_avatar_cell_reaches_other_players() {
+        use EquipmentSlot::*;
+        let worn = [(Extra13, 23289, 0), (Extra14, 23293, 0), (Extra15, 24154, 0), (Extra16, 24391, 3), (AvatarExtra, 10144, 0)];
+        let (bare, dressed) = (equipment(&[]), equipment(&worn));
+        let expected = worn.map(|(slot, item_id, upgrade_level)| EquipmentChange::Update { slot, item_id, upgrade_level });
+        assert_eq!(bare.changes_to(&dressed), expected);
+        let expected = worn.map(|(slot, item_id, _)| EquipmentChange::Remove { slot, item_id });
+        assert_eq!(dressed.changes_to(&bare), expected);
     }
 
     #[test]

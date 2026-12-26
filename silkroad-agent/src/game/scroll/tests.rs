@@ -60,6 +60,7 @@ fn fixture(kind: ReturnKind) -> (App, Entity) {
                 destination: at(20000.),
                 expires_at: Duration::from_secs(30),
                 kind,
+                settling: true,
             },
         ))
         .id();
@@ -130,4 +131,72 @@ fn cancellation_releases_movement_and_lethal_damage_still_interrupts() {
         assert!(app.world().get::<PendingReturnScroll>(id).is_none());
         assert!(app.world().get::<Recovery>(id).is_none());
     }
+}
+
+fn swing(app: &mut App, id: Entity) {
+    use crate::agent::state::{PerformingSkill, SkillParameter, SkillTarget};
+    let skill = Box::leak(Box::new(crate::game::status::tests::dummy_skill(
+        silkroad_data::skilldata::SkillType::Imbue,
+        Vec::new(),
+    )));
+    app.world_mut()
+        .entity_mut(id)
+        .insert(PerformingSkill::new(SkillParameter::new(SkillTarget::None, skill)));
+}
+
+fn returning(app: &App, id: Entity) -> bool {
+    app.world().entity(id).contains::<PendingReturnScroll>()
+}
+
+/// The scroll is spent when the countdown starts, so the own running attack
+/// must not end it. Nothing follows the attack: the item use drops the goal.
+#[test]
+fn the_attack_that_was_running_does_not_end_a_return() {
+    use crate::agent::state::PerformingSkill;
+    for kind in [ReturnKind::Town, ReturnKind::Recall { start_hp: 100 }] {
+        let (mut app, id) = fixture(kind);
+        swing(&mut app, id);
+        app.update();
+        app.update();
+        assert!(returning(&app, id));
+        app.world_mut().entity_mut(id).remove::<PerformingSkill>();
+        app.update();
+        assert!(returning(&app, id));
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(30));
+        app.update();
+        assert!(app.world().entity(id).contains::<Recovery>());
+    }
+}
+
+#[test]
+fn a_new_attack_or_step_still_ends_a_reverse_return() {
+    use crate::agent::{goal::AgentGoal, state::PerformingSkill};
+    let recall = ReturnKind::Recall { start_hp: 100 };
+    // After the first attack ended.
+    let (mut app, id) = fixture(recall);
+    swing(&mut app, id);
+    app.update();
+    app.world_mut().entity_mut(id).remove::<PerformingSkill>();
+    app.update();
+    swing(&mut app, id);
+    app.update();
+    assert!(!returning(&app, id));
+    // While the first attack is still running.
+    let (mut app, id) = fixture(recall);
+    swing(&mut app, id);
+    app.update();
+    let target = app.world_mut().spawn_empty().id();
+    app.world_mut().get_mut::<GoalTracker>(id).unwrap().switch_goal(AgentGoal::attacking(target));
+    app.update();
+    assert!(!returning(&app, id));
+    // The step that was running stops, a later one ends the return.
+    let (mut app, id) = fixture(recall);
+    let step = || Moving::new(crate::agent::state::MovementTarget::Direction(Heading(90.)));
+    app.world_mut().entity_mut(id).insert(step());
+    app.update();
+    assert!(!app.world().entity(id).contains::<Moving>() && returning(&app, id));
+    app.update();
+    app.world_mut().entity_mut(id).insert(step());
+    app.update();
+    assert!(!returning(&app, id));
 }

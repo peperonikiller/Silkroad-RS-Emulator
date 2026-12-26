@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use chrono::Utc;
 use silkroad_agent_persistence::{CharacterListItem, CharacterOwner, CharacterWriteError, ListedCharacter};
 use silkroad_protocol::character::{
-    CharacterListAction, CharacterListContent, CharacterListEntry, CharacterListEquippedItem, CharacterListError,
+    CharacterListAction, CharacterListAvatarItem, CharacterListContent, CharacterListEntry, CharacterListEquippedItem, CharacterListError,
     CharacterListResponse, CharacterListResult, TimeInformation,
 };
 use silkroad_protocol::PackedSilkroadTime;
@@ -159,7 +159,7 @@ fn from_character(character: &ListedCharacter) -> CharacterListEntry {
         guild_rename_required: None,
         academy_member_class: 0,
         equipped_items: preview_items(&character.equipped_items),
-        avatar_items: Vec::new(),
+        avatar_items: preview_avatars(&character.equipped_items),
     }
 }
 
@@ -167,6 +167,21 @@ fn from_character(character: &ListedCharacter) -> CharacterListEntry {
 // Keep nonvisual jewelry in the full world inventory only.
 fn preview_items(items: &[CharacterListItem]) -> Vec<CharacterListEquippedItem> {
     items.iter().filter(|item| item.slot <= 7).map(from_item).collect()
+}
+
+// 00FE5DE0 shows only clothes here, so a Devil's Spirit is left out.
+fn preview_avatars(items: &[CharacterListItem]) -> Vec<CharacterListAvatarItem> {
+    let worn = |item: &&CharacterListItem| matches!(item.slot, 13..=15 | 253);
+    items.iter().filter(worn).map(|item| CharacterListAvatarItem::new(item.reference_id, item.upgrade_level)).collect()
+}
+
+#[test]
+fn roster_shows_avatar_clothes_apart_from_equipment() {
+    let items: Vec<_> = [(1, 71), (13, 23289), (14, 23293), (15, 24154), (16, 24391), (17, 23437), (253, 10144)]
+        .map(|(slot, reference_id)| CharacterListItem { slot, reference_id, upgrade_level: 0 })
+        .into();
+    assert_eq!(preview_items(&items).iter().map(|item| item.id).collect::<Vec<_>>(), [71]);
+    assert_eq!(preview_avatars(&items).iter().map(|item| item.id).collect::<Vec<_>>(), [23289, 23293, 24154, 10144]);
 }
 
 #[test]

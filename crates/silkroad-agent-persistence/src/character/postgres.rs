@@ -53,6 +53,7 @@ struct CharacterListRow {
     last_logout: Option<DateTime<Utc>>,
 }
 
+#[derive(sqlx::FromRow)]
 struct CharacterListItemRow {
     character_id: i32,
     item_obj_id: i32,
@@ -335,17 +336,15 @@ pub(super) async fn load_character_list(
     let item_rows = if character_ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query_as!(
-            CharacterListItemRow,
-            r#"
-            SELECT character_id, item_obj_id, upgrade_level, slot
-            FROM character_items
-            WHERE character_id = ANY($1)
-              AND slot < 13
-            ORDER BY character_id, slot
-            "#,
-            &character_ids,
+        // Slots 13 to 15 and 253 are worn avatar clothes.
+        sqlx::query_as::<_, CharacterListItemRow>(
+            "SELECT character_id, item_obj_id, upgrade_level, slot
+             FROM character_items
+             WHERE character_id = ANY($1)
+               AND (slot < 16 OR slot = 253)
+             ORDER BY character_id, slot",
         )
+        .bind(&character_ids)
         .fetch_all(&mut *transaction)
         .await?
     };

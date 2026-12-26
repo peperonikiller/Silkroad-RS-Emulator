@@ -22,27 +22,32 @@ pub(crate) fn is_buff_or_imbue_skill(skill: &RefSkillData) -> bool {
         || (skill.directed_damage().is_none() && !skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. })))
 }
 
+/// The first number of these effects is their strength. Its range (22 to 252 in
+/// the client data) is that of the points of a cure.
+fn strength(value: u32) -> u8 {
+    value.clamp(1, u8::MAX.into()) as u8
+}
+
 /// Extracts `(BadStatusType, chance_pct, level, duration_ms, dot_damage)` entries from `skill.params`.
 pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType, u8, u8, u32, u32)> {
     let mut out = Vec::new();
-    let default_lvl = skill.level.max(1);
     for param in &skill.params {
         match *param {
-            SkillParam::Freeze { chance, .. } => {
-                out.push((BadStatusType::Freezing, chance, default_lvl, 5_000, 0));
+            SkillParam::Freeze { unknown, chance } => {
+                out.push((BadStatusType::Freezing, chance, strength(unknown.into()), 5_000, 0));
             },
-            SkillParam::Frostbite { chance, .. } => {
-                out.push((BadStatusType::Frostbite, chance, default_lvl, 8_000, 0));
+            SkillParam::Frostbite { unknown, chance } => {
+                out.push((BadStatusType::Frostbite, chance, strength(unknown.into()), 8_000, 0));
             },
-            SkillParam::EffectLightning { unknown_2, .. } => {
-                out.push((BadStatusType::ElectricShock, unknown_2.max(15), default_lvl, 8_000, 0));
+            SkillParam::EffectLightning { unknown, unknown_2, .. } => {
+                out.push((BadStatusType::ElectricShock, unknown_2.max(15), strength(unknown.into()), 8_000, 0));
             },
             SkillParam::Burn { max, chance, min } => {
-                let tick = min.saturating_add(max) / 2;
-                out.push((BadStatusType::Burn, chance, default_lvl, 10_000, tick.max(5)));
+                // As in poison: strength, chance, damage. The strength is no damage.
+                out.push((BadStatusType::Burn, chance, strength(max), 10_000, min.max(5)));
             },
-            SkillParam::Poison { chance, damage, .. } => {
-                out.push((BadStatusType::Poison, chance, default_lvl, 12_000, damage.max(5)));
+            SkillParam::Poison { unknown, chance, damage } => {
+                out.push((BadStatusType::Poison, chance, strength(unknown.into()), 12_000, damage.max(5)));
             },
             SkillParam::Stun { duration, chance, level } => {
                 out.push((BadStatusType::Stun, chance, level.max(1), duration.max(2_000), 0));
@@ -149,12 +154,12 @@ pub(crate) fn roll_and_apply_debuffs(
     }
 
     if let Some(imbue) = attacker_imbue {
-        for &(kind, chance, _, duration_ms, dot_damage) in &imbue.imbue_states {
+        for &(kind, chance, level, duration_ms, dot_damage) in &imbue.imbue_states {
             let duration_ms = target_status.equipment.duration(kind, duration_ms);
             if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
                 if target_status
                     .bad_status
-                    .apply(kind, duration_ms, dot_damage, 1, source_uid)
+                    .apply(kind, duration_ms, dot_damage, level, source_uid)
                 {
                     changed = true;
                 }
@@ -215,6 +220,18 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
             SkillParam::BlockRatio { percent, .. } => {
                 mods.block_flat += f32::from(percent);
             },
+            // Snow Shield (`dgmp`) pays with MP. The other one (`odar`) names the
+            // kinds of damage in a mask: 4 physical, 8 magical.
+            SkillParam::AbsorbDamage { level: mask, percent } if mask != 0 => {
+                if mask & 4 != 0 { mods.absorb_physical_pct = mods.absorb_physical_pct.max(f32::from(percent)); }
+                if mask & 8 != 0 { mods.absorb_magical_pct = mods.absorb_magical_pct.max(f32::from(percent)); }
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "dcmp" => {
+                mods.mp_saving_pct = values.first().copied().unwrap_or_default() as f32;
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "rhru" => {
+                mods.heal_received_pct = values.first().copied().unwrap_or_default() as f32;
+            },
             SkillParam::AbsorbDamage { percent, .. } => {
                 mods.snow_shield_absorb_pct = mods.snow_shield_absorb_pct.max(f32::from(percent));
             },
@@ -269,6 +286,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         skill_id: skill.ref_id,
         group_id: skill.group,
         token,
+        origin: Default::default(),
         buff_interference: skill.buff_interference,
         remaining_ms: duration_ms.max(1_000),
         mods,
@@ -600,6 +618,61 @@ pub(crate) mod tests {
         assert_eq!(effective_run_speed(50., &status, 0), 50.);
     }
 
+    /// The skill level is another scale. A cure compares its points with this.
+    #[test]
+    fn the_first_number_of_an_element_is_the_strength_of_its_state() {
+        let skill = dummy_skill(SkillType::Action, vec![
+            SkillParam::Freeze { unknown: 36, chance: 100 },
+            SkillParam::Frostbite { unknown: 68, chance: 100 },
+            SkillParam::EffectLightning { unknown: 108, unknown_2: 100, unknown_3: 0 },
+            SkillParam::Burn { max: 172, chance: 100, min: 5 },
+            SkillParam::Poison { unknown: 300, chance: 100, damage: 5 },
+            SkillParam::Restrain { duration: 5_000, chance: 100, level: 3 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        roll_and_apply_debuffs(&skill, None, 1, &mut status);
+        let levels: Vec<_> = status.bad_status.active().map(|(_, level)| level).collect();
+        assert_eq!(levels, [36, 68, 108, 172, 255, 3], "by ascending bit");
+        // The state of an imbue keeps its strength too.
+        let imbue = dummy_skill(SkillType::Imbue, vec![
+            SkillParam::Attack { kind: 2, phys: 0, min: 1, max: 1, mag: 100 },
+            SkillParam::Burn { max: 90, chance: 100, min: 5 },
+        ]);
+        let mut status = ActiveStatusEffects::default();
+        let plain = dummy_skill(SkillType::Action, vec![]);
+        roll_and_apply_debuffs(&plain, Some(&build_skill_buff(&imbue, 1, 1, 1)), 1, &mut status);
+        assert_eq!(status.bad_status.active().collect::<Vec<_>>(), [(BadStatusType::Burn, 90)]);
+    }
+
+    /// Fire Bolt at mastery level 20 and at 80. Both numbers used to be averaged: 40 and 130.
+    #[test]
+    fn burn_damage_leaves_out_the_strength_for_skills_and_imbues() {
+        for (points, damage) in [(60, 20), (180, 80)] {
+            let burn = || SkillParam::Burn { max: points, chance: 100, min: damage };
+            let attack = SkillParam::Attack { kind: 2, phys: 0, min: 1, max: 1, mag: 100 };
+            let bolt = dummy_skill(SkillType::Action, vec![burn()]);
+            let imbue = build_skill_buff(&dummy_skill(SkillType::Imbue, vec![attack, burn()]), 1, 1, 1);
+            let plain = dummy_skill(SkillType::Action, vec![]);
+            for (skill, imbue) in [(&bolt, None), (&plain, Some(&imbue))] {
+                let mut status = ActiveStatusEffects::default();
+                roll_and_apply_debuffs(skill, imbue, 1, &mut status);
+                assert_eq!(status.bad_status.active().collect::<Vec<_>>(), [(BadStatusType::Burn, points as u8)]);
+                assert_eq!(status.bad_status.tick(2000).dot_damage, damage);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to the local 1.696 Media.pk2"]
+    fn packed_burns_hurt_by_their_third_number() {
+        let skills = crate::world::packed_test_skills();
+        for (id, points, damage) in [(8752, 60, 20), (8767, 180, 80), (1376, 61, 15), (3423, 192, 77)] {
+            let skill = skills.find_id(id).unwrap();
+            let burn = extract_skill_debuffs(skill).into_iter().find(|state| state.0 == BadStatusType::Burn).unwrap();
+            assert_eq!((burn.2, burn.4), (points, damage), "{}", skill.id);
+        }
+    }
+
     #[test]
     fn a_rogue_sprint_runs_faster_and_a_slow_state_slows_the_rest() {
         let sprint = dummy_skill(SkillType::Action, vec![
@@ -810,7 +883,7 @@ pub(crate) mod tests {
             SkillType::Action,
             vec![
                 SkillParam::Duration(300_000),
-                SkillParam::AbsorbDamage { level: 1, percent: 45 },
+                SkillParam::AbsorbDamage { level: 0, percent: 45 },
                 SkillParam::IncreaseDefense {
                     phys: 30,
                     mag: 40,

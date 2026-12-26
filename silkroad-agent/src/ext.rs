@@ -58,6 +58,11 @@ impl From<&crate::comp::pos::Position> for Spot {
     }
 }
 
+/// Sixteen ways to look, all around.
+fn directions() -> impl Iterator<Item = f32> {
+    (0..16).map(|way| way as f32 * std::f32::consts::TAU / 16.)
+}
+
 impl Navmesh {
     /// The floor of a dungeon next to this height.
     pub fn dungeon_floor(&self, position: GlobalPosition) -> Option<f32> {
@@ -104,6 +109,67 @@ impl Navmesh {
     /// out of such a region stays possible, so nobody who starts there is stuck.
     pub fn leaves_navmesh(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
         enters_unknown_region(from, to, |region| self.0.has_region(region))
+    }
+
+    /// Where a short step over the field takes a player on the client.
+    pub fn player_stride(&self, from: GlobalPosition, to: GlobalLocation) -> silkroad_navmesh::stride::Stride {
+        let local = from.to_local();
+        // A step can end in the next region. The border stands in this mesh too.
+        let origin = LocalLocation(local.0, Vector2::new(0.0, 0.0)).to_global();
+        self.0.player_stride(local.0, (local.1.x, local.1.y, local.1.z), (to.0.x - origin.0.x, to.0.y - origin.0.y))
+    }
+
+    /// The height of the terrain, below every bridge and platform.
+    pub fn ground_height(&self, location: GlobalLocation) -> Option<f32> {
+        let local = location.to_local();
+        self.0.mesh_for(local.0)?.heightmap().height_at_position(local.1.x, local.1.y)
+    }
+
+    /// Whether the first `length` units in this direction are free for a player.
+    fn free_way(&self, from: GlobalPosition, angle: f32, length: f32) -> bool {
+        use silkroad_navmesh::stride::Stride;
+        const STEP: f32 = 5.;
+        let ahead = Vector2::new(angle.cos(), angle.sin()) * STEP;
+        let mut here = from;
+        for _ in 0..(length / STEP) as u32 {
+            let next = GlobalLocation(here.to_location().0 + ahead);
+            let height = match self.player_stride(here, next) {
+                Stride::Blocked => return false,
+                Stride::Object(height) => Some(height),
+                Stride::Ground => self.ground_height(next),
+                Stride::Unknown => self.height_for(next),
+            };
+            here = next.with_y(height.unwrap_or(here.0.y));
+        }
+        true
+    }
+
+    /// Whether a player outdoors stands where the client lets nobody out: inside a wall that
+    /// is closed all around, or without a single step to go.
+    /// A corner with a metre of room is no trap.
+    pub fn trapped(&self, position: GlobalPosition) -> bool {
+        let local = position.to_local();
+        if local.0.is_dungeon() || !self.0.has_region(local.0) {
+            return false;
+        }
+        self.0.sealed(local.0, (local.1.x, local.1.y, local.1.z))
+            || !directions().any(|angle| self.free_way(position, angle, 10.))
+    }
+
+    /// Open ground near a trapped player. The client draws its own character in a new place only
+    /// if that is more than 50 units away (00D8A1B0), so nothing closer helps.
+    pub fn nearest_way_out(
+        &self, from: GlobalPosition, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<GlobalPosition> {
+        (4..=20).flat_map(|ring| directions().map(move |angle| (ring as f32 * 20., angle))).find_map(|(far, angle)| {
+            let place = GlobalLocation(from.to_location().0 + Vector2::new(angle.cos(), angle.sin()) * far);
+            if place.region().is_dungeon() || !self.0.has_region(place.region()) || !allowed(place) {
+                return None;
+            }
+            let place = place.with_y(self.height_for(place)?);
+            let ways = directions().filter(|&angle| self.free_way(place, angle, 200.)).take(4).count();
+            (ways == 4 && !self.trapped(place)).then_some(place)
+        })
     }
 
     pub fn clear_segment(
@@ -282,7 +348,12 @@ fn enters_unknown_region(from: GlobalLocation, to: GlobalLocation, known: impl F
 impl Navmesh {
     /// One region of flat, open ground at height 0.
     pub(crate) fn flat_for_test(region: Region) -> Self {
-        struct Files(Region);
+        Self::walled_for_test(region, None)
+    }
+
+    /// The same with a wall across the region at this x.
+    pub(crate) fn walled_for_test(region: Region, wall: Option<f32>) -> Self {
+        struct Files(Region, Option<f32>);
         impl silkroad_navmesh::FileLoader for Files {
             fn load_file(&self, path: &str) -> std::io::Result<Vec<u8>> {
                 if path.ends_with(".ifo") {
@@ -299,11 +370,17 @@ impl Navmesh {
                 file.extend(0u16.to_le_bytes());
                 file.extend([1u32, 0].map(u32::to_le_bytes).concat());
                 file.extend([0f32, 0., 1920., 1920.].map(f32::to_le_bytes).concat());
-                file.extend([0; 1 + 4 + 4 + 96 * 96 * 8 + 97 * 97 * 4]);
+                file.extend([0; 1 + 4]);
+                file.extend(u32::from(self.1.is_some()).to_le_bytes());
+                if let Some(x) = self.1 {
+                    file.extend([x, 0., x, 1920.].map(f32::to_le_bytes).concat());
+                    file.extend([3, 0, 0, 0, 0, 0, 0]);
+                }
+                file.extend([0; 96 * 96 * 8 + 97 * 97 * 4]);
                 Ok(file)
             }
         }
-        silkroad_navmesh::builder::NavmeshBuilder::build_from(&Files(region)).unwrap().into()
+        silkroad_navmesh::builder::NavmeshBuilder::build_from(&Files(region, wall)).unwrap().into()
     }
 }
 

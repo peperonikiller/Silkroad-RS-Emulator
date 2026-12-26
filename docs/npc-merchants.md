@@ -99,6 +99,22 @@ At Balbardo, use a level 95 character with two +2 Sagittarius Long Swords (10775
 
 The server deducts one weapon durability point every 100 direct hits landed on the primary target. Every 100 direct hits received, one eligible armor piece or shield loses one point in rotation. These counters are independent and reset on logout. Periodic ticks, misses and additional splash targets do not increase weapon wear. Broken items lose their stat contribution and broken weapons block attacks. This interval is a local balance setting in `game/damage.rs`.
 
+### Maximum durability with a penalty
+
+For a rolled maximum of `base`, combine the signed durability percentages and add `trunc(base × net_percent / 100)` to `base`. In 1.696 a 15% penalty on 47 removes seven points. Applying the percentage to the final total and rounding down leaves the sword one point short even after reconnecting.
+
+At Balbardo, use level 95, 9,832 gold and +2 Sagittarius Long Swords (10775) with variance zero and current durability 7. Set option 80 for the bonus and option 1 for the penalty. Leave the option absent for a zero modifier.
+
+| Bonus | Penalty | Maximum | Repair cost in gold |
+| ---: | ---: | ---: | ---: |
+| 0% | 0% | 47 | 168 |
+| 20% | 0% | 56 | 173 |
+| 0% | 15% | 40 | 163 |
+| 20% | 15% | 49 | 169 |
+| 10% | 15% | 45 | 167 |
+
+Repair the penalty-only sword. Check for 9,669 gold and 40/40 immediately and after reconnecting. Retrying must leave the balance unchanged. Run `durability_truncates_the_combined_change_toward_zero` and the opt-in `repair_penalty` test with 1.696 Media.
+
 ### Honor weapon repair limits
 
 On Honor weapons, a missing `MATTR_REPAIR` option allows an ordinary repair. When present, the high word stores the displayed count plus one. A stored value of 2 permits one repair. Leave the option at 1 after restoring durability. The client then shows zero remaining repairs and blocks another repair. Single repair, Repair All and portable hammers share this check. Quoting a repair, insufficient funds and requests on intact gear consume no charge.

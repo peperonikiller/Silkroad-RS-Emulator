@@ -25,8 +25,8 @@ use silkroad_protocol::movement::{
 };
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
-    AliveState, BodyState, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
-    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, TimedItemBuffAdded, UpdatedState,
+    AliveState, BodyState, BuffAdded, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
+    EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, UpdatedState,
 };
 use std::ops::Deref;
 
@@ -34,7 +34,7 @@ use std::ops::Deref;
 /// list after loading. The official client makes a new icon for each B0BD, even
 /// for a token that it knows. The first icon then never ends, and the client
 /// damages its memory once its character disappears (00DCDA90, 010535D0, 01053910).
-fn announced(view: &Visibility, buff: &TimedItemBuffAdded) -> bool {
+fn announced(view: &Visibility, buff: &BuffAdded) -> bool {
     view.announced_buffs.contains(&buff.token)
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn synchronize_updates(
             if let Some(client) = client {
                 if let Some(self_packet) = update.change_self {
                     // `load_finished` lists the own buffs, in this frame or later.
-                    let listed = matches!(&self_packet, SelfUpdate::TimedItemBuffAdded(buff)
+                    let listed = matches!(&self_packet, SelfUpdate::BuffAdded(buff)
                         if others.get(update.source).is_ok_and(|(_, player, view)| {
                             player.character.state != silkroad_game_base::SpawningState::Finished || announced(view, buff)
                         }));
@@ -83,7 +83,7 @@ pub(crate) fn synchronize_updates(
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
                         continue;
                     }
-                    if matches!(&other_packet, OtherUpdate::TimedItemBuffAdded(buff) if announced(view, buff)) {
+                    if matches!(&other_packet, OtherUpdate::BuffAdded(buff) if announced(view, buff)) {
                         continue;
                     }
                     let Some(packet) = stealth::without_unseen(&other_packet, &concealed, |target| sight.can_see(viewer, target)) else {
@@ -388,7 +388,15 @@ pub(crate) fn collect_movement_update(
         if pos.dashed() {
             continue;
         }
-        let update = if pos.needs_correction() {
+        let update = if pos.stopped_at_wall() {
+            // B023 puts a character down without asking for walls (00D8A210), so the own client
+            // could end up inside of one. B021 has stopped it already.
+            collector.send_update(Update::others_update(entity, EntityMovementInterrupt {
+                entity_id: game_entity.unique_id,
+                position: pos.as_protocol(),
+            }));
+            continue;
+        } else if pos.needs_correction() {
             // We probably teleported or something else messed up us.
             let packet = EntityMovementInterrupt {
                 entity_id: game_entity.unique_id,

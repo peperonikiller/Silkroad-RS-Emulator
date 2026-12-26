@@ -473,7 +473,7 @@ async fn six_sales_middle_buyback_rolls_back_and_retries_once() -> Result<(), sq
     for slot in 17..=22 {
         let mut sale = Draft::new(&bag, gold);
         let reply = merchant::trade(
-            &mut sale.debits, &mut sale.inventory, &mut sale.gold, 2003,
+            &mut sale, 2003,
             InventoryOperationRequest::SellItem { slot, amount: 1, npc_unique_id: 42 },
         ).unwrap();
         assert!(matches!(reply, InventoryOperationResponseData::SellItem { buyback_slot, .. }
@@ -757,9 +757,7 @@ fn merchant_atomic_repair_sale_buyback_and_rejoin() {
         let (mut inv, gold) = players.get_mut(e).unwrap();
         let mut sale = Draft::new(&inv, *gold);
         let reply = merchant::trade(
-            &mut sale.debits,
-            &mut sale.inventory,
-            &mut sale.gold,
+            &mut sale,
             2003,
             InventoryOperationRequest::SellItem {
                 slot: 17,
@@ -1351,6 +1349,131 @@ fn devil_extension_commits_both_items_or_neither() {
         assert!(matches!(commit.write(&pool).await.unwrap(), Outcome::Saved));
         assert_eq!(state().await.unwrap(), [(17, Some(before[0].1.unwrap() + 2_419_200))]);
         assert!(matches!(commit.write(&pool).await.unwrap(), Outcome::Reload));
+    });
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn spirit_boost_spends_the_scroll_and_raises_the_spirit_together() -> Result<(), sqlx::Error> {
+    use crate::game::devil;
+    let pool = merchant_test_pool().await?;
+    let now = chrono::Utc::now().timestamp() as u64;
+    let mut bag = PlayerInventory::for_test(32);
+    for (slot, item) in devil::tests::setup().items() {
+        bag.set_item(slot, *item).unwrap();
+    }
+    let mut scroll = *bag.get_item_at(bag.slot_from_raw(18).unwrap()).unwrap();
+    scroll.reference = crate::world::packed_test_items().find_id(39738).unwrap();
+    let cell = bag.slot_from_raw(18).unwrap();
+    bag.set_item(cell, scroll).unwrap();
+    let awake = ItemUseRequest { slot: 17, type_id: [0x30, 4, 14, 1], extra: vec![] };
+    let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+    devil::use_item(&mut draft.inventory, &awake, 110, now).unwrap();
+    bag.accept_merchant(draft.inventory);
+    let variance = bag.get_item_at(bag.slot_from_raw(17).unwrap()).unwrap().variance.unwrap() as i64;
+    sqlx::raw_sql("INSERT INTO characters VALUES (11, 7, NULL, 1000)").execute(&pool).await?;
+    sqlx::query(
+        "INSERT INTO character_items (character_id, slot, item_obj_id, upgrade_level, variance, amount)
+         VALUES (11,17,24391,0,$1,1), (11,18,39738,0,NULL,1)",
+    )
+    .bind(variance)
+    .execute(&pool)
+    .await?;
+    sqlx::raw_sql("ALTER TABLE character_items ADD CONSTRAINT fail_boost CHECK(slot <> 17) NOT VALID")
+        .execute(&pool)
+        .await?;
+
+    let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+    let boost = ItemUseRequest { slot: 18, type_id: [0x30, 12, 3, 17], extra: vec![17] };
+    devil::boost::use_scroll(&mut draft.inventory, &boost, 110, now, |_| 6).unwrap();
+    let commit = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+    let state = || {
+        sqlx::query_as::<_, (i16, Option<i16>, Vec<i64>)>(
+            "SELECT slot, upgrade_level, sockets FROM pg_temp.character_items ORDER BY slot",
+        )
+        .fetch_all(&pool)
+    };
+    assert!(commit.write(&pool).await.is_err());
+    let untouched = |slot| (slot, Some(0), vec![-1; 3]);
+    assert_eq!(state().await?, [untouched(17), untouched(18)]);
+    sqlx::query("ALTER TABLE character_items DROP CONSTRAINT fail_boost").execute(&pool).await?;
+    assert!(matches!(commit.write(&pool).await?, Outcome::Saved));
+    // The scroll is gone. The levels and their end stay with the spirit for the next sign-in.
+    let word = -((6 << 32) | (now as i64 + 10_800));
+    assert_eq!(state().await?, [(17, Some(0), vec![word, -1, -1])]);
+    assert!(matches!(commit.write(&pool).await?, Outcome::Reload));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+fn undressing_stores_both_pieces_or_neither_and_blocks_a_second_request() {
+    use crate::game::{avatars, equipment::Wearer};
+    use silkroad_agent_persistence::CharacterWorldItem;
+
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(async {
+        let pool = merchant_test_pool().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO characters VALUES (11, 7, NULL, 1000);
+             INSERT INTO character_items (character_id, slot, item_obj_id, upgrade_level, amount, magic) VALUES
+                (11,14,23293,0,1,'{4294967542}'), (11,15,24154,0,1,'{21474836728}'), (11,253,10144,0,1,'{}');
+             ALTER TABLE character_items ADD CONSTRAINT reject_attachment CHECK (slot <> 18)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        crate::world::packed_test_items();
+        let mut bag = PlayerInventory::for_test(19);
+        for (raw, id, magic) in [(14, 23293, 4294967542), (15, 24154, 21474836728), (253, 10144, 0)] {
+            let item = CharacterWorldItem {
+                slot: raw, reference_id: id, amount: 1, variance: None, upgrade_level: 0, durability: None,
+                magic: std::array::from_fn(|i| if i == 0 { magic } else { 0 }), advanced: 0, sockets: [-1; 3],
+            };
+            let reference = crate::world::packed_test_items().find_id(id).unwrap();
+            let item = PlayerInventory::stored_item(reference, &item).unwrap();
+            bag.set_item(MainInventorySlot::from_raw(raw).unwrap(), item).unwrap();
+        }
+        let plan = |bag: &PlayerInventory| {
+            let mut draft = Draft::new(bag, GoldPouch::new(1000));
+            let who = Wearer::from_model(40, silkroad_game_base::Race::Chinese, "CHAR_CH_MAN_TEST", None);
+            let reply = avatars::change(&mut draft.inventory, who, 17, 1, false).unwrap();
+            (draft, Receipt::Trade(reply))
+        };
+        let mut app = app();
+        app.insert_resource(DbPool::from(pool.clone())).insert_resource(tasks);
+        let e = app.world_mut().spawn((bag, GoldPouch::new(1000))).id();
+        let mut state = SystemState::<(Store, Query<&mut PlayerInventory>)>::new(app.world_mut());
+        for stored in [false, true] {
+            if stored {
+                sqlx::query("ALTER TABLE character_items DROP CONSTRAINT reject_attachment").execute(&pool).await.unwrap();
+            }
+            let (mut store, mut players) = state.get_mut(app.world_mut()).unwrap();
+            let mut live = players.get_mut(e).unwrap();
+            let (first, second) = (plan(&live), plan(&live));
+            assert!(store.start(e, 7, 11, &mut live, first.0, first.1).is_ok());
+            // The same request again in the same tick.
+            assert!(live.busy());
+            assert!(store.start(e, 7, 11, &mut live, second.0, second.1).is_err());
+            settle(&mut app).await;
+            let rows = sqlx::query_as::<_, (i16, i32, Vec<i64>)>(
+                "SELECT slot, item_obj_id, magic FROM character_items ORDER BY slot",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            let slots = if stored { [17, 18, 253] } else { [14, 15, 253] };
+            let expected = [(23293, vec![4294967542]), (24154, vec![21474836728]), (10144, vec![])];
+            assert_eq!(rows, std::array::from_fn::<_, 3, _>(|i| (slots[i], expected[i].0, expected[i].1.clone())));
+            let live = app.world().get::<PlayerInventory>(e).unwrap();
+            assert!(!live.busy());
+            for (slot, id, _) in rows {
+                let item = live.get_item_at(MainInventorySlot::from_raw(slot as u8).unwrap()).unwrap();
+                assert_eq!(item.reference.common.ref_id, id as u32);
+            }
+            assert_eq!(live.items().count(), 3);
+        }
     });
 }
 

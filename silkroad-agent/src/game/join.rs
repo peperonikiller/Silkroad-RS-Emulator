@@ -21,7 +21,7 @@ use silkroad_game_base::{MovementSpeed, SpawningState};
 use silkroad_protocol::character::FinishLoading;
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use silkroad_protocol::movement::ChangeSpeed;
-use silkroad_protocol::world::{AliveState, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
+use silkroad_protocol::world::{AliveState, BuffAdded, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
 use skrillax_packet::Packet;
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -113,29 +113,23 @@ pub(crate) fn load_finished(
 
         // A world reset clears the local timers. Reuse the live tokens and time left,
         // including any resurrection follow-up added after consent.
-        let mut tell = |buff: TimedItemBuffAdded| {
+        let mut tell = |buff: BuffAdded| {
             if let Some(view) = view.as_deref_mut() {
                 view.announced_buffs.insert(buff.token);
             }
             client.send(buff);
         };
         for buff in &status.buffs {
-            tell(TimedItemBuffAdded {
-                entity: game_entity.unique_id,
-                skill_id: buff.skill_id,
-                token: buff.token,
-                timer_mode: 0,
-                remaining_ms: buff.remaining_ms,
-            });
+            tell(buff.added(game_entity.unique_id));
         }
         if let Some(flower) = buffs.flower_buff.as_ref().filter(|b| b.expires_at > game_time.elapsed()) {
-            tell(TimedItemBuffAdded {
+            tell(BuffAdded {
                 entity: game_entity.unique_id,
                 skill_id: flower.skill_id,
                 token: flower.token,
-                timer_mode: 0,
-                remaining_ms: flower.expires_at.saturating_sub(game_time.elapsed())
-                    .as_millis().clamp(1, u32::MAX as u128) as u32,
+                own: false,
+                remaining_ms: Some(flower.expires_at.saturating_sub(game_time.elapsed())
+                    .as_millis().clamp(1, u32::MAX as u128) as u32),
             });
         }
         // Re-sync active Speed Drug across teleports, or load persisted Speed Drug from PostgreSQL on relog.
@@ -145,12 +139,12 @@ pub(crate) fn load_finished(
                 let remaining_ms = (sd.expires_at.saturating_sub(now).as_millis() as u32).clamp(1, sd.duration_ms);
                 let running_speed = sd.base_run_speed * (1.0 + sd.bonus_percent as f32 / 100.0);
                 agent.set_speed(MovementSpeed::Running, running_speed);
-                tell(TimedItemBuffAdded {
+                tell(BuffAdded {
                     entity: game_entity.unique_id,
                     skill_id: sd.skill_id,
                     token: sd.token,
-                    timer_mode: 0,
-                    remaining_ms,
+                    own: false,
+                    remaining_ms: Some(remaining_ms),
                 });
                 client.send(ChangeSpeed {
                     entity: game_entity.unique_id,

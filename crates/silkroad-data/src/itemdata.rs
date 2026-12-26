@@ -47,6 +47,8 @@ impl FromStr for RefBiologicalType {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ItemCombatStats {
     pub item_class: u8,          // col 61
+    /// Row of refsetitemgroup.txt, 0 for items without a set.
+    pub set_id: u8,              // col 62
     pub dur_l: f32,              // col 63
     pub dur_u: f32,              // col 64
     pub pd_l: f32,               // col 65
@@ -95,6 +97,8 @@ pub struct ItemCombatStats {
     pub chr_u: f32,              // col 117
     pub max_sockets: u8,         // col 156
     pub max_magic_options: u8,   // col 158
+    /// Avatar dresses only: an attachment can be worn with it. Column 159.
+    pub allows_attachment: bool,
 }
 
 impl ItemCombatStats {
@@ -284,6 +288,10 @@ pub fn reuse_with_status(
             };
             (key, base + penalty, 0)
         }
+        // Purification Pills at 00DAB311. The potions with both effects read their
+        // time from the record (00DAB3AC, 00DAB3C9), which is 2000 in all of them.
+        [0x30, 0x0c, 2, 1] => (key, 20_000, 0),
+        [0x30, 0x0c, 2, 9] => (key, 2000, 0),
         [_, _, 3, 1 | 3] => (0xffff_0001, 1000, params[0].clamp(0, 600_000) as u32),
         _ => (key, 1000, 0),
     }
@@ -365,6 +373,7 @@ impl FromStr for RefItemData {
 
         let combat = ItemCombatStats {
             item_class: col_u8(61),
+            set_id: col_u8(62),
             dur_l: col_f32(63),
             dur_u: col_f32(64),
             pd_l: col_f32(65),
@@ -413,6 +422,7 @@ impl FromStr for RefItemData {
             chr_u: col_f32(117),
             max_sockets: col_u8(156),
             max_magic_options: col_u8(158),
+            allows_attachment: col_u8(159) == 1,
         };
 
         let type_id = common.type_id;
@@ -446,9 +456,9 @@ impl FromStr for RefItemData {
             ],
             linked_skill: elements
                 .get(119)
-                // Pet and transport scrolls name their companion model and recipe scrolls their recipe here instead.
+                // Pet, riding and transport scrolls name their companion model and recipe scrolls their recipe here instead.
                 .filter(|value| {
-                    ["SKILL_", "COS_P_", "CART_COS_", "MK_RC_"].iter().any(|prefix| value.starts_with(prefix))
+                    ["SKILL_", "COS_P_", "COS_C_", "CART_COS_", "MK_RC_"].iter().any(|prefix| value.starts_with(prefix))
                 })
                 .map(|value| (*value).to_owned()),
             extra_params: [126, 128, 130, 132].map(|i| {
@@ -516,6 +526,19 @@ mod test {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn each_kind_of_cure_has_its_own_timer_for_both_races() {
+        for (kind, ms) in [(1, 20_000), (6, 1000), (7, 1000), (9, 2000)] {
+            for european in [false, true] {
+                let word = [0x30, 0x0c, 2, kind];
+                assert_eq!(
+                    reuse_with_status(word, [63, 68, 25145280, 3], european, 0x0060_0000),
+                    (u32::from_le_bytes(word), ms, 0)
+                );
             }
         }
     }

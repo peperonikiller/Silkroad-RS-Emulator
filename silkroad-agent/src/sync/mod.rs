@@ -21,13 +21,15 @@ use silkroad_protocol::movement::{EntityMovementInterrupt, PlayerMovementRespons
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
     CharacterEquipmentRemove, CharacterEquipmentUpdate, CharacterPointsUpdate, EntityBarsUpdate, EntityUpdateState,
-    LevelUpEffect, PlayerPickupAnimation, SingleBuffRemoved, TimedItemBuffAdded,
+    LevelUpEffect, PlayerPickupAnimation, SingleBuffRemoved, TimedItemBuffAdded, BuffAdded,
 };
 use skrillax_stream::stream::DynamicPacket;
 use std::sync::{mpsc, Mutex};
 use system::{collect_movement_starts, collect_movement_transitions};
 
 mod equipment;
+#[cfg(test)]
+mod registry_tests;
 mod reset;
 mod system;
 
@@ -39,6 +41,13 @@ pub(crate) fn install_movement_sync(app: &mut App) {
     app.add_systems(PostUpdate, (
         collect_movement_transitions, collect_movement_starts, collect_movement_update, synchronize_updates,
     ).chain()).reset::<Position>();
+}
+
+#[cfg(test)]
+pub(crate) fn install_bar_sync(app: &mut App) {
+    app.add_systems(PostUpdate, (system_collect_bars_update, synchronize_updates).chain())
+        .reset::<Health>()
+        .reset::<Mana>();
 }
 
 pub(crate) struct Update {
@@ -92,7 +101,7 @@ pub(crate) enum SelfUpdate {
     SkillRelease(SkillRelease),
     PerformActionResponse(PerformActionResponse),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
-    TimedItemBuffAdded(TimedItemBuffAdded),
+    BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
     FreePvpReply(FreePvpReply),
     CountdownStart(CountdownStart),
@@ -119,7 +128,7 @@ impl Into<DynamicPacket> for SelfUpdate {
             SelfUpdate::SkillRelease(p) => p.into(),
             SelfUpdate::PerformActionResponse(p) => p.into(),
             SelfUpdate::ChangeSpeed(p) => p.into(),
-            SelfUpdate::TimedItemBuffAdded(p) => p.into(),
+            SelfUpdate::BuffAdded(p) => p.into(),
             SelfUpdate::SingleBuffRemoved(p) => p.into(),
             SelfUpdate::FreePvpReply(p) => p.into(),
             SelfUpdate::CountdownStart(p) => p.into(),
@@ -141,7 +150,7 @@ pub(crate) enum OtherUpdate {
     PerformActionUpdate(PerformActionUpdate),
     SkillRelease(SkillRelease),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
-    TimedItemBuffAdded(TimedItemBuffAdded),
+    BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
     FreePvpReply(FreePvpReply),
     CountdownStart(CountdownStart),
@@ -162,12 +171,25 @@ impl Into<DynamicPacket> for OtherUpdate {
             OtherUpdate::PerformActionUpdate(p) => p.into(),
             OtherUpdate::SkillRelease(p) => p.into(),
             OtherUpdate::ChangeSpeed(p) => p.into(),
-            OtherUpdate::TimedItemBuffAdded(p) => p.into(),
+            OtherUpdate::BuffAdded(p) => p.into(),
             OtherUpdate::SingleBuffRemoved(p) => p.into(),
             OtherUpdate::FreePvpReply(p) => p.into(),
             OtherUpdate::CountdownStart(p) => p.into(),
             OtherUpdate::CountdownCancel(p) => p.into(),
         }
+    }
+}
+
+// B0BD has one encoder, and that is the one of `BuffAdded`.
+impl From<TimedItemBuffAdded> for SelfUpdate {
+    fn from(buff: TimedItemBuffAdded) -> Self {
+        BuffAdded::from(buff).into()
+    }
+}
+
+impl From<TimedItemBuffAdded> for OtherUpdate {
+    fn from(buff: TimedItemBuffAdded) -> Self {
+        BuffAdded::from(buff).into()
     }
 }
 
@@ -251,5 +273,30 @@ impl Plugin for SynchronizationPlugin {
             .reset::<StatPoints>()
             .reset::<Leveled>()
             .reset::<MasteryKnowledge>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::state::Idle;
+    use crate::comp::{pos::Position, GameEntity};
+
+    /// B023 puts the own character down even inside a wall. See `docs/systems/walls-outdoors.md`.
+    #[test]
+    fn at_a_wall_only_the_others_get_the_place() {
+        for wall in [true, false] {
+            let mut app = App::new();
+            app.init_resource::<SynchronizationCollector>().add_systems(bevy::prelude::Update, collect_movement_update);
+            let place = silkroad_game_base::GlobalLocation::from_ingame_location(6535., 983.).with_y(0.);
+            let mut pos = Position::new(place, silkroad_game_base::Heading(0.));
+            if wall { pos.stop_at_wall() } else { pos.move_to(place) }
+            app.world_mut().spawn((GameEntity { ref_id: 1907, unique_id: 1 }, pos, Idle));
+            app.update();
+            let updates = app.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+            assert_eq!(updates.len(), 1);
+            assert!(updates[0].change_others.is_some());
+            assert_eq!(updates[0].change_self.is_none(), wall);
+        }
     }
 }

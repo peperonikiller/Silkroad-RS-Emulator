@@ -35,6 +35,16 @@ impl DamageReceiver {
         }
     }
 
+    /// Moves threat to somebody who did no damage. The share of the kill stays.
+    pub(crate) fn move_threat(&mut self, from: u32, to: u32, amount: u64) {
+        let Some(score) = self.threat_scores.get_mut(&from) else { return };
+        let moved = amount.min(*score);
+        *score -= moved;
+        if moved > 0 {
+            *self.threat_scores.entry(to).or_default() += moved;
+        }
+    }
+
     pub(crate) fn total_damage_of(&self, source: u32) -> u64 {
         self.damage_counts.get(&source).copied().unwrap_or(0)
     }

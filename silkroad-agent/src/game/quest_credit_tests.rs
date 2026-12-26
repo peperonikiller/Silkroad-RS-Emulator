@@ -214,3 +214,24 @@ fn a_kill_needs_the_whole_identity_of_the_player() {
     assert_eq!(credited(1129, normal, 1907), 1);
     assert_eq!(credited(1129, normal, 0), 0);
 }
+
+/// As a gained item the client prints "-1 pieces gained" for them.
+#[test]
+fn handed_over_items_are_never_announced_as_gained() {
+    use super::more_quest_tests::stand_in;
+    use silkroad_protocol::companions::BagItemUpdate;
+    let mut bag = PlayerInventory::for_test(40);
+    let mut next = bag.preview();
+    for (raw, id, before, after) in [(18, 7, 5, 4), (19, 7, 2, 0), (20, 8, 1, 3)] {
+        let slot = bag.slot_from_raw(raw).unwrap();
+        bag.set_item(slot, stand_in(id, before)).unwrap();
+        if after > 0 {
+            next.set_item(slot, stand_in(id, after)).unwrap();
+        }
+    }
+    let (client, peer) = skrillax_server::Connection::detached();
+    InventoryPlan::new(&bag, next, None).apply(&mut bag, &Client(client));
+    let packets: Vec<_> = std::iter::from_fn(|| peer.sent()).collect();
+    assert_eq!(packets.iter().map(|packet| packet.opcode()).collect::<Vec<_>>(), [0x3040, 0xb034, 0xb034]);
+    assert_eq!(packets[0].as_packet::<BagItemUpdate>(), Some(&BagItemUpdate::amount(18, 4)));
+}

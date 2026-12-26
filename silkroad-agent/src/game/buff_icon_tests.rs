@@ -2,6 +2,7 @@
 //! for each token (010535D0). A second message for the same token leaves an
 //! icon that nothing can remove any more.
 use super::*;
+use bevy::ecs::system::RunSystemOnce;
 use crate::agent::component::Agent;
 use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::player::{Buffed, FlowerBuff, SpeedDrugBuff, StatPoints};
@@ -19,7 +20,7 @@ use silkroad_data::skilldata::{SkillParam, SkillType};
 use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::character::FinishLoading;
-use silkroad_protocol::world::{SingleBuffRemoved, TimedItemBuffAdded};
+use silkroad_protocol::world::{BuffAdded, SingleBuffRemoved, TimedItemBuffAdded};
 use skrillax_server::{Connection, DetachedPeer};
 use std::sync::Arc;
 use std::time::Duration;
@@ -104,7 +105,7 @@ fn seen(peer: &DetachedPeer) -> Vec<Seen> {
                     all.push(Seen::Spawn(entity_state.active_buffs.iter().map(|buff| buff.token).collect()));
                 }
             }
-        } else if let Some(start) = packet.as_packet::<TimedItemBuffAdded>() {
+        } else if let Some(start) = packet.as_packet::<BuffAdded>() {
             all.push(Seen::Start(start.token));
         } else if let Some(end) = packet.as_packet::<SingleBuffRemoved>() {
             all.push(Seen::End(end.token));
@@ -217,6 +218,51 @@ fn a_speed_scroll_reaches_an_arriving_viewer_once() {
     }, &[OLD, NEW]);
 }
 
+/// The song Mana Cycle has the role byte, both in the spawn list and in B0BD.
+fn song() -> &'static silkroad_data::skilldata::RefSkillData {
+    let mut skill = dummy_skill(SkillType::Action, vec![
+        SkillParam::ConsumeMana { duration: 5_000, amount: 0 },
+        SkillParam::AOE { origin: 2, area_type: 1, area_size: 700, unknown_type: 8, val1: 0, val2: 5 },
+    ]);
+    (skill.ref_id, skill.group, skill.buff_interference) = (9746, 9746, 0x4200_001d);
+    Box::leak(Box::new(skill))
+}
+
+fn play(app: &mut App, bearer: Entity, token: u32) {
+    app.world_mut().resource_scope(|world, collector: Mut<SynchronizationCollector>| {
+        let mut status = world.get_mut::<ActiveStatusEffects>(bearer).unwrap();
+        crate::game::toggles::start(bearer, BEARER, song(), &mut status, token, (100, 100), &collector);
+    });
+}
+
+#[test]
+fn an_endless_buff_reaches_an_arriving_viewer_once() {
+    walk_into(false, |app, bearer| play(app, bearer, NEW), &[OLD, NEW]);
+}
+
+/// The member gets the song in the frame in which a stranger comes into sight.
+#[test]
+fn a_song_of_somebody_else_reaches_an_arriving_viewer_once() {
+    walk_into(false, |app, member| {
+        let (bard, _peer) = join(app, 5003, 1005.0);
+        play(app, bard, 7100);
+        app.insert_resource(crate::game::party::Parties::for_test(&[bard, member], 0))
+            .init_resource::<Time>()
+            .insert_resource(crate::ext::ActionIdCounter::default())
+            .insert_resource(crate::ext::Navmesh::flat_for_test(place(1000.0).position().region()));
+        app.world_mut().entity_mut(bard).insert(Health::new(100));
+        app.world_mut().entity_mut(member).insert(Health::new(100));
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(2));
+        app.world_mut().run_system_once(crate::game::toggles::run).unwrap();
+        // The bard is not part of what the viewer counts.
+        app.world_mut().despawn(bard);
+        // A fresh counter gives this token.
+        let status = app.world().get::<ActiveStatusEffects>(member).unwrap();
+        let shared = status.buffs.last().unwrap();
+        assert_eq!((shared.origin.source, shared.token), (Some(7100), 1));
+    }, &[OLD, 1]);
+}
+
 /// `load_finished` lists every own buff, also one that began while the world was
 /// loading or in this very frame.
 #[test]
@@ -249,9 +295,10 @@ fn a_loading_player_hears_of_each_own_buff_once() {
     app.update();
     assert_eq!(seen(&peer), []);
     cast(&mut app, player, 7003, 6);
+    play(&mut app, player, 7005);
     app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
     app.update();
-    assert_eq!(seen(&peer), [Seen::Start(7002), Seen::Start(7003)]);
+    assert_eq!(seen(&peer), [Seen::Start(7002), Seen::Start(7003), Seen::Start(7005)]);
     cast(&mut app, player, 7004, 7);
     app.update();
     assert_eq!(seen(&peer), [Seen::Start(7004)]);

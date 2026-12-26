@@ -155,7 +155,7 @@ pub(super) fn tick(
                 };
                 let add = gain(h, hpct, hp.max_health);
                 if add > 0 && hp.current_health < hp.max_health {
-                    hp.regenerate(add);
+                    hp.regenerate(status.map_or(add, |status| super::toggles::heal_received(status, add)));
                 }
                 if let Some(mp) = mp.as_mut() {
                     let add = gain(m, mpct, mp.max_mana);

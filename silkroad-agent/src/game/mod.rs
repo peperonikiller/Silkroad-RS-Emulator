@@ -38,10 +38,12 @@ use exp::LevelUpEvent;
 
 mod action;
 pub(crate) mod companions;
+pub(crate) mod cures;
 pub(crate) mod jobs;
 pub(crate) mod alchemy;
 pub(crate) mod arena;
 pub(crate) mod attendance;
+pub(crate) mod avatars;
 pub(crate) mod attack;
 pub(crate) mod chest;
 pub(crate) mod combat_stats;
@@ -86,6 +88,7 @@ pub(crate) mod revival;
 pub(crate) mod prompts;
 pub(crate) mod exchange;
 mod hawk;
+pub(crate) mod natural_recovery;
 pub(crate) mod passive;
 mod reflect;
 mod pulses;
@@ -94,13 +97,16 @@ pub(crate) mod quest;
 pub(crate) mod recovery;
 mod scroll;
 mod spawn;
+pub(crate) mod sets;
 pub(crate) mod spend_item;
 pub(crate) mod starter_gear;
 pub(crate) mod stall;
 mod stats;
 pub(crate) mod status;
 pub(crate) mod target;
+pub(crate) mod links;
 pub(crate) mod titles;
+pub(crate) mod toggles;
 pub(crate) mod academy;
 pub(crate) mod caves;
 mod renaming;
@@ -226,7 +232,7 @@ impl Plugin for GamePlugin {
             .add_systems(
                 Update,
                 (
-                    (pulses::auras,pulses::tick,tick_status_and_buffs).chain().before(AgentSet::Execute),
+                    (toggles::run,links::run,pulses::auras,pulses::tick,tick_status_and_buffs).chain().before(AgentSet::Execute),
                     (hawk::strike,reflect::reflect,handle_damage).chain().after(AgentSet::Execute),
                     (unique::initialize_summoners,unique_minion_waves,unique::cleanup_escorts).chain().after(handle_damage),
                     (
@@ -256,6 +262,7 @@ impl Plugin for GamePlugin {
                         .after(player_update_target)
                         .after(reset_health_mana_on_level)
                         .before(visibility_update),
+                    natural_recovery::tick.after(handle_damage),
                     handle_monster_death.after(handle_damage),
                     unique::record_unique_kills.after(handle_damage),
                     distribute_experience.after(handle_damage),

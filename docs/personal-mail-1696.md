@@ -20,13 +20,19 @@ The local 32-bit sro_client.exe had SHA-256 52118aaf075877851483d400b6b2905943e4
 | 5 | empty | 16-bit total, byte flag, byte count, headers |
 | 6 | 16-bit count, IDs | 16-bit total, 16-bit count, ID and presence byte pairs |
 
-Local choices include a 30-message inbox, 40 UTF-16 units for subjects and 512 for bodies. One account can have at most 10 undeleted messages in an inbox (rejected like a full inbox) and can send a burst of five, then one every ten seconds. Subjects and names cannot contain line breaks. Requests are served in turn per player. Mail stays until deleted. Timestamp units, expiry, unread indicator behavior, list flag semantics and error text still require live official-client verification. ## Guild mail
+Local choices include a 30-message inbox, 40 UTF-16 units for subjects and 512 for bodies. One account can have at most 10 undeleted messages in an inbox (rejected like a full inbox) and can send a burst of five, then one every ten seconds. Subjects and names cannot contain line breaks. Requests are served in turn per player. Mail stays until deleted. Unread indicator behavior, list flag semantics and error text still require live official-client verification.
+
+## Dates
+
+Both dates of a header are packed like the server time in `3013`: year since 2000 in 6 bits, month 4, day 5, hour 5, minute 6, second 6, from the lowest bit up. Read from the client: `00EDC8DA` to `00EDC973` take the end apart and count days, hours and minutes from now. Three days or less are red (`00EDCD20`), and a past date reads "0 Minutes". `00EDCDD9` reads the hour of the arrival. The client has no value for "never", so the server sends the last date that fits, 2063-12-31. That is a local choice.
+
+## Guild mail
 
 In Community > Mail, choose Guild mail and enter comma-separated character names. The agent accepts kind 2 for named members of the sender's guild. It normalizes duplicate names and checks current membership in the same transaction as delivery. It does not implicitly broadcast. The Rust input currently holds 56 UTF-16 units for guild names combined. Failed recipients remain in the draft after partial success. The guild needs level 3 (`SRO_GGW_GDG_PAPER`), otherwise the letter is refused with the general code. This rule is off while `guild-extras` is off, because no guild can rise then. Kind 3 (union) is unsupported.
 
 ## Server-issued items
 
-1.696 writes 0x70DF at 0xED9FF0 with a byte count and one or more 64-bit mail IDs. 0xDFE570 reads 0xB0DF with a success byte and a byte count of (ID, 32-bit field) pairs. 0x713FD0 sets opened and claimed flags and updates the same field as the second time value in the header. Its exact time semantics are unverified. 0x713E30 uses 0x1062340 for message items. The header lists only reference IDs.
+1.696 writes 0x70DF at 0xED9FF0 with a byte count and one or more 64-bit mail IDs. 0xDFE570 reads 0xB0DF with a success byte and a byte count of (ID, 32-bit field) pairs. 0x713FD0 sets opened and claimed flags and updates the same field as the second time value in the header. It is the end of the letter (see Dates). 0x713E30 uses 0x1062340 for message items. The header lists only reference IDs.
 
 Each server-issued post can carry one stack of an eligible consumable or one plain equipment item via item_ref and quantity. No item fields are trusted from the text composer. There is no player item sending, currency or enhanced equipment. Claims require one free bag slot per post. Database reservation, bag insertion and claim marking share one transaction. Unclaimed posts cannot be deleted. The Rust client claims one open post at a time. The agent also accepts batched IDs for the official client.
 

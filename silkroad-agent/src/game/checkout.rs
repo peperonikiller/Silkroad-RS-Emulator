@@ -15,6 +15,7 @@ use progress::ProgressParts;
 use crate::persistence::BalanceWrite;
 use silkroad_agent_persistence::storage_slot;
 use silkroad_game_base::InventoryChange;
+use silkroad_protocol::companions::BagItemUpdate;
 use storage::StorageEdit;
 use tokio::sync::oneshot::error::TryRecvError;
 
@@ -28,6 +29,7 @@ pub(in crate::game) enum Receipt {
         reveal_at: Duration,
     },
     Spirit(ItemUseResponse),
+    SpiritBoost(ItemUseResponse, BagItemUpdate),
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
@@ -72,6 +74,10 @@ impl Receipt {
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
             Self::Spirit(used) => client.send(used),
+            Self::SpiritBoost(used, update) => {
+                client.send(used);
+                client.send(update);
+            },
             Self::Berserk { used, source, .. } => {
                 client.send(used);
                 client.send(silkroad_protocol::world::CharacterPointsUpdate::Berserk { amount: 5, source });
@@ -108,7 +114,7 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Spirit(_) | Self::Hammer { .. } | Self::Berserk { .. } => {
+            Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. } => {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
             },
         }
@@ -119,6 +125,8 @@ pub(in crate::game) struct Draft {
     pub inventory: PlayerInventory,
     pub gold: GoldPouch,
     pub debits: Vec<InventoryOperationResult>,
+    /// Stacks that only got smaller. Sent after `debits`.
+    pub(in crate::game) amounts: Vec<BagItemUpdate>,
     before: u64,
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
@@ -226,11 +234,26 @@ impl Draft {
         }
     }
 
+    /// Show a bag slot after something was taken from it.
+    pub(in crate::game) fn show_rest(&mut self, slot: MainInventorySlot) {
+        self.show_left(slot, self.inventory.get_item_at(slot).map(|item| item.stack_size()));
+    }
+
+    /// The same with the amount that is left of the stack.
+    pub(in crate::game) fn show_left(&mut self, slot: MainInventorySlot, left: Option<u16>) {
+        let raw = slot.as_raw();
+        match left {
+            Some(amount) => self.amounts.push(BagItemUpdate::amount(raw, amount)),
+            None => self.debits.push(InventoryOperationResult::success_remove_item(raw)),
+        }
+    }
+
     pub(in crate::game) fn new(inventory: &PlayerInventory, gold: GoldPouch) -> Self {
         Self {
             inventory: inventory.merchant_preview(),
             gold,
             debits: Vec::new(),
+            amounts: Vec::new(),
             before: gold.amount(),
             storage: None,
             guild: None,
@@ -648,6 +671,9 @@ pub(crate) fn finish(
                 if let Some(client) = client {
                     for packet in draft.debits {
                         client.send(packet);
+                    }
+                    for amount in draft.amounts {
+                        client.send(amount);
                     }
                     receipt.send(client);
                 }

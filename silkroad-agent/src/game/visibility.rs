@@ -158,7 +158,7 @@ pub(crate) fn player_visibility_update(
                     if let Some(flags) = player.preferences.appearance {
                         appearances.push(silkroad_protocol::world::AppearanceUpdate { uid: entity.unique_id, flags });
                     }
-                    let mut state = entity_state_from_agent(agent, dead, status_opt);
+                    let mut state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);
                     if let Some(items)=consumables {
                         if let Some(b)=&items.speed_drug {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
                         if let Some(b)=&items.flower_buff {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}
@@ -170,7 +170,7 @@ pub(crate) fn player_visibility_update(
                     let items = inventory_opt
                         .map(|inv| {
                             inv.equipment_items()
-                                .filter(|(_, item)| !super::devil::is_spirit(item))
+                                .filter(|(slot, _)| super::avatars::cell((*slot).into()).is_none())
                                 .map(|(_, item)| {
                                     CharacterSpawnEquipmentItem::new(
                                         item.reference.ref_id(),
@@ -190,10 +190,7 @@ pub(crate) fn player_visibility_update(
                         inventory_opt.map(|inv| inv.size() as u8).unwrap_or(0),
                         items,
                         5,
-                        inventory_opt.and_then(|inv| inv.get_equipment_item(super::devil::SLOT))
-                            .filter(|item| super::devil::active(item))
-                            .map(|item| silkroad_protocol::inventory::CharacterSpawnItemData::new(item.reference.ref_id(), item.upgrade_level()))
-                            .into_iter().collect(),
+                        inventory_opt.map(|inv| super::avatars::visible(inv)).unwrap_or_default(),
                         None,
                         entity.unique_id,
                         pos.as_protocol(),
@@ -209,7 +206,7 @@ pub(crate) fn player_visibility_update(
                     .with_stall(stall.map(|banner| banner.0.clone()))));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();
-                    let state = entity_state_from_agent(agent, dead, status_opt);
+                    let state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);
                     announced.extend(state.active_buffs.iter().map(|buff| buff.token));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::monster(
                         entity.ref_id,
@@ -249,7 +246,7 @@ pub(crate) fn player_visibility_update(
                         entity.unique_id,
                         position,
                         movement,
-                        entity_state_from_agent(agent, dead, None),
+                        entity_state_from_agent(agent, dead, None, entity.unique_id),
                         InteractOptions::None,
                     )));
                 }
@@ -279,12 +276,13 @@ fn entity_state_from_agent(
     agent: &Agent,
     dead: bool,
     status: Option<&ActiveStatusEffects>,
+    bearer: u32,
 ) -> EntityState {
     let active_buffs = status
         .map(|s| {
             s.buffs
                 .iter()
-                .map(|b| ActiveBuffData::new(b.skill_id, b.token))
+                .map(|b| ActiveBuffData::new(b.skill_id, b.token).owned(b.origin.caster == bearer))
                 .collect()
         })
         .unwrap_or_default();
@@ -301,12 +299,13 @@ fn entity_state_from_agent(
     }
 }
 
-// 00D38280 retains the JID for the pickup filter (0075BA40) even after
-// unlocking the pile locally. Never disclose another account's JID.
+// 00D38280 retains the owner for the pickup filter (0075BA40) even after
+// unlocking the pile locally. The client compares it with its own ID from
+// 3013, which is the unique ID.
 pub(super) fn drop_owner(drop: &Drop, viewer: Entity, object: &GameEntity, player: &Player, parties: &super::party::Parties) -> Option<u32> {
     drop.owner?;
     let allowed = crate::agent::system::may_pick_up(drop, viewer, object, player.character.id, parties);
-    Some(if allowed { player.user.id as u32 } else { u32::MAX })
+    Some(if allowed { object.unique_id } else { u32::MAX })
 }
 
 fn spawndata_from_item(

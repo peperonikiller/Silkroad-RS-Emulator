@@ -102,7 +102,7 @@ fn world() -> World_ {
                 deselect_despawned, super::super::movement::movement_monster)
                 .chain().before(AgentSet::Transition),
             (apply_goal, run_transitions).chain().in_set(AgentSet::Transition),
-            tick_status_and_buffs.before(AgentSet::Execute),
+            (crate::game::toggles::run, crate::game::links::run, tick_status_and_buffs).chain().before(AgentSet::Execute),
             (movement, action).in_set(AgentSet::Execute),
             super::super::damage::handle_damage.after(AgentSet::Execute),
             super::super::damage::attack_player.after(super::super::damage::handle_damage),
@@ -184,11 +184,15 @@ impl World_ {
     }
 
     fn hit(&mut self, source: Entity, target: Entity, amount: u32) {
+        self.hit_with(source, target, amount, strike());
+    }
+
+    fn hit_with(&mut self, source: Entity, target: Entity, amount: u32, skill: &'static RefSkillData) {
         let reference = |app: &App, entity| EntityReference(entity, *app.world().get::<GameEntity>(entity).unwrap());
         let (source, target) = (reference(&self.app, source), reference(&self.app, target));
         self.app.world_mut().write_message(DamageReceiveEvent {
             primary: target, source, target, threat_pct: 100,
-            attack: SkillDefinition { origin: DamageOrigin::Direct, skill: strike(), instance: 1, prepared: false },
+            attack: SkillDefinition { origin: DamageOrigin::Direct, skill, instance: 1, prepared: false },
             hits: vec![DamageHitInstance {
                 amount, is_crit: false, is_blocked: amount == 0, is_knockdown: false, is_knockback: false,
             }],
@@ -243,7 +247,7 @@ fn told(peer: &DetachedPeer) -> Vec<String> {
     }
     std::iter::from_fn(|| peer.sent()).map(|packet| {
         text!(packet: GroupEntitySpawnStart, GroupEntitySpawnData, GroupEntitySpawnEnd, EntityUpdateState,
-            EntityBarsUpdate, TimedItemBuffAdded, SingleBuffRemoved, ChangeSpeed, PlayerMovementResponse,
+            EntityBarsUpdate, silkroad_protocol::world::PersonalStatus, BuffAdded, SingleBuffRemoved, ChangeSpeed, PlayerMovementResponse,
             EntityMovementInterrupt, PerformActionUpdate, SkillRelease, PerformActionResponse, ChatUpdate,
             TargetEntityResponse, UnTargetEntityResponse, ItemUseResponse, CharacterPointsUpdate,
             silkroad_protocol::chat::ChatMessageResponse, AppearanceUpdate);
@@ -281,7 +285,7 @@ fn a_stranger_loses_sight_and_hears_nothing_more_but_the_party_does() {
     for peer in [&rogue.peer, &friend.peer] {
         let lines = naming(peer, ROGUE);
         assert!(lines.iter().any(|line| line.contains("Body(Stealth)")), "{lines:?}");
-        assert!(lines.iter().any(|line| line.contains("TimedItemBuffAdded")), "{lines:?}");
+        assert!(lines.iter().any(|line| line.contains("BuffAdded")), "{lines:?}");
         assert!(lines.iter().any(|line| line.contains("ChangeSpeed")), "{lines:?}");
     }
     // Walking, losing health, another buff, talking.
@@ -510,7 +514,7 @@ fn hiding_ends_with_a_blow_a_shop_a_transport_a_journey_and_death() {
     #[cfg(feature = "riding-horses")]
     cases.push(("a mount", |world, rogue, _| {
         let rider = GameEntity { unique_id: ROGUE, ref_id: 1907 };
-        world.app.world_mut().resource_mut::<super::super::mounts::Rides>().mount_for_test(rogue, rider);
+        world.app.world_mut().resource_mut::<super::super::mounts::Rides>().mount_rider_for_test(rogue, rider);
     }, true));
     for (name, change, ends) in std::mem::take(&mut cases) {
         let (mut world, rogue, enemy) = pair(5);
@@ -798,7 +802,7 @@ fn icons(lines: &[String], known: &mut Vec<u32>) {
             .collect()
     };
     for line in lines {
-        for token in tokens(line, "ActiveBuffData {").into_iter().chain(tokens(line, "TimedItemBuffAdded {")) {
+        for token in tokens(line, "ActiveBuffData {").into_iter().chain(tokens(line, "BuffAdded {")) {
             assert!(!known.contains(&token), "the buff {token} comes twice: {lines:#?}");
             known.push(token);
         }
@@ -862,4 +866,171 @@ fn a_monster_never_hurts_a_player_who_stays_hidden() {
         }
     }
     assert!(early > 0, "no swing landed at all");
+}
+
+fn ext(tag: &str, values: &[u32]) -> SkillParam {
+    SkillParam::Extension { tag: tag.into(), values: values.to_vec() }
+}
+
+/// A song (class 0x1d) or a dance (0x23) that costs nothing.
+fn toggle(id: u32, class: u32) -> &'static RefSkillData {
+    let mut skill = dummy_skill(SkillType::Action, vec![
+        SkillParam::ConsumeMana { duration: 5_000, amount: 0 },
+        SkillParam::AOE { origin: 2, area_type: 1, area_size: 700, unknown_type: 8, val1: 0, val2: 5 },
+    ]);
+    (skill.ref_id, skill.group, skill.buff_interference) = (id, id, class);
+    Box::leak(Box::new(skill))
+}
+
+/// The guard takes half of the physical hits of the ward.
+fn fence() -> &'static RefSkillData {
+    link(1, ext("lkdr", &[4, 50, 0]))
+}
+
+fn link(kind: u8, effect: SkillParam) -> &'static RefSkillData {
+    let mut skill = dummy_skill(SkillType::Action, vec![
+        SkillParam::Linked { level: kind, distance: std::num::NonZeroU32::new(1500), max_links: 2, damage_share: true },
+        SkillParam::Duration(300_000),
+        effect,
+    ]);
+    (skill.ref_id, skill.group, skill.buff_interference) = (7217, 7217, 0x28);
+    Box::leak(Box::new(skill))
+}
+
+impl World_ {
+    fn switch_on(&mut self, who: Entity, skill: &'static RefSkillData, token: u32) {
+        let uid = self.app.world().get::<GameEntity>(who).unwrap().unique_id;
+        self.app.world_mut().resource_scope(|world, collector: Mut<SynchronizationCollector>| {
+            let mut status = world.get_mut::<ActiveStatusEffects>(who).unwrap();
+            crate::game::toggles::start(who, uid, skill, &mut status, token, (1000, 1000), &collector);
+        });
+    }
+
+    fn guard(&mut self, skill: &'static RefSkillData, guard: (Entity, u32), ward: (Entity, u32)) {
+        self.app.world_mut().resource_scope(|world, collector: Mut<SynchronizationCollector>| {
+            world.resource_scope(|world, ids: Mut<ActionIdCounter>| {
+                crate::game::links::start(skill, guard, ward, &ids, &collector, |entity, change| {
+                    change(&mut world.get_mut::<ActiveStatusEffects>(entity).unwrap());
+                });
+            });
+        });
+    }
+
+    fn skills(&self, who: Entity) -> Vec<u32> {
+        self.app.world().get::<ActiveStatusEffects>(who).unwrap().buffs.iter().map(|buff| buff.skill_id).collect()
+    }
+
+    fn health(&self, who: Entity) -> u32 {
+        self.app.world().get::<Health>(who).unwrap().current_health
+    }
+}
+
+#[test]
+fn a_hidden_bard_plays_on_for_the_party_and_the_upkeep_does_not_reveal() {
+    let mut world = world();
+    let [bard, friend, stranger] = [(ROGUE, 0.), (2, 40.), (3, 50.)].map(|(uid, x)| world.join(uid, x));
+    world.app.insert_resource(Parties::for_test(&[bard.entity, friend.entity], 0))
+        .insert_resource(Navmesh::flat_for_test(at(0.).position().region()));
+    world.step(10);
+    world.switch_on(bard.entity, toggle(9746, 0x4200_001d), 7100);
+    world.step(1_100);
+    assert_eq!(world.skills(friend.entity), [9746]);
+    world.buff(bard.entity, &hide(STEALTH, 5), 7001);
+    world.step(10);
+    for person in [&bard, &friend, &stranger] { told(&person.peer); }
+    // Two payments and several looks at who is in reach.
+    for _ in 0..12 { world.step(1_000); }
+    assert!(world.hidden(bard.entity) && !world.sees(stranger.entity, bard.entity));
+    assert!(world.skills(bard.entity).contains(&9746));
+    assert_eq!(world.skills(friend.entity), [9746]);
+    assert_eq!(naming(&stranger.peer, ROGUE), Vec::<String>::new());
+    // Coming back shows the song once, in the spawn message.
+    world.status(bard.entity).end_hiding(false);
+    world.step(10);
+    let mut known = Vec::new();
+    icons(&told(&stranger.peer), &mut known);
+    assert_eq!(known, [7100]);
+}
+
+#[test]
+fn the_guard_of_a_link_stays_hidden_and_only_the_victim_hears_of_a_bad_status() {
+    use silkroad_game_base::BadStatusType;
+    let mut world = world();
+    let [guard, ward, stranger] = [(ROGUE, 0.), (2, 40.), (3, 50.)].map(|(uid, x)| world.join(uid, x));
+    let monster = world.mob(50, 60.);
+    world.app.insert_resource(Parties::for_test(&[guard.entity, ward.entity], 0));
+    world.step(10);
+    world.guard(fence(), (guard.entity, ROGUE), (ward.entity, 2));
+    world.buff(guard.entity, &hide(STEALTH, 5), 7001);
+    world.step(10);
+    assert!(world.hidden(guard.entity));
+    for person in [&guard, &ward, &stranger] { told(&person.peer); }
+    let blow = dummy_skill(SkillType::Action, vec![SkillParam::Attack { kind: 5, phys: 0, min: 1, max: 1, mag: 0 }]);
+    world.status(ward.entity).bad_status.apply(BadStatusType::Burn, 60_000, 0, 1, 50);
+    world.hit_with(monster, ward.entity, 40, Box::leak(Box::new(blow)));
+    world.step(10);
+    world.step(10);
+    assert_eq!((world.health(guard.entity), world.health(ward.entity)), (980, 980));
+    assert!(world.hidden(guard.entity) && !world.sees(stranger.entity, guard.entity));
+    assert_eq!(naming(&stranger.peer, ROGUE), Vec::<String>::new());
+    let own = told(&ward.peer);
+    let details = own.iter().position(|line| line.starts_with("PersonalStatus")).expect("30D2");
+    let mask = own.iter().position(|line| line.contains("Status {") && line.starts_with("EntityBarsUpdate")).expect("3057");
+    assert!(details < mask, "{own:#?}");
+    assert!(told(&guard.peer).iter().all(|line| !line.starts_with("PersonalStatus")));
+}
+
+#[test]
+fn a_monster_goes_for_the_ward_while_the_guard_with_its_hostility_hides() {
+    for hidden in [false, true] {
+        let mut world = world();
+        let [guard, ward] = [(ROGUE, 0.), (2, 40.)].map(|(uid, x)| world.join(uid, x));
+        let monster = world.mob(50, 60.);
+        world.app.insert_resource(Parties::for_test(&[guard.entity, ward.entity], 0));
+        world.step(10);
+        world.guard(link(3, ext("lkag", &[75, 0])), (guard.entity, ROGUE), (ward.entity, 2));
+        if hidden { world.buff(guard.entity, &hide(STEALTH, 5), 7001); }
+        world.step(10);
+        world.hit(ward.entity, monster, 40);
+        world.step(10);
+        let target = world.app.world().get::<GoalTracker>(monster).unwrap().attack_target();
+        assert_eq!(target, Some(if hidden { ward.entity } else { guard.entity }));
+        assert_eq!(world.hidden(guard.entity), hidden);
+    }
+}
+
+#[test]
+fn a_curse_and_its_cure_leave_a_song_alone() {
+    let mut world = world();
+    let bard = world.join(ROGUE, 0.);
+    world.switch_on(bard.entity, toggle(9746, 0x4200_001d), 7100);
+    let mut curse = build_skill_buff(&plain(5), 7200, 100, 100);
+    (curse.skill_id, curse.group_id) = (7200, 7200);
+    world.status(bard.entity).add_curse(curse, 50);
+    assert_eq!(world.skills(bard.entity), [9746, 7200]);
+    // No click takes the curse away, and its end leaves the song.
+    assert!(world.status(bard.entity).cancel_buff(7200).is_none());
+    world.step(600);
+    world.step(600);
+    assert_eq!(world.skills(bard.entity), [9746]);
+}
+
+/// "Cannot be used simultaneously with other skills" is in the text of a dance.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn packed_hiding_ends_a_dance_and_keeps_the_song() {
+    load();
+    let hides = skill("SKILL_EU_ROG_STEALTHA_HIDING_A_03");
+    let mut world = world();
+    let rogue = world.join(ROGUE, 0.);
+    world.step(10);
+    teach(&mut world, rogue.entity, hides);
+    world.switch_on(rogue.entity, toggle(9746, 0x4200_001d), 7100);
+    world.switch_on(rogue.entity, toggle(9800, 0x5000_0023), 7101);
+    world.step(10);
+    assert_eq!(world.skills(rogue.entity), [9746, 9800]);
+    world.act(&rogue, DoActionType::UseSkill { ref_id: hides.ref_id, target: ActionTarget::None });
+    for _ in 0..200 { world.step(10); }
+    assert!(world.hidden(rogue.entity));
+    assert_eq!(world.skills(rogue.entity), [9746, hides.ref_id]);
 }
