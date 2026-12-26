@@ -40,7 +40,7 @@ fn left(draft: &Draft) -> u16 {
 fn a_scroll_raises_its_own_kind_until_it_ends() {
     let item = made(1, BOOSTER, [3600, 2, 100, 0], 0, 0);
     let boosts = effects(item.reference, |_| None, NOW);
-    assert_eq!(boosts, [Boost { kind: Kind::SkillExperience, item: 1, percent: 100, refills: 0, until: NOW + 3_600_000 }]);
+    assert_eq!(boosts, [Boost { budget:Default::default(),kind: Kind::SkillExperience, item: 1, percent: 100, refills: 0, until: NOW + 3_600_000 }]);
     let mut boosters = Boosters::default();
     boosters.start(boosts);
     assert_eq!(boosters.raise(Kind::SkillExperience, 150, NOW), 300);
@@ -204,7 +204,7 @@ fn only_kills_give_more() {
         .add_systems(Update, receive_experience);
     let mut boosters = Boosters::default();
     let until = current_unix_ms() + 60_000;
-    boosters.start(vec![Boost { kind: Kind::SkillExperience, item: 1, percent: 100, refills: 0, until }]);
+    boosters.start(vec![Boost { budget:Default::default(),kind: Kind::SkillExperience, item: 1, percent: 100, refills: 0, until }]);
     let of = |entity| EntityReference(entity, GameEntity { unique_id: 1, ref_id: 1 });
     let monster = app.world_mut().spawn_empty().id();
     let player =
@@ -269,24 +269,24 @@ async fn the_database_keeps_a_running_scroll() -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::raw_sql(
         "CREATE TEMP TABLE character_boosters(character_id int, kind smallint, item_ref_id int, percent int,
-         expires_at_ms bigint, refills smallint, PRIMARY KEY(character_id, kind))",
+         expires_at_ms bigint, refills smallint, ticket_day bigint default 0,ticket_spent bigint default 0,ticket_carry bigint default 0,ticket_hit bigint default 0, PRIMARY KEY(character_id, kind))",
     )
     .execute(&mut *tx)
     .await?;
-    let boost = |kind, item, until| Boost { kind, item, percent: 100, refills: 0, until };
+    let boost = |kind, item, until| Boost { budget:Default::default(),kind, item, percent: 100, refills: 0, until };
     let first = boost(Kind::Experience, 1, NOW + 1000);
     assert!(first.write(&mut tx, 1, NOW).await?);
     assert!(!boost(Kind::Experience, 2, NOW + 9000).write(&mut tx, 1, NOW).await?, "it still runs");
     assert!(boost(Kind::SkillExperience, 3, NOW + 9000).write(&mut tx, 1, NOW).await?);
     assert!(boost(Kind::Experience, 1, NOW + 9000).write(&mut tx, 2, NOW).await?);
-    let query = "SELECT kind, item_ref_id, percent, refills, expires_at_ms FROM character_boosters WHERE character_id = 1 AND kind = 1";
+    let query = "SELECT kind, item_ref_id, percent, refills, expires_at_ms, ticket_day,ticket_spent,ticket_carry,ticket_hit FROM character_boosters WHERE character_id = 1 AND kind = 1";
     let row = sqlx::query_as(query).fetch_one(&mut *tx).await?;
     assert_eq!(Boost::stored(row), Some(first));
     let later = boost(Kind::Experience, 2, NOW + 9000);
     assert!(later.write(&mut tx, 1, NOW + 1000).await?, "it is over");
     assert_eq!(Boost::stored(sqlx::query_as(query).fetch_one(&mut *tx).await?), Some(later));
     // The potion of the energy of life is there once, and only while the package runs.
-    let energy = Boost { kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 1000 };
+    let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 1000 };
     assert!(!write_refill(&mut tx, 1, NOW).await?, "no package");
     assert!(energy.write(&mut tx, 1, NOW).await?);
     assert!(!write_refill(&mut tx, 1, NOW + 1000).await?, "it is over");
@@ -298,7 +298,7 @@ async fn the_database_keeps_a_running_scroll() -> Result<(), sqlx::Error> {
 
 #[test]
 fn the_energy_of_life_lends_one_potion() {
-    let energy = Boost { kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 1000 };
+    let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 1000 };
     let mut running = Boosters::default();
     let ask = |running: &Boosters, package, item, points, now| refill(running, &UseLentItem { package, item }, points, now);
     assert_eq!(ask(&running, 23448, REFILL, 0, NOW), Err(codes::INVALID_ITEM), "nothing runs");
@@ -323,7 +323,7 @@ fn the_client_hears_of_the_package_and_its_potion() {
     let effect = crate::world::packed_test_items().find_id(23442).unwrap();
     let (connection, peer) = skrillax_server::Connection::detached();
     let client = Client(connection);
-    let energy = Boost { kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 60_000 };
+    let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 60_000 };
     show(&energy, effect, NOW, &client);
     let gone = LentItemEnded { package: 23448, item: REFILL };
     assert_eq!(peer.sent().unwrap().as_packet::<LentItemEnded>(), Some(&gone));
@@ -360,7 +360,7 @@ fn berserk_lasts_longer_only_while_the_effect_runs() {
         .add_message::<PlayerInputEvent<BerserkRequest>>()
         .add_systems(Update, crate::game::hwan::update);
     let now = current_unix_ms();
-    let boost = |until| Boost { kind: Kind::Berserk, item: 23445, percent: 14, refills: 1, until };
+    let boost = |until| Boost { budget:Default::default(),kind: Kind::Berserk, item: 23445, percent: 14, refills: 1, until };
     for (index, (until, seconds)) in [(None, 60), (Some(now + 3_600_000), 74), (Some(now - 1), 60)].into_iter().enumerate() {
         let (player, _peer) = crate::chat::fixture::join(&mut app, index as u32 + 1, &format!("Rage{index}"));
         let mut running = Boosters::default();

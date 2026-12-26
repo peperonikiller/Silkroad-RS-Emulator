@@ -170,11 +170,11 @@ impl Admin {
 }
 
 // Decode only the top mip of a small item icon from the local archive.
-fn icon(media: &Pk2<impl Read + Seek>, path: &str) -> Option<String> {
+pub(crate) fn icon(media: &pk2_sync::sync::Pk2<impl Read + Seek>, path: &str) -> Option<String> {
     image(media, &format!("/icon/{path}"))
 }
 
-fn image(media: &Pk2<impl Read + Seek>, path: &str) -> Option<String> {
+fn image(media: &pk2_sync::sync::Pk2<impl Read + Seek>, path: &str) -> Option<String> {
     let mut bytes = Vec::new();
     media
         .open_file(path)

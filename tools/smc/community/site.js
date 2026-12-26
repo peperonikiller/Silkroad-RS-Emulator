@@ -12,7 +12,8 @@ function toast(text){
 async function api(path,body){
     const response=await fetch("/community/"+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},
         mode:"same-origin",referrerPolicy:"same-origin",redirect:"error",body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(26000)});
-    const data=await response.json();
+    if(response.status===413)throw Error("The website rejected the upload size. Ask the administrator to check the image upload limit.");
+    const data=await response.json().catch(()=>{throw Error("The server did not finish the request (HTTP "+response.status+"). Please try again.")});
     if(!response.ok)throw Error(data.error||"Request failed.");
     return data;
 }
@@ -106,7 +107,7 @@ async function guildPage(id){
 }
 async function home(){
     const {stats:s,topics,ranks,news}=await api("home");
-    return `<section class="hero"><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1>Rusty<span>Road</span></h1>
+    return `<section class="hero"><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1><img src="/community/wordmark.png" alt="RustyRoad"></h1>
     <p>Gather your party, escort a caravan across the desert, or take your chances in Pharaoh’s Tomb.</p>
     <div class="buttons">${user?btn("My characters","#account",true):btn("Create account","#signup",true)}${btn("Visit the forum","#forum")}</div>
     </div></section>${metrics(s)}${newsFeed(news)}
@@ -156,7 +157,7 @@ function auth(page,token){
     const options={
         signup:["Create account",emailBox+input("Game login","login","text",'autocomplete="username" pattern="[A-Za-z0-9_]{3,16}"',"3–16 letters, numbers or underscores.")+pass(),"Create account",link("Already playing? Link your game account","#link")],
         link:["Link game account",emailBox+input("Existing game login","login","text",'autocomplete="username"')+pass("password",true),"Link account",link("Sign in with email","#login")],
-        login:["Welcome back",emailBox+input("Password","password","password",'autocomplete="current-password"'),"Sign in",`<div class="spread">${link("Create account","#signup")}${mail?link("Forgot password?","#forgot"):""}</div>${link("Link an existing game account","#link")}`],
+        login:["Welcome back",emailBox+input("Password","password","password",'autocomplete="current-password"')+'<label class="remember"><input name="remember" type="checkbox"> Remember me for 30 days</label>',"Sign in",`<div class="spread">${link("Create account","#signup")}${mail?link("Forgot password?","#forgot"):""}</div>${link("Link an existing game account","#link")}`],
         forgot:["Recover password",emailBox,"Send reset link",link("Back to sign in","#login")],
         reset:["Reset password",hidden("token",token)+pass(),"Update both passwords",""],
         verify:["Confirm email",hidden("token",token),"Confirm email",""]
@@ -217,10 +218,10 @@ async function render(){
     let [page,a,b]=(location.hash.slice(1)||"home").split("/");
     try{
         ({user,mail,local}=await api("me"));
-        if(!user&&["account","security","new","notices","sender","verify","player","guild"].includes(page))page="login";
+        if(!user&&["account","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         access(page);
-        const handlers={notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
+        const handlers={mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=view;badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
@@ -236,6 +237,25 @@ document.addEventListener("submit",async ev=>{
     if(button.disabled)return;
     button.disabled=true;error.textContent="";
     try{
+        if(action==="game-link"){
+            if(!confirm("Allow Silk purchases for 10 minutes on the F10 screen showing "+b.code+"? Only approve a code you see in your own game."))return;
+            await api(action,b);f.reset();toast("Approved. Click Refresh inside F10.");return;
+        }
+        if(action==="silk"||action==="mall"){
+            const premium=b.currency==="premium"||b.op==="rate",amount=Number(b.units),cost=num(amount)+(premium?" Premium":" Normal")+" Silk";
+            const prompt=b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
+                "Spend "+cost+" on "+f.closest("article").querySelector("h2").textContent+" for "+user.username+"?";
+            if(!confirm(prompt))return;
+            await api(action,{...b,units:amount,premium,id:Number(b.id),ref:Number(b.ref)});
+            toast(action==="mall"?"Purchased. Open the Item Chest in game.":"Silk settings saved.");
+            await render();return;
+        }
+        if(action==="login")b.remember=b.remember==="on";
+        if(action==="cover"){
+            const canvas=f.querySelector("canvas");
+            if(!canvas.dataset.loaded)throw Error("Choose a launcher image first.");
+            await api("cover",{crop:cropPixels(canvas)});toast("Launcher image saved.");return render();
+        }
         if(action==="notices"){
             const canvas=f.querySelector("canvas");delete b.cover;b.id=Number(b.id);b.clear=!!b.clear;b.visible=!!b.visible;
             if(canvas.dataset.loaded)b.crop=cropPixels(canvas);
@@ -256,7 +276,7 @@ document.addEventListener("submit",async ev=>{
             await api("sender",b);toast(b.action==="test"?"Check your inbox for a setup code.":"Delivery enabled. Confirm your own email from Account.");render();return;
         }
         const data=await api(action==="link"?"signup":action,b);
-        if(action==="login" && (location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
         else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
@@ -272,6 +292,10 @@ document.addEventListener("click",async ev=>{
     const b=ev.target.closest("button[data-op]");if(!b)return;
     const action=b.dataset.op;b.disabled=true;
     try{
+        if(action==="clearCover"){
+            if(confirm("Remove the standalone image and use notice artwork or news again?")){await api("cover",{remove:true});await render()}
+            return;
+        }
         if(action==="removeNotice"){if(confirm("Delete this launcher notice and its artwork?")){await api("notices",{id:Number(b.dataset.id),remove:true});go("#notices")}return}
         if(action==="logout"){await api("logout",{});go("#home")}
         else if(action==="resend"){await api("resend",{});toast("Check your inbox. Allow a minute before requesting another message.")}
@@ -351,8 +375,14 @@ function cropPixels(canvas){
     return btoa(s);
 }
 async function notices(id){
+    const cover=await api("cover");
     const list=await api("notices"),a=list.find(v=>v.id===Number(id))||{id:0,visible:true};
-    return heading("Launcher notices","Administration",btn("Admin portal","/admin"))+`<div class="columns"><article class="card">
+    return heading("Launcher notices","Administration",btn("Admin portal","/admin"))+`
+      <article class="card"><div class="spread"><h2>Launcher image</h2>${link("Preview panel","/community/launcher")}</div>
+      <p>Publish an image without posting a notice. This image takes priority over notice artwork until you remove it.</p>
+      <div class="columns"><div>${form("cover",'<label>PNG or JPEG · minimum 400 × 300<input name="cover" type="file" required accept="image/png,image/jpeg"></label><small>Drag or use the arrow keys to crop.</small><canvas hidden class="crop" width="400" height="300" tabindex="0" aria-label="Crop launcher image"></canvas>',"Save launcher image")}</div>
+      <div>${cover.active?'<img class="crop" alt="Current launcher image" src="/community/launcher-image?v='+Date.now()+'"><button class="quiet" data-op="clearCover">Remove image</button>':'<small>Using notice artwork or the latest news.</small>'}</div></div></article>
+      <div class="columns"><article class="card">
       <h2>${a.id?"Edit notice":"New notice"}</h2>
       ${form("notices",hidden("id",a.id)+
       '<label>Category<select name="category">'+["Notice","Updates","Event"].map(k=>'<option '+(a.category===k?"selected":"")+'>'+k+'</option>').join("")+'</select></label>'+
@@ -360,7 +390,7 @@ async function notices(id){
       '<label>Message<textarea name="body" rows="6" required maxlength="2000">'+e(a.body)+'</textarea></label>'+
       '<label><input type="checkbox" name="visible" '+(a.visible?"checked":"")+'> Show in launcher notices</label>'+
       '<label>Panel art · optional PNG or JPEG<input type="file" accept="image/jpeg,image/png" name="cover"></label>'+
-      '<small>Minimum 400 × 300 pixels. Drag the image or use the arrow keys to crop. The newest visible notice with art supplies the website panel.</small>'+
+      '<small>Minimum 400 × 300 pixels. Drag the image or use the arrow keys to crop. Used when there is no standalone image.</small>'+
       (a.art?'<img class="crop" alt="Current panel" src="/community/notice-art?id='+a.id+'"><label><input type="checkbox" name="clear"> Remove current image</label>':'')+
       '<canvas hidden class="crop" width="400" height="300" tabindex="0" aria-label="Drag artwork to crop"></canvas>',"Save notice")}
       </article><article class="card"><div class="spread"><h2>Notices</h2>${btn("New notice","#notices")}</div>
@@ -382,4 +412,48 @@ document.addEventListener("change",async ev=>{
         if(img.width<400||img.height<300){img.close();throw Error("Image must be at least 400 × 300 pixels.")}
         canvas.hidden=false;loadCrop(canvas,img);
     }catch(err){f.value="";toast(err.message)}finally{save.disabled=false}
+});
+
+async function silk(){
+    const w=await api("silk");
+    const amt=(label,min,init="")=>input(label,"units","number",'min="'+min+'" max="1000000" step="1" value="'+init+'"');
+    return heading("Silk management","Administration",btn("Admin portal","/admin"))+`<div class="columns">
+    <article class="card"><h2>Grant Silk</h2><p>The balance belongs to every character on this account.</p>
+    ${form("silk",hidden("op","grant")+hidden("request",crypto.randomUUID())+
+    input("Exact character name","target","text",'maxlength="40" autocomplete="off"')+
+    '<label>Currency<select name="currency"><option value="normal">Normal Silk</option><option value="premium">Premium Silk</option></select></label>'+
+    amt("Amount",1),"Review grant")}</article>
+    <article class="card"><h2>Online rewards</h2><p>Accounts earn Premium Silk every 60 minutes in the world. Progress carries across logins. Set zero to pause.</p>
+    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+amt("Premium Silk per hour",0,w.hourly),"Save hourly rate")}</article></div>`;
+}
+async function mall(currency="normal",category="all"){
+    const w=await api("mall");
+    const premium=currency==="premium",kind=premium?"Premium":"Normal";
+    const offers=w.offers.filter(o=>o.premium===premium);
+    const categories=[...new Set(offers.map(o=>o.tab))];
+    const label=key=>offers.find(o=>o.tab===key)?.category||key;
+    const href="#mall/"+(premium?"premium":"normal")+"/";
+    const tab=categories.includes(category)?category:"all";
+    return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
+    <section class="card"><div class="spread"><div class="buttons">
+    ${btn(num(w.normal)+" Normal Silk","#mall/normal",!premium)}${btn(num(w.premium)+" Premium Silk","#mall/premium",premium)}</div>
+    <small>${w.hourly?num(w.hourly)+" Premium Silk / hour · "+Math.floor(w.seconds/60)+" of 60 minutes":"Hourly rewards paused"}</small></div>
+    <details><summary>Connect your in-game F10 shop</summary>
+    <p>Only enter a code from your own game. Approval enables purchases for 10 minutes. Sign out to end access sooner.</p>
+    ${form("game-link",input("8-digit code from F10","code","text",'pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="off"'),"Approve F10")}</details>
+    <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
+    <div class="spread"><label class="grow">Browse ${kind} Silk<select id="shopTab"><option value="${href}all">All categories</option>
+    ${categories.map(t=>'<option value="'+e(href+t)+'" '+(tab===t?'selected':'')+'>'+e(label(t))+'</option>').join("")}</select></label>
+    <label class="grow">Search within category<input id="shopFilter" type="search" placeholder="Item name or code"></label></div></section>
+    <div class="shopGrid">${offers.filter(o=>tab==="all"||o.tab===tab).map(o=>`<article class="card" data-product="${e(o.title+" "+o.code)}">
+    <small>${e(o.category)}</small><h2>${o.icon?'<img loading="lazy" alt="" width="32" height="32" src="/community/mall-icon?id='+o.id+'"> ':""}${e(o.title)}${o.amount>1?" × "+num(o.amount):""}</h2>
+    <small>${e(o.tooltip)}</small>
+    ${form("mall",hidden("op","purchase")+hidden("request",crypto.randomUUID())+hidden("id",o.id)+hidden("ref",o.ref)+
+      hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+kind+" Silk")}</article>`).join("")||'<p>No active offers.</p>'}</div>`;
+}
+document.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
+document.addEventListener("input",ev=>{
+    if(ev.target.id!=="shopFilter")return;
+    const term=ev.target.value.trim().toLowerCase();
+    for(const card of document.querySelectorAll("[data-product]"))card.hidden=!card.dataset.product.toLowerCase().includes(term);
 });

@@ -43,21 +43,35 @@ export function accounts(pool,mail){
     const sessions=new Map();
     const fallback=bcrypt.hashSync(fresh(),12);
     const keyOf=(req,secure)=>digest((req.headers.cookie||"").split(/;\s*/).find(v=>v.startsWith(cookieName(secure)+"="))?.split("=")[1]||"");
-    function issue(res,secure,id,hash){
+    async function issue(res,secure,id,hash,remember=false){
+        const seconds=remember&&secure?2592000:86400;
         const token=fresh();
         if(id!==null){
             if(sessions.size>=5000)sessions.delete(sessions.keys().next().value);
-            sessions.set(digest(token),{id,hash:digest(hash),secure,until:Date.now()+8*3600000});
+            if(remember&&secure){
+                await pool.query("DELETE FROM road_remember WHERE expires<=now()");
+                await pool.query("INSERT INTO road_remember(token_digest,account,password_digest,expires) VALUES($1,$2,$3,now()+interval '30 days')",[digest(token),id,digest(hash)]);
+            }
+            sessions.set(digest(token),{id,hash:digest(hash),secure,remember:remember&&secure,until:Date.now()+seconds*1000});
         }
-        res.setHeader("Set-Cookie",cookieName(secure)+"="+(id===null?"":token)+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+(id===null?0:28800)+(secure?"; Secure":""));
+        res.setHeader("Set-Cookie",cookieName(secure)+"="+(id===null?"":token)+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+(id===null?0:seconds)+(secure?"; Secure":""));
     }
     function revoke(id){for(const [k,s] of sessions)if(s.id===id)sessions.delete(k)}
     async function current(req,secure){
-        const key=keyOf(req,secure),s=sessions.get(key);
+        const key=keyOf(req,secure);
+        let s=sessions.get(key);
+        if(!s&&secure&&key!==digest("")){
+            const {rows:[saved]}=await pool.query("SELECT account AS id,password_digest AS hash,expires FROM road_remember WHERE token_digest=$1 AND expires>now()",[key]);
+            if(saved){
+                if(sessions.size>=5000)sessions.delete(sessions.keys().next().value);
+                s={id:saved.id,hash:saved.hash,secure,until:saved.expires.getTime(),remember:true};
+                sessions.set(key,s);
+            }
+        }
         if(!s)return null;
         if(s.secure===secure && s.until>Date.now() && (!s.idle || s.idle>Date.now())){
             const {rows:[user]}=await pool.query(credentials+"WHERE u.id=$1",[s.id]);
-            if(user && digest(user.password)===s.hash){s.idle=Date.now()+(user.admin?15:60)*60000;delete user.password;return user}
+            if(user && digest(user.password)===s.hash){s.idle=s.remember?s.until:Date.now()+(user.admin?60:240)*60000;delete user.password;return user}
         }
         sessions.delete(key);return null;
     }
@@ -103,6 +117,7 @@ export function accounts(pool,mail){
             if(action==="reset"){
                 const next=await bcrypt.hash(password(body.password),12);
                 await db.query("UPDATE users SET password=$1 WHERE id=$2",[next,row.user_id]);
+                await db.query("DELETE FROM road_remember WHERE account=$1",[row.user_id]);
                 await db.query("DELETE FROM road_mail WHERE user_id=$1",[row.user_id]);
             }else await db.query("UPDATE road_accounts SET verified=true WHERE user_id=$1",[row.user_id]);
             return row.user_id;
@@ -111,9 +126,18 @@ export function accounts(pool,mail){
         return {ok:true};
     }
     return {current,
-        logout(req,res,secure){sessions.delete(keyOf(req,secure));issue(res,secure,null)},
+        gameApproval(req,secure){
+            const key=keyOf(req,secure),session=sessions.get(key);
+            return ()=>!!session&&sessions.get(key)===session&&session.until>Date.now()&&session.idle>Date.now();
+        },
+        async logout(req,res,secure){
+            const key=keyOf(req,secure);
+            sessions.delete(key);
+            if(secure)await pool.query("DELETE FROM road_remember WHERE token_digest=$1",[key]);
+            await issue(res,secure,null);
+        },
         async handle(path,body,user,req,res,secure){
-            if(path==="logout"){this.logout(req,res,secure);return {ok:true}}
+            if(path==="logout"){await this.logout(req,res,secure);return {ok:true}}
             if(path==="signup" || path==="login"){
                 const address=email(body.email);
                 let row;
@@ -124,7 +148,10 @@ export function accounts(pool,mail){
                     const ok=await bcrypt.compare(pass,row?.password||fallback);
                     requireThat(row && ok,denied,401);
                 }
-                sessions.delete(keyOf(req,secure));issue(res,secure,row.id,row.password);
+                const prior=keyOf(req,secure);
+                sessions.delete(prior);
+                if(secure&&prior!==digest(""))await pool.query("DELETE FROM road_remember WHERE token_digest=$1",[prior]);
+                await issue(res,secure,row.id,row.password,path==="login"&&body.remember===true);
                 if(path==="signup" && mail.enabled)await send({id:row.id,email:address},"verify").catch(()=>{});
                 return {ok:true};
             }
@@ -148,9 +175,10 @@ export function accounts(pool,mail){
                 await transaction(pool,async db=>{
                     const updated=await db.query("UPDATE users SET password=$1 WHERE id=$2 AND password=$3",[hash,user.id,row.password]);
                     requireThat(updated.rowCount,denied,401);
-                    await db.query("DELETE FROM road_mail WHERE user_id=$1",[user.id]);
+                    await db.query("DELETE FROM road_remember WHERE account=$1",[user.id]);
+                await db.query("DELETE FROM road_mail WHERE user_id=$1",[user.id]);
                 });
-                revoke(user.id);issue(res,secure,user.id,hash);return {ok:true};
+                revoke(user.id);await issue(res,secure,user.id,hash);return {ok:true};
             }
             throw new InputError(404,"Not found.");
         }

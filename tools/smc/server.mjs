@@ -222,7 +222,12 @@ const server = createServer(async (request, response) => {
         if (!viaHttps && authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
             return reply(response, 403, { error: "Invalid host" });
         }
-        if ((request.headers.origin !== undefined || (community && request.method !== "GET"))
+        // The embedded game browser can omit Origin on form submits. Only
+        // the dedicated HTTPS checkout accepts this, with its own paired
+        // cookie and one-use order nonce. A supplied Origin must still match.
+        const nativeForm = viaHttps && request.method === "POST" && request.url === "/community/game-shop"
+            && request.headers.origin === undefined && !request.headers["sec-fetch-site"];
+        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET"))
             && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }
@@ -267,7 +272,7 @@ const server = createServer(async (request, response) => {
         if (!websiteAdmin && !authorized(request)) return reply(response, 401, { error: args.local
             ? "Sign in to the server console." : "افتح رابط اللوحة من نافذة التشغيل." });
         if (args.local && request.method === "POST" && route === "/api/logout") {
-            if (websiteAdmin) community.logout(request,response,viaHttps);
+            if (websiteAdmin) await community.logout(request,response,viaHttps);
             else access.logout(request.headers.authorization.slice(7));
             return reply(response, 200, { ok: true });
         }

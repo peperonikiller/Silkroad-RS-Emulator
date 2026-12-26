@@ -59,3 +59,34 @@ h2,.rank.top{color:var(--gold)}
 .crop:active{cursor:grabbing}.release code{display:block;color:var(--gold);overflow-wrap:anywhere}.release p{margin-top:18px}
 @media(max-width:760px){.hero:before{background-position:68% center;opacity:.63}.hero p{color:white;text-shadow:0 1px 6px black}nav{justify-content:flex-start}.hero:after{opacity:.3}.roster .card{padding:14px}}
 @media(prefers-reduced-motion:reduce){.hero:after,.idle{animation:none}}
+
+.shopGrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));margin:20px 0}
+.shopGrid article{display:flex;flex-direction:column;overflow-wrap:anywhere}
+.shopGrid article[hidden]{display:none}
+.shopGrid h2{font-size:21px;line-height:1.25;margin:.45em 0}
+.shopGrid form{margin-top:auto;padding-top:14px}
+.shopGrid small{font-size:11px;letter-spacing:.04em}
+#shopTab,#shopFilter{width:100%;min-width:0}
+
+.shopGrid h2 img{vertical-align:middle;image-rendering:pixelated;border:1px solid #8b7138;border-radius:4px;background:#14100a}
+label.remember{display:flex;align-items:center;gap:10px;cursor:pointer}
+label.remember input{width:18px;height:18px;accent-color:#ebbc57;margin:0}
+
+.hero,.authart{background:#000}
+.hero:before{background:linear-gradient(90deg,#000 0%,#000 34%,transparent 50%),url(/community/banner.png) right center / 72% auto no-repeat}
+.hero:after{background:radial-gradient(ellipse at 66% 52%,#ffa82722,transparent 34%)}
+.hero h1 img{display:block;width:min(350px,33vw);filter:drop-shadow(0 0 12px #efab3022)}
+.hero p{max-width:min(370px,30vw)}
+.authart:before{background:linear-gradient(transparent 50%,black 75%),url(/community/banner.png) 67% 8% / auto 60% no-repeat}
+@media(max-width:900px){
+ .hero{min-height:0;padding:clamp(23px,5vw,34px);align-items:start;padding-bottom:40vw}
+ .hero:before{background:url(/community/banner.png) bottom center / 100% auto no-repeat;opacity:1}
+ .hero h1 img{width:min(300px,70vw)}.hero p{max-width:420px}
+}
+
+@media(max-width:520px){
+ .bar nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0;overflow:visible}
+ .bar nav a{text-align:center;padding:9px 0}
+ .bar nav .current:after{width:4px;height:4px}
+ .bar .buttons{flex-wrap:wrap}
+}

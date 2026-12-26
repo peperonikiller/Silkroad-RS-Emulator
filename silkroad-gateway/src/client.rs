@@ -68,7 +68,7 @@ impl Client {
 
                     if packet.as_packet::<KeepAlive>().is_some() {
                     } else if let Some(patch) = packet.as_packet::<PatchRequest>() {
-                        match patcher.get_patch_information(&patch.module, patch.version) {
+                        match patcher.for_peer(source, &patch.module, patch.version) {
                             PatchInformation::UpToDate => {
                                 connection.send(PatchResponse::up_to_date())?;
                             },

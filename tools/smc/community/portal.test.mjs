@@ -119,6 +119,11 @@ test("disposable portal account, password reset, forum moderation and character 
     const {rows:[row]}=await pool.query("SELECT password FROM users WHERE id=$1",[u.id]);
     assert.ok(await bcrypt.compare(next,row.password));
     await assert.rejects(call("login",{email:address,password}));
+    await call("login",{email:address,password:next,remember:true});
+    const restored=accounts(pool,mail),copy={headers:{...req.headers}};
+    assert.equal((await restored.current(copy,true)).id,u.id);
+    await call("logout",{});
+    assert.ok(!await accounts(pool,mail).current(copy,true));
     await call("login",{email:address,password:next});
     assert.equal((await api.current(req,true)).id,u.id);
 });
@@ -141,6 +146,7 @@ test("native release serves only indexed archive entries of the correct length",
         assert.equal((await fetch(base+name)).status,404);
     }
     const url=base+"media.pk2/news.txt";
+    assert.equal((await (await fetch(base+"media/news.txt")).arrayBuffer()).byteLength,20);
     assert.equal((await (await fetch(url)).arrayBuffer()).byteLength,20);
     writeFileSync(file,Buffer.alloc(19));
     assert.equal((await fetch(url)).status,404);
@@ -151,4 +157,29 @@ test("Markdown rejects executable markup and remote image embeds",async()=>{
     const html=markdown("## Hello\n\n**Bold** <svg onload=alert(1)> [bad](javascript:alert(1)) ![](https://example.invalid)");
     assert.match(html,/<h2>Hello/);assert.match(html,/<strong>Bold/);
     assert.doesNotMatch(html,/<svg|<img|href="javascript:/);
+});
+
+test("standalone launcher art preserves notices and requires a staff account",{skip:!url},async t=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    const pool=new pg.Pool({connectionString:url});
+    const db=await pool.connect();
+    t.after(async()=>{await db.query("ROLLBACK");db.release();await pool.end()});
+    await db.query("BEGIN");
+    const {extras}=await import("./extras.mjs");
+    const {cover}=extras({pool:db}),admin={admin:true};
+    const before=async()=> (await db.query("select id,title from news order by id")).rows;
+    const notices=await before(),crop=Buffer.alloc(480000,170).toString("base64");
+    await assert.rejects(cover({}, {crop}));
+    await assert.rejects(cover(admin,{crop:"bad"}));
+    await cover(admin,{crop});
+    const png=await cover();
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[400,300]);
+    await cover(admin,{remove:true});
+    assert.ok(!await cover());
+    assert.deepEqual(await before(),notices);
+});
+test("official tab names map to English store categories",async()=>{
+    const {categoryName}=await import("./mall.mjs");
+    assert.deepEqual(["ARCHEMY_ATHANASIA","ARCHEMY_ASTRAL","PREMIUM_NASRUN","PREMIUM_NASRUN_ETC","PREMIUM_PREMIUM"].map(k=>categoryName("PRE_MALL_"+k)),
+        ["Alchemy Immortal","Alchemy Astral","Devil's Spirit","Extension Gear","Premium Tickets"]);
 });

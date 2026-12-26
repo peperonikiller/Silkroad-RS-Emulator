@@ -512,7 +512,7 @@ $("itemSearch").oninput = () => {
     }, 330);
 };
 if (location.pathname === "/admin") {
-    $("communityBack").hidden = $("staffForum").hidden = $("launcherNotices").hidden = false;
+    $("communityTools").hidden = $("communityBack").hidden = $("staffForum").hidden = $("launcherNotices").hidden = $("silkAdmin").hidden = false;
     fetch("/community/me").then(r=>r.json()).then(v=>$("publishNews").hidden=!v.user?.publisher).catch(()=>{});
     $("mailSettings").hidden = location.protocol !== "http:";
     $("loginPanel").hidden = true;

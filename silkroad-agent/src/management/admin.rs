@@ -1,5 +1,5 @@
 //! Private loopback routes for the local dashboard. The browser never receives this key.
-mod catalogue;
+pub(crate) mod catalogue;
 mod players;
 #[cfg(test)]
 mod tests;

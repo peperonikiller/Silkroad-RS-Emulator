@@ -16,6 +16,9 @@ pub(crate) struct PatchConfig {
     pub(crate) dir: String,
     pub(crate) expected_client_version: u32,
     pub(crate) minimum_client_version: u32,
+    /// Trial a native launcher release locally before requiring it on public logins.
+    #[serde(default)]
+    pub(crate) loopback_only: bool,
 }
 
 #[derive(Deserialize, Debug)]

@@ -1,0 +1,62 @@
+import {requireThat,field} from "./accounts.mjs";
+
+const positive=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
+export function categoryName(tab){
+    const key=tab.replace(/^(PRE_)?MALL_/,"");
+    return ({ARCHEMY_ATHANASIA:"Alchemy Immortal",PREMIUM_NASRUN:"Devil's Spirit",
+        PREMIUM_NASRUN_ETC:"Extension Gear",PREMIUM_PREMIUM:"Premium Tickets"})[key] ??
+        key.replaceAll("ARCHEMY","ALCHEMY").replaceAll("_"," ").toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+}
+export function store(pool,server){
+    async function view(u,admin){
+        requireThat(u,"Sign in to the Item Mall.",401);
+        if(admin)requireThat(u.admin,"Administrator required.",403);
+        const {rows:[wallet]}=await pool.query(`SELECT hourly,coalesce(normal,0) AS normal,coalesce(premium,0) AS premium,
+            coalesce(seconds,0) AS seconds FROM silk_settings LEFT JOIN silk_wallet ON user_id=$1 WHERE singleton`,[u.id]);
+        if(admin)return wallet;
+        const {rows:offers}=await pool.query(`SELECT package_id AS id,ref_id AS ref,code,tab,title,premium,price,amount,tooltip,icon_png<>'' AS icon
+            FROM silk_catalog WHERE server_id=$1 ORDER BY premium,tab,title,package_id`,[server]);
+        return {...wallet,offers:offers.map(o=>({...o,category:categoryName(o.tab)}))};
+    }
+
+    async function apply(u,b,admin){
+        requireThat(u,"Sign in first.",401);
+        requireThat(admin?u.admin&&["rate","grant"].includes(b.op):b.op==="purchase","Access denied.",403);
+        requireThat(typeof b.request==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(b.request));
+        requireThat(typeof b.premium==="boolean" && (positive(b.units)||b.op==="rate"&&b.units===0));
+        if(admin)requireThat(b.units<=1000000);
+        else requireThat(positive(b.id)&&positive(b.ref));
+        const name=b.op==="grant"?field(b.target,1,40):null;
+        let status;
+        try{
+            const {rows}=await pool.query("SELECT road_silk($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result",
+              [u.id,server,b.op,b.request,name,b.premium,b.units,admin?null:b.id,admin?null:b.ref]);
+            status=rows[0].result;
+        }catch(e){
+            requireThat(e.code!=="P1001","Collect items from your Item Chest first.",409);
+            requireThat(e.code!=="22003","Balance limit reached.",409);
+            throw e;
+        }
+        const messages={changed:"Offer changed. Refresh the shop.",missing:"Check the exact character name.",
+            duplicate:"Already processed. Refresh to see your balance.",funds:"Insufficient Silk."};
+        requireThat(status==="ok",messages[status]||"Change declined.",409);
+        return {ok:true};
+    }
+
+    // The legacy browser passes a key in a URL. It is never a website session
+    // or money authority. Discard it before loading any assets or sign-in UI.
+    async function gate(query,res,game){
+        const jid=Number(query.get("jid")),key=query.get("key");
+        requireThat(positive(jid)&&/^[A-Za-z0-9]{30}$/.test(key||""),"Invalid game link.");
+        const result=await pool.query("SELECT road_game_mall($1,$2,$3) AS ok",[server,jid,key]);
+        requireThat(result.rows[0].ok,"Reopen the Item Mall in game.",403);
+        game.open(result.rows[0].ok,res);
+    }
+    async function icon(id){
+        requireThat(positive(id),"Invalid offer.",404);
+        const {rows:[row]}=await pool.query("SELECT icon_png FROM silk_catalog WHERE server_id=$1 AND package_id=$2",[server,id]);
+        requireThat(row?.icon_png,"Icon unavailable.",404);
+        return Buffer.from(row.icon_png,"base64");
+    }
+    return {apply,view,gate,icon};
+}

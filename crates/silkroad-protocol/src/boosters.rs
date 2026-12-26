@@ -7,16 +7,20 @@ use skrillax_serde::*;
 /// 3-3-13-21. Other kinds have other fields.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x3206)]
-pub struct BoosterIcon {
-    pub kind: u8,
-    pub item: u32,
-    /// 0 removes the icon.
-    pub seconds: u32,
+pub enum BoosterIcon {
+    // 00DCCFD6 reads a reference, the remaining contract seconds, then two
+    // 16-bit combat timers. 00B837FD converts each to milliseconds.
+    #[silkroad(value = 3)]
+    Time { item: u32, seconds: u32, today: u16, carried: u16 },
+    #[silkroad(value = 9)]
+    SkillTime { item: u32, seconds: u32, today: u16, carried: u16 },
+    #[silkroad(value = 15)]
+    Scroll { item: u32, seconds: u32 },
 }
 
 impl BoosterIcon {
     pub fn new(item: u32, seconds: u32) -> Self {
-        Self { kind: 0x0F, item, seconds }
+        Self::Scroll { item, seconds }
     }
 }
 
@@ -109,6 +113,8 @@ mod tests {
     #[test]
     fn icons_have_the_layout_that_the_client_reads() {
         assert_eq!(bytes(&BoosterIcon::new(33967, 3600)), [0x0F, 0xAF, 0x84, 0, 0, 0x10, 0x0E, 0, 0]);
+        assert_eq!(bytes(&BoosterIcon::Time { item:1, seconds:2, today:3, carried:4 }), [3,1,0,0,0,2,0,0,0,3,0,4,0]);
+        assert_eq!(bytes(&BoosterIcon::SkillTime { item:1, seconds:2, today:3, carried:4 })[0], 9);
         let effect = u32::from_be_bytes(*b"peru");
         assert_eq!(effect, 0x7065_7275, "compared at 00E04CAC");
         let started = ItemEffectStarted { job: 0, item: 24288, effect, value: 100, seconds: 3600 };
