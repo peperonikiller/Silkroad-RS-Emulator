@@ -69,10 +69,16 @@ impl Sale {
     }
 
     pub async fn commit(self, pool: &PgPool) -> Result<[Outcome; 2], CommitError> {
-        let mut tx = pool.begin().await?;
-        let applied = self.apply(&mut tx).await;
-        storage::finish(tx, applied).await?;
-        Ok(self.after)
+        // As in a trade, a save that ends at the same moment must not cancel the sale.
+        let mut refusals = 0;
+        loop {
+            let mut tx = pool.begin().await?;
+            let applied = self.apply(&mut tx).await;
+            match storage::finish(tx, applied).await {
+                Err(CommitError::Database(error)) if storage::refused(&error) && refusals < 2 => refusals += 1,
+                result => return result.map(|()| self.after),
+            }
+        }
     }
 
     async fn apply(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), CommitError> {

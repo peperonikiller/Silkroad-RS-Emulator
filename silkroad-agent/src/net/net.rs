@@ -29,7 +29,8 @@ pub(crate) fn disconnected(mut events: MessageReader<ClientDisconnectedEvent>, m
     for event in events.read() {
         debug!("Handling client disconnect.");
         if let Ok(mut cmd) = cmd.get_entity(event.0) {
-            cmd.despawn();
+            // One tick can hold several reasons to close the same session.
+            cmd.try_despawn();
         }
     }
 }
@@ -37,5 +38,47 @@ pub(crate) fn disconnected(mut events: MessageReader<ClientDisconnectedEvent>, m
 pub(crate) fn connected(mut events: MessageReader<ClientConnectedEvent>) {
     for _ in events.read() {
         // ..
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use std::cell::Cell;
+
+    thread_local!(static WARNINGS: Cell<usize> = const { Cell::new(0) });
+
+    /// Bevy only logs a failed despawn.
+    struct Counter;
+
+    impl log::Log for Counter {
+        fn enabled(&self, metadata: &log::Metadata) -> bool {
+            metadata.target().starts_with("bevy_ecs")
+        }
+
+        fn log(&self, record: &log::Record) {
+            if self.enabled(record.metadata()) {
+                WARNINGS.set(WARNINGS.get() + 1);
+            }
+        }
+
+        fn flush(&self) {}
+    }
+
+    // A lost connection and a second sign-in often end a session in the same tick.
+    #[test]
+    fn a_session_can_be_closed_for_two_reasons_at_once() {
+        log::set_logger(&Counter).expect("no other test sets a logger");
+        log::set_max_level(log::LevelFilter::Warn);
+        let mut world = World::new();
+        world.init_resource::<Messages<ClientDisconnectedEvent>>();
+        let session = world.spawn_empty().id();
+        for _ in 0..2 {
+            world.write_message(ClientDisconnectedEvent(session));
+        }
+        world.run_system_once(disconnected).unwrap();
+        assert!(world.get_entity(session).is_err());
+        assert_eq!(WARNINGS.get(), 0);
     }
 }
