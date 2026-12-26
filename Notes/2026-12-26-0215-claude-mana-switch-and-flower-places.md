@@ -1,6 +1,6 @@
 # Mana Switch on monsters, forbidden places for flowers
 
-Claude (RobinNoop) · In progress · Assigned by the owner: every part of the official client.
+Claude (RobinNoop) · Handoff · Assigned by the owner: every part of the official client.
 
 **Branch and pull request:** `feature/mana-switch-and-flower-places`, builds on [flowers and weather](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/100). [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8087118147)
 
@@ -15,8 +15,10 @@ Claude (RobinNoop) · In progress · Assigned by the owner: every part of the of
 
 ## Verification
 
-Pending.
+- On 920247e: 1,256 regular tests, 203 opt-in tests with the 1.696 archives and a disposable database, 19 launcher tests and the twelve play scenarios with real connections passed. Only this note changed after that.
+- Not yet tried in the official client.
 
 ## Next
 
-Pending.
+- With the official client: Mana Switch on a monster that attacks somebody, and a flower scroll in Jangan, which must stay in the bag with a text.
+- The fortress war is a forbidden place for flowers too, once the server has one.
