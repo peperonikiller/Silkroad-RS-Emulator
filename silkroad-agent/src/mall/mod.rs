@@ -12,6 +12,8 @@ pub(crate) struct MallPlugin;
 impl Plugin for MallPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<system::Openings>()
+            .init_resource::<system::Shops>()
+            .add_systems(PostUpdate, system::renew.run_if(on_timer(Duration::from_secs(2))))
             .add_systems(Startup, catalog::publish)
             .add_systems(Update, system::deliveries.run_if(on_timer(Duration::from_secs(5))))
             .add_systems(Update, (open_mall, system::finish))

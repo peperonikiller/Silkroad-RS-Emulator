@@ -254,6 +254,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             ReverseSave,
             MacroRequest,
             OpenItemMall,
+            silkroad_protocol::inventory::OpenSecureMall,
             ConsignmentList,
             PlayerMovementRequest,
             SetMovementMode,

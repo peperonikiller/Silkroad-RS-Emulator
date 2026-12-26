@@ -11,7 +11,7 @@ pub(crate) async fn insert_user_mall_key<T: Borrow<PgPool>>(
     character_id: u32,
 ) -> Result<u32, sqlx::Error> {
     let mut tx = pool.borrow().begin().await?;
-    let expiry = Utc::now().add(chrono::Duration::minutes(2));
+    let expiry = Utc::now().add(chrono::Duration::seconds(15));
 
     let _ = sqlx::query!(
         "DELETE FROM user_item_mall WHERE user_id = $1 and server_id = $2",
@@ -28,7 +28,7 @@ pub(crate) async fn insert_user_mall_key<T: Borrow<PgPool>>(
     .bind(user_id as i32)
     .bind(character_id as i32)
     .bind(i32::from(server_id))
-    .bind(key)
+    .bind(format!("https:{key}"))
     .bind(expiry)
     .fetch_one(&mut *tx)
     .await?;

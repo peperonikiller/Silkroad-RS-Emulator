@@ -876,6 +876,12 @@ pub struct InventoryOperation {
 #[packet(opcode = 0x755D)]
 pub struct OpenItemMall;
 
+// RustyRoad HTTPS-capable F10. Never issue checkout tickets for the stock
+// HTTP request. The reply layout and the client's response handler stay B55D.
+#[derive(Copy, Clone, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[packet(opcode = 0x75FD)]
+pub struct OpenSecureMall;
+
 #[derive(Serialize, ByteSize, Deserialize, Clone, Packet, Debug)]
 #[packet(opcode = 0xB55D)]
 pub struct OpenItemMallResponse(pub OpenItemMallResult);
@@ -1182,6 +1188,7 @@ pub trait InventoryPacketRegistryExt {
 impl InventoryPacketRegistryExt for PacketRegistryBuilder {
     fn register_inventory_packets(self) -> Self {
         self.register::<OpenItemMall>()
+            .register::<OpenSecureMall>()
             .register::<InventoryOperation>()
             .register::<ConsignmentList>()
             .register::<OpenItemMallResponse>()

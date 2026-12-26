@@ -1,3 +1,4 @@
+import {randomBytes} from "node:crypto";
 import {requireThat,field} from "./accounts.mjs";
 
 const positive=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
@@ -19,7 +20,7 @@ export function store(pool,server){
         return {...wallet,offers:offers.map(o=>({...o,category:categoryName(o.tab)}))};
     }
 
-    async function apply(u,b,admin){
+    async function apply(u,b,admin,handle=null){
         requireThat(u,"Sign in first.",401);
         requireThat(admin?u.admin&&["rate","grant"].includes(b.op):b.op==="purchase","Access denied.",403);
         requireThat(typeof b.request==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(b.request));
@@ -37,27 +38,31 @@ export function store(pool,server){
                 SELECT $2,$1,username,'silk',$5,$4 FROM changed,users
                 WHERE users.id=$1 AND changed.result='ok' AND $3 IN ('rate','grant')
             ) SELECT result FROM changed`,
-              [u.id,server,b.op,b.request,name,b.premium,b.units,admin?null:b.id,admin?null:b.ref]);
+              [u.id,server,handle?"f10":b.op,b.request,handle??name,b.premium,b.units,admin?null:b.id,admin?null:b.ref]);
             status=rows[0].result;
         }catch(e){
             requireThat(e.code!=="P1001","Collect items from your Item Chest first.",409);
             requireThat(e.code!=="22003","Balance limit reached.",409);
             throw e;
         }
-        const messages={changed:"Offer changed. Refresh the shop.",missing:"Check the exact character name.",
+        const messages={expired:"Reopen F10 to keep shopping.",changed:"Offer changed. Refresh the shop.",missing:"Check the exact character name.",
             duplicate:"Already processed. Refresh to see your balance.",funds:"Insufficient Silk."};
         requireThat(status==="ok",messages[status]||"Change declined.",409);
         return {ok:true};
     }
 
-    // The legacy browser passes a key in a URL. It is never a website session
-    // or money authority. Discard it before loading any assets or sign-in UI.
     async function gate(query,res,game){
         const jid=Number(query.get("jid")),key=query.get("key");
-        requireThat(positive(jid)&&/^[A-Za-z0-9]{30}$/.test(key||""),"Invalid game link.");
-        const result=await pool.query("SELECT road_game_mall($1,$2,$3) AS ok",[server,jid,key]);
-        requireThat(result.rows[0].ok,"Reopen the Item Mall in game.",403);
-        game.open(result.rows[0].ok,res);
+        requireThat(query.getAll("jid").length===1&&query.getAll("key").length===1&&
+            positive(jid)&&/^[A-Za-z0-9]{30}$/.test(key||""),"Invalid game link.");
+        const handle=randomBytes(32).toString("hex");
+        const {rows:[owner]}=await pool.query("SELECT * FROM road_f10_open($1,$2,$3,$4)",[server,jid,key,handle]);
+        requireThat(owner?.account,"Update the launcher patcher and reopen F10.",403);
+        game.open(owner.account,owner.player,handle,res);
+    }
+    async function live(id,handle){
+        const {rows:[row]}=await pool.query("SELECT road_f10_live($1,$2,$3) AS ok",[server,id,handle]);
+        return row.ok===true;
     }
     async function icon(id){
         requireThat(positive(id),"Invalid offer.",404);
@@ -65,5 +70,5 @@ export function store(pool,server){
         requireThat(row?.icon_png,"Icon unavailable.",404);
         return Buffer.from(row.icon_png,"base64");
     }
-    return {apply,view,gate,icon};
+    return {apply,view,gate,icon,live};
 }

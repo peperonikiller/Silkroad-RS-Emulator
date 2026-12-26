@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use rand::distr::Alphanumeric;
 use rand::{rng, RngExt};
 use silkroad_game_base::SpawningState;
-use silkroad_protocol::inventory::{OpenItemMallResponse, OpenItemMallResult};
+use silkroad_protocol::inventory::{OpenItemMallResponse, OpenItemMallResult, OpenSecureMall};
 use silkroad_protocol::{inventory::OpenItemMall, item_chest::ItemChestNotify};
 use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
@@ -22,13 +22,20 @@ pub(crate) fn clean_tokens(db: Res<DbPool>, task_creator: Res<TaskCreator>) {
 pub(super) struct Openings(Vec<(Entity, Receiver<Option<OpenItemMallResult>>)>);
 
 pub(super) fn open_mall(
-    mut events: MessageReader<PlayerInputEvent<OpenItemMall>>,
+    mut legacy: MessageReader<PlayerInputEvent<OpenItemMall>>,
+    mut events: MessageReader<PlayerInputEvent<OpenSecureMall>>,
     query: Query<(&Player, &Client)>,
     task_creator: Res<TaskCreator>,
     db: Res<DbPool>,
     server_id: Res<ServerId>,
     mut openings: ResMut<Openings>,
 ) {
+    // A legacy redirect cannot prove the ticket avoided a plaintext hop.
+    for event in legacy.read() {
+        if let Ok((_, client)) = query.get(event.player) {
+            client.send(OpenItemMallResponse(OpenItemMallResult::Failure));
+        }
+    }
     for event in events.read() {
         if openings.0.iter().any(|(e, _)| *e == event.player) {
             continue;
@@ -63,7 +70,14 @@ pub(super) fn open_mall(
     }
 }
 
-pub(super) fn finish(mut openings: ResMut<Openings>, clients: Query<&Client>) {
+#[derive(Resource, Default)]
+pub(super) struct Shops(HashMap<Entity, (i32, std::time::Instant)>);
+
+pub(super) fn finish(
+    mut openings: ResMut<Openings>,
+    clients: Query<&Client, With<Player>>,
+    mut shops: ResMut<Shops>,
+) {
     openings.0.retain_mut(|(entity, rx)| {
         let result = match rx.try_recv() {
             Err(TryRecvError::Empty) => return true,
@@ -71,9 +85,47 @@ pub(super) fn finish(mut openings: ResMut<Openings>, clients: Query<&Client>) {
             _ => OpenItemMallResult::Failure,
         };
         if let Ok(client) = clients.get(*entity) {
+            if let OpenItemMallResult::Success { jid, .. } = &result {
+                shops.0.insert(*entity, (*jid as i32, std::time::Instant::now()));
+            }
             client.send(OpenItemMallResponse(result));
         }
         false
+    });
+}
+
+// Only the entity that opened this exact shop can keep it alive. Never
+// renew unredeemed tickets, resurrect expired sessions or extend on relog.
+pub(super) fn renew(
+    players: Query<(), (With<Player>, With<Client>)>,
+    mut shops: ResMut<Shops>,
+    db: Res<DbPool>,
+    tasks: Res<TaskCreator>,
+) {
+    let mut expired = Vec::new();
+    let mut active = Vec::new();
+    shops.0.retain(|entity, (id, opened)| {
+        let alive = players.contains(*entity) && opened.elapsed().as_secs() < 600;
+        if alive { active.push(*id); } else { expired.push(*id); }
+        alive
+    });
+    if active.is_empty() && expired.is_empty() {
+        return;
+    }
+    let pool = PgPool::clone(&db);
+    tasks.spawn(async move {
+        if let Err(err) = sqlx::query(
+            "WITH ended AS (DELETE FROM user_item_mall WHERE id=ANY($1))
+             UPDATE user_item_mall SET expiry=now()+interval '15 seconds'
+             WHERE id=ANY($2) AND key LIKE 'live:%' AND expiry>now()",
+        )
+        .bind(expired)
+        .bind(active)
+        .execute(&pool)
+        .await
+        {
+            warn!(%err, "Could not refresh game shop sessions");
+        }
     });
 }
 
