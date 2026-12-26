@@ -393,3 +393,23 @@ async fn skill_cart_recovery_is_owner_local_across_reconnects() -> Result<(), sq
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn a_fellow_pet_without_its_row_is_damaged_data() {
+    let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let model = WorldData::characters().iter().find(|model| Kind::of_model(model) == Some(Kind::Fellow)).unwrap();
+    let grown = super::fellow::Fellow { level: 40, ..super::fellow::Fellow::new(model) };
+    for fellow in [Some(grown), None] {
+        let whole = fellow.is_some();
+        let row = StoredPet {
+            id: 55, scroll_ref: 30, model_ref: model.common.ref_id as i32, name: String::new(), settings: 0,
+            expires_at: i64::MAX, experience: 0, hunger: 0, hp: None, summoned: true, items: vec![], fellow,
+        };
+        let keeper = PetKeeper::from_stored(vec![row]);
+        assert_eq!(keeper.get(55).map(Pet::level), whole.then_some(40));
+        assert_eq!((keeper.unreadable.contains(&55), keeper.resume.contains(&55)), (!whole, whole));
+    }
+}

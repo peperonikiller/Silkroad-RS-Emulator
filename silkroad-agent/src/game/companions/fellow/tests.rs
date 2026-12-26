@@ -6,16 +6,18 @@ use super::super::{INVALID_ITEM, NOT_HUNGRY, PET_IS_DEAD};
 use super::*;
 use crate::comp::exp::SP;
 use crate::comp::inventory::PlayerInventory;
+use crate::comp::player::Player;
 use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, Health, Mana};
 use crate::event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition};
 use crate::persistence::ProgressionWrites;
 use crate::world::WorldData;
+use silkroad_agent_persistence::SavedPoints;
 use silkroad_data::DataEntry;
-use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_game_base::{Item, ItemTypeData, SpawningState};
 use silkroad_protocol::fellow::{FellowGrowthAction, FellowSkillRemoved, FellowSkillSwitched};
 use silkroad_protocol::inventory::InventoryOperation;
-use silkroad_protocol::mounts::{CompanionRequest, DismissPet, RidingInfo, COMPANION_ATTACK};
+use silkroad_protocol::mounts::{CompanionRequest, DismissPet, RideResponse, RidingInfo, COMPANION_ATTACK};
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
 use skrillax_server::DetachedPeer;
 
@@ -36,6 +38,7 @@ enum Got {
     Spawn(u32),
     Gone(u32),
     Scroll,
+    Ride(RideResponse),
 }
 
 fn got(peer: &DetachedPeer) -> Vec<Got> {
@@ -85,6 +88,7 @@ fn got(peer: &DetachedPeer) -> Vec<Got> {
             },
             EntityDespawn => |gone: EntityDespawn| Some(Got::Gone(gone.entity_id)),
             PetScrollUpdate => |_| Some(Got::Scroll),
+            RideResponse => |reply| Some(Got::Ride(reply)),
         ))
         .collect()
 }
@@ -216,6 +220,16 @@ impl Game {
     }
 }
 
+impl Companions {
+    /// For tests of other systems. Returns the world ID of the pet.
+    pub(crate) fn add_fellow_for_test(&mut self, owner: Entity, position: Position) -> u32 {
+        let object = GameEntity { unique_id: 5001, ref_id: 1907 };
+        let mut ids = crate::ext::EntityIdPool::default();
+        assert!(self.summon(owner, object, position, &fellow(DINO, 5, dino(), 30), &mut ids));
+        self.get_mut(owner, Kind::Fellow).unwrap().object.unique_id
+    }
+}
+
 #[test]
 fn a_fellow_pet_is_shown_to_two_players_and_rests_after_it() {
     let mut game = kennel();
@@ -274,14 +288,16 @@ fn a_fellow_pet_is_shown_to_two_players_and_rests_after_it() {
 
 #[test]
 fn a_fellow_pet_returns_after_login_and_only_with_the_switch() {
-    for on in [true, false] {
+    // The owner has level 20.
+    for (switch, level) in [(true, 5), (true, 20), (true, 21), (false, 5)] {
+        let on = switch && level <= 20;
         let mut game = kennel();
-        game.app.world_mut().resource_mut::<GameConfig>().systems.fellow_pets = on;
-        let (owner, peer) = game.master(vec![fellow(DINO, 5, dino(), 30)], &[(17, scroll_of(DINO))], place(1000.0));
+        game.app.world_mut().resource_mut::<GameConfig>().systems.fellow_pets = switch;
+        let (owner, peer) = game.master(vec![fellow(DINO, level, dino(), 30)], &[(17, scroll_of(DINO))], place(1000.0));
         game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap().resume.push(DINO);
         game.app.update();
-        assert_eq!(game.out(owner).is_some(), on);
-        if !on {
+        assert_eq!(game.out(owner).is_some(), on, "level {level}");
+        if !switch {
             got(&peer);
             game.use_slot(owner, 17, vec![]);
             assert!(matches!(got(&peer)[..], [Got::Used(Some(INVALID_ITEM))]));
@@ -376,7 +392,7 @@ fn gear_moves_between_the_bags_and_wears_out() {
     let items = [
         (17, scroll_of(DINO)), (18, gear_piece(40, 1, 5, mine)), (19, gear_piece(41, 1, 6, mine)),
         (20, gear_piece(42, 2, 1, RefBiologicalType::Pet2)), (21, gear_piece(43, 7, 1, mine)),
-        (22, with(gear_piece(44, 3, 1, mine), |reference| reference.combat.ride_speed = [45, 95])),
+        (22, saddle(mine)),
     ];
     let (owner, peer) = game.master(vec![fellow(DINO, 5, dino(), 30)], &items, place(1000.0));
     let uid = game.call(owner);
@@ -436,6 +452,198 @@ fn gear_moves_between_the_bags_and_wears_out() {
     });
     game.stored();
     assert_eq!((game.amount(owner, 18), game.pet(owner, DINO).bag.get(0).is_some()), (1, false));
+}
+
+#[cfg(feature = "riding-horses")]
+fn stable(game: &mut Game) {
+    game.app.add_message::<PlayerInputEvent<silkroad_protocol::movement::PlayerMovementRequest>>();
+    crate::game::mounts::install(&mut game.app);
+}
+
+fn saddle(line: RefBiologicalType) -> Item {
+    with(gear_piece(44, 3, 1, line), |reference| reference.combat.ride_speed = [45, 95])
+}
+
+#[cfg(feature = "riding-horses")]
+fn rides(peer: &DetachedPeer) -> Vec<Result<(u32, bool, u32), u16>> {
+    let replies = got(peer).into_iter().filter_map(|message| match message {
+        Got::Ride(RideResponse::Success { rider, mounted, vehicle }) => Some(Ok((rider, mounted, vehicle))),
+        Got::Ride(RideResponse::Failure { reason }) => Some(Err(reason)),
+        _ => None,
+    });
+    replies.collect()
+}
+
+#[test]
+#[cfg(feature = "riding-horses")]
+fn a_saddled_fellow_pet_is_ridden_in_front_of_others() {
+    use crate::comp::pos::Copied;
+    use crate::game::mounts::Rides;
+    use silkroad_protocol::mounts::RideRequest;
+    let mut game = kennel();
+    stable(&mut game);
+    let mut pet = fellow(DINO, 5, dino(), 30);
+    let (owner, peer) = game.master(vec![pet.clone()], &[(17, scroll_of(DINO))], place(1000.0));
+    let object = *game.app.world().get::<GameEntity>(owner).unwrap();
+    let watch = |game: &mut Game, id: u32| {
+        let (viewer, peer) = game.join(id, &[]);
+        let mut view = game.app.world_mut().get_mut::<Visibility>(viewer).unwrap();
+        view.entities_in_radius.insert(EntityReference(owner, object));
+        (viewer, peer)
+    };
+    let (viewer, viewer_peer) = watch(&mut game, 2);
+    let ask = |vehicle, mounted| RideRequest { vehicle, mounted };
+    // Without a saddle nobody rides it.
+    let uid = game.call(owner);
+    got(&peer);
+    game.send(owner, ask(uid, true));
+    assert!(matches!(rides(&peer)[..], [Err(_)]));
+    game.send(owner, DismissPet { unique_id: uid });
+    pet.bag.set(2, Some(saddle(RefBiologicalType::Pet1)));
+    *game.pet(owner, DINO) = pet;
+    let uid = game.call(owner);
+    (got(&peer), got(&viewer_peer));
+
+    game.send(viewer, ask(uid, true));
+    assert!(matches!(rides(&viewer_peer)[..], [Err(_)]), "it belongs to somebody else");
+    game.send(owner, ask(uid, true));
+    for peer in [&peer, &viewer_peer] {
+        assert_eq!(rides(peer), [Ok((object.unique_id, true, uid))]);
+    }
+    let riding = game.app.world().resource::<Rides>();
+    assert!(riding.mounted(owner) && !riding.on_transport(owner), "it is no transport for goods");
+    // Somebody who comes later.
+    let (_, late_peer) = watch(&mut game, 3);
+    game.app.update();
+    assert!(matches!(got(&late_peer)[..], [
+        Got::Spawn(pet), Got::Ride(RideResponse::Success { mounted: true, vehicle, .. }),
+    ] if pet == uid && vehicle == uid));
+    game.send(owner, ask(uid, false));
+    for peer in [&peer, &viewer_peer, &late_peer] {
+        assert_eq!(rides(peer), [Ok((object.unique_id, false, uid))]);
+    }
+    assert!(!game.app.world().resource::<Rides>().mounted(owner));
+
+    // A pet that has to disappear takes its rider down first, for everybody.
+    game.send(owner, ask(uid, true));
+    (got(&peer), got(&viewer_peer), got(&late_peer));
+    game.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Fellow).unwrap().lost = true;
+    game.app.update();
+    for peer in [&peer, &viewer_peer, &late_peer] {
+        let messages = got(peer);
+        let off = messages.iter().position(|m| matches!(m, Got::Ride(RideResponse::Success { mounted: false, vehicle, .. }) if *vehicle == uid));
+        let gone = messages.iter().position(|m| matches!(m, Got::Gone(id) if *id == uid));
+        assert!(off.expect("the end of the ride") < gone.expect("the old pet"));
+    }
+    assert!(!game.app.world().resource::<Rides>().mounted(owner));
+
+    // Like a horse it is no vehicle for a copy of a map.
+    let uid = game.out(owner).unwrap();
+    let copy = Copied::new(std::num::NonZeroU32::new(1).unwrap(), place(1000.0).position());
+    *game.app.world_mut().get_mut::<Position>(owner).unwrap() = place(1000.0).inside(copy);
+    game.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Fellow).unwrap().position = place(1000.0).inside(copy);
+    got(&peer);
+    game.send(owner, ask(uid, true));
+    assert_eq!(rides(&peer), [Err(0xE408)]);
+    assert!(!game.app.world().resource::<Rides>().mounted(owner));
+}
+
+#[test]
+fn a_book_opens_its_place_every_thirty_levels() {
+    let mut game = kennel();
+    let book = |ref_id, line| with(item(ref_id, TypeId(3, 3, 16, 1), 1), |reference| reference.biological_type = line);
+    let mine = RefBiologicalType::Pet1;
+    let items = [(17, scroll_of(DINO)), (18, book(60, mine)), (19, book(61, mine)), (20, book(62, RefBiologicalType::Pet3))];
+    let (owner, peer) = game.master(vec![fellow(DINO, 20, dino(), 30)], &items, place(1000.0));
+    game.app.world_mut().entity_mut(owner).insert(crate::comp::exp::Leveled::new(140, 140));
+    let uid = game.call(owner);
+    game.pet(owner, DINO).fellow.as_mut().unwrap().auto_skills = 0;
+    let put = |inventory_slot, pet_slot| InventoryOperation {
+        data: Operation::EquipFellow { pet: uid, inventory_slot, pet_slot },
+    };
+    for slot in FIRST_BOOK..SLOTS {
+        let opens = (slot - 7) * 30;
+        let bit = 1 << (slot - 2);
+        answers(&peer);
+        game.pet(owner, DINO).fellow.as_mut().unwrap().level = opens.min(140) - 1;
+        if opens <= 140 {
+            game.send(owner, put(18, slot));
+            assert!(matches!(answers(&peer)[..], [Got::Bag(Err(InventoryOperationError::TooLowLevel))]), "slot {slot}");
+        }
+        game.pet(owner, DINO).fellow.as_mut().unwrap().level = opens.min(140);
+        game.send(owner, put(20, slot));
+        assert!(matches!(answers(&peer)[..], [Got::Bag(Err(_))]), "the book of another line");
+        game.send(owner, put(18, slot));
+        if opens > 140 {
+            // No pet reaches the level of the last places.
+            assert!(matches!(answers(&peer)[..], [Got::Bag(Err(InventoryOperationError::TooLowLevel))]), "slot {slot}");
+            continue;
+        }
+        game.stored();
+        assert!(answers(&peer).iter().any(|m| matches!(m, Got::Bag(Ok(Reply::EquipFellow { pet_slot, .. })) if *pet_slot == slot)));
+        assert_eq!((game.amount(owner, 18), game.pet(owner, DINO).fellow.as_ref().unwrap().auto_skills), (0, bit), "slot {slot}");
+        game.send(owner, InventoryOperation {
+            data: Operation::UnequipFellow { pet: uid, pet_slot: slot, inventory_slot: 18 },
+        });
+        game.stored();
+        assert_eq!((game.amount(owner, 18), game.pet(owner, DINO).fellow.as_ref().unwrap().auto_skills), (1, 0), "slot {slot}");
+    }
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn a_smith_repairs_one_piece_for_its_price() {
+    use crate::comp::gold::GoldPouch;
+    use crate::comp::npc::{NpcMenu, NPC};
+    use crate::game::target::{OpenShop, Target};
+    use crate::persistence::WriteOutcome;
+    load();
+    let mut game = kennel();
+    let mut pet = fellow(DINO, 5, dino(), 30);
+    let mut charm = gear_piece(41, 2, 1, RefBiologicalType::Pet1);
+    charm.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability: Some(20) };
+    pet.bag.set(1, Some(charm));
+    let (owner, peer) = game.master(vec![pet], &[(17, scroll_of(DINO))], place(1000.0));
+    // Repairs are free up to level 72.
+    game.app.world_mut().entity_mut(owner).insert((crate::comp::exp::Leveled::new(80, 80), GoldPouch::new(29)));
+    let uid = game.call(owner);
+    let smith = WorldData::characters().iter().find(|npc| npc.common.id.ends_with("_SMITH")).unwrap();
+    let npc = NPC { raw_heading: 0, menu: NpcMenu::Shop, option_mask: u64::MAX, travel: None };
+    let object = GameEntity { ref_id: smith.ref_id(), unique_id: 8000 };
+    let npc = game.app.world_mut().spawn((npc, object, place(1000.0))).id();
+    game.app.world_mut().resource_mut::<crate::world::EntityLookup>().add_entity(8000, npc);
+    game.app.world_mut().entity_mut(owner).insert((OpenShop(npc), Target::for_test(npc)));
+    let state = |game: &mut Game| {
+        let gold = game.app.world().get::<GoldPouch>(owner).unwrap().amount();
+        (gold, game.pet(owner, DINO).bag.get(1).unwrap().durability(), game.waiting())
+    };
+    let request = |slot| FellowRepairRequest { npc: 8000, pet: uid, slot };
+    answers(&peer);
+    // 30 points for one gold each.
+    game.send(owner, request(1));
+    assert!(matches!(answers(&peer)[..], [Got::Repair(Some(NOT_ENOUGH_GOLD))]));
+    game.send(owner, request(3));
+    assert!(matches!(answers(&peer)[..], [Got::Repair(Some(CANNOT_CONTROL))]), "nothing is worn there");
+    game.send(owner, FellowRepairRequest { pet: uid + 1, ..request(1) });
+    assert!(matches!(answers(&peer)[..], [Got::Repair(Some(NO_ACTIVE_PET))]));
+    assert_eq!(state(&mut game), (29, 20, 0));
+    game.app.world_mut().entity_mut(owner).insert(GoldPouch::new(100));
+    game.send(owner, request(1));
+    game.reply_with(|| WriteOutcome::Rejected);
+    assert!(matches!(answers(&peer)[..], [Got::Repair(Some(CANNOT_CONTROL))]));
+    assert_eq!(state(&mut game), (100, 20, 0));
+    game.send(owner, request(1));
+    game.hold();
+    game.send(owner, request(1));
+    assert!(matches!(answers(&peer)[..], [Got::Repair(Some(CANNOT_CONTROL))]), "one at a time");
+    assert_eq!(state(&mut game), (100, 20, 1));
+    game.stored();
+    assert!(matches!(answers(&peer)[..], [Got::Change(CompanionChange::Slots { .. }), Got::Repair(None)]));
+    assert_eq!(state(&mut game), (70, 50, 0));
+    // A whole piece costs nothing more.
+    game.send(owner, request(1));
+    assert!(matches!(answers(&peer)[..], [Got::Repair(None)]));
+    assert_eq!(state(&mut game), (70, 50, 0));
 }
 
 #[test]
@@ -510,6 +718,8 @@ fn every_fellow_pet_of_the_client_data_can_be_called_and_fights() {
         gear::outfit(&mut pet, scroll);
         for (slot, piece) in pet.bag.items() {
             assert!(slot < 5 && piece.reference.required_level.is_none_or(|level| level.get() == 1), "{}", scroll.common.id);
+            // Otherwise a new pet would be a source of gold.
+            assert_eq!(piece.reference.npc_sell_price.unwrap_or(0), 0, "{}", piece.reference.common.id);
         }
         dressed += usize::from(pet.bag.items().count() == 5);
         pets += 1;
@@ -719,51 +929,175 @@ fn a_fellow_pet_supports_its_master() {
             strike_at(&mut game, source, owner, 1000, 1);
             strike_at(&mut game, source, owner, 1000, 2);
             assert!(game.pet(owner, DINO).hp < before);
+            // It dies for its master, and nobody gets anything for that.
+            game.pet(owner, DINO).hp = 1;
+            strike_at(&mut game, source, owner, 1000, 3);
+            assert!(game.pet(owner, DINO).is_dead() && game.out(owner).is_none());
+            let world = game.app.world();
+            assert!(world.resource::<Messages<crate::event::EntityDeath>>().is_empty());
+            assert!(world.resource::<Messages<crate::game::drop::SpawnDrop>>().is_empty());
         }
+    }
+}
+
+/// A pet of level 20 that keeps 7 skill points for its master, who has 10.
+struct Saver {
+    game: Game,
+    owner: Entity,
+    peer: DetachedPeer,
+    uid: u32,
+    recall: u32,
+}
+
+impl Saver {
+    fn new() -> Self {
+        load();
+        let amulet = WorldData::items().iter().find(|item| {
+            item.common.service && item.required_level.is_none_or(|level| level.get() <= 20)
+                && item.linked_skill.as_deref().is_some_and(|code| code.contains("_SP_SAVE_"))
+                && item.biological_type == RefBiologicalType::Pet1
+        }).unwrap();
+        let (scroll, model) = of_line(RefBiologicalType::Pet1);
+        let mut pet = fellow(DINO, 20, model, scroll.ref_id());
+        pet.bag.set(2, Some(saddle(RefBiologicalType::Pet1)));
+        pet.bag.set(4, Some(real(amulet, 1)));
+        pet.fellow.as_mut().unwrap().stored_sp = 7;
+        assert_eq!(skills::kept_sp(&pet), Some(80));
+        let recall = amulet.linked_skill.as_deref().unwrap().replace("_SAVE_", "_GET_");
+        let recall = WorldData::skills().find_code(&recall).unwrap().ref_id;
+        let mut game = kennel();
+        #[cfg(feature = "riding-horses")]
+        stable(&mut game);
+        let item = Item { variance: Some(DINO), ..real(scroll, 1) };
+        let (owner, peer) = game.master(vec![pet], &[(17, item)], place(1000.0));
+        game.app.world_mut().entity_mut(owner).insert(crate::comp::exp::Experienced::new(5, 6));
+        let uid = game.call(owner);
+        answers(&peer);
+        Self { game, owner, peer, uid, recall }
+    }
+
+    fn order(&mut self) {
+        let payload = [self.recall.to_le_bytes(), [0; 4]].concat();
+        self.game.send(self.owner, CompanionRequest { vehicle: self.uid, operation: COMPANION_SKILL, payload });
+    }
+
+    /// The points of the master and of the pet.
+    fn points(&mut self) -> (u32, u32) {
+        let stored = self.game.pet(self.owner, DINO).fellow.as_ref().unwrap().stored_sp;
+        (self.game.app.world().get::<SP>(self.owner).unwrap().current(), stored)
+    }
+
+    /// What a save would do to the stored points now: set or add.
+    fn saves(&mut self) -> Result<u32, u32> {
+        match crate::persistence::points_to_save(self.game.app.world_mut(), self.owner) {
+            SavedPoints::Known(points) => Ok(points),
+            SavedPoints::Gained { amount, .. } => Err(amount),
+        }
+    }
+
+    fn gain(&mut self, points: u32) {
+        self.game.app.world_mut().get_mut::<SP>(self.owner).unwrap().gain(points);
     }
 }
 
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
 fn stored_skill_points_go_to_the_master_once() {
-    load();
-    let amulet = WorldData::items().iter().find(|item| {
-        item.common.service && item.required_level.is_none_or(|level| level.get() <= 20)
-            && item.linked_skill.as_deref().is_some_and(|code| code.contains("_SP_SAVE_"))
-            && item.biological_type == RefBiologicalType::Pet1
-    }).unwrap();
-    let (scroll, model) = of_line(RefBiologicalType::Pet1);
-    let mut pet = fellow(DINO, 20, model, scroll.ref_id());
-    pet.bag.set(4, Some(real(amulet, 1)));
-    pet.fellow.as_mut().unwrap().stored_sp = 7;
-    assert_eq!(skills::kept_sp(&pet), Some(80));
-    let recall = amulet.linked_skill.as_deref().unwrap().replace("_SAVE_", "_GET_");
-    let recall = WorldData::skills().find_code(&recall).unwrap();
-    let mut game = kennel();
-    let item = Item { variance: Some(DINO), ..real(scroll, 1) };
-    let (owner, peer) = game.master(vec![pet], &[(17, item)], place(1000.0));
-    let uid = game.call(owner);
-    answers(&peer);
-    let order = || CompanionRequest {
-        vehicle: uid, operation: COMPANION_SKILL, payload: [recall.ref_id.to_le_bytes(), [0; 4]].concat(),
-    };
-    game.send(owner, order());
-    game.hold();
+    let mut saver = Saver::new();
+    saver.order();
+    saver.game.hold();
     // The same request again, before the answer of the database.
-    game.send(owner, order());
-    assert_eq!(game.waiting(), 1);
-    assert_eq!(game.app.world().get::<SP>(owner).unwrap().current(), 10);
-    game.stored();
-    assert_eq!(game.app.world().get::<SP>(owner).unwrap().current(), 17);
-    assert_eq!(game.pet(owner, DINO).fellow.as_ref().unwrap().stored_sp, 0);
-    game.app.update();
-    let messages = answers(&peer);
+    saver.order();
+    assert_eq!((saver.game.waiting(), saver.points()), (1, (10, 7)));
+    saver.game.stored();
+    assert_eq!(saver.points(), (17, 0));
+    saver.game.app.update();
+    let messages = answers(&saver.peer);
     assert!(messages.iter().any(|m| matches!(m, Got::Order(None))));
     assert!(messages.iter().any(|m| matches!(m, Got::Window(info) if info.fellow.as_ref().unwrap().stored_sp == 0)));
-    let fresh = game.out(owner).unwrap();
-    game.send(owner, CompanionRequest { vehicle: fresh, ..order() });
-    assert!(answers(&peer).iter().any(|m| matches!(m, Got::Order(Some(_)))));
-    assert_eq!(game.waiting(), 0);
+    saver.uid = saver.game.out(saver.owner).unwrap();
+    saver.order();
+    assert!(answers(&saver.peer).iter().any(|m| matches!(m, Got::Order(Some(_)))));
+    assert_eq!(saver.game.waiting(), 0);
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn a_save_never_takes_recalled_skill_points_back() {
+    use crate::persistence::WriteOutcome;
+    // The master leaves after the commit and before the answer is applied.
+    let mut saver = Saver::new();
+    assert_eq!(saver.saves(), Ok(10));
+    saver.order();
+    saver.game.hold();
+    assert_eq!(saver.saves(), Err(0));
+    saver.gain(3);
+    assert_eq!(saver.saves(), Err(3), "points gained meanwhile are added");
+    // A loading screen delays the answer.
+    let state = |saver: &mut Saver, state| {
+        saver.game.app.world_mut().get_mut::<Player>(saver.owner).unwrap().character.state = state;
+    };
+    state(&mut saver, SpawningState::Loading);
+    saver.game.stored();
+    assert_eq!((saver.game.waiting(), saver.saves(), saver.points()), (1, Err(3), (13, 7)));
+    state(&mut saver, SpawningState::Finished);
+    saver.game.app.update();
+    assert_eq!((saver.game.waiting(), saver.points(), saver.saves()), (0, (20, 0), Ok(20)));
+
+    let mut saver = Saver::new();
+    saver.order();
+    saver.game.reply_with(|| WriteOutcome::Rejected);
+    assert_eq!((saver.points(), saver.saves()), ((10, 7), Ok(10)));
+
+    // Nobody knows the result. The last save leaves the stored points alone.
+    let mut saver = Saver::new();
+    saver.order();
+    saver.game.reply_with(|| WriteOutcome::Uncertain);
+    assert_eq!((saver.points(), saver.saves()), ((10, 7), Err(0)));
+    let ended = saver.game.app.world().resource::<Messages<crate::event::ClientDisconnectedEvent>>();
+    assert!(!ended.is_empty());
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn a_pet_at_its_last_level_still_stores_skill_points() {
+    let mut saver = Saver::new();
+    let need = WorldData::levels().get(&20).unwrap().pet_exp;
+    saver.game.pet(saver.owner, DINO).experience = need - 1;
+    let mut pets = saver.game.app.world_mut().resource_mut::<Companions>();
+    pets.get_mut(saver.owner, Kind::Fellow).unwrap().fellow.earned.push((1000, 1000, 9001));
+    saver.game.app.update();
+    // 80 percent of 1000, and 400 for each point.
+    assert_eq!(saver.points(), (10, 9));
+    assert_eq!(saver.game.pet(saver.owner, DINO).experience, need - 1);
+    // The client stops on a gain of zero.
+    assert!(answers(&saver.peer).is_empty());
+}
+
+#[test]
+#[cfg(feature = "riding-horses")]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn nobody_recalls_skill_points_while_riding() {
+    use silkroad_protocol::mounts::RideRequest;
+    let mut saver = Saver::new();
+    let request = |mounted| RideRequest { vehicle: saver.uid, mounted };
+    let (on, off) = (request(true), request(false));
+    saver.game.send(saver.owner, on);
+    assert!(matches!(rides(&saver.peer)[..], [Ok((_, true, _))]));
+    saver.order();
+    assert!(matches!(answers(&saver.peer)[..], [Got::Order(Some(RIDDEN))]));
+    assert_eq!((saver.game.waiting(), saver.saves(), saver.points()), (0, Ok(10), (10, 7)));
+    saver.game.send(saver.owner, off);
+    saver.game.app.update();
+    saver.order();
+    assert_eq!(saver.game.waiting(), 1);
+    // Up again before the answer: the pet comes back, so the ride ends first.
+    saver.game.hold();
+    saver.game.send(saver.owner, on);
+    rides(&saver.peer);
+    saver.game.stored();
+    assert_eq!(rides(&saver.peer), [Ok((5001, false, saver.uid))]);
+    assert_eq!(saver.points(), (17, 0));
 }
 
 /// Runs in temporary tables on one connection, so no stored data changes.
@@ -780,7 +1114,8 @@ async fn a_fellow_pet_and_its_other_changes_are_stored_together() {
     let temporary = |migration: &str| migration.replace("CREATE TABLE", "CREATE TEMP TABLE");
     let tables = format!(
         "CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING ALL);
-         CREATE TEMP TABLE characters (id integer PRIMARY KEY, gold bigint NOT NULL DEFAULT 100, sp integer NOT NULL DEFAULT 5);
+         CREATE TEMP TABLE characters (id integer PRIMARY KEY, gold bigint NOT NULL DEFAULT 100, sp integer NOT NULL DEFAULT 5,
+             level smallint, max_level smallint, exp bigint, sp_exp integer);
          INSERT INTO characters (id) VALUES (1), (2);
          {} {} {} {} {}",
         temporary(include_str!("../../../../../migrations/20261227000003_companions.sql")),
@@ -813,6 +1148,15 @@ async fn a_fellow_pet_and_its_other_changes_are_stored_together() {
     assert_eq!((points().await.unwrap(), read().await.unwrap()[0].2), (5, 7));
     assert!(commit(&pool, &write, &[], None, None).await == WriteOutcome::Stored);
     assert_eq!((points().await.unwrap(), read().await.unwrap()[0].2), (12, 0));
+    // The save of a master who left before the answer, with 3 points gained since.
+    let progress = silkroad_agent_persistence::SavedProgression {
+        level: 20, max_level: 20, exp: 1, sp_exp: 2, stats: None, settled_quests: vec![], academy_xp_applied: false,
+        sp: SavedPoints::Gained { amount: 3, stored: Default::default() },
+    };
+    for _ in 0..2 {
+        silkroad_agent_persistence::CharacterPersistence::new(pool.clone()).save_progression(1, progress.clone()).await.unwrap();
+        assert_eq!(points().await.unwrap(), 15);
+    }
 
     // A level transfer writes both pets.
     let mut target = fellow(OTHER, 3, dino(), 30);
