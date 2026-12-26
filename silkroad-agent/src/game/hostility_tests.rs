@@ -248,10 +248,12 @@ fn packed_skills_around_the_caster_and_weapon_heals() {
         heals += usize::from(weapon_heal(skill, &healer) != (0, 0));
         quiet += usize::from(build_skill_buff(skill, 1, 1, 1).mods.quiet_level > 0);
     }
-    println!("{around:?} {heals} {quiet}");
     assert_eq!(around.into_iter().collect::<Vec<_>>(), [
-        "SKILL_CH_COLD_BINGPAN", "SKILL_EU_ROG_POISONA_ROUND", "SKILL_EU_WARLOCK_CONFUSIONA_AGGROLOW",
-        "SKILL_EU_WARRIOR_FRENZYA_TOUNT_AREA", "SKILL_EU_WIZARD_PSYCHICA_UNTOUCH",
+        "SKILL_CH_COLD_BINGPAN_B", "SKILL_CH_COLD_BINGPAN_D",
+        "SKILL_EU_ROG_POISONA_ROUND", "SKILL_EU_ROG_POISONA_ROUND_B", "SKILL_EU_ROG_POISONA_ROUND_C",
+        "SKILL_EU_WARLOCK_CONFUSIONA_AGGROLOW", "SKILL_EU_WARLOCK_CONFUSIONA_AGGROLOW_B",
+        "SKILL_EU_WARRIOR_FRENZYA_TOUNT_AREA", "SKILL_EU_WARRIOR_FRENZYA_TOUNT_AREA_B",
+        "SKILL_EU_WIZARD_PSYCHICA_UNTOUCH_B",
     ]);
     assert!(heals > 150 && quiet > 40, "{heals} {quiet}");
 }
