@@ -235,7 +235,10 @@ fn load(
         return Err(Error::Busy);
     }
     owner.side().ok_or(Error::NoTransport)?;
-    let (id, place) = companions.usable_transport(player).ok_or(Error::NoTransport)?;
+    let (id, place) = companions.recovery_transport(player).ok_or(Error::NoTransport)?;
+    if owner.keeper.as_ref().is_some_and(|keeper| keeper.target_trade) {
+        return Err(Error::Busy);
+    }
     let (mut drop, position) = ground.get_mut(target).map_err(|_| Error::CannotBePicked)?;
     if drop.claimed || !is_trade_goods(drop.item.reference) {
         return Err(Error::CannotBePicked);

@@ -14,7 +14,7 @@ use silkroad_definitions::TypeId;
 use silkroad_game_base::SpawningState;
 
 // A real scroll always has a nonzero pet id. This slot is owner-local,
-// never written to the database and never used for town cargo or item care.
+// shared by both job skills. Only recovered goods survive dismissal.
 pub(super) const CALLED: u64 = 0;
 
 fn model_id(skill: &RefSkillData, level: u8) -> Option<u32> {
@@ -85,7 +85,17 @@ impl Summons<'_, '_> {
         if !model.common.service || model.common.type_id != TypeId(1, 2, 3, 2) {
             return None;
         }
-        let pet = Pet::new(CALLED, 0, Kind::Transport, model, i64::MAX);
+        if keeper.unreadable.contains(&CALLED) {
+            return None;
+        }
+        let mut pet = Pet::new(CALLED, 0, Kind::Transport, model, i64::MAX);
+        if let Some(previous) = keeper.get(CALLED) {
+            for (slot, item) in previous.bag.items() {
+                if career.target_trade || !super::is_trade_goods(item.reference) || !pet.bag.restore(slot, *item) {
+                    return None;
+                }
+            }
+        }
         if !self.companions.summon(entity, actor, *pos, &pet, &mut self.ids) {
             return None;
         }
@@ -152,6 +162,11 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
         .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<crate::game::hostility::Strike>()
         .add_systems(Update, crate::game::action::handle_action);
+    #[cfg(feature = "riding-horses")]
+    {
+        game.app.add_message::<PlayerInputEvent<silkroad_protocol::movement::PlayerMovementRequest>>();
+        crate::game::mounts::install(&mut game.app);
+    }
     let (owner, peer) = game.join(1, &[(17, cart_scroll())]);
     let (viewer, other) = game.join(2, &[]);
     let object = *game.app.world().get::<GameEntity>(owner).unwrap();
@@ -187,6 +202,17 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
             .shown_pet(owner, CALLED)
             .expect("instrument summoned a visible vehicle");
         assert!(pets.usable_transport(owner).is_none());
+        assert_eq!(pets.recovery_transport(owner).unwrap().0, CALLED);
+        if skill == 33047 {
+            let mut keeper = game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap();
+            let mut called = keeper.get(CALLED).unwrap().clone();
+            called.bag.set(3, Some(goods(31, 12)));
+            keeper.put(called);
+        } else {
+            let keeper = game.keeper(owner);
+            assert_eq!(keeper.get(CALLED).unwrap().bag.get(3).unwrap().stack_size(), 12);
+            assert!(!keeper.has_bugle_cart());
+        }
         assert!(
             sent(&peer)
                 .iter()
@@ -207,9 +233,31 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
             game.app.world().resource::<Companions>().shown_pet(owner, CALLED),
             Some(uid)
         );
+        #[cfg(feature = "riding-horses")]
+        {
+            use crate::agent::goal::GoalTracker;
+            use silkroad_protocol::mounts::RideRequest;
+            game.app.world_mut().entity_mut(owner).insert(GoalTracker::default());
+            game.send(owner, RideRequest { vehicle: uid, mounted: true });
+            assert!(game.app.world().resource::<crate::game::mounts::Rides>().on_transport(owner));
+            let pickup = |id| PerformAction::Do(DoActionType::PickupItem { target: ActionTarget::Entity(id) });
+            let id = 100_000 + skill;
+            game.drop_item(id, 1000.0, cart_scroll(), None);
+            game.send(owner, pickup(id));
+            assert!(!game.app.world().get::<GoalTracker>(owner).unwrap().has_goal());
+            game.drop_item(id + 1, 1000.0, goods(30, 40), None);
+            game.send(owner, pickup(id + 1));
+            assert!(game.app.world().get::<GoalTracker>(owner).unwrap().should_notify());
+            game.app.world_mut().get_mut::<GoalTracker>(owner).unwrap().reset();
+            game.send(owner, RideRequest { vehicle: uid, mounted: false });
+            game.send(owner, pickup(id + 1));
+            assert!(game.app.world().get::<GoalTracker>(owner).unwrap().should_notify());
+            game.app.world_mut().get_mut::<GoalTracker>(owner).unwrap().reset();
+        }
         game.send(owner, PetReleaseRequest { pet: uid });
         let keeper = game.app.world().get::<PetKeeper>(owner).unwrap();
-        assert!(!keeper.leads_transport() && keeper.get(CALLED).is_none());
+        assert!(!keeper.leads_transport());
+        assert_eq!(keeper.get(CALLED).unwrap().bag.get(3).unwrap().stack_size(), 12);
         assert_eq!(keeper.get(CART).unwrap().bag.get(0).unwrap().stack_size(), 40);
         assert!(
             sent(&other)

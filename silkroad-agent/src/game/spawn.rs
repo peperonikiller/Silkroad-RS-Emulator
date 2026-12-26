@@ -80,8 +80,8 @@ pub(crate) fn do_spawn_mobs(
         let mut goal = GoalTracker::default();
         if let Some(SpawnedBy::Ambush { owner, cart, target }) = event.spawner {
             goal.switch_goal(crate::agent::goal::AgentGoal::attacking(target));
-            spawning.insert((super::companions::ambush::Raider { owner, cart },
-                crate::comp::Despawn::despawn_after_seconds(75)));
+            // The shipment's visibility and lifetime govern pursuit, not a fixed clock.
+            spawning.insert(super::companions::ambush::Raider { owner, cart });
         }
         spawning.insert(MonsterAiBundle { stroll, goal });
         if effective_rarity.kind() == EntityRarityType::Unique {

@@ -292,7 +292,9 @@ impl PetKeeper {
     }
 
     pub(super) fn clear_called_transport(&mut self) {
-        self.pets.remove(&super::summons::CALLED);
+        if self.get(super::summons::CALLED).is_some_and(|pet| pet.bag.items().next().is_none()) {
+            self.pets.remove(&super::summons::CALLED);
+        }
     }
 
     pub(super) fn put(&mut self, pet: Pet) {
@@ -313,7 +315,7 @@ impl PetKeeper {
 
     pub(crate) fn has_bugle_cart(&self) -> bool {
         self.leading && !self.locked && self.pets.get(&super::summons::CALLED)
-            .is_some_and(|cart| matches!(cart.model.common.ref_id, 35752..=35754) && !cart.is_dead())
+            .is_some_and(|cart| matches!(cart.model.common.ref_id, 35752..=35754) && !cart.is_dead() && cart.bag.items().next().is_none())
     }
 
     pub(crate) fn leads_transport(&self) -> bool {

@@ -27,6 +27,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Rides>()
+        .init_resource::<super::logout::Combats>()
         .add_message::<PlayerInputEvent<RideRequest>>()
         .add_message::<PlayerInputEvent<PetReleaseRequest>>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
@@ -114,6 +115,10 @@ impl Rides {
         self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), transport: false });
     }
 
+    pub(crate) fn on_transport(&self, owner: Entity) -> bool {
+        self.0.get(&owner).is_some_and(|ride| ride.transport && !ride.ending)
+    }
+
     pub(crate) fn mounted(&self, owner: Entity) -> bool {
         self.0.contains_key(&owner)
     }
@@ -195,6 +200,8 @@ fn commands(
     mut rides: ResMut<Rides>,
     players: Query<(&Client, &Position, &Health, &ActiveStatusEffects), Without<Recovery>>,
     companions: Option<Res<Companions>>,
+    combats: Res<super::logout::Combats>,
+    time: Res<Time>,
     mut requests: MessageReader<PlayerInputEvent<RideRequest>>,
     mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
     mut moves: MessageReader<PlayerInputEvent<CompanionRequest>>,
@@ -208,6 +215,14 @@ fn commands(
             if let Some((rider, object, speeds, hp, _)) = companions.as_deref()
                 .and_then(|pets| pets.rideable(request.player, request.input.vehicle, Some(pos)))
             {
+                if combats.boarding_blocked(request.player, time.elapsed())
+                    || companions.as_deref().is_some_and(|pets|
+                        pets.boarding_blocked(request.player, request.input.vehicle, time.elapsed()))
+                {
+                    // B0CB category 14, 00CD7F9B: UIIT_MSG_COS_CAN_NOT_RIDE_BATTLE.
+                    client.send(RideResponse::Failure { reason: 0xE40B });
+                    continue;
+                }
                 rides.0.insert(request.player, Ride {
                     transport: true, rider, horse: Horse { object, speeds, hp },
                     viewers: HashSet::new(), ending: false,

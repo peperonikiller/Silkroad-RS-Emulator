@@ -139,8 +139,19 @@ impl Companions {
 
     /// The transport that a player leads, if it can still carry something.
     pub(super) fn usable_transport(&self, owner: Entity) -> Option<(u64, Position)> {
-        let mut known = self.known(owner).filter(|active| active.kind == Kind::Transport && active.pet != summons::CALLED && !active.wrecked());
-        known.next().map(|active| (active.pet, active.position))
+        self.recovery_transport(owner).filter(|(id, _)| *id != summons::CALLED)
+    }
+
+    /// A job skill can recover a wreck, but cannot buy a new shipment.
+    pub(super) fn recovery_transport(&self, owner: Entity) -> Option<(u64, Position)> {
+        self.known(owner)
+            .find(|active| active.kind == Kind::Transport && !active.hidden && !active.farewell && !active.wrecked())
+            .map(|active| (active.pet, active.position))
+    }
+
+    #[cfg(feature = "riding-horses")]
+    pub(crate) fn boarding_blocked(&self, owner: Entity, uid: u32, now: std::time::Duration) -> bool {
+        self.shown_active(owner, uid).and_then(|cart| cart.raid.pinned).is_some_and(|until| now < until)
     }
 
     /// Hit a short time ago, so it cannot be sent away.

@@ -702,7 +702,7 @@ fn plan_use<'a>(
     };
     // This also replaces a stray number. The new pet starts empty.
     let id = loop {
-        let id = rand::rng().random_range(1..=i64::MAX as u64);
+        let id = rand::rng().random_range(1..super::store::CALLED_BASE as u64);
         if keeper.get(id).is_none() && !keeper.unreadable.contains(&id) {
             break id;
         }
@@ -810,7 +810,7 @@ pub(super) fn bag_operations(
         };
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
         let pet = companions.shown_to_owner(event.player, uid);
-        let pet = pet.filter(|&id| id != summons::CALLED)
+        let pet = pet.filter(|&id| id != summons::CALLED || matches!(operation, Operation::SellCargo { .. }))
             .and_then(|id| owner.keeper.as_ref()?.get(id).cloned());
         let result = if !owner.may_change(exchanges.busy(event.player)) {
             Err(Error::Busy)
