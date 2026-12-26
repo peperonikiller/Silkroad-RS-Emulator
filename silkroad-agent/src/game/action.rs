@@ -82,19 +82,22 @@ impl Curse {
     fn land(&self, instance: u32, actors: &mut Actors, ids: &ActionIdCounter,
             collector: &SynchronizationCollector, damage: &mut MessageWriter<DamageReceiveEvent>) {
         let caster = self.caster.1.unique_id;
+        let extra = actors.get(self.caster.0).map_or_else(|_| Default::default(), |row| super::training::Extra::of(row.7, self.skill));
         let Ok((_, victim, _, _, player, hp, _, mut status, ..)) = actors.get_mut(self.target.0) else { return };
-        afflict(self.skill, caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, Default::default(), &mut status, ids, collector);
+        afflict(self.skill, self.caster, (self.target.0, victim.unique_id), player.is_some(), hp.max_health, extra, &mut status, ids, collector);
         damage.write(debuff_threat(self.caster, self.target, self.skill, instance));
     }
 }
 
 /// What a skill without damage does to one enemy.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn afflict(skill: &RefSkillData, caster: u32, (victim, uid): (Entity, u32), player: bool, max_health: u32,
-                      venom: super::training::Venom, status: &mut ActiveStatusEffects, ids: &ActionIdCounter, collector: &SynchronizationCollector) {
+pub(super) fn afflict(skill: &'static RefSkillData, source: EntityReference, (victim, uid): (Entity, u32), player: bool, max_health: u32,
+                      extra: super::training::Extra, status: &mut ActiveStatusEffects, ids: &ActionIdCounter, collector: &SynchronizationCollector) {
+    let caster = source.1.unique_id;
     if player { status.note_player_source(caster); }
+    hostility::Trap::plant(skill, source, extra.trap, status);
     let mut states = extract_skill_debuffs(skill);
-    venom.mix(&mut states);
+    extra.mix(&mut states);
     roll_states(states, skill, caster, status);
     if is_timed_curse(skill) {
         let token = match ids.next() { 0 => ids.next(), id => id };

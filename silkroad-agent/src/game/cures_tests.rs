@@ -30,7 +30,7 @@ const SLOT: u8 = 17;
 const INVALID: u16 = 0x1803;
 const ALL: [BadStatusType; 25] = [
     Freezing, Frostbite, ElectricShock, Burn, Poison, Zombie, Sleep, Bind, Dull, Fear, ShortSight, Bleed, Petrify,
-    Darkness, Stun, Disease, Confusion, Decay, Weaken, Impotent, Division, Panic, Combustion, Hidden, KnockDown,
+    Darkness, Stun, Disease, Confusion, Decay, Weaken, Impotent, Division, Panic, Combustion, KnockDown, TimeBomb,
 ];
 
 fn record(kind: u8, params: [isize; 4], extra_params: [isize; 4]) -> Item {
@@ -172,7 +172,7 @@ fn a_universal_pill_ends_every_state_up_to_its_points() {
 #[test]
 fn a_purification_pill_ends_one_random_state_up_to_its_level() {
     let cure = Cure::of(purification(3).reference).unwrap();
-    let ill = states(&[(Bleed, 2), (Panic, 3), (Division, 4), (Burn, 1), (Stun, 1), (Petrify, 1), (Hidden, 1)]);
+    let ill = states(&[(Bleed, 2), (Panic, 3), (Division, 4), (Burn, 1), (Stun, 1), (Petrify, 1), (KnockDown, 1)]);
     let mut seen = std::collections::BTreeSet::new();
     for _ in 0..200 {
         let ending = cure.ending(&ill);
@@ -332,7 +332,7 @@ fn every_cure_of_the_client_data_ends_states_up_to_its_strength() {
         assert_eq!(reference.required_level, None, "{code}");
         for state in ALL {
             let strength = if (state as u8) < 6 { points } else { level };
-            let treated = strength > 0 && !matches!(state, Stun | Petrify | Hidden);
+            let treated = strength > 0 && !matches!(state, Stun | Petrify | KnockDown);
             for (offset, weak) in [(-1, true), (0, true), (1, false)] {
                 // A state holds its level in one byte, and starts at 1.
                 let Ok(at @ 1..) = u8::try_from(strength.max(1) + offset) else { continue };

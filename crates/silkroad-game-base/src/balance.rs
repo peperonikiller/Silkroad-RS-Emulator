@@ -42,3 +42,11 @@ fn a_passive_adds_to_the_mastery_and_does_not_multiply_it() {
     // 120 percent of the mastery and the share of 120 percent of the passive.
     assert!((2.2 * passive_attack_factor(120, 120.0) - (2.2 + 1.2 * PASSIVE_ATTACK_SHARE)).abs() < 0.001);
 }
+
+/// Times after which a Bloody Trap may explode. The skill holds 84545280, which is
+/// 5, 10 and 15 in three bytes. That these are seconds and one is drawn is a guess.
+pub const TRAP_FUSES_MS: [u32; 3] = [5_000, 10_000, 15_000];
+
+/// Most of the full HP of a player that one Bloody Trap takes. The damage in the
+/// data is made for monsters and would kill any player at once.
+pub const TRAP_MOST_OF_A_PLAYER_PCT: u32 = 30;

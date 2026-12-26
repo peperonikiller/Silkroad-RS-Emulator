@@ -8,9 +8,9 @@ use silkroad_game_base::BadStatusType;
 use std::collections::HashMap;
 
 /// Names besides the attack values, the bard values and those of stealth.
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 20] = [
     "HLRU", "HLMD", "HLFS", "HLMI", "HLBP", "HLSM", "WIMD", "RIMD", "WIRU", "CBRA",
-    "E2AH", "DGHR", "DGAA", "RPDU", "RPTU", "RPBU", "DTDR", "BSHP", "SAAA",
+    "E2AH", "DGHR", "DGAA", "RPDU", "RPTU", "RPBU", "DTDR", "BSHP", "SAAA", "TRAA",
 ];
 
 type Values = HashMap<String, u32>;
@@ -79,16 +79,17 @@ pub(super) fn heal(status: &ActiveStatusEffects, skill: &RefSkillData, hp: u32) 
     (u64::from(hp) * u64::from(100 + any(status, skill, &["HLRU"])) / 100).min(u32::MAX.into()) as u32
 }
 
-/// What the rogue adds to the poison of a skill.
+/// What the caster adds to the poison and to the trap of a skill.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Venom {
+pub(crate) struct Extra {
     damage: u32,
     strength: u32,
+    pub trap: u32,
 }
 
-impl Venom {
+impl Extra {
     fn from_values(values: &Values, skill: &RefSkillData) -> Self {
-        Self { damage: gain(values, skill, "RPDU"), strength: gain(values, skill, "RPTU") }
+        Self { damage: gain(values, skill, "RPDU"), strength: gain(values, skill, "RPTU"), trap: gain(values, skill, "TRAA") }
     }
 
     pub(super) fn of(status: &ActiveStatusEffects, skill: &RefSkillData) -> Self {
@@ -113,7 +114,7 @@ pub(super) fn improve(buff: &mut ActiveSkillBuff, skill: &RefSkillData, caster: 
     buff.mods.phy_def_flat += value("HLBP") as f32;
     buff.mods.mag_def_flat += value("HLSM") as f32;
     buff.remaining_ms = buff.remaining_ms.saturating_add(value("RPBU"));
-    Venom::from_values(caster, skill).mix(&mut buff.imbue_states);
+    Extra::from_values(caster, skill).mix(&mut buff.imbue_states);
 }
 
 #[cfg(test)]

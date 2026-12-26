@@ -32,6 +32,8 @@ pub(crate) enum Effect {
     Hostility(u32),
     /// The caster gains this percentage of the damage dealt as MP (`lkdh`).
     Mana { percent: u32, most: u32 },
+    /// Whoever hits the bearer from this close may lose consciousness (`abnb`).
+    Horror { reach: u32, chance: u8, level: u8, duration_ms: u32 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -42,7 +44,7 @@ pub(crate) struct Link {
     /// This side cast it.
     pub caster: bool,
     pub effect: Effect,
-    range: f32,
+    pub range: f32,
 }
 
 /// Effect and reach. Links of pets, warlocks and quests have other kinds.
@@ -55,6 +57,10 @@ pub(super) fn of(skill: &RefSkillData) -> Option<(Effect, f32)> {
         let SkillParam::Extension { tag, values } = param else { return None };
         match (kind, tag.as_str(), &values[..]) {
             (0, "lkdd", &[percent, ..]) => Some(Effect::Spread(percent.min(100))),
+            (0, "abnb", &[reach, ..]) => skill.params.iter().find_map(|param| match *param {
+                SkillParam::Stun { duration, chance, level } => Some(Effect::Horror { reach, chance, level, duration_ms: duration }),
+                _ => None,
+            }),
             (1 | 2, "lkdr", &[mask @ (4 | 8), percent, ..]) => {
                 Some(Effect::Shield { magical: mask == 8, percent: percent.min(100) })
             },

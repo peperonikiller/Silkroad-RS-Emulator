@@ -4,7 +4,7 @@ use crate::comp::damage::{DamageReceiver, Invincible};
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::status::{ActiveSkillBuff, ActiveStatusEffects};
-use crate::comp::{EntityReference, GameEntity, Health};
+use crate::comp::{EntityReference, GameEntity, Health, Mana};
 use crate::event::EntityDeath;
 use crate::game::recovery::Recovery;
 use crate::sync::{SynchronizationCollector, Update};
@@ -99,6 +99,12 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
             },
             SkillParam::Division { duration, chance, level, .. } => {
                 out.push((BadStatusType::Division, chance, level.max(1), duration.max(10_000), 0));
+            },
+            // The last three numbers, 50 50 5 on every rank, are unknown.
+            SkillParam::Extension { ref tag, ref values } if tag == "csmp" => {
+                if let [duration, chance, level, ..] = values[..] {
+                    out.push((BadStatusType::Combustion, chance.min(100) as u8, strength(level), duration, 0));
+                }
             },
             SkillParam::Panic { duration, chance, level, .. } => {
                 out.push((BadStatusType::Panic, chance, level.max(1), duration.max(10_000), 0));
@@ -279,6 +285,10 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
                     }
                 }
             },
+            SkillParam::Extension { ref tag, ref values } if tag == "chcr" || tag == "cmcr" => {
+                let percent = values.first().map_or(0, |&percent| percent.min(100) as u8);
+                if tag == "chcr" { mods.end_loss_pct.0 = percent } else { mods.end_loss_pct.1 = percent }
+            },
             SkillParam::Extension { ref tag, ref values } if tag == "dcri" => {
                 mods.critical_evasion += values.first().copied().unwrap_or_default() as f32;
             },
@@ -386,7 +396,7 @@ pub(crate) fn tick_status_and_buffs(
             Entity,
             &GameEntity,
             &Position,
-            &mut Health,
+            (&mut Health, Option<&mut Mana>),
             &mut ActiveStatusEffects,
             &mut DamageReceiver,
             &mut AgentStateQueue,
@@ -408,7 +418,7 @@ pub(crate) fn tick_status_and_buffs(
         entity,
         game_entity,
         position,
-        mut health,
+        (mut health, mut mana),
         mut status,
         mut damage_receiver,
         mut state_queue,
@@ -426,6 +436,16 @@ pub(crate) fn tick_status_and_buffs(
         // 1. Tick timed skill buffs & imbues
         let expired_buffs = status.tick_buffs(dt_ms);
         for expired in expired_buffs {
+            let (hp, mp) = expired.mods.end_loss_pct;
+            if hp > 0 {
+                let current = health.current_health;
+                let loss = (u64::from(current) * u64::from(hp) / 100) as u32;
+                health.reduce(loss.min(current.saturating_sub(1)));
+            }
+            if let Some(mana) = mana.as_deref_mut().filter(|_| mp > 0) {
+                let loss = u64::from(mana.current_mana) * u64::from(mp) / 100;
+                mana.spend(loss as u32);
+            }
             collector.send_update(Update::update_all(
                 entity,
                 SingleBuffRemoved {

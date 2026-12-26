@@ -257,3 +257,85 @@ fn packed_skills_around_the_caster_and_weapon_heals() {
     ]);
     assert!(heals > 150 && quiet > 40, "{heals} {quiet}");
 }
+
+fn wait(field: &mut Ground, seconds: u64) {
+    for _ in 0..seconds {
+        field.0.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs(1));
+        field.0.update();
+    }
+    field.0.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::ZERO);
+}
+
+fn health(field: &Ground, who: EntityReference) -> u32 {
+    field.0.world().get::<Health>(who.0).unwrap().current_health
+}
+
+#[test]
+fn a_blood_trap_explodes_on_its_bearer_after_a_while() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, explode.before(handle_damage));
+    let warlock = field.player(1, 0.);
+    let [bearer, cured, near] = [(11, 50.), (12, 55.), (13, 60.)].map(|(uid, x)| field.mob(uid, x));
+    let trap = skill(vec![ext("tb", &[84_545_280, 100, 9, 300])]);
+    for mob in [bearer, cured] {
+        Trap::plant(trap, warlock, 50, &mut field.status(mob));
+        assert!(field.status(mob).bad_status.has(BadStatusType::TimeBomb));
+    }
+    wait(&mut field, 4);
+    assert_eq!([bearer, cured].map(|mob| health(&field, mob)), [1_000, 1_000], "the shortest fuse is five seconds");
+    field.status(cured).bad_status.cure(BadStatusType::TimeBomb);
+    wait(&mut field, 12);
+    assert_eq!([bearer, cured, near].map(|mob| health(&field, mob)), [650, 1_000, 1_000]);
+    assert!(field.status(bearer).trap.is_none() && field.status(bearer).bad_status.is_empty());
+    assert!(field.status(cured).trap.is_none());
+    assert_eq!(field.chases(bearer), Some(warlock.0), "the damage belongs to the warlock");
+}
+
+#[test]
+fn a_blood_trap_does_nothing_without_its_warlock_or_a_fight() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, explode.before(handle_damage));
+    let [warlock, peaceful] = [(1, 0.), (2, 10.)].map(|(uid, x)| field.player(uid, x));
+    let mob = field.mob(11, 50.);
+    let trap = skill(vec![ext("tb", &[84_545_280, 100, 9, 300])]);
+    for bearer in [peaceful, mob] {
+        Trap::plant(trap, warlock, 0, &mut field.status(bearer));
+    }
+    // Neither turned on free PvP.
+    wait(&mut field, 1);
+    let trapped = field.status(peaceful).trap.is_some();
+    assert!(trapped);
+    field.0.world_mut().despawn(warlock.0);
+    wait(&mut field, 16);
+    assert_eq!([peaceful, mob].map(|who| health(&field, who)), [1_000, 1_000]);
+    let missing = skill(vec![ext("tb", &[84_545_280, 0, 9, 300])]);
+    Trap::plant(missing, mob, 0, &mut field.status(mob));
+    assert!(field.status(mob).trap.is_none(), "the chance decides");
+}
+
+#[test]
+fn a_mask_of_horror_stuns_only_attackers_who_are_close() {
+    use crate::{comp::status::Origin, game::links::{Effect, Link}};
+    let mut field = Ground::new();
+    let [warlock, friend] = [(1, 0.), (2, 10.)].map(|(uid, x)| field.player(uid, x));
+    let [close, archer] = [(11, 50.), (12, 400.)].map(|(uid, x)| field.mob(uid, x));
+    let mask = skill(vec![SkillParam::Duration(120_000)]);
+    let mut buff = build_skill_buff(mask, 7, 1_000, 0);
+    let effect = Effect::Horror { reach: 150, chance: 100, level: 3, duration_ms: 5_000 };
+    buff.origin = Origin {
+        caster: 1,
+        skill: Some(mask),
+        link: Some(Link { partner: warlock.0, token: 8, caster: false, effect, range: 1_500. }),
+        ..Default::default()
+    };
+    field.status(friend).buffs.push(buff);
+    for mob in [close, archer] {
+        field.hit(mob, friend, 10, skill(vec![]));
+    }
+    let stunned = |field: &mut Ground, who| field.status(who).bad_status.has(BadStatusType::Stun);
+    assert!(stunned(&mut field, close) && !stunned(&mut field, archer) && !stunned(&mut field, friend));
+    // The caster wears the other end and has no protection.
+    let other = field.mob(13, 40.);
+    field.hit(other, warlock, 10, skill(vec![]));
+    assert!(!stunned(&mut field, other));
+}

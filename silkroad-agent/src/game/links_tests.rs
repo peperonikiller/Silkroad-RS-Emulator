@@ -283,10 +283,10 @@ fn a_link_needs_another_member_and_there_is_one_of_a_kind() {
 #[ignore = "requires local Media.pk2"]
 fn packed_links_have_one_of_five_effects() {
     use crate::game::links::Effect;
-    let mut counts = [0; 5];
+    let mut counts = [0; 6];
     for skill in crate::world::packed_test_skills().iter() {
         let family = ["_DAMAGE_DIVIDE_A_", "_GUARDA_DIVIDE_A_", "_GUARDA_PHYSICAL_A_", "_GUARDA_MAGIC_A_", "_GUARDA_AGGRO_A_",
-            "_BATTLAA_MPSTEAL_"].iter().any(|name| skill.id.contains(name));
+            "_BATTLAA_MPSTEAL_", "_SOULA_STUNLINK_"].iter().any(|name| skill.id.contains(name));
         let Some((effect, range)) = links::of(skill) else {
             assert!(!family, "{} has no effect", skill.id);
             continue;
@@ -299,9 +299,11 @@ fn packed_links_have_one_of_five_effects() {
             Effect::Shield { magical: true, percent } => (2, 1500., percent),
             Effect::Hostility(percent) => (3, 1500., percent),
             Effect::Mana { percent, most } => { assert!(most > 0); (4, 700., percent) },
+            Effect::Horror { reach: 150, chance, level: 1.., duration_ms: 3_000 | 5_000 } => (5, 1500., u32::from(chance)),
+            Effect::Horror { .. } => panic!("{}: {effect:?}", skill.id),
         };
         assert!(range == reach && (18..=75).contains(&percent), "{}", skill.id);
         counts[kind] += 1;
     }
-    assert_eq!(counts, [20, 15, 14, 14, 26]);
+    assert_eq!(counts, [20, 15, 14, 14, 26, 12]);
 }

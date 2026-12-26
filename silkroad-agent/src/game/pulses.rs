@@ -143,7 +143,7 @@ pub(super) fn tick(
         let source_id = *sid;
         let town = is_town(from.location().region());
         let from_copy = from.copy_number();
-        let Ok((id, mut hp, mut mp, to, player, mob, status)) = q.get_mut(target) else {
+        let Ok((id, mut hp, mut mp, to, player, mob, mut status)) = q.get_mut(target) else {
             return false;
         };
         if hp.is_dead() {
