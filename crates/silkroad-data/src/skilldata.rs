@@ -449,7 +449,7 @@ pub enum SkillParam {
     Debuff,
     IncreaseTaunt {
         taunt_value: u32,
-        aggro_percent: u8,
+        aggro_percent: u16,
     },
     // The 1.696 client stores a pointer and exits the generic reader at ssou.
     // Keep the suffix intact, including any zero-padded event metadata.
@@ -1001,7 +1001,7 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
                 remaining,
                 SkillParam::IncreaseTaunt {
                     taunt_value: param_data[0],
-                    aggro_percent: param_data[1] as u8,
+                    aggro_percent: param_data[1] as u16,
                 },
             ))
         },

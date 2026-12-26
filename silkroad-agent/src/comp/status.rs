@@ -117,6 +117,8 @@ pub(crate) struct ActiveStatusEffects {
     pub passives: Vec<ActiveSkillBuff>,
     /// Attack values that learned passives set for skills which ask for them by name.
     pub attack_values: std::collections::HashMap<String, u32>,
+    /// Middle of the physical and the magical attack of the weapon in hand.
+    pub weapon_attack: [f32; 2],
     pub last_sent_bad_status_mask: u32,
     /// Players whose debuffs landed under the free PvP rule. Everything
     /// they caused must end with the fight, also after they logged out.
@@ -246,6 +248,10 @@ impl ActiveStatusEffects {
             mods.shot_range += buff.mods.shot_range;
             mods.mp_saving_pct = mods.mp_saving_pct.max(buff.mods.mp_saving_pct);
             mods.heal_received_pct = mods.heal_received_pct.max(buff.mods.heal_received_pct);
+            mods.max_hp_loss_pct = mods.max_hp_loss_pct.max(buff.mods.max_hp_loss_pct);
+            mods.critical_evasion += buff.mods.critical_evasion;
+            mods.threat_pct += buff.mods.threat_pct;
+            mods.quiet_level = mods.quiet_level.max(buff.mods.quiet_level);
         }
         self.bad_status.apply_modifiers(&mut mods);
         mods

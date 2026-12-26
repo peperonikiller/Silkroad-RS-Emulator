@@ -92,7 +92,7 @@ pub(crate) fn handle_damage(
             *id == damage_event.primary.1 && !hp.is_dead()
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
-        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links) = {
+        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper) = {
             let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill)) =
                 entities.get(damage_event.source.0)
             else {
@@ -107,9 +107,15 @@ pub(crate) fn handle_damage(
                 super::links::received(attacker_status)
                     .filter_map(|(partner, effect)| Some((partner, entities.get(partner).ok()?.5.unique_id, effect)))
                     .collect::<Vec<_>>(),
+                super::hostility::Temper::of(damage_event, attacker_status),
             )
         };
 
+        // A calming skill takes hostility from whoever the monster is after.
+        let hated = (temper.calm > 0).then(|| {
+            let goal = entities.get(damage_event.target.0).ok()?.7?;
+            Some(entities.get(goal.attack_target()?).ok()?.5.unique_id)
+        }).flatten();
         let magical = damage_event.attack.skill.is_magical_attack();
         let mut shares = entities.get(damage_event.target.0).map(|(_, _, _, _, status, ..)| {
             links.of((damage_event.source.0, damage_event.target.0), status, magical, &fighters,
@@ -271,7 +277,17 @@ pub(crate) fn handle_damage(
         }
         // Only HP that was actually lost counts. Overkill would inflate the last hitter's EXP share.
         let removed = hp_before.saturating_sub(health.current_health);
-        receiver.record_damage_with_threat(attacker_entity.unique_id, u64::from(removed), damage_event.threat_pct);
+        if let Some(hated) = hated {
+            receiver.calm(hated, temper.calm);
+        }
+        if temper.calm > 0 && damage_event.hits.is_empty() {
+            // Nothing but calming: this is no attack and draws no hostility.
+            continue;
+        }
+        receiver.record_damage_with_threat(attacker_entity.unique_id, u64::from(removed), temper.threat_pct);
+        if target_player.is_none() {
+            receiver.provoke(attacker_entity.unique_id, temper.taunt);
+        }
 
         super::toggles::end_broken_wall(damage_event.target.0, &mut target_status, &collector);
         if !indirect && removed > 0 && !health.is_dead() {
@@ -282,7 +298,7 @@ pub(crate) fn handle_damage(
             use super::links::Effect;
             for &(_, guard, effect) in &attacker_links {
                 if let Effect::Hostility(percent) = effect {
-                    let threat = u64::from(removed) * damage_event.threat_pct.max(100) / 100;
+                    let threat = u64::from(removed) * temper.threat_pct.max(100) / 100;
                     receiver.move_threat(attacker_entity.unique_id, guard, threat * u64::from(percent) / 100);
                 }
             }
@@ -477,6 +493,7 @@ pub(crate) fn attack_player(
             .and_then(|ent| players.get(ent).ok())
             .map(|(ge, _)| ge.unique_id);
 
+        let calm = event.hits.is_empty() && super::hostility::calms(event.attack.skill);
         let preferred_entity = receiver
             .highest_threat_attacker(current_target_uid)
             .and_then(|uid| lookup.get_entity_for_id(uid))
@@ -486,6 +503,9 @@ pub(crate) fn attack_player(
                     .is_ok_and(|(_, pos)| pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()))
             })
             .or_else(|| {
+                if calm {
+                    return None;
+                }
                 players
                     .get(event.source.0)
                     .ok()
@@ -494,6 +514,11 @@ pub(crate) fn attack_player(
             });
 
         let Some(chosen) = preferred_entity else {
+            // Nobody is hated any more. The monster lets go and walks home.
+            if calm && current_target_entity.is_some() {
+                goal.reset();
+                state.push(Transition::force(AgentState::Idle));
+            }
             continue;
         };
 

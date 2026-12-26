@@ -39,8 +39,10 @@ pub(crate) fn vital_limits(
 ) -> (u32, u32) {
     let bonuses = status.map_or(bonuses, |status| status.blessed(bonuses, points.stats()));
     let (hp, mp) = bonuses.limits(points.stats(), level);
+    let loss = status.map_or(0.0, |status| status.aggregate_modifiers().max_hp_loss_pct).clamp(0.0, 90.0);
+    let hp = hp.saturating_add(status.map_or(0, ActiveStatusEffects::total_bonus_hp));
     (
-        hp.saturating_add(status.map_or(0, ActiveStatusEffects::total_bonus_hp)),
+        (f64::from(hp) * (1.0 - f64::from(loss) / 100.0)).round() as u32,
         mp.saturating_add(status.map_or(0, ActiveStatusEffects::total_bonus_mp)),
     )
 }
