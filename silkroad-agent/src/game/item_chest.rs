@@ -234,12 +234,12 @@ async fn claim(
     };
     let row = ClaimedChestRow {
         item_ref_id: item_ref_id.max(0) as u32,
-        amount: amount.max(1) as u32,
+        amount: amount.max(0) as u32,
         upgrade_level: upgrade_level.clamp(0, i16::from(u8::MAX)) as u8,
         variance: variance.map(|v| v as u64),
     };
     let stacks = match find(row.item_ref_id) {
-        Some(item_def) => place_stacks(&bag, build_items_for_claim(item_def, &row)),
+        Some(item_def) => plan_claim(&bag, item_def, &row),
         None => Err(ITEM_CHEST_ERROR_UNAVAILABLE),
     };
     // Leaving without COMMIT puts the entry back.
@@ -437,52 +437,53 @@ fn settle_claim(inventory: &mut PlayerInventory, outcome: ClaimOutcome) -> Optio
     Some(response)
 }
 
-fn place_stacks(inventory: &Inventory, stacks: Vec<Item>) -> Result<Vec<(MainInventorySlot, Item)>, u16> {
-    let empty_slots = collect_empty_bag_slots(inventory, stacks.len());
-    if empty_slots.len() < stacks.len() {
-        return Err(ITEM_CHEST_ERROR_INVENTORY_FULL);
+fn plan_claim(
+    inventory: &Inventory,
+    item_def: &'static silkroad_data::itemdata::RefItemData,
+    row: &ClaimedChestRow,
+) -> Result<Vec<(MainInventorySlot, Item)>, u16> {
+    if row.amount == 0 {
+        return Err(ITEM_CHEST_ERROR_UNAVAILABLE);
     }
-    Ok(empty_slots.into_iter().zip(stacks).collect())
-}
-
-fn build_items_for_claim(item_def: &'static silkroad_data::itemdata::RefItemData, row: &ClaimedChestRow) -> Vec<Item> {
     let is_equippable = matches!(
         ObjectType::from_type_id(&item_def.common.type_id),
         Some(ObjectType::Item(ObjectItem::Equippable(_)))
     );
-    if is_equippable {
-        let count = row.amount.clamp(1, 32) as usize;
-        return (0..count)
-            .map(|_| Item {
-                magic: [0; 11],
-                advanced: 0,
-                sockets: [-1; 3],
-                reference: item_def,
-                variance: row.variance,
-                type_data: ItemTypeData::Equipment {
-                    durability: None,
-                    upgrade_level: row.upgrade_level,
-                },
-            })
-            .collect();
+    let max_stack = if is_equippable { 1 } else { u32::from(item_def.max_stack_size.max(1)) };
+    // Bound allocation by the actual bag, even for a very large stored reward.
+    let needed = row.amount.div_ceil(max_stack) as usize;
+    if needed > inventory.size().saturating_sub(usize::from(FIRST_BAG_SLOT)) {
+        return Err(ITEM_CHEST_ERROR_INVENTORY_FULL);
+    }
+    let slots = collect_empty_bag_slots(inventory, needed);
+    if slots.len() != needed {
+        return Err(ITEM_CHEST_ERROR_INVENTORY_FULL);
     }
 
-    let max_stack = u32::from(item_def.max_stack_size.max(1));
-    let mut remaining = row.amount.max(1);
-    let mut items = Vec::new();
-    while remaining > 0 {
-        let stack = remaining.min(max_stack) as u16;
-        items.push(Item {
+    let mut remaining = row.amount;
+    let mut items = Vec::with_capacity(needed);
+    for slot in slots {
+        let count = remaining.min(max_stack);
+        remaining -= count;
+        let type_data = if is_equippable {
+            ItemTypeData::Equipment {
+                durability: None,
+                upgrade_level: row.upgrade_level,
+            }
+        } else {
+            ItemTypeData::Consumable { amount: count as u16 }
+        };
+        let item = Item {
             magic: [0; 11],
             advanced: 0,
             sockets: [-1; 3],
             reference: item_def,
             variance: row.variance,
-            type_data: ItemTypeData::Consumable { amount: stack },
-        });
-        remaining -= u32::from(stack);
+            type_data,
+        };
+        items.push((slot, item));
     }
-    items
+    Ok(items)
 }
 
 fn collect_empty_bag_slots(inventory: &Inventory, needed: usize) -> Vec<MainInventorySlot> {
@@ -558,6 +559,12 @@ mod tests {
         Box::leak(Box::new(def))
     }
 
+    fn weapon_def() -> &'static RefItemData {
+        let mut weapon = consumable_def(71, 1).clone();
+        weapon.common.type_id = TypeId(3, 1, 6, 2);
+        Box::leak(Box::new(weapon))
+    }
+
     #[test]
     fn build_items_for_claim_splits_oversized_stacks_cleanly() {
         let potion = consumable_def(12, 50);
@@ -567,11 +574,34 @@ mod tests {
             upgrade_level: 0,
             variance: None,
         };
-        let items = build_items_for_claim(potion, &row);
+        let items = plan_claim(&PlayerInventory::for_test(20), potion, &row).unwrap();
         assert_eq!(items.len(), 3);
-        assert_eq!(items[0].stack_size(), 50);
-        assert_eq!(items[1].stack_size(), 50);
-        assert_eq!(items[2].stack_size(), 20);
+        assert_eq!(items[0].1.stack_size(), 50);
+        assert_eq!(items[1].1.stack_size(), 50);
+        assert_eq!(items[2].1.stack_size(), 20);
+    }
+
+    #[test]
+    fn equipment_claims_need_space_for_every_piece() {
+        let weapon = weapon_def();
+        let mut row = ClaimedChestRow {
+            item_ref_id: 71,
+            amount: 33,
+            upgrade_level: 3,
+            variance: Some(95),
+        };
+        let mut inv = PlayerInventory::for_test(50);
+        let items = plan_claim(&inv, weapon, &row).unwrap();
+        assert_eq!(items.len(), 33);
+        assert!(items.iter().all(|(_, item)| item.variance == Some(95)
+            && matches!(item.type_data, ItemTypeData::Equipment { upgrade_level: 3, .. })));
+        let occupied = inv.slot_from_raw(18).unwrap();
+        inv.put_item_at(occupied, potions(1)).unwrap();
+        assert!(matches!(plan_claim(&inv, weapon, &row), Err(ITEM_CHEST_ERROR_INVENTORY_FULL)));
+        row.amount = 0;
+        assert!(matches!(plan_claim(&inv, weapon, &row), Err(ITEM_CHEST_ERROR_UNAVAILABLE)));
+        row.amount = i32::MAX as u32;
+        assert!(matches!(plan_claim(&inv, weapon, &row), Err(ITEM_CHEST_ERROR_INVENTORY_FULL)));
     }
 
     #[test]
@@ -612,11 +642,11 @@ mod tests {
     #[test]
     fn a_claim_that_does_not_fit_is_refused_as_a_whole() {
         let inv = PlayerInventory::for_test(19); // two bag slots
-        assert!(matches!(
-            place_stacks(&inv, vec![potions(50), potions(50), potions(20)]),
-            Err(ITEM_CHEST_ERROR_INVENTORY_FULL)
-        ));
-        let placed = place_stacks(&inv, vec![potions(50), potions(20)]).unwrap();
+        let potion = consumable_def(12, 50);
+        let mut row = ClaimedChestRow { item_ref_id: 12, amount: 120, upgrade_level: 0, variance: None };
+        assert!(matches!(plan_claim(&inv, potion, &row), Err(ITEM_CHEST_ERROR_INVENTORY_FULL)));
+        row.amount = 70;
+        let placed = plan_claim(&inv, potion, &row).unwrap();
         assert_eq!(placed.iter().map(|(slot, _)| slot.as_raw()).collect::<Vec<_>>(), [17, 18]);
     }
 
@@ -691,7 +721,9 @@ mod tests {
              CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING DEFAULTS);
              CREATE UNIQUE INDEX ON character_items (character_id, slot);
              INSERT INTO account_item_chest (id, user_id, item_ref_id, item_code, amount)
-             VALUES (1, 5, 12, 'ITEM_TEST_12', 60), (2, 5, 99, 'UNKNOWN', 1);",
+             VALUES (1, 5, 12, 'ITEM_TEST_12', 60), (2, 5, 99, 'UNKNOWN', 1);
+             INSERT INTO account_item_chest (id, user_id, item_ref_id, item_code, amount, upgrade_level, variance)
+             VALUES (3, 5, 71, 'ITEM_TEST_71', 33, 3, 95);",
         )
         .execute(&pool)
         .await?;
@@ -715,6 +747,24 @@ mod tests {
         assert_eq!(state().await?, (1, 60));
         assert!(matches!(run(1, 20).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)));
         assert_eq!(state().await?, (1, 60));
+
+        let weapon = weapon_def();
+        let equip = |size| {
+            claim(pool.clone(), 5, 12, "Other".into(), 3, PlayerInventory::for_test(size).preview(), |id| {
+                (id == 71).then_some(weapon)
+            })
+        };
+        // The last piece needs its own slot. Refusal must roll back the claim marker too.
+        assert!(matches!(equip(49).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_INVENTORY_FULL)));
+        assert_eq!(state().await?, (1, 60));
+        assert!(matches!(equip(50).await?, ClaimOutcome::Delivered(items) if items.len() == 33));
+        assert!(matches!(equip(50).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)));
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM character_items WHERE character_id = 12 AND upgrade_level = 3 AND variance = 95",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(stored, 33);
         Ok(())
     }
 }

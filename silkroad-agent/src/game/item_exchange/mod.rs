@@ -136,10 +136,14 @@ fn redeem(
     // The coupon still holds its slot. The reply for the coupon comes last on
     // the client and would remove a gift that took this slot.
     let raw = place(bag, items, gift, rng)?;
+    // Both equipment placement and alchemy deposit stage an untracked item.
+    // Checkout must validate and save the final destination alongside the debit.
+    let destination = bag.slot_from_raw(raw).map_err(|_| Error::Unusable)?;
+    let placed = *bag.get_item_at(destination).ok_or(Error::Unusable)?;
+    bag.put_item_at(destination, placed).map_err(|_| Error::Unusable)?;
     bag.take_from_slot(slot, 1).map_err(|_| Error::Unusable)?;
     let remaining = bag.get_item_at(slot).map_or(0, Item::stack_size);
-    let placed = bag.slot_from_raw(raw).ok().and_then(|slot| bag.get_item_at(slot)).ok_or(Error::Unusable)?;
-    draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(placed)));
+    draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(&placed)));
     Ok(ItemExchangeReply::Success { slot: request.slot, remaining })
 }
 

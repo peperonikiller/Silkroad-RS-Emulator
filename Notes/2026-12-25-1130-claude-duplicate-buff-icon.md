@@ -4,7 +4,7 @@ Claude · Handoff · Official-client compatibility, assigned by the coordinator 
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8071195326)
 
-**Branch and pull request:** `fix/duplicate-buff-icon`, local, no pull request yet. It builds on `fix/job-outfit-crash`, [draft PR 68](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/68), which has to go in first
+**Branch and pull request:** `fix/duplicate-buff-icon`, [draft PR 70](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/70). It builds on `fix/job-outfit-crash`, [draft PR 68](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/68), which has to go in first
 
 **Matching work in the other repository:** none
 
@@ -21,7 +21,7 @@ Claude · Handoff · Official-client compatibility, assigned by the coordinator 
 ## Verification
 
 - `buff_icon_tests`: seven tests with two clients. Six fail without the fix: a start on a player, a start on a monster, a replacement, a flower, a speed scroll and the own buff while loading. The seventh covers a buff that ends, or starts and ends, in the frame of the spawn. It was right before and passes both ways.
-- Tests of the neighbouring modules: 256 pass. 19 more need a test database that was not set and stopped at once. The full suites did not run.
+- Full run on `8a20293`: 1,027 regular tests, 125 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all 11 recovery scenarios pass.
 - `cargo check --locked --workspace` passes. Scenarios `-Proximity` and `-MonsterSync` pass. Neither starts a buff.
 
 Official client: pending. Rust client: not run.

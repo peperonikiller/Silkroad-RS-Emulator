@@ -7,6 +7,7 @@ use crate::{
     tasks::TaskCreator,
 };
 use bevy::prelude::*;
+use silkroad_protocol::guild_events::GuildPlate;
 use silkroad_protocol::local_guild::*;
 use crate::comp::inventory::PlayerInventory;
 use crate::event::ClientDisconnectedEvent;
@@ -626,7 +627,15 @@ fn settle_foundings(
                     },
                     Founded::RolledBack | Founded::Reload => fail(0x4c1b, "Guild database unavailable."),
                 };
+                // B0F0 only fills the guild window. Without a roster, 30FF puts
+                // the name above the founder. A job outfit hides it.
+                let created = matches!(result, Creation::Success { .. });
+                let plate = (created && !q.local.contains(&entity) && crate::game::jobs::side_of(&inventory).is_none())
+                    .then(|| GuildPlate::new(model.unique_id, state.guild, state.name.clone(), String::new(), 0));
                 announce(q, directory, entity, client, state, result);
+                if let Some(plate) = plate {
+                    client.send(plate);
+                }
             }
         }
         job.write.release(&mut wallets.vitals);

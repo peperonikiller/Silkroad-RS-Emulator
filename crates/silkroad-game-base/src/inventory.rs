@@ -773,8 +773,7 @@ impl Inventory {
             .copied()
     }
 
-    /// B034/06 replaces each destination slot. Include the existing stack when
-    /// a pickup fills it and spills the remainder into a second slot.
+    /// B034/06 replaces each destination slot. Report every changed stack once.
     pub fn add_pickup(&mut self, item: Item) -> Option<impl Iterator<Item = (MainInventorySlot, Item)> + '_> {
         let start = self.changes.len();
         self.add_item(item)?;
@@ -788,67 +787,46 @@ impl Inventory {
     }
 
     pub fn add_item(&mut self, mut item: Item) -> Option<MainInventorySlot> {
-        if item.reference.max_stack_size > 1 {
-            for i in self.find_slots_matching(item).collect::<Vec<_>>() {
-                let free_slot = self.empty_slot();
-                let existing = self.items.get_mut(&i).expect("The matching slot should have an item");
-                if !existing.is_max_stacked() && existing.same_stack_kind(&item) {
-                    return match (existing.type_data, item.type_data) {
-                        (
-                            ItemTypeData::Consumable {
-                                amount: existing_amount,
-                            },
-                            ItemTypeData::Consumable { amount: added_amount },
-                        ) => {
-                            let sum_amount = existing_amount.checked_add(added_amount)?;
-                            if sum_amount <= item.reference.max_stack_size {
-                                let old_data = existing.type_data;
-                                let new_data = ItemTypeData::Consumable { amount: sum_amount };
-                                existing.type_data = new_data;
-                                self.changes.push(InventoryChange::ChangeTypeData {
-                                    slot: i,
-                                    old_item: old_data,
-                                    new_item: new_data,
-                                });
-                                Some(i)
-                            } else {
-                                let remaining = sum_amount - item.reference.max_stack_size;
-                                if let Some(free_slot) = free_slot {
-                                    let old_data = existing.type_data;
-                                    let new_data = ItemTypeData::Consumable {
-                                        amount: item.reference.max_stack_size,
-                                    };
-                                    existing.type_data = new_data;
-                                    self.changes.push(InventoryChange::ChangeTypeData {
-                                        slot: i,
-                                        old_item: old_data,
-                                        new_item: new_data,
-                                    });
-                                    item.type_data = ItemTypeData::Consumable { amount: remaining };
-                                    self.set_item(free_slot, item)
-                                        .expect("empty slots are valid for this inventory");
-                                    self.changes.push(InventoryChange::AddItem { slot: free_slot, item });
-                                    Some(free_slot)
-                                } else {
-                                    None
-                                }
-                            }
-                        },
-                        _ => {
-                            // This *should* not happen. If two ref_ids match, they should have the same type data!
-                            None
-                        },
-                    };
+        let max = item.reference.max_stack_size;
+        let mut left = match item.type_data {
+            ItemTypeData::Consumable { amount } if max > 1 => amount,
+            _ => {
+                let slot = self.empty_slot()?;
+                self.put_item_at(slot, item).ok()?;
+                return Some(slot);
+            }
+        };
+        if left == 0 || left > max {
+            return None;
+        }
+        // The item map has no stable order. Plan all increments before writing
+        // any of them so a full backpack can refuse the entire pickup.
+        let mut matching: Vec<_> = self.find_slots_matching(item).collect();
+        matching.sort_unstable_by_key(|slot| slot.as_raw());
+        let mut fills = Vec::new();
+        for slot in matching {
+            let ItemTypeData::Consumable { amount } = self.items[&slot].type_data else { continue };
+            let added = left.min(max.saturating_sub(amount));
+            if added > 0 {
+                fills.push((slot, amount + added));
+                left -= added;
+                if left == 0 {
+                    break;
                 }
             }
         }
-
-        if let Some(free_slot) = self.empty_slot() {
-            self.items.insert(free_slot, item);
-            self.changes.push(InventoryChange::AddItem { slot: free_slot, item });
-            return Some(free_slot);
+        let destination = if left > 0 { self.empty_slot()? } else { fills.last()?.0 };
+        for (slot, amount) in fills {
+            let existing = self.items.get_mut(&slot).expect("planned stack is still present");
+            let old_item = existing.type_data;
+            existing.type_data = ItemTypeData::Consumable { amount };
+            self.changes.push(InventoryChange::ChangeTypeData { slot, old_item, new_item: existing.type_data });
         }
-        None
+        if left > 0 {
+            item.type_data = ItemTypeData::Consumable { amount: left };
+            self.put_item_at(destination, item).expect("empty slot belongs to this inventory");
+        }
+        Some(destination)
     }
 
     pub fn take_from_slot(&mut self, slot: MainInventorySlot, amount: u16) -> Result<Item, MoveError> {
@@ -1045,6 +1023,41 @@ mod test {
         assert_eq!(saved.sockets, item.sockets);
         assert_eq!(saved.advanced, 2);
         assert_eq!(saved.variance, item.variance);
+    }
+
+    #[test]
+    fn pickup_uses_combined_space_or_changes_nothing() {
+        let stack = |amount| Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            reference: SECOND_ITEM_DATA.deref(),
+            variance: None,
+            type_data: ItemTypeData::Consumable { amount },
+        };
+        let mut inv = Inventory::new(20);
+        inv.set_item(bag(2), stack(47)).unwrap();
+        inv.set_item(bag(0), stack(48)).unwrap();
+        inv.set_item(bag(1), Item { variance: Some(7), ..stack(2) }).unwrap();
+        assert!(inv.add_pickup(stack(6)).is_none());
+        assert!(inv.changes().is_empty());
+        assert_eq!(inv.get_item_at(bag(0)).unwrap().stack_size(), 48);
+        assert_eq!(inv.get_item_at(bag(2)).unwrap().stack_size(), 47);
+
+        let updates = inv.add_pickup(stack(5)).unwrap()
+            .map(|(slot, item)| (slot, item.stack_size())).collect::<Vec<_>>();
+        assert_eq!(updates, [(bag(0), 50), (bag(2), 50)]);
+        assert_eq!(inv.get_item_at(bag(1)).unwrap().stack_size(), 2);
+        assert_eq!(inv.changes.len(), 2);
+        assert!(inv.add_pickup(stack(5)).is_none());
+        assert_eq!(inv.changes().len(), 2);
+        inv.set_item(bag(0), stack(48)).unwrap();
+        inv.set_item(bag(2), stack(47)).unwrap();
+        inv.expand_bag(1).unwrap();
+        let updates = inv.add_pickup(stack(6)).unwrap()
+            .map(|(slot, item)| (slot, item.stack_size())).collect::<Vec<_>>();
+        assert_eq!(updates, [(bag(0), 50), (bag(2), 50), (bag(3), 1)]);
+        assert_eq!(inv.changes().len(), 3);
     }
 
     #[test]

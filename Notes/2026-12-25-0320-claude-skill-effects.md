@@ -38,7 +38,7 @@ Full run on `ca9c9a0`: 1,028 regular tests, 132 opt-in tests with PostgreSQL and
 
 Official 1.696 clients on the local server, in a build together with the other open branches: Frostbite on a monster shows its icon and the blue body and slows it (speed 35.75), and the rogue sprint raises the speed from 50 to 74 for 15 seconds, seen by another player. Everything else was not checked there. States on players were left out, because the client of a player closed four times after a fire or ice hit, see the open claim about 30D2 and 3057 on issue 54. Rust client: not tested.
 
-The curse release and the imbue states came after these runs. 77 targeted agent tests pass, with the packed data and the real packet registry. The four tests for the two faults fail with the old code. Full run on `a601c4a`, which has both: 1,029 regular tests, 134 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. The fixes are not checked with an official client yet.
+The curse release and the imbue states came after these runs. 77 targeted agent tests pass, with the packed data and the real packet registry. The four tests for the two faults fail with the old code. Full run on `a601c4a`, which has both: 1,029 regular tests, 134 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios passed. With official clients, in a build with the other open branches: 8997, 8543 and 10349 on a player, 8997 and 8543 on a monster. The caster walks at once, one icon each. Walking 0.35 s after the key ends the cast without a state. Ice imbue 91 gives freezing and frostbite, alone and together, seen by three clients. A target that leaves the range during the cast was not tried.
 
 ## Next
 
