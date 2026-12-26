@@ -1,6 +1,6 @@
 # Faults found with two official clients
 
-Claude · Handoff · Eleven faults that a tester found with two iSRO 1.696 clients: recovery, return scrolls, party leader, join requests, walls outdoors, guild names and grades, gate prices, letters and alchemy texts.
+Claude · Handoff · Ten faults that a tester found with two iSRO 1.696 clients: return scrolls, party leader, join requests, walls outdoors, guild names and grades, gate prices, letters and alchemy texts.
 
 **Branch and pull request:** `fix/live-findings`, [draft PR 72](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/72)
 
@@ -12,7 +12,6 @@ Claude · Handoff · Eleven faults that a tester found with two iSRO 1.696 clien
 
 | Seen in the client | Cause | Page |
 | --- | --- | --- |
-| HP and MP never came back alone | The server had no such rule | [Natural recovery](../docs/systems/natural-recovery.md) |
 | A Return Scroll was used up and cancelled in a fight | The swing that was still running counted as a new action | [Inventory and travel](../docs/inventory-travel-1696.md) |
 | The new party leader had no Banish button | 3013 carried the account number as the own ID | [Party proximity](../docs/systems/party-proximity.md) |
 | The guild was empty in the join request | One byte of 706D was always 4, and only 0 shows the guild | [Party proximity](../docs/systems/party-proximity.md) |
@@ -24,6 +23,8 @@ Claude · Handoff · Eleven faults that a tester found with two iSRO 1.696 clien
 | Alchemy printed "-1 pieces gained" | The rest of a stack was sent as a gained item. The same for quest items, shop tokens and used tickets | [Alchemy](../docs/alchemy.md) |
 | Many riding scrolls were refused without a text | The server knew six horses only. Mule and camels stay refused, now with a text, because the client has no model for them | [Riding](../docs/riding-horses.md) |
 
+Natural recovery was part of this branch and is left to `feature/passive-vitals` (pull request 88) now.
+
 No migration. The agent needs a restart.
 
 ## Verification
@@ -31,11 +32,11 @@ No migration. The agent needs a restart.
 - Each fix has a test that failed on the old code. The walls also have tests with the data of the client.
 - `cargo check --locked --workspace` passed. After the last change to the walls: 125 agent tests on movement, pets, riding and caves and 24 navmesh tests. Before it: 254 agent tests on items, quests, shops and guilds, and 173 protocol tests.
 - Full run on `002c766`: 1,037 regular tests, 134 opt-in tests with PostgreSQL and the client data, 19 control panel tests and all ten recovery scenarios pass.
-- **Official client:** confirmed are recovery, the leader, the Return Scroll in the own attack, the guild of an applicant, guild names and grades, the free gate, letters, a tiger scroll, and the walls: houses, a stone bridge, the platform and steps at the Jangan ferry, on foot and on a horse. The alchemy text is not checked yet. **Rust client:** not run.
+- **Official client:** confirmed are the leader, the Return Scroll in the own attack, the guild of an applicant, guild names and grades, the free gate, letters, a tiger scroll, and the walls: houses, a stone bridge, the platform and steps at the Jangan ferry, on foot and on a horse. The alchemy text is not checked yet. **Rust client:** not run.
 
 ## Steps with two official clients (A and B)
 
-1. A loses HP and MP, waits 10 seconds, then sits. Both bars rise every 5 seconds, four times as fast while sitting. B sees it.
+1. Natural recovery: see pull request 88.
 2. A attacks a monster and uses a Return Scroll. The countdown runs to the end.
 3. A leads a party with B and appoints B. B has the Banish and Appoint buttons and both work. B picks up an own drop.
 4. A guild member asks to join over party matching. The window of the leader shows the guild.
@@ -54,9 +55,6 @@ No migration. The agent needs a restart.
 
 ## Next
 
-- The recovery scenarios of `tools/Test-Recovery1696.ps1` now accept what natural recovery can give in the time, in whole steps, and nothing else.
-- `feature/job-trading-1696` merges without a conflict (`git merge-tree`). The merged tree was not compiled.
 - Repeat each row above with two official clients. The pages list the steps.
-- Commit b3fb72c alone never sends the new amounts: the registry has one encoder for each opcode. The commit "Send 3040 through one packet type" is needed with it.
+- `BagItemUpdate` is the one definition of 3040. Its fields follow the flags from the lowest up: amount `0002`, bindings `0100`, time `0200`, scroll state `8000`.
 - Silverclad and Goldclad (3910, 3911) have no model in Data.pk2 either. The server still accepts them, as before.
-- `fix/world-gates-uniques` rewrites the gate travel. After a merge both the check and the charge must use `TeleportLink::fare`.
