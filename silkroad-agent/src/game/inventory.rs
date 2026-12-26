@@ -76,7 +76,7 @@ type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
 const INVALID_ITEM: u16 = 0x1803;
 /// "The item cannot be used at the moment." (00CDE38C)
-const NOTHING_TO_CURE: u16 = 0x187A;
+const NOT_NOW: u16 = 0x187A;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 const MAX_SHOP_INTERACTION_DISTANCE_SQ: f32 = 500.0 * 500.0;
 
@@ -1050,8 +1050,12 @@ pub(crate) fn handle_item_use_input(
         // so the text only comes to a healthy player.
         let ending = Cure::of(reference).map(|cure| cure.ending(&status.bad_status));
         if ending.as_ref().is_some_and(Vec::is_empty) {
-            let error_code = if status.bad_status.bitmask_u32() == 0 { NOTHING_TO_CURE } else { INVALID_ITEM };
+            let error_code = if status.bad_status.bitmask_u32() == 0 { NOT_NOW } else { INVALID_ITEM };
             client.send(ItemUseResponse::Failure { error_code });
+            continue;
+        }
+        if reference.code().contains("SUMMON_FLOWER") && super::flowers::forbidden(position.location().region()) {
+            client.send(ItemUseResponse::Failure { error_code: NOT_NOW });
             continue;
         }
         let (item, effect, remaining_amount) = match take_usable_item(

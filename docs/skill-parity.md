@@ -203,7 +203,7 @@ Effects: `odar` absorbs physical (mask 4) or magical (8) damage, `hr` hit rate, 
 
 Rules for all of them:
 
-- The first three need a member of the party, never oneself. Mana Switch works on every other player. Read.
+- The first three need a member of the party, never oneself. Mana Switch works on every other player and on monsters. Read: the text says "a target around you" and the target flags of the skill hold monsters. The bard then gains from the damage that the monster deals, until it dies or is out of reach.
 - Both sides carry the buff. The link ends for both when one side dies, signs out, uses a gate, goes out of reach, leaves the party or cancels. The reach is read, the rest inferred. The client cancels a link with the token of the buff in the request (00D3D180), which the server did not understand before.
 - One link of a kind on either side, by the class in column 18. The caster part is read, the target part is local. It prevents chains.
 - Moved damage is taken straight from the health. It is no hit: it is not moved again, not returned, not absorbed and ends no song. It never takes the last point of health. What a carrier cannot take stays with the victim. Local.
