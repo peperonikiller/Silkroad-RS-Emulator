@@ -69,25 +69,45 @@ fn render(mut bytes: Vec<u8>, host: &str) -> Result<Vec<u8>> {
     ensure!(bytes.len() == 0x2eda00 + 0x29f0);
     bytes[0x1c0..0x1c8].fill(0);
     bytes.truncate(0x2eda00);
-    // Exact build verified above. Leave the game filename and registry keys intact.
-    for (at, from, to) in [
-        (0x20af24, "Silkroad Online", "RustyRoad"),
-        (0x20b8e4, "Silkroad Client", "RustyRoad"),
-        (0x20b938, "Silkroad Online Launcher", "RustyRoad Launcher"),
-        (0x2bf2d8, "Silkroad Online Launcher", "RustyRoad Launcher"),
-        (0x2bf420, "Silkroad Online Launcher", "RustyRoad Launcher"),
-    ] {
-        let encode = |s: &str| wide(s).into_iter().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
-        let prev = encode(from);
-        let next = encode(to);
-        let slot = &mut bytes[at..at + prev.len()];
-        ensure!(slot == prev && next.len() <= prev.len(), "Unexpected launcher caption.");
-        slot.fill(0);
-        slot[..next.len()].copy_from_slice(&next);
-    }
+    brand_version_info(&mut bytes)?;
     icon::embed(&mut bytes)?;
     Ok(bytes)
 }
+// The runtime caption is also a named startup mutex checked by sro_client.
+// Brand only FileDescription and ProductName in the verified VERSIONINFO.
+fn brand_version_info(bytes: &mut [u8]) -> Result<()> {
+    let encode = |s: &str| wide(s).into_iter().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let prev = encode("Silkroad Online Launcher");
+    let next = encode("RustyRoad Launcher");
+    for at in [0x2bf2d8, 0x2bf420] {
+        let slot = &mut bytes[at..at + prev.len()];
+        ensure!(
+            slot == prev && next.len() <= prev.len(),
+            "Unexpected launcher metadata."
+        );
+        slot.fill(0);
+        slot[..next.len()].copy_from_slice(&next);
+    }
+    Ok(())
+}
+
+#[test]
+fn branding_preserves_game_handoff() {
+    let mut image = vec![0u8; 0x2bf500];
+    let title = wide("Silkroad Online Launcher")
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    for at in [0x20b938, 0x2bf2d8, 0x2bf420] {
+        image[at..at + title.len()].copy_from_slice(&title);
+    }
+    let runtime = image[..0x2be000].to_vec();
+    brand_version_info(&mut image).unwrap();
+    assert_eq!(image[..0x2be000], runtime);
+    assert!(image[0x2bf2d8..].starts_with(b"R\0u\0s\0t\0y\0"));
+    assert!(image[0x2bf420..].starts_with(b"R\0u\0s\0t\0y\0"));
+}
+
 fn patch(root: &Path, target: Option<&Target>, host: &str) -> Result<()> {
     let path = root.join("Silkroad.exe");
     let bak = root.join(STOCK);
@@ -235,10 +255,11 @@ fn isolated() {
     let t = Target::parse("127.0.0.1", "15779").unwrap();
     if root.join(STOCK).exists() {
         // Exercise a direct upgrade from the previously published patcher.
-        if !root.join("RustyRoad-Theme.backup").exists() {
-            patch(root, Some(&t), profile::PUBLIC).unwrap();
-            assert_eq!(fs::read(root.join("Silkroad.ico")).unwrap(), icon::ICON);
-        }
+        patch(root, Some(&t), profile::PUBLIC).unwrap();
+        assert_eq!(fs::read(root.join("Silkroad.ico")).unwrap(), icon::ICON);
+        let upgraded = fs::read(root.join("Silkroad.exe")).unwrap();
+        let stock = fs::read(root.join(STOCK)).unwrap();
+        assert_eq!(&upgraded[0x20a000..0x20c000], &stock[0x20a000..0x20c000]);
         patch(root, None, "").unwrap();
     }
     let read = || profile::settings(&mut fs::File::open(root.join("Media.pk2")).unwrap()).unwrap();
@@ -258,6 +279,7 @@ fn isolated() {
         assert_eq!(theme, skin::render(host).unwrap());
         assert_eq!(fs::read(root.join("Silkroad.ico")).unwrap(), icon::ICON);
         let exe = fs::read(root.join("Silkroad.exe")).unwrap();
+        assert_eq!(&exe[0x20a000..0x20c000], &orig[0x20a000..0x20c000]);
         assert_eq!(exe, render(orig.clone(), host).unwrap());
         let config = std::str::from_utf8(&data[0]).unwrap();
         assert_eq!(config.matches(&format!("{host}/community/gameMallGate.asp")).count(), 4);

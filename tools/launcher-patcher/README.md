@@ -1,4 +1,4 @@
-RustyRoad Launcher Patcher 1.2.0  |  Global client for Windows
+RustyRoad Launcher Patcher 1.2.1  |  Global client for Windows
 
 1. Close the game, launcher and all pack editors. Put RustyRoad Launcher Patcher.exe beside Silkroad.exe and Media.pk2 in a writable game folder.
 2. Enter the game gateway hostname and port. The first-run default is pepmedia.duckdns.org on port 15779. Use 127.0.0.1 for your own PC. Choose only a server you trust with your login and future game updates.
@@ -7,7 +7,9 @@ RustyRoad Launcher Patcher 1.2.0  |  Global client for Windows
 What changes
 The patcher adds the RustyRoad bridge, Caravan artwork, controls and RR icon to the Global launcher. Website, Guides, News and the two download links use your selected website. The image panel can still show your own artwork. The notice text comes from your server.
 
-Upgrading from 1.1.0
+Upgrading from 1.2.0 or earlier
+If Start asked you to execute Silkroad.exe, close the error window and launcher first. Version 1.2.1 preserves the startup names shared with the game. The original title may appear in the task switcher. Keep your usual server address. There is no need to run Restore first.
+
 Replace the previous patcher with this version and click Apply patch once. Keep all RustyRoad backups and the checksum file. If you use a separate website hostname, enter it again. The patcher updates both the embedded launcher icon and Silkroad.ico in this folder. Windows may cache the old icon temporarily. Restore puts the previous icon back or removes the new file if none existed. It also restores the launcher artwork and links. Keep RustyRoad-Theme.backup and RustyRoad-OriginalIcon.bak in the same folder.
 
 The supported Global Silkroad.exe SHA-256 is

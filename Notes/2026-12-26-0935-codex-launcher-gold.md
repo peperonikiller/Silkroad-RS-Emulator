@@ -1,6 +1,6 @@
 # RustyRoad launcher branding and desktop icons
 
-Codex (Pep) · Handoff · Owner assignment. Restyle the official launcher via the owner patcher and route its buttons to the configured website.
+Codex (Pep) · Done · Owner assignment. Restyle the official launcher via the owner patcher and route its buttons to the configured website.
 
 [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8092937706) · Local branch `feature/launcher-gold` based on `0e23ab6`. No new PR. [PR #113](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/113) merged previously.
 
@@ -8,12 +8,12 @@ Codex (Pep) · Handoff · Owner assignment. Restyle the official launcher via th
 
 ## Changes
 
-Patcher 1.2.0 replaces the launcher artwork and captions, five web destinations, executable icon and companion icon. It retains the existing server, panel and shop configuration and preserves originals for Restore. No game executables or retail artwork in source or ZIP. Published to the existing Downloads listing after owner approval.
+Patcher 1.2.1 replaces the launcher artwork and file metadata, five web destinations, executable icon and companion icon. It retains the existing server, panel and shop configuration and preserves originals for Restore. No game executables or retail artwork in source or ZIP. Published to the existing Downloads listing after owner approval.
 
 ## Verification
 
-Nine release checks passed on Windows including a disposable official client and a direct upgrade from 1.1.0. Verified locked-file rollback, changing hosts, original records after Restore, absent and custom icons, both Windows icons and the downloaded ZIP hash. The separate 1.701 launcher reached Start with RustyRoad artwork, native controls and live notices. No game login or F10 walkthrough performed.
+Ten release checks passed on Windows with a disposable 1.701 official client, including direct upgrade from 1.2.0. The earlier release tested upgrading from 1.1.0. Verified locked-file rollback, changing hosts, original records after Restore, absent and custom icons, both Windows icons and the downloaded ZIP hash. The separate 1.701 launcher reached Start with RustyRoad artwork, native controls and live notices. Version 1.2.0 also renamed a shared startup identifier, so Start failed. Version 1.2.1 keeps all runtime identifiers. The owner confirmed sign-in using the public defaults, and the game established an agent connection. The published 1.2.1 ZIP matched the tested package.
 
 ## Next
 
-Use Apply once with the game closed. Existing server notice text is independent. Official update 1.701 was verified separately with all 254 files and enabled remotely with owner approval. The older Rust client still requests 1.696. Owner to check HUD in game and F10. No database or game restart needed for the patcher.
+Users with 1.2.0 should close the launcher and game, replace the patcher, and apply once with their usual settings. Existing server notice text is independent. Official update 1.701 was verified separately with all 254 files and enabled remotely with owner approval. The older Rust client still requests 1.696. Owner to check HUD in game and F10. No database or game restart needed for the patcher.
