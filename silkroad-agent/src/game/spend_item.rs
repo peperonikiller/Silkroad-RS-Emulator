@@ -19,6 +19,11 @@ pub(crate) struct Spend {
 }
 
 impl Spend {
+    pub(crate) fn stored_crest(slot: i16, reference: i32, amount: i16) -> Option<Self> {
+        ((17..253).contains(&slot) && (9268..=9271).contains(&reference) && amount > 0)
+            .then_some(Self { slot: slot as u8, reference: reference as u32, amount: amount as u16 })
+    }
+
     /// The first matching item in the bag. Worn items never match.
     pub(crate) fn find(inventory: &PlayerInventory, wanted: impl Fn(&RefItemData) -> bool) -> Option<Self> {
         inventory

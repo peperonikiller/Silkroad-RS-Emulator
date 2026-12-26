@@ -378,6 +378,21 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(apply(&mut tx, 2, 1, &notice).await?, Err(DENIED));
     assert_eq!(apply(&mut tx, 3, 2, &notice).await?, Err(DENIED), "not their guild");
     assert_eq!(apply(&mut tx, 3, 1, &notice).await?, Ok(vec![1]));
+    // Guildless, stale and zero awards must not enter either balance.
+    assert_eq!(apply(&mut tx, 9, 1, &Change::Hunt(5)).await?, Err(DENIED));
+    assert_eq!(apply(&mut tx, 2, 2, &Change::Hunt(5)).await?, Err(DENIED));
+    assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(0)).await?, Err(NOT_DONE));
+    sqlx::query("SAVEPOINT hunting").execute(&mut *tx).await?;
+    for earned in [1, 7] {
+        assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(earned)).await?, Ok(vec![1]));
+    }
+    let totals = "SELECT g.points, m.contribution, c.sp FROM local_guild g JOIN local_guild_member m
+                  ON g.id=m.guild_id JOIN characters c ON c.id=m.character_id WHERE c.id=2";
+    assert_eq!(sqlx::query_as::<_, (i32,i32,i32)>(totals).fetch_one(&mut *tx).await?, (8, 8, 6000));
+    sqlx::query("UPDATE local_guild SET points = 999999999 WHERE id=1").execute(&mut *tx).await?;
+    assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(7)).await?, Ok(vec![1]));
+    assert_eq!(sqlx::query_as::<_, (i32,i32,i32)>(totals).fetch_one(&mut *tx).await?, (MAX_POINTS, 9, 6000));
+    sqlx::query("ROLLBACK TO hunting").execute(&mut *tx).await?;
     let give = Change::Contribute { amount: 5_500, left: 500 };
     assert_eq!(apply(&mut tx, 2, 1, &give).await?, Ok(vec![1]));
 

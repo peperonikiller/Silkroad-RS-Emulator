@@ -1,6 +1,8 @@
 //! Rain and snow (`3809`). See docs/systems/weather.md.
 use super::recovery::Recovery;
 use crate::comp::{net::Client, player::Player, pos::Position};
+use crate::input::PlayerInputEvent;
+use silkroad_protocol::character::FinishLoading;
 use bevy::{prelude::*, time::common_conditions::on_timer};
 use pk2_sync::sync::readonly::Pk2;
 use silkroad_game_base::SpawningState;
@@ -82,9 +84,14 @@ fn sky(climate: Option<Climate>, now: i64) -> (WeatherType, u8) {
 
 /// Says it again after every loading screen, because the client starts anew there.
 fn announce(
+    mut loaded: MessageReader<PlayerInputEvent<FinishLoading>>,
     players: Query<(Entity, &Client, &Player, &Position, Has<Recovery>)>,
     mut told: Local<HashMap<Entity, (WeatherType, u8)>>,
 ) {
+    // A short teleport can begin and finish between consecutive weather polls.
+    for event in loaded.read() {
+        told.remove(&event.player);
+    }
     let climates = CLIMATES.get();
     let now = chrono::Utc::now().timestamp();
     let mut seen = HashMap::with_capacity(told.len());
@@ -104,7 +111,9 @@ fn announce(
 
 pub(super) fn install(app: &mut App) {
     let enabled = |config: Res<crate::config::GameConfig>| config.systems.weather;
-    app.add_systems(Update, announce.run_if(enabled).run_if(on_timer(Duration::from_secs(1))));
+    app.add_systems(Update, announce.run_if(enabled).run_if(
+        on_timer(Duration::from_secs(1)).or_eager(on_message::<PlayerInputEvent<FinishLoading>>),
+    ));
 }
 
 #[cfg(test)]

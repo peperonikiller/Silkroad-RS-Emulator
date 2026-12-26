@@ -40,7 +40,7 @@ fn left(draft: &Draft) -> u16 {
 fn a_scroll_raises_its_own_kind_until_it_ends() {
     let item = made(1, BOOSTER, [3600, 2, 100, 0], 0, 0);
     let boosts = effects(item.reference, |_| None, NOW);
-    assert_eq!(boosts, [Boost { kind: Kind::SkillExperience, item: 1, percent: 100, until: NOW + 3_600_000 }]);
+    assert_eq!(boosts, [Boost { budget:Default::default(),kind: Kind::SkillExperience, item: 1, percent: 100, refills: 0, until: NOW + 3_600_000 }]);
     let mut boosters = Boosters::default();
     boosters.start(boosts);
     assert_eq!(boosters.raise(Kind::SkillExperience, 150, NOW), 300);
@@ -61,8 +61,9 @@ fn the_item_data_names_the_effect() {
     assert_eq!(kinds(2, EFFECT, [60, letters(b"peru"), 30, 1], none), [(exp, 2, 30)]);
     assert_eq!(kinds(3, EFFECT, [60, letters(b"psru"), 30, 1], none), [(skill, 3, 30)]);
     assert_eq!(kinds(4, EFFECT, [60, letters(b"seru"), 30, 1], none), [(skill, 4, 30)]);
-    // The berserk scrolls, an unknown kind, and values that say nothing.
-    assert!(kinds(5, EFFECT, [60, letters(b"\0pht"), 5, 0], none).is_empty());
+    // The berserk scrolls hold seconds.
+    assert_eq!(kinds(5, EFFECT, [60, letters(b"\0pht"), 5, 0], none), [(Kind::Berserk, 5, 5)]);
+    // An unknown kind, and values that say nothing.
     assert!(kinds(6, BOOSTER, [60, 4, 50, 0], none).is_empty());
     assert!(kinds(7, BOOSTER, [0, 1, 50, 0], none).is_empty());
     assert!(kinds(8, BOOSTER, [60, 1, -1, 0], none).is_empty());
@@ -203,7 +204,7 @@ fn only_kills_give_more() {
         .add_systems(Update, receive_experience);
     let mut boosters = Boosters::default();
     let until = current_unix_ms() + 60_000;
-    boosters.start(vec![Boost { kind: Kind::SkillExperience, item: 1, percent: 100, until }]);
+    boosters.start(vec![Boost { budget:Default::default(),kind: Kind::SkillExperience, item: 1, percent: 100, refills: 0, until }]);
     let of = |entity| EntityReference(entity, GameEntity { unique_id: 1, ref_id: 1 });
     let monster = app.world_mut().spawn_empty().id();
     let player =
@@ -235,18 +236,26 @@ fn every_scroll_of_the_client_data_is_understood() {
             .count()
     };
     assert_eq!((count(BOOSTER, true), count(BOOSTER, false)), (66, 0));
-    // The other four prolong berserk.
-    assert_eq!((count(EFFECT, true), count(EFFECT, false)), (26, 4));
+    assert_eq!((count(EFFECT, true), count(EFFECT, false)), (30, 0));
     for (package, parts) in PACKAGES {
         let item = find(package).unwrap();
         assert!(item.common.type_id == PACKAGE && item.common.service);
         let boosts = effects(item, find, NOW);
         assert_eq!(boosts.iter().map(|b| b.item).collect::<Vec<_>>(), parts);
-        assert_eq!(boosts.iter().map(|b| b.kind).collect::<Vec<_>>(), [Kind::Experience, Kind::SkillExperience]);
+        let kinds: &[Kind] = if parts.len() == 1 { &[Kind::Berserk] } else { &[Kind::Experience, Kind::SkillExperience] };
+        assert_eq!(boosts.iter().map(|b| b.kind).collect::<Vec<_>>(), kinds);
         assert!(boosts.iter().all(|b| b.until == NOW + item.params[0] as i64 * 1000));
-        // The icon shows only with this flag (00E04C06).
-        assert!(parts.iter().all(|&part| find(part).unwrap().params[3] == 1));
+        // The icon shows only with this flag (00E04C06). The longer berserk has none.
+        let flag = if parts.len() == 1 { -1 } else { 1 };
+        assert!(parts.iter().all(|&part| find(part).unwrap().params[3] == flag), "{package}");
     }
+    let seconds = |package| effects(find(package).unwrap(), find, NOW)[0].percent;
+    assert_eq!([23448, 23449, 23450, 23451].map(seconds), [5, 8, 11, 14]);
+    assert!(items.iter().flat_map(|item| effects(item, find, NOW)).all(|b| (b.refills == 1) == b.package().is_some()
+        || find(b.item).unwrap().common.type_id == EFFECT));
+    let potion = find(REFILL).unwrap();
+    assert!(potion.common.type_id == TypeId(3, 3, 1, 8));
+    assert_eq!((potion.params[0], potion.params[1]), (5, 1_200_000));
     let span = |id| find(id).map(|item| (item.required_level.map(|l| l.get()), item.equip_requirements.up_to.map(|l| l.get())));
     assert_eq!(span(41359), Some((Some(1), Some(49))));
     assert_eq!(span(41360), Some((Some(50), Some(100))));
@@ -260,21 +269,111 @@ async fn the_database_keeps_a_running_scroll() -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::raw_sql(
         "CREATE TEMP TABLE character_boosters(character_id int, kind smallint, item_ref_id int, percent int,
-         expires_at_ms bigint, PRIMARY KEY(character_id, kind))",
+         expires_at_ms bigint, refills smallint, ticket_day bigint default 0,ticket_spent bigint default 0,ticket_carry bigint default 0,ticket_hit bigint default 0, PRIMARY KEY(character_id, kind))",
     )
     .execute(&mut *tx)
     .await?;
-    let boost = |kind, item, until| Boost { kind, item, percent: 100, until };
+    let boost = |kind, item, until| Boost { budget:Default::default(),kind, item, percent: 100, refills: 0, until };
     let first = boost(Kind::Experience, 1, NOW + 1000);
     assert!(first.write(&mut tx, 1, NOW).await?);
     assert!(!boost(Kind::Experience, 2, NOW + 9000).write(&mut tx, 1, NOW).await?, "it still runs");
     assert!(boost(Kind::SkillExperience, 3, NOW + 9000).write(&mut tx, 1, NOW).await?);
     assert!(boost(Kind::Experience, 1, NOW + 9000).write(&mut tx, 2, NOW).await?);
-    let query = "SELECT kind, item_ref_id, percent, expires_at_ms FROM character_boosters WHERE character_id = 1 AND kind = 1";
+    let query = "SELECT kind, item_ref_id, percent, refills, expires_at_ms, ticket_day,ticket_spent,ticket_carry,ticket_hit FROM character_boosters WHERE character_id = 1 AND kind = 1";
     let row = sqlx::query_as(query).fetch_one(&mut *tx).await?;
     assert_eq!(Boost::stored(row), Some(first));
     let later = boost(Kind::Experience, 2, NOW + 9000);
     assert!(later.write(&mut tx, 1, NOW + 1000).await?, "it is over");
     assert_eq!(Boost::stored(sqlx::query_as(query).fetch_one(&mut *tx).await?), Some(later));
+    // The potion of the energy of life is there once, and only while the package runs.
+    let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 1000 };
+    assert!(!write_refill(&mut tx, 1, NOW).await?, "no package");
+    assert!(energy.write(&mut tx, 1, NOW).await?);
+    assert!(!write_refill(&mut tx, 1, NOW + 1000).await?, "it is over");
+    assert!(!write_refill(&mut tx, 2, NOW).await?, "somebody else");
+    assert!(write_refill(&mut tx, 1, NOW).await?);
+    assert!(!write_refill(&mut tx, 1, NOW).await?, "taken");
     tx.rollback().await
+}
+
+#[test]
+fn the_energy_of_life_lends_one_potion() {
+    let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 1000 };
+    let mut running = Boosters::default();
+    let ask = |running: &Boosters, package, item, points, now| refill(running, &UseLentItem { package, item }, points, now);
+    assert_eq!(ask(&running, 23448, REFILL, 0, NOW), Err(codes::INVALID_ITEM), "nothing runs");
+    running.start(vec![energy]);
+    assert_eq!(ask(&running, 23448, REFILL, 4, NOW), Ok(Progress::Berserk { from: 4, lent: true }));
+    for (package, item, points, now, code) in [
+        (23449, REFILL, 0, NOW, codes::INVALID_ITEM),
+        (23448, 23442, 0, NOW, codes::INVALID_ITEM),
+        (23448, REFILL, 0, NOW + 1000, codes::INVALID_ITEM),
+        (23448, REFILL, 5, NOW, codes::NOT_NOW),
+    ] {
+        assert_eq!(ask(&running, package, item, points, now), Err(code));
+    }
+    running.spend_refill();
+    assert_eq!(ask(&running, 23448, REFILL, 0, NOW), Err(codes::NOT_NOW));
+    assert_eq!(running.longer_berserk(NOW).as_secs(), 5, "the longer berserk stays");
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn the_client_hears_of_the_package_and_its_potion() {
+    let effect = crate::world::packed_test_items().find_id(23442).unwrap();
+    let (connection, peer) = skrillax_server::Connection::detached();
+    let client = Client(connection);
+    let energy = Boost { budget:Default::default(),kind: Kind::Berserk, item: 23442, percent: 5, refills: 1, until: NOW + 60_000 };
+    show(&energy, effect, NOW, &client);
+    let gone = LentItemEnded { package: 23448, item: REFILL };
+    assert_eq!(peer.sent().unwrap().as_packet::<LentItemEnded>(), Some(&gone));
+    let entry = LentItem { package: 23448, seconds: 60, item: REFILL, uses: 1 };
+    assert_eq!(peer.sent().unwrap().as_packet::<LentItem>(), Some(&entry));
+    let letters = 0x0070_6874;
+    let started = ItemEffectStarted { job: 0, item: 23442, effect: letters, value: 5, seconds: 60 };
+    assert_eq!(peer.sent().unwrap().as_packet::<ItemEffectStarted>(), Some(&started));
+    show(&energy, effect, NOW + 60_000, &client);
+    assert_eq!(peer.sent().unwrap().as_packet::<LentItemEnded>(), Some(&gone));
+    let ended = ItemEffectEnded { job: 0, item: 23442, effect: letters };
+    assert_eq!(peer.sent().unwrap().as_packet::<ItemEffectEnded>(), Some(&ended));
+    assert!(peer.sent().is_none());
+}
+
+#[test]
+fn berserk_lasts_longer_only_while_the_effect_runs() {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::comp::status::ActiveStatusEffects;
+    use crate::persistence::ProgressionWrites;
+    use silkroad_protocol::world::BerserkRequest;
+    use std::time::Duration;
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<crate::event::EntityDeath>()
+        .add_message::<PlayerInputEvent<BerserkRequest>>()
+        .add_systems(Update, crate::game::hwan::update);
+    let now = current_unix_ms();
+    let boost = |until| Boost { budget:Default::default(),kind: Kind::Berserk, item: 23445, percent: 14, refills: 1, until };
+    for (index, (until, seconds)) in [(None, 60), (Some(now + 3_600_000), 74), (Some(now - 1), 60)].into_iter().enumerate() {
+        let (player, _peer) = crate::chat::fixture::join(&mut app, index as u32 + 1, &format!("Rage{index}"));
+        let mut running = Boosters::default();
+        running.start(until.map(boost).into_iter().collect());
+        app.world_mut().entity_mut(player).insert((
+            (Health::new(100), ActiveStatusEffects::default(), MovementState::default_player()),
+            (Agent::default(), Leveled::new(95, 95), running, GameEntity { unique_id: index as u32 + 1, ref_id: 1907 }),
+        ));
+        app.world_mut().get_mut::<Player>(player).unwrap().character.berserk_points = 5;
+        app.world_mut().write_message(PlayerInputEvent::new(player, BerserkRequest(1)));
+        app.update();
+        let started = app.world().resource::<Time>().elapsed();
+        let end = app.world().get::<ActiveStatusEffects>(player).unwrap().frenzy_until;
+        assert_eq!(end, Some(started + Duration::from_secs(seconds)), "{until:?}");
+    }
 }

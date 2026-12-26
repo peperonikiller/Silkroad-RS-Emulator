@@ -298,13 +298,22 @@ pub(crate) fn handle_gm_commands(
     mut item_spawn: MessageWriter<SpawnDrop>,
     mut monster_spawn: MessageWriter<SpawnMonster>,
     mut reader: MessageReader<PlayerInputEvent<GmCommand>>,
+    selected: Query<(&crate::game::target::Target, &Visibility)>,
+    mobs: Query<&SpawnedBy, With<crate::comp::monster::Monster>>,
+    blocked: Query<(),Or<(With<crate::agent::state::Dead>,With<crate::game::recovery::Recovery>,With<crate::game::jobs::Career>)>>,
+    pets: Query<&crate::game::companions::PetKeeper>,
+    lookup: Option<Res<EntityLookup>>,
+    nav: Option<Res<crate::ext::Navmesh>>,
+    settings: Option<Res<crate::config::GameConfig>>,
+    time: Res<Time>,
+    mut limit: Local<Option<Throttle>>,
 ) {
     for event in reader.read() {
         let Ok((entity, client, position, player, invincible, invisible)) = query.get(event.player) else {
             continue;
         };
         let command_id = event.input.command_id();
-        if !matches!(command_id, 6 | 7 | 14 | 15) || !player.user.permissions.can_execute(command_id as i16) {
+        if !matches!(command_id, 1 | 2 | 4 | 6 | 7 | 8 | 14 | 15 | 20 | 72) || !player.user.permissions.can_execute(command_id as i16) {
             warn!(user_id = player.user.id, command_id, "Rejected GM command: unauthorized or unsupported");
             client.send(GmResponse::success_message(format!(
                 "Command {} not authorized or not supported.",
@@ -312,9 +321,61 @@ pub(crate) fn handle_gm_commands(
             )));
             continue;
         }
+        if !limit.get_or_insert_with(||Throttle::new(6,Duration::from_secs(1))).allow(player.user.id,time.elapsed()) {
+            client.send(GmResponse::success_message("Slow down.".into()));
+            continue;
+        }
         info!(user_id = player.user.id, command_id, "Authorized staff command");
 
         match &event.input {
+            GmCommand::Ping => client.send(GmResponse::success_message("Pong".into())),
+            GmCommand::WorldStatus => client.send(GmResponse::success_message(format!(
+                "{} players in world", query.iter().count()
+            ))),
+            GmCommand::FindUser { .. } | GmCommand::MoveToUser { .. } | GmCommand::GoTown => {
+                let destination = match &event.input {
+                    GmCommand::GoTown => nav.as_ref().and_then(|mesh| crate::game::recovery::player_return_point(
+                        player.character.race, player.return_teleport_id, mesh,
+                    )).map(|p|p.position()),
+                    GmCommand::FindUser { name } | GmCommand::MoveToUser { name } => {
+                        lookup.as_ref().and_then(|l| l.get_entity_for_name(name))
+                            .and_then(|other|query.get(other).ok()).map(|(_,_,p,_,_,_)| p.position())
+                    },
+                    _ => None,
+                };
+                let Some(dest) = destination else {
+                    client.send(GmResponse::success_message("Destination unavailable.".into()));
+                    continue;
+                };
+                let local = dest.to_local();
+                if matches!(&event.input,GmCommand::FindUser{..}) {
+                    client.send(GmResponse::success_message(format!("Region {} local X {:.1} Y {:.1} Z {:.1}",
+                        local.0.id(),local.1.x,local.1.z,local.1.y)));
+                    continue;
+                }
+                if position.location().region().is_dungeon() || local.0.is_dungeon() ||
+                    settings.as_ref().is_none_or(|s|s.disabled_regions.contains(&local.0.id())) ||
+                    blocked.get(entity).is_ok() || pets.get(entity).is_ok_and(|k|k.has_cargo()) {
+                    client.send(GmResponse::success_message("Cannot move from here or with cargo.".into()));
+                    continue;
+                }
+                commands.entity(entity).queue(move |mut e: EntityWorldMut| {
+                    if let Some(mut pos)=e.get_mut::<Position>() { pos.move_to(dest); }
+                });
+                client.send(GmResponse::success_message("Moving.".into()));
+            },
+            GmCommand::KillMonster { unique_id, unknown } => {
+                let target = selected.get(entity).ok().and_then(|(target,view)| {
+                    view.entities_in_radius.iter().find(|r|r.0==target.entity() && r.1.unique_id==*unique_id)
+                }).map(|r|r.0);
+                if let Some(mob) = target.filter(|_| *unknown<=100 || *unknown==255)
+                    .filter(|t| matches!(mobs.get(*t),Ok(SpawnedBy::Player(owner)) if *owner==entity)) {
+                    commands.entity(mob).try_insert(crate::comp::Despawn::despawn_after_seconds(0));
+                    client.send(GmResponse::success_message("Removed summoned monster without rewards.".into()));
+                } else {
+                    client.send(GmResponse::success_message("Select your own visible test monster.".into()));
+                }
+            },
             GmCommand::SpawnMonster { ref_id, amount, rarity } => {
                 let valid = WorldData::characters().find_id(*ref_id).is_some_and(|entry| {
                     entry.common.service
@@ -356,7 +417,12 @@ pub(crate) fn handle_gm_commands(
                     continue;
                 };
                 let object_type = ObjectType::from_type_id(&item.common.type_id);
+                let mut count = 1u16;
                 let item_type = if matches!(object_type, Some(ObjectType::Item(ObjectItem::Equippable(_)))) {
+                    if *upgrade > 15 {
+                        client.send(GmResponse::success_message("Maximum test enhancement is +15.".into()));
+                        continue;
+                    }
                     ItemTypeData::Equipment {
                         upgrade_level: *upgrade,
                         durability: None,
@@ -369,7 +435,9 @@ pub(crate) fn handle_gm_commands(
                 ) {
                     ItemTypeData::Gold { amount: 1 }
                 } else if matches!(object_type, Some(ObjectType::Item(ObjectItem::Consumable(_)))) {
-                    ItemTypeData::Consumable { amount: 1 }
+                    // The last byte of 7010/7 is a stack size for consumables.
+                    count = u16::from((*upgrade).max(1)).min(item.max_stack_size.clamp(1, i16::MAX as u16));
+                    ItemTypeData::Consumable { amount: count }
                 } else {
                     warn!(user_id = player.user.id, ref_id, "MakeItem rejected: unsupported item type");
                     client.send(GmResponse::success_message(format!(
@@ -390,7 +458,7 @@ pub(crate) fn handle_gm_commands(
                     position,
                     None,
                 ));
-                client.send(GmResponse::success_message(format!("Dropped 1 of {}", item.common.id)));
+                client.send(GmResponse::success_message(format!("Dropped {count} of {}", item.common.id)));
             },
             GmCommand::Invincible => {
                 let text = if invincible.is_some_and(Invincible::gm_invincible) {

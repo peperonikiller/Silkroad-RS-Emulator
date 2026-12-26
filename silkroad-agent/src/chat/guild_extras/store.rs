@@ -13,6 +13,8 @@ pub(super) enum Change {
     Title { member: i32, title: String },
     /// `left` is what the player keeps, as in every other save of skill points.
     Contribute { amount: i32, left: i32 },
+    /// Server-only. Never write or reserve the hunter's personal SP.
+    Hunt(i32),
     /// The guild of `actor` asked and the master of this guild accepted.
     Ally { master: i32, guild: i32 },
     LeaveAlliance,
@@ -137,8 +139,13 @@ pub(super) async fn apply(
                 return Ok(Err(NO_MEMBER));
             }
         },
-        Change::Contribute { amount, left } => {
-            if seat.points > MAX_POINTS - amount {
+        Change::Hunt(amount) | Change::Contribute { amount, .. } => {
+            let room = MAX_POINTS.saturating_sub(seat.points);
+            let amount = match change {
+                Change::Hunt(_) => (*amount).min(room),
+                _ => *amount,
+            };
+            if amount <= 0 || amount > room {
                 return Ok(Err(NOT_DONE));
             }
             sqlx::query("UPDATE local_guild SET points = points + $1 WHERE id = $2")
@@ -154,6 +161,9 @@ pub(super) async fn apply(
             .bind(actor)
             .execute(&mut *db)
             .await?;
+            let Change::Contribute { left, .. } = change else {
+                return Ok(Ok(vec![guild]));
+            };
             let paid = sqlx::query("UPDATE characters SET sp = $1 WHERE id = $2 AND deletion_end IS NULL")
                 .bind(left)
                 .bind(actor)

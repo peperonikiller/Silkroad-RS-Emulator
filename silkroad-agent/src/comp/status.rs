@@ -286,6 +286,7 @@ impl ActiveStatusEffects {
             mods.phy_def_flat += buff.mods.phy_def_flat;
             mods.mag_def_flat += buff.mods.mag_def_flat;
             mods.hit_rate_flat += buff.mods.hit_rate_flat;
+            mods.hit_rate_pct += buff.mods.hit_rate_pct;
             mods.parry_rate_flat += buff.mods.parry_rate_flat;
             mods.parry_rate_pct += buff.mods.parry_rate_pct;
             mods.crit_flat += buff.mods.crit_flat;

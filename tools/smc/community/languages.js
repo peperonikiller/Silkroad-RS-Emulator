@@ -1,0 +1,304 @@
+"use strict";
+// Rows follow the launcher's locale order. Only trusted labels are translated.
+// Leave messages, handles, catalog names and input values in their original form.
+const roadLanguage=(()=>{
+    const keys=["en","tr","de","es","ar"],choice=document.getElementById("language");
+    const words=new Map(`Home|Ana sayfa|Startseite|Inicio|الرئيسية
+Moderation|Moderasyon|Moderation|Moderación|الإشراف
+Archive|Arşiv|Archiv|Archivo|الأرشيف
+Trash|Çöp kutusu|Papierkorb|Papelera|سلة المحذوفات
+History|Geçmiş|Verlauf|Historial|السجل
+Move to trash|Çöpe taşı|In den Papierkorb|Mover a la papelera|نقل إلى سلة المحذوفات
+Restore|Geri yükle|Wiederherstellen|Restaurar|استعادة
+Return to archive|Arşive geri al|Zurück ins Archiv|Devolver al archivo|إعادة إلى الأرشيف
+Pin|Sabitle|Anheften|Fijar|تثبيت
+Unpin|Sabitlemeyi kaldır|Loslösen|Desfijar|إلغاء التثبيت
+Edit|Düzenle|Bearbeiten|Editar|تعديل
+Cancel|İptal|Abbrechen|Cancelar|إلغاء
+Save changes|Değişiklikleri kaydet|Änderungen speichern|Guardar cambios|حفظ التغييرات
+Topic|Konu|Thema|Tema|موضوع
+Reply|Yanıt|Antwort|Respuesta|رد
+View discussion|Tartışmayı görüntüle|Diskussion ansehen|Ver discusión|عرض النقاش
+View content|İçeriği göster|Inhalt ansehen|Ver contenido|عرض المحتوى
+Nothing here yet.|Henüz bir şey yok.|Noch keine Einträge.|Todavía no hay nada.|لا يوجد شيء هنا بعد.
+Deletes {0}|Silinme {0}|Löschung am {0}|Se elimina el {0}|الحذف في {0}
+Archived {0}|Arşivlendi {0}|Archiviert am {0}|Archivado el {0}|أُرشف في {0}
+Edited by staff {0}|Ekip tarafından düzenlendi {0}|Vom Team bearbeitet am {0}|Editado por el equipo el {0}|عدّله المشرفون في {0}
+The parent topic is archived.|Ana konu arşivde.|Das Thema ist archiviert.|El tema está archivado.|الموضوع الأصلي مؤرشف.
+Archived posts are visible only to admins and kept until restored or moved to trash.|Arşivlenen gönderileri sadece yöneticiler görür. Geri yüklenene veya çöpe taşınana kadar saklanırlar.|Nur Admins sehen archivierte Beiträge. Sie bleiben bis zur Wiederherstellung oder zum Verschieben in den Papierkorb erhalten.|Solo los administradores ven las publicaciones archivadas. Se conservan hasta que se restauren o se muevan a la papelera.|لا يرى المنشورات المؤرشفة إلا المسؤولون. تبقى حتى استعادتها أو نقلها إلى سلة المحذوفات.
+Trash is permanently deleted after 72 hours. Restoring an archived post returns it to the archive.|Çöp kutusundaki gönderiler 72 saat sonra kalıcı olarak silinir. Arşivden gelen gönderiler arşive geri yüklenir.|Nach 72 Stunden werden Beiträge endgültig gelöscht. Archivierte Beiträge werden im Archiv wiederhergestellt.|La eliminación es definitiva tras 72 horas. Al restaurar una publicación archivada se devuelve al archivo.|تُحذف العناصر نهائيًا بعد 72 ساعة. تعود المنشورات المؤرشفة إلى الأرشيف عند استعادتها.
+Move this topic and all replies to trash? They will be permanently deleted in 72 hours.|Konu ve tüm yanıtlar çöpe taşınsın mı? 72 saat sonra kalıcı olarak silinecekler.|Thema mit allen Antworten in den Papierkorb verschieben? Nach 72 Stunden werden sie endgültig gelöscht.|¿Mover el tema y todas las respuestas a la papelera? Se eliminarán definitivamente en 72 horas.|هل تريد نقل الموضوع وكل الردود إلى سلة المحذوفات؟ ستُحذف نهائيًا بعد 72 ساعة.
+Move this reply to trash? It will be permanently deleted in 72 hours.|Yanıt çöpe taşınsın mı? 72 saat sonra kalıcı olarak silinecek.|Antwort in den Papierkorb verschieben? Sie wird nach 72 Stunden endgültig gelöscht.|¿Mover la respuesta a la papelera? Se eliminará definitivamente en 72 horas.|هل تريد نقل الرد إلى سلة المحذوفات؟ سيُحذف نهائيًا بعد 72 ساعة.
+Archive this post? Only admins will be able to see it.|Gönderi arşivlensin mi? Sadece yöneticiler görebilir.|Beitrag archivieren? Nur Admins können ihn dann sehen.|¿Archivar la publicación? Solo los administradores podrán verla.|هل تريد أرشفة المنشور؟ لن يراه إلا المسؤولون.
+Restore this post?|Gönderi geri yüklensin mi?|Beitrag wiederherstellen?|¿Restaurar esta publicación?|هل تريد استعادة المنشور؟
+Apply this moderation action?|Moderasyon işlemi uygulansın mı?|Aktion durchführen?|¿Aplicar esta acción de moderación?|هل تريد تطبيق إجراء الإشراف؟
+Administrator required.|Yönetici izni gerekli.|Adminrechte erforderlich.|Se requiere ser administrador.|صلاحيات المسؤول مطلوبة.
+This post changed or expired. Refresh and try again.|Gönderi değişti veya süresi doldu. Sayfayı yenile.|Der Beitrag wurde geändert oder ist abgelaufen. Bitte neu laden.|La publicación cambió o caducó. Actualiza la página.|تغيّر المنشور أو انتهت مهلته. حدّث الصفحة وحاول مجددًا.
+Post unavailable.|Gönderi bulunamadı.|Beitrag nicht verfügbar.|Publicación no disponible.|المنشور غير متاح.
+Restore the topic first.|Önce konuyu geri yükle.|Zuerst das Thema wiederherstellen.|Restaura primero el tema.|استعد الموضوع أولًا.
+Forum|Forum|Forum|Foro|المنتدى
+Leaderboards|Sıralamalar|Ranglisten|Clasificaciones|الترتيب
+Server stats|Sunucu durumu|Serverdaten|Estadísticas|إحصاءات الخادم
+Item Mall|Mağaza|Shop|Tienda|المتجر
+Downloads|İndirmeler|Downloads|Descargas|التنزيلات
+Language|Dil|Sprache|Idioma|اللغة
+Account|Hesap|Konto|Cuenta|الحساب
+Sign in|Giriş yap|Anmelden|Iniciar sesión|تسجيل الدخول
+Sign out|Çıkış yap|Abmelden|Cerrar sesión|تسجيل الخروج
+Join now|Katıl|Registrieren|Únete|انضم الآن
+Admin portal|Yönetim paneli|Verwaltung|Administración|لوحة الإدارة
+Player help ↗|Oyuncu desteği ↗|Spielerhilfe ↗|Ayuda ↗|مساعدة اللاعبين ↗
+Welcome to Rusty|Rusty’ye hoş geldin|Willkommen bei Rusty|Te damos la bienvenida a Rusty|مرحبًا بك في Rusty
+Gather your party, escort a caravan across the desert, or take your chances in Pharaoh’s Tomb.|Grubunu kur, çölde bir kervana eşlik et veya Firavun’un Mezarı’nda şansını dene.|Trommle deine Gruppe zusammen, begleite eine Karawane durch die Wüste oder versuche dein Glück im Grab des Pharaos.|Reúne a tu grupo, escolta una caravana por el desierto o prueba suerte en la Tumba del Faraón.|اجمع فريقك ورافق قافلة عبر الصحراء أو جرّب حظك في مقبرة الفرعون.
+Create account|Hesap oluştur|Konto erstellen|Crear cuenta|إنشاء حساب
+Visit the forum|Foruma git|Zum Forum|Visitar el foro|زيارة المنتدى
+Rusty · Game server|Rusty · Oyun sunucusu|Rusty · Spielserver|Rusty · Servidor|Rusty · خادم اللعبة
+Players online|Çevrimiçi oyuncular|Spieler online|Jugadores en línea|اللاعبون المتصلون
+Characters|Karakterler|Charaktere|Personajes|الشخصيات
+Level cap|En yüksek seviye|Maximalstufe|Nivel máximo|أقصى مستوى
+Online|Çevrimiçi|Online|En línea|متصل
+Offline|Çevrimdışı|Offline|Desconectado|غير متصل
+News|Haberler|Neuigkeiten|Noticias|الأخبار
+Archive ↗|Arşiv ↗|Archiv ↗|Archivo ↗|الأرشيف ↗
+Read more|Devamını oku|Weiterlesen|Leer más|اقرأ المزيد
+comments|yorum|Kommentare|comentarios|تعليقات
+Latest discussions|Son tartışmalar|Neue Diskussionen|Últimos debates|أحدث النقاشات
+All topics ↗|Tüm konular ↗|Alle Themen ↗|Todos los temas ↗|كل المواضيع ↗
+Top players|En iyi oyuncular|Beste Spieler|Mejores jugadores|أفضل اللاعبين
+Leaderboards ↗|Sıralamalar ↗|Ranglisten ↗|Clasificaciones ↗|الترتيب ↗
+No entries yet.|Henüz kayıt yok.|Noch keine Einträge.|Aún no hay entradas.|لا توجد نتائج بعد.
+Server updates will appear here.|Sunucu haberleri burada görünecek.|Hier erscheinen Servermeldungen.|Aquí aparecerán las novedades del servidor.|ستظهر تحديثات الخادم هنا.
+No discussions here yet.|Henüz konu yok.|Noch keine Diskussionen.|Aún no hay debates.|لا توجد نقاشات بعد.
+Community forum|Topluluk forumu|Community-Forum|Foro de la comunidad|منتدى المجتمع
+Bug reports|Hata bildirimleri|Fehlerberichte|Informes de errores|تقارير الأخطاء
+Report a bug|Hata bildir|Fehler melden|Informar de un error|الإبلاغ عن خطأ
+Include the location, steps, expected result and what happened. Reports are public. Leave out private details.|Konumu, adımları, beklenen ve gerçekleşen sonucu yaz. Bildirimler herkese açıktır. Kişisel bilgi ekleme.|Beschreibe Ort, Schritte, erwartetes und tatsächliches Ergebnis. Berichte sind öffentlich. Lass private Angaben weg.|Indica lugar, pasos, resultado esperado y lo ocurrido. Los informes son públicos. Omite los datos privados.|اذكر الموقع والخطوات والنتيجة المتوقعة وما حدث. البلاغات علنية فلا تذكر بيانات خاصة.
+New topic|Yeni konu|Neues Thema|Nuevo tema|موضوع جديد
+Sign in to post|Yazmak için giriş yap|Zum Schreiben anmelden|Entra para publicar|سجّل الدخول للنشر
+All topics|Tüm konular|Alle Themen|Todos los temas|كل المواضيع
+General|Genel|Allgemein|General|عام
+Party finder|Grup bul|Gruppensuche|Buscar grupo|البحث عن فريق
+Marketplace|Pazar|Marktplatz|Mercado|السوق
+Help & guides|Yardım ve rehberler|Hilfe und Anleitungen|Ayuda y guías|المساعدة والأدلة
+Staff room|Ekip odası|Teambereich|Equipo|قسم المشرفين
+Publish news|Haber yayınla|Neuigkeit posten|Publicar noticia|نشر خبر
+Open|Açık|Offen|Abierto|مفتوح
+In Progress|Devam ediyor|In Bearbeitung|En curso|قيد العمل
+Fixed|Düzeltildi|Behoben|Corregido|تم الإصلاح
+Locked|Kilitli|Gesperrt|Bloqueado|مقفل
+Report status|Bildirim durumu|Fehlerstatus|Estado del informe|حالة البلاغ
+Update status|Durumu güncelle|Status aktualisieren|Actualizar estado|تحديث الحالة
+Closed|Kapalı|Geschlossen|Cerrado|مغلق
+Board|Bölüm|Bereich|Sección|القسم
+Topic title|Konu başlığı|Titel|Título|عنوان الموضوع
+Message|Mesaj|Nachricht|Mensaje|الرسالة
+Publish topic|Konuyu yayınla|Veröffentlichen|Publicar tema|نشر الموضوع
+Add reply|Yanıtla|Antworten|Responder|إضافة رد
+Sign in to reply|Yanıtlamak için giriş yap|Zum Antworten anmelden|Entra para responder|سجّل الدخول للرد
+This discussion is closed.|Bu konu kapalı.|Dieses Thema ist geschlossen.|Este debate está cerrado.|هذا النقاش مغلق.
+← Previous|← Önceki|← Zurück|← Anterior|السابق →
+Next →|Sonraki →|Weiter →|Siguiente →|← التالي
+Server statistics|Sunucu istatistikleri|Serverstatistik|Estadísticas del servidor|إحصاءات الخادم
+Rusty · Live status|Rusty · Anlık durum|Rusty · Live-Status|Rusty · En directo|Rusty · الحالة المباشرة
+Character levels|Karakter seviyeleri|Charakterstufen|Niveles de personajes|مستويات الشخصيات
+Origins|Kökenler|Herkunft|Origen|الأصول
+Chinese|Çinli|Chinesisch|China|صيني
+European|Avrupalı|Europäisch|Europa|أوروبي
+World details|Dünya bilgileri|Weltdaten|Detalles del mundo|تفاصيل العالم
+Guilds|Loncalar|Gilden|Gremios|النقابات
+Loaded regions|Yüklü bölgeler|Geladene Regionen|Regiones cargadas|المناطق المحمّلة
+XP rate|XP oranı|EP-Rate|Tasa de EXP|معدل الخبرة
+SP rate|SP oranı|SP-Rate|Tasa de SP|معدل نقاط المهارة
+Loot rate|Ganimet oranı|Beuterate|Tasa de botín|معدل الغنائم
+Logged out in 7 days|Son 7 günde çıkış yapanlar|Abmeldungen in 7 Tagen|Desconexiones en 7 días|تسجيلات الخروج خلال ٧ أيام
+Job levels|Meslek seviyeleri|Berufsstufen|Niveles de oficio|مستويات المهن
+Player profile|Oyuncu profili|Spielerprofil|Perfil del jugador|ملف اللاعب
+Post history|Gönderi geçmişi|Beitragsverlauf|Publicaciones|سجل المشاركات
+No public posts yet.|Henüz herkese açık gönderi yok.|Noch keine öffentlichen Beiträge.|Aún no hay publicaciones públicas.|لا توجد مشاركات عامة بعد.
+My characters|Karakterlerim|Meine Charaktere|Mis personajes|شخصياتي
+Welcome back|Tekrar hoş geldin|Willkommen zurück|Te damos la bienvenida de nuevo|مرحبًا بعودتك
+Email address|E-posta adresi|E-Mail-Adresse|Correo electrónico|البريد الإلكتروني
+Password|Şifre|Passwort|Contraseña|كلمة المرور
+Current password|Mevcut şifre|Aktuelles Passwort|Contraseña actual|كلمة المرور الحالية
+Remember me for 30 days|Beni 30 gün hatırla|30 Tage angemeldet bleiben|Recordarme durante 30 días|تذكرني لمدة ٣٠ يومًا
+Forgot password?|Şifreni mi unuttun?|Passwort vergessen?|¿Olvidaste la contraseña?|نسيت كلمة المرور؟
+Link an existing game account|Mevcut oyun hesabını bağla|Bestehendes Spielkonto verknüpfen|Vincular una cuenta de juego existente|ربط حساب لعبة موجود
+One account. Two ways in.|Tek hesap. İki giriş yolu.|Ein Konto. Zwei Zugänge.|Una cuenta. Dos formas de entrar.|حساب واحد وطريقتان للدخول.
+Use your email here and your game login in the client. Both share one password.|Burada e-postanla, oyunda kullanıcı adınla giriş yap. Şifren aynı.|Hier gilt deine E-Mail-Adresse, im Spiel dein Spielname. Das Passwort ist gleich.|Usa tu correo aquí y tu usuario en el juego. La contraseña es la misma.|استخدم بريدك هنا واسم الدخول في اللعبة. كلمة المرور واحدة.
+Game login|Oyun kullanıcı adı|Spielkennung|Usuario del juego|اسم الدخول للعبة
+Existing game login|Mevcut oyun kullanıcı adı|Bisherige Spielkennung|Usuario actual del juego|اسم الدخول الحالي للعبة
+3–16 letters, numbers or underscores.|3–16 harf, rakam veya alt çizgi.|3–16 Buchstaben, Zahlen oder Unterstriche.|3–16 letras, números o guiones bajos.|من ٣ إلى ١٦ حرفًا لاتينيًا أو رقمًا أو شرطة سفلية.
+8–32 visible letters, numbers or symbols. No spaces.|8–32 harf, rakam veya simge. Boşluk yok.|8–32 Zeichen ohne Leerzeichen.|8–32 caracteres visibles sin espacios.|من ٨ إلى ٣٢ رمزًا دون مسافات.
+Already playing? Link your game account|Zaten oynuyor musun? Hesabını bağla|Spielst du schon? Konto verknüpfen|¿Ya juegas? Vincula tu cuenta|تلعب بالفعل؟ اربط حسابك
+Link game account|Oyun hesabını bağla|Spielkonto verknüpfen|Vincular cuenta de juego|ربط حساب اللعبة
+Link account|Hesabı bağla|Konto verknüpfen|Vincular cuenta|ربط الحساب
+Sign in with email|E-posta ile giriş yap|Mit E-Mail anmelden|Entrar con correo|الدخول بالبريد الإلكتروني
+Recover password|Şifre kurtarma|Passwort wiederherstellen|Recuperar contraseña|استعادة كلمة المرور
+Send reset link|Sıfırlama bağlantısı gönder|Link senden|Enviar enlace|إرسال رابط الاستعادة
+Back to sign in|Girişe dön|Zur Anmeldung|Volver al inicio de sesión|العودة لتسجيل الدخول
+Reset password|Şifreyi sıfırla|Passwort zurücksetzen|Restablecer contraseña|إعادة تعيين كلمة المرور
+Update both passwords|İki şifreyi de güncelle|Beide Passwörter ändern|Actualizar ambas contraseñas|تحديث كلمتي المرور
+Confirm email|E-postayı doğrula|E-Mail bestätigen|Confirmar correo|تأكيد البريد
+Manage account|Hesabı yönet|Konto verwalten|Gestionar cuenta|إدارة الحساب
+Account settings|Hesap ayarları|Kontoeinstellungen|Ajustes de cuenta|إعدادات الحساب
+Change password|Şifreyi değiştir|Passwort ändern|Cambiar contraseña|تغيير كلمة المرور
+This changes both logins and signs you out of other browser sessions.|İki giriş şifresi de değişir ve diğer tarayıcı oturumları kapanır.|Ändert beide Zugänge und beendet andere Browsersitzungen.|Cambia ambas contraseñas y cierra otras sesiones.|سيغيّر هذا كلمة مرور الحسابين وينهي جلسات المتصفحات الأخرى.
+Email|E-posta|E-Mail|Correo|البريد
+Email status|E-posta durumu|E-Mail-Status|Estado del correo|حالة البريد
+Confirmed|Doğrulandı|Bestätigt|Confirmado|مؤكد
+Unconfirmed|Doğrulanmadı|Unbestätigt|Sin confirmar|غير مؤكد
+Delivery off|Gönderim kapalı|Versand aus|Envíos desactivados|الإرسال معطل
+Send confirmation|Doğrulama gönder|Bestätigung senden|Enviar confirmación|إرسال التأكيد
+Your first character|İlk karakterin|Dein erster Charakter|Tu primer personaje|شخصيتك الأولى
+Refresh characters|Karakterleri yenile|Aktualisieren|Actualizar personajes|تحديث الشخصيات
+Save profile|Profili kaydet|Profil speichern|Guardar perfil|حفظ الملف
+Leaderboard motto|Sıralama sloganı|Ranglistenmotto|Lema|شعار الترتيب
+Show on leaderboards|Sıralamada göster|In Ranglisten zeigen|Mostrar en clasificaciones|إظهار في الترتيب
+Nothing equipped.|Ekipman yok.|Nichts angelegt.|Sin equipo.|لا توجد معدات.
+Your highest-level listed character represents you on the forum. Select a guild name to view its members or manage its icons.|Forumda görünen en yüksek seviyeli karakterin seni temsil eder. Üyeler veya simgeler için lonca adına tıkla.|Dein höchststufiger sichtbarer Charakter vertritt dich im Forum. Wähle eine Gilde für Mitglieder und Symbole.|Tu personaje visible de mayor nivel te representa en el foro. Selecciona un gremio para ver miembros o gestionar iconos.|تمثلك في المنتدى أعلى شخصياتك المدرجة مستوى. اختر النقابة لعرض أعضائها أو إدارة شعاراتها.
+Account shop|Hesap mağazası|Kontoshop|Tienda de cuenta|متجر الحساب
+Manage Silk|Silk yönetimi|Silk verwalten|Gestionar Silk|إدارة السيلك
+Normal Silk|Normal Silk|Normales Silk|Silk normal|سيلك عادي
+Premium Silk|Premium Silk|Premium-Silk|Silk prémium|سيلك مميز
+Hourly rewards paused|Saatlik ödüller duraklatıldı|Stundenprämien pausiert|Recompensas por hora en pausa|المكافآت الساعية متوقفة
+Connect your in-game F10 shop|Oyun içi F10 mağazanı bağla|F10-Shop im Spiel verbinden|Conecta tu tienda F10 del juego|اربط متجر F10 داخل اللعبة
+Only enter a code from your own game. Approval enables purchases for 10 minutes. Sign out to end access sooner.|Sadece kendi oyunundaki kodu gir. Onaydan sonra 10 dakika alışveriş yapabilirsin. Erişimi erken bitirmek için çıkış yap.|Gib nur den Code aus deinem eigenen Spiel ein. Die Freigabe gilt 10 Minuten. Abmelden beendet sie früher.|Introduce solo un código de tu partida. Podrás comprar durante 10 minutos. Cierra sesión para terminar antes.|أدخل رمز لعبتك فقط. تتيح الموافقة الشراء لمدة ١٠ دقائق. سجّل الخروج لإنهاء الإذن مبكرًا.
+8-digit code from F10|F10’daki 8 haneli kod|8-stelliger F10-Code|Código de 8 dígitos de F10|رمز F10 من ٨ أرقام
+Approve F10|F10’u onayla|F10 freigeben|Autorizar F10|السماح لـ F10
+Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.|Satın aldıkların oyundaki eşya sandığına gider. Almak için sandığı yeniden aç.|Käufe landen in der Gegenstandstruhe deines Kontos. Öffne sie erneut, um sie abzuholen.|Las compras van al cofre de objetos de tu cuenta. Vuelve a abrirlo para recogerlas.|تصل المشتريات إلى صندوق أغراض حسابك في اللعبة. أعد فتحه لاستلامها.
+Browse Normal Silk|Normal Silk ürünleri|Normales Silk durchsuchen|Ver Silk normal|تصفح السيلك العادي
+Browse Premium Silk|Premium Silk ürünleri|Premium-Silk durchsuchen|Ver Silk prémium|تصفح السيلك المميز
+All categories|Tüm kategoriler|Alle Kategorien|Todas las categorías|كل الفئات
+Search within category|Kategoride ara|Kategorie durchsuchen|Buscar en la categoría|بحث في الفئة
+Item name or code|Eşya adı veya kodu|Name oder Code|Nombre o código|اسم الغرض أو رمزه
+No active offers.|Aktif teklif yok.|Keine aktiven Angebote.|No hay ofertas activas.|لا توجد عروض متاحة.
+Download patcher ↓|Yama aracını indir ↓|Patcher herunterladen ↓|Descargar parcheador ↓|تنزيل أداة التحديث ↓
+Download ZIP ↓|ZIP indir ↓|ZIP herunterladen ↓|Descargar ZIP ↓|تنزيل ZIP ↓
+RustyRoad Press Kit|RustyRoad Basın Kiti|RustyRoad Pressemappe|Kit de prensa de RustyRoad|الحزمة الإعلامية لـ RustyRoad
+72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark.|72 yükleme ekranı, ultra geniş duvar kâğıtları, başlatıcı görselleri, simgeler ve RustyRoad logosu.|72 Ladebilder, ultrabreite Hintergrundbilder, Launcher-Grafiken, Symbole und das RustyRoad-Logo.|72 pantallas de carga, fondos panorámicos, ilustraciones, iconos y el logotipo de RustyRoad.|٧٢ شاشة تحميل وخلفيات عريضة ورسومات المشغّل وأيقونات وشعار RustyRoad.
+Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall.|Resmî başlatıcıya RustyRoad görselleri ve simgeleri ekle. Güncellemeler, duyurular, bağlantılar, giriş ve F10 için RustyRoad veya kendi sunucuna bağlan.|Gib dem offiziellen Launcher den RustyRoad-Look. Verbinde ihn für Updates, Meldungen, Links, Login und F10 mit RustyRoad oder deinem Server.|Personaliza el lanzador oficial con el arte de RustyRoad. Conéctalo a RustyRoad o a tu servidor para actualizar, leer avisos, abrir enlaces, entrar y usar F10.|أضف رسومات RustyRoad وأيقوناتها إلى المشغّل الرسمي. اتصل بخادم RustyRoad أو خادمك للتحديثات والإشعارات والروابط والدخول ومتجر F10.
+Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup.|Başlatıcıyı sro_client.exe yanına çıkar. Kurulum için START-HERE.txt dosyasına bak.|Entpacke den Launcher neben sro_client.exe. Hinweise stehen in START-HERE.txt.|Extrae el lanzador junto a sro_client.exe. Consulta START-HERE.txt.|فك ضغط المشغّل بجانب sro_client.exe وراجع START-HERE.txt للإعداد.
+Upgrading from 1.2.0?|1.2.0’dan mı yükseltiyorsun?|Update von 1.2.0?|¿Actualizas desde 1.2.0?|تحدّث من 1.2.0؟
+This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.|Start hatası giderildi. Eski yama aracını değiştirip bir kez uygula. Restore gerekmez. Sunucu adresini koruyabilirsin.|Der Startfehler wurde behoben. Ersetze den Patcher und wende ihn einmal an. Überspringe Restore und behalte die Serveradresse.|Se corrige el error de Start. Sustituye el parcheador y aplícalo una vez. Puedes omitir Restore y conservar el servidor.|أصلحنا خطأ بدء اللعبة. استبدل الأداة وطبّق التحديث مرة واحدة. يمكنك تخطي Restore والاحتفاظ بعنوان خادمك.
+Close the game and launcher. Extract the ZIP beside|Oyunu ve başlatıcıyı kapat. ZIP’i şu dosyanın yanına çıkar|Schließe Spiel und Launcher. Entpacke das ZIP neben|Cierra el juego y el lanzador. Extrae el ZIP junto a|أغلق اللعبة والمشغّل وفك الضغط بجانب
+, run the patcher and select|, yama aracını açıp şunu seç|, starte den Patcher und wähle|, ejecuta el parcheador y elige|، شغّل الأداة واختر
+. For RustyRoad, keep the default settings. Open|. RustyRoad için varsayılan ayarları koru. Şunu aç|. Verwende für RustyRoad die Vorgaben. Öffne|. Para RustyRoad conserva los ajustes predeterminados. Abre|. استخدم الإعدادات الافتراضية لخادم RustyRoad. افتح
+to update and play.|ve oyunu güncelle.|zum Aktualisieren und Spielen.|para actualizar y jugar.|للتحديث واللعب.
+Keep the backups for Restore. The patcher and patched launcher are unsigned.|Restore için yedekleri sakla. Araç ve güncellenen başlatıcı imzasızdır.|Bewahre die Sicherungen für Restore auf. Patcher und angepasster Launcher sind unsigniert.|Conserva las copias para Restore. El parcheador y el lanzador modificado no tienen firma digital.|احتفظ بالنسخ الاحتياطية لخيار Restore. الأداة والمشغّل المعدّل غير موقّعين رقميًا.
+The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.|Mini haritanın altındaki düğme artık Facebook yerine Hata bildirimleri bölümünü açıyor. Dış bağlantılar varsayılan tarayıcında açılır. Güncellemek için yamayı bir kez daha uygula.|Die Schaltfläche unter der Minikarte öffnet jetzt die Fehlerberichte statt Facebook. Externe Links öffnen sich im Standardbrowser. Wende den Patch zum Aktualisieren erneut an.|El botón bajo el minimapa ahora abre los informes de errores en lugar de Facebook. Los enlaces externos se abren en tu navegador predeterminado. Vuelve a aplicar el parche para actualizar.|يفتح الزر أسفل الخريطة المصغرة الآن قسم بلاغات الأخطاء بدلًا من فيسبوك. تُفتح الروابط الخارجية في متصفحك الافتراضي. أعد تطبيق التصحيح مرة واحدة للتحديث.
+Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.|Restore için yedekleri sakla. Yama aracı imzasızdır. Yamayı uygulamak Silkroad.exe ve sro_client.exe dosyalarının yayıncı imzalarını geçersiz kılar.|Bewahre die Sicherungen für Restore auf. Der Patcher ist unsigniert. Der Patch macht die Herstellersignaturen von Silkroad.exe und sro_client.exe ungültig.|Conserva las copias para Restore. El parcheador no tiene firma. Aplicar el parche invalida las firmas del editor de Silkroad.exe y sro_client.exe.|احتفظ بالنسخ الاحتياطية لخيار Restore. الأداة غير موقّعة. يؤدي تطبيق التصحيح إلى إبطال توقيعي الناشر على Silkroad.exe وsro_client.exe.
+Admin history|Yönetici geçmişi|Adminverlauf|Historial de administración|سجل الإدارة
+Administration|Yönetim|Verwaltung|Administración|الإدارة
+All activity|Tüm işlemler|Alle Aktivitäten|Toda la actividad|كل الأنشطة
+Flagged changes|İşaretli değişiklikler|Markierte Änderungen|Cambios marcados|التغييرات المحددة
+Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly rate change is flagged.|10 milyon altın, 10.000 SP, 10 seviye, 100 eşya, 1.000 Silk ve üzeri değişiklikler ile her saatlik oran değişikliğini incele.|Prüfe Änderungen ab 10 Mio. Gold, 10.000 SP, 10 Stufen, 100 Gegenständen oder 1.000 Silk sowie jede Änderung des Stundensatzes.|Revisa los cambios de al menos 10 millones de oro, 10.000 SP, 10 niveles, 100 objetos o 1.000 Silk y todos los cambios de la tarifa por hora.|راجع التغييرات من ١٠ ملايين ذهب أو ١٠ آلاف نقطة مهارة أو ١٠ مستويات أو ١٠٠ غرض أو ١٠٠٠ سيلك فأكثر وكل تغيير للمعدل الساعي.
+Older character receipts may have no recorded operator. Times are local.|Eski işlemlerde yönetici kaydı olmayabilir. Saatler yereldir.|Bei älteren Belegen kann der Bearbeiter fehlen. Ortszeit.|Los cambios antiguos pueden carecer de operador. Horas locales.|قد لا يظهر اسم المسؤول للسجلات القديمة. الوقت محلي.
+Time|Zaman|Zeit|Hora|الوقت
+Operator|Yönetici|Bearbeiter|Responsable|المسؤول
+Target|Hedef|Ziel|Destino|الهدف
+Change|Değişiklik|Änderung|Cambio|التغيير
+Review|İncele|Prüfen|Revisar|مراجعة
+Not recorded|Kayıt yok|Nicht erfasst|Sin registrar|غير مسجل
+Gold|Altın|Gold|Oro|الذهب
+Skill points|Beceri puanları|Fertigkeitspunkte|Puntos de habilidad|نقاط المهارة
+Level|Seviye|Stufe|Nivel|المستوى
+Character|Karakter|Charakter|Personaje|شخصية
+Hourly Silk rate|Saatlik Silk oranı|Silk pro Stunde|Silk por hora|السيلك في الساعة
+Previous|Önceki|Zurück|Anterior|السابق
+Next|Sonraki|Weiter|Siguiente|التالي
+No activity yet.|Henüz işlem yok.|Noch keine Aktivität.|Aún no hay actividad.|لا يوجد نشاط بعد.
+Return home|Ana sayfaya dön|Zur Startseite|Volver al inicio|العودة للرئيسية
+Couldn’t open this page|Bu sayfa açılamadı|Seite nicht verfügbar|No se pudo abrir esta página|تعذر فتح الصفحة
+Launcher notices|Başlatıcı duyuruları|Launcher-Meldungen|Avisos del lanzador|إعلانات المشغّل
+Launcher image|Başlatıcı görseli|Launcher-Bild|Imagen del lanzador|صورة المشغّل
+Save launcher image|Görseli kaydet|Bild speichern|Guardar imagen|حفظ الصورة
+Preview panel|Önizleme|Vorschau|Vista previa|معاينة
+New notice|Yeni duyuru|Neue Meldung|Nuevo aviso|إعلان جديد
+Title|Başlık|Titel|Título|العنوان
+Notices|Duyurular|Meldungen|Avisos|الإعلانات
+Delete|Sil|Löschen|Eliminar|حذف
+Exact character name|Tam karakter adı|Exakter Charaktername|Nombre exacto|اسم الشخصية بالضبط
+Currency|Para birimi|Währung|Moneda|العملة
+Amount|Miktar|Menge|Cantidad|الكمية
+Review grant|İşlemi incele|Gutschrift prüfen|Revisar entrega|مراجعة المنحة
+Online rewards|Çevrimiçi ödüller|Online-Prämien|Recompensas en línea|مكافآت الاتصال
+Premium Silk per hour|Saatlik Premium Silk|Premium-Silk pro Stunde|Silk prémium por hora|سيلك مميز في الساعة
+Save hourly rate|Saatlik oranı kaydet|Stundensatz speichern|Guardar tarifa|حفظ المعدل
+Members|Üyeler|Mitglieder|Miembros|الأعضاء
+Union|İttifak|Union|Unión|الاتحاد
+Strength|Güç|Stärke|Fuerza|القوة
+Intelligence|Zekâ|Intelligenz|Inteligencia|الذكاء
+Stat points|Stat puanları|Attributpunkte|Puntos de atributo|نقاط السمات
+Experience|Deneyim|Erfahrung|Experiencia|الخبرة
+Bag slots used|Dolu çanta yuvaları|Belegte Plätze|Espacios ocupados|الخانات المستخدمة
+Pets|Evcil hayvanlar|Begleiter|Mascotas|الحيوانات الأليفة
+Optional public message|İsteğe bağlı herkese açık mesaj|Öffentliche Nachricht (optional)|Mensaje público opcional|رسالة عامة اختيارية
+Coming soon|Yakında|Demnächst|Próximamente|قريبًا
+Opening RustyRoad…|RustyRoad açılıyor…|RustyRoad lädt…|Abriendo RustyRoad…|جارٍ فتح RustyRoad…
+Sign in to Rusty with|Rusty’ye şu hesapla gir|Melde dich bei Rusty an als|Entra en Rusty con|سجّل الدخول إلى Rusty باستخدام
+and create a character. Come back here after saving to manage its profile.|ve karakter oluştur. Kaydettikten sonra profili buradan yönet.|und erstelle einen Charakter. Nach dem Speichern kannst du hier sein Profil verwalten.|y crea un personaje. Vuelve aquí al guardar para gestionar su perfil.|وأنشئ شخصية. عد بعد الحفظ لإدارة ملفها.
+Confirm your email to enable recovery.|Kurtarma için e-postanı doğrula.|Bestätige deine E-Mail für die Kontowiederherstellung.|Confirma tu correo para recuperar tu cuenta.|أكّد بريدك لتفعيل الاستعادة.
+Lock|Kilitle|Sperren|Cerrar|إغلاق
+Unlock|Kilidi aç|Entsperren|Abrir|فتح
+Hide topic|Konuyu gizle|Thema verbergen|Ocultar tema|إخفاء الموضوع
+Hide reply|Yanıtı gizle|Antwort verbergen|Ocultar respuesta|إخفاء الرد
+reply|yanıt|Antwort|respuesta|رد
+replies|yanıt|Antworten|respuestas|ردود
+Premium Silk / hour|Premium Silk / saat|Premium-Silk / Stunde|Silk prémium / hora|سيلك مميز في الساعة
+of 60 minutes|/ 60 dakika|von 60 Minuten|de 60 minutos|من ٦٠ دقيقة
+Allow Silk purchases for 10 minutes on the F10 screen showing {0}? Only approve a code you see in your own game.|{0} kodunu gösteren F10 ekranına 10 dakika satın alma izni verilsin mi? Yalnızca kendi oyununda gördüğün kodu onayla.|Silk-Käufe für 10 Minuten im F10-Fenster mit dem Code {0} erlauben? Bestätige nur den Code aus deinem eigenen Spiel.|¿Autorizar compras de Silk durante 10 minutos en la pantalla F10 con el código {0}? Solo confirma el código de tu propia partida.|هل تسمح بالشراء لمدة ١٠ دقائق في شاشة F10 التي تعرض الرمز {0}؟ لا توافق إلا على رمز تراه في لعبتك.
+Approved. Click Refresh inside F10.|Onaylandı. F10’da Refresh düğmesine bas.|Freigegeben. Klicke im F10-Fenster auf Refresh.|Autorizado. Pulsa Refresh en F10.|تمت الموافقة. اضغط Refresh في شاشة F10.
+Spend {0} on {1} for {2}?|{2} için {1} ürününe {0} harcansın mı?|Für {2} den Artikel {1} für {0} kaufen?|¿Gastar {0} en {1} para {2}?|هل تريد إنفاق {0} على {1} لحساب {2}؟
+Purchased. Open the Item Chest in game.|Satın alındı. Oyunda eşya sandığını aç.|Gekauft. Öffne die Gegenstandstruhe im Spiel.|Compra realizada. Abre el cofre de objetos del juego.|تم الشراء. افتح صندوق الأغراض في اللعبة.
+Insufficient Silk.|Yetersiz Silk.|Nicht genug Silk.|Silk insuficiente.|رصيد السيلك غير كافٍ.
+Check your sign-in details.|Giriş bilgilerini kontrol et.|Prüfe deine Anmeldedaten.|Comprueba tus datos de acceso.|تحقق من بيانات الدخول.
+Please slow down and try again later.|Biraz bekleyip tekrar dene.|Bitte warte und versuche es später erneut.|Espera e inténtalo más tarde.|انتظر قليلًا وحاول مرة أخرى.
+Changes saved.|Değişiklikler kaydedildi.|Änderungen gespeichert.|Cambios guardados.|تم حفظ التغييرات.
+Reply posted.|Yanıt yayınlandı.|Antwort gesendet.|Respuesta publicada.|نُشر الرد.
+Email confirmed.|E-posta doğrulandı.|E-Mail bestätigt.|Correo confirmado.|تم تأكيد البريد.
+Password updated. Sign in again.|Şifre güncellendi. Tekrar giriş yap.|Passwort geändert. Melde dich erneut an.|Contraseña actualizada. Vuelve a entrar.|تم تحديث كلمة المرور. سجّل الدخول مجددًا.
+If this email is confirmed, a reset link will arrive shortly.|E-postan doğrulanmışsa sıfırlama bağlantısı yakında gelecek.|Bei bestätigter E-Mail erhältst du gleich einen Link.|Si el correo está confirmado, recibirás un enlace en breve.|إذا كان بريدك مؤكدًا فسيصلك رابط الاستعادة قريبًا.
+Accounts earn Premium Silk every 60 minutes in the world. Progress carries across logins. Set zero to pause.|Oyunda her 60 dakikada Premium Silk kazanılır. Süre sonraki oturuma aktarılır. Durdurmak için sıfır gir.|Konten erhalten alle 60 Minuten im Spiel Premium-Silk. Der Fortschritt bleibt erhalten. Mit 0 pausieren.|Las cuentas ganan Silk prémium cada 60 minutos de juego. El progreso se conserva entre sesiones. Usa cero para pausar.|تكسب الحسابات سيلك مميزًا كل ٦٠ دقيقة في اللعبة. يُحفظ التقدم بين الجلسات. ضع صفرًا للإيقاف.
+Silk management|Silk yönetimi|Silk-Verwaltung|Gestión de Silk|إدارة السيلك
+Silk settings saved.|Silk ayarları kaydedildi.|Silk-Einstellungen gespeichert.|Ajustes de Silk guardados.|تم حفظ إعدادات السيلك.`.split("\n").map(row=>{
+        const fields=row.split("|");
+        return [fields[0],fields];
+    }));
+    const original=new WeakMap();
+    let locale="en";
+    try {locale=localStorage.getItem("rr-language")||locale}catch{}
+    if(!keys.includes(locale))locale="en";
+    function t(value){
+        const word=String(value).trim();
+        const label=words.get(word)?.[keys.indexOf(locale)];
+        return label?String(value).replace(word,()=>label):value;
+    }
+    function apply(root){
+        if(!root||locale==="en")return;
+        const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+        while(walker.nextNode()){
+            const node=walker.currentNode;
+            if(!node.data.trim()||node.parentElement.closest("script,style,noscript,textarea,code,bdi,.post,.prose,.guild,.byline,.character h2,[data-product] :is(h2,small),[translate=no],a[href^='#player/'],a[href^='#guild/'],.grow a[href^='#topic/'],#language"))continue;
+            const source=original.get(node)??node.data;
+            original.set(node,source);
+            const translated=t(source);
+            if(translated!==node.data)node.data=translated;
+        }
+        for(const field of root.querySelectorAll("[placeholder]"))field.placeholder=t(field.placeholder);
+    }
+    document.documentElement.lang=locale;
+    document.documentElement.dir=locale==="ar"?"rtl":"ltr";
+    choice.value=locale;
+    choice.setAttribute("aria-label",t("Language"));
+    choice.addEventListener("change",()=>{
+        try{localStorage.setItem("rr-language",choice.value)}catch{
+            document.documentElement.lang=locale=choice.value;
+            document.documentElement.dir=locale==="ar"?"rtl":"ltr";
+            apply(document.body);
+            return;
+        }
+        location.reload();
+    });
+    apply(document.body);
+    return {t,apply,locale};
+})();
