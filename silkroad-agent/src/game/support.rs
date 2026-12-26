@@ -186,7 +186,8 @@ impl Cast {
                     0 => ids.next(),
                     id => id,
                 };
-                let buff = build_skill_buff(skill, token, hp.max_health, mp.as_deref().map_or(0, |m| m.max_mana));
+                let mut buff = build_skill_buff(skill, token, hp.max_health, mp.as_deref().map_or(0, |m| m.max_mana));
+                stealth::improve(&mut buff, skill, &status.attack_values);
                 if let Some(c) = &cycle {
                     pulses.heal(actor, e, scale, token, buff.remaining_ms, c);
                 }

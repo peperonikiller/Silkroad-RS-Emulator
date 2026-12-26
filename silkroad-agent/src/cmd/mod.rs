@@ -479,7 +479,14 @@ fn handle_print_target(
             continue;
         };
 
-        let target_pos = query_pos.get(target.entity()).unwrap();
+        // Commands run before the system that clears the target of somebody who left.
+        let Ok(target_pos) = query_pos.get(target.entity()) else {
+            results.write(CommandResult {
+                receiver: change_speed.sender,
+                outcome: CommandOutcome::ExecutionFailure("The target is gone.".to_string()),
+            });
+            continue;
+        };
 
         results.write(CommandResult {
             receiver: change_speed.sender,
@@ -541,5 +548,26 @@ fn handle_teleport(
         }
         let mut position = position.get_mut(player_entity).unwrap();
         position.move_to(target);
+    }
+}
+
+#[test]
+fn a_target_that_just_left_does_not_stop_the_server() {
+    let mut app = App::new();
+    app.add_message::<CommandInvocation<PrintTarget>>()
+        .add_message::<CommandResult>()
+        .add_systems(Update, handle_print_target);
+    let world = app.world_mut();
+    let gone = world.spawn_empty().id();
+    world.despawn(gone);
+    let here = world.spawn(Position::new(GlobalPosition(cgmath::Vector3::new(1., 0., 1.)), silkroad_game_base::Heading(0.))).id();
+    for (target, answered) in [(gone, false), (here, true)] {
+        let world = app.world_mut();
+        let player = world.spawn(Target::for_test(target)).id();
+        world.write_message(CommandInvocation { sender: Sender::Player(player), args: PrintTarget { global: false } });
+        app.update();
+        let results: Vec<_> = app.world_mut().resource_mut::<Messages<CommandResult>>().drain().collect();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].outcome.is_positive(), answered);
     }
 }

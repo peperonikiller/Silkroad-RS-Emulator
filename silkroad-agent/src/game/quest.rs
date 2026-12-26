@@ -14,6 +14,7 @@ use crate::event::{ClientDisconnectedEvent, EntityDeath};
 use crate::ext::{CharacterPersistenceResource, DbPool, NpcPositionList};
 use crate::game::drop::SpawnDrop;
 use crate::game::exp::{apply_gain, LevelUpEvent};
+use crate::game::party::{in_range, Parties};
 use crate::game::recovery::Recovery;
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
@@ -1611,11 +1612,37 @@ fn counts_for_quests(monster: &Monster) -> bool {
         )
 }
 
+/// The last member of a party that got an item of a quest, by party, quest and
+/// objective.
+type QuestTurns = std::collections::HashMap<(u32, u32, usize), Entity>;
+
+/// The killer and, in a party that shares experience and items, everybody else
+/// in the party range of the killer. SRO_MSGTIP_93 to 95, 98 and 138.
+fn hunting_party(parties: &Parties, killer: Entity, near: impl Fn(Entity) -> bool) -> (Option<u32>, Vec<Entity>) {
+    match (parties.loot_party(killer), parties.exp_share_members(killer)) {
+        (Some(id), Some(members)) => {
+            (Some(id), members.iter().copied().filter(|&member| member == killer || near(member)).collect())
+        },
+        _ => (None, vec![killer]),
+    }
+}
+
+/// The first one after the last recipient who still needs the item.
+fn next_in_turn(members: &[Entity], needy: &[Entity], last: Option<Entity>) -> Option<Entity> {
+    let start = last.and_then(|last| members.iter().position(|&member| member == last)).map_or(0, |index| index + 1);
+    members.iter().cycle().skip(start).take(members.len()).copied().find(|member| needy.contains(member))
+}
+
 pub(crate) fn credit_kills(
     mut deaths: MessageReader<EntityDeath>,
     monsters: Query<(&Monster, &GameEntity, &Position)>,
-    mut players: Query<(&Player, &GameEntity, &QuestJournal, &mut QuestSession), Without<Recovery>>,
+    mut players: Query<
+        (&Player, &GameEntity, &QuestJournal, &mut QuestSession, &Position, &Health),
+        Without<Recovery>,
+    >,
     rules: Res<StarterQuests>,
+    parties: Res<Parties>,
+    mut turns: Local<QuestTurns>,
     mut writes: QuestWrites,
     mut drops: MessageWriter<SpawnDrop>,
 ) {
@@ -1624,58 +1651,84 @@ pub(crate) fn credit_kills(
         let Ok((monster, identity, position)) = monsters.get(death.died.0) else {
             continue;
         };
-        let Ok((player, actor, journal, mut session)) = players.get_mut(killer.0) else {
+        let Ok((_, actor, _, _, stands, _)) = players.get(killer.0) else {
             continue;
         };
         if *actor != killer.1 || *identity != death.died.1 || !counts_for_quests(monster) {
             continue;
         }
-        for quest in rules.for_race(player.character.race) {
-            let id = quest.id();
-            let Some(row) = journal.quests.get(&id).filter(|row| row.state == QuestState::Hunting) else {
-                continue;
-            };
-
-            if session
-                .pending
-                .iter()
-                .any(|pending| pending.quest == id && matches!(pending.action, QuestTransition::Abandon))
-            {
+        let (party, members) = hunting_party(&parties, killer.0, |member| {
+            players.get(member).is_ok_and(|(player, _, _, _, place, health)| {
+                player.character.state == SpawningState::Finished && !health.is_dead() && in_range(stands, place)
+            })
+        });
+        for quest in &rules.0 {
+            let credits = quest.credited_by(identity.ref_id);
+            if credits.is_empty() {
                 continue;
             }
-            for (index, chance) in quest.credited_by(identity.ref_id) {
+            let id = quest.id();
+            let hunts = |member: &Entity| {
+                players.get(*member).is_ok_and(|(player, _, journal, session, ..)| {
+                    quest.definition.allowed(player.character.race)
+                        && journal.state(id) == Some(QuestState::Hunting)
+                        && !session
+                            .pending
+                            .iter()
+                            .any(|pending| pending.quest == id && matches!(pending.action, QuestTransition::Abandon))
+                })
+            };
+            let hunters: Vec<Entity> = members.iter().copied().filter(hunts).collect();
+            if hunters.is_empty() {
+                continue;
+            }
+            for (index, chance) in credits {
                 let needed = quest.objectives[index].needed;
                 if let Some(collection) = &quest.definition.collection {
-                    if quest.count(row, index) < needed && rand::rng().random_range(0..100) < chance {
-                        if let Some(item) = quest_item(collection.items[index], 1) {
-                            drops.write(SpawnDrop {
-                                shared_party: None,
-                                item,
-                                origin: *position,
-                                fallback_y: position.position().y,
-                                owner: Some(killer),
-                                quest_id: Some(id),
-                                trader: None,
-                            });
+                    let needs = |member: &Entity| {
+                        players.get(*member).is_ok_and(|(_, _, journal, ..)| {
+                            journal.quests.get(&id).is_some_and(|row| quest.count(row, index) < needed)
+                        })
+                    };
+                    let needy: Vec<Entity> = hunters.iter().copied().filter(needs).collect();
+                    if needy.is_empty() || rand::rng().random_range(0..100) >= chance {
+                        continue;
+                    }
+                    let last = party.and_then(|party| turns.get(&(party, id, index)).copied());
+                    let Some(owner) = next_in_turn(&members, &needy, last) else { continue };
+                    let Ok((_, owner_object, ..)) = players.get(owner) else { continue };
+                    if let Some(item) = quest_item(collection.items[index], 1) {
+                        drops.write(SpawnDrop {
+                            shared_party: None,
+                            item,
+                            origin: *position,
+                            fallback_y: position.position().y,
+                            owner: Some(EntityReference(owner, *owner_object)),
+                            quest_id: Some(id),
+                            trader: None,
+                        });
+                        if let Some(party) = party {
+                            turns.retain(|(party, ..), _| parties.active_loot_party(*party));
+                            turns.insert((party, id, index), owner);
                         }
                     }
                     continue;
                 }
-                let queued = session.pending.iter().filter(|pending| pending.quest == id
-                    && matches!(pending.action, QuestTransition::CreditKill { index: other, .. } if usize::from(other) == index)).count();
-                if usize::from(quest.count(row, index)) + queued >= usize::from(needed) {
-                    continue;
+                for &hunter in &hunters {
+                    let Ok((player, _, journal, mut session, ..)) = players.get_mut(hunter) else { continue };
+                    let Some(row) = journal.quests.get(&id) else { continue };
+                    let queued = session.pending.iter().filter(|pending| pending.quest == id
+                        && matches!(pending.action, QuestTransition::CreditKill { index: other, .. } if usize::from(other) == index)).count();
+                    if usize::from(quest.count(row, index)) + queued >= usize::from(needed) {
+                        continue;
+                    }
+                    session.pending.push_back(writes.transition(
+                        player,
+                        id,
+                        QuestTransition::CreditKill { index: index as u8, needed, total: quest.total() },
+                        QuestTerms::default(),
+                    ));
                 }
-                session.pending.push_back(writes.transition(
-                    player,
-                    id,
-                    QuestTransition::CreditKill {
-                        index: index as u8,
-                        needed,
-                        total: quest.total(),
-                    },
-                    QuestTerms::default(),
-                ));
             }
         }
     }

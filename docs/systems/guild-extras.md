@@ -41,8 +41,8 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `B0FD` | Reply | `1`, or `2` and u16 error | Read | `00DB97F0` |
 | `3102` | Push | u32 alliance, u32 crest, u32 leading guild, u8 count, then u32 guild, text name, u8 level, text master, u32 model, u8 members | Read | `007116F0` |
 | `38F5` kind `5` | Push | u8 mask. `04` u8 level, `08` u32 points, `10` wide text title and notice | Read. Other bits are not sent | `00EB5B70` |
-| `38F5` kind `6` | Push | u32 member, u8 mask. `02` u8 logged off, `08` u32 contribution | Read. Other bits are not sent | `00EB6400` |
-| `3101` | Push | The roster now carries level, points, title and notice. The last byte of a member is the "logged off" flag. The roster ends with u8 count and, for each open vote, u32 key, u8 kind, u32 milliseconds | Read | `00712190`, `00721230` |
+| `38F5` kind `6` | Push | u32 member, u8 mask. `01` u8 level and u8 highest level, `02` u8 logged off, `08` u32 contribution, `80` u16 region | Read. Other bits are not sent | `00EB6400` |
+| `3101` | Push | The roster now carries level, points, title and notice. After the region of a member stand two dates: the last logout and the day of the highest level. The last byte of a member is the "logged off" flag. The roster ends with u8 count and, for each open vote, u32 key, u8 kind, u32 milliseconds | Read | `00712190`, `00721230` |
 | `30FF` | Push | u32 unique ID, u32 guild, text guild name, text title, u32 crest, u32 alliance, u32 alliance crest, u8 fortress role, u8 friendly | Read. An empty name is a fatal error in the client | `00DB69E0` |
 | `3100` | Push | u32 unique ID | Read | `00DC64E0` |
 | Spawn of a character | Push | The guild name stands before the guild ID. The text after the ID is the title of the member | Read | `00A114E0` |
@@ -93,7 +93,26 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - **Alliances.** Both masters stand near each other. The first guild leads. Only its master can invite and expel. If the leading guild leaves, or one guild would remain, the alliance ends. An allied guild cannot be disbanded.
 
 - **Live changes.** A change also reaches the online members of allied guilds, because their alliance page shows the level, the master and the size of each guild. If reading the guild fails, the server tries again after five seconds.
+- **Member list.** The last logout comes from `characters.last_logout`, in UTC. A date has 6 bits for the year since 2000, 4 month, 5 day, 5 hour, 6 minute and 6 second. Month and day start at 1 (`00707F54`), unlike in the character list. The other date (`00708078`) marks a new highest level for a week. The server does not store that day and sends 0, so the mark appears only while the window is loaded.
+- A new level of a member who is online reaches the others at once, a new region at most every three seconds. The list shows these values and not the ones of the last save.
+- **Refusals.** The replies to inviting, leaving, expelling, transferring and disbanding name the reason:
+
+| Code | When |
+| --- | --- |
+| `4C06` | Busy: the other player has an open invitation, or a request is still running |
+| `4C12`, `4C17` | Already in the own guild, in another guild |
+| `4C13` | The guild is full |
+| `4C16` | The invited player declined or did not answer. The client shows nothing for the first reply, so the inviter gets a second one |
+| `4C1B` | Not carried out: a database error, or disbanding with members left. The client has no text for the second case |
+| `4C1D` | No such character or member. The client shows the same text as for `4C1B` |
+| `4C1E` | The own right is missing |
+| `4C1F` | The master cannot be expelled and cannot leave |
+| `4C24` | The other member has the same or a higher rank |
+| `4C25` | Not in a guild any more |
+| `4C60` | Too far from the guild manager |
+
 - **After a teleport.** The character data that the client gets then clears its guild window (`009F7AF3`, `0070E790`). The server sends the roster again as soon as the client has loaded.
+- **Founding.** `B0F0` only fills the guild window. The roster (`00DC7CB0`) puts the name above the own character, and it is first sent when another member joins. The founder therefore gets `30FF` for the own character right after `B0F0`.
 - **Names.** Every player in view sees the guild name and the title. Joining, leaving, a new title and a new alliance change it at once. The server sent the name in the wrong field before, so no name was visible. While the switch is off the name stays in the wrong field, because the Rust client reads it there. The switch is on by default, so the Rust client shows the title of the member in place of the guild name until it reads the name before the ID.
   A job outfit hides guild and title from everybody. While it is worn no `30FF` or `3100` is sent for that player.
 - **History.** The client text is "[name] has spent [n] GP for [kind]", so the list shows spending only and no gifts. The server records raising the level (kind `5`) and buying an item (kind `6`). The row is part of the same transaction. Spending from before this version is not listed.

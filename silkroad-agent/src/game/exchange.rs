@@ -95,7 +95,7 @@ impl Exchanges {
         self.owner.contains_key(&player)
     }
 
-    fn holds_inventory(&self, player: Entity) -> bool {
+    pub(crate) fn holds_inventory(&self, player: Entity) -> bool {
         self.owner.get(&player).and_then(|key| self.sessions.get(key))
             .is_some_and(|s| !matches!(s.phase, Phase::Pending(_)))
     }

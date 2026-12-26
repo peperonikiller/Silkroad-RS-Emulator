@@ -7,6 +7,7 @@ use crate::{
     tasks::TaskCreator,
 };
 use bevy::prelude::*;
+use silkroad_protocol::guild_events::GuildPlate;
 use silkroad_protocol::local_guild::*;
 use crate::comp::inventory::PlayerInventory;
 use crate::event::ClientDisconnectedEvent;
@@ -57,6 +58,16 @@ pub(super) struct Native<'w, 's> {
     parties: Res<'w, crate::game::party::Parties>,
     objects: Query<'w, 's, &'static GameEntity>,
 }
+/// Success of an invitation shows nothing (00DBCC00), so the inviter hears of a
+/// refusal by a second answer: "Canceled the application for the guild."
+fn invitation_refused(q: &Queue, guest: Entity, players: &Query<(&Client, &Player)>) {
+    let Some(inviter) = q.last.get(&guest).map(|state| &state.inviter).filter(|name| !name.is_empty()) else { return };
+    let mut natives = q.last.keys().filter(|e| !q.local.contains(e)).filter_map(|e| players.get(*e).ok());
+    if let Some((client, _)) = natives.find(|(_, player)| player.character.name == *inviter) {
+        client.send(GuildInviteReply { result: GuildAck::Failure { error: 0x4c16 } });
+    }
+}
+
 fn acknowledge(client: &Client, op: u8, status: &str) {
     let result = match (op, status) {
         (TRANSFER, "Leadership transferred")
@@ -68,7 +79,15 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
         _ => GuildAck::Failure {
             error: match status {
                 "Guild is full" => 0x4c13,
-                "Already a member or invited" | "Character is already a member or invited" => 0x4c12,
+                guard::SAME_GUILD => 0x4c12,
+                guard::OTHER_GUILD => 0x4c17,
+                guard::NOT_NEAR => 0x4c60,
+                guard::NOT_FOUND => 0x4c1d,
+                guard::MASTER_STAYS | "Transfer leadership first" => 0x4c1f,
+                "Invite permission required" | "Remove permission required" | "Guild master required" => 0x4c1e,
+                "Invalid member or insufficient rank" => 0x4c24,
+                "Choose another character" | "Invalid member" => 0x4c1d,
+                "Refresh your guild" => 0x4c25,
                 guard::STORAGE_IN_USE if op == PERMISSIONS => 0x4c4c,
                 guard::STORAGE_IN_USE => 0x4c48,
                 guard::STORAGE_FILLED => 0x4c1b,
@@ -77,7 +96,9 @@ fn acknowledge(client: &Client, op: u8, status: &str) {
                 guard::AT_WAR => 0x4c46,
                 guard::ELECTION if op == LEAVE => 0x4c38,
                 guard::ELECTION if op == REMOVE => 0x4c39,
-                _ => 0x4c06,
+                guard::ELECTION | guard::INVITED | guard::WAIT => 0x4c06,
+                // "The guild task has not been carried out. Please try again."
+                _ => 0x4c1b,
             },
         },
     };
@@ -125,6 +146,7 @@ pub(crate) struct Queue {
     // What each client of the official kind was sent last.
     sheets: HashMap<Entity, Sheet>,
     presence: sheet::Presence,
+    whereabouts: sheet::Whereabouts,
     stale: std::collections::BTreeSet<i32>,
     // The guilds that the active `SYNC` reads.
     syncing: Vec<i32>,
@@ -150,6 +172,7 @@ impl Default for Queue {
             attempts: super::limits::Throttle::new(3, Duration::from_secs(2)),
             sheets: default(),
             presence: default(),
+            whereabouts: default(),
             stale: default(),
             syncing: Vec::new(),
             retry_at: Duration::ZERO,
@@ -241,9 +264,26 @@ impl Queue {
     }
 
     /// Everybody else in the guild sees who came or left.
-    fn announce_presence(&mut self, directory: &Directory, players: &Query<(&Client, &Player)>) {
+    fn announce_presence(
+        &mut self,
+        directory: &Directory,
+        players: &Query<(&Client, &Player)>,
+        founders: &Query<Founder>,
+        now: Duration,
+    ) {
         let online = directory.0.keys().filter_map(|e| players.get(*e).ok()).map(|(_, p)| p.character.id).collect();
-        for change in self.presence.changes(online) {
+        let mut changes = self.presence.changes(online);
+        let members = directory.0.keys().filter_map(|e| {
+            let (_, pos, level, ..) = founders.get(*e).ok()?;
+            let place = sheet::Place {
+                level: level.current_level(),
+                highest: level.max_level_reached(),
+                region: pos.as_protocol().region,
+            };
+            Some((players.get(*e).ok()?.1.character.id, place))
+        });
+        changes.extend(self.whereabouts.changes(members, now));
+        for change in changes {
             for (&entity, known) in &self.sheets {
                 let Ok((client, player)) = players.get(entity) else { continue };
                 if !self.local.contains(&entity)
@@ -385,7 +425,10 @@ async fn execute(
         ids.extend(audience(db, &guilds, &online).await?);
         status = match guard::refusal(db, actor, &req, extras).await? {
             Some(refusal) => refusal.into(),
-            None => command(db, actor, req.op, req.guild, &req.argument).await?,
+            None => {
+                let status = command(db, actor, req.op, req.guild, &req.argument).await?;
+                guard::explain(db, actor, &req, status).await?
+            },
         };
         guilds.extend(guilds_of(db, actor).await?);
     }
@@ -461,9 +504,9 @@ async fn try_found(
 }
 
 async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<States, sqlx::Error> {
-    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String,i16)>(
+    let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String,i16,Option<chrono::DateTime<chrono::Utc>>)>(
         "SELECT p.id,coalesce(g.id,0),coalesce(g.name,''),coalesce(m.grade,0)::smallint,
-         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,''),coalesce(r.role,0)::smallint
+         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,''),coalesce(r.role,0)::smallint,c.last_logout
          FROM characters p LEFT JOIN local_guild_member m ON m.character_id=p.id
          LEFT JOIN local_guild_invite i ON i.character_id=p.id AND i.expires>now()
          LEFT JOIN characters s ON s.id=i.sender
@@ -476,7 +519,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
     .fetch_all(&mut *db)
     .await?;
     let mut states = States::new();
-    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights, given, title, role) in rows {
+    for (id, g, name, grade, inviter, member, rank, level, character, model, region, rights, given, title, role, last_logout) in rows {
         let (state, native, _) = states.entry(id).or_insert_with(|| {
             (
                 GuildState {
@@ -509,6 +552,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
                     _ => String::new(),
                 },
                 siege: if extras { role as u8 } else { 0 },
+                last_seen: last_logout.map_or(0, packed_date),
                 ..default()
             });
             state.members.push(Member {
@@ -626,7 +670,15 @@ fn settle_foundings(
                     },
                     Founded::RolledBack | Founded::Reload => fail(0x4c1b, "Guild database unavailable."),
                 };
+                // B0F0 only fills the guild window. Without a roster, 30FF puts
+                // the name above the founder. A job outfit hides it.
+                let created = matches!(result, Creation::Success { .. });
+                let plate = (created && !q.local.contains(&entity) && crate::game::jobs::side_of(&inventory).is_none())
+                    .then(|| GuildPlate::new(model.unique_id, state.guild, state.name.clone(), String::new(), 0));
                 announce(q, directory, entity, client, state, result);
+                if let Some(plate) = plate {
+                    client.send(plate);
+                }
             }
         }
         job.write.release(&mut wallets.vitals);
@@ -698,7 +750,7 @@ pub(super) fn handle(
     });
     let extras = native.config.as_ref().is_some_and(|config| config.systems.guild_extras);
     if extras {
-        q.announce_presence(&directory, &players);
+        q.announce_presence(&directory, &players, &founders, native.clock.elapsed());
     }
     settle_foundings(&mut q, &mut directory, &mut founders, &players, &mut wallets);
     for event in input.read() {
@@ -767,6 +819,7 @@ pub(super) fn handle(
             let op = if matches!(ev.input, InvitationAnswer::Accept { answer: 1 }) {
                 ACCEPT
             } else {
+                invitation_refused(&q, ev.player, &players);
                 DECLINE
             };
             requests.push((ev.player, op, None, String::new(), Some(guild)));
@@ -782,6 +835,7 @@ pub(super) fn handle(
         .collect();
     for (e, guild) in expired {
         directory.1.remove(&e);
+        invitation_refused(&q, e, &players);
         q.jobs.push_back((
             e,
             GuildRequest {
@@ -820,7 +874,7 @@ pub(super) fn handle(
     }
     for (e, op, npc, argument, expected) in requests {
         let Ok((client, p)) = players.get(e) else { continue };
-        let reject = || {
+        let reject = |reason| {
             if q.local.contains(&e) {
                 let mut s = q.last.get(&e).cloned().unwrap_or_default();
                 s.status = if op == TRANSFER {
@@ -831,11 +885,11 @@ pub(super) fn handle(
                 .into();
                 client.send(s);
             } else {
-                acknowledge(client, op, "");
+                acknowledge(client, op, reason);
             }
         };
         let Some(guild) = expected.or_else(|| directory.0.get(&e).map(|v| v.0)) else {
-            reject();
+            reject("Refresh your guild");
             continue;
         };
         let nearby = npc.is_none_or(|uid| {
@@ -848,15 +902,18 @@ pub(super) fn handle(
                     })
             })
         });
-        if !nearby
-            || p.character.state != silkroad_game_base::SpawningState::Finished
+        if !nearby {
+            reject(guard::NOT_NEAR);
+            continue;
+        }
+        if p.character.state != silkroad_game_base::SpawningState::Finished
             || (op != PERMISSIONS && argument.len() > 32)
             || q.jobs.len() >= 128
             || q.jobs.iter().any(|(actor, _)| *actor == e)
             || q.founding(e)
             || (q.local.contains(&e) && !matches!(op, TRANSFER | PERMISSIONS))
         {
-            reject();
+            reject(guard::WAIT);
             continue;
         }
         q.jobs.push_back((e, GuildRequest { op, guild, argument }));
@@ -878,7 +935,7 @@ pub(super) fn handle(
                     && loc.gap_to(pos) < MAX_TARGET_DISTANCE
             });
         let refusal = if !at_manager || player.character.state != silkroad_game_base::SpawningState::Finished {
-            Some((0x4c06, "Speak to a nearby Guild Manager."))
+            Some((0x4c60, "Speak to a nearby Guild Manager."))
         } else if hp.is_dead() {
             Some((0x4c07, "Resurrect before founding a guild."))
         } else if level.current_level() < MIN_LEVEL {
@@ -990,6 +1047,10 @@ pub(super) fn handle(
                                     if extras {
                                         // 00712190 keeps this last byte where 38F5 writes "logged off".
                                         m.status = u8::from(!online);
+                                        // The database only follows at the next save.
+                                        if let Some(place) = queue.whereabouts.get(m.id) {
+                                            (m.level, m.region) = (place.level, place.region);
+                                        }
                                     }
                                 }
                                 let vote = queue.elections.get_mut(&state.guild);

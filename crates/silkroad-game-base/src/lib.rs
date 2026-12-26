@@ -1,5 +1,6 @@
 mod alchemy;
 mod bad_status;
+pub mod balance;
 mod changes;
 mod character;
 mod combat_engine;

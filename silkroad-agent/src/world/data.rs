@@ -42,6 +42,17 @@ static FORTRESS_GATES: OnceCell<HashSet<String>> = OnceCell::new();
 pub struct WorldData;
 
 impl WorldData {
+    /// The real characters, for tests that compute damage against monsters.
+    #[cfg(test)]
+    pub(crate) fn load_characters_for_test() -> &'static DataMap<RefCharacterData> {
+        CHARACTERS.get_or_init(|| {
+            let archive = pk2_sync::sync::readonly::Pk2::open_readonly(
+                std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), super::BLOWFISH_KEY,
+            ).unwrap();
+            load_character_map(&archive).unwrap()
+        })
+    }
+
     /// None also while no data is loaded, as in most tests.
     pub(crate) fn character_code(ref_id: u32) -> Option<&'static str> {
         CHARACTERS.get()?.find_id(ref_id).map(|character| character.common.id.as_str())

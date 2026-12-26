@@ -123,6 +123,8 @@ fn live_changes_send_exactly_the_masked_fields() {
     assert_eq!(member(MemberInfo::offline(17, false)), [6, 17, 0, 0, 0, 2, 0]);
     assert_eq!(member(MemberInfo::offline(17, true)), [6, 17, 0, 0, 0, 2, 1]);
     assert_eq!(member(MemberInfo::contribution(17, 300)), [6, 17, 0, 0, 0, 8, 44, 1, 0, 0]);
+    assert_eq!(member(MemberInfo::level(17, 20, 21)), [6, 17, 0, 0, 0, 1, 20, 21]);
+    assert_eq!(member(MemberInfo::region(17, 25000)), [6, 17, 0, 0, 0, 128, 0xa8, 0x61]);
 }
 
 #[test]
