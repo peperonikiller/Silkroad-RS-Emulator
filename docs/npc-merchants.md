@@ -79,6 +79,20 @@ The 1.696 equipment path from `01060C00` through `0075E730` to `0075EF20`, `0076
 
 The server deducts one weapon durability point every 100 direct hits landed on the primary target. Every 100 direct hits received, one eligible armor piece or shield loses one point in rotation. These counters are independent and reset on logout. Periodic ticks, misses and additional splash targets do not increase weapon wear. Broken items lose their stat contribution and broken weapons block attacks. This interval is a local balance setting in `game/damage.rs`.
 
+### Honor weapon repair limits
+
+On Honor weapons, a missing `MATTR_REPAIR` option allows an ordinary repair. When present, the high word stores the displayed count plus one. A stored value of 2 permits one repair. Leave the option at 1 after restoring durability. The client then shows zero remaining repairs and blocks another repair. Single repair, Repair All and portable hammers share this check. Quoting a repair, insufficient funds and requests on intact gear consume no charge.
+
+At Balbardo in 1.696, use a level 95 character with 100,000 gold and three +2 Dame Blades (23388) at 7/78 durability and zero variance. Keep all other gear intact.
+
+| Slot | Option 241 | Single repair | After Repair All |
+| --- | --- | --- | --- |
+| 36 | 2 (one left) | 3,179 gold | 78/78, option 1 |
+| 37 | Absent | 3,179 gold | 78/78, still absent |
+| 38 | 1 (zero left) | Unavailable | 7/78, option 1 |
+
+Check for 93,642 gold and inspect each slot after reconnecting. The old agent charged the same total while repairing slot 38 in place of 37. Run the opt-in `honor_repair` tests with local 1.696 Media for the mixed inventory, a short wallet, repeat requests and the hammer.
+
 ### Reconnect regression
 
 For a database check without a game session, set `SILKROAD_MEDIA_PK2` to the local 1.696 Media.pk2 and `SILKROAD_TEST_DATABASE_URL` to a disposable PostgreSQL database. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent npc_repair_cutoff_persists_free_and_paid_gear -- --ignored`. The test uses temporary tables and reads back both item rows and the wallet after each commit. At level 74 the test first marks the dagger intact after the quote without changing gold. The stale quote must request a reload and leave the sword and wallet untouched. After resetting the dagger, the test rejects the 62 gold Repair All debit after both item writes. The equipped sword and bag dagger must retain durability 40 and 56, and the wallet must retain 62 gold. A fresh retry restores both items for exactly 62 gold. Replaying the stale database plan must request a reload.
