@@ -619,6 +619,9 @@ fn answered_word(request: &ItemUseRequest, used: [u8; 4]) -> [u8; 4] {
     if request.kind() == used { request.type_id } else { used }
 }
 
+const BATTLE_NOSTRUM: u32 = 39746;
+const NOSTRUM_TYPE: [u8; 4] = [0x30, 0x0c, 1, 13];
+
 fn take_usable_item(
     inventory: &mut Inventory,
     request: &ItemUseRequest,
@@ -638,6 +641,14 @@ fn take_usable_item(
                 | ObjectConsumableRecovery::MP
                 | ObjectConsumableRecovery::Vigor),
             ) => ItemUseEffect::Recovery(recovery),
+            // Only the admitted battlefield path below can use this recovery subtype.
+            ObjectConsumable::Recovery(ObjectConsumableRecovery::Unknown)
+                if item.reference.common.ref_id == BATTLE_NOSTRUM
+                    && item.reference.common.service
+                    && item.reference.code() == "ITEM_ETC_MUHAN_ALL_SPOTION"
+                    && request.kind() == NOSTRUM_TYPE && request.extra.is_empty()
+                    && matches!(item.type_data, ItemTypeData::Consumable { amount: 1.. }) =>
+                ItemUseEffect::Recovery(ObjectConsumableRecovery::Vigor),
             ObjectConsumable::ItemMall(_) if item.reference.code().contains("AUTO_POTION_TICKET") => {
                 ItemUseEffect::MacroTicket
             },
@@ -736,6 +747,7 @@ fn ready_item_reuse(
 }
 
 pub(crate) fn handle_item_use_input(
+    instances: Option<Res<super::instance::Instances>>,
     #[cfg(feature = "riding-horses")] mut rides: ResMut<super::mounts::Rides>,
     mut cmd: Commands,
     mut id_pool: ResMut<EntityIdPool>,
@@ -837,6 +849,18 @@ pub(crate) fn handle_item_use_input(
         };
         let town_return = starting.contains(&event.player) || pending.is_some_and(PendingReturnScroll::town);
         let channeling = town_return || pending.is_some();
+        if reference.common.ref_id == BATTLE_NOSTRUM || event.input.kind() == NOSTRUM_TYPE {
+            if reference.common.ref_id != BATTLE_NOSTRUM || !settings.systems.battlefield_of_infinity
+                || health.is_dead() || channeling || status.is_action_blocked()
+                || player.character.state != silkroad_game_base::SpawningState::Finished
+                || !instances.as_ref().is_some_and(|copies| {
+                    copies.allows_nostrum(&position, player.character.id, real_time.elapsed())
+                })
+            {
+                client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+                continue;
+            }
+        }
         // Determine the family from the actual inventory slot, even when the
         // client sets the automatic-use flag or supplies a different item word.
         if town_return && matches!(ObjectType::from_type_id(&reference.common.type_id),
