@@ -425,7 +425,9 @@ pub(crate) fn action(
         client,
     ) in query.iter_mut()
     {
-        if health.is_dead() || attacker_status.is_some_and(ActiveStatusEffects::is_action_blocked) {
+        let transformed = players.contains(entity)
+            && attacker_status.is_some_and(|status| crate::game::disguise::forbids(status, action.parameter.skill));
+        if health.is_dead() || transformed || attacker_status.is_some_and(ActiveStatusEffects::is_action_blocked) {
             if let Some(client) = client {
                 client.send(PerformActionResponse::Stop(PerformActionError::Completed));
             }

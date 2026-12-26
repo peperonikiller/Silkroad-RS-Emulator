@@ -350,6 +350,11 @@ fn essence_of(reference: &'static RefItemData, monster: u32) -> Item {
     }
 }
 
+/// Drops a skill that was already under way when its player used an essence.
+pub(crate) fn forbids(status: &ActiveStatusEffects, skill: &RefSkillData) -> bool {
+    is_monster(status) && !is_plain_blow(skill)
+}
+
 /// The ordinary blow of a weapon or of bare hands.
 fn is_plain_blow(skill: &RefSkillData) -> bool {
     skill.ref_id == 1 || skill.id.contains("_BASE_")
