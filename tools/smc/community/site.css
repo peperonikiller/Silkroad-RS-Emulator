@@ -95,3 +95,20 @@ label.remember input{width:18px;height:18px;accent-color:#ebbc57;margin:0}
 bridge-caravan{position:absolute;z-index:-1;pointer-events:none;right:0;top:50%;width:72%;transform:translateY(-50%);mask-image:linear-gradient(90deg,transparent 8.33%,black 30.56%)}
 bridge-caravan canvas{display:block;width:100%;height:auto}
 @media(max-width:900px){bridge-caravan{width:100%;top:auto;bottom:0;transform:none;mask-image:none}}
+
+.auditScroll{overflow:auto;margin:1.2rem 0}
+.auditTable{width:100%;min-width:620px;border-collapse:collapse;text-align:start;font-variant-numeric:tabular-nums}
+.auditTable th,.auditTable td{padding:.9rem;text-align:start;border-bottom:1px solid #413624}
+.auditTable th,.auditTable .review td:first-child strong{color:#ffc25d}
+.auditTable .review{background:#f09a1510;border-inline-start:3px solid #f0a43c}
+
+#language{width:auto;max-width:8rem;padding:.5rem .65rem;background:#110f0c;color:#ffdf97;border:1px solid #5e4827;border-radius:.35rem;cursor:pointer;font-size:.9rem}
+.bar{flex-wrap:wrap;row-gap:.6rem;padding-block:.65rem;height:auto}
+[dir=rtl] :is(h1,h2,h3,.eyebrow,.btn,button,nav){letter-spacing:normal;line-height:1.5}
+[dir=rtl] :is(input[type=email],input[type=password],input[name=code],code){direction:ltr;text-align:left}
+[dir=rtl] .hero{direction:ltr}
+[dir=rtl] .hero>div{direction:rtl}
+[dir=rtl] .hero .buttons{justify-content:flex-start}
+[dir=rtl] .release code{display:block;unicode-bidi:isolate}
+@media(max-width:1150px){.bar nav{order:5;width:100%;justify-content:safe center;padding-bottom:.4rem}}
+@media(max-width:620px){.bar nav{justify-content:flex-start}.bar #access{width:100%;justify-content:center}.hero .buttons a{white-space:normal}.metrics small{overflow-wrap:anywhere}}

@@ -1,3 +1,4 @@
+import {adminHistory} from "./history.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -39,6 +40,27 @@ test("disposable world, real listings, rate, grants, repeat orders, chest rollba
         await shop.apply(admin,grant,true);
         await assert.rejects(shop.apply(admin,grant,true),{status:409});
         await shop.apply(admin,act("rate",true,13),true);
+        const history=adminHistory(db,server);
+        await assert.rejects(history.read(user,new URLSearchParams()),{status:403});
+        await assert.rejects(history.read(null,new URLSearchParams()),{status:403});
+        await history.record({...admin,username:"TestOperator"},"Game settings saved","EXP Rate · 1 → 3");
+        const all=(await history.read(admin,new URLSearchParams())).entries;
+        assert.ok(all.some(x=>x.operator_name==="TestOperator"&&x.subject==="EXP Rate · 1 → 3"));
+        const queryLarge=new URLSearchParams("large=1");
+        const recent=(await history.read(admin,queryLarge)).entries;
+        assert.ok(recent.every(x=>x.flagged));
+        assert.ok(recent.some(x=>x.kind==="Hourly Silk rate"&&Number(x.silk)===13));
+        assert.ok(recent.some(x=>x.kind==="Normal Silk"&&Number(x.silk)===10000&&x.subject===target&&x.operator_name));
+        assert.equal((await first("SELECT has_table_privilege(current_user,'road_admin_action','DELETE') AS allowed")).allowed,false);
+        const request=randomUUID();
+        await history.prepare(admin,{id:cid,request});
+        await assert.rejects(history.prepare(admin,{id:cid,request}),{status:409});
+        await run("RESET ROLE");
+        await run(`INSERT INTO smc_player_actions(request_id,created_at,server_id,character_id,old_level,new_level,old_sp,new_sp,old_gold,new_gold)
+            VALUES($1,clock_timestamp(),$2,$3,90,89,0,100,20000000,10000000)`,[request,server,cid]);
+        await run("SET LOCAL ROLE rusty_website");
+        const receipt=(await history.read(admin,queryLarge)).entries.find(x=>x.ref==="p"+request);
+        assert.ok(receipt?.operator_name&&receipt.subject===target&&receipt.flagged);
         await run("RESET ROLE");
         await run("SELECT silk_online(ARRAY[$1,$1]::int[],t) FROM generate_series(1000,4600) AS t",[id]);
         await run("SELECT silk_online(ARRAY[$1]::int[],t) FROM unnest(ARRAY[4600,4599,6000]) AS t",[id]);

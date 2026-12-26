@@ -29,7 +29,14 @@ export function store(pool,server){
         const name=b.op==="grant"?field(b.target,1,40):null;
         let status;
         try{
-            const {rows}=await pool.query("SELECT road_silk($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result",
+            // Record the exact target in the same transaction as the wallet entry.
+            const {rows}=await pool.query(`WITH changed AS (
+                SELECT road_silk($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result
+            ), logged AS (
+                INSERT INTO road_admin_action(shard,actor,operator_name,kind,subject,request)
+                SELECT $2,$1,username,'silk',$5,$4 FROM changed,users
+                WHERE users.id=$1 AND changed.result='ok' AND $3 IN ('rate','grant')
+            ) SELECT result FROM changed`,
               [u.id,server,b.op,b.request,name,b.premium,b.units,admin?null:b.id,admin?null:b.ref]);
             status=rows[0].result;
         }catch(e){

@@ -9,6 +9,7 @@ use std::{
 };
 
 pub const PUBLIC: &str = "pepmedia.duckdns.org";
+#[cfg(test)]
 pub const LOCAL: &str = "127.0.0.1";
 pub const GATEWAY: u16 = 15779;
 const KEY: &str = env!("SILKROAD_PK2_KEY");
@@ -100,8 +101,8 @@ fn mapped(mut src: &[u8], ip: Ipv4Addr) -> Result<Vec<u8>> {
 }
 
 use crate::journal::{self, Journal};
-use crate::mall;
-type Records = (Vec<u8>, Vec<u8>, mall::Tables);
+use crate::{mall, skin};
+type Records = (Vec<u8>, Vec<u8>, mall::Tables, skin::Theme);
 type Gateway = (Vec<u8>, Vec<u8>);
 const ORIGINAL: &str = "RustyRoad-Gateway.backup.json";
 
@@ -114,7 +115,14 @@ pub(crate) fn settings(file: &mut File) -> Result<Records> {
         ensure!(!data.is_empty() && data.len() <= 262144, "Unexpected shop file size");
         tables.push(data);
     }
-    Ok((archive.read(DIV)?, archive.read(PORT)?, tables))
+    let mut theme = Vec::new();
+    for (index, (name, _)) in skin::FILES.iter().enumerate() {
+        let mut data = Vec::new();
+        archive.open_file(*name)?.take(400001).read_to_end(&mut data)?;
+        skin::check(index, &data)?;
+        theme.push(data);
+    }
+    Ok((archive.read(DIV)?, archive.read(PORT)?, tables, theme))
 }
 
 // The official reader fetches a complete 4 KiB block even for a short final
@@ -149,6 +157,12 @@ fn commit(file: &mut File, pending: &Path, before: &Records, after: &Records) ->
                         .enumerate()
                         .map(|(i, name)| (name, &before.2[i], &after.2[i])),
                 )
+                .chain(
+                    skin::FILES
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (name, _))| (*name, &before.3[i], &after.3[i])),
+                )
             {
                 if old != data {
                     let mut entry = archive.create_file_truncate(name)?;
@@ -171,6 +185,7 @@ fn commit(file: &mut File, pending: &Path, before: &Records, after: &Records) ->
 }
 
 // Never rewrite the shared pack while another profile may have it open.
+#[cfg(test)]
 pub fn matches_target(root: &Path, target: &Target) -> Result<bool> {
     ensure!(
         !root.join("RustyRoad-Direct.pending").try_exists()?,
@@ -178,7 +193,7 @@ pub fn matches_target(root: &Path, target: &Target) -> Result<bool> {
     );
     let mut file = File::open(root.join("Media.pk2"))
         .context("The running game has locked Media.pk2. This folder cannot be shared.")?;
-    let (division, port, _) = settings(&mut file)?;
+    let (division, port, ..) = settings(&mut file)?;
     Ok(mapped(&division, target.ip()?)? == division
         && std::str::from_utf8(&port)?.trim_end_matches('\0').parse::<u16>()? == target.port)
 }
@@ -235,8 +250,10 @@ pub fn prepare_web(root: &Path, target: Option<&Target>, host: &str) -> Result<(
         gateway.0,
         gateway.1,
         mall::prepare(root, &before.2, target.map(|_| host))?,
+        skin::prepare(root, &before.3, target.map(|_| host))?,
     );
-    commit(&mut file, &pending, &before, &after).context("Could not update the gateway and Item Mall settings")?;
+    commit(&mut file, &pending, &before, &after)
+        .context("Could not update the launcher theme, gateway and Item Mall settings")?;
     let preference = root.join(SERVER);
     if let Some(t) = target {
         journal::save(&preference, format!("{}:{}", t.host, t.port).as_bytes())?;
@@ -293,6 +310,11 @@ mod tests {
                 f.write_all(&data)?;
                 f.flush()?;
             }
+            for ((name, _), value) in skin::FILES.iter().zip(skin::render("original.example")?) {
+                let mut f = p.create_file(*name)?;
+                f.write_all(&value)?;
+                f.flush()?;
+            }
             for (name, value) in [
                 (DIV, &original[..]),
                 (PORT, &b"15779\0\0\0"[..]),
@@ -334,7 +356,7 @@ mod tests {
             .set_len(first.len() as u64 - 1)?;
         prepare(&root, Some(&t))?;
         assert_eq!(fs::read(&path)?, first);
-        let (div, gate, _) = settings(&mut File::open(&path)?)?;
+        let (div, gate, ..) = settings(&mut File::open(&path)?)?;
         assert_eq!(div.windows(t.host.len()).filter(|v| *v == t.host.as_bytes()).count(), 2);
         assert_eq!(gate, b"15001\0\0\0");
         prepare(&root, Some(&Target::parse(LOCAL, "15779")?))?;
@@ -342,7 +364,12 @@ mod tests {
         prepare(&root, None)?;
         assert_eq!(
             settings(&mut File::open(&path)?)?,
-            (original.to_vec(), b"15779\0\0\0".to_vec(), mall::fixture())
+            (
+                original.to_vec(),
+                b"15779\0\0\0".to_vec(),
+                mall::fixture(),
+                skin::render("original.example")?
+            )
         );
         assert_eq!(Pk2::open_readonly(&path, KEY)?.read("/other")?, b"untouched");
         assert!(!root.join("RustyRoad-Direct.pending").exists());

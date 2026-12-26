@@ -8,8 +8,8 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
 
-// Four store tables plus two gateway records and their directory blocks.
-const LIMIT: u64 = 2 * 1024 * 1024;
+// Gateway, store and launcher bitmaps, including their directory blocks.
+const LIMIT: u64 = 6 * 1024 * 1024;
 type Record = (u64, Vec<u8>);
 type Undo = ([u32; 3], u64, Vec<Record>);
 
@@ -54,7 +54,7 @@ pub fn recover(file: &mut File, path: &Path) -> Result<()> {
         id == identity(file)?
             && current >= len
             && current - len <= LIMIT
-            && records.len() <= 128
+            && records.len() <= 512
             && records.iter().all(|(off, data)| *off >= 256
                 && *off <= len
                 && data.len() as u64 <= LIMIT
@@ -100,7 +100,7 @@ impl Write for Journal<'_> {
             || buf.len() as u64 > LIMIT
             || self.undo.2.iter().map(|r| r.1.len() as u64).sum::<u64>() + buf.len() as u64 > LIMIT
             || offset + buf.len() as u64 > len + LIMIT
-            || self.undo.2.len() >= 128
+            || self.undo.2.len() >= 512
         {
             return Err(io::Error::other("Unexpected archive write"));
         }

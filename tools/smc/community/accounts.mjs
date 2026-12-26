@@ -39,7 +39,7 @@ const credentials=`SELECT u.id,u.username,u.password,a.email,a.is_admin AS admin
 const cookieName=secure=>secure?"__Host-rr":"rr_local";
 const denied="Check your sign-in details.";
 const duplicate="Unable to use those details. If you already play, use Link game account.";
-export function accounts(pool,mail){
+export function accounts(pool,mail,history){
     const sessions=new Map();
     const fallback=bcrypt.hashSync(fresh(),12);
     const keyOf=(req,secure)=>digest((req.headers.cookie||"").split(/;\s*/).find(v=>v.startsWith(cookieName(secure)+"="))?.split("=")[1]||"");
@@ -137,7 +137,11 @@ export function accounts(pool,mail){
             await issue(res,secure,null);
         },
         async handle(path,body,user,req,res,secure){
-            if(path==="logout"){await this.logout(req,res,secure);return {ok:true}}
+            if(path==="logout"){
+                await this.logout(req,res,secure);
+                if(user?.admin)await history?.record(user,"Admin sign-out");
+                return {ok:true};
+            }
             if(path==="signup" || path==="login"){
                 const address=email(body.email);
                 let row;
@@ -151,6 +155,7 @@ export function accounts(pool,mail){
                 const prior=keyOf(req,secure);
                 sessions.delete(prior);
                 if(secure&&prior!==digest(""))await pool.query("DELETE FROM road_remember WHERE token_digest=$1",[prior]);
+                if(row.admin)await history?.record(row,"Admin sign-in");
                 await issue(res,secure,row.id,row.password,path==="login"&&body.remember===true);
                 if(path==="signup" && mail.enabled)await send({id:row.id,email:address},"verify").catch(()=>{});
                 return {ok:true};

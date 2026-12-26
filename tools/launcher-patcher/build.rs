@@ -3,6 +3,7 @@ use std::{env, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=launcher.rc");
     println!("cargo:rerun-if-changed=launcher.manifest");
+    println!("cargo:rerun-if-changed=skin/RR.ico");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("launcher.res");
     let sdk = PathBuf::from(env::var_os("ProgramFiles(x86)").unwrap()).join("Windows Kits/10/bin");
     let rc = sdk
