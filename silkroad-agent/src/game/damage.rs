@@ -250,23 +250,7 @@ pub(crate) fn handle_damage(
                 health.reduce(amount);
             }
 
-            let damage_kind = if hit.is_crit {
-                DamageKind::Critical
-            } else {
-                DamageKind::Standard
-            };
-            let damage_data = if hit.is_blocked {
-                SkillPartDamage::Block
-            } else if health.is_dead() {
-                SkillPartDamage::KillingBlow(DamageValue::new(damage_kind, amount))
-            } else if hit.is_knockdown {
-                SkillPartDamage::KnockDown(DamageValue::new(damage_kind, amount))
-            } else if hit.is_knockback {
-                SkillPartDamage::Knockback(DamageValue::new(damage_kind, amount))
-            } else {
-                SkillPartDamage::Default(DamageValue::new(damage_kind, amount))
-            };
-            hit_parts.push(damage_data);
+            hit_parts.push(hit_result(hit, amount, health.is_dead(), target_player.is_some()));
         }
 
         if !indirect && !health.is_dead() && total_applied>0 && attacker_has_client {
@@ -580,6 +564,24 @@ pub(crate) fn handle_monster_death(query: Query<Entity, (Added<Dead>, With<Monst
     }
 }
 
+fn hit_result(hit: &crate::event::DamageHitInstance, amount: u32, dead: bool, player: bool) -> SkillPartDamage {
+    let kind = if hit.is_crit { DamageKind::Critical } else { DamageKind::Standard };
+    let value = DamageValue::new(kind, amount);
+    if hit.is_blocked {
+        SkillPartDamage::Block
+    } else if dead {
+        SkillPartDamage::KillingBlow(value)
+    } else if hit.is_knockdown {
+        SkillPartDamage::KnockDown(value)
+    } else if hit.is_knockback && player {
+        SkillPartDamage::Knockback(value)
+    } else {
+        // Monster AI keeps its position on hit. Advertising displacement here
+        // makes observers animate a move the next movement update will undo.
+        SkillPartDamage::Default(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,6 +658,21 @@ mod tests {
 
     fn hp(app: &App, target: EntityReference) -> u32 {
         app.world().get::<Health>(target.0).unwrap().current_health
+    }
+
+    #[test]
+    fn stationary_mob_hit_keeps_damage_without_displacement() {
+        let mut hit = DamageHitInstance {
+            amount: 73, is_crit: true, is_blocked: false, is_knockdown: false, is_knockback: true,
+        };
+        assert!(matches!(hit_result(&hit, 60, false, false),
+            SkillPartDamage::Default(DamageValue { amount: 60, kind: DamageKind::Critical, .. })));
+        assert!(matches!(hit_result(&hit, 60, false, true), SkillPartDamage::Knockback(_)));
+        assert!(matches!(hit_result(&hit, 60, true, false), SkillPartDamage::KillingBlow(_)));
+        hit.is_knockdown = true;
+        assert!(matches!(hit_result(&hit, 60, false, false), SkillPartDamage::KnockDown(_)));
+        hit.is_blocked = true;
+        assert!(matches!(hit_result(&hit, 0, false, false), SkillPartDamage::Block));
     }
 
     #[test]
