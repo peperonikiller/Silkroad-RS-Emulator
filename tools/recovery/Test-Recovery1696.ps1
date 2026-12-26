@@ -159,6 +159,31 @@ function Api([string]$path, [string]$Method = 'GET', $Body = $null) {
     Invoke-RestMethod @params
 }
 
+# A session may only give what docs/systems/natural-recovery.md allows, 0.5% of
+# 200, the maximum at level 1, for HP and MP together, every 4 seconds.
+# Return scrolls, gates, a new join and rebirth give nothing beside that.
+function Assert-OnlyRest([string]$before, [string]$after, [double]$seconds, [bool]$reborn, [string]$what) {
+    [int]$hp, [int]$mp = $before.Split('|')
+    [int]$newHp, [int]$newMp = $after.Split('|')
+    $steps = $newMp - $mp
+    $limit = if ($hp -eq 0 -and !$reborn) { 0 } else { [math]::Floor($seconds / 4) }
+    $rested = $steps -ge 0 -and $steps -le $limit
+    # A rebirth fills the HP.
+    $expectedHp = if ($reborn) { 200 } else { [math]::Min(200, $hp + $steps) }
+    if (!$rested -or $newHp -ne $expectedHp) {
+        throw "$what changed HP|MP from $before to $after in $([math]::Round($seconds, 1)) s"
+    }
+}
+
+function Get-Vitals([string]$name) {
+    $vitals = & psql @opts -U recovery_fixture -c "SELECT current_hp,current_mp FROM characters WHERE charname='$name'"
+    if ($LASTEXITCODE -ne 0 -or $vitals -notmatch '^\d+\|\d+$') { throw "No vitals for $name" }
+    $vitals
+}
+
+$restChecked = 'appoint','appoint-closed','appoint-tax','scroll','scroll-closed','closed','abort','recover','relog','combat','monster-sync','monster-town'
+$lastVitals = @{}
+
 function Prepare-Probe([string]$name, [int]$town, [int]$corpse) {
     $internal = & psql @opts -U recovery_fixture -c 'SELECT token FROM servers WHERE identifier=1'
     $fixture = & psql @opts -U recovery_fixture -c "SELECT u.id,u.username FROM users u JOIN characters c ON c.user_id=u.id WHERE c.charname='$name'"
@@ -170,15 +195,28 @@ function Prepare-Probe([string]$name, [int]$town, [int]$corpse) {
     $env:SR_JOIN_PROBE_USER = $username
     $env:SR_JOIN_PROBE_CHAR = $name
     $env:SR_JOIN_MEDIA = "$assets/Media.pk2"
+    $env:SR_RECOVERY_VITALS = Get-Vitals $name
     $env:SR_RECOVERY_REGION = "$town"
     $env:SR_CORPSE_REGION = "$corpse"
 }
 
 function Probe([string]$name, [string]$scenario, [int]$town, [int]$corpse) {
     Prepare-Probe $name $town $corpse
+    if ($scenario -in $restChecked) {
+        & psql @opts -U recovery_fixture -c "UPDATE characters SET last_logout=NULL WHERE charname='$name'" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Could not mark $name as playing" }
+    }
+    $before = $env:SR_RECOVERY_VITALS
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     & "$repo/target/debug/examples/recovery_probe.exe" "127.0.0.1:$agentPort" $scenario
     if ($LASTEXITCODE -ne 0) { throw "Native peer failed for $name / $scenario" }
     Wait-For { (Invoke-RestMethod "http://127.0.0.1:$rpcPort/status" -TimeoutSec 5).sessions -eq 0 } 'fixture disconnect' 10 | Out-Null
+    if ($scenario -notin $restChecked) { return }
+    $seconds = $clock.Elapsed.TotalSeconds
+    Wait-For { (& psql @opts -U recovery_fixture -c "SELECT last_logout IS NOT NULL FROM characters WHERE charname='$name'") -eq 't' } "$name saved" 15 | Out-Null
+    $after = Get-Vitals $name
+    Assert-OnlyRest $before $after $seconds ($scenario -in 'combat','recover') "$name / $scenario"
+    $lastVitals[$name] = $after
 }
 
 function Probe-City([string]$name, $route, [string]$scenario, [int]$gold, [int]$level, [int]$requestTarget = 0) {
@@ -681,8 +719,10 @@ SELECT id,4,17,0,18 FROM characters WHERE charname='MarketA';
     }
     $rows = & psql @opts -U recovery_fixture -c "SELECT charname,region,x,y,z,current_hp,current_mp,exp,sp,sp_exp,gold,last_logout IS NOT NULL,return_teleport_id FROM characters ORDER BY charname"
     if ($LASTEXITCODE -ne 0) { throw 'Final readback failed' }
+    # Assert-OnlyRest accepted these values at the end of the last session.
+    function Saved([string]$name) { [regex]::Escape($lastVitals[$name]) }
     if ($MonsterSync) {
-        if (!($rows -match '^CnCombat\|25255\|300\|1\|300\|1\|0\|\d+\|\d+\|\d+\|12345\|t\|$')) {
+        if (!($rows -match "^CnCombat\|25255\|300\|1\|300\|$(Saved CnCombat)\|\d+\|\d+\|\d+\|12345\|t\|$")) {
             throw "Monster fixture changed the player's persisted position or vitals: $rows"
         }
         $collected = & psql @opts -U recovery_fixture -c "SELECT amount FROM character_items WHERE item_obj_id=38989 AND character_id=(SELECT id FROM characters WHERE charname='CnCombat')"
@@ -690,17 +730,17 @@ SELECT id,4,17,0,18 FROM characters WHERE charname='MarketA';
         Write-Output 'PASS monster fixture, player position readback and graceful shutdown'
         return
     }
-    if (!$Closed -and (!($rows -match '^CnRecovery\|25000\|969\|0\|1369\|[1-9][0-9]*\|0\|12\|7\|31\|12345\|t\|$') -or
-        !($rows -match '^EuRecovery\|26959\|950\|84\|1070\|[1-9][0-9]*\|0\|12\|7\|31\|12345\|t\|$') -or
-        !($rows -match '^CnDesignate\|26265\|957\|-80\|1508\|[1-9][0-9]*\|0\|12\|7\|31\|12345\|t\|2$') -or
-        !($rows -match '^CnGateTax\|25000\|1254\|-6\|1390\|1\|0\|12\|7\|31\|12345\|t\|1$') -or
-        !($rows -match '^CnScroll\|26265\|957\|-80\|1508\|1\|0\|12\|7\|31\|12345\|t\|2$'))) {
+    if (!$Closed -and (!($rows -match "^CnRecovery\|25000\|969\|0\|1369\|$(Saved CnRecovery)\|12\|7\|31\|12345\|t\|$") -or
+        !($rows -match "^EuRecovery\|26959\|950\|84\|1070\|$(Saved EuRecovery)\|12\|7\|31\|12345\|t\|$") -or
+        !($rows -match "^CnDesignate\|26265\|957\|-80\|1508\|$(Saved CnDesignate)\|12\|7\|31\|12345\|t\|2$") -or
+        !($rows -match "^CnGateTax\|25000\|1254\|-6\|1390\|$(Saved CnGateTax)\|12\|7\|31\|12345\|t\|1$") -or
+        !($rows -match "^CnScroll\|26265\|957\|-80\|1508\|$(Saved CnScroll)\|12\|7\|31\|12345\|t\|2$"))) {
         throw "Unexpected persisted state $rows"
     }
     if ($Closed -and (!($rows -match '^CnRecovery\|25001\|300\|1\|300\|0\|0\|12\|7\|31\|12345\|t\|$') -or
-        !($rows -match '^CnDesignate\|26521\|962\|-35\|30\|1\|0\|12\|7\|31\|12345\|t\|$') -or
+        !($rows -match "^CnDesignate\|26521\|962\|-35\|30\|$(Saved CnDesignate)\|12\|7\|31\|12345\|t\|$") -or
         !($rows -match '^CnClosedSaved\|26521\|962\|-35\|30\|0\|0\|12\|7\|31\|12345\|t\|2$') -or
-        !($rows -match '^CnScroll\|26521\|962\|-35\|30\|1\|0\|12\|7\|31\|12345\|t\|2$'))) {
+        !($rows -match "^CnScroll\|26521\|962\|-35\|30\|$(Saved CnScroll)\|12\|7\|31\|12345\|t\|2$"))) {
         throw "Closed gate changed persisted state $rows"
     }
     $inventory = & psql @opts -U recovery_fixture -c 'SELECT count(*) FROM character_items WHERE item_obj_id=7098 AND amount=2 AND slot=17'
