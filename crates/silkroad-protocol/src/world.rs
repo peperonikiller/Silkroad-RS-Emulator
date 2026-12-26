@@ -858,6 +858,25 @@ pub struct SingleBuffRemoved {
     pub token: u32,
 }
 
+/// The mark of the trace skill, for the caster alone (00DCECA0). It ends with B072.
+/// Skills with other data have one more number, but not this one.
+#[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0xB0BE)]
+pub struct TraceStarted {
+    pub skill_id: u32,
+    pub token: u32,
+    pub target: u32,
+    pub name: String,
+}
+
+/// Where a traced player is, also out of sight (00DCC5E0, 01056410).
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug)]
+#[packet(opcode = 0x3028)]
+pub struct TracePosition {
+    pub position: crate::movement::Position,
+    pub entity: u32,
+}
+
 #[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug)]
 #[packet(opcode = 0x3020)]
 pub struct CelestialUpdate {
@@ -1465,6 +1484,8 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register_outgoing::<BuffAdded>()
             .register_incoming::<TimedItemBuffAdded>()
             .register::<SingleBuffRemoved>()
+            .register::<TraceStarted>()
+            .register::<TracePosition>()
             .register::<RebirthRequest>()
             .register::<WorldReset>()
             .register::<WorldResetReady>()
@@ -1515,6 +1536,21 @@ mod tests {
     use super::*;
     use crate::wire_entity::WireEntityCatalog;
     use std::io::Cursor;
+
+    fn written(value: &impl Serialize) -> Vec<u8> {
+        let mut out = BytesMut::new();
+        value.write_to(&mut out, &SerdeContext::default()).unwrap();
+        out.to_vec()
+    }
+
+    #[test]
+    fn the_messages_of_a_trace_have_the_layout_of_the_client() {
+        let start = TraceStarted { skill_id: 7949, token: 0x0102, target: 0x0304, name: "ab".into() };
+        assert_eq!(written(&start), [0x0d, 0x1f, 0, 0, 2, 1, 0, 0, 4, 3, 0, 0, 2, 0, b'a', b'b']);
+        let place = TracePosition { position: crate::movement::Position::new(25000, 1.0, 2.0, -1.0, 0x4000), entity: 0x0304 };
+        let expected = [0xa8, 0x61, 0, 0, 0x80, 0x3f, 0, 0, 0, 0x40, 0, 0, 0x80, 0xbf, 0, 0x40, 4, 3, 0, 0];
+        assert_eq!(written(&place), expected);
+    }
 
     #[test]
     fn player_selection_has_no_health_mask_and_leaves_the_next_npc_reply_intact() {

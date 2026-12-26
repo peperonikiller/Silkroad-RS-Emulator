@@ -44,6 +44,7 @@ fn world(runtime: &Arc<tokio::runtime::Runtime>) -> App {
         .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<crate::game::hostility::Strike>()
         .add_message::<crate::game::ground::Plant>()
+        .add_message::<crate::game::trace::Put>()
         .add_message::<PlayerInputEvent<PerformAction>>()
         .add_systems(Update, (handle_action, apply_goal, run_transitions).chain());
     #[cfg(feature = "riding-horses")]
@@ -528,4 +529,76 @@ fn packed_fence_links_two_members_until_one_cancels_with_its_token() {
         send(&mut app, member, cancel);
         assert_eq!(buffs(&app), [0, 0], "{named:x}");
     }
+}
+
+fn load_packed() {
+    WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap()).unwrap();
+}
+
+fn rogues(app: &mut App, skills: &[&RefSkillData]) -> ([Entity; 3], Vec<skrillax_server::DetachedPeer>) {
+    app.insert_resource(Navmesh::flat_for_test(at(0.).position().region()));
+    let mut peers = vec![];
+    let people = [1, 2, 3].map(|uid| {
+        let (connection, peer) = Connection::detached();
+        peers.push(peer);
+        let book: Vec<_> = skills.iter().map(|skill| (skill.group, skill.level)).collect();
+        let level = crate::comp::exp::Leveled::new(50, 0);
+        let entity = app.world_mut().spawn((
+            (Client(connection), Player::for_test("rogue"), GameEntity { unique_id: uid, ref_id: 14875 }, at(5. * uid as f32), level),
+            (GoalTracker::default(), AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default()),
+            (Health::new(100), Mana::with_max(5_000), SkillBook::new(&book), hands_for(skills[0]).unwrap()),
+            (MovementState::default_player(), Idle, Visibility::with_radius(500.)),
+        )).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+        entity
+    });
+    (people, peers)
+}
+
+fn ask_for(app: &mut App, who: Entity, skill: &RefSkillData, target: ActionTarget) {
+    let request = PerformAction::Do(DoActionType::UseSkill { ref_id: skill.ref_id, target });
+    app.world_mut().write_message(PlayerInputEvent::new(who, request));
+    for _ in 0..15 {
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+        app.update();
+    }
+}
+
+fn refusals(peer: &skrillax_server::DetachedPeer) -> Vec<String> {
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| match packet.as_packet() {
+        Some(PerformActionUpdate::Failure(error, _)) => Some(format!("{error:?}")),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_trace_marks_a_player_for_its_caster() {
+    use silkroad_protocol::world::{TracePosition, TraceStarted};
+    load_packed();
+    let marks: Vec<_> = WorldData::skills().iter().filter(|skill| crate::game::trace::marks(skill)).map(|skill| skill.ref_id).collect();
+    assert!((7949..=7956).all(|id| marks.contains(&id)), "{marks:?}");
+    let trace = WorldData::skills().find_id(7949).unwrap();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.add_message::<crate::event::EntityDeath>();
+    app.init_resource::<crate::game::trace::Traces>().add_systems(Update, crate::game::trace::run.after(handle_action));
+    let ([rogue, target, _], peers) = rogues(&mut app, &[trace]);
+    let mana = |app: &App| app.world().get::<Mana>(rogue).unwrap().current_mana;
+    // Too far for the skill: nothing is paid.
+    *app.world_mut().get_mut::<Position>(target).unwrap() = at(900.);
+    ask_for(&mut app, rogue, trace, ActionTarget::Entity(2));
+    assert_eq!((refusals(&peers[0]), mana(&app)), (vec!["InvalidDistance".to_string()], 5_000));
+    *app.world_mut().get_mut::<Position>(target).unwrap() = at(50.);
+    ask_for(&mut app, rogue, trace, ActionTarget::None);
+    assert_eq!((refusals(&peers[0]).len(), mana(&app)), (1, 5_000), "not on oneself");
+    ask_for(&mut app, rogue, trace, ActionTarget::Entity(2));
+    let (mut started, mut places) = (0, 0);
+    while let Some(packet) = peers[0].sent() {
+        started += usize::from(packet.as_packet::<TraceStarted>().is_some_and(|start| (start.skill_id, start.target) == (7949, 2)));
+        places += usize::from(packet.as_packet::<TracePosition>().is_some_and(|place| place.entity == 2));
+    }
+    assert_eq!((started, places, mana(&app)), (1, 1, 5_000 - trace.consumed_mp));
+    assert!(std::iter::from_fn(|| peers[1].sent()).all(|packet| packet.as_packet::<TraceStarted>().is_none()));
 }

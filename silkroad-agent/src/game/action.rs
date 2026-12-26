@@ -15,7 +15,7 @@ use crate::game::free_pvp::{may_attack, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::{ground, hostility, stealth};
+use crate::game::{ground, hostility, stealth, trace};
 use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, extract_skill_debuffs, roll_states};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
@@ -324,7 +324,7 @@ pub(crate) fn handle_action(
     // Both look at the pets of a player: one changes them, the other asks for cargo.
     (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
-    (sight, mut marks, mut strikes, mut plants): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>, MessageWriter<ground::Plant>),
+    (sight, mut marks, mut strikes, mut plants, mut traces): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>, MessageWriter<ground::Plant>, MessageWriter<trace::Put>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -369,6 +369,9 @@ pub(crate) fn handle_action(
             match &cast.effect {
                 Support::Players(c) if stealth::SightEffect::is_mark(c.skill) => {
                     marks.write(stealth::MarkAround { caster: cast.actor, skill: c.skill });
+                },
+                Support::Players(c) if trace::marks(c.skill) => {
+                    traces.write(trace::Put { caster: cast.actor, target: c.main, skill: c.skill });
                 },
                 Support::Players(c) if ground::lies(c.skill) => {
                     if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
@@ -746,6 +749,8 @@ pub(crate) fn handle_action(
                         }
                         if stealth::SightEffect::is_mark(skill) {
                             marks.write(stealth::MarkAround { caster: event.player, skill });
+                        } else if trace::marks(skill) {
+                            traces.write(trace::Put { caster: event.player, target: cast.main, skill });
                         } else if ground::lies(skill) {
                             plants.write(ground::Plant { planter: EntityReference(event.player, caster), skill });
                         } else if hostility::strikes_around(skill) {
