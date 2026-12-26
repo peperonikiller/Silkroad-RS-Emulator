@@ -341,15 +341,22 @@ document.addEventListener("change",async ev=>{
 async function downloads(){
     const files=await api("downloads");
     const products={
-        "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Point the official Global launcher at Pep Media or your own server for notices, artwork, updates, game login and the F10 Item Mall. Close the game and launcher, then extract the ZIP beside Silkroad.exe and run Apply patch. Keep the backups for Restore. The utility and patched launcher are unsigned."],
+        "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to Pep Media or your own server for updates, notices, website links, game login and the F10 Item Mall."],
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
     };
-    return heading("Downloads","RustyRoad · Windows")+files.map(f=>`<article class="card release"><div class="spread">
-        <div><h2>${e(products[f.product][0])}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
-        <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>Download ZIP ↓</a></div>
+    return heading("Downloads","RustyRoad · Windows")+files.map(f=>{
+        const patcher=f.product==="RustyRoad-Launcher-Patcher";
+        const version=patcher && /^RustyRoad-Launcher-Patcher-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
+        return `<article class="card release"><div class="spread">
+        <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
+        <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
-        <small>SHA-256</small><code>${e(f.hash)}</code></article>`).join("")+
+        ${version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
+        ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For Pep Media, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
+        <p><small>Keep the backups for Restore. The patcher and patched launcher are unsigned.</small></p>`:""}
+        <small>SHA-256</small><code>${e(f.hash)}</code></article>`;
+    }).join("")+
         (files.some(f=>f.product==="RustyRoad")?"":'<article class="card"><h2>RustyRoad client</h2><p>Coming soon</p></article>');
 }
 

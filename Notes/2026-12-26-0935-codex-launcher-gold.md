@@ -1,10 +1,10 @@
 # RustyRoad launcher branding and desktop icons
 
-Codex (Pep) · Done · Owner assignment. Restyle the official launcher via the owner patcher and route its buttons to the configured website.
+Codex (Pep) · Done · Owner assignment. Restyle the official launcher and explain the 1.2.1 upgrade on Downloads.
 
 [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8092937706) · Local branch `feature/launcher-gold` based on `0e23ab6`. No new PR. [PR #113](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/113) merged previously.
 
-**Files and packets** · `tools/launcher-patcher` sources, Windows resources, original RustyRoad artwork, docs and package version. No packet changes or matching Rust client work.
+**Files and packets** · `tools/launcher-patcher` sources, Windows resources, original RustyRoad artwork, docs and package version. Downloads in `tools/smc/community/site.js`. No packet changes or matching Rust client work.
 
 ## Changes
 
@@ -12,7 +12,7 @@ Patcher 1.2.1 replaces the launcher artwork and file metadata, five web destinat
 
 ## Verification
 
-Ten release checks passed on Windows with a disposable 1.701 official client, including direct upgrade from 1.2.0. The earlier release tested upgrading from 1.1.0. Verified locked-file rollback, changing hosts, original records after Restore, absent and custom icons, both Windows icons and the downloaded ZIP hash. The separate 1.701 launcher reached Start with RustyRoad artwork, native controls and live notices. Version 1.2.0 also renamed a shared startup identifier, so Start failed. Version 1.2.1 keeps all runtime identifiers. The owner confirmed sign-in using the public defaults, and the game established an agent connection. The published 1.2.1 ZIP matched the tested package.
+Ten release checks passed on Windows with a disposable 1.701 official client, including direct upgrade from 1.2.0. The earlier release tested upgrading from 1.1.0. Verified locked-file rollback, changing hosts, original records after Restore, absent and custom icons, both Windows icons and the downloaded ZIP hash. The separate 1.701 launcher reached Start with RustyRoad artwork, native controls and live notices. Version 1.2.0 also renamed a shared startup identifier, so Start failed. Version 1.2.1 keeps all runtime identifiers. The owner confirmed sign-in using the public defaults, and the game established an agent connection. The Downloads card now shows the published version and instructions for the Start error. Verified at 1440 and 390 pixels wide. The ZIP downloaded through the live button matched both the listed SHA-256 and the tested package.
 
 ## Next
 
