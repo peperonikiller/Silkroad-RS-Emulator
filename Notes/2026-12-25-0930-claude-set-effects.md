@@ -29,7 +29,7 @@ Claude · Handoff · Priority: official-client compatibility, items sold in shop
 ## Next
 
 - The other live checks are listed in [set effects](../docs/systems/set-effects.md) and [Devil's Spirit](../docs/devil-spirit.md). Restart the agent. No migration and no matched revision.
-- `fix/live-findings` has a `BagItemUpdate` for 3040 too, with an amount. Merging conflicts in `companions.rs` and `health_tests.rs`. Keep both fields, with `bindings` between `amount` and `remaining_seconds`, `bindings: None` in its constructor and no `Copy`.
+- `fix/live-findings` adds the amount to `BagItemUpdate` and is based on this branch.
 - Merges with `feature/avatars` and `fix/world-gates-uniques` have no text conflict. The merged trees were not built.
 - Open: what the original server does with a second scroll, with the sum above +10, and at the end of the three hours while the client is open.
 - Energy of life waits for the store for running effects and for the message that fills the separate item list.
