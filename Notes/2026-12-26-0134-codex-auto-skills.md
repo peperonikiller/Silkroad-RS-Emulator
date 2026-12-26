@@ -2,7 +2,7 @@
 
 Codex · Handoff · Priority 5 combat · Official 1.696 local interaction and reconnect verified.
 
-**Branch** `fix/auto-skills-reconnect` from 9e7d4ab. Local only at owner request. Checked issue #54 without posting.
+**Branch** `fix/auto-skills-reconnect` from 9e7d4ab. Checked the [contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54). The task claim stayed local at owner request.
 
 **Scope** Server only. The agent now sends one learned rank per skill group at world entry, excluding linked hits and revival effects. Shortcuts and 3555 Auto-Skills resolve earlier ranks against the same list. The projection omits invalid and overlapping assignments without rewriting storage. The existing 7554/B554 save flow is unchanged. The recovery probe now seeds the skill it saves.
 
@@ -12,7 +12,7 @@ Before the patch, two exits with the same fault occurred during Auto-Skills edit
 
 On the patched local server, use a disposable level 72 Chinese character outside town with Heuksal group 196 rank 9. Open SRO Macro → Auto-Skills → Configure Attack Skills with automation off and no macro weapons assigned. Save attacks 42, 55, 47 and 50 in slots 0–3. Restart to login and reconnect. All four appeared. Dragging the learned skill to the first occupied slot kept the panel open. Click to pick up and place Wolf Bite Spear Lv 9 (94 MP), then Save. Only slot 0 changed. PostgreSQL returned 708, 55, 47 and 50. After a second login the panel showed the four matching icons. Assigning the same skill again and cancelling a subsequent replacement left the saved list intact. Empty-slot placement also worked. No new dump.
 
-This verifies the interaction on a synthetic skill book. The original character and exact server snapshot were not replayed locally, so the precise cause of the native fault remains unconfirmed.
+A separate login on the existing live server confirmed repeated icons in Acquired Skills alongside four occupied attack slots. The panel was closed without saving. The patched agent was tested against the local database with a synthetic skill book. The live character was not copied or replayed locally, so the precise cause of the native fault remains unconfirmed.
 
 ## Checks
 
@@ -23,4 +23,4 @@ This verifies the interaction on a synthetic skill book. The original character 
 
 ## Deployment
 
-No migration, protocol revision or client update required. Build and restart the game agent when deploying, then reconnect for the new snapshot. No live deployment or GitHub updates. The Rust client was left unchanged and untested per server-only scope. Check the original character after deployment.
+No migration, protocol revision or client update required. Build and restart the game agent when deploying, then reconnect for the new snapshot. No live deployment. The Rust client was left unchanged and untested per server-only scope. Check the original character after deployment.
