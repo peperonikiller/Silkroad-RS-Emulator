@@ -2032,10 +2032,53 @@ mod item_use_tests {
         assert_eq!(occupied.commit(&pool, 1, item).await, WriteOutcome::Rejected);
         assert_eq!(split.commit(&pool, 1, Item { variance: None, ..item }).await, WriteOutcome::Rejected);
         assert_eq!(state().await?, [(17, 1, 10, 42), (18, 5, 1, 0)]);
+        // A concurrent change must not get copied into a split the live bag never saw.
+        for change in [
+            "UPDATE character_items SET upgrade_level=1 WHERE slot=17",
+            "UPDATE character_items SET durability=1 WHERE slot=17",
+            "UPDATE character_items SET magic='{99}' WHERE slot=17",
+            "UPDATE character_items SET advanced=1 WHERE slot=17",
+            "UPDATE character_items SET sockets='{5,-1,-1}' WHERE slot=17",
+        ] {
+            sqlx::query(change).execute(&pool).await?;
+            assert_eq!(split.commit(&pool, 1, item).await, WriteOutcome::Rejected, "{change}");
+            assert_eq!(state().await?, [(17, 1, 10, 42), (18, 5, 1, 0)]);
+            sqlx::query("UPDATE character_items SET upgrade_level=0, durability=NULL,
+                         magic='{}', advanced=0, sockets='{-1,-1,-1}' WHERE slot=17")
+                .execute(&pool).await?;
+        }
+
+        // Checkout distinguishes a missing variance from a saved zero.
+        sqlx::query("UPDATE character_items SET variance=0 WHERE slot=17").execute(&pool).await?;
+        assert_eq!(split.commit(&pool, 1, Item { variance: None, ..item }).await, WriteOutcome::Rejected);
+        assert_eq!(state().await?, [(17, 1, 10, 0), (18, 5, 1, 0)]);
+
+        // Synthetic non-default fields expose any difference from the in-memory split.
+        item.magic[0] = 99;
+        item.advanced = 1;
+        item.sockets[0] = 5;
+        bag.put_item_at(from, item).unwrap();
+        crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
+        sqlx::query("UPDATE character_items SET durability=0 WHERE slot=17").execute(&pool).await?;
         assert_eq!(split.commit(&pool, 1, item).await, WriteOutcome::Stored);
         let stale = stack_split::Split { target: 20, ..split };
         assert_eq!(stale.commit(&pool, 1, item).await, WriteOutcome::Rejected);
         assert_eq!(state().await?, [(17, 1, 7, 42), (18, 5, 1, 0), (19, 1, 3, 42)]);
+        let attributes = sqlx::query_as::<_, (Vec<i64>, i16, Vec<i64>)>(
+            "SELECT magic, advanced, sockets FROM character_items WHERE slot IN (17, 19)",
+        ).fetch_all(&pool).await?;
+        assert_eq!(attributes, vec![(vec![99], 1, vec![5, -1, -1]); 2]);
+
+        // Ordinary potions can have neither variance nor durability.
+        sqlx::query("UPDATE character_items SET variance=NULL, durability=NULL WHERE slot=17")
+            .execute(&pool).await?;
+        item.variance = None;
+        item.type_data = ItemTypeData::Consumable { amount: 7 };
+        assert_eq!(stale.commit(&pool, 1, item).await, WriteOutcome::Stored);
+        let counts = sqlx::query_as::<_, (i16, i16)>(
+            "SELECT slot, amount FROM character_items WHERE variance IS NULL ORDER BY slot",
+        ).fetch_all(&pool).await?;
+        assert_eq!(counts, [(17, 4), (20, 3)]);
         Ok(())
     }
 

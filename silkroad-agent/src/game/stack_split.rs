@@ -13,29 +13,39 @@ pub(super) struct Split {
 
 impl Split {
     pub(super) async fn commit(self, pool: &sqlx::PgPool, character: u32, item: Item) -> WriteOutcome {
-        let total = item.stack_size();
+        let ItemTypeData::Consumable { amount: total } = item.type_data else {
+            return WriteOutcome::Rejected;
+        };
         if self.amount == 0 || self.amount >= total || total > i16::MAX as u16 {
             return WriteOutcome::Rejected;
         }
+        // A split copies the live consumable into both slots. Match the bag
+        // checkout rules, including old grants with zero durability.
         // One statement. A stale source produces no rows, and a conflict on
         // the new slot rolls back the decrement without replacing anything.
         let result = sqlx::query(
             "WITH moved AS (
                 UPDATE character_items SET amount = amount - $4::smallint
                  WHERE character_id = $1 AND slot = $2 AND item_obj_id = $3
-                   AND amount = $5 AND COALESCE(variance, 0) = $6
-                 RETURNING character_id, item_obj_id, upgrade_level, variance, durability
+                   AND amount = $5 AND variance IS NOT DISTINCT FROM $6
+                   AND upgrade_level = 0 AND COALESCE(durability, 0) = 0
+                   AND magic = $8 AND advanced = $9 AND sockets = $10
+                 RETURNING character_id, item_obj_id, variance, durability, magic, advanced, sockets
              )
-             INSERT INTO character_items (character_id, item_obj_id, upgrade_level, variance, durability, slot, amount)
-             SELECT character_id, item_obj_id, upgrade_level, variance, durability, $7, $4 FROM moved",
+             INSERT INTO character_items
+                 (character_id, item_obj_id, upgrade_level, variance, durability, slot, amount, magic, advanced, sockets)
+             SELECT character_id, item_obj_id, 0, variance, durability, $7, $4, magic, advanced, sockets FROM moved",
         )
         .bind(character as i32)
         .bind(i16::from(storage_slot(self.source)))
         .bind(item.reference.common.ref_id as i32)
         .bind(self.amount as i16)
         .bind(total as i16)
-        .bind(item.variance.unwrap_or_default() as i64)
+        .bind(item.variance.map(|v| v as i64))
         .bind(i16::from(storage_slot(self.target)))
+        .bind(item.saved_magic())
+        .bind(i16::from(item.advanced))
+        .bind(item.sockets.as_slice())
         .execute(pool)
         .await;
         WriteOutcome::of(result.map(|row| row.rows_affected()), character, "stack split")
