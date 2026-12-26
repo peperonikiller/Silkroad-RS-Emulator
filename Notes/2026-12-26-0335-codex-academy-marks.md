@@ -4,6 +4,8 @@ Codex · Done · Priority 11. Unranked Guardian display uses the existing star.
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089846485) · `fix/academy-rank-marks` on bb51993
 
+[Server PR #106](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/106) · `fix/academy-rank-marks` into `main`
+
 ## Changes
 
 The dedicated Guardian row requests the academy honor grade. A fresh official client still showed a white square with a seventh general member texture installed. Observed a request for honor icon 0, absent from both packs. See [Academy](../docs/systems/academy.md#member-list-icons-in-isro-1696).

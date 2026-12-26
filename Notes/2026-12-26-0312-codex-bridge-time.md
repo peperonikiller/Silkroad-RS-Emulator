@@ -4,6 +4,8 @@ Codex · Handoff · Owner assigned, priorities 10 and 5, official client and ser
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089438868) · `fix/job-bridge-debuff-time` · Server only
 
+[Server PR #106](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/106) · `fix/academy-rank-marks` into `main`
+
 ## Changes
 
 Job ambush spawns, chase routes and steps now use the same connected floors as players. Ordinary monster movement is unchanged. Owner packet 0x30D2 sends total and elapsed ticks before 0x3057, including when a repeated hit resets a timer. See docs/systems/jobs.md and docs/skill-parity.md.
