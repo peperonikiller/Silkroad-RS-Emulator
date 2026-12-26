@@ -47,6 +47,27 @@ fn honor_repair_refreshes_only_changed_magic_options() {
     }
 }
 
+#[test]
+fn legacy_zero_durability_matches_only_consumables_and_only_at_the_same_count() {
+    let mut item = weapon(0);
+    let broken = ExpectedItem::at(17, &item);
+    item.type_data = ItemTypeData::Equipment { upgrade_level: 7, durability: None };
+    let full = ExpectedItem::at(17, &item);
+    assert!(!full.matches(broken.row.clone()));
+    assert!(!broken.matches(full.row.clone()));
+
+    item.type_data = ItemTypeData::Consumable { amount: 3 };
+    let stack = ExpectedItem::at(17, &item);
+    let mut row = stack.row.clone();
+    assert!(stack.matches(row.clone()));
+    row.durability = Some(1);
+    assert!(!stack.matches(row.clone()));
+    row.durability = Some(0);
+    assert!(stack.matches(row.clone()));
+    row.amount -= 1;
+    assert!(!stack.matches(row));
+}
+
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<Pending>()
@@ -1127,6 +1148,10 @@ fn portable_repair_packed_transaction() -> Result<(), sqlx::Error> {
         let mut systems = SystemState::<(Store, Query<(&mut PlayerInventory, &GoldPouch)>)>::new(app.world_mut());
         for retry in [false, true] {
             if retry {
+                // Older console grants saved zero durability on consumables.
+                sqlx::query("UPDATE pg_temp.character_items SET durability=0 WHERE slot=17")
+                    .execute(&pool)
+                    .await?;
                 sqlx::query("ALTER TABLE pg_temp.character_items DROP CONSTRAINT fail_bag")
                     .execute(&pool)
                     .await?;
