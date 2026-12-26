@@ -1630,6 +1630,9 @@ mod item_use_tests {
             sockets: [-1; 3],
             type_data: ItemTypeData::Equipment { upgrade_level: 3, durability: Some(1) },
         };
+        // The packed zero limit stays on the weapon after its final repair.
+        let exhausted = (1u64 << 32) | 241;
+        item.magic[0] = exhausted;
         inv.set_item(slot, item).unwrap();
         assert!(repair_quote(&inv, Some(18)).is_err());
         assert!(take_repair_hammer(&mut inv, &request, 110).is_err());
@@ -1639,16 +1642,60 @@ mod item_use_tests {
         }
         inv.set_item(slot, item).unwrap();
         assert!(repair_quote(&inv, Some(18)).unwrap().0 > 0);
-        assert_eq!(inv.get_item_at(slot).unwrap().magic[0] >> 32, 2);
+        assert_eq!(inv.get_item_at(slot).unwrap().magic[0] >> 32, 3);
         assert_eq!(take_repair_hammer(&mut inv, &request, 110).unwrap().1, 1);
-        assert_eq!(inv.get_item_at(slot).unwrap().magic[0] >> 32, 1);
+        assert_eq!(inv.get_item_at(slot).unwrap().magic[0] >> 32, 2);
         assert!(take_repair_hammer(&mut inv, &request, 110).is_err());
         assert!(inv.set_durability(slot, 1));
         let (_, updates) = repair_quote(&inv, Some(18)).unwrap();
         restore_durability(&mut inv, &updates);
-        assert!(inv.get_item_at(slot).unwrap().magic_options().is_empty());
+        assert_eq!(inv.get_item_at(slot).unwrap().magic_options(), &[exhausted]);
         assert!(inv.set_durability(slot, 1));
         assert!(repair_quote(&inv, Some(18)).is_err());
+        assert!(take_repair_hammer(&mut inv, &request, 110).is_err());
+        assert_eq!(inv.get_item_at(slot).unwrap().magic_options(), &[exhausted]);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+    fn honor_repair_all_selects_the_quoted_blades_even_when_totals_match() {
+        use super::merchant::tests::request;
+        crate::game::alchemy::stones::load_test_catalog();
+        let data = crate::world::packed_test_items();
+        let mut inv = Inventory::new(49);
+        let last = (2u64 << 32) | 241;
+        let exhausted = (1u64 << 32) | 241;
+        for (raw, option) in [(36, last), (37, 0), (38, exhausted)] {
+            let mut magic = [0; 11];
+            magic[0] = option;
+            let slot = inv.slot_from_raw(raw).unwrap();
+            inv.set_item(slot, Item {
+                reference: data.find_id(23388).unwrap(),
+                variance: Some(0),
+                magic,
+                advanced: 0,
+                sockets: [-1; 3],
+                type_data: ItemTypeData::Equipment { upgrade_level: 2, durability: Some(7) },
+            }).unwrap();
+        }
+        inv.changes();
+        let mut short = GoldPouch::new(6_357);
+        assert_eq!(repair(&mut inv, &mut short, 95, request(None)).unwrap_err(), 0x180f);
+        assert_eq!(short.amount(), 6_357);
+        assert!(inv.changes().is_empty());
+        let mut gold = GoldPouch::new(100_000);
+        let (cost, updates) = repair(&mut inv, &mut gold, 95, request(None)).unwrap();
+        assert_eq!((cost, gold.amount()), (6_358, 93_642));
+        assert_eq!(updates.iter().map(|u| u.slot).collect::<Vec<_>>(), [36, 37]);
+        for (raw, durability, option) in [(36, 78, exhausted), (37, 78, 0), (38, 7, exhausted)] {
+            let item = inv.get_item_at(inv.slot_from_raw(raw).unwrap()).unwrap();
+            assert_eq!((item.durability(), item.magic[0]), (durability, option));
+        }
+        inv.changes();
+        assert!(repair(&mut inv, &mut gold, 95, request(Some(38))).is_err());
+        assert!(repair(&mut inv, &mut gold, 95, request(None)).unwrap().1.is_empty());
+        assert!(inv.changes().is_empty());
+        assert_eq!(gold.amount(), 93_642);
     }
 
     #[test]

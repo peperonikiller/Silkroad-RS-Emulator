@@ -55,12 +55,16 @@ pub(crate) fn honor_weapon(item: &silkroad_game_base::Item) -> bool {
 
 pub(crate) fn spend_honor_repair(item: &mut silkroad_game_base::Item) -> bool {
     let Some(catalog) = CATALOG.get() else { return false };
-    if catalog.value(item.magic_options(), "MATTR_REPAIR") == 0 {
+    // In 1.696 an absent limit allows an ordinary repair. A present
+    // MATTR_REPAIR stores one more than the number shown in the tooltip.
+    let Some(index) = catalog.index_of(item.magic_options(), "MATTR_REPAIR") else {
+        return true;
+    };
+    if item.magic[index] >> 32 <= 1 {
         return false;
     }
-    let mut magic = item.magic_options().to_vec();
-    catalog.spend(&mut magic, "MATTR_REPAIR");
-    item.set_magic(&magic);
+    // Keep the entry at one so an exhausted weapon stays exhausted.
+    item.magic[index] -= 1u64 << 32;
     true
 }
 
