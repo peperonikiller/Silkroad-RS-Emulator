@@ -140,7 +140,13 @@ pub(crate) fn spawn_npcs(
                     let is_gacha_machine = character_data.common.id.contains("_GACHA_MACHINE");
                     let trade = settings.systems.jobs && settings.systems.companions
                         && crate::game::jobs::merchants::additional_shop(spawn.npc_id, settings.systems.job_robbery);
-                    let has_shop = trade || (WorldData::has_npc_shop(spawn.npc_id) && !is_warehouse && !is_gacha_machine);
+                    // The survival counter lists a special currency we cannot debit.
+                    // Its arena registration is added separately for each viewer.
+                    let guild = silkroad_protocol::local_guild::is_guild_manager(&character_data.common.id);
+                    let has_shop = trade || (WorldData::has_npc_shop(spawn.npc_id)
+                        && !is_warehouse && !is_gacha_machine
+                        && spawn.npc_id != silkroad_protocol::world::SURVIVAL_MANAGER_REF
+                        && (!guild || settings.systems.guild_extras));
                     let mut mask = WorldData::compute_npc_option_mask(has_shop, &character_data.common.id);
                     if settings.systems.jobs {
                         mask |= crate::game::jobs::npc_options(&character_data.common.id);
@@ -181,6 +187,10 @@ pub(crate) fn spawn_npcs(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "jangan_tests.rs"]
+mod jangan_tests;
 
 // Check the rolled point, not just the nest or one of its active neighbouring regions.
 fn near_sharing_party(point: &Position, pairs: &[(&Position, &Position)]) -> bool {

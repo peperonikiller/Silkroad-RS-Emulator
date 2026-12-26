@@ -65,7 +65,7 @@ pub(crate) async fn spend(db: &mut PgConnection, bill: Bill, character: i32) -> 
     super::lock_guilds(db).await?;
     let paid = sqlx::query(
         "UPDATE local_guild g SET points = g.points - $3 FROM local_guild_member m
-         WHERE g.id = $1 AND m.guild_id = g.id AND m.character_id = $2 AND m.grade = 3 AND g.points >= $3",
+         WHERE g.id = $1 AND m.guild_id = g.id AND m.character_id = $2 AND m.grade = 3 AND g.level >= 3 AND g.points >= $3",
     )
     .bind(bill.guild as i32)
     .bind(character)

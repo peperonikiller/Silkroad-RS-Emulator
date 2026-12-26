@@ -394,11 +394,13 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert!(spent[0].time > 1_700_000_000);
     assert!(history::read(&mut tx, 1, 10).await?.is_empty());
     let bill = |points| Bill { guild: 1, points };
+    assert!(!spend(&mut tx, bill(60), 1).await?, "guild store needs level 3");
+    sqlx::query("UPDATE local_guild SET level = 3 WHERE id = 1").execute(&mut *tx).await?;
     assert!(!spend(&mut tx, bill(100), 2).await?, "not the master");
     assert!(!spend(&mut tx, bill(101), 1).await?, "too few points");
     assert!(spend(&mut tx, bill(60), 1).await?);
     assert_eq!(history::read(&mut tx, 1, 2).await?[0].kind, SPENT_ON_ITEM);
-    sqlx::query("UPDATE local_guild SET points = 100 WHERE id = 1").execute(&mut *tx).await?;
+    sqlx::query("UPDATE local_guild SET level = 2, points = 100 WHERE id = 1").execute(&mut *tx).await?;
     let sheets = sheet::load(&mut tx, &[1]).await?;
     assert_eq!((sheets[&1].level, sheets[&1].points, sheets[&1].notice.text.as_str()), (2, 100, "가"));
     let stored: (i32, i32, i64) = sqlx::query_as(
