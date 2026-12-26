@@ -572,15 +572,7 @@ pub(crate) fn tick_status_and_buffs(
                 tracing::info!(uid = game_entity.unique_id, current_mask, "30D2 before 3057 status");
                 collector.send_update(Update::self_update(entity, PersonalStatus { effects: current_mask, entries }));
             }
-            let levels = status.bad_status.active_levels();
-            collector.send_update(Update::update_all(
-                entity,
-                EntityBarsUpdate {
-                    unique_id: game_entity.unique_id,
-                    source: EntityBarUpdateSource::Damage,
-                    updates: EntityBarUpdates::status(current_mask, &levels),
-                },
-            ));
+            collector.send_update(Update::update_all(entity, status.bars_update(game_entity.unique_id)));
         }
     }
 }

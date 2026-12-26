@@ -87,6 +87,7 @@ mod party_guide;
 pub(crate) mod revival;
 pub(crate) mod prompts;
 pub(crate) mod exchange;
+mod flowers;
 mod ground;
 mod hawk;
 pub(crate) mod natural_recovery;
@@ -155,6 +156,7 @@ impl Plugin for GamePlugin {
         stealth::install(app);
         hostility::install(app);
         ground::install(app);
+        flowers::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
