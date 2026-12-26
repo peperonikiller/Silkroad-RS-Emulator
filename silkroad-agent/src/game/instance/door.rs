@@ -1,6 +1,6 @@
 //! Who may enter a copy, and the way in and out.
-use super::data::{entrance, Arena, MAX_COPIES};
-use super::{entries, Instances, MapCopy, Stage, TOWN_MANAGER};
+use super::data::{Arena, MAX_COPIES};
+use super::{entries, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -19,7 +19,7 @@ use crate::game::exchange::Exchanges;
 use crate::game::free_pvp::FreePvp;
 use crate::game::jobs::side_of;
 use crate::game::party::Parties;
-use crate::game::recovery::{start_scroll_teleport, Recovery, ReturnPointSave};
+use crate::game::recovery::{start_scroll_teleport, Recovery, ReturnGate, ReturnPointSave};
 use crate::game::stall::Stalls;
 use crate::game::arena::Contestant;
 use crate::game::target::MAX_TARGET_DISTANCE;
@@ -32,7 +32,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::dungeon::{codes, menu, CallAnswerReply};
-use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget};
+use silkroad_protocol::world::{GameNotification, GateTravel, GateTravelResult, GateTravelTarget};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -55,6 +55,13 @@ pub(super) enum Refusal {
     NoEntryLeft,
     Over,
     Closed,
+    TooFar,
+    /// The tomb is only for a party.
+    NoParty,
+    /// The party leader enters the tomb first and chooses the depth for all.
+    LeaderChooses,
+    /// The same as `NoEntryLeft`, in the words of the tomb.
+    TombEntriesUsed,
 }
 
 impl Refusal {
@@ -73,6 +80,10 @@ impl Refusal {
             Self::NoEntryLeft => NO_ENTRY_LEFT,
             Self::Over => OVER,
             Self::Closed => UNAVAILABLE,
+            Self::TooFar => TOO_FAR,
+            Self::NoParty => PARTY_OF_TWO,
+            Self::LeaderChooses => LEADER_CHOOSES,
+            Self::TombEntriesUsed => TOMB_ENTRIES_USED,
             Self::Busy | Self::JobOutfit | Self::NotInTown => BUSY,
         }
     }
@@ -144,6 +155,7 @@ pub(super) struct Admission {
 pub(super) struct Door<'w, 's> {
     pub(super) players: Query<'w, 's, Visitor>,
     pub(super) npcs: Query<'w, 's, (&'static GameEntity, &'static NPC, &'static Position, &'static Agent)>,
+    gates: Query<'w, 's, (&'static ReturnGate, &'static Position)>,
     pub(super) instances: ResMut<'w, Instances>,
     pub(super) parties: Res<'w, Parties>,
     pub(super) settings: Res<'w, GameConfig>,
@@ -169,6 +181,14 @@ impl Door<'_, '_> {
     pub(super) fn npc_near(&self, player: Entity, uid: u32) -> Option<&NPC> {
         let (_, npc, place, _) = self.npcs.get(self.lookup.get_entity_for_id(uid)?).ok()?;
         (self.players.get(player).ok()?.position.gap_to(place) < MAX_TARGET_DISTANCE).then_some(npc)
+    }
+
+    /// Whether the player stands next to the building in front of the tomb.
+    fn tomb_gate_near(&self, player: Entity, uid: u32) -> bool {
+        let gate = self.lookup.get_entity_for_id(uid).and_then(|gate| self.gates.get(gate).ok());
+        self.players.get(player).ok().zip(gate).is_some_and(|(row, (gate, place))| {
+            gate.teleport_id == TOMB_GATE && row.position.gap_to(place) < MAX_TARGET_DISTANCE
+        })
     }
 
     /// The state of the player alone, without party and entries.
@@ -197,9 +217,9 @@ impl Door<'_, '_> {
             Some(Refusal::Riding)
         } else if side_of(row.bag).is_some() {
             Some(Refusal::JobOutfit)
-        } else if !crate::world::monster_data::is_town(row.position.location().region()) {
+        } else if arena.tomb.is_none() && !crate::world::monster_data::is_town(row.position.location().region()) {
             Some(Refusal::NotInTown)
-        } else if !arena.admits(row.level.max_level_reached()) {
+        } else if !arena.admits(row.level) {
             Some(Refusal::Level)
         } else {
             None
@@ -216,6 +236,29 @@ impl Door<'_, '_> {
             return Err(Refusal::Busy);
         }
         let party = self.parties.formed(player);
+        if arena.tomb.is_some() {
+            let (id, members, _) = party.ok_or(Refusal::NoParty)?;
+            if let Some((&number, copy)) = instances.copies.iter().find(|(_, copy)| copy.party == Some(id)) {
+                return if copy.arena.tomb.is_none() {
+                    Err(Refusal::Elsewhere)
+                } else if copy.arena != arena {
+                    Err(Refusal::LeaderChooses)
+                } else if copy.closes_at <= self.now() {
+                    Err(Refusal::Over)
+                } else if self.players.iter().filter(|row| row.stays_in(number)).count() >= arena.capacity() {
+                    Err(Refusal::Full)
+                } else {
+                    // Whoever left may come back, for another entry.
+                    Ok(Some(number))
+                };
+            }
+            if members.first() != Some(&player) {
+                return Err(Refusal::LeaderChooses);
+            }
+            let open = instances.tombs.as_ref().is_some_and(|tombs| tombs.contains_key(&arena.gate));
+            let copies = instances.copies.values().filter(|copy| copy.arena == arena).count();
+            return if open && copies < MAX_COPIES { Ok(None) } else { Err(Refusal::Closed) };
+        }
         if arena.party {
             let (id, members, settings) = party.ok_or(Refusal::PartyMustShare)?;
             if settings & 3 != 3 {
@@ -276,12 +319,16 @@ impl Door<'_, '_> {
     }
 
     fn open(&mut self, player: Entity, arena: &'static Arena) -> Option<u32> {
+        if arena.tomb.is_some() {
+            return self.open_tomb(player, arena);
+        }
+        let entrance = arena.entrance();
         let fight = self.instances.fights.as_ref()?.get(&arena.gate)?.clone();
         let (object, npc, place, agent) = self.npcs.iter().find(|(object, _, place, _)| {
             object.ref_id == arena.manager && place.copy_number() == 0
         })?;
         let number = NonZeroU32::new(self.instances.last_number.checked_add(1)?)?;
-        let here = Copied::new(number, entrance().position());
+        let here = Copied::new(number, entrance.position());
         let mut mask = 1u64 << menu::BEGIN_BATTLE;
         if self.settings.systems.dungeon_calls {
             mask |= 1 << menu::LEAVE;
@@ -297,13 +344,42 @@ impl Door<'_, '_> {
             arena,
             party: arena.party.then(|| self.parties.formed(player).map(|(id, ..)| id)).flatten(),
             entered: BTreeSet::new(),
-            anchor: entrance().inside(here),
+            anchor: entrance.inside(here),
             stage: Stage::Waiting,
             closes_at: now + fight.lifetime,
             warned: fight.lifetime.as_secs() / 60,
             empty_since: None,
-            fight,
+            fight: Some(fight),
         });
+        Some(number.get())
+    }
+
+    fn open_tomb(&mut self, player: Entity, arena: &'static Arena) -> Option<u32> {
+        let tomb = self.instances.tombs.as_ref()?.get(&arena.gate)?.clone();
+        let (party, members, _) = self.parties.formed(player)?;
+        let number = NonZeroU32::new(self.instances.last_number.checked_add(1)?)?;
+        let anchor = arena.entrance().inside(Copied::new(number, arena.entrance().position()));
+        tomb.furnish(anchor, &self.settings, &mut self.ids, &mut self.commands)?;
+        let closes_at = self.time.elapsed() + tomb.lifetime;
+        self.instances.last_number = number.get();
+        self.instances.copies.insert(number.get(), MapCopy {
+            arena,
+            party: Some(party),
+            entered: BTreeSet::new(),
+            anchor,
+            stage: Stage::Waiting,
+            closes_at,
+            warned: tomb.lifetime.as_secs() / 60,
+            empty_since: None,
+            fight: None,
+        });
+        // "Party master chooses %s difficulty."
+        let world = arena.tomb.as_ref()?.world;
+        for &member in members.iter().filter(|&&member| member != player) {
+            if let Ok(row) = self.players.get(member) {
+                row.client.send(GameNotification::TombDepthChosen { world });
+            }
+        }
         Some(number.get())
     }
 
@@ -328,8 +404,8 @@ impl Door<'_, '_> {
     }
 
     /// Back into the middle of the same copy.
-    pub(super) fn send_to_entrance(&mut self, player: Entity) {
-        self.teleport(player, |place| place.beside(entrance().position(), place.rotation()), |_| {});
+    pub(super) fn send_to_entrance(&mut self, player: Entity, arena: &Arena) {
+        self.teleport(player, |place| place.beside(arena.entrance().position(), place.rotation()), |_| {});
     }
 
     fn let_in(&mut self, admission: &Admission) -> Result<(), Refusal> {
@@ -346,7 +422,7 @@ impl Door<'_, '_> {
         let number = NonZeroU32::new(number).ok_or(Refusal::Closed)?;
         self.teleport(
             admission.player,
-            |place| entrance().inside(Copied::new(number, place.position())),
+            |place| admission.arena.entrance().inside(Copied::new(number, place.position())),
             |client| match admission.origin {
                 Origin::Gate => client.send(GateTravelResult::Success),
                 Origin::Call { .. } => client.send(CallAnswerReply::Success),
@@ -356,19 +432,26 @@ impl Door<'_, '_> {
     }
 }
 
-/// 705A from the window of the arena manager.
+/// 705A from the window of the arena manager or the building in front of the tomb.
 pub(super) fn enter(mut requests: MessageReader<PlayerInputEvent<GateTravel>>, mut door: Door) {
     for request in requests.read() {
         let GateTravelTarget::City(gate) = request.input.target else { continue };
-        let Some(arena) = Arena::of_gate(gate) else { continue };
+        let Some(arena) = Arena::of_gate(gate).filter(|arena| arena.enabled(&door.settings)) else { continue };
         let Ok(row) = door.players.get(request.player) else { continue };
         if row.recovering {
             continue;
         }
         let uid = request.input.unique_id;
-        let manager = door.npc_near(request.player, uid).is_some()
-            && door.npcs.iter().any(|(object, ..)| (object.unique_id, object.ref_id) == (uid, TOWN_MANAGER));
-        let checked = if manager { door.admit(request.player, arena).map(|_| ()) } else { Err(Refusal::Closed) };
+        let checked = if arena.tomb.is_some() {
+            if door.tomb_gate_near(request.player, uid) { Ok(()) } else { Err(Refusal::TooFar) }
+        } else if door.npc_near(request.player, uid).is_some()
+            && door.npcs.iter().any(|(object, ..)| (object.unique_id, object.ref_id) == (uid, TOWN_MANAGER))
+        {
+            Ok(())
+        } else {
+            Err(Refusal::Closed)
+        };
+        let checked = checked.and_then(|()| door.admit(request.player, arena).map(|_| ()));
         match checked {
             Ok(()) => door.count_entry(request.player, arena, Origin::Gate),
             Err(refusal) => row.client.send(GateTravelResult::Failure { code: refusal.enter_code() }),
@@ -391,6 +474,7 @@ pub(super) fn settle(mut door: Door) {
                     refusal
                 },
             },
+            Ok(Ok(false)) if admission.arena.tomb.is_some() => Refusal::TombEntriesUsed,
             Ok(Ok(false)) => Refusal::NoEntryLeft,
             failed => {
                 tracing::warn!(character = admission.character, ?failed, "Could not count a dungeon entry");

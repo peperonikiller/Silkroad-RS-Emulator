@@ -198,8 +198,12 @@ impl StarterQuests {
         // The marker of a hunt in a cave points at the entrance. Local choice.
         let place_marker = |id: u32, kind: u8, point: &NpcPosition| {
             let mut marker = map_marker(id, kind, point);
-            if let Some(way) = ways.get(&point.region.into()) {
-                let gate = way.entrance;
+            let gate = if super::instance::in_tomb(point.region.into()) {
+                WorldData::teleports().get(&super::instance::TOMB_GATE)
+            } else {
+                ways.get(&point.region.into()).map(|way| way.entrance)
+            };
+            if let Some(gate) = gate {
                 marker.region = gate.spawn_region.id();
                 (marker.x, marker.y, marker.z) = (gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into());
             }
@@ -996,6 +1000,7 @@ fn confirm(client: &Client, key: String, turn_in: bool) {
 
 #[derive(QueryData)]
 pub(crate) struct QuestPlayer {
+    entity: Entity,
     model: &'static GameEntity,
     player: &'static Player,
     client: &'static Client,
@@ -1020,6 +1025,7 @@ fn quest_page(
     quest: &StarterQuest,
     player: &QuestPlayerItem<'_, '_>,
     npc: u32,
+    parties: &Parties,
 ) -> Option<(Option<QuestTransition>, u8)> {
     if let Some(offer) = supplier::offer(quest.id()) {
         return (offer.vendors.contains(&npc)
@@ -1062,7 +1068,9 @@ fn quest_page(
             && quest.can_offer(player.level.current_level()) =>
         {
             let line = quest.more.map_or(1, |more| if player.journal.done(id) { more.lines.again } else { more.lines.offer });
-            unfit.or(Some((Some(QuestTransition::Accept), line)))
+            let shares = parties.formed(player.entity).is_some_and(|(.., settings)| settings & 3 == 3);
+            let alone = quest.more.and_then(more::More::party_line).filter(|_| !shares).map(|line| (None, line));
+            unfit.or(alone).or(Some((Some(QuestTransition::Accept), line)))
         },
         Some(QuestState::Ready) if at_receiver => {
             unfit.or(Some((Some(QuestTransition::Complete), quest.definition.turn_in_line)))
@@ -1081,8 +1089,10 @@ fn quest_page(
     }
 }
 
-fn show_quest(quest: &StarterQuest, player: &QuestPlayerItem<'_, '_>, npc: u32) -> Option<DialoguePage> {
-    let (action, line) = quest_page(quest, player, npc)?;
+fn show_quest(
+    quest: &StarterQuest, player: &QuestPlayerItem<'_, '_>, npc: u32, parties: &Parties,
+) -> Option<DialoguePage> {
+    let (action, line) = quest_page(quest, player, npc, parties)?;
     if matches!(action, Some(QuestTransition::ClaimGift)) {
         let options = supplier::offer(quest.id())?.choices(player.model.ref_id);
         if options.is_empty() {
@@ -1183,6 +1193,7 @@ pub(crate) fn open_dialogue(
     npcs: Query<(&NPC, &Position, &GameEntity), Without<super::events::HoldsEvent>>,
     lookup: Res<EntityLookup>,
     rules: Res<StarterQuests>,
+    parties: Res<Parties>,
     time: Res<Time<Real>>,
 ) {
     for event in talks.read() {
@@ -1210,10 +1221,10 @@ pub(crate) fn open_dialogue(
         }
         let candidates: Vec<_> = rules
             .for_race(player.player.character.race)
-            .filter(|quest| quest_page(quest, &player, identity.ref_id).is_some())
+            .filter(|quest| quest_page(quest, &player, identity.ref_id, &parties).is_some())
             .collect();
         let page = match candidates.as_slice() {
-            [quest] => show_quest(quest, &player, identity.ref_id),
+            [quest] => show_quest(quest, &player, identity.ref_id, &parties),
             _ => quest_list(player.client, &rules, identity.ref_id, candidates.iter().map(|q| q.id()).collect(), 0),
         };
         session.dialogue = page.map(|page| Dialogue {
@@ -1297,6 +1308,7 @@ pub(crate) fn select_dialogue(
     mut players: Query<(QuestPlayer, &mut QuestSession, &mut PlayerInventory, &GoldPouch), Without<Recovery>>,
     npcs: Query<(&NPC, &Position, &GameEntity)>,
     rules: Res<StarterQuests>,
+    parties: Res<Parties>,
     time: Res<Time<Real>>,
     progress: Query<crate::persistence::Progress>,
     mut writes: QuestWrites,
@@ -1341,7 +1353,7 @@ pub(crate) fn select_dialogue(
                 let selected = selection.checked_sub(FIRST_CHOICE)
                     .and_then(|i| quest_choices(&ids, offset).into_iter().nth(i.into()));
                 let page = match selected {
-                    Some(PageChoice::Quest(id)) => rules.by_id(id).and_then(|quest| show_quest(quest, &player, identity.ref_id)),
+                    Some(PageChoice::Quest(id)) => rules.by_id(id).and_then(|quest| show_quest(quest, &player, identity.ref_id, &parties)),
                     Some(PageChoice::Page(page)) => quest_list(player.client, &rules, identity.ref_id, ids, page),
                     _ => None,
                 };
@@ -1356,7 +1368,7 @@ pub(crate) fn select_dialogue(
             },
             DialoguePage::Gift { quest, options, selected } => {
                 let Some(rule) = rules.by_id(quest) else { input.reply(player.client, false); continue };
-                if inventory.busy() || quest_page(rule, &player, identity.ref_id).is_none() {
+                if inventory.busy() || quest_page(rule, &player, identity.ref_id, &parties).is_none() {
                     input.reply(player.client, false);
                     close_dialogue(player.client);
                     continue;
@@ -1427,7 +1439,7 @@ pub(crate) fn select_dialogue(
                     continue;
                 }
                 if is_confirm
-                    && quest_page(rule, &player, identity.ref_id).is_some_and(|(now, _)| now == Some(action))
+                    && quest_page(rule, &player, identity.ref_id, &parties).is_some_and(|(now, _)| now == Some(action))
                 {
                     let action=if matches!(action,QuestTransition::Accept) && rule.delivery(){QuestTransition::AcceptDelivery}else{action};
                     let row = player.journal.quests.get(&quest);
@@ -1613,13 +1625,16 @@ pub(crate) fn pickup(
 }
 
 /// Champions, giants and party monsters do not count. A boss does: its own
-/// character row makes it one, so a quest that names it means the boss.
-fn counts_for_quests(monster: &Monster) -> bool {
+/// character row makes it one, so a quest that names it means the boss. The same
+/// goes for the elites of the Pharaoh's Tomb.
+fn counts_for_quests(monster: &Monster, ref_id: u32) -> bool {
+    let elite = || WorldData::character_rarity(ref_id).is_some_and(|rarity| rarity.kind() == EntityRarityType::Elite);
     !monster.rarity.is_party()
-        && matches!(
-            monster.rarity.kind(),
-            EntityRarityType::Normal | EntityRarityType::Unique | EntityRarityType::Unique2
-        )
+        && match monster.rarity.kind() {
+            EntityRarityType::Normal | EntityRarityType::Unique | EntityRarityType::Unique2 => true,
+            EntityRarityType::Elite => elite(),
+            _ => false,
+        }
 }
 
 /// The last member of a party that got an item of a quest, by party, quest and
@@ -1664,7 +1679,7 @@ pub(crate) fn credit_kills(
         let Ok((_, actor, _, _, stands, _)) = players.get(killer.0) else {
             continue;
         };
-        if *actor != killer.1 || *identity != death.died.1 || !counts_for_quests(monster) {
+        if *actor != killer.1 || *identity != death.died.1 || !counts_for_quests(monster, identity.ref_id) {
             continue;
         }
         let (party, members) = hunting_party(&parties, killer.0, |member| {
@@ -1990,7 +2005,7 @@ pub(crate) fn refresh_hunt_guidance(
                             let (monster, health, target, identity) = monsters.get(reference.0).ok()?;
                             (*identity == reference.1
                                 && !health.is_dead()
-                                && counts_for_quests(monster))
+                                && counts_for_quests(monster, identity.ref_id))
                             .then_some((identity.unique_id, position.distance_to(target)))
                         })
                         .min_by(|a, b| {

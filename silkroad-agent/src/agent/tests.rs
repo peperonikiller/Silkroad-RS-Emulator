@@ -567,6 +567,41 @@ fn everybody_can_walk_away_from_where_gates_and_towns_put_them() {
     assert!(stuck.iter().all(|(.., free)| *free > 0), "{stuck:?}");
 }
 
+/// The Chinese sword has attacks that only work on somebody who lies on the ground.
+#[test]
+fn an_attack_on_the_fallen_needs_a_fallen_target() {
+    use silkroad_protocol::combat::{PerformActionError, PerformActionUpdate};
+    let mut finisher = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(10), SkillParam::RequiredState(1)]);
+    (finisher.requires_target, finisher.target, finisher.range) = (true, TargetOption::ENEMY_MONSTER, 50);
+    (finisher.timings.duration, finisher.consumed_mp) = (0, 0);
+    let finisher = &*Box::leak(Box::new(finisher));
+    for (skill, down, lands) in [(finisher, false, false), (finisher, true, true), (strike(), false, true)] {
+        let mut app = world();
+        app.add_systems(Update, action);
+        let player = spawn(&mut app, 1, 0.);
+        let (connection, peer) = skrillax_server::Connection::detached();
+        app.world_mut().entity_mut(player).insert((
+            (Player::for_test("sword"), crate::comp::net::Client(connection)),
+            (crate::comp::inventory::PlayerInventory::for_test(20), crate::comp::Mana::with_max(1_000)),
+        ));
+        let mob = spawn(&mut app, 2, 10.);
+        app.world_mut().entity_mut(mob).insert(monster());
+        if down {
+            app.world_mut().get_mut::<ActiveStatusEffects>(mob).unwrap()
+                .bad_status.apply(BadStatusType::KnockDown, 2_500, 0, 1, 1);
+        }
+        app.world_mut().entity_mut(player).remove::<Idle>()
+            .insert(PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(mob), skill)));
+        step(&mut app, 10);
+        let refused = std::iter::from_fn(|| peer.sent()).any(|packet| matches!(
+            packet.as_packet::<PerformActionUpdate>(),
+            Some(PerformActionUpdate::Failure(PerformActionError::InvalidTarget, _))));
+        assert_eq!((hits(&mut app) == 1, refused), (lands, !lands), "down {down}");
+        // The player goes on with ordinary blows.
+        assert!(lands || app.world().get::<GoalTracker>(player).unwrap().attack_target() == Some(mob));
+    }
+}
+
 /// The Grassland road crosses both axis-aligned and rotated wooden decks.
 #[test]
 #[ignore = "set SILKROAD_DATA_PK2 to the local 1.696 archive"]

@@ -31,7 +31,7 @@ use crate::world::WorldData;
 use crate::world::monster_data::is_town;
 use bevy::prelude::*;
 use cgmath::{Array, Deg, InnerSpace, Quaternion, Rotation3, Vector2, Vector3, Zero};
-use silkroad_data::skilldata::SkillParam;
+use silkroad_data::skilldata::{RefSkillData, SkillParam};
 use crate::game::attack::{check_hands, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
@@ -457,7 +457,7 @@ pub(crate) fn action(
             target_entity,
             target_pos,
             target_monster_opt,
-            _, _, _, _,
+            _, _, _, victim_status,
         )) = target_query.get(target)
         else {
             // The action timer has elapsed. A newer command must not receive the old stop.
@@ -576,6 +576,20 @@ pub(crate) fn action(
                 break;
             }
             if next == SkillProgressState::Casting {
+                // The target can get up while the player walks to it or during the
+                // wind-up. Only the first is checked: once begun, the blow lands.
+                if client.is_some() && action.chain_depth == 0 && needs_fallen_target(skill)
+                    && !victim_status.is_some_and(|status| status.bad_status.has(silkroad_game_base::BadStatusType::KnockDown))
+                {
+                    if let Some(client) = client {
+                        client.reject_action(PerformActionError::InvalidTarget);
+                    }
+                    if let Some(goal) = goal_tracker.as_deref_mut() {
+                        goal.switch_goal(AgentGoal::attacking(target));
+                    }
+                    cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                    break;
+                }
                 if skill.directed_damage().is_none() && !action
                     .parameter
                     .skill
@@ -856,6 +870,11 @@ pub(crate) fn trap_hit(skill: &silkroad_data::skilldata::RefSkillData, planter: 
     );
     // The damage travels without a hit of its own, so nobody can be thrown.
     DamageHitInstance { amount: hit.amount, is_crit: hit.is_crit, is_blocked: hit.is_blocked, is_knockdown: false, is_knockback: false }
+}
+
+/// Bit 1 of `reqc`: only the attacks of the sword on somebody who lies on the ground have it.
+fn needs_fallen_target(skill: &RefSkillData) -> bool {
+    skill.params.iter().any(|param| matches!(param, SkillParam::RequiredState(bits) if bits & 1 != 0))
 }
 
 #[allow(clippy::too_many_arguments)]

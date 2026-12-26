@@ -92,6 +92,11 @@ pub(super) fn find(id: u32) -> Option<&'static More> {
 }
 
 impl More {
+    /// What somebody hears who has no party with shared experience and items.
+    pub(super) fn party_line(&self) -> Option<u8> {
+        PARTY_ONLY.contains(&self.rule.id).then_some(7)
+    }
+
     pub(super) fn line(&self, data: &QuestDefinition, number: u8) -> String {
         if number == 0 { data.name_key.clone() } else { format!("SN_TALK_{}_{number:02}", self.talk) }
     }

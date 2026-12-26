@@ -1,6 +1,6 @@
 # Dungeon copies and party calls
 
-Switch: `dungeon-calls` under `[game.systems]`, on by default. It covers `7519`, `751A`, `751C` and `751D`. The only dungeon behind it is the [Battlefield of Infinity](battlefield-of-infinity.md), which is closed until the owner fills in its fights.
+Switch: `dungeon-calls` under `[game.systems]`, on by default. It covers `7519`, `751A`, `751C` and `751D`. The only dungeon with calls is the [Battlefield of Infinity](battlefield-of-infinity.md), which is closed until the owner fills in its fights. The [Pharaoh's Tomb](pharaoh-tomb.md) uses the same copies, but its data has no manager who could call.
 
 ## Messages
 
@@ -17,7 +17,7 @@ Switch: `dungeon-calls` under `[game.systems]`, on by default. It covers `7519`,
 | `B51D` | server | 1; or 2, u16 code (texts 01) | read | `00E0DE00` |
 | `300C` | server, unasked | u16 `0C1A`, u8 minutes | read. "After %d minute, instance dungeon will vanish." | `00D9E880` |
 
-The menu bits in `B045` are 26 for entry 3D and 28 for entry 3E (`00D16A90`). Only the manager inside a copy has them. `300C` with `0C1B` announces that the leader is inside. The client aborts for the worlds of the Battlefield of Infinity, so the server never sends it. The codes come from `00CD6ED0` and `00CDE110`.
+The menu bits in `B045` are 26 for entry 3D and 28 for entry 3E (`00D16A90`). Only the manager inside a copy has them. `300C` with `0C1B` announces the depth of the [Pharaoh's Tomb](pharaoh-tomb.md). The client aborts for the worlds of the Battlefield of Infinity, so the server never sends it there. The codes come from `00CD6ED0` and `00CDE110`.
 
 ## How a copy works
 
