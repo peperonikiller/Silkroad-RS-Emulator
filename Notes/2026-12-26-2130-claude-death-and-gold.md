@@ -1,6 +1,6 @@
-# Experience loss on death and party gold
+# Experience loss on death, party gold and other owner decisions
 
-Claude (RobinNoop) · In progress · Owner decisions of 26 December. A death by a monster costs 2 percent of the level, and parties with item share divide gold.
+Claude (RobinNoop) · In progress · Owner decisions of 26 December. Experience loss on death, gold and bonus experience in parties, quest kills, broken set pieces and the age of letters.
 
 **Branch and pull request:** `feature/death-and-gold`. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8109518291)
 
@@ -10,9 +10,13 @@ Claude (RobinNoop) · In progress · Owner decisions of 26 December. A death by 
 
 ## Changes
 
-- [What a death costs](../docs/systems/death.md): 2 percent from level 5 on, never a level. Nothing in free PvP, a job outfit, an arena or a fortress war, and nothing for a death by a player. `death-experience-loss` changes the number.
+- [What a death costs](../docs/systems/death.md): 2 percent from level 5 on, never a level. Nothing in an arena or a fortress war, and nothing for a death by a player. A cape or job outfit does not protect from monsters. `death-experience-loss` changes the number.
 - Resurrection skills and scrolls return the part that the client data gives them.
 - [Gold in a party](../docs/systems/party-basics.md#gold): with item share, equal parts for all members in range, by hand and by pet.
+- [Bonus experience of a sharing party](../docs/systems/party-proximity.md#bonus-experience): 20 percent for each further member and more for strong monsters, from the tips of the client. It was 10 percent.
+- Champions, giants, uniques and party monsters count for quests.
+- A broken piece counts towards a set.
+- [Letters](../docs/personal-mail-1696.md) go after 30 days, except while an item in them waits. **On the first start, letters older than that disappear when their owner opens the inbox.**
 
 ## Verification
 

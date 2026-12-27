@@ -24,7 +24,7 @@ It counts the worn pieces whenever it works out the equipment bonuses. That happ
 
 ## Inferred
 
-- A broken piece neither counts nor gets the effect, as with all other bonuses of the server. The client counts it.
+- A broken piece counts towards the set, as in the client. It gives nothing itself until it is repaired.
 - "All resistance" covers every status that has a resistance option of its own. It works like those options and shortens the status.
 - Other players see the real enhancement level of a piece, without the set level.
 

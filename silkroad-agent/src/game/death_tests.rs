@@ -40,6 +40,8 @@ fn only_a_death_by_a_monster_outside_of_contests_costs_experience() {
     app.world_mut().resource_mut::<GameConfig>().death_experience_loss = 2;
     let of = |entity| EntityReference(entity, GameEntity { unique_id: 1, ref_id: 1 });
     let monster = app.world_mut().spawn_empty().id();
+    let gone = app.world_mut().spawn_empty().id();
+    app.world_mut().despawn(gone);
     let opponent = app.world_mut().spawn(Player::for_test("opponent")).id();
     let mut dies = |killer: Option<Entity>, dress: &dyn Fn(&mut EntityWorldMut)| {
         let mut victim =
@@ -63,11 +65,13 @@ fn only_a_death_by_a_monster_outside_of_contests_costs_experience() {
     // A monster, or poison that nobody can be named for.
     assert_eq!((dies(Some(monster), &plain), dies(None, &plain)), (price, price));
     assert_eq!((dies(Some(opponent), &plain), dies(Some(monster), &team(0))), (0, price));
-    // Free PvP, a job outfit and organised fights are spared, whoever killed.
-    assert_eq!(dies(Some(monster), &team(1)), 0);
-    for kind in [1, 2, 3] {
+    // A cape or a job outfit does not protect from a monster. Organised fights do.
+    let killers = [Some(monster), Some(opponent), None, Some(gone)];
+    assert_eq!(killers.map(|killer| dies(killer, &team(1))), [price, 0, 0, 0]);
+    // Thief, hunter and the later hunter outfit. Hunters also trade in 1.696.
+    for kind in [2, 3, 7] {
         let dressed = |victim: &mut EntityWorldMut| { victim.insert((Career::default(), main_bag(&[(8, outfit(kind))]))); };
-        assert_eq!(dies(Some(monster), &dressed), 0, "outfit {kind}");
+        assert_eq!(killers.map(|killer| dies(killer, &dressed)), [price, 0, 0, 0], "outfit {kind}");
     }
     assert_eq!(dies(Some(monster), &|victim| { victim.insert((Career::default(), main_bag(&[]))); }), price);
     for kind in [ContestKind::Fortress, ContestKind::Arena, ContestKind::Flag] {
@@ -76,6 +80,7 @@ fn only_a_death_by_a_monster_outside_of_contests_costs_experience() {
     // A guild war lasts for days. Only what an opponent does is spared.
     let war = contest(ContestKind::GuildWar);
     assert_eq!((dies(Some(monster), &war), dies(Some(opponent), &war), dies(None, &war)), (price, 0, 0));
+    assert_eq!((dies(Some(gone), &war), dies(Some(gone), &plain)), (0, price));
 }
 
 #[test]

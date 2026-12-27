@@ -34,24 +34,26 @@ pub(crate) fn lose_experience(
         (&Leveled, &mut Experienced, Option<&FreePvp>, Option<&Contests>, Dress, Has<Contestant>),
         With<Player>,
     >,
+    everyone: Query<Has<Player>>,
     settings: Res<GameConfig>,
     mut commands: Commands,
 ) {
     for death in deaths.read() {
         // There is no murderer status on this server, so a player never costs experience.
-        if death.killer.is_some_and(|killer| players.contains(killer.0)) {
+        let killer = death.killer.and_then(|killer| everyone.get(killer.0).ok());
+        if killer == Some(true) {
             continue;
         }
         let Ok((level, mut experience, pvp, contests, dress, contestant)) = players.get_mut(death.died.0) else {
             continue;
         };
         let organised = [ContestKind::Fortress, ContestKind::Arena, ContestKind::Flag];
-        let spared = contestant
-            || pvp.is_some_and(|pvp| pvp.team() != 0)
+        let fights = |kind| contests.is_some_and(|contests| contests.takes_part_in(kind));
+        // Poison without a known source can come from an opponent, also one who left.
+        let opponents = pvp.is_some_and(|pvp| pvp.team() != 0)
             || dress.side().is_some()
-            || contests.is_some_and(|contests| organised.into_iter().any(|kind| contests.takes_part_in(kind))
-                // Poison without a known source can come from an opponent.
-                || death.killer.is_none() && contests.takes_part_in(ContestKind::GuildWar));
+            || fights(ContestKind::GuildWar);
+        let spared = contestant || organised.into_iter().any(fights) || killer.is_none() && opponents;
         let required = WorldData::levels().get_exp_for_level(level.current_level()).unwrap_or(0);
         let lost = match spared {
             true => 0,

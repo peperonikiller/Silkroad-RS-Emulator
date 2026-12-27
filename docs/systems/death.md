@@ -8,12 +8,8 @@ A death by a monster takes experience. The number of 2 percent is the owner's de
 - It starts at level 5 (`SRO_MSGTIP_54`, "Experience will be decreased when you die from level 5 onwards.").
 - Every monster counts: normal ones, champions, uniques and the ones in dungeons. So does damage over time that a monster left behind.
 - A death by another player costs nothing. There is no murderer status on this server, because players only fight when both agreed to it. If one is ever added, a death with that status should cost experience as well.
-- Nothing is lost, whoever killed, while the player
-  - has free PvP on (a cape),
-  - wears a job outfit (trader, hunter or thief),
-  - is in a battle or survival arena, or in capture the flag once it exists,
-  - takes part in a fortress war.
-- A guild war can last for days. A monster still costs experience in it, an opponent does not.
+- Nothing is lost, whoever killed, in a battle or survival arena, in capture the flag once it exists, and for those who take part in a fortress war.
+- A cape for free PvP, a job outfit and a guild war do not protect from monsters. Their fights between players cost nothing. If nobody can be named for a death, for example poison of a player who left, it costs nothing there either.
 
 `death-experience-loss` under `[game]` changes the percentage. 0 turns the loss off.
 
@@ -45,7 +41,7 @@ The amount is kept in memory. Signing out while dead forgets it.
 1. Reach level 5 or more with some experience in the level. Note the percentage and let a monster kill you. The chat names the loss and the bar goes down by 2 percent.
 2. Do the same with less than 2 percent. The bar stops at 0 and the level stays.
 3. Die at level 4. Nothing is lost.
-4. Turn free PvP on, wait for the cape, and let a monster kill you. Nothing is lost. Repeat with a job outfit.
+4. Turn free PvP on, wait for the cape, and let a monster kill you. The loss is the same. Repeat with a job outfit.
 5. Let a second player with a cape kill you. Nothing is lost.
 6. Die and let a Force or Cleric character resurrect you, then use a scroll of 60 percent after another death. The bar shows the returned part on arrival.
 7. Sign out and in. The experience is the same.
