@@ -374,7 +374,8 @@ impl Active {
         if flat(goal, owner.position()) <= limit {
             return None;
         }
-        Some(beside(owner.position(), self.position.position(), FOLLOW_TO))
+        let target = beside(owner.position(), self.position.position(), FOLLOW_TO);
+        (!self.blocks_town(self.position.location(), target.to_location())).then_some(target)
     }
 }
 
@@ -409,13 +410,13 @@ pub(super) struct Collector {
 
 pub(super) fn advance(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
-    pending: Res<super::commands::Pending>,
     mut companions: ResMut<Companions>,
     #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     mut players: Query<Collector, Without<Recovery>>,
     viewers: Query<&Client, Without<Recovery>>,
     mut drops: Query<(&mut Drop, &Position)>,
     lookup: Res<EntityLookup>,
+    pending: Res<super::commands::Pending>,
     (mut parties, exchanges): (ResMut<Parties>, Res<Exchanges>),
     (mut writes, mut vitals): (ResMut<ProgressionWrites>, ResMut<VitalWrites>),
     (tasks, pool): (Res<TaskCreator>, Res<DbPool>),
@@ -556,9 +557,6 @@ pub(super) fn advance(
             target = active.follow(&owner_position);
         }
         if let Some(target) = target {
-            if active.blocks_town(active.position.location(), target.to_location()) {
-                continue;
-            }
             let message = active.head_to(target);
             for client in active.viewers.iter().filter_map(|&viewer| viewers.get(viewer).ok()) {
                 client.send(message.clone());
