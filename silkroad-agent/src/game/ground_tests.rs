@@ -25,3 +25,17 @@ fn packed_ground_skills_have_a_plan() {
     }
     assert!(traps == 32 && fields == 10, "{traps} {fields}");
 }
+
+/// The traps of the quests for the berserk level name their victims, and only one steps in.
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_quest_traps_name_their_victims() {
+    let skills = crate::world::packed_test_skills();
+    for (id, victims) in [(30608, &[3809, 0, 0][..]), (30609, &[23479, 23480, 0]), (30610, &[23482, 23483, 0])] {
+        let skill = skills.iter().find(|skill| skill.ref_id == id).unwrap();
+        assert_eq!(prey(skill), Some(victims), "{}", skill.id);
+        let Some(Plan::Trap { step, lasts_ms, leash, .. }) = Plan::of(skill) else { panic!("{}", skill.id) };
+        assert_eq!((step.radius, step.limit, step.kinds & MONSTERS, lasts_ms, leash), (20., 1, MONSTERS, 60_000, 300.));
+    }
+    assert!(skills.iter().filter(|skill| skill.id.contains("_FIREA_TRAP_")).all(|skill| prey(skill).is_none()));
+}

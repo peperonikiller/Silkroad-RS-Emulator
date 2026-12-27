@@ -198,6 +198,10 @@ fn items_move_between_the_bags_without_changing_their_number() {
 fn a_pet_carries_no_scrolls_and_an_expired_pet_takes_nothing() {
     assert!(may_be_carried(&potions(1)).is_ok());
     assert!(may_be_carried(&scroll()).is_err());
+    // The traps of the quests for the berserk level, which do not have the type of a quest item.
+    for id in [23334, 23339, 23454] {
+        assert!(may_be_carried(&item(id, TypeId(3, 3, 13, 1), 1)).is_err(), "{id}");
+    }
     let bag = main_bag(&[(17, scroll()), (18, potions(1))]);
     let mut pet = pet();
     pet.bag.set(0, Some(herbs(1)));

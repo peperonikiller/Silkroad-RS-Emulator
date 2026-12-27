@@ -24,7 +24,7 @@ pub struct SpecialtyQuote {
     pub unit_gold: u32,
 }
 
-/// 00DD3CD0. Operations 2, 8 and 9 are not sent. Operation 6 stops the client.
+/// 00DD3CD0. Operation 6 stops the client.
 #[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x30C9)]
 pub struct CompanionUpdate {
@@ -37,16 +37,27 @@ pub enum CompanionChange {
     /// Ignored by the client when it does not know the companion.
     #[silkroad(value = 1)]
     Removed,
+    /// Every slot of the window again, as in 30C8.
+    #[silkroad(value = 2)]
+    Slots { size: u8, items: crate::mounts::PetBagItems },
     /// Attack pets only (00755440). The client adds the amount to the pet and
     /// raises its level by itself. It stops on an amount of zero. `source` is
     /// the monster over which the gain appears, or zero.
     #[silkroad(value = 3)]
     Experience { amount: i64, source: u32 },
-    /// Attack pets only (00755860).
+    /// Attack and fellow pets (00755860).
     #[silkroad(value = 4)]
     Hunger(u32),
     #[silkroad(value = 5)]
     Renamed(String),
+    /// Fellow pets: experience as in 3 and experience for skill points. The low
+    /// 16 bits of the second join the remainder, `stored_sp` is the new total.
+    /// The client stops on an amount of zero.
+    #[silkroad(value = 8)]
+    Growth { amount: i64, skill_amount: i64, stored_sp: u32, source: u32 },
+    /// Fellow pets only: the maximum of the health.
+    #[silkroad(value = 9)]
+    MaxHealth(u32),
     /// A grown pet has another model (00DD45E0, value 7 is entry 6 of the table at 00DD4810).
     #[silkroad(value = 7)]
     Model(u32),

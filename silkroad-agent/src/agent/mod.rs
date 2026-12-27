@@ -9,7 +9,7 @@ pub mod goal;
 pub mod state;
 pub(crate) mod system;
 pub(crate) mod chain;
-mod area;
+pub(crate) mod area;
 #[cfg(test)]
 mod tests;
 

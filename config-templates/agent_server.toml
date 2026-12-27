@@ -45,6 +45,14 @@ data-location = "./Silkroad"
 # [game.dungeons.pharaoh-tomb]
 # minutes = 120
 
+# The soldiers who come "on occasion" in the Test Arena: how many together, after
+# how many seconds, and how many may live at once with their captain. The game
+# data has no numbers, see docs/systems/test-arena.md.
+# [game.dungeons.test-arena]
+# soldiers = 2
+# seconds = 60
+# most = 6
+
 # Battle arena and survival arena. These are the defaults, by the clock of this
 # machine. See docs/systems/battle-arena.md and docs/systems/survival-arena.md.
 # daily-rewards counts the finished matches a day that bring a reward, for all
@@ -147,6 +155,7 @@ data-location = "./Silkroad"
 # job-progress = false
 # job-robbery = false
 # pet-extras = false
+# fellow-pets = false
 # avatar-options = false
 # stall-network = false
 # titles = false
@@ -160,6 +169,7 @@ data-location = "./Silkroad"
 # battlefield-of-infinity = false
 # dungeon-calls = false
 # pharaoh-tomb = false
+# test-arena = false
 # fortress-war = false
 # caves = false
 # weather = false

@@ -472,7 +472,7 @@ async fn final_pet_sale_checks_the_saved_bag_before_retiring_the_pet() -> Result
     Ok(())
 }
 
-async fn merchant_test_pool() -> Result<sqlx::PgPool, sqlx::Error> {
+pub(in crate::game) async fn merchant_test_pool() -> Result<sqlx::PgPool, sqlx::Error> {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
@@ -1243,6 +1243,73 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
     })
 }
 
+#[tokio::test]
+#[ignore = "local Media and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+async fn mall_expansion_packed() -> Result<(), sqlx::Error> {
+    let items = crate::world::packed_test_items();
+    let pool = merchant_test_pool().await?;
+    sqlx::raw_sql("CREATE TEMP TABLE account_chest (user_id int PRIMARY KEY, capacity smallint);
+        INSERT INTO account_chest VALUES (5,150);
+        INSERT INTO characters VALUES (1,5,NULL,0),(2,5,NULL,0);").execute(&pool).await?;
+    sqlx::raw_sql(include_str!("../../../migrations/20261231172000_mall_capacity.sql"))
+        .execute(&pool).await?;
+    let mut chest = AccountChest::default();
+    for (character, id, succeeds) in [
+        (1, 35259, true), (1, 24405, false), (2, 24405, true),
+        (1, 24406, true), (2, 35260, true), (1, 35260, false),
+    ] {
+        let reference = items.find_id(id).unwrap();
+        let expansion = Expansion::for_code(reference.code()).unwrap();
+        // Use an old snapshot for the duplicate, so the DB guard is also exercised.
+        let mut inv = PlayerInventory::for_test(59);
+        let slot = inv.slot_from_raw(44).unwrap();
+        inv.put_item_at(slot, Item {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None,
+            type_data: ItemTypeData::Consumable { amount: 1 },
+        }).unwrap();
+        sqlx::query("DELETE FROM character_items").execute(&pool).await?;
+        crate::comp::inventory::save_inventory(&pool, character, &inv.changes(), None).await?;
+        let mut req = ItemUseRequest {
+            slot: 44 | 0x80, type_id: reference.common.type_id.to_packed_le_bytes(), extra: vec![1],
+        };
+        let plan = |r: &ItemUseRequest| expansion.plan(&inv, GoldPouch::new(0), Some(&chest), r, 110, (0, 1000));
+        assert!(plan(&req).is_err());
+        req.extra.clear();
+        req.type_id[3] ^= 1;
+        assert!(plan(&req).is_err());
+        req.type_id[3] ^= 1;
+        req.type_id[0] |= 1;
+        let (mut draft, receipt) = plan(&req).unwrap();
+        let Receipt::Expansion { used, update, .. } = receipt else { panic!() };
+        assert!(matches!(used, ItemUseResponse::Success { slot: 44, remaining_amount: 0, .. }));
+        let commit = Commit::prepare(5, character, &inv, &mut draft).unwrap();
+        assert!(inv.get_item_at(slot).is_some());
+        assert_eq!(inv.size(), 59);
+        assert_eq!(matches!(commit.write(&pool).await?, Outcome::Saved), succeeds);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM character_items").fetch_one(&pool).await?;
+        assert_eq!(count, i64::from(!succeeds));
+        if !succeeds { continue; }
+        assert!(matches!(commit.write(&pool).await?, Outcome::Reload));
+        if expansion == Expansion::Bag {
+            assert_eq!((update.storage_kind, update.new_capacity), (1, 91));
+            assert!(draft.inventory.slot_from_raw(90).is_ok());
+            assert!(draft.inventory.slot_from_raw(91).is_err());
+            let expanded: bool = sqlx::query_scalar("SELECT mall_bag_expanded FROM characters WHERE id=$1")
+                .bind(character as i32).fetch_one(&pool).await?;
+            use silkroad_agent_persistence::{StoredQuest, QuestState};
+            let journal = [StoredQuest::new(220, QuestState::Completed)];
+            assert_eq!(crate::game::quest::unlocked_capacity(&journal, expanded), 91);
+        } else {
+            let expected = chest.expand_capacity(30).unwrap();
+            assert_eq!((update.storage_kind, update.new_capacity), (2, expected));
+        }
+    }
+    let state: (i16, i16) = sqlx::query_as("SELECT capacity,mall_expansions FROM account_chest")
+        .fetch_one(&pool).await?;
+    assert_eq!(state, (210, 2));
+    Ok(())
+}
+
 fn repair_player() -> Player {
     use silkroad_game_base::{Character, Race, SpawningState, Stats};
     Player {
@@ -1688,4 +1755,86 @@ fn repair_rejection_keeps_the_native_reply_and_only_reports_insufficient_gold() 
         }
         assert!(peer.sent().is_none());
     }
+}
+
+
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2 and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+fn magic_pop_machine_to_guide() {
+    use crate::comp::npc::{NpcMenu, NPC};
+    use silkroad_game_base::{GlobalPosition, Heading};
+    use silkroad_protocol::magic_pop::*;
+    use skrillax_server::Connection;
+
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let tasks = TaskCreator::from(runtime.clone());
+    runtime.block_on(async {
+        let pool = merchant_test_pool().await.unwrap();
+        sqlx::query("INSERT INTO characters VALUES(1,1,NULL,0)").execute(&pool).await.unwrap();
+        let mut app = app();
+        app.init_resource::<EntityLookup>()
+            .insert_resource(tasks)
+            .insert_resource(DbPool::from(pool.clone()))
+            .add_message::<PlayerInputEvent<MagicPopOpenRequest>>()
+            .add_message::<PlayerInputEvent<MagicPopPlayRequest>>()
+            .add_systems(Update, crate::game::magic_pop::handle_magic_pop_play.after(finish));
+        let at = |x| Position::new(GlobalPosition::from_ingame_position(x, 0., 1079.), Heading::from(0u16));
+        for (unique_id, ref_id, x) in [(100, 9251, 6497.), (101, 9252, 6433.)] {
+            let npc = NPC {
+                raw_heading: 0, menu: NpcMenu::Special, travel: None,
+                option_mask: WorldData::compute_npc_option_mask(false, WorldData::character_code(ref_id).unwrap()),
+            };
+            let e = app.world_mut().spawn((GameEntity { unique_id, ref_id }, npc, at(x))).id();
+            app.world_mut().resource_mut::<EntityLookup>().add_entity(unique_id, e);
+        }
+        let (conn, peer) = Connection::detached();
+        let mut bag = PlayerInventory::for_test(18);
+        let slot = bag.slot_from_raw(17).unwrap();
+        bag.put_item_at(slot, Item {
+            reference: WorldData::items().find_id(9238).unwrap(),
+            type_data: ItemTypeData::Consumable { amount: 1 },
+            variance: None, magic: [0; 11], advanced: 0, sockets: [-1; 3],
+        }).unwrap();
+        crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await.unwrap();
+        let e = app.world_mut().spawn((
+            bag, GoldPouch::new(0), Player::for_test("visitor"), Client(conn),
+            at(6200.), Leveled::new(50, 50), Health::new(100),
+        )).id();
+        let play = MagicPopPlayRequest { npc_unique_id: 100, target_item_ref_id: 25833, card_slot: 17, card_kind: 0 };
+        app.world_mut().write_message(PlayerInputEvent::new(e, play));
+        app.update();
+        assert!(matches!(peer.sent().unwrap().as_packet::<MagicPopPlayResponse>(), Some(MagicPopPlayResponse::Failure { .. })));
+        app.world_mut().entity_mut(e).insert(at(6497.));
+        app.world_mut().write_message(PlayerInputEvent::new(e, play));
+        app.update();
+        settle(&mut app).await;
+        for _ in 0..2 {
+            assert!(peer.sent().unwrap().as_packet::<InventoryOperationResult>().is_some());
+        }
+        let answer = peer.sent().unwrap();
+        let Some(MagicPopPlayResponse::Success { win_result }) = answer.as_packet::<MagicPopPlayResponse>() else { panic!() };
+        let (coupon, receipt): (i32, i64) = sqlx::query_as("SELECT item_obj_id, variance FROM character_items WHERE slot=17")
+            .fetch_one(&pool).await.unwrap();
+        assert_eq!(coupon, if *win_result == 1 { 9239 } else { 9240 });
+        app.world_mut().entity_mut(e).insert(at(6433.));
+        let exchange = MagicPopOpenRequest { npc_unique_id: 101 };
+        for first in [true, false] {
+            app.world_mut().write_message(PlayerInputEvent::new(e, exchange));
+            app.update();
+            settle(&mut app).await;
+            if first {
+                for _ in 0..2 {
+                    assert!(peer.sent().unwrap().as_packet::<InventoryOperationResult>().is_some());
+                }
+            }
+            assert_eq!(peer.sent().unwrap().as_packet::<MagicPopOpenResponse>().unwrap().result, if first { 1 } else { 2 });
+            let stored: Vec<i32> = sqlx::query_scalar("SELECT item_obj_id FROM character_items").fetch_all(&pool).await.unwrap();
+            assert_eq!(stored, vec![receipt as i32]);
+        }
+    });
 }

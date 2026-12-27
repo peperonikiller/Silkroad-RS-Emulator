@@ -30,16 +30,20 @@ pub struct RidingInfo {
     pub reference: u32,
     pub hp: u32,
     pub max_hp: u32,
-    #[silkroad(when = "crate::spawn::is_attack_pet_ref(reference)")]
+    #[silkroad(when = "crate::spawn::is_fighting_pet_ref(reference)")]
     pub growth: Option<PetGrowth>,
-    #[silkroad(when = "crate::spawn::is_pet_ref(reference)")]
+    #[silkroad(when = "crate::spawn::is_fellow_ref(reference)")]
+    pub fellow: Option<FellowGrowth>,
+    #[silkroad(when = "crate::spawn::is_named_companion_ref(reference)")]
     pub pet: Option<PetInfo>,
     pub inventory_slots: u8,
     #[silkroad(when = "inventory_slots != 0")]
     pub items: Option<PetBagItems>,
     /// The scroll slot follows for every kind with a name (00754CF0).
-    #[silkroad(when = "crate::spawn::is_pet_ref(reference)")]
+    #[silkroad(when = "crate::spawn::is_attack_pet_ref(reference) || crate::spawn::is_ability_pet_ref(reference)")]
     pub source: Option<PetSource>,
+    #[silkroad(when = "crate::spawn::is_fellow_ref(reference)")]
+    pub fellow_source: Option<FellowSource>,
     /// A transport has the u32 at 00755209 without a slot. Ridden vehicles have neither.
     #[silkroad(when = "crate::spawn::is_transport_ref(reference)")]
     pub cargo_owner: Option<u32>,
@@ -53,10 +57,12 @@ impl RidingInfo {
             hp,
             max_hp,
             growth: None,
+            fellow: None,
             pet: None,
             inventory_slots: 0,
             items: None,
             source: None,
+            fellow_source: None,
             cargo_owner: None,
         }
     }
@@ -68,7 +74,7 @@ pub struct PetBagItems {
     pub items: Vec<InventoryItemData>,
 }
 
-/// Only attack pets have these (00754F9C).
+/// Attack pets (00754F9C) and fellow pets (00742620) have these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
 pub struct PetGrowth {
     /// Since the last level.
@@ -76,6 +82,26 @@ pub struct PetGrowth {
     pub level: u8,
     /// 10000 is full. Other companions always count as full.
     pub satiety: u32,
+}
+
+/// The second half of the growth of a fellow pet (00742620).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct FellowGrowth {
+    /// Skill experience that is not a whole point yet.
+    pub sp_remainder: u16,
+    pub stored_sp: u32,
+    /// One bit for each skill that it uses by itself. Its own six come first,
+    /// then the books in slots 8 to 13.
+    pub auto_skills: u32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize)]
+pub struct FellowSource {
+    /// Read and dropped by the client, like the byte after it.
+    pub owner: u32,
+    pub unused: u8,
+    /// Absolute bag position of the scroll. The client stops below 17.
+    pub slot: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
@@ -115,9 +141,11 @@ pub struct RidingRemoved {
     pub operation: u8,
 }
 
-/// 70C5 operations for attack pets (00AC7440).
+/// 70C5 operations for attack and fellow pets (00AC7440).
 pub const COMPANION_ATTACK: u8 = 2;
 pub const COMPANION_FOLLOW: u8 = 9;
+/// Use a skill of a fellow pet on a target (00741120).
+pub const COMPANION_SKILL: u8 = 0x0D;
 /// 70C5 and B0C5 operation for collecting a drop.
 pub const COMPANION_PICKUP: u8 = 8;
 
@@ -140,6 +168,13 @@ impl CompanionRequest {
     /// The world ID of the monster to attack (senders 00AC7440, 00DCF190 and 00880030).
     pub fn attack(&self) -> Option<u32> {
         self.target(COMPANION_ATTACK)
+    }
+
+    /// The skill of a fellow pet and the world ID of its target.
+    pub fn skill(&self) -> Option<(u32, u32)> {
+        let raw: [u8; 8] = self.payload.as_slice().try_into().ok()?;
+        let word = |at: usize| u32::from_le_bytes(std::array::from_fn(|i| raw[at + i]));
+        (self.operation == COMPANION_SKILL).then(|| (word(0), word(4)))
     }
 
     /// Stop and come back (sender 00AC7440).
@@ -284,8 +319,10 @@ mod tests {
                 hp: 982,
                 max_hp: 983,
                 growth: None,
+                fellow: None,
                 pet: None,
                 source: None,
+                fellow_source: None,
                 inventory_slots: 0,
                 items: None,
                 cargo_owner: None,

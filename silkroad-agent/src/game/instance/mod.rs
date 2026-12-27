@@ -1,8 +1,9 @@
 //! Copies of a map for one player or party, and the calls into them (7519,
-//! 751A, 751C and 751D): the Battlefield of Infinity and the Pharaoh's Tomb.
+//! 751A, 751C and 751D): the Battlefield of Infinity, the Pharaoh's Tomb and the Test Arena.
 //! The number of a copy is part of `Position`, so nothing in one copy is near
 //! anything in another. See docs/systems/dungeon-calls.md,
-//! docs/systems/battlefield-of-infinity.md and docs/systems/pharaoh-tomb.md.
+//! docs/systems/battlefield-of-infinity.md, docs/systems/pharaoh-tomb.md and
+//! docs/systems/test-arena.md.
 use crate::comp::pos::Position;
 use crate::comp::npc::NPC;
 use crate::comp::GameEntity;
@@ -27,6 +28,7 @@ mod entries;
 mod fight;
 mod keep;
 mod tomb;
+mod trial;
 #[cfg(test)]
 mod apart_tests;
 #[cfg(test)]
@@ -34,6 +36,7 @@ mod tests;
 
 pub(crate) use clicks::{refuse, TombClicks};
 pub(crate) use data::{separate_copy, DungeonConfig};
+pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
 pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
 
 /// The arena manager in the towns (NPC_BATTLE_ARENA_MANAGER, gate 227).
@@ -42,10 +45,13 @@ const TOWN_MANAGER: u32 = 26790;
 pub(super) fn install(app: &mut App) {
     let battlefields = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity;
     let entered = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity || settings.systems.pharaoh_tomb;
+    let trials = |settings: Res<GameConfig>| settings.systems.test_arena;
     let calls = |settings: Res<GameConfig>| settings.systems.dungeon_calls;
     app.init_resource::<Instances>()
         .init_resource::<clicks::Clicks>()
         .add_systems(Update, clicks::answer_clicks.before(crate::game::target::player_update_target))
+        .add_message::<EnterTrial>()
+        .add_message::<TrialSurvived>()
         .add_message::<PlayerInputEvent<CallListRequest>>()
         .add_message::<PlayerInputEvent<CallRequest>>()
         .add_message::<PlayerInputEvent<CallAnswer>>()
@@ -57,7 +63,8 @@ pub(super) fn install(app: &mut App) {
                 (prepare, advertise, fight::requests).chain().run_if(battlefields),
                 (tomb::prepare, door::enter).chain().run_if(entered),
                 (calls::list, calls::call, calls::answer, calls::leave).chain().run_if(calls),
-                (door::settle, fight::waves, keep::keep).chain(),
+                (trial::prepare, trial::enter).chain().run_if(trials),
+                (door::settle, fight::waves, trial::run, keep::keep).chain(),
             )
                 .chain(),
         );
@@ -87,6 +94,8 @@ pub(crate) struct Instances {
     fights: Option<BTreeMap<u16, Arc<Fight>>>,
     /// The same for the tomb.
     tombs: Option<BTreeMap<u16, Arc<tomb::Tomb>>>,
+    /// By quest, for the Test Arena.
+    trials: Option<BTreeMap<u32, Arc<trial::Ground>>>,
     last_number: u32,
     copies: BTreeMap<u32, MapCopy>,
     admissions: Vec<door::Admission>,
@@ -99,8 +108,9 @@ pub(crate) struct Instances {
 
 struct MapCopy {
     arena: &'static Arena,
-    /// None in the tomb, where the monsters stand from the start.
+    /// None in the tomb, where the monsters stand from the start, and in the Test Arena.
     fight: Option<Arc<Fight>>,
+    trial: Option<trial::Run>,
     /// None on a battlefield for one player.
     party: Option<u32>,
     /// Characters that entered. Nobody enters the same battlefield twice.

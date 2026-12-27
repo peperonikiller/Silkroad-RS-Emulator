@@ -49,6 +49,7 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261230130000_academy_honor", "local_academy_ranking", "rank"),
     ("20261230130000_academy_honor", "local_academy_training", "started"),
     ("20261230130000_academy_honor", "local_academy_share", "expires"),
+    ("20261231020000_berserk_level", "characters", "berserk_level"),
     ("20261231030000_fortress_war", "local_fortress_applicant", "side"),
     ("20261231030000_fortress_war", "local_fortress_war", "holder"),
     ("20261231163000_silk_mall", "silk_wallet", "premium"),
@@ -59,6 +60,8 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261231170000_community_shop", "road_remember", "expires"),
     ("20261231170000_community_shop", "road_launcher_cover", "png"),
     ("20261231171000_premium_time", "character_boosters", "ticket_hit"),
+    ("20261231172000_mall_capacity", "characters", "mall_bag_expanded"),
+    ("20261231172000_mall_capacity", "account_chest", "mall_expansions"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -98,10 +101,12 @@ mod tests {
                     || name == "20261228000003_academy_rewards"
                     || name == "20261229000031_specialty_sack"
                     || name == "20261230130000_academy_honor"
+                    || name == "20261231020000_berserk_level"
                     || name == "20261231030000_fortress_war"
                     || name == "20261231163000_silk_mall"
                     || name == "20261231170000_community_shop"
                     || name == "20261231171000_premium_time"
+                    || name == "20261231172000_mall_capacity"
                     || ("20261229000001".."20261229000030").contains(&name.as_str())
             })
             .collect();

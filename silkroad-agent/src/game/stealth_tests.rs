@@ -192,11 +192,15 @@ impl World_ {
     }
 
     fn hit_with(&mut self, source: Entity, target: Entity, amount: u32, skill: &'static RefSkillData) {
+        self.hit_from(source, target, amount, skill, DamageOrigin::Direct);
+    }
+
+    fn hit_from(&mut self, source: Entity, target: Entity, amount: u32, skill: &'static RefSkillData, origin: DamageOrigin) {
         let reference = |app: &App, entity| EntityReference(entity, *app.world().get::<GameEntity>(entity).unwrap());
         let (source, target) = (reference(&self.app, source), reference(&self.app, target));
         self.app.world_mut().write_message(DamageReceiveEvent {
             primary: target, source, target, threat_pct: 100,
-            attack: SkillDefinition { origin: DamageOrigin::Direct, skill, instance: 1, prepared: false },
+            attack: SkillDefinition { origin, skill, instance: 1, prepared: false },
             hits: vec![DamageHitInstance {
                 amount, is_crit: false, is_blocked: amount == 0, is_knockdown: false, is_knockback: false,
             }],
@@ -507,6 +511,14 @@ fn hiding_ends_with_a_blow_a_shop_a_transport_a_journey_and_death() {
         ("a blocked blow", |world, rogue, enemy| world.hit(enemy, rogue, 0), false),
         ("a blow", |world, rogue, enemy| world.hit(enemy, rogue, 5), true),
         ("own damage", |world, rogue, enemy| world.hit(rogue, enemy, 5), true),
+        ("an attack of the fellow pet", |world, rogue, enemy| {
+            let mut pets = world.app.world_mut().resource_mut::<crate::game::companions::Companions>();
+            let uid = pets.add_fellow_for_test(rogue, at(0.));
+            world.hit_from(rogue, enemy, 5, strike(), DamageOrigin::Companion(uid));
+        }, true),
+        ("an attack of another pet", |world, rogue, enemy| {
+            world.hit_from(rogue, enemy, 5, strike(), DamageOrigin::Companion(77));
+        }, false),
         ("berserk", |world, rogue, _| world.status(rogue).frenzy_until = Some(Duration::from_secs(99)), true),
         ("travel", |world, rogue, _| { world.app.world_mut().entity_mut(rogue).insert(Recovery::for_test()); }, true),
         ("death", |world, rogue, _| { world.status(rogue).clear_all(); }, true),

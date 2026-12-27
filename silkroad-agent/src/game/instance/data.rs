@@ -13,8 +13,8 @@ use silkroad_game_base::{GlobalLocation, Heading, LocalPosition};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// One of the eight Battlefields of Infinity, which use the same map, or one depth of the
-/// Pharaoh's Tomb.
+/// One of the eight Battlefields of Infinity, which use the same map, one depth of the
+/// Pharaoh's Tomb, or one part of the Test Arena, which has no gate.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Arena {
     /// The name in the config file.
@@ -25,10 +25,11 @@ pub(crate) struct Arena {
     pub(super) party: bool,
     pub(super) levels: (u8, u8),
     pub(super) tomb: Option<super::tomb::Depth>,
+    pub(super) trial: Option<super::trial::Trial>,
 }
 
 const fn arena(name: &'static str, gate: u16, manager: u32, party: bool, lowest: u8) -> Arena {
-    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None }
+    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None }
 }
 
 /// teleportdata.txt and gameworldconfigdata.txt of Media.pk2. The limit is
@@ -77,11 +78,17 @@ impl Arena {
     }
 
     pub(super) fn entrance(&self) -> Position {
+        if let Some(trial) = &self.trial {
+            return trial.entrance();
+        }
         self.tomb.as_ref().map_or_else(entrance, |depth| depth.entrance())
     }
 
     pub(super) fn holds(&self, position: &Position) -> bool {
         let region = position.position().region();
+        if let Some(trial) = &self.trial {
+            return trial.holds(region);
+        }
         self.tomb.as_ref().map_or(region.id() == REGION, |depth| depth.holds(region))
     }
 }
@@ -96,6 +103,7 @@ pub(super) fn entrance() -> Position {
 pub(crate) struct DungeonConfig {
     pub(crate) battlefields: BTreeMap<String, FightConfig>,
     pub(crate) pharaoh_tomb: TombConfig,
+    pub(crate) test_arena: super::trial::TestArenaConfig,
 }
 
 #[derive(Deserialize, Clone, Debug)]

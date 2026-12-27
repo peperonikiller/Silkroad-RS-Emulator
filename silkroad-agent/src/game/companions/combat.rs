@@ -8,7 +8,7 @@ use super::*;
 use crate::agent::state::Dead;
 use crate::agent::system::companion_hits;
 use crate::comp::damage::DamageReceiver;
-use crate::comp::monster::Monster;
+use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::net::Client;
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
@@ -73,6 +73,10 @@ pub(super) fn fight(
         let uid = event.input.vehicle;
         let Ok((owner, view)) = owners.get(event.player) else { continue };
         let shown = companions.shown_to_owner(event.player, uid);
+        // `fellow::battle` answers for its pets.
+        if shown.is_some() && companions.active(event.player, Kind::Fellow) == shown {
+            continue;
+        }
         let active = companions.get_mut(event.player, Kind::Attack).filter(|active| Some(active.pet) == shown);
         let Some(active) = active else {
             // Pickup pets follow anyway.
@@ -191,14 +195,14 @@ pub(super) fn grow(
     mut deaths: MessageReader<EntityDeath>,
     mut companions: ResMut<Companions>,
     mut owners: Query<Collector, Without<Recovery>>,
-    receivers: Query<(&DamageReceiver, &Position), With<Monster>>,
+    receivers: Query<(&DamageReceiver, &Position, Option<&SpawnedBy>), With<Monster>>,
     (settings, time): (Res<GameConfig>, Res<Time>),
     (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
 ) {
     for death in deaths.read() {
-        let Ok((damage, position)) = receivers.get(death.died.0) else { continue };
+        let Ok((damage, position, origin)) = receivers.get(death.died.0) else { continue };
         let total = damage.total_damage();
-        if total == 0 {
+        if total == 0 || !SpawnedBy::pays(origin) {
             continue;
         }
         let Some(monster) = WorldData::characters().find_id(death.died.1.ref_id) else { continue };

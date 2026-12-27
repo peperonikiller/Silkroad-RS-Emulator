@@ -29,14 +29,15 @@ pub(super) fn item(id: i32, n: i16) -> Option<Item> {
         },
         _ => return None,
     };
-    Some(Item {
+    let item = Item {
         magic: [0; 11],
         advanced: 0,
         sockets: [-1; 3],
         reference,
         type_data,
         variance: None,
-    })
+    };
+    (!crate::game::quest::is_quest_item(&item)).then_some(item)
 }
 // Check eligibility and reserve empty bag slots in the same transaction as the claim.
 // Returning None never commits a partially successful batch.

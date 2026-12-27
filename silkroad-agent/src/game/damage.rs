@@ -68,6 +68,7 @@ pub(crate) fn handle_damage(
             Option<&Client>,
             Option<&Invincible>,
             Option<&PerformingSkill>,
+            Has<super::instance::Warded>,
         ),
         Without<Recovery>,
     >,
@@ -94,7 +95,7 @@ pub(crate) fn handle_damage(
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
         let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper, longer, source_pos) = {
-            let Ok((_, _, _, _, attacker_status, attacker, source_pos, _, attacker_player, attacker_client, _, attacker_skill)) =
+            let Ok((_, _, _, _, attacker_status, attacker, source_pos, _, attacker_player, attacker_client, _, attacker_skill, _)) =
                 entities.get(damage_event.source.0)
             else {
                 continue;
@@ -148,6 +149,7 @@ pub(crate) fn handle_damage(
             _maybe_client,
             invincible,
             _,
+            warded,
         )) = entities.get_mut(damage_event.target.0)
         else {
             continue;
@@ -212,7 +214,7 @@ pub(crate) fn handle_damage(
                 hit_parts.push(SkillPartDamage::Default(DamageValue::new(DamageKind::Standard, 0)));
                 continue;
             }
-            let raw_amount = if invincible.is_some() || hit.is_blocked {
+            let raw_amount = if invincible.is_some() || warded || hit.is_blocked {
                 0
             } else {
                 hit.amount
@@ -223,6 +225,10 @@ pub(crate) fn handle_damage(
                 _ => raw_amount,
             };
             let raw_amount = shares.divide(target_status.after_absorption(raw_amount, magical));
+            let raw_amount = match target_player.as_deref() {
+                Some(owner) if raw_amount > 0 => pets.share(damage_event.target.0, owner, raw_amount, magical),
+                _ => raw_amount,
+            };
             let amount = if raw_amount > 0 {
                 let snow_pct = target_status.snow_shield_pct();
                 if snow_pct > 0.0 {
@@ -341,7 +347,7 @@ pub(crate) fn handle_damage(
         }
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets
-        if !indirect && any_non_blocked && !health.is_dead() && !structure {
+        if !indirect && any_non_blocked && !warded && !health.is_dead() && !structure {
             if duel {
                 target_status.note_player_source(attacker_entity.unique_id);
             }
@@ -483,7 +489,7 @@ pub(crate) fn handle_damage(
         }
         // The health bars tell the clients. Nobody hit the carriers.
         for (carrier, _, taken) in shares.carriers.into_iter().filter(|(_, _, taken)| *taken > 0) {
-            if let Ok((mut health, ..)) = entities.get_mut(carrier) {
+            if let Ok((mut health, .., false)) = entities.get_mut(carrier) {
                 let taken = taken.min(health.current_health.saturating_sub(1));
                 health.reduce(taken);
             }
@@ -815,6 +821,49 @@ mod tests {
         hit(&mut app, a, m, &[40]);
         app.update();
         assert_eq!((hp(&app, b), hp(&app, m)), (60, 60));
+    }
+
+    #[test]
+    fn a_warded_ghost_takes_nothing_until_the_ward_falls() {
+        let mut app = arena();
+        let a = player(&mut app, 1);
+        let ghost = mob(&mut app, 3, 100);
+        app.world_mut().entity_mut(ghost.0).insert(crate::game::instance::Warded);
+        hit(&mut app, a, ghost, &[40]);
+        app.update();
+        assert_eq!(hp(&app, ghost), 100);
+        app.world_mut().entity_mut(ghost.0).remove::<crate::game::instance::Warded>();
+        hit(&mut app, a, ghost, &[40]);
+        app.update();
+        assert_eq!(hp(&app, ghost), 60);
+    }
+
+    #[test]
+    fn a_warded_ghost_catches_no_states() {
+        use crate::event::DamageOrigin;
+        use silkroad_data::skilldata::SkillParam;
+        for warded in [true, false] {
+            let mut app = arena();
+            let a = player(&mut app, 1);
+            let ghost = mob(&mut app, 3, 100);
+            if warded {
+                app.world_mut().entity_mut(ghost.0).insert(crate::game::instance::Warded);
+            }
+            let stun = SkillParam::Stun { duration: 5_000, chance: 100, level: 3 };
+            let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![stun])));
+            let blow = DamageHitInstance {
+                amount: 40, is_crit: false, is_blocked: false, is_knockdown: true, is_knockback: false,
+            };
+            app.world_mut().write_message(DamageReceiveEvent {
+                primary: ghost, source: a, target: ghost,
+                attack: SkillDefinition { origin: DamageOrigin::Direct, skill, instance: 5, prepared: false },
+                hits: vec![blow],
+                threat_pct: 100,
+            });
+            app.update();
+            let status = &app.world().get::<ActiveStatusEffects>(ghost.0).unwrap().bad_status;
+            assert_eq!(status.is_empty(), warded, "{:?}", status.active().collect::<Vec<_>>());
+        }
     }
 
     #[test]

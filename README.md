@@ -52,7 +52,7 @@ The [roadmap](ROADMAP.md#current-progress) tracks open live checks for repairs, 
 | Combat, skills and parties | [Gameplay systems](silkroad-agent/src/game), [skill coverage](docs/skill-parity.md), [checking a skill across clients](#checking-a-skill-across-clients) |
 | Character saves and schema | [Persistence](crates/silkroad-agent-persistence), [migrations](migrations) |
 
-This is a work in progress. The last local quest audit found 733 available quests out of 1,248 records. A character sees a subset based on location, level, origin and prerequisites. See [quest coverage](docs/npc-quests.md) for outstanding routes and rules.
+This is a work in progress. The last local quest audit found 785 available quests out of 1,248 records. A character sees a subset based on location, level, origin and prerequisites. See [quest coverage](docs/npc-quests.md) for outstanding routes and rules.
 
 ## Equipment wear and inventory
 

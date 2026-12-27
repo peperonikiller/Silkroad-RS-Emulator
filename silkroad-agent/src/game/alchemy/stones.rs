@@ -44,6 +44,21 @@ pub(crate) fn load_test_catalog() {
     load(&archive).unwrap();
 }
 
+/// Magic POP BIIV entries name a pair of STR and INT options.
+pub(in crate::game) fn pop_options(degree: u8, value: u32) -> Option<[u64; 2]> {
+    let table = CATALOG.get()?;
+    // strv/intv are the avatar rows, including +5 on degree-one flags.
+    // Ordinary degree-one equipment would cap these at three.
+    let (strength, intelligence, grade) = match value {
+        2 => ("MATTR_STR_AVATAR", "MATTR_INT_AVATAR", 1),
+        5 => ("MATTR_STR_AVATAR", "MATTR_INT_AVATAR", 5),
+        3 => ("MATTR_STR", "MATTR_INT", degree),
+        _ => return None,
+    };
+    let option = |code| table.option(code, grade).map(|entry| pack(entry.id, value));
+    Some([option(strength)?, option(intelligence)?])
+}
+
 pub(crate) fn one_gold_resale(item: &silkroad_game_base::Item) -> bool {
     let Some(catalog) = CATALOG.get() else { return false };
     let magic = item.magic_options();

@@ -75,6 +75,7 @@ impl WorldData {
         let items = load_item_map(media_pk2)?;
         crate::game::attendance::load(media_pk2, &items);
         crate::mall::catalog::load(media_pk2, &items);
+        crate::game::magic_pop::load(media_pk2)?;
         crate::game::alchemy::stones::load(media_pk2)?;
         if let Err(error) = crate::game::jobs::load_tables(media_pk2) {
             tracing::warn!(%error, "Job tables are missing. Nobody can be promoted.");
@@ -86,6 +87,7 @@ impl WorldData {
         crate::game::titles::catalog::load(media_pk2);
         crate::game::devil::load(media_pk2, &items)?;
         crate::game::sets::load(media_pk2)?;
+        crate::game::companions::load_fellow_growth(media_pk2);
         let mut shop_group = Vec::new();
         media_pk2
             .open_file("/server_dep/silkroad/textdata/refshopgroup.txt")

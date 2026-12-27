@@ -402,8 +402,8 @@ pub(super) async fn load_world_join(
     }
 
     let character_id = row.id;
-    let (return_teleport_id, guide_flags): (Option<i32>, i64) =
-        sqlx::query_as("SELECT return_teleport_id, guide_flags FROM characters WHERE id = $1")
+    let (return_teleport_id, guide_flags, berserk_level): (Option<i32>, i64, i16) =
+        sqlx::query_as("SELECT return_teleport_id, guide_flags, berserk_level FROM characters WHERE id = $1")
             .bind(character_id)
             .fetch_one(&mut *transaction)
             .await
@@ -415,6 +415,7 @@ pub(super) async fn load_world_join(
 
     let mut character = world_join_character(row, items, masteries, skills, hotbar)?;
     character.guide_flags = guide_flags as u64;
+    character.berserk_level = checked(character_id, "berserk_level", berserk_level)?;
     let points: Vec<(i16, i32, f32, f32, f32)> = sqlx::query_as(
         "SELECT point, region, x, y, z FROM character_reverse_points WHERE character_id=$1",
     ).bind(character_id).fetch_all(&mut *transaction).await.map_err(CharacterReadError::from)?;
@@ -432,6 +433,11 @@ pub(super) async fn load_world_join(
         .await.map_err(CharacterReadError::from)?
         .unwrap_or_default() as u64;
     }
+    character.mall_bag_expanded = sqlx::query_scalar("SELECT mall_bag_expanded FROM characters WHERE id = $1")
+        .bind(character_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(CharacterReadError::from)?;
     character.quests = super::quest::load(&mut transaction, character_id).await?;
     character.macro_settings = sqlx::query_as(
         "SELECT section, config, potion_enabled FROM character_macro_settings WHERE character_id = $1 ORDER BY section",
@@ -604,12 +610,14 @@ fn world_join_character(
         current_hp: checked(id, "current_hp", row.current_hp)?,
         current_mp: checked(id, "current_mp", row.current_mp)?,
         berserk_points: checked(id, "berserk_points", row.berserk_points)?,
+        berserk_level: 0,
         gold: checked(id, "gold", row.gold)?,
         beginner_mark: row.beginner_mark,
         game_master: row.gm,
         return_teleport_id: None,
         reverse_points: [None; 5],
         quests: Vec::new(),
+        mall_bag_expanded: false,
         academy_xp: 0,
         macro_settings: Vec::new(),
         guide_flags: 0,

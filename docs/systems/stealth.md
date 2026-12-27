@@ -42,7 +42,7 @@ Monsters never detect anybody. They drop a target that hides and do not choose i
 | Ending | How sure |
 | --- | --- |
 | Time. The passive `STDU` adds milliseconds | Read |
-| An attack or another skill, for all kinds | Read for the wizard. Inferred for the rogue, whose skills carry the same `skc 12 10 0` |
+| An attack or another skill, for all kinds. An attack of the own [fellow pet](fellow-pets.md) counts too (local choice), one of an attack pet does not | Read for the wizard. Inferred for the rogue, whose skills carry the same `skc 12 10 0` |
 | Moving, only for Invisible | Read in its text. Its data does not differ from the others |
 | A direct or area hit that costs health. Blocked hits, damage over time and damage that a link moves to a hidden guard do not count | Local choice |
 | Mount, open stall, running trade, trade transport, berserk | Local choice. The skill is also refused in these states, before it costs anything |
