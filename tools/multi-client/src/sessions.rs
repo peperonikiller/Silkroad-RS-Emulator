@@ -100,6 +100,12 @@ fn initialize(root: &Path, dir: &Path, t: &Target) -> Result<()> {
         }
         rusty_launcher_patcher::prepare_private(&tmp, &t.host, t.port, web(t))?;
         ensure!(profile::matches_target(&tmp, t)?, "Gateway verification failed.");
+        // The updater stores its own preference in RustyRoad-Owner.txt.
+        // Save the verified route for the coordinator before publishing the folder.
+        journal::save(
+            &tmp.join("RustyRoad-Direct.txt"),
+            format!("{}:{}", t.host, t.port).as_bytes(),
+        )?;
         copy(&tmp.join("sro_client.exe"), &tmp.join(BASE))?;
         fs::rename(&tmp, dir)?;
         Ok(())
@@ -130,6 +136,7 @@ fn prepare_with(
         "Use Start another client while a game is open."
     );
     if !dir.try_exists()? {
+        rusty_launcher_patcher::check_installation(root)?;
         let mut total = 0;
         for file in FILES {
             total += root

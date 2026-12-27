@@ -121,6 +121,33 @@ fn branding_preserves_game_handoff() {
     assert!(image[0x2bf420..].starts_with(b"R\0u\0s\0t\0y\0"));
 }
 
+/// Fail before prompting for or copying several GiB from an unsupported installation.
+pub fn check_installation(root: &Path) -> Result<()> {
+    let stock = root.join(STOCK);
+    let missing = "Keep the original Global 1.696 Silkroad.exe as RustyRoad-StockLauncher.bak in this folder. See START-HERE.txt.";
+    let unsupported = "Unsupported launcher. Update the clean Global installation to 1.696 before saving RustyRoad-StockLauncher.bak. See START-HERE.txt.";
+    ensure!(stock.metadata().context(missing)?.len() == 3_081_200, "{unsupported}");
+    verify(&fs::read(stock)?).context(unsupported)?;
+    report::Game::plan(root, None)
+        .context("Expected the Global 1.696 sro_client.exe. Finish the official update before installing RustyRoad. See START-HERE.txt.")?;
+    Ok(())
+}
+
+#[test]
+fn rejects_missing_and_unknown_stock_before_copy() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("rr-stock-check-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    let check = || check_installation(&dir).unwrap_err().to_string();
+    assert!(check().contains(STOCK));
+    fs::write(dir.join(STOCK), b"invalid")?;
+    assert!(check().contains("Unsupported launcher"));
+    fs::write(dir.join(STOCK), vec![0; 3_081_200])?;
+    assert!(check().contains("Unsupported launcher"));
+    fs::remove_file(dir.join(STOCK))?;
+    fs::remove_dir(dir)?;
+    Ok(())
+}
+
 /// Configure a fresh private installation before its first official update.
 /// Never use the coordinator executable as input to the launcher's patcher.
 pub fn prepare_private(root: &Path, host: &str, port: u16, web: &str) -> Result<()> {

@@ -1,10 +1,8 @@
 # RustyRoad Launcher
 
-See [START-HERE.txt](START-HERE.txt) for player instructions. This standalone Windows utility uses the setup dialog and HTTPS support from the [launcher patcher](../launcher-patcher). The SDK resource compiler and SILKROAD_PK2_KEY build variable are required. From this directory run `cargo test --locked` then `cargo build --release --locked`. For the opt-in fixture tests point RR_FIRST to a disposable patched game executable beside its Media pack and RR_STOCK to a clean first profile and RR_SECOND to a stock second profile. Run `cargo test --release --locked -- --ignored --test-threads=1`. Ship only the renamed program and the player instructions. Never include game files, settings or build credentials.
+See [START-HERE.txt](START-HERE.txt) for the clean installation and upgrade paths. The integrated release uses the Windows SDK resource compiler and the same SILKROAD_PK2_KEY build variable as the [launcher patcher](../launcher-patcher). Build from this directory with `cargo build --release --locked --features integrated --bin Silkroad`. Package only `Silkroad.exe` and `START-HERE.txt` at the root of the versioned ZIP. Never include game files, settings or build credentials. The default binary is the older standalone utility.
 
-## Integrated launcher preview
-
-This is an opt-in Windows build for a **disposable, already patched Global 1.696 installation**. Keep the installed game and the public download intact. Build with `cargo build --release --locked --features integrated --bin Silkroad`. In the test folder keep the verified `RustyRoad-StockLauncher.bak`, save the current launcher under a separate backup name, and place the new build at `Silkroad.exe`. Restore by closing all the test windows and putting the saved launcher back. The coordinator uses the official updater's Windows privilege level.
+Run `cargo test --release --locked --features integrated` and the launcher patcher tests. Use a disposable installation for manual verification. The coordinator requests the official updater's Windows privilege level.
 
 Open the root `Silkroad.exe` once. The server strip docks below the actual official updater and stays open after Start. The first time a new server is selected the launcher asks to create its private update folder (about 5.5 GiB). Only choose servers you trust since they can install updates. Finish any update before switching servers.
 

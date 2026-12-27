@@ -205,9 +205,12 @@ test("launcher patcher, client and multi-client have independent downloads", asy
     add("RustyRoad-1.0");
     assert.equal((await extras({dir}).releases())[3].name,"RustyRoad-1.0.zip");
     add("RustyRoad-Launcher-2.0.0");
+    add("RustyRoad-Launcher-3.0.0");
     const bridge="Rusty-Development-Bridge-0.1.0";
     add(bridge);
     const site=extras({dir}), admin={admin:true};
+    assert.equal((await site.releases())[0].name,"RustyRoad-Launcher-3.0.0.zip");
+    await assert.rejects(site.send("RustyRoad-Launcher-2.0.0.zip",{}),e=>e.status===404);
     assert.equal((await site.releases(admin)).at(-1).name,bridge+".zip");
     for(const user of [undefined,{admin:false},{admin:"false"}]){
         assert.deepEqual((await site.releases(user)).map(f=>f.product),["RustyRoad-Launcher","RustyRoad-Press-Kit","RustyRoad"]);
