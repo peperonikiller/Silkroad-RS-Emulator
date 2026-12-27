@@ -510,6 +510,31 @@ fn drop_goods(game: &mut Game, amount: u16) -> Entity {
 }
 
 #[test]
+fn only_purchaser_or_thief_can_recover_cargo_even_after_a_second_loss() {
+    let mut game = road(true);
+    let (buyer, _a) = game.leader(1, HUNTER, &[]);
+    let (other, peer) = game.leader(2, HUNTER, &[]);
+    let (thief, _b) = game.leader(3, THIEF, &[]);
+    let cargo = raid::cargo_drop(goods(30, 12), &place(1000.0), "Seller", 1);
+    let drop = game.drop_item(8000, 1010.0, cargo.item, None);
+    game.pick_up(other, drop);
+    assert_eq!(failures(&peer), named(&[Error::CannotBePicked]));
+    assert_eq!(game.ground(), [(30, 12, false)]);
+    assert_eq!(game.pending(), 0);
+    game.pick_up(thief, drop);
+    game.answer(WriteOutcome::Stored);
+    assert!(game.ground().is_empty());
+    let stolen = *game.keeper(thief).get(CART).unwrap().bag.get(0).unwrap();
+    let again = raid::cargo_drop(stolen, &place(1000.0), "Thief", 3);
+    assert_eq!(again.item.variance, Some(1));
+    let drop = game.drop_item(8001, 1010.0, again.item, None);
+    game.pick_up(buyer, drop);
+    game.answer(WriteOutcome::Stored);
+    assert_eq!(game.cargo(buyer), [(0, 30, 12)]);
+    assert!(game.ground().is_empty());
+}
+
+#[test]
 fn two_players_cannot_take_the_same_goods() {
     let mut game = road(true);
     let (thief, peer) = game.leader(1, THIEF, &[(0, goods(30, 30))]);

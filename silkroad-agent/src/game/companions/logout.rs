@@ -10,6 +10,7 @@ use silkroad_game_base::Item;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 struct Departure {
+    carrier: u32,
     trader: String,
     place: Position,
     cargo: Receiver<Result<Vec<Item>, sqlx::Error>>,
@@ -42,7 +43,7 @@ pub(super) fn dismiss(
         let cargo = writes.enqueue(&tasks, owner.player.user.id, async move {
             retry_rolled_back(|| store::unload(&pool, character, pet)).await
         });
-        pending.0.push(Departure { trader: owner.shown_name().to_owned(), place: cart.position, cargo });
+        pending.0.push(Departure { carrier: character, trader: owner.shown_name().to_owned(), place: cart.position, cargo });
     }
 }
 
@@ -54,7 +55,7 @@ pub(super) fn publish(mut pending: ResMut<Departures>, mut drops: MessageWriter<
             Ok(Err(error)) => tracing::error!(%error, "Could not confirm logout cargo loss"),
             Ok(Ok(items)) => {
                 for item in items {
-                    drops.write(raid::cargo_drop(item, &departure.place, &departure.trader));
+                    drops.write(raid::cargo_drop(item, &departure.place, &departure.trader, departure.carrier));
                 }
             }
         }

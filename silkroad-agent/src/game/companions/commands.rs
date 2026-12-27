@@ -884,7 +884,7 @@ pub(super) fn bag_operations(
                 let Deal { pet, gold, reply } = if fence {
                     cargo::sell(pet, before, operation, shop)?
                 } else {
-                    cargo::plan(pet, before, operation, shop, |tab, slot| {
+                    cargo::plan(owner.player.character.id, pet, before, operation, shop, |tab, slot| {
                         let offer = WorldData::get_npc_shop_item(shop, tab, slot)?;
                         Some((offer, WorldData::items().find_id(offer.item_id)?))
                     })?
