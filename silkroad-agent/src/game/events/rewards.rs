@@ -114,7 +114,7 @@ pub(crate) fn check_stack(items: &DataMap<RefItemData>, code: &str, amount: u16)
 /// A list of which a draw gives at most one entry.
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(transparent)]
-pub(crate) struct Rewards(Vec<Reward>);
+pub(crate) struct Rewards(pub(in crate::game) Vec<Reward>);
 
 impl Rewards {
     pub(crate) fn new(rewards: Vec<Reward>) -> Self {

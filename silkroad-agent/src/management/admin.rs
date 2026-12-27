@@ -147,6 +147,7 @@ pub(crate) fn routes(
         .route("/smc/players", post(players::players))
         .route("/smc/items", post(catalogue::items))
         .route("/smc/map-tile",post(catalogue::map_tile))
+        .route("/smc/world-report", post(world_report))
         .route("/smc/portraits", post(catalogue::portraits))
         .route("/smc/crest", post(players::crest))
         .route("/smc/change", post(players::change))
@@ -154,3 +155,6 @@ pub(crate) fn routes(
         .layer(middleware::from_fn_with_state(key, authorize))
         .with_state(admin)
 }
+
+mod report;
+use report::world_report;

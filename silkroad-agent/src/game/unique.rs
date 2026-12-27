@@ -1,3 +1,4 @@
+pub(crate) mod report;
 use crate::agent::state::Dead;
 use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::net::Client;
