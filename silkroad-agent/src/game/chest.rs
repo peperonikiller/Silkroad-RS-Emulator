@@ -631,10 +631,11 @@ impl AccountChest {
     }
 
     fn check_storage_item(item: &Item) -> Result<(), InventoryOperationError> {
-        // 1.696 puts the Unicorn Balloon and all three Sealed Reinforcement
-        // Runes in the quest item family. They are ordinary rewards here.
-        let reward = matches!(item.reference.common.ref_id, 38362 | 35141 | 36249 | 40583);
-        if (crate::game::quest::is_quest_item(item) && !reward)
+        // The sealed runes share the quest family but explicitly allow storage.
+        // Never let a reward exception override the 1.696 storage permission.
+        let sealed_rune = matches!(item.reference.common.ref_id, 35141 | 36249 | 40583);
+        if !item.reference.can_store
+            || (crate::game::quest::is_quest_item(item) && !sealed_rune)
             || crate::game::companions::is_used_scroll(item)
             // They exist only in a transport.
             || crate::game::companions::is_trade_goods(item.reference)
@@ -1153,14 +1154,13 @@ mod tests {
         let invalid = MainInventorySlot::from_raw(18).unwrap();
         let mut chest = AccountChest::default();
         chest.items.insert(4, equip_item(equipment_def(15)));
-        let mut bound = consumable_def(10, 50).clone();
-        bound.can_store = false;
-        inv.put_item_at(bag, stack_item(Box::leak(Box::new(bound)), 8)).unwrap();
-        chest.deposit_from_inventory(&mut inv, bag, 3).unwrap();
-        chest.withdraw_to_inventory(&mut inv, 3, bag).unwrap();
-        assert_eq!(inv.get_item_at(bag).unwrap().stack_size(), 8);
-        for kind in [TypeId(3, 3, 9, 0), TypeId(3, 3, 9, 1)] {
-            let definition = make_item_def(11, kind, 50, 0);
+        let mut blocked = consumable_def(10, 50).clone();
+        blocked.can_store = false;
+        for definition in [
+            Box::leak(Box::new(blocked)) as &RefItemData,
+            make_item_def(11, TypeId(3, 3, 9, 0), 50, 0),
+            make_item_def(12, TypeId(3, 3, 9, 1), 50, 0),
+        ] {
             inv.put_item_at(bag, stack_item(definition, 8)).unwrap();
             let _ = inv.changes();
             for result in [

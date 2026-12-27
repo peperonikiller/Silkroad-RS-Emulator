@@ -331,7 +331,7 @@ async fn bound_account_storage_reloads_rewards_without_opening_guild_storage() -
     let mut room = AccountChest::default();
     room.accept_slots(vec![ChestSlotDbOp::Upsert { slot: 2, item: weapon(60) }]);
     let guild = GuildStorage::for_test(9, room);
-    for id in [24610, 19611, 38362, 35141, 36249, 40583, 2200, 10128] {
+    for id in [24610, 19611, 38362, 41177, 35141, 36249, 40583, 2200, 10128] {
         let mut bag = PlayerInventory::for_test(30);
         let slot = bag.slot_from_raw(17).unwrap();
         let item = Item {
@@ -356,7 +356,7 @@ async fn bound_account_storage_reloads_rewards_without_opening_guild_storage() -
         }
         let chest = AccountChest::from_loaded_with_items(&load_account_chest(&pool, 7).await?, items);
         let result = Draft::storage_items(&bag, wallet, &chest, DEPOSIT, 72);
-        if matches!(id, 2200 | 10128) {
+        if !matches!(id, 35141 | 36249 | 40583) {
             assert!(matches!(result, Err(InventoryOperationError::InvalidStorageItem)));
             continue;
         }
