@@ -9,6 +9,10 @@ use crate::game::exchange::storage::refused;
 use crate::game::guild_storage::{self, GuildStorage};
 #[path = "storage_checkout.rs"]
 mod storage;
+#[path = "mall_expansion.rs"]
+mod expansion;
+pub(super) use expansion::Expansion;
+use expansion::Capacity;
 #[path = "progress_checkout.rs"]
 mod progress;
 pub(in crate::game) use progress::Progress;
@@ -23,12 +27,21 @@ use tokio::sync::oneshot::error::TryRecvError;
 #[cfg(test)]
 #[path = "checkout_tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(in crate::game) use tests::merchant_test_pool;
 
 pub(in crate::game) enum Receipt {
     Alchemy {
         reply: Box<crate::game::alchemy::Reply>,
         reveal_at: Duration,
     },
+    Expansion {
+        used: ItemUseResponse,
+        update: silkroad_protocol::inventory::StorageExpansionUpdate,
+        family: u32,
+        cooldown: Duration,
+    },
+    MagicPop(crate::game::magic_pop::Reply),
     Spirit(ItemUseResponse),
     SpiritBoost(ItemUseResponse, BagItemUpdate),
     Trade(InventoryOperationResponseData),
@@ -60,7 +73,7 @@ impl Receipt {
             // Bound repeated submissions after completion as the wire has no request ID.
             timers.alchemy_until = now + Duration::from_millis(750);
         }
-        if let Self::Hammer { family, cooldown, .. } | Self::Berserk { family, cooldown, .. } = self {
+        if let Self::Expansion { family, cooldown, .. } | Self::Hammer { family, cooldown, .. } | Self::Berserk { family, cooldown, .. } = self {
             timers.items.insert(*family, now + *cooldown);
         }
     }
@@ -74,6 +87,11 @@ impl Receipt {
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
+            Self::Expansion { used, update, .. } => {
+                client.send(used);
+                client.send(update);
+            },
+            Self::MagicPop(reply) => reply.send(client, true),
             Self::Spirit(used) => client.send(used),
             Self::SpiritBoost(used, update) => {
                 client.send(used);
@@ -106,6 +124,7 @@ impl Receipt {
     fn reject(&self, client: &Client) {
         match self {
             Self::Alchemy { reply, .. } => reply.reject(client),
+            Self::MagicPop(reply) => reply.send(client, false),
             Self::Withdrawal(reply) => reply.reject(client),
             Self::Crafting(reply) => reply.reject(client),
             Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
@@ -115,7 +134,7 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. } => {
+            Self::Expansion { .. } | Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. } => {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
             },
         }
@@ -130,6 +149,7 @@ pub(in crate::game) struct Draft {
     pub(in crate::game) amounts: Vec<BagItemUpdate>,
     pub(super) pet_sale: Option<PetSale>,
     before: u64,
+    expansion: Option<Capacity>,
     storage: Option<StorageEdit>,
     /// Set when `storage` is the room of this guild.
     guild: Option<u32>,
@@ -259,6 +279,7 @@ impl Draft {
             debits: Vec::new(),
             amounts: Vec::new(),
             before: gold.amount(),
+            expansion: None,
             storage: None,
             guild: None,
             progress: None,
@@ -333,6 +354,7 @@ struct Commit {
     pet_sale: Option<PetSale>,
     before: i64,
     after: u64,
+    expansion: Option<Capacity>,
     storage: Option<StorageEdit>,
     vault: Vault,
     bill: Option<Bill>,
@@ -398,6 +420,7 @@ impl Commit {
             pet_sale: draft.pet_sale,
             before: i64::try_from(draft.before).ok()?,
             after: draft.gold.amount(),
+            expansion: draft.expansion,
             storage: draft.storage.clone(),
             vault: match draft.guild {
                 Some(guild) => Vault::Guild { guild: guild as i32, holder: character as i32 },
@@ -469,6 +492,12 @@ impl Commit {
             if !ExpectedItem::matches_all(&self.expected, actual) {
                 tx.rollback().await?;
                 return Ok(Outcome::Reload);
+            }
+        }
+        if let Some(change) = self.expansion {
+            if !change.write(&mut tx, self.account, self.character as i32).await? {
+                tx.rollback().await?;
+                return Ok(Outcome::RolledBack);
             }
         }
         if let Some(sale) = self.pet_sale {
@@ -672,7 +701,7 @@ pub(crate) fn finish(
         if let (Outcome::Saved, Some(bill), Some(spent)) = (&result, draft.bill, &mut spent) {
             spent.0.push(bill.guild);
         }
-        if let Ok((mut bag, mut wallet, client, mut player, mut parts, chest, guild_room)) = players.get_mut(entity) {
+        if let Ok((mut bag, mut wallet, client, mut player, mut parts, mut chest, guild_room)) = players.get_mut(entity) {
             bag.quest_pending = false;
             // A recipe and an event count have no hold. The one that is there belongs to another transaction.
             if draft.progress.as_ref().is_some_and(Progress::moves_points) {
@@ -690,6 +719,12 @@ pub(crate) fn finish(
                 if let Some(sale) = draft.pet_sale {
                     if let Ok(mut keeper) = keepers.get_mut(entity) {
                         sale.apply(&mut keeper);
+                    }
+                }
+                if let Some(Capacity::Storage { .. }) = draft.expansion {
+                    if let Some(room) = chest.as_deref_mut() {
+                        room.expand_capacity(expansion::STORAGE_SLOTS);
+                        room.mark_dirty_if_loaded();
                     }
                 }
                 if let Some(transfer) = draft.storage {
