@@ -198,6 +198,7 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
         return Err(Error::InvalidTarget);
     }
     if !item.reference.common.service
+        || crate::game::quest::is_quest_item(item)
         || crate::game::companions::is_trade_goods(item.reference)
         || !matches!(
             item.type_data,
@@ -206,16 +207,10 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     {
         return Err(Error::Indisposable);
     }
-    // Local NPC-only policy. A missing quote for bound gear, consumables
-    // or quest items grants the disposal floor, never the purchase price.
-    let quest = crate::game::quest::is_quest_item(item);
-    let bound = !item.reference.can_trade;
-    let mut price = match item.reference.npc_sell_price {
-        Some(price) => price,
-        None if quest || bound => 1,
-        None => return Err(Error::Indisposable),
-    };
-    if price == 0 && (quest || !item.reference.public_drop || !item.reference.allows_ground_loot()) {
+    let mut price = item.reference.npc_sell_price.ok_or(Error::Indisposable)?;
+    // Rusty pays at least one gold per unit when the item cannot be dropped
+    // for another player. This never overrides the NPC sale permission.
+    if price == 0 && (!item.reference.public_drop || !item.reference.allows_ground_loot()) {
         price = 1;
     }
     // Both 1.696 dialogs quote one gold for specific repair restrictions.
@@ -522,8 +517,7 @@ pub(super) mod tests {
         for (price, trade, public, expected) in [
             (Some(0), false, false, Some(1)),
             (Some(80), false, false, Some(80)),
-            (None, false, false, Some(1)),
-            (None, true, true, None),
+            (None, false, false, None),
             (Some(0), true, false, Some(1)),
             (Some(0), false, true, Some(1)),
             (Some(0), true, true, Some(0)),
@@ -576,10 +570,7 @@ pub(super) mod tests {
         let pool = checkout::merchant_test_pool().await?;
         let items = crate::world::packed_test_items();
         sqlx::query("INSERT INTO characters VALUES (1,5,NULL,0)").execute(&pool).await?;
-        for (id, price) in [
-            (38362, 1_i64), (35141, 1), (36249, 1), (40583, 1),
-            (2200, 1), (10292, 1), (10128, 400), (23441, 1),
-        ] {
+        for id in [38362, 35141, 36249, 40583, 2200, 10292, 10128, 23441, 24610] {
             let mut inv = PlayerInventory::for_test(19);
             let reference = items.find_id(id).unwrap();
             let slot = inv.slot_from_raw(17).unwrap();
@@ -587,11 +578,20 @@ pub(super) mod tests {
             crate::comp::inventory::save_inventory(&pool, 1, &inv.changes(), None).await?;
             let mut draft = checkout::Draft::new(&inv, GoldPouch::new(0));
             let request = InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 };
+            let saved = "SELECT gold, (SELECT count(*) FROM character_items) FROM characters WHERE id=1";
+            if id != 24610 {
+                assert!(matches!(trade(&mut draft, 2003, request, None), Err(Error::Indisposable)));
+                assert!(draft.inventory.changes().is_empty() && draft.inventory.sold.is_empty());
+                assert_eq!(draft.gold.amount(), 0);
+                assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 1));
+                sqlx::query("DELETE FROM character_items").execute(&pool).await?;
+                continue;
+            }
+            // A permitted, bound starter potion still uses the existing one-gold floor.
             trade(&mut draft, 2003, request, None).unwrap();
             assert!(trade(&mut draft, 2003, request, None).is_err());
             checkout::persist_test_draft(&pool, &inv, &mut draft).await?;
-            let saved = "SELECT gold, (SELECT count(*) FROM character_items) FROM characters WHERE id=1";
-            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (price, 0));
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (1, 0));
             let mut restore = checkout::Draft::new(&draft.inventory, draft.gold);
             buyback(&mut restore.inventory, &mut restore.gold, 0).unwrap();
             assert!(buyback(&mut restore.inventory, &mut restore.gold, 0).is_err());
@@ -605,9 +605,10 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn unverified_scrolls_reject_sale_before_recording_buyback() {
+    fn quest_items_and_unverified_scrolls_reject_sale_before_recording_buyback() {
         use silkroad_definitions::TypeId;
         for (kind, variance) in [
+            (TypeId(3, 3, 9, 0), None), (TypeId(3, 3, 9, 1), None),
             (TypeId(3, 2, 1, 1), None), (TypeId(3, 2, 1, 2), None),
             (TypeId(3, 2, 1, 3), None), (TypeId(3, 2, 1, 4), None),
             (TypeId(3, 2, 1, 2), Some(42)),
