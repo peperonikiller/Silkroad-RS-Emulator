@@ -1,6 +1,6 @@
 # Egypt temple
 
-Claude (RobinNoop) · In progress · Assigned by the owner. Build the shrines, points and periods of the Egypt temple. No test with the official client yet.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Build the shrines, points and periods of the Egypt temple. No test with the official client yet.
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110968712
 
@@ -31,6 +31,6 @@ Claude (RobinNoop) · In progress · Assigned by the owner. Build the shrines, p
 
 - Apply the migration `20261231200000_egypt_temple.sql` before the start.
 - Test with the official client, steps on the page above.
-- `feature/forgotten-world` also answers `705A` for portals. Whoever merges second must let `forgotten::enter` skip the portals of the temple.
+- `forgotten::enter` skips the portals of the temple, which use the same `705A`. The branch includes `feature/roc-key`, which changes the same quest code.
 - The server had `34E1` as an attendance icon that it never sent. The client code shows that it is the point icon of the temple, so the old definition is gone.
 - The owner decides about the times and about a place for Haroeris. Seth stands 12 meters in front of its place in the data, because walls surround that place.

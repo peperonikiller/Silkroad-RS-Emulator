@@ -20,8 +20,16 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 /// From the question that the client shows before a member votes.
 pub(super) const DURATION: Duration = Duration::from_secs(10 * 60);
-/// Local choice. The client only says that an election cannot be called now.
-const PAUSE_DAYS: i32 = 7;
+/// SRO_GGW_GD_MANAGEMENT: "If the guild president doesn't connect to the game server for 45 days,
+/// the guild can elect a new president".
+const MASTER_AWAY_DAYS: i32 = 45;
+/// The same text: who "recently connected to the server within 15 days" is a candidate.
+const CANDIDATE_DAYS: i32 = 15;
+/// The text of `NO_VOTE` (00CDAA35): "Voting rights suspended because you have not connected to the
+/// server for last three days."
+const VOTER_DAYS: i32 = 3;
+/// "The member who gains 60% of votes will be elected".
+const NEEDED_PERCENT: usize = 60;
 /// Local choice. The client shows whole minutes.
 const REMINDER: Duration = Duration::from_secs(60);
 /// Until the next attempt to store a decided result.
@@ -34,8 +42,7 @@ const MAX_SEATS: usize = 200;
 
 pub(in crate::chat) struct Election {
     key: u32,
-    /// Everybody in the guild at the start, in the order the clients get.
-    seats: Vec<u32>,
+    roll: Roll,
     votes: BTreeMap<u32, u8>,
     ends_at: Duration,
     reminder: Duration,
@@ -52,16 +59,37 @@ struct Closing {
     state: Transfer,
 }
 
+/// Who took part in the guild at the start of a vote.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::chat) struct Roll {
+    /// All members. When they change, the vote ends.
+    pub(in crate::chat) people: Vec<u32>,
+    /// The candidates in the order the clients get.
+    pub(super) seats: Vec<u32>,
+    pub(super) voters: Vec<u32>,
+    /// The absent master. Coming back ends the vote.
+    pub(super) master: Option<u32>,
+}
+
+#[cfg(test)]
+impl Roll {
+    /// Everybody is a candidate and may vote.
+    pub(in crate::chat) fn of(people: &[u32]) -> Self {
+        let people = people.to_vec();
+        Self { seats: people.clone(), voters: people.clone(), people, master: None }
+    }
+}
+
 enum Transfer {
     Running(Receiver<Crowned>),
     At(Duration),
 }
 
 impl Election {
-    pub(in crate::chat) fn new(key: u32, seats: Vec<u32>, now: Duration) -> Self {
+    pub(in crate::chat) fn new(key: u32, roll: Roll, now: Duration) -> Self {
         Self {
             key,
-            seats,
+            roll,
             votes: BTreeMap::new(),
             ends_at: now + DURATION,
             reminder: now + REMINDER,
@@ -76,24 +104,24 @@ impl Election {
     }
 
     fn candidates(&self) -> Vec<Candidate> {
-        let seats = self.seats.iter().zip(0u8..);
+        let seats = self.roll.seats.iter().zip(0u8..);
         seats.map(|(&member, place)| Candidate { member, votes: self.count(place) }).collect()
     }
 
     /// `None` when the character may not vote or repeats the same vote.
     fn vote(&mut self, voter: u32, to: u8) -> Option<ElectionChange> {
-        if !self.seats.contains(&voter) || usize::from(to) >= self.seats.len() {
+        if !self.roll.voters.contains(&voter) || usize::from(to) >= self.roll.seats.len() {
             return None;
         }
         let from = self.votes.insert(voter, to).unwrap_or(NO_CANDIDATE);
         (from != to).then(|| ElectionChange::Voted { key: self.key, from, to, votes: self.count(to) })
     }
 
-    /// Local choice: more than half of all members, not only of the voters.
+    /// Of the votes that were cast, so a tie elects nobody.
     fn winner(&self) -> Option<u32> {
         self.candidates()
             .into_iter()
-            .find(|candidate| usize::from(candidate.votes) * 2 > self.seats.len())
+            .find(|candidate| candidate.votes > 0 && usize::from(candidate.votes) * 100 >= self.votes.len() * NEEDED_PERCENT)
             .map(|candidate| candidate.member)
     }
 
@@ -113,7 +141,7 @@ impl Election {
     }
 
     pub(in crate::chat) fn same_people<'a>(&self, people: impl ExactSizeIterator<Item = &'a u32>) -> bool {
-        people.len() == self.seats.len() && people.into_iter().all(|id| self.seats.contains(id))
+        people.len() == self.roll.people.len() && people.into_iter().all(|id| self.roll.people.contains(id))
     }
 
     fn tell(&self, clients: &HashSet<Entity>, players: &Query<(&Client, &Player)>, change: ElectionChange) {
@@ -137,7 +165,7 @@ pub(in crate::chat) fn cancel(queue: &mut Queue, guild: u32, players: &Query<(&C
     }
 }
 
-type Opened = Result<Vec<u32>, u16>;
+type Opened = Result<Roll, u16>;
 
 #[derive(Resource, Default)]
 pub(super) struct Openings {
@@ -146,33 +174,51 @@ pub(super) struct Openings {
     resume: Resume,
 }
 
-/// Stores the start and returns the candidates.
-pub(super) async fn open(db: &mut PgConnection, guild: i32, actor: i32) -> Result<Opened, sqlx::Error> {
+/// Checks that the master is away, stores the start and returns who takes part. `online` are the
+/// characters in the game, whose last logout says nothing.
+pub(super) async fn open(db: &mut PgConnection, guild: i32, actor: i32, online: &[i32]) -> Result<Opened, sqlx::Error> {
     super::lock_guilds(db).await?;
-    let seats: Vec<i32> = sqlx::query_scalar(
-        "SELECT m.character_id FROM local_guild_member m JOIN characters c ON c.id = m.character_id
+    // Nothing is known about a member without a date. Such a master counts as present.
+    let members: Vec<(i32, bool, Option<i32>)> = sqlx::query_as(
+        "SELECT m.character_id, m.grade = 3, CASE WHEN m.character_id = ANY($2) THEN 0
+           ELSE floor(extract(epoch FROM now() - c.last_logout) / 86400)::int END
+         FROM local_guild_member m JOIN characters c ON c.id = m.character_id
          WHERE m.guild_id = $1 ORDER BY m.grade DESC, c.charname",
     )
     .bind(guild)
+    .bind(online)
     .fetch_all(&mut *db)
     .await?;
-    if !seats.contains(&actor) {
+    if !members.iter().any(|(id, ..)| *id == actor) {
         return Ok(Err(DENIED));
     }
-    if !(2..=MAX_SEATS).contains(&seats.len()) {
+    let master = members.iter().find(|(_, master, _)| *master);
+    if master.is_some_and(|(.., days)| days.is_none_or(|days| days < MASTER_AWAY_DAYS)) {
+        return Ok(Err(NO_ELECTION));
+    }
+    let within = |limit: i32| {
+        let recent = members.iter().filter(|(.., days)| days.is_some_and(|days| days < limit));
+        recent.map(|(id, ..)| *id as u32).collect::<Vec<_>>()
+    };
+    let roll = Roll {
+        people: members.iter().map(|(id, ..)| *id as u32).collect(),
+        seats: within(CANDIDATE_DAYS),
+        voters: within(VOTER_DAYS),
+        master: master.map(|(id, ..)| *id as u32),
+    };
+    if !(1..=MAX_SEATS).contains(&roll.seats.len()) {
         return Ok(Err(NOT_DONE));
     }
     let started = sqlx::query(
         "INSERT INTO local_guild_election (guild_id) VALUES ($1)
          ON CONFLICT (guild_id) DO UPDATE SET started_at = now(), winner = NULL
-         WHERE local_guild_election.started_at < now() - make_interval(days => $2)",
+         WHERE local_guild_election.winner IS NULL",
     )
     .bind(guild)
-    .bind(PAUSE_DAYS)
     .execute(db)
     .await?;
     Ok(if started.rows_affected() == 1 {
-        Ok(seats.into_iter().map(|id| id as u32).collect())
+        Ok(roll)
     } else {
         Err(NO_ELECTION)
     })
@@ -292,7 +338,8 @@ impl Openings {
         self.resume = Resume::Finished;
         for (guild, winner, members) in votes {
             self.key += 1;
-            let mut election = Election::new(self.key, members.into_iter().map(|id| id as u32).collect(), now);
+            let roll = Roll { people: members.into_iter().map(|id| id as u32).collect(), ..default() };
+            let mut election = Election::new(self.key, roll, now);
             election.ends_at = now;
             election.closing = Some(Closing { member: winner as u32, state: Transfer::At(now) });
             queue.elections.entry(guild as u32).or_insert(election);
@@ -331,9 +378,9 @@ pub(super) fn run(
         };
         let (player, guild, _) = openings.waiting.swap_remove(i);
         match opened {
-            Ok(seats) => {
+            Ok(roll) => {
                 openings.key += 1;
-                let election = Election::new(openings.key, seats, now);
+                let election = Election::new(openings.key, roll, now);
                 answer(player, GuildAck::Success);
                 begin(&mut queue, guild, election, &players, &visitors, now);
             },
@@ -354,8 +401,9 @@ pub(super) fn run(
         match checked {
             Ok((character, guild)) => {
                 let pool = (**pool).clone();
+                let online: Vec<_> = players.iter().map(|(_, player)| player.character.id as i32).collect();
                 let result = tasks.create_task(async move {
-                    start(pool, guild as i32, character as i32).await.inspect_err(log).unwrap_or(Err(NOT_DONE))
+                    start(pool, guild as i32, character as i32, &online).await.inspect_err(log).unwrap_or(Err(NOT_DONE))
                 });
                 openings.waiting.push((event.player, guild, result));
             },
@@ -366,7 +414,7 @@ pub(super) fn run(
     for event in input.openings.read() {
         let Ok((client, player)) = players.get(event.player) else { continue };
         let election = member_vote(&mut queue, &visitors, event.player, None, event.input.key)
-            .filter(|election| election.seats.contains(&player.character.id));
+            .filter(|election| election.roll.voters.contains(&player.character.id));
         match election.filter(|_| work.attempts.allow(player.user.id, now)) {
             Some(election) => {
                 election.joined.insert(event.player);
@@ -384,7 +432,7 @@ pub(super) fn run(
         let (character, place) = (player.character.id, event.input.candidate);
         let election = member_vote(&mut queue, &visitors, event.player, Some(event.input.npc), event.input.key)
             .filter(|election| election.joined.contains(&event.player))
-            .filter(|election| election.seats.contains(&character) && usize::from(place) < election.seats.len());
+            .filter(|election| election.roll.voters.contains(&character) && usize::from(place) < election.roll.seats.len());
         let Some(election) = election.filter(|_| work.attempts.allow(player.user.id, now)) else {
             client.send(VoteReply { result: GuildAck::Failure { error: NO_VOTE } });
             continue;
@@ -464,6 +512,8 @@ fn finish(
                     Ok(Crowned::Waiting) | Err(TryRecvError::Closed) => *state = Transfer::At(now + RETRY),
                 },
             }
+        } else if election.roll.master.is_some_and(|id| players.iter().any(|(_, player)| player.character.id == id)) {
+            ended.insert(guild, Verdict::Cancelled);
         } else if now >= election.ends_at {
             let Some(member) = election.winner() else {
                 ended.insert(guild, Verdict::Cancelled);
@@ -484,10 +534,10 @@ fn finish(
     }
 }
 
-async fn start(pool: sqlx::PgPool, guild: i32, actor: i32) -> Result<Opened, sqlx::Error> {
+async fn start(pool: sqlx::PgPool, guild: i32, actor: i32, online: &[i32]) -> Result<Opened, sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *tx).await?;
-    let opened = open(&mut tx, guild, actor).await?;
+    let opened = open(&mut tx, guild, actor, online).await?;
     if opened.is_ok() {
         tx.commit().await?;
     }

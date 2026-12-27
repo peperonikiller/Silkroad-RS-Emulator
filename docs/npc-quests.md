@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server reports **873 available quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server reports **879 available quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -13,8 +13,8 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 389 |
-| **Total rules** | **873** |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 395 |
+| **Total rules** | **879** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -49,7 +49,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 389 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (38), Roc Mountain (12), Taklamakan (4), Egypt (83), [Forgotten World](systems/forgotten-world.md) (93), beginner support (5), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 395 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (38), Roc Mountain (18, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (4), Egypt (83), [Forgotten World](systems/forgotten-world.md) (93), beginner support (5), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -64,6 +64,8 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 - The two Egypt messengers for unions (605, 606) need the job, but no outfit.
 
 **People on the way.** Quests 133, 264, 273, 285, 291 and 416 send the player to somebody else first. Every handover checks its items and the space in the bag. Giving up takes all quest items back.
+
+**Round.** 91, 92 and 96 follow each other. The first one opens again only after the last, as their texts say.
 
 **Things outside of a quest.** 413 counts when the player opens the academy matching list, 414 when a friend request is sent, 417 when equipment is dismantled and 419 when the player leads an academy.
 
@@ -80,27 +82,69 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 - Where the client has no English speech, the dialogue shows the name of the quest.
 - Job quests and quests with several givers have no marker on the map before they are taken.
 
+## The key of Mount Roc
+
+The gate to the peak asks for the Key of Bloodline (24164), see [caves and dungeons](systems/caves.md). There are two ways to get one:
+
+- **Buy it.** Revolutionist Wing (41292) stands 56 metres from the gate, on the outside, and sells the key for 5,000,000 gold. Shop and price come from the client data.
+- **Earn it.** Village Chief Bukra (5903) gives three quests from level 90. Every key takes a whole round.
+
+| Quest | Task | Reward |
+| --- | --- | --- |
+| 91 Test of village chief | Scout voucher from a Paeders scout (24179), Commander voucher from a Black-eagle commander (24180), Slave's Lithography from Slave Jabur (5904) | None |
+| 92 Preparation of material 1 | 5 red stones from the Wing Tribe and its Guardians, 7 blue ones from its Chasers and Attackers | None |
+| 96 Preparation of material 2 | Defeat the seven Guardrokies (5872 to 5878), one on each peak | The key and one Mark of Alliance of each kind |
+
+Quest 96 can only be taken in a party that shares experience and items. Nobody asks for the party later. Members in range share the kills if they have the quest themselves. The gate only looks for the key and leaves it in the bag.
+
+The marks pay for three more quests, which can be repeated without limit:
+
+| Quest | Person | Price | Reward |
+| --- | --- | --- | --- |
+| 374 | Salrihan (5907) | 7 marks of Recovery (24167) | 5 Recovery Essences (24168) |
+| 375 | Anashya (5908) | 10 marks of Will (24292) | 3 Combat Essences (24169) |
+| 376 | Bukra (5903) | 15 marks of Resurrection (24293) | 1 Light Revival Essence (24170) |
+
+**From the client data**
+
+- The amounts, people, rewards and the round. The advert of 91 asks for one voucher of each kind. Its monsters go by their names, and quest.txt has the monsters of 92 and 96.
+- The places of the nine quest monsters (`NpcPos`). The Guardrokies come back after 50 to 70 seconds, the others after 8 to 12 (`mob-nests-1696.tsv`). They did not appear before, because the server left out all monsters of the quest type. Now it places those that an offered quest hunts.
+- `QuestContentsData` lists two objectives of 91 and one of 96. The client has the texts of all three and seven, and the server sends these.
+
+**Local choices**
+
+- One Guardroky stands at each place, not the usual number of `spawner.amount`. Change `crowd` in `more_quests.rs`.
+- Vouchers and stones always drop, like the items of all quests. Change the 100 in `tools/more_quests.py`.
+- `QuestContentsData` names Jabur as the receiver of 91. The speeches give the turn-in to Bukra, and so does the server.
+- The advert of 96 leaves out the mark of Recovery. The reward table and the text of the item have it, so it is paid.
+- 96 has no speech for a player without a party. The one that asks for allies (02) is used for that and for the acceptance.
+- Jabur has one speech for the handover (05). His reminder (06) follows it.
+- The texts of 96 speak of a stone that takes up the souls. The server counts the victories and hands out no stone.
+- `RefQuestReward` pays no experience for these quests. The numbers of the later, disabled quest QNO_N_RM_019 are not used.
+- A second Combat Essence is refused while the first one runs (hit and parry rate, 30 each, for one hour).
+- Marks count as soon as they are in the bag. They stay with a player who gives up.
+
 ## Reproducing the live coverage count
 
 Run the ignored `packed_quest_routes` test from the server project with `--nocapture` and save its output to `target/npc-routes.log`. Run `python tools/goods_supplier.py PATH_TO_TEXTDATA --check` and `python tools/quest_coverage.py PATH_TO_TEXTDATA`. The packed test loads the server's region configuration. Skipping that configuration overstates the result by 12 quests on this installation.
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 897 | The configured world has the required route, subject to individual eligibility |
+| AVAILABLE | 903 | The configured world has the required route, subject to individual eligibility |
 | ROUTE | 1 | Has a rule, but a target has no place. The last column has the reason |
 | REQUIRES | 2 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 348 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 342 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-348 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 96 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+342 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 90 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
 | Forgotten World | 93 | 5 | The talisman book, and a monster without a place |
 | Egypt | 223 | 3 | Haroeris has no place, see [Egypt temple](systems/egypt-temple.md) |
 | Hwan | 28 | 0 | |
-| Roc Mountain | 12 | 25 | Roc is closed, capture and party objectives, unknown amounts |
+| Roc Mountain | 18 | 19 | Capture and party objectives, unknown recipes and places |
 | Tomb of Qin-Shi | 38 | 21 | Capture and summon objectives, digging, tomb below level 4 |
 | Genie's Lamp | 0 | 20 | Random reward without published chances |
 | Tutorial | 0 | 6 | No reward, or free potions of unknown number |
@@ -120,4 +164,7 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 6. Take 833 with a transport, then try to turn it in without one.
 7. In Safe Mode, let a thief attack outside a town. It must fail. With goods on the transport it must work.
 8. Read every page of a dialogue. A page with a wrong or empty text is a fault of `SPEECHES` in `tools/more_quests.py`.
-9. Kill a quest monster with poison, and Apis for quest 539. Both must count.
+9. Take 91 from Bukra at level 90 and play the round to the key, with two players for 96. Look at the list of objectives: 91 must show three, 96 seven. Check that every Guardroky can be reached on foot, and that only one stands on each peak. Go through the gate with the key. It must still be in the bag. Bukra must offer 91 again, not 96.
+10. Buy the key from Wing next to the gate.
+11. Bring 7 marks to Salrihan. Take the quest once with the marks in the bag and once without. Use each of the three essences.
+12. Kill a quest monster with poison, and Apis for quest 539. Both must count.

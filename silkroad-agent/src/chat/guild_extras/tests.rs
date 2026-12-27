@@ -489,13 +489,22 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(refusal(&mut tx, 3, &ask(LEAVE, ""), false).await?, None);
     assert_eq!(refusal(&mut tx, 1, &ask(DISBAND, ""), false).await?, Some(STORAGE_FILLED));
 
-    // A vote needs a member, two people and a pause since the last one.
-    assert_eq!(election::open(&mut tx, 1, 10).await?, Err(DENIED));
-    assert_eq!(election::open(&mut tx, 2, 10).await?, Err(NOT_DONE), "alone");
-    assert_eq!(election::open(&mut tx, 1, 2).await?, Ok(vec![1, 3, 2]));
-    assert_eq!(election::open(&mut tx, 1, 2).await?, Err(NO_ELECTION));
-    sqlx::query("UPDATE local_guild_election SET started_at = now() - interval '8 days'").execute(&mut *tx).await?;
-    assert!(election::open(&mut tx, 1, 2).await?.is_ok());
+    // A vote needs a member and a master who was away for 45 days.
+    assert_eq!(election::open(&mut tx, 1, 10, &[10]).await?, Err(DENIED));
+    assert_eq!(election::open(&mut tx, 1, 2, &[2]).await?, Err(NO_ELECTION), "nothing known about the master");
+    let away = |id: i32, days: i32| {
+        sqlx::query("UPDATE characters SET last_logout = now() - make_interval(days => $2) WHERE id = $1").bind(id).bind(days)
+    };
+    away(1, 44).execute(&mut *tx).await?;
+    assert_eq!(election::open(&mut tx, 1, 2, &[2]).await?, Err(NO_ELECTION));
+    away(1, 45).execute(&mut *tx).await?;
+    assert_eq!(election::open(&mut tx, 1, 2, &[1, 2]).await?, Err(NO_ELECTION), "the master is here");
+    away(2, 60).execute(&mut *tx).await?;
+    for (days, seats, voters) in [(2, vec![3, 2], vec![3, 2]), (3, vec![3, 2], vec![2]), (15, vec![2], vec![2])] {
+        away(3, days).execute(&mut *tx).await?;
+        let roll = election::Roll { people: vec![1, 3, 2], seats, voters, master: Some(1) };
+        assert_eq!(election::open(&mut tx, 1, 2, &[2]).await?, Ok(roll), "{days}");
+    }
     use election::{crown, decided, Crowned};
     assert_eq!(crown(&mut tx, 1, 10).await?, Crowned::Refused, "no member");
     assert_eq!(crown(&mut tx, 1, 1).await?, Crowned::Done, "stays master");

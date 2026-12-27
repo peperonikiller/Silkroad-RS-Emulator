@@ -249,7 +249,7 @@ fn refused_names_and_repeated_attempts_never_reach_the_database() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime);
     let (player, peer) = founder(&mut app, 1);
-    for (name, error) in [("ab", 0x4c18), ("1abc", 0x4c19), ("a b c", 0x4c19), ("dawn'", 0x4c19)] {
+    for (name, error) in [("a", 0x4c18), ("ThirteenChars", 0x4c18), ("1abc", 0x4c19), ("a b c", 0x4c19), ("dawn'", 0x4c19)] {
         create(&mut app, player, name);
         app.update();
         assert_eq!(failure(&peer), [Some(error)], "{name}");
@@ -564,7 +564,7 @@ fn the_guild_stays_the_same_during_a_vote() {
         let entry = (state, guild(1).1, sheet.clone());
         [(1, entry.clone()), (2, entry)].into()
     };
-    let vote = Election::new(4, vec![1, 2], Duration::ZERO);
+    let vote = Election::new(4, election::Roll::of(&[1, 2]), Duration::ZERO);
     app.world_mut().resource_mut::<Queue>().elections.insert(9, vote);
     // A roster that arrives during the vote names it.
     finish_job(&mut app, one, REFRESH, states(&sheet));
@@ -869,4 +869,11 @@ fn a_guild_at_war_cannot_be_disbanded() {
 #[test]
 fn the_guild_window_has_a_text_for_every_grade() {
     assert_eq!([3, 2, 1].map(super::window_grade), [0, 5, 10]);
+}
+
+#[test]
+fn a_guild_name_has_two_to_twelve_letters() {
+    for (name, valid) in [("A", false), ("Ab", true), ("TwelveLetter", true), ("ThirteenChars", false)] {
+        assert_eq!(super::valid_name(name), valid, "{name}");
+    }
 }
