@@ -61,7 +61,7 @@ A profile contains rolls. Each roll names a pool and has a positive integer `att
 For each configured attempt:
 
 ```text
-expected selections = chance × global rate × chance modifiers
+expected selections = chance Ã— global rate Ã— chance modifiers
 ```
 
 The expected value is split into `floor(expected)` guaranteed selections plus one extra selection made with probability
@@ -72,7 +72,7 @@ A successful selection picks exactly one entry of the pool using its integer wei
 fixed value.
 
 An internal safety limit bounds generation at **128 drops per death**. During compilation the worst-case output of every
-plan (attempts × modifiers × chances) is checked against this limit; configurations able to exceed it are rejected.
+plan (attempts Ã— modifiers Ã— chances) is checked against this limit; configurations able to exceed it are rejected.
 
 ## Assignment resolution
 
@@ -273,19 +273,33 @@ A fuller example demonstrating consumables, equipment, level bands, a monster-sp
 
 ## Shipped defaults
 
-The server ships with `configs/loot/base.ron`, a conservative definition giving ordinary monster deaths one guaranteed
-gold drop when their level has an entry in `levelgold.txt`. Monsters at levels absent from that file drop no gold.
-Everything else is intentionally left to operators. Note that item code names depend on your `Media.pk2` version; verify
-codes against your own client before enabling additional pools.
+The base profile supplies fallback rolls. The shipped level profiles retain the three progression tokens
+through level 70 and roll gold at 90% from level 71 through 110. Extra monster profiles can add more rolls.
+
+### Ground loot restrictions
+
+The server uses Media trade permission (column 16) as a conservative filter for bound items. The three
+`ITEM_ETC_LEVEL_TOKEN_01` through `_03` currencies remain eligible by explicit exception. Eight non-tradeable
+degree-10 magic stones were removed from the pool. A restricted named stackable in a custom pool fails
+startup validation. Equipment candidates must also permit public drops and ordinary player exchange.
+Weapons, shields and clothing require repair fees and usable durability. Jewelry has no repair fee.
+The blue roll never includes the repair-invalid option.
+
+The ground spawn check also covers events and GM drops. Non-storable quest objectives, carnival rubber
+and caravan goods have dedicated pickup rules. Direct prize and purchase grants are unaffected.
+Existing bound items remain bound.
+
+A full bag ends the pickup request without claiming the drop. After making space, request it again.
+Compatible stacks can still be filled without an empty slot.
 
 ## Monster equipment and reinforcement balance
 
-These are local tuning choices for the shipped profiles at 1× before rarity and party modifiers.
+These are local tuning choices for the shipped profiles at 1Ã— before rarity and party modifiers.
 
-- Seal rolls at levels 71–80 and 81–90 are 0.20% each, matching levels 56–70 and 91–110.
-- Reinforcement elixirs have twice their former chance. Levels 21–23, 24–30, 31–40, 41–43, 44–55 and 56–70
-  roll at 0.40%, 0.42%, 0.46%, 0.50%, 0.54% and 0.60% respectively. Levels 71–110 and the default
-  profile roll at 0.48%. Weapon, protector, shield and accessory share the pool equally. Levels 1–20 still have no roll.
+- Seal rolls at levels 71â€“80 and 81â€“90 are 0.20% each, matching levels 56â€“70 and 91â€“110.
+- Reinforcement elixirs have twice their former chance. Levels 21â€“23, 24â€“30, 31â€“40, 41â€“43, 44â€“55 and 56â€“70
+  roll at 0.40%, 0.42%, 0.46%, 0.50%, 0.54% and 0.60% respectively. Levels 71â€“110 and the default
+  profile roll at 0.48%. Weapon, protector, shield and accessory share the pool equally. Levels 1â€“20 still have no roll.
 - Both equipment pools retain their weighted enhancement roll. At base odds 88.333% are +0 and 11.667% are +1 to +8.
 - Before spawning an equipment drop, the agent independently samples each variable white stat from 0 through 31
   in the existing five-bit alchemy layout. New gear starts at full rolled durability.

@@ -16,6 +16,7 @@ pub(super) fn validate(inv: &Inventory, raw: u8) -> Result<(MainInventorySlot, I
 pub(crate) fn check(item: &Item) -> Result<(), InventoryOperationError> {
     let reference = item.reference;
     if !reference.public_drop
+        || !reference.allows_ground_loot()
         || !reference.common.service
         // The ground spawn layout for Fellow gear has not been verified.
         || matches!(ObjectType::from_type_id(&reference.common.type_id), Some(ObjectType::Item(ObjectItem::Pet(_))))
