@@ -24,7 +24,6 @@ try{
         await db.query("CREATE ROLE rusty_website LOGIN CONNECTION LIMIT 8 PASSWORD '"+secret+"'");
         await db.query(`GRANT USAGE ON SCHEMA public TO rusty_website;
             GRANT SELECT(gm,scale) ON characters TO rusty_website;
-            GRANT INSERT(staff_character) ON road_topics TO rusty_website;
             GRANT SELECT,INSERT,UPDATE,DELETE ON news,road_launcher_art,road_launcher_cover TO rusty_website;
             GRANT SELECT,INSERT,DELETE ON road_remember TO rusty_website;
             GRANT USAGE ON SEQUENCE news_id_seq TO rusty_website;
@@ -37,7 +36,7 @@ try{
             GRANT SELECT(id,username,email,password), INSERT(username,email,password),UPDATE(email,password) ON users TO rusty_website;
             GRANT SELECT,INSERT(user_id,email),UPDATE(verified) ON road_accounts TO rusty_website;
             REVOKE INSERT,UPDATE ON road_topics,road_replies FROM rusty_website;
-            GRANT SELECT,INSERT(board,user_id,title,body),UPDATE(bumped,locked,hidden) ON road_topics TO rusty_website;
+            GRANT SELECT,INSERT(board,user_id,title,body,staff_character),UPDATE(bumped,locked,hidden) ON road_topics TO rusty_website;
             GRANT SELECT,INSERT(topic_id,user_id,body),UPDATE(hidden) ON road_replies TO rusty_website;
             GRANT SELECT,INSERT,UPDATE ON road_profiles TO rusty_website;
             GRANT SELECT,INSERT,UPDATE,DELETE ON road_mail TO rusty_website;
