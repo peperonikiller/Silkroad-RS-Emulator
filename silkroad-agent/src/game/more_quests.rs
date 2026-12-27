@@ -58,10 +58,10 @@ pub(super) enum Deed {
     FriendRequest,
     Dismantling,
     AcademyFounding,
-    /// Having enough of an item that belongs to the player and is paid at the end.
-    Holding(u32),
     /// Defeats players of the other union in the Egypt temple.
     TemplePlayers,
+    /// Having enough of an item that belongs to the player and is paid at the end.
+    Holding(u32),
 }
 
 pub(super) struct More {

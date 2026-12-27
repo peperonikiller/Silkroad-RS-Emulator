@@ -684,6 +684,7 @@ pub(crate) fn finish_reset(
             &player.player.user,
             player.player.preferences.guide_flags,
             player.berserk.copied().unwrap_or_default(),
+            super::stealth::body_state(&player.status),
             player.pvp.team(),
             player.inventory,
             &player.position,

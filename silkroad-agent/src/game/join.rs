@@ -17,10 +17,9 @@ use crate::persistence::ProgressionWrites;
 use crate::sync::{SynchronizationCollector, Update};
 use crate::tasks::TaskCreator;
 use bevy::prelude::*;
-use silkroad_game_base::{MovementSpeed, SpawningState};
+use silkroad_game_base::SpawningState;
 use silkroad_protocol::character::FinishLoading;
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
-use silkroad_protocol::movement::ChangeSpeed;
 use silkroad_protocol::world::{AliveState, BuffAdded, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
 use skrillax_packet::Packet;
 use std::time::Duration;
@@ -47,7 +46,6 @@ pub(crate) fn load_finished(
         &MasteryKnowledge,
         &mut ActiveStatusEffects,
         &Health,
-        &mut Agent,
         &Buffed,
         Option<&Recovery>,
         Option<&mut crate::comp::visibility::Visibility>,
@@ -72,7 +70,6 @@ pub(crate) fn load_finished(
             masteries,
             mut status,
             health,
-            mut agent,
             buffs,
             recovery,
             mut view,
@@ -138,24 +135,17 @@ pub(crate) fn load_finished(
                     .as_millis().clamp(1, u32::MAX as u128) as u32),
             });
         }
-        // Re-sync active Speed Drug across teleports, or load persisted Speed Drug from PostgreSQL on relog.
+        // Restore the icon here. sync_run_speed owns the final rate after all buffs are restored.
         if let Some(sd) = buffs.speed_drug.as_ref() {
             let now = game_time.elapsed();
             if sd.expires_at > now {
                 let remaining_ms = (sd.expires_at.saturating_sub(now).as_millis() as u32).clamp(1, sd.duration_ms);
-                let running_speed = sd.base_run_speed * (1.0 + sd.bonus_percent as f32 / 100.0);
-                agent.set_speed(MovementSpeed::Running, running_speed);
                 tell(BuffAdded {
                     entity: game_entity.unique_id,
                     skill_id: sd.skill_id,
                     token: sd.token,
                     own: false,
                     remaining_ms: Some(remaining_ms),
-                });
-                client.send(ChangeSpeed {
-                    entity: game_entity.unique_id,
-                    walk_speed: agent.get_speed_value(MovementSpeed::Walking),
-                    running_speed,
                 });
             }
         } else {
@@ -210,16 +200,15 @@ pub(crate) fn finish_speed_drug_restore(
     collector: Res<SynchronizationCollector>,
     mut query: Query<(
         Entity,
-        &Client,
         &GameEntity,
-        &mut Agent,
+        &Agent,
         &mut Buffed,
         &mut PendingSpeedDrugRestore,
     )>,
 ) {
     let now_game = time.elapsed();
     let now_unix = current_unix_ms();
-    for (entity, client, game_entity, mut agent, mut buffs, mut pending) in &mut query {
+    for (entity, game_entity, agent, mut buffs, mut pending) in &mut query {
         match pending.rx.try_recv() {
             Ok(Some((skill_id, bonus_percent, duration_ms, expires_at_unix_ms))) => {
                 cmd.entity(entity).try_remove::<PendingSpeedDrugRestore>();
@@ -228,7 +217,6 @@ pub(crate) fn finish_speed_drug_restore(
                 }
                 let remaining_ms = (expires_at_unix_ms - now_unix).clamp(1, i64::from(duration_ms)) as u32;
                 let base_run_speed = agent.base_run_speed;
-                let running_speed = base_run_speed * (1.0 + bonus_percent as f32 / 100.0);
                 let token = match tokens.next() {
                     0 => tokens.next(),
                     t => t,
@@ -242,7 +230,6 @@ pub(crate) fn finish_speed_drug_restore(
                     expires_at_unix_ms,
                     base_run_speed,
                 });
-                agent.set_speed(MovementSpeed::Running, running_speed);
                 collector.send_update(Update::update_all(
                     entity,
                     TimedItemBuffAdded {
@@ -253,11 +240,6 @@ pub(crate) fn finish_speed_drug_restore(
                         remaining_ms,
                     },
                 ));
-                client.send(ChangeSpeed {
-                    entity: game_entity.unique_id,
-                    walk_speed: agent.get_speed_value(MovementSpeed::Walking),
-                    running_speed,
-                });
             },
             Ok(None) | Err(TryRecvError::Closed) => {
                 cmd.entity(entity).try_remove::<PendingSpeedDrugRestore>();

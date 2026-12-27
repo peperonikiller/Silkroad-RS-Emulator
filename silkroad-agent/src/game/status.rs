@@ -362,10 +362,14 @@ fn effective_run_speed(base: f32, effects: &ActiveStatusEffects, drug_percent: u
     // Always recompute from the unmodified rate so replacement and expiry are reversible.
     let bonus = effects.buffs.iter().map(|buff| buff.mods.speed_pct)
         .fold(drug_percent as f32, f32::max);
-    base * (1.0 + bonus / 100.0) * effects.bad_status.speed_share() * super::stealth::speed_share(effects)
+    let normal = base * (1.0 + bonus / 100.0) * effects.bad_status.speed_share() * super::stealth::speed_share(effects);
+    // Red Berserk stacks with the winning speed buff. Always start from base,
+    // including when a buff expires while the player is still in Berserk.
+    if effects.frenzy_until.is_some() { normal * 2.0 } else { normal }
 }
 
-/// Players and monsters. Only a player has a berserk speed that follows the running speed.
+/// The official 1.696 handler for 30D0 (00DCD950) writes absolute walk and
+/// run rates. 30BF changes the body and pace, not these two values.
 pub(crate) fn sync_run_speed(
     mut players: Query<(Entity, &GameEntity, &mut crate::agent::component::Agent,
         &ActiveStatusEffects, Option<&crate::comp::player::Buffed>, Has<crate::comp::monster::Monster>, &Health),
@@ -385,9 +389,6 @@ pub(crate) fn sync_run_speed(
         }
         agent.running_speed = speed;
         agent.walking_speed = walk;
-        if !monster {
-            agent.berserk_speed = speed * 2.0;
-        }
         tracing::info!(source = actor.unique_id, speed, drug, "30D0 run speed changed");
         collector.send_update(Update::update_all(entity, silkroad_protocol::movement::ChangeSpeed {
             entity: actor.unique_id,

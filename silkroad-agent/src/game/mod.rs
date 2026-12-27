@@ -307,7 +307,7 @@ impl Plugin for GamePlugin {
                     friends::update.after(load_finished),
                     social::relay.after(player_visibility_update).after(load_finished),
                     player_visibility_update.before(SynchronizationStage::Distribution),
-                    status::sync_run_speed.before(SynchronizationStage::Distribution),
+                    status::sync_run_speed.after(load_finished).before(player_visibility_update),
                     (devil::expire,passive::refresh,passive::sync_limits,sync_combat_stats_on_change).chain().before(SynchronizationStage::Distribution),
                     load_finished.before(SynchronizationStage::Distribution),
                     quest::refresh_hunt_guidance
