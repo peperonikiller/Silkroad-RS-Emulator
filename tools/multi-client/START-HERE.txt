@@ -1,0 +1,61 @@
+Rusty Multi-client 1.3.0   |   Global client for Windows x64
+
+For automatic F10 sign-in, apply RustyRoad Launcher Patcher 1.4.0
+to your game first. Use the same trusted website and game server for
+each installation. Each F10 window shows the current character.
+Multi-client also accepts stock and earlier patched game files, but
+they cannot use automatic F10 checkout. No website code is required.
+
+1. Close the old launcher before replacing it. Keep your existing settings.
+2. Place Rusty Multi-client.exe beside sro_client.exe and Media.pk2 in your
+   writable game folder. You only need to copy the new EXE.
+3. Open Rusty Multi-client. Choose a server, then press Play.
+4. Sign in through the game. Use an account for the server you selected.
+
+RustyRoad is the default on first launch. It uses pepmedia.duckdns.org
+and gateway port 15779. Local server connects to 127.0.0.1 on port 15779.
+Choose Custom server to enter an IPv4 address or hostname and gateway port.
+Use a compatible server you trust. The server supplies its game address
+after login. The launcher remembers your last choice per installation.
+
+The launcher resolves the hostname each time you press Play. It edits
+only DIVISIONINFO.TXT and GATEPORT.TXT inside the existing Media.pk2.
+It leaves the official game EXE intact. No game files are included.
+This direct start skips the original launcher's update checks.
+
+To undo the change, close the game and click Restore original in Rusty Multi-client.
+This restores the two original records. Keep RustyRoad-Original.json
+with that installation. RustyRoad-Direct.txt stores your selection.
+If you see RustyRoad-Direct.pending after an interruption, leave it in
+place and reopen the launcher to complete recovery on the next Play or Restore.
+
+Two game folders
+Put this launcher in each game folder. Open both launchers together. Each
+window shows its folder in the title and remembers its own server. Choose
+Local server in one and Pep Media or Custom server in the other. Press Play
+in each. If both are starting together, the second waits briefly for the first.
+Use this setup for different game content. Changing the address does not
+install a server's custom files or updates.
+
+One game folder
+Open the launcher again after the first game reaches login. Choose a server.
+The same server shares the original packs. For a different address or port,
+Rusty reuses a suitable server folder or asks before making a private
+Media.pk2 in RustyRoad-Server2, RustyRoad-Server3 and so on. Other packs
+share disk space. Use this only when the servers use matching game files.
+Allow about 1 GB per extra server used at the same time. After updating
+the game, close the games and rename the affected RustyRoad-Server folders
+so Rusty can rebuild them on the next use.
+
+More game windows
+Open Rusty Multi-client again for each additional game. There is no
+two-window cap. The launcher chooses a free profile across all folders
+and reuses it after the game closes. Use a writable NTFS folder. Rusty
+may ask to create another profile even if you already had a second one.
+Patched profiles have a short fingerprint in their filename so your old
+profiles stay intact after patching or restoring. These 20 MB local copies
+use separate window identifiers and lack a valid publisher signature.
+The original stays intact. Leave Windows security protections enabled.
+Changed profiles are refused. Available resources and server login rules
+still apply. Close all games before removing extra profiles or restoring
+settings.

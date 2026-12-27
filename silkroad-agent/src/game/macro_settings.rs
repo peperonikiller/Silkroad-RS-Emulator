@@ -58,6 +58,12 @@ impl MacroSession {
         MacroStatus::Possible(ALL_SECTIONS, saved.into_iter().flatten().collect())
     }
 
+    pub(super) fn uses_potion(&self, item: u32) -> bool {
+        self.enabled & MACRO_POTION != 0
+            && self.saved[0].as_ref().and_then(MacroSection::potion_config)
+                .is_some_and(|config| config.rules().iter().any(|rule| rule.checked && rule.item == item))
+    }
+
     pub fn hunt_active(&self) -> bool {
         self.enabled & MACRO_HUNT != 0
     }

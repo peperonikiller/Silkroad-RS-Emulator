@@ -93,8 +93,8 @@ pub(crate) fn handle_damage(
             *id == damage_event.primary.1 && !hp.is_dead()
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
-        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper, longer) = {
-            let Ok((_, _, _, _, attacker_status, attacker, _, _, attacker_player, attacker_client, _, attacker_skill)) =
+        let (attacker_entity, attacker_is_player, attacker_has_client, attacker_targeting_this, attacker_imbue, attacker_links, temper, longer, source_pos) = {
+            let Ok((_, _, _, _, attacker_status, attacker, source_pos, _, attacker_player, attacker_client, _, attacker_skill)) =
                 entities.get(damage_event.source.0)
             else {
                 continue;
@@ -110,6 +110,7 @@ pub(crate) fn handle_damage(
                     .collect::<Vec<_>>(),
                 super::hostility::Temper::of(damage_event, attacker_status),
                 super::training::longer(attacker_status, damage_event.attack.skill),
+                *source_pos,
             )
         };
 
@@ -202,6 +203,7 @@ pub(crate) fn handle_damage(
         let mut total_applied = 0u64;
         let mut landed = 0usize;
         let mut any_non_blocked = false;
+        let mut push = false;
         let mut any_knockdown = false;
         let mut hit_parts = Vec::with_capacity(damage_event.hits.len().max(1));
 
@@ -247,6 +249,7 @@ pub(crate) fn handle_damage(
                 any_knockdown = true;
             }
             if amount > 0 {
+                push |= hit.is_knockback;
                 landed += 1;
                 total_applied = total_applied.saturating_add(u64::from(amount));
                 // Receiving damage breaks Sleep immediately (SR_GameServer.exe BadStatus rule)
@@ -254,23 +257,34 @@ pub(crate) fn handle_damage(
                 health.reduce(amount);
             }
 
-            let damage_kind = if hit.is_crit {
-                DamageKind::Critical
-            } else {
-                DamageKind::Standard
-            };
-            let damage_data = if hit.is_blocked {
-                SkillPartDamage::Block
-            } else if health.is_dead() {
-                SkillPartDamage::KillingBlow(DamageValue::new(damage_kind, amount))
-            } else if hit.is_knockdown {
-                SkillPartDamage::KnockDown(DamageValue::new(damage_kind, amount))
-            } else if hit.is_knockback {
-                SkillPartDamage::Knockback(DamageValue::new(damage_kind, amount))
-            } else {
-                SkillPartDamage::Default(DamageValue::new(damage_kind, amount))
-            };
-            hit_parts.push(damage_data);
+            hit_parts.push(hit_result(hit, amount, health.is_dead(), target_player.is_some()));
+        }
+
+        if push && !any_knockdown && !indirect && attacker_is_player && target_player.is_none() && !health.is_dead() {
+            use silkroad_data::skilldata::SkillParam;
+            let distance = damage_event.attack.skill.params.iter().find_map(|p| match p {
+                SkillParam::Knockback { distance, .. } => Some(*distance),
+                _ => None,
+            });
+            if let (Some(nav), Some(distance)) = (nav.as_deref(), distance) {
+                if let Some(end) = knockback_end(&source_pos, target_pos, distance, nav) {
+                    let start = target_pos.position();
+                    cmd.entity(damage_event.target.0).queue_silenced(move |mut mob: EntityWorldMut| {
+                        use crate::agent::state::Moving;
+                        if !mob.contains::<Monster>() || mob.get::<Health>().is_none_or(Health::is_dead)
+                            || mob.get::<RandomStroll>().is_some_and(|s| !s.in_pursuit_area(end.to_location()))
+                        {
+                            return;
+                        }
+                        let Some(mut position) = mob.get_mut::<Position>() else { return };
+                        if position.position().0 != start.0 { return; }
+                        position.move_to(end);
+                        if mob.contains::<Moving>() {
+                            mob.remove::<Moving>().insert(Idle);
+                        }
+                    });
+                }
+            }
         }
 
         if !indirect && !health.is_dead() && total_applied>0 && attacker_has_client {
@@ -587,6 +601,36 @@ pub(crate) fn handle_monster_death(query: Query<Entity, (Added<Dead>, With<Monst
     }
 }
 
+// Skill distance and field coordinates are both in decimetres. Normalize
+// horizontally so neither range nor elevation multiplies the push.
+fn knockback_end(from: &Position, to: &Position, distance: u16, nav: &crate::ext::Navmesh)
+    -> Option<silkroad_game_base::GlobalPosition> {
+    let delta = to.location().0 - from.location().0;
+    let length = delta.x.hypot(delta.y);
+    if distance == 0 || !length.is_finite() || length < 0.001 || from.copy_number() != to.copy_number() {
+        return None;
+    }
+    let end = to.location() + delta * (f32::from(distance) / length);
+    super::action::dash(to, end, nav)
+}
+
+fn hit_result(hit: &crate::event::DamageHitInstance, amount: u32, dead: bool, player: bool) -> SkillPartDamage {
+    let kind = if hit.is_crit { DamageKind::Critical } else { DamageKind::Standard };
+    let value = DamageValue::new(kind, amount);
+    if hit.is_blocked {
+        SkillPartDamage::Block
+    } else if dead {
+        SkillPartDamage::KillingBlow(value)
+    } else if hit.is_knockdown {
+        SkillPartDamage::KnockDown(value)
+    } else if hit.is_knockback && player {
+        SkillPartDamage::Knockback(value)
+    } else {
+        // Monster displacement is sent once through the normal B023 correction.
+        SkillPartDamage::Default(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,6 +707,98 @@ mod tests {
 
     fn hp(app: &App, target: EntityReference) -> u32 {
         app.world().get::<Health>(target.0).unwrap().current_health
+    }
+
+    #[test]
+    fn knockback_respects_distance_and_walls() {
+        use crate::ext::Navmesh;
+        let at = |x, z| Position::new(GlobalPosition(cgmath::Vector3::new(x, 0., z)), Heading(0.));
+        let target = at(10000., 10000.);
+        let region = target.position().region();
+        let nav = Navmesh::flat_for_test(region);
+        for scale in [1., 50.] {
+            let from = at(10000. - 3. * scale, 10000. - 4. * scale);
+            let end = knockback_end(&from, &target, 50, &nav).unwrap();
+            assert_eq!(end.0, cgmath::Vector3::new(10030., 0., 10040.));
+        }
+        assert!(knockback_end(&target, &target, 50, &nav).is_none());
+        let wall = Navmesh::walled_for_test(region, Some(target.as_protocol().pos_x + 20.));
+        assert!(knockback_end(&at(9990., 10000.), &target, 50, &wall).is_none());
+    }
+
+    #[test]
+    fn knockback_moves_once_and_reports_the_same_place_to_both_viewers() {
+        use crate::comp::visibility::Visibility;
+        use crate::agent::state::StateTransitionEvent;
+        use silkroad_data::skilldata::SkillParam;
+        use silkroad_protocol::movement::EntityMovementInterrupt;
+        use skrillax_server::Connection;
+        let mut app = arena();
+        app.add_message::<StateTransitionEvent>();
+        #[cfg(feature = "riding-horses")]
+        app.init_resource::<crate::game::mounts::Rides>();
+        crate::sync::install_movement_sync(&mut app);
+        let target = mob(&mut app, 3, 100);
+        let start = *app.world().get::<Position>(target.0).unwrap();
+        app.insert_resource(crate::ext::Navmesh::flat_for_test(start.position().region()));
+        let mut view = Visibility::with_radius(500.);
+        let [(source, first), (_, second)] = [1, 2].map(|uid| {
+            let viewer = player(&mut app, uid);
+            let (connection, peer) = Connection::detached();
+            let mut seen = Visibility::with_radius(500.);
+            seen.entities_in_radius.insert(target);
+            view.entities_in_radius.insert(viewer);
+            app.world_mut().get_mut::<Player>(viewer.0).unwrap().character.state = silkroad_game_base::SpawningState::Finished;
+            app.world_mut().entity_mut(viewer.0).insert((Client(connection), seen,
+                Position::new(GlobalPosition(cgmath::Vector3::new(9980., 0., 10000.)), Heading(0.))));
+            (viewer, peer)
+        });
+        app.world_mut().entity_mut(target.0).insert(view);
+        let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![
+            SkillParam::Knockback { chance: 100, distance: 50 },
+        ])));
+        app.world_mut().write_message(DamageReceiveEvent {
+            primary: target, source, target,
+            attack: SkillDefinition { origin: crate::event::DamageOrigin::Direct, skill, instance: 1, prepared: false },
+            hits: vec![DamageHitInstance {
+                amount: 10, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: true,
+            }; 2],
+            threat_pct: 100,
+        });
+        app.update();
+        let end = app.world().get::<Position>(target.0).unwrap();
+        assert_eq!(end.position().0.x, 10050.);
+        let expected = end.as_protocol();
+        app.update();
+        for peer in [first, second] {
+            let mut count = 0;
+            while let Some(packet) = peer.sent() {
+                if let Some(update) = packet.as_packet::<EntityMovementInterrupt>() {
+                    assert_eq!(update.entity_id, 3);
+                    assert_eq!(update.position.region, expected.region);
+                    assert_eq!(update.position.pos_x, expected.pos_x);
+                    assert_eq!(update.position.pos_y, expected.pos_y);
+                    assert_eq!(update.position.pos_z, expected.pos_z);
+                    count += 1;
+                }
+            }
+            assert_eq!(count, 1);
+        }
+    }
+
+    #[test]
+    fn stationary_mob_hit_keeps_damage_without_displacement() {
+        let mut hit = DamageHitInstance {
+            amount: 73, is_crit: true, is_blocked: false, is_knockdown: false, is_knockback: true,
+        };
+        assert!(matches!(hit_result(&hit, 60, false, false),
+            SkillPartDamage::Default(DamageValue { amount: 60, kind: DamageKind::Critical, .. })));
+        assert!(matches!(hit_result(&hit, 60, false, true), SkillPartDamage::Knockback(_)));
+        assert!(matches!(hit_result(&hit, 60, true, false), SkillPartDamage::KillingBlow(_)));
+        hit.is_knockdown = true;
+        assert!(matches!(hit_result(&hit, 60, false, false), SkillPartDamage::KnockDown(_)));
+        hit.is_blocked = true;
+        assert!(matches!(hit_result(&hit, 0, false, false), SkillPartDamage::Block));
     }
 
     #[test]

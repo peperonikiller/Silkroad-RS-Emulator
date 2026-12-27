@@ -165,7 +165,7 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
 }
 
 /// Where a straight dash to this point ends, if nothing is in the way.
-fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+pub(super) fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
     if pos.location().region().is_dungeon() {
         return nav.walk(pos, end, |_| true).map(|height| end.with_y(height));
     }
