@@ -552,3 +552,68 @@ fn the_real_temple_has_floors_gods_and_quests() {
         assert!(navmesh.has_region(spot.0.into()));
     }
 }
+
+/// How near somebody on foot comes to each of these places.
+fn nearest(navmesh: &Navmesh, start: Spot, goals: &[Spot]) -> Vec<f32> {
+    const STEP: f32 = 20.;
+    let origin = position(start).location().0;
+    let tile = |at: &Position| {
+        let step = |value: f32| (value / STEP).round() as i32;
+        let here = at.position().0;
+        (step(here.x - origin.x), step(here.z - origin.y), (here.y / 40.).round() as i32)
+    };
+    let goals: Vec<Position> = goals.iter().map(|goal| position(*goal)).collect();
+    let mut best = vec![f32::INFINITY; goals.len()];
+    let start = position(start);
+    let start = Position::new(start.location().with_y(navmesh.dungeon_floor(start.position()).unwrap()), start.rotation());
+    let (mut seen, mut open) = (std::collections::HashSet::from([tile(&start)]), std::collections::VecDeque::from([start]));
+    while let Some(here) = open.pop_front() {
+        for (goal, best) in goals.iter().zip(&mut best) {
+            *best = best.min(here.gap_to(goal).sqrt());
+        }
+        for (dx, dz) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+            let next = silkroad_game_base::GlobalLocation(here.location().0 + cgmath::Vector2::new(dx, dz) * STEP);
+            let Some(y) = navmesh.walk(&here, next, |_| true) else { continue };
+            let there = Position::new(next.with_y(y), here.rotation());
+            if seen.insert(tile(&there)) {
+                open.push_back(there);
+            }
+        }
+    }
+    best
+}
+
+/// Everybody who comes in can walk to the god, to the next shrine and out again.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn every_way_through_the_temple_can_be_walked() {
+    let navmesh = Navmesh::from(real_data().1);
+    let row = |line: &'static str| -> Option<Spot> {
+        let row: Vec<&str> = line.split('\t').collect();
+        let axis = |index: usize| row[index].parse::<f32>().ok();
+        Some((row.get(1)?.parse().ok()?, [axis(2)?, axis(3)?, axis(4)?]))
+    };
+    let gods: Vec<Spot> = include_str!("../../../data/world-uniques-1696.tsv").lines().filter_map(row).collect();
+    let mut far = Vec::new();
+    for shrine in &SHRINES {
+        let gods = gods.iter().filter(|god| god.0 == shrine.region).copied();
+        let gates = SHRINES.iter().map(|other| other.gate).filter(|gate| gate.0 == shrine.region);
+        let goals: Vec<Spot> = [shrine.way_out].into_iter().chain(gates).chain(gods).collect();
+        for (goal, gap) in goals.iter().zip(nearest(&navmesh, shrine.arrival, &goals)) {
+            println!("{} {goal:?}: {gap}", shrine.name);
+            if gap > 100. {
+                far.push((shrine.name, goal.1, gap));
+            }
+        }
+    }
+    let entrances: Vec<Spot> = SHRINES.iter().map(|shrine| shrine.gate).filter(|gate| gate.0 == TEMPLE).collect();
+    for shrine in &SHRINES {
+        for (goal, gap) in entrances.iter().zip(nearest(&navmesh, shrine.outside, &entrances)) {
+            println!("outside {} {goal:?}: {gap}", shrine.name);
+            if goal.1 == shrine.gate.1 && gap > 100. {
+                far.push((shrine.name, goal.1, gap));
+            }
+        }
+    }
+    assert!(far.is_empty(), "{far:?}");
+}
