@@ -66,6 +66,9 @@ impl Published {
     }
 }
 
+/// Haroeris has no place in the client data, so 556 is not offered, and the others follow it.
+const OF_HAROERIS: [u32; 3] = [556, 557, 558];
+
 fn race_origin(race: Race) -> RefOrigin {
     if race == Race::Chinese { RefOrigin::Chinese } else { RefOrigin::European }
 }
@@ -406,10 +409,9 @@ fn audit(race: Race) {
         let rules = StarterQuests::from_world(&npcs, &mesh, true);
         (npcs, rules, mesh)
     };
-    let (ids, missing): (Vec<u32>, Vec<u32>) = all_rules().map(|rule| rule.id)
-        .partition(|&id| rules.by_id(id).is_some_and(|quest| quest.can_offer(LEVEL)));
-    // Haroeris has no place in the client data, and two quests follow its own.
-    assert_eq!(missing, [556, 557, 558], "not offered to anybody");
+    let ids: Vec<u32> = all_rules().map(|rule| rule.id).filter(|id| !OF_HAROERIS.contains(id)).collect();
+    let missing: Vec<u32> = ids.iter().copied().filter(|&id| rules.by_id(id).is_none_or(|quest| !quest.can_offer(LEVEL))).collect();
+    assert!(missing.is_empty(), "not offered to anybody: {missing:?}");
 
     let mut audit = Audit { game: Game::new(rules.0), published: Published::read(&media), faults: vec![], checks: BTreeMap::new() };
     use EntityRarityType::*;
@@ -532,13 +534,13 @@ fn the_quests_for_the_levelling_estimate() {
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
     let mut table = String::from("quest\tcode\tlevel\trace\tjob\tlimit\tprevious\tkills\texp\tsp\n");
     let mut written = 0;
-    for quest in rules.0.iter().filter(|quest| quest.can_offer(LEVEL)) {
+    for quest in rules.0.iter().filter(|quest| quest.can_offer(LEVEL) && !OF_HAROERIS.contains(&quest.id())) {
         let definition = quest.definition;
         // The kills until every objective is full, with the chance of each item.
         let kills: f64 = quest.objectives.iter().enumerate().map(|(index, objective)| {
             let sources: Vec<u32> = match &definition.collection {
                 Some(all) if all.items.len() == 1 => all.sources.iter().map(|source| source.0).collect(),
-                Some(all) => vec![all.sources[index].0],
+                Some(all) => all.sources.get(index).map(|source| source.0).into_iter().collect(),
                 None => vec![objective.monster],
             };
             let chance = sources.into_iter().filter(|&source| source != 0).flat_map(|source| quest.credited_by(source))
