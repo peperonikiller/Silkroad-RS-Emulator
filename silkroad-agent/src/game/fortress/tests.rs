@@ -935,22 +935,23 @@ fn the_shipped_gates_lead_into_their_fortress() {
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
     WorldData::load_data_from(&media).unwrap();
     catalog::load(&media).unwrap();
-    use silkroad_protocol::world::{TEMPLE_GATES, TOMB_GATE_BUILDING};
+    use silkroad_protocol::world::{ROC_GATE_BUILDING, TEMPLE_GATES, TOMB_GATE_BUILDING};
     // `00DC6520` reads one more block for these before the menu. The server knows the two numbers of
-    // the temple and the entries of the Pharaoh's Tomb.
+    // the temple, the entries of the Pharaoh's Tomb and the levels of Mount Roc.
     let mut known_gates = Vec::new();
     for (gate, building, _) in WorldData::return_gates() {
         let name = building.common.id.as_str();
         let special = ["TOMB_GATE_IN", "DESERT_MERCHANT_HUNTER_GATE", "DESERT_THIEF_GATE", "SETH_TELEPORT", "TAHOMET_GATE"]
             .iter()
             .any(|special| name.contains(special));
-        let known = TEMPLE_GATES.contains(&building.common.ref_id) || building.common.ref_id == TOMB_GATE_BUILDING;
+        let known = TEMPLE_GATES.contains(&building.common.ref_id)
+            || [ROC_GATE_BUILDING, TOMB_GATE_BUILDING].contains(&building.common.ref_id);
         assert_eq!(special, known, "{}", gate.code);
         assert_eq!(name.contains("TOMB_GATE_IN"), building.common.ref_id == TOMB_GATE_BUILDING, "{name}");
         known_gates.extend(known.then_some(building.common.ref_id));
     }
     known_gates.sort();
-    assert_eq!(known_gates, [TOMB_GATE_BUILDING, TEMPLE_GATES[0], TEMPLE_GATES[1]]);
+    assert_eq!(known_gates, [ROC_GATE_BUILDING, TOMB_GATE_BUILDING, TEMPLE_GATES[0], TEMPLE_GATES[1]]);
     for fortress in &catalog::FORTRESSES {
         for place in structures::places(fortress.id) {
             let there = catalog::at(place.stand().location().region());

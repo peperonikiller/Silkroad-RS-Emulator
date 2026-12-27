@@ -241,6 +241,8 @@ pub const SURVIVAL_MANAGER_REF: u32 = 41224;
 pub const TEMPLE_GATES: [u32; 2] = [26993, 26994];
 /// The building in front of the Pharaoh's Tomb, the only one with this block (`00DC6A3F`).
 pub const TOMB_GATE_BUILDING: u32 = 25593;
+/// `STORE_RC_TAHOMET_GATE`, the gate to the peak of Mount Roc.
+pub const ROC_GATE_BUILDING: u32 = 24303;
 /// The client keeps the numbers in an array of this size.
 pub const MAX_TOMB_ENTRIES: usize = 5;
 
@@ -310,6 +312,8 @@ pub struct TargetSuccessData {
     gate_crowd: Option<(u16, u16)>,
     /// For each way of the `TOMB_GATE_BUILDING` the entries that are left. The client adds both numbers.
     tomb_entries: Option<Vec<(u8, u8)>>,
+    /// The lowest and the highest level that the `ROC_GATE_BUILDING` lets in (00DC6D5C).
+    gate_levels: Option<(u32, u32)>,
     /// The players inside and the most that fit, for the way to Seth (00DC6C9C).
     gate_places: Option<(u8, u8)>,
     /// One line each, behind a menu with `GATE_MENU_BIT_ROWS`. Any of them sends 705A with `Instance(0)`.
@@ -443,6 +447,7 @@ impl ByteSize for TargetSuccessData {
             + self.standard_npc_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.gate_crowd.map_or(0, |_| 4)
             + self.tomb_entries.as_ref().map_or(0, |entries| 1 + 2 * entries.len())
+            + self.gate_levels.map_or(0, |_| 8)
             + self.gate_places.map_or(0, |_| 2)
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
             + self.gate_rows.as_ref().map_or(0, |rows| 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>())
@@ -519,6 +524,18 @@ impl Serialize for TargetSuccessData {
                 if let Some((traders, thieves)) = self.gate_crowd {
                     traders.write_to(writer, ctx)?;
                     thieves.write_to(writer, ctx)?;
+                }
+                let levels_expected = ref_id == Some(ROC_GATE_BUILDING);
+                if self.gate_levels.is_some() != levels_expected {
+                    return Err(SerializationError::ConditionalPresenceMismatch {
+                        field: "gate_levels",
+                        condition: levels_expected,
+                        present: self.gate_levels.is_some(),
+                    });
+                }
+                if let Some((lowest, highest)) = self.gate_levels {
+                    lowest.write_to(writer, ctx)?;
+                    highest.write_to(writer, ctx)?;
                 }
                 let places_expected = ref_id == Some(crate::egypt_temple::SETH_GATE_BUILDING);
                 if self.gate_places.is_some() != places_expected {
@@ -598,6 +615,7 @@ impl Deserialize for TargetSuccessData {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
@@ -620,6 +638,9 @@ impl Deserialize for TargetSuccessData {
                         entries.push((u8::read_from(reader, ctx)?, u8::read_from(reader, ctx)?));
                     }
                     result.tomb_entries = Some(entries);
+                }
+                if record.ref_id == ROC_GATE_BUILDING {
+                    result.gate_levels = Some((u32::read_from(reader, ctx)?, u32::read_from(reader, ctx)?));
                 }
                 if record.ref_id == crate::egypt_temple::SETH_GATE_BUILDING {
                     result.gate_places = Some((u8::read_from(reader, ctx)?, u8::read_from(reader, ctx)?));
@@ -675,6 +696,7 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: Some(0),
@@ -697,6 +719,7 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
@@ -716,6 +739,7 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
@@ -744,6 +768,7 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
@@ -774,6 +799,14 @@ impl TargetEntityResult {
         self
     }
 
+    /// The gate to the peak of Mount Roc says "Entering Lv limit".
+    pub fn with_gate_levels(mut self, lowest: u32, highest: u32) -> Self {
+        if let Self::Success(data) = &mut self {
+            data.gate_levels = Some((lowest, highest));
+        }
+        self
+    }
+
     pub fn with_gate_places(mut self, inside: u8, most: u8) -> Self {
         if let Self::Success(data) = &mut self {
             data.gate_places = Some((inside, most));
@@ -800,6 +833,7 @@ impl TargetEntityResult {
             gate_menu: Some((menu, tax)),
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
@@ -2011,6 +2045,7 @@ mod tests {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
@@ -2071,6 +2106,7 @@ mod tests {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
@@ -2270,6 +2306,25 @@ mod tests {
     }
 
     #[test]
+    fn the_gate_of_mount_roc_has_its_levels_in_front_of_the_menu() {
+        let context = SerdeContext::default();
+        WireEntityCatalog::install(&context).record_spawn(42, ROC_GATE_BUILDING, WireEntityKind::TeleportGate { has_tax: false });
+        let plain = TargetEntityResult::success_teleport_gate(42, 0x0101, None);
+        assert!(plain.write_to(&mut BytesMut::new(), &context).is_err());
+        let result = plain.with_gate_levels(80, 110);
+        let mut bytes = BytesMut::new();
+        result.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes.as_ref(), [1, 42, 0, 0, 0, 80, 0, 0, 0, 110, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(result.byte_size(), bytes.len());
+        let mut rest = &bytes[..];
+        let TargetEntityResult::Success(gate) = TargetEntityResult::read_from(&mut rest, &context).unwrap() else {
+            panic!("a gate answers with a success");
+        };
+        assert!(rest.is_empty());
+        assert_eq!((gate.gate_levels, gate.gate_menu()), (Some((80, 110)), Some((0x0101, None))));
+    }
+
+    #[test]
     fn the_tomb_has_its_entries_in_front_of_the_menu() {
         let context = SerdeContext::default();
         let kind = WireEntityKind::TeleportGate { has_tax: false };
@@ -2358,6 +2413,7 @@ mod tests {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_levels: None,
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
