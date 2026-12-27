@@ -347,7 +347,7 @@ mod test {
             start = end + 1;
         }
         std::fs::write(dir.path().join("test.ron"), format!(
-            "(version: 1, profiles: [{profiles}], level_assignments: [{assignments}])"
+            "(version: 1, default_profile: Some(\"d1\"), profiles: [{profiles}], level_assignments: [{assignments}])"
         )).unwrap();
         let tables = LootTables::load_and_compile(dir.path(), 1.0, items, monsters, gold).unwrap();
         let mut bag = Inventory::new(45);
