@@ -79,7 +79,11 @@ struct Entry {
 }
 
 static LABELS:std::sync::OnceLock<HashMap<String,String>>=std::sync::OnceLock::new();
-pub(crate) fn load_labels(media:&pk2_sync::sync::Pk2<impl Read+Seek>){
+pub(crate) fn quest_label(key: &str) -> Option<&str> {
+    LABELS.get()?.get(key).map(String::as_str)
+}
+
+pub(crate) fn load_labels(media:&pk2_sync::sync::Pk2<impl Read+Seek>, quests: &silkroad_data::quest::QuestCatalog){
     LABELS.get_or_init(||{
         let mut names=HashMap::new();
         for file in ["textdata_equip&skill.txt","textdata_object.txt"]{
@@ -87,6 +91,18 @@ pub(crate) fn load_labels(media:&pk2_sync::sync::Pk2<impl Read+Seek>){
                 if let (Some(k),Some(v))=(f.get(2),[9,13,14].iter().filter_map(|i|f.get(*i)).find(|v|!v.is_empty()&&**v!="0")){
                     if k.starts_with("SN_SKILL_")||k.starts_with("SN_MOB_")||k.starts_with("SN_NPC_"){
                         names.insert(k.to_string(),v.to_string());
+                    }
+                }
+            });
+        }
+        let keys: std::collections::HashSet<_> = quests.iter()
+            .flat_map(|q| std::iter::once(&q.name_key).chain(&q.objective_keys))
+            .map(String::as_str).collect();
+        for file in ["textquest_speech&name.txt", "textquest_otherstring.txt", "textquest_queststring.txt"] {
+            rows(media, file, |f| {
+                if let (Some(&key), Some(&value)) = (f.get(2), f.get(9)) {
+                    if keys.contains(key) && !value.is_empty() && value != "0" {
+                        names.insert(key.to_owned(), value.chars().take(160).collect());
                     }
                 }
             });

@@ -360,6 +360,24 @@ impl StarterQuests {
             .collect()
     }
 
+    /// Same counters and readiness as the in-game journal. No write or NPC interaction.
+    pub(crate) fn web_progress(&self, journal: &QuestJournal) -> Vec<serde_json::Value> {
+        use crate::management::admin::catalogue::quest_label;
+        use serde_json::json;
+        let mut active = Vec::new();
+        for row in journal.quests.values() {
+            if matches!(row.state, QuestState::Completed) { continue }
+            let Some(rule) = self.by_id(row.id) else { continue };
+            let goals: Vec<_> = rule.objectives.iter().enumerate().map(|(i, goal)| {
+                json!({"label": quest_label(&goal.text_key), "current": rule.count(row, i), "needed": goal.needed})
+            }).collect();
+            active.push(json!({"id":row.id, "name":quest_label(&rule.data.name_key).unwrap_or(&rule.data.code),
+                "ready":matches!(row.state, QuestState::Ready), "level":rule.data.level, "goals":goals}));
+        }
+        active.sort_by_key(|q| (q["ready"] != true, q["id"].as_u64()));
+        active
+    }
+
     pub(crate) fn active(&self, journal: &QuestJournal) -> Vec<QuestProgress> {
         journal
             .quests

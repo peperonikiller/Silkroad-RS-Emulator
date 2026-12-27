@@ -109,7 +109,10 @@ pub(crate) fn handle_inventory_input(
     mut drops: Local<public_drop::Pending>,
     mut gold_drops: Local<gold_drop::Pending>,
     mut splits: Local<Vec<stack_split::Pending>>,
-    mut reader: MessageReader<PlayerInputEvent<InventoryOperation>>,
+    (mut reader, sales): (
+        MessageReader<PlayerInputEvent<InventoryOperation>>,
+        Query<(Entity, &super::macro_settings::hunt::supply::AutoSale, Option<&super::macro_settings::hunt::Run>)>,
+    ),
     loot: Res<LootResource>,
     lookup: Res<EntityLookup>,
     npcs: Query<(&Position, &NPC, &GameEntity)>,
@@ -169,7 +172,15 @@ pub(crate) fn handle_inventory_input(
     // Only a server-held move can finish a timer. Replan it against current
     // equipment, job, town and wallet, never a ten-second-old checkout draft.
     let ready = wardrobe.completed_countdowns();
-    for (elapsed, event) in ready.iter().map(|e| (true, e)).chain(reader.read().map(|e| (false, e))) {
+    // One shot, canceled on Stop/restart. Manual input goes first. Check the
+    // current bag here so a concurrent slot change cannot sell a different item.
+    let pending: Vec<_> = sales.iter().filter_map(|(entity, sale, run)| {
+        commands.entity(entity).try_remove::<super::macro_settings::hunt::supply::AutoSale>();
+        Some((PlayerInputEvent::new(entity, sale.request(run?)?), *sale))
+    }).collect();
+    for (elapsed, event, sale) in ready.iter().map(|e| (true, e, None))
+        .chain(reader.read().map(|e| (false, e, None)))
+        .chain(pending.iter().map(|(e,s)| (false,e,Some(s)))) {
         let Ok((
             client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room, keeper,
         )) = query.get_mut(event.player)
@@ -177,6 +188,7 @@ pub(crate) fn handle_inventory_input(
             continue;
         };
 
+        if sale.is_some_and(|s| !s.valid(&inventory)) { continue }
         if elapsed {
             commands.entity(event.player).try_remove::<super::jobs::ChangingOutfit>();
             inventory.quest_pending = false;
@@ -434,6 +446,10 @@ pub(crate) fn handle_inventory_input(
             | InventoryOperationRequest::UnequipFellow { .. } => {},
         }
     }
+}
+
+pub(super) fn repairs_done(inventory:&Inventory)->bool{
+    repair_quote(inventory,None).is_ok_and(|(_,items)|items.is_empty())
 }
 
 fn repair_quote(

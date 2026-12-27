@@ -23,6 +23,26 @@ The outdoor map follows the character. Zoom with + and − and use Fit to reset.
 
 In Skills, add learned attacks to the rotation or choose the saved game list. The controller skips unavailable ranks, rotates on the same live target and leaves basic attacks running between casts. Select one imbue for combat. Missing self buffs, speed, Devil’s Spirit and Berserk each have separate switches. A learned speed skill takes priority over a selected drug. Speed drugs consume real items. Ordinary cooldowns, gear and MP rules still apply.
 
+## Loot categories
+
+On the Loot tab uncheck any combination of alchemy materials, ammunition, equipment, tokens, gold, elixirs or event items. These exclusions override the item ID lists. A drop matching more than one excluded class is still skipped. Elixirs have their own control. The server checks both pickup requests and pet collection during the hunt. A pet's regular in-game range and settings can restrict it further.
+
+## Quests and inventory
+
+**Quests** shows the active journal while the character is in the world. Turn-ins appear first. Objective progress comes from the server and refreshes with status. Quests without a numeric objective use the in-game journal for instructions. Turning in a quest stays manual.
+
+**Inventory** lists bag contents, quantities and unit prices. Choose **Sell** on one row to select every eligible stack of that item type, including future pickups. Use **Remove** to forget a rule even when the item is absent. Save settings to keep up to 100 rules per character. Loading a preset replaces the selection for review. Edits take effect at the next start.
+
+Sales happen only during an enabled online supply trip, at the blacksmith before shopping. The controller skips worn items, enhanced and rare pieces, quest items, protected items, reserved supplies and items with no resale value. It rechecks the stack before each sale. The estimate covers current bag contents only. A later purchase failure will not undo a sale. The ordinary NPC buyback list holds only five sales.
+
+## Online supply loop
+
+Use Loop to set desired **bag totals** for each potion size, arrows, return scrolls and red horses. Zero skips an item. Select Abnormal State Potions by their 1.696 shop names. Normal Universal Pills are absent from the standard town catalogs.
+
+Enable the loop and save before starting an online hunt. A confirmation covers the cost of authorized shopping, repair and travel during that session. Keep a standard Return Scroll in your bag. When a selected potion or arrow count falls to 10% or less, the agent initiates a trip. It sends ordinary game actions and waits for town loading, goes to the shops, buys the missing quantities with gold and requests Repair All at the blacksmith. Stock and usable stack sizes vary by shop. Each completed purchase stands even if a later step fails.
+
+Choose walking, a red horse or a Reverse Return Scroll. The last option needs its own scroll and a valid last recall inside the training area. The character returns to the original center to resume hunting. Leave the game connected. Manual movement, interrupted travel, blocked routes, unavailable items or failed transactions can stop the hunt. The loop uses the outdoor navmesh, with a ten-minute timeout. It does not cross dungeons, ferries or teleport gates. Disable Loop before choosing Hunt offline.
+
 ## Stall
 
 After saving once, stand still in town with the inventory free. Select Stall, give the shop a title, select up to ten tradable bag slots and set quantities. Each price is **the total for that listing**. Review the confirmation carefully. Use **Host offline** to disconnect once the shop opens. No premium effect is required to sell. Close the stall from the website before rejoining. A detached seller logs out on sellout, loss of the controller or shutdown.

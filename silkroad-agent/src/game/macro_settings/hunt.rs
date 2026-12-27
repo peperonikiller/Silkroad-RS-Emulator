@@ -1,6 +1,7 @@
 //! Web starts are single-use, tied to a live character. Never create a second player.
 use super::*;
 mod drive;
+pub(crate) mod supply;
 use crate::agent::goal::GoalTracker;
 use crate::comp::{
     drop::Drop, inventory::PlayerInventory, monster::Monster, skill::SkillBook, status::ActiveStatusEffects,
@@ -25,6 +26,8 @@ use std::{
 #[serde(rename_all = "camelCase")]
 struct Plan {
     #[serde(default)]
+    supply: supply::Config,
+    #[serde(default)]
     offline: bool,
     #[serde(default)]
     offline_potions: bool,
@@ -41,6 +44,10 @@ struct Plan {
     monsters: Vec<u32>,
     exclude: Vec<u32>,
     loot: String,
+    #[serde(default)]
+    skip_loot: Vec<String>,
+    #[serde(default)]
+    sell_ids: Vec<u32>,
     #[serde(default)]
     imbue: u32,
     #[serde(default)]
@@ -64,6 +71,9 @@ impl Plan {
     fn valid(&self) -> bool {
         (5..=100).contains(&self.radius)
             && (1..=480).contains(&self.minutes)
+            && self.supply.valid()
+            && self.sell_ids.len() <= 100 && !self.sell_ids.contains(&0)
+            && !(self.supply.enabled && self.offline)
             && self.min_hp <= 95
             && self.min_mp <= 95
             && (700..=5000).contains(&self.pace)
@@ -79,6 +89,18 @@ impl Plan {
             && (!engaged || !self.avoid_busy)
             && !self.exclude.contains(&id)
             && (self.monsters.is_empty() || self.monsters.contains(&id))
+    }
+    fn accepts_drop(&self, d: &Drop) -> bool {
+        let item = d.item.reference;
+        self.pick(item.common.ref_id)
+            && !self.skip_loot.iter().any(|k| {
+                drive::excluded(
+                    k,
+                    &item.common.type_id,
+                    &item.common.id,
+                    matches!(d.item.type_data, silkroad_game_base::ItemTypeData::Gold { .. }),
+                )
+            })
     }
     fn pick(&self, id: u32) -> bool {
         match self.loot.as_str() {
@@ -124,6 +146,7 @@ pub(crate) fn retire(
 
 #[derive(Component)]
 pub(crate) struct Run {
+    trip: Option<supply::Trip>,
     catalog: web::Catalog,
     pending_stall: Option<web::Request>,
     retry: HashMap<u32, Duration>,
@@ -143,11 +166,18 @@ pub(crate) struct Run {
     skip: Option<(Entity, Duration)>,
 }
 impl Run {
+    pub(crate) fn pet_allows(&self, drop: &Drop, at: &Position, owner: &Position) -> bool {
+        self.plan.as_ref().is_none_or(|p| {
+            let radius = (p.radius as f32 * 10.).powi(2);
+            p.accepts_drop(drop) && at.distance_to(&self.center) <= radius && at.distance_to(owner) <= radius
+        })
+    }
     pub(crate) fn connected(&self, now: Duration) -> bool {
         now.saturating_sub(self.fresh) < Duration::from_secs(7)
     }
     fn new(center: Position) -> Self {
         Self {
+            trip: None,
             catalog: Default::default(),
             pending_stall: None,
             retry: HashMap::new(),
@@ -267,6 +297,7 @@ pub(crate) fn tick(
     server: Res<ServerId>,
     mut poll: Local<Poll>,
     stalls: Option<Res<Stalls>>,
+    quests: Option<Res<crate::game::quest::StarterQuests>>,
     mut rage: MessageWriter<PlayerInputEvent<BerserkRequest>>,
     mut cmds: Commands,
     peers: Query<(
@@ -295,6 +326,7 @@ pub(crate) fn tick(
             &mut GoalTracker,
             &mut Run,
             Has<Logout>,
+            Option<&crate::game::quest::QuestJournal>,
         ),
         With<Client>,
     >,
@@ -324,7 +356,7 @@ pub(crate) fn tick(
     }
     let send = now >= poll.next && poll.pending.is_none();
     let (mut ids, mut owners, mut keys, mut reports) = (vec![], vec![], vec![], vec![]);
-    for (entity, p, actor, pos, hp, mp, bag, mac, vis, book, status, mut goal, mut run, leaving) in &mut players {
+    for (entity, p, actor, pos, hp, mp, bag, mac, vis, book, status, mut goal, mut run, leaving, journal) in &mut players {
         let id = p.character.id as i32;
         let Ok((client, boosts, offline, shop_offline, shop_msg, buffed, moving, playing)) = peers.get(entity) else {
             continue;
@@ -361,12 +393,12 @@ pub(crate) fn tick(
         let unsafe_state = if leaving
             || (!offline && client.is_disconnected())
             || playing.is_some_and(|p| p.1.is_replaced())
-            || p.character.state != SpawningState::Finished
+            || (p.character.state != SpawningState::Finished && !run.trip.as_ref().is_some_and(supply::Trip::loading))
         {
             Some("Leaving world")
         } else if hp.is_dead() {
             Some("Dead")
-        } else if is_town(pos.location().region()) {
+        } else if run.trip.is_none() && is_town(pos.location().region()) {
             Some("In town")
         } else if bag.exchange_held || bag.market_held {
             Some("Trading")
@@ -387,7 +419,8 @@ pub(crate) fn tick(
                     Some("Stopped")
                 } else if now.saturating_sub(run.since) >= Duration::from_secs(plan.minutes as u64 * 60) {
                     Some("Timer finished")
-                } else if pos.distance_to(&run.center) > (plan.radius as f32 * 10. + 30.).powi(2) {
+                } else if run.trip.is_none() && pos.distance_to(&run.center) > (plan.radius as f32 * 10. + 30.).powi(2)
+                {
                     Some("Outside radius")
                 } else if hp.current_health.saturating_mul(100) < hp.max_health.saturating_mul(plan.min_hp) {
                     Some("Low HP")
@@ -413,7 +446,7 @@ pub(crate) fn tick(
             cmds.entity(entity).insert(OfflineHunt);
             client.close_transport();
         }
-        if send && !leaving && p.character.state == SpawningState::Finished {
+        if send && !leaving && (p.character.state == SpawningState::Finished || run.trip.is_some()) {
             ids.push(id);
             owners.push(p.user.id as i32);
             keys.push(run.key.clone());
@@ -473,9 +506,10 @@ pub(crate) fn tick(
             let items = run.catalog.rows(bag);
             let loc = pos.position().to_local();
             let effects: Vec<_> = status.buffs.iter().map(|b| (b.skill_id, b.remaining_ms)).collect();
-            reports.push(json!({"location":xy(pos),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
+            let active = quests.as_deref().zip(journal).map(|(q,j)|q.web_progress(j));
+            reports.push(json!({"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
         }
-        if run.plan.is_none() || now < run.next || status.is_action_blocked() {
+        if run.trip.is_some() || run.plan.is_none() || now < run.next || status.is_action_blocked() {
             continue;
         }
 
@@ -483,6 +517,14 @@ pub(crate) fn tick(
         let plan = run.plan.as_ref().unwrap();
         let radius = (plan.radius as f32 * 10.).powi(2);
         run.next = now + Duration::from_millis(plan.pace.into());
+        if plan.supply.low(bag) && !bag.busy() && pos.copy_number() == 0 && !pos.location().region().is_dungeon() {
+            goal.reset();
+            actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
+            run.last = None;
+            run.trip = Some(supply::Trip::new(now, *pos));
+            run.state = "Starting supply trip";
+            continue;
+        }
         if offline && plan.offline_potions {
             if let Some(request) = medicine(mac, bag, hp, mp) {
                 medicines.write(PlayerInputEvent::new(entity, request));
@@ -638,7 +680,7 @@ pub(crate) fn tick(
                     || item.claimed
                     || item.trader.is_some()
                     || !item.owned_by(actor, p.character.id)
-                    || !plan.pick(item.item.reference.common.ref_id)
+                    || !plan.accepts_drop(item)
                     || dist > radius
                     || at.distance_to(&run.center) > radius
                 {
@@ -707,6 +749,12 @@ pub(crate) fn tick(
                 continue;
             }
             let target = ActionTarget::Entity(uid);
+            // A goal can be accepted a frame before combat registers its cooldown.
+            // Reserve only this skill, leaving the rest of the rotation available.
+            if let Some(s) = skill.and_then(|id| WorldData::skills().find_id(id)) {
+                run.retry
+                    .insert(s.ref_id, now + Duration::from_millis(u64::from(s.timings.cooldown)));
+            }
             emit(match skill {
                 Some(ref_id) => DoActionType::UseSkill { ref_id, target },
                 None => DoActionType::Attack { target },
@@ -851,9 +899,13 @@ mod tests {
         if rotation {
             use crate::agent::goal::AgentGoal;
             // The preceding rejected non-PLUS offline request issued a Stop.
-            let old=app.world_mut().resource_mut::<Messages<PlayerInputEvent<PerformAction>>>().drain().collect::<Vec<_>>();
-            assert_eq!(old.len(),1);
-            assert!(matches!(old[0].input,PerformAction::Stop));
+            let old = app
+                .world_mut()
+                .resource_mut::<Messages<PlayerInputEvent<PerformAction>>>()
+                .drain()
+                .collect::<Vec<_>>();
+            assert_eq!(old.len(), 1);
+            assert!(matches!(old[0].input, PerformAction::Stop));
             let find = |ty: &str, skip: u32| {
                 WorldData::skills()
                     .iter()
@@ -861,7 +913,8 @@ mod tests {
                         s.level == 1
                             && s.id.starts_with("SKILL_CH_")
                             && s.group != skip
-                            && s.consumed_mp > 0 && s.consumed_mp < 1000
+                            && s.consumed_mp > 0
+                            && s.consumed_mp < 1000
                             && category(s) == ty
                             && !crate::agent::chain::is_follow_up(s.ref_id)
                     })
@@ -910,8 +963,16 @@ mod tests {
                 .get_mut::<GoalTracker>(e)
                 .unwrap()
                 .switch_goal(AgentGoal::attacking(monster));
-            app.world_mut().get_mut::<Player>(e).unwrap().timers.cast(first.group,1500,0,Duration::from_secs(2));
+            app.world_mut()
+                .get_mut::<Player>(e)
+                .unwrap()
+                .timers
+                .cast(first.group, 1500, 0, Duration::from_secs(2));
             step(&mut app, second.ref_id, 42);
+            // The first attack still has one second left on its declared cooldown.
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_secs(1));
             step(&mut app, first.ref_id, 42);
             app.world_mut()
                 .get_mut::<ActiveStatusEffects>(e)

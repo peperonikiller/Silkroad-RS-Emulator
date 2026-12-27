@@ -69,7 +69,6 @@ impl WorldData {
     }
 
     pub(crate) fn load_data_from(media_pk2: &Pk2<impl std::io::Read + std::io::Seek>) -> Result<(), FileError> {
-        crate::management::admin::catalogue::load_labels(media_pk2);
         let levels = load_level_map(media_pk2)?;
         let gold = load_gold_map(media_pk2)?;
         let characters = load_character_map(media_pk2)?;
@@ -120,6 +119,7 @@ impl WorldData {
         crate::game::boosters::tickets::load(media_pk2,&items,&skills)?;
         let masteries = load_mastery_map(media_pk2)?;
         let quests = QuestCatalog::load(media_pk2)?;
+        crate::management::admin::catalogue::load_labels(media_pk2, &quests);
         let teleports = load_teleport_map(media_pk2)?;
         let optional_teleports = load_optional_teleport_map(media_pk2)?;
         let teleport_links = load_teleport_links(media_pk2)?;
@@ -141,6 +141,11 @@ impl WorldData {
         let _ = FORTRESS_GATES.set(fortress_gates);
         let _ = NPC_SHOP_ITEMS.set(shop::catalog());
         Ok(())
+    }
+
+    pub(crate) fn shop_goods(id:u32)->impl Iterator<Item=(u8,u8,&'static ShopOffer)>{
+        NPC_SHOP_ITEMS.get().into_iter().flat_map(|c| c.iter()).filter_map(move |(&(npc,tab,slot),o)|
+            (npc==id).then_some((tab,slot,o)))
     }
 
     pub(crate) fn get_npc_shop_item(npc_ref_id: u32, tab: u8, slot: u8) -> Option<&'static ShopOffer> {

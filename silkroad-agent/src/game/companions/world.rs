@@ -355,6 +355,7 @@ pub(super) fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
 #[derive(QueryData)]
 #[query_data(mutable)]
 pub(super) struct Collector {
+    hunt: Option<&'static crate::game::macro_settings::hunt::Run>,
     pub(super) client: &'static Client,
     pub(super) entity: &'static GameEntity,
     pub(super) player: &'static Player,
@@ -406,7 +407,8 @@ pub(super) fn advance(
             refuse(GONE);
             continue;
         };
-        let near = drops.get(target).is_ok_and(|(_, position)| {
+        let near = drops.get(target).is_ok_and(|(drop, position)| {
+            owner.hunt.is_none_or(|h|h.pet_allows(drop,position,owner.position)) &&
             apart(position, &active.position) <= PICKUP_RANGE
                 && apart(position, owner.position) <= PICKUP_RANGE
         });
@@ -527,11 +529,12 @@ fn collect(
     (writes, vitals, tasks, pool): Saves,
     commands: &mut Commands,
 ) -> Result<(), u16> {
-    let (mut drop, _) = drops.get_mut(job.drop).map_err(|_| GONE)?;
+    let (mut drop, at) = drops.get_mut(job.drop).map_err(|_| GONE)?;
     if drop.claimed {
         return Err(GONE);
     }
     let mut owner = players.get_mut(entity).map_err(|_| NOT_POSSIBLE)?;
+    if owner.hunt.is_some_and(|h|!h.pet_allows(&drop,at,owner.position)){return Err(CANNOT_BE_PICKED)}
     let locked = owner.keeper.as_ref().is_none_or(|keeper| keeper.locked);
     if owner.inventory.busy() || locked {
         return Err(TRY_LATER);

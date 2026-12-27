@@ -19,10 +19,20 @@ Global 1.696 macro guide and minimap resources refer to native handlers. No inde
 
 - Official client walkthrough on Rusty confirmed live settings, bow attacks and pickups. The owner confirmed that Stop left the character idle. The PLUS run kept the character in the world with no established game socket, and continued to attack and collect. Web Stop retired the character, recorded logout, and released the world slot. Re-entry produced a fresh session with both modes off and empty counters.
 
-## Next
+## Field map, combat and stalls
 
 Owner extension. Added an owner-scoped outdoor tile view, live markers, learned skill table, repeated attacks on a retained target, speed, imbue, Devil’s Spirit, Berserk and shared pickup radius. Added web stall orders with per-slot tokens and revalidation, optional offline seller without PLUS, and closing through normal stall settlement. No new packets or schema changes.
 
-Isolated checks passed 1,140 enabled agent tests, the separate 1.696 repeated-target and tile tests, plus 16 portal tests with one unrelated fixture skipped. Browser fixtures covered eight tabs, offline controls, preset recovery and mobile sizing. Awaiting a live walkthrough. Next up is the town supply loop.
+Isolated checks passed 1,140 enabled agent tests, the separate 1.696 repeated-target and tile tests, plus 16 portal tests with one unrelated fixture skipped. Browser fixtures covered eight tabs, offline controls, preset recovery and mobile sizing. Deployed with warnings. Live game actions showed a repeated target, both attacks and repeated imbue use. Automated stall tests include stale item snapshots and both regular and detached opening/closing. A real sale still needs an owner walkthrough.
 
-Per-item persistence and automatic medicine use still need a controlled inventory comparison. PLUS expiry was exercised with simulated time. Town routes and supplies, party control, automated quests and other separate SBot systems remain outside the current controller.
+## Online supply trips, inventory and quests
+
+Opt-in trips use existing scroll, navigation, shopping, repair and mount actions in game/macro_settings/hunt/supply.rs. Seven independent pickup exclusions also apply to pet collection during a hunt. Existing in-game pet settings can restrict it further. Combat reserves cooldowns, and adding a buff enables refresh.
+
+The active journal uses the server's quest rules and packed English labels. Inventory sale rules persist in character settings, follow eligible item types across slots and run only at the blacksmith on an enabled online supply trip. The merchant checks the bag again and uses its ordinary checkout, proceeds and buyback path. A selected supply, protected stack or item worth zero gold is skipped.
+
+Passed 1,142 default agent tests (279 ignored) and separate 1.696 checks of repeated attacks, control and map, and simulated town steps with merchant selection, sale request, changed stack/slot rejection, supplies, repair and return. Verified website ownership and rule persistence on disposable PostgreSQL, 17 tests passed with the separate F10 fixture skipped. Browser fixtures passed all eleven tabs, mobile sizing, quest progress and protected stacks, selecting matching rows and removing absent items.
+
+A real town round trip, including route-specific horse and reverse return behavior, merchant transaction, in-world quest counters, automatic medicine use and a real stall sale still need a controlled walkthrough. PLUS expiry tested with simulated time. Party management and automated quest completion remain outside this controller.
+
+Deployed after 60-, 30- and 15-second warnings. Checked world health, served assets and anonymous denial.

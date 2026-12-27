@@ -197,6 +197,19 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     if amount == 0 || amount > item.stack_size() || amount > i16::MAX as u16 {
         return Err(Error::InvalidTarget);
     }
+    let price = sale_price(item)?;
+    let gain = price
+        .checked_mul(u64::from(amount))
+        .filter(|&value| gold.amount().saturating_add(value) <= i64::MAX as u64)
+        .ok_or(Error::Indisposable)?;
+    let sold = inventory
+        .take_from_slot(slot, amount)
+        .map_err(|_| Error::InvalidTarget)?;
+    gold.gain(gain);
+    Ok((sold, gain))
+}
+
+pub(in crate::game) fn sale_price(item: &Item) -> Result<u64, Error> {
     if !item.reference.common.service
         || crate::game::quest::is_quest_item(item)
         || crate::game::companions::is_trade_goods(item.reference)
@@ -221,15 +234,7 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     {
         price = 1;
     }
-    let gain = price
-        .checked_mul(u64::from(amount))
-        .filter(|&value| gold.amount().saturating_add(value) <= i64::MAX as u64)
-        .ok_or(Error::Indisposable)?;
-    let sold = inventory
-        .take_from_slot(slot, amount)
-        .map_err(|_| Error::InvalidTarget)?;
-    gold.gain(gain);
-    Ok((sold, gain))
+    Ok(price)
 }
 
 fn record_sale(inventory: &mut PlayerInventory, sale: (Item, u64)) -> u8 {

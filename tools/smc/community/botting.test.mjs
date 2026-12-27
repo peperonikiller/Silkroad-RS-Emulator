@@ -7,7 +7,7 @@ import {botting,defaults,validate,checkGoods,adjacentTile} from "./botting.mjs";
 test("hunt settings reject invalid plans and mode injection",()=>{
     assert.deepEqual(validate(defaults),defaults);
     for(const bad of [{offline:true},{ranks:[]},{minutes:481},{offlinePotions:"yes"},{pace:1},{loot:"allow"},
-        {radius:101},{skills:[0]},{attack:"custom"},{monsters:[3],exclude:[3]},{ranks:[2]},{items:[3,3]}])
+        {radius:101},{skills:[0]},{attack:"custom"},{monsters:[3],exclude:[3]},{ranks:[2]},{items:[3,3]},{sellIds:[0]},{sellIds:[1,1]},{sellIds:["1"]},{sellIds:Array.from({length:101},(_,i)=>i+1)}])
         assert.throws(()=>validate(bad));
 });
 
@@ -17,7 +17,9 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
     try{
         await c.query("BEGIN");
         await c.query("CREATE TEMP TABLE characters(id int primary key,user_id int,server_id int,charname text,level smallint,character_type int,deletion_end timestamp)");
-        await c.query("GRANT SELECT ON characters TO rusty_website");
+        await c.query("CREATE TEMP TABLE smc_item_lookup(server_id int,item_id int,name text)");
+        await c.query("INSERT INTO smc_item_lookup VALUES (1,23,'Test arrows')");
+        await c.query("GRANT SELECT ON characters,smc_item_lookup TO rusty_website");
         const sql=await readFile(new URL("../../../migrations/20261231210000_character_hunt.sql",import.meta.url),"utf8");
         await c.query(sql.replace("CREATE TABLE character_hunt","CREATE TEMP TABLE character_hunt"));
         await c.query("INSERT INTO characters VALUES (1,10,1,'Hunter',10,1907,NULL),(2,12,1,'Other',12,1907,NULL),(3,10,1,'Deleted',10,1907,now())");
@@ -70,9 +72,24 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         assert.equal(JSON.parse(Object.values((await report(6,null))[0])[4]).webStall,undefined);
         for(const goods of [[],[line,line],[{...line,price:-5}],[{...line,amount:1.2}],[{...line,token:"foo"}]])
             assert.throws(()=>checkGoods({...stall,goods}));
+        await request("save",{revision:1,settings:{sellIds:[23,42],supply:{...defaults.supply,enabled:true,hpQty:50}}});
+        assert.deepEqual((await request("view")).settings.sellIds,[23,42]);
+        assert.equal((await request("view")).saleNames[23],"Test arrows");
+        await report(6,Date.now()+60000);
+        await assert.rejects(request("offline",{...start,revision:2,command:6}));
         await assert.rejects(c.query("UPDATE character_hunt SET status='{}'"));
     }finally{await c.query("ROLLBACK");await c.end()}
 });
+test("online supply loop and pickup exclusions are explicit and bounded",()=>{
+    const all=["alchemy","ammo","equipment","tokens","gold","elixirs","event"];
+    assert.deepEqual(validate({skipLoot:all}).skipLoot,all);
+    for(const skipLoot of [["gold","gold"],["unknown"],1])assert.throws(()=>validate({skipLoot}));
+    const enabled={...defaults.supply,enabled:true,mpQty:50};
+    assert.equal(validate({supply:enabled}).supply.mpQty,50);
+    for(const patch of [{pill:55},{arrows:10001},{hpQty:-1},{mpQty:0},{route:"horse"},{route:"warp"}])
+        assert.throws(()=>validate({supply:{...enabled,...patch}}));
+});
+
 test("map scope only includes adjacent outdoor tiles",()=>{
     const s={region:25000};
     for(const r of [25000,24743,25257])assert.ok(adjacentTile(s,r));

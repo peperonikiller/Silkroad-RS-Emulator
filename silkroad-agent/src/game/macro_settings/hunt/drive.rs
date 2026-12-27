@@ -104,3 +104,43 @@ fn rotation_advances_on_same_target_and_skips_unavailable_ranks() {
     let mut next = || next_attack(&[1, 2, 3], &mut cursor, |id| id != 2);
     assert_eq!([next(), next(), next()], [Some(1), Some(3), Some(1)]);
 }
+
+// Event and token prefixes can occur on ordinary templates. Match every
+// applicable exclusion, with elixirs kept distinct from other materials.
+pub(super) fn excluded(k: &str, t: &silkroad_definitions::TypeId, id: &str, gold: bool) -> bool {
+    use silkroad_definitions::TypeId;
+    let elixir = matches!(t, TypeId(3, 3, 10, 1 | 4 | 5 | 6 | 9 | 10)) || id.contains("_ELIXIR_");
+    match k {
+        "gold" => gold || matches!(t, TypeId(3, 3, 5, 0)) || id == "ITEM_ETC_GOLD",
+        "tokens" => !gold && (matches!(t, TypeId(3, 3, 5, 1)) || id.split('_').any(|s| s == "TOKEN")),
+        "ammo" => matches!(t, TypeId(3, 3, 4, _)),
+        "equipment" => matches!(t, TypeId(3, 1 | 4 | 5, _, _)),
+        "elixirs" => elixir,
+        "alchemy" => {
+            !elixir && (matches!(t, TypeId(3, 3, 10 | 11, _)) || id.contains("_ARCHEMY_") || id.contains("_ALCHEMY_"))
+        },
+        "event" => matches!(t, TypeId(3, 3, 12, _)) || id.split('_').any(|s| s == "EVENT"),
+        _ => false,
+    }
+}
+#[test]
+fn loot_exclusions_are_independent() {
+    use silkroad_definitions::TypeId;
+    let cases = [
+        ("alchemy", TypeId(3, 3, 10, 2)),
+        ("elixirs", TypeId(3, 3, 10, 1)),
+        ("gold", TypeId(3, 3, 5, 0)),
+        ("tokens", TypeId(3, 3, 5, 1)),
+        ("equipment", TypeId(3, 1, 6, 1)),
+        ("ammo", TypeId(3, 3, 4, 1)),
+        ("event", TypeId(3, 3, 12, 4)),
+    ];
+    for (k, _) in &cases {
+        for (name, t) in &cases {
+            assert_eq!(excluded(k, t, "ITEM_ETC_TEST", false), k == name)
+        }
+    }
+    for k in ["tokens", "event"] {
+        assert!(excluded(k, &TypeId(3, 3, 9, 0), "ITEM_ETC_EVENT_TOKEN", false))
+    }
+}

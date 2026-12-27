@@ -1,9 +1,12 @@
 "use strict";
 const roadBot=(()=>{
     let context;
-    const sections=["Training","Targets","Skills","Loot","Protection","Activity","Presets","Stall"];
+    const sections=["Training","Targets","Skills","Loot","Protection","Activity","Presets","Stall","Loop","Inventory","Quests"];
     const icons=["M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M11 12h2","M4 4h5M4 4v5m16-5h-5m5 0v5M4 20h5m-5 0v-5m16 5h-5m5 0v-5M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0","M14 2 4 14h7l-1 8 10-13h-7z","m3 8 9-5 9 5-9 5zM3 8v9l9 5 9-5V8m-9 5v9","M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5","M2 13h5l3-9 4 16 3-7h5","M4 4h13l3 3v13H4zM8 4v6h8V4M8 20v-6h8v6"];
     icons.push("M3 10l2-6h14l2 6Q19 14 15 11Q12 14 9 11Q5 14 3 10M5 13v7h14v-7M10 20v-5h4v5");
+    icons.push("M3 12a9 9 0 0 1 15-7l3 3m0-5v5h-5M21 12a9 9 0 0 1-15 7l-3-3m0 5v-5h5");
+    icons.push("M8 7V5a4 3 0 0 1 8 0v2M5 7h14l2 14H3zM8 10v2m8-2v2",
+        "M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12l2 2 5-5M8 17h8");
     const icon=i=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';
     async function view(id,helpers){
         if(!Number.isSafeInteger(id)||id<=0)throw Error("Select a character in Account.");
@@ -14,6 +17,8 @@ const roadBot=(()=>{
         const toggle=(k,label)=>`<label class="btCheck"><input type="checkbox" data-b="${k}" ${s[k]?"checked":""}>${label}</label>`;
         const select=(k,label,options)=>`<label>${label}<select data-s="${k}">${Object.entries(options).map(([v,t])=>`<option value="${v}" ${s[k]===v?"selected":""}>${t}</option>`).join("")}</select></label>`;
         const ids=(k,label,hint)=>`<label class="btWide">${label}<input data-list="${k}" type="text" maxlength="1200" placeholder="${hint}" value="${e(s[k].join(", "))}" autocomplete="off"></label>`;
+        const supplyQty=(k,title,max)=>`<label>${title}<input type="number" data-supply="${k}" value="${s.supply[k]}" min="0" max="${max}" required></label>`;
+        const supplySelect=(key,title,options)=>`<label>${title}<select data-supply="${key}">${Object.entries(options).map(([id,name])=>`<option value="${id}" ${String(s.supply[key])===id?"selected":""}>${name}</option>`).join("")}</select></label>`;
         const pane=(i,title,desc,inner)=>`<section data-pane="${i}" ${i?"hidden":""}><h2>${title}</h2><p>${desc}</p><div class="btGrid">${inner}</div></section>`;
         return `<div id="bt" data-character="${id}">
         <header class="spread"><div><small>CHARACTER CONTROLS</small><h1>Botting</h1></div>${btn("My characters","#account")}</header>
@@ -58,6 +63,10 @@ const roadBot=(()=>{
             '<div class="btWide"><h3>Learned skills</h3><div id="btBook" class="btScroll"></div></div>'+
             '<small class="btWide">Use up to 16 learned skill IDs per list. The server checks your gear, mana and cooldowns. No automatic weapon changes.</small><div class="btWide btPreset" id="btPreset"></div>')}
         ${pane(3,"Item pickup","Collect your own drops within the training area. Trade cargo and other characters’ drops are excluded.",
+            '<fieldset class="btRanks btWide"><legend>Pick up these categories</legend>'+
+            Object.entries({alchemy:"Alchemy materials",ammo:"Ammo",equipment:"Equipment",tokens:"Tokens",gold:"Gold",elixirs:"Elixirs",event:"Event items"}).map(([k,v])=>
+                `<label class="btCheck"><input type="checkbox" data-loot="${k}" ${s.skipLoot.includes(k)?"":"checked"}>${v}</label>`).join("")+
+            '</fieldset><small class="btWide">Uncheck a category to skip it, even on the allow list. These filters apply to you and your pickup pet while the hunt runs. Alchemy materials and elixirs are separate.</small>'+
             select("loot","Pickup rule",{all:"My drops",off:"Leave everything",allow:"Only listed items",except:"Skip listed items"})+
             '<small>Pickup uses your hunting radius.</small>'+ids("items","Item IDs for the selected rule","Comma-separated IDs")+toggle("fullStop","Stop when the bag is full"))}
         ${pane(4,"Protection","These thresholds stop the hunt. Set 0 to disable a threshold. Offline potion use is optional.",
@@ -80,6 +89,20 @@ const roadBot=(()=>{
             '<label class="btCheck"><input type="checkbox" id="btDetach">Host offline and disconnect game</label>'+
             '<div class="btWide btScroll" id="btGoods"></div>'+
             '<div class="btWide btControls"><button data-do="stall" disabled>Open stall</button><button class="outline" data-do="close" disabled>Close stall</button></div>')}
+        ${pane(8,"Town supply loop","Online hunts only. When a selected potion or arrow stock reaches 10% or less, use a Return Scroll, visit merchants and repair all gear at the blacksmith.",
+            '<label class="btCheck btWide"><input type="checkbox" data-supply="enabled" '+(s.supply.enabled?"checked":"")+'>Enable automatic shopping and repairs with character gold</label>'+
+            '<small class="btWide">Set desired bag totals. Zero skips that item. Only ordinary gold sales qualify. Merchant availability depends on your return town.</small>'+
+            supplySelect("hp","HP recovery potion",{5:"Small",6:"Medium",7:"Large",8:"X-Large"})+supplyQty("hpQty","HP potions",2000)+
+            supplySelect("mp","MP recovery potion",{12:"Small",13:"Medium",14:"Large",15:"X-Large"})+supplyQty("mpQty","MP potions",2000)+
+            supplySelect("pill","Abnormal State Potion",{40652:"Lower",40653:"Medium",40654:"Higher"})+supplyQty("pillQty","Abnormal State Potions",1000)+
+            supplyQty("arrows","Arrows",10000)+supplyQty("returns","Return scrolls",100)+
+            supplySelect("route","Return to training",{walk:"Walk",horse:"Ride a red horse",reverse:"Use reverse return scroll"})+
+            supplyQty("horses","Red horses for riding",10)+
+            '<small class="btWide">Carry a standard Return Scroll before hunting. Reverse travel consumes a separate scroll from your bag. The loop stops if a route, required supply or merchant is unavailable.</small>')}
+        ${pane(9,"Inventory","Select an item type to sell all eligible stacks at the blacksmith on future town loops. This applies to new pickups too. Save settings, enable Loop and start a new online hunt.",
+            '<div class="btWide"><h3>Sale rules</h3><div id="btRules" class="btControls"></div><p id="btEstimate"></p>'+
+            '<div class="btScroll" id="btStock"></div><small>Equipped, rare, enhanced, bound and quest items are protected. Selected supplies are reserved. Saving rules never sells anything immediately.</small></div>')}
+        ${pane(10,"Active quests","Your in-game journal refreshes while you play. Quests ready to turn in appear first.",'<div class="btWide" id="btJournal"></div>')}
         <footer><span id="btNote" role="status"></span><button class="outline" data-do="reset">Undo edits</button><button data-do="save">Save settings</button></footer>
         </article></div></div>`;
     }
@@ -91,6 +114,7 @@ const roadBot=(()=>{
         const set=(id,v)=>{const node=q("#bt"+id);if(node.textContent!==v)node.textContent=v};
         const button=k=>q('[data-do="'+k+'"]');
         let current=data, original=data.settings, revision=data.revision;
+        let sellIds=new Set(original.sellIds||[]);
         let dirty=false,busy=false,stale=false,failed=false,epoch=0,wasActive=false,last="";
         const note=v=>set("Note",v);
         const pickers={};
@@ -103,6 +127,8 @@ const roadBot=(()=>{
                 const list=field.value.trim().split(/[\s,]+/).filter(Boolean);
                 if(!list.includes(select.value))list.push(select.value);
                 field.value=list.join(", ");select.value="";
+                if(k==="buffSkills")q("[data-b=buffs]").checked=true;
+                if(k==="skills")q("[data-s=attack]").value="custom";
                 field.dispatchEvent(new Event("input",{bubbles:true}));
             });
             field.parentNode.after(select);select.className="btWide";
@@ -143,16 +169,30 @@ const roadBot=(()=>{
                 s[n.dataset.list]=v?v.split(/[\s,]+/).map(Number):[];
             }
             for(const n of all("[data-ref]"))s[n.dataset.ref]=+n.value;
+            s.sellIds=[...sellIds];
+            s.supply={};
+            for(const n of all("[data-supply]")){
+                if(!n.checkValidity()){showTab("8");n.reportValidity();throw Error("Check supply settings.")}
+                const k=n.dataset.supply;
+                s.supply[k]=k==="enabled"?n.checked:k==="route"?n.value:+n.value;
+            }
+            s.skipLoot=all("[data-loot]:not(:checked)").map(n=>n.dataset.loot);
             s.ranks=all("[data-rank]:checked").map(n=>+n.dataset.rank);
             return s;
         }
         function reset(values=original){
+            sellIds=new Set(values.sellIds||[]);
+            for(const n of all("[data-supply]")){
+                const k=n.dataset.supply;
+                if(k==="enabled")n.checked=values.supply.enabled;else n.value=values.supply[k];
+            }
             for(const n of all("[data-ref]"))n.dataset.initial=values[n.dataset.ref]||0;
             for(const n of all("[data-n],[data-s],[data-list]")){
                 const v=values[n.dataset.n||n.dataset.s||n.dataset.list];
                 n.value=Array.isArray(v)?v.join(", "):v;
             }
             for(const n of all("[data-b]"))n.checked=values[n.dataset.b];
+            for(const n of all("[data-loot]"))n.checked=!(values.skipLoot||[]).includes(n.dataset.loot);
             for(const n of all("[data-rank]"))n.checked=values.ranks.includes(+n.dataset.rank);
             dirty=false;note("");render();
         }
@@ -195,7 +235,7 @@ const roadBot=(()=>{
                         localStorage.setItem(presetKey,JSON.stringify(list));refreshPresets(list);note("Preset deleted.");
                     }else{
                         if(dirty&&!confirm("Replace unsaved edits with this preset?"))return;
-                        found.values={imbue:0,speedSkill:0,speedDrug:0,alwaysSpeed:false,devil:false,berserk:false,...found.values};
+                        found.values={sellIds:[],skipLoot:[],supply:{...original.supply,enabled:false},imbue:0,speedSkill:0,speedDrug:0,alwaysSpeed:false,devil:false,berserk:false,...found.values};
                         if(!Object.entries(original).every(([k,v])=>Array.isArray(v)?Array.isArray(found.values[k]):typeof found.values[k]===typeof v))throw Error("This preset is incompatible.");
                         reset(found.values);name.value=found.name;dirty=true;render();showTab("0");
                         note("Review the preset, then save settings.");
@@ -314,6 +354,52 @@ const roadBot=(()=>{
                 n.value=id;
             }
         }
+        let bagStamp="",questStamp="";
+        function journals(s){
+            const journal=q("#btJournal"),quests=s?.quests, stamp=JSON.stringify(quests);
+            if(questStamp!==stamp){
+                questStamp=stamp;
+                const tab=q('[data-tab="10"]');
+                tab.querySelector("small")?.remove();
+                if(quests?.length){
+                    const total=document.createElement("small");
+                    total.textContent=quests.length;
+                    tab.append(total);
+                }
+                journal.innerHTML=!quests?"Enter the world to load quest progress.":!quests.length?"No active quests.":
+                    quests.map(row=>{
+                        const goals=row.goals.map((g,i)=>{
+                            const label=(g.label||"").replace(/<[^>]*>|\(?\s*%[0-9]*[duis]\s*\)?|\\n/g," ").replace(/\s*[:/]?\s*$/,"").trim()||"Objective "+(i+1);
+                            return `<div class="btObjective"><span>${e(label)}</span><strong>${num(g.current)} / ${num(g.needed)}</strong>
+                                <progress max="${Math.max(1,g.needed)}" value="${g.current}" aria-label="${e(label)}"></progress></div>`;
+                        }).join("");
+                        return `<section class="btQuest"><div class="btControls"><strong>${e(row.name)}</strong><small>Lv. ${row.level} · #${row.id}</small>
+                            <b>${row.ready?"Ready to turn in":"In progress"}</b></div>${goals||"<small>See the in-game journal for instructions.</small>"}</section>`;
+                    }).join("");
+            }
+            const rows=s?.bag,ids=[...sellIds],stock=q("#btStock");
+            const supply=k=>+q('[data-supply="'+k+'"]').value;
+            const keep=new Set([+q("[data-ref=speedDrug]").value,supply("arrows")?62:0]);
+            for(const k of ["hp","mp","pill"])if(supply(k+"Qty"))keep.add(supply(k));
+            const fingerprint=JSON.stringify([rows,ids,[...keep],current.saleNames,s?.names,busy,stale]);
+            if(fingerprint===bagStamp)return;
+            bagStamp=fingerprint;
+            const name=id=>itemName(s,id,current.saleNames?.[id]||rows?.find(row=>row.id===id)?.code);
+            const locked=busy||stale?"disabled":"";
+            q("#btRules").innerHTML=ids.length?ids.map(id=>`<button class="outline" type="button" data-forget="${id}" ${locked}>Remove ${e(name(id))} · #${id} ×</button>`).join(""):"No items selected.";
+            let gold=0,stacks=0;
+            stock.innerHTML=!rows?"Enter the world to see bag contents.":!rows.length?"Your bag is empty.":
+                table(["Slot","Item","Qty","Gold each","Sell on loop"],rows.map(row=>{
+                    const protectedBy=row.reason||(keep.has(row.id)?"Reserved supply":!row.unit?"Protected":"");
+                    const selected=!protectedBy&&sellIds.has(row.id);
+                    if(selected){gold+=row.unit*row.count;stacks++}
+                    const title=name(row.id);
+                    return `<tr><td>${row.slot}</td><td>${e(title)}${row.plus?" +"+row.plus:""} <small>#${row.id}</small></td>
+                        <td>${num(row.count)}</td><td>${row.unit?num(row.unit):"—"}</td><td>${protectedBy?e(protectedBy):
+                        `<label class="btCheck"><input type="checkbox" data-sell="${row.id}" ${selected?"checked":""} ${locked} aria-label="Sell ${e(title)} on town loops">Sell</label>`}</td></tr>`;
+                }));
+            set("Estimate",ids.length+" / 100 rules · "+stacks+" eligible stacks · "+num(gold)+" gold in this bag");
+        }
         function shop(s,pending){
             const sale=s?.stall,goods=q("#btGoods"),stock=s?.inventory||[];
             button("stall").disabled=!!(busy||pending||stale||!s?.town||s.active||sale||!stock.length);
@@ -357,7 +443,7 @@ const roadBot=(()=>{
             const pending=s&&s.seq!==r.command;
             const ready=!busy&&!stale&&!dirty&&s&&!active&&!pending&&r.session;
             button("start").disabled=!ready||!!s?.stall||!!s?.town;
-            button("offline").disabled=button("start").disabled||!r.plus;
+            button("offline").disabled=button("start").disabled||!r.plus||original.supply.enabled;
             button("stop").disabled=busy||!r.revision||(!pending&&!active&&!s?.stall&&!failed&&!!s);
             button("save").disabled=busy||stale||!!pending||(!dirty&&!!revision);
             button("reset").disabled=busy||!dirty;
@@ -368,7 +454,7 @@ const roadBot=(()=>{
                 !revision?"Save your settings once to link this character. You can configure it while logged out.":
                 !s?"Enter the world and allow a few seconds for this character to connect.":
                 pending?"Waiting for the game server…":s.stall?"Stall active. Close it here to end sales.":active?(s.offline?"Your character is hunting without a game window. Stop here to log out.":"Hunt running. Move in game or press Stop to end it.")+" Edits apply to the next hunt.":
-                dirty?"Save your changes before starting.":r.plus?"Premium Gold Time PLUS active. Hunt offline disconnects the game window.":"Online hunting available. Hunt offline requires active Premium Gold Time PLUS.");
+                dirty?"Save your changes before starting.":original.supply.enabled?"Online supply loop enabled. Shopping and repairs spend character gold.":r.plus?"Premium Gold Time PLUS active. Hunt offline disconnects the game window.":"Online hunting available. Hunt offline requires active Premium Gold Time PLUS.");
             for(const k of ["HP","MP"]){
                 const max=s?.["max"+k[0]+"p"],v=s?.[k.toLowerCase()];
                 q("#bt"+k).value=max?v*100/max:0;
@@ -382,6 +468,7 @@ const roadBot=(()=>{
             paint(s);
             skills(s);
             shop(s,pending);
+            journals(s);
             set("Preset","Saved in game   ·   Attacks  "+ids(s?.attackIds)+"   /   Buffs  "+ids(s?.buffIds));
             set("Elapsed",s&&(active||s.attempts||s.pickups)?Math.floor(s.elapsed/60)+"m "+s.elapsed%60+"s":"—");
             set("Attacks",num(s?.attempts));set("Loot",num(s?.pickups));
@@ -405,6 +492,7 @@ const roadBot=(()=>{
                 try{stall=order();if(!stall)return}catch(e){note(e.message);return}
             }
             if(op==="reset")return reset();
+            if(op==="start"&&original.supply.enabled&&!confirm("Start with automatic resupply? This spends real character gold for requested supplies and repairs and consumes travel items."+(original.sellIds?.length?"\n\nSell all eligible stacks of these items at the blacksmith on every trip?\n"+original.sellIds.map(id=>(current.saleNames?.[id]||itemName(current.status,id))+" (#"+id+")").join(", "):"")))return;
             if(op==="offline"&&!window.confirm("Disconnect "+data.name+" and keep hunting? The character can die and lose XP. Hunting ends on Stop, session timeout or PLUS expiry."))return;
             busy=true;epoch++;render();
             try{
@@ -425,9 +513,19 @@ const roadBot=(()=>{
                 busy=false;render();
             }
         }
-        root.addEventListener("input",ev=>{if(!ev.target.matches("[data-list],[data-rank],[data-ref],[data-b],[data-n],[data-s]"))return;dirty=true;note("Unsaved changes");render()});
+        root.addEventListener("change",ev=>{
+            const id=+ev.target.dataset.sell;
+            if(!id||busy||stale)return;
+            if(ev.target.checked&&sellIds.size>=100){ev.target.checked=false;note("Remove a rule before adding another.");return}
+            if(ev.target.checked)sellIds.add(id);else sellIds.delete(id);
+            dirty=true;note("Unsaved changes");render();
+        });
+        root.addEventListener("input",ev=>{if(!ev.target.matches("[data-list],[data-rank],[data-loot],[data-ref],[data-supply],[data-b],[data-n],[data-s]"))return;dirty=true;note("Unsaved changes");render()});
         root.addEventListener("click",ev=>{
             const b=ev.target.closest("button");if(!b)return;
+            if(b.dataset.forget&&!busy&&!stale){
+                sellIds.delete(+b.dataset.forget);dirty=true;note("Unsaved changes");render();return;
+            }
             if(b.dataset.scale){zoom=+b.dataset.scale===1?1:Math.max(.5,Math.min(5,zoom*+b.dataset.scale));draw()}
             if(b.dataset.add && !busy){
                 const k=b.dataset.add,id=b.dataset.id;
