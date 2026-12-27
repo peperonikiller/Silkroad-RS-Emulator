@@ -246,7 +246,7 @@ fn alchemy_progress_uses_the_active_manager_duration_from_submission() {
 }
 
 fn inputs(bag: &Inventory, slots: &[u8]) -> Result<Vec<Input>, u16> {
-    if !(2..=10).contains(&slots.len()) {
+    if !(1..=10).contains(&slots.len()) {
         return Err(INVALID);
     }
     let mut items = Vec::with_capacity(slots.len());
@@ -270,7 +270,11 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
     if let Operation::Socket(action) = op {
         return sockets::prepare(draft, action, method, slots);
     }
-    let items = inputs(&draft.inventory, slots)?;
+    // Only Disjoint and Dismantle may omit the reagent slot.
+    if slots.len() < 2 && !matches!((op, method), (Operation::Process, 1) | (Operation::Dismantle, 0)) {
+        return Err(INVALID);
+    }
+    let mut items = inputs(&draft.inventory, slots)?;
     let mut update = Vec::new();
     let reply = match op {
         Operation::Socket(_) => unreachable!(),
@@ -369,11 +373,11 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
                     .count()
             };
             let valid = match (op, method) {
-                (Operation::Process, 1) => count(6) == 1 && count(4) + 1 == items.len(),
+                (Operation::Process, 1) => count(6) <= 1 && count(4) > 0 && count(4) + count(6) == items.len(),
                 (Operation::Process, 2) => count(3) == 1 && count(5) == 4 && items.len() == 5,
                 (Operation::Dismantle, 0) => {
-                    count(6) == 1
-                        && items.len() == 2
+                    count(6) <= 1
+                        && items.len() == count(6) + 1
                         && items
                             .iter()
                             .any(|(_, i)| matches!(i.type_data, ItemTypeData::Equipment { .. }))
@@ -383,11 +387,16 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
             if !valid {
                 return Err(INVALID);
             }
-            let outputs = processing::process(&mut draft.inventory, slots).map_err(|e| match e {
+            let outputs = if method != 2 && count(6) == 0 {
+                processing::automatic_rondo(&mut draft.inventory, &mut items, crate::world::WorldData::items())
+            } else {
+                processing::process(&mut draft.inventory, slots)
+            }
+            .map_err(|e| match e {
                 processing::ProcessError::Full => FULL,
                 processing::ProcessError::Invalid => INVALID,
             })?;
-            update.extend_from_slice(slots);
+            update.extend(items.iter().map(|(slot, _)| u8::from(*slot)));
             for &raw in &outputs {
                 if !update.contains(&raw) {
                     update.push(raw);
