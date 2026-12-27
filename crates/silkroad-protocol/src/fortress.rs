@@ -1,6 +1,7 @@
 //! Fortresses in iSRO 1.696: the list of owners, returning to the own fortress,
 //! the tax window, the application for the war and its news. docs/systems/fortress-war.md has every other layout.
 //! Each layout names the client function that writes or reads it.
+use crate::guild_events::HistoryRow;
 use bytes::BytesMut;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
@@ -86,7 +87,7 @@ pub enum Manage {
         text: String,
     },
     #[silkroad(value = 0x1b)]
-    Blessings { fortress: u32 },
+    Spending { fortress: u32 },
     #[silkroad(value = 0x1c)]
     Bless { fortress: u32, buff: u32 },
     #[silkroad(value = 0x1d)]
@@ -110,7 +111,7 @@ impl Manage {
             Self::Gate { .. } => 0x15,
             Self::Introduction { .. } => 0x19,
             Self::SetIntroduction { .. } => 0x1a,
-            Self::Blessings { .. } => 0x1b,
+            Self::Spending { .. } => 0x1b,
             Self::Bless { .. } => 0x1c,
             Self::Cave { .. } => 0x1d,
             Self::OpenCave { .. } => 0x1e,
@@ -132,7 +133,7 @@ impl Manage {
             | Self::Gate { fortress, .. }
             | Self::Introduction { fortress }
             | Self::SetIntroduction { fortress, .. }
-            | Self::Blessings { fortress }
+            | Self::Spending { fortress }
             | Self::Bless { fortress, .. }
             | Self::Cave { fortress }
             | Self::OpenCave { fortress } => fortress,
@@ -180,6 +181,8 @@ pub enum ManageReply {
     Gate { fortress: u32, structure: u32, state: u16 },
     Introduction { fortress: u32, text: String },
     IntroductionSaved,
+    /// Spent guild points. Each row is read like those of B501 (00DA4DB3).
+    Spending(Vec<HistoryRow>),
     Refused { kind: u8, error: u16 },
 }
 
@@ -205,6 +208,7 @@ impl ByteSize for ManageReply {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.byte_size()
             },
             Self::IntroductionSaved => 0,
+            Self::Spending(rows) => 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>(),
         }
     }
 }
@@ -264,6 +268,10 @@ impl Serialize for ManageReply {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.write_to(writer, ctx)
             },
             Self::IntroductionSaved => [0x1au8, 1].write_to(writer, ctx),
+            Self::Spending(rows) => {
+                [0x1bu8, 1, rows.len() as u8].write_to(writer, ctx)?;
+                rows.iter().try_for_each(|row| row.write_to(writer, ctx))
+            },
             Self::Refused { kind, error } => {
                 [*kind, 2].write_to(writer, ctx)?;
                 error.write_to(writer, ctx)
@@ -502,6 +510,11 @@ mod tests {
         assert_eq!(wire(&ManageReply::Employed { mask: 0 }), [3, 1, 0]);
         let text = ManageReply::Introduction { fortress: 1, text: "h\u{e9}".into() };
         assert_eq!(wire(&text), [0x19, 1, 1, 0, 0, 0, 2, 0, b'h', 0, 0xe9, 0]);
+        // 00DA4DB3 to 00DA4E1D
+        let row = HistoryRow { time: 3, name: "Ab".into(), points: 500, kind: 6 };
+        let spent = [0x1b, 1, 1, 3, 0, 0, 0, 0, 0, 0, 0, 2, 0, b'A', b'b', 0xf4, 1, 0, 0, 6];
+        assert_eq!(wire(&ManageReply::Spending(vec![row])), spent);
+        assert_eq!(wire(&ManageReply::Spending(vec![])), [0x1b, 1, 0]);
         assert_eq!(wire(&ManageReply::IntroductionSaved), [0x1a, 1]);
         assert_eq!(wire(&ManageReply::Refused { kind: 4, error: codes::NOT_MASTER }), [4, 2, 0x07, 0x28]);
     }

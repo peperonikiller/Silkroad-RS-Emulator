@@ -606,6 +606,7 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
     for migration in [
         include_str!("../../../../migrations/20261219000001_local_guild.sql"),
         include_str!("../../../../migrations/20261227000011_guild_unions.sql"),
+        include_str!("../../../../migrations/20261227000016_guild_history.sql"),
         include_str!("../../../../migrations/20261229000026_fortress.sql"),
         "ALTER TABLE local_guild ADD COLUMN level smallint NOT NULL DEFAULT 1;",
         include_str!("../../../../migrations/20261231030000_fortress_war.sql"),
@@ -658,6 +659,12 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
 
     assert_eq!(store::apply(&mut tx, 1, 1, 1, &Order::Rate(15)).await?, Settled::Rate(15));
     assert_eq!(store::apply(&mut tx, 1, 1, 1, &Order::Rate(15)).await?, Settled::Refused(codes::SAME_RATE));
+    sqlx::raw_sql("INSERT INTO local_guild_spending (guild_id, name, points, kind) VALUES (1, 'Player1', 500, 6), (2, 'P', 9, 5)")
+        .execute(&mut *tx)
+        .await?;
+    let Settled::Spending(spent) = store::apply(&mut tx, 1, 1, 1, &Order::Spending).await? else { panic!("no rows") };
+    assert_eq!(spent.iter().map(|row| (row.name.as_str(), row.points, row.kind)).collect::<Vec<_>>(), [("Player1", 500, 6)]);
+    assert_eq!(store::apply(&mut tx, 1, 1, 2, &Order::Spending).await?, denied);
     let text = Order::Introduction(Some("Hi".into()));
     assert_eq!(store::apply(&mut tx, 1, 1, 1, &text).await?, Settled::IntroductionSaved("Hi".into()));
     let read = store::apply(&mut tx, 1, 1, 1, &Order::Introduction(None)).await?;

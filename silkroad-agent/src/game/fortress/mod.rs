@@ -531,6 +531,7 @@ fn settle(
                 ManageReply::IntroductionSaved
             },
             Settled::Levied(amount) => ManageReply::Levied { amount },
+            Settled::Spending(rows) => ManageReply::Spending(rows),
             Settled::Enrolled { applicant, .. } => {
                 let side = applicant.side;
                 fortresses.reading = None;
@@ -578,6 +579,7 @@ fn settle(
 fn order(action: &Manage, gold: u64, account: i32, awaits_war: bool) -> Result<Order, u16> {
     match action {
         Manage::Tax { .. } => Ok(Order::Look),
+        Manage::Spending { .. } => Ok(Order::Spending),
         Manage::SetRate { rate, .. } if (0..=MAX_RATE).contains(rate) => Ok(Order::Rate(*rate as u8)),
         Manage::SetRate { .. } => Err(codes::RATE_NOT_ALLOWED),
         Manage::Levy { amount, .. } if *amount > 0 => Ok(Order::Levy { amount: *amount, gold, account }),
