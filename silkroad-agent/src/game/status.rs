@@ -419,6 +419,7 @@ pub(crate) fn tick_status_and_buffs(
             Option<&Invincible>,
             Has<PerformingSkill>,
             Has<Recovery>,
+            Has<super::instance::Warded>,
         ),
         Without<Dead>,
     >,
@@ -441,10 +442,21 @@ pub(crate) fn tick_status_and_buffs(
         invincible,
         is_performing_skill,
         recovering,
+        warded,
     ) in query.iter_mut()
     {
         if health.is_dead() {
             continue;
+        }
+
+        // Nothing holds on to it, wherever it came from. Step 4 tells the clients.
+        if warded {
+            for token in status.end_curses_from(|_| true) {
+                collector.send_update(Update::update_all(entity, SingleBuffRemoved { count: 1, token }));
+            }
+            status.bad_status.clear_all();
+            status.player_sources.clear();
+            status.trap = None;
         }
 
         // 1. Tick timed skill buffs & imbues
