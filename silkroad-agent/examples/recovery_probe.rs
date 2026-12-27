@@ -995,7 +995,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         receive::<CharacterFinished>(&mut reader).await;
         verify_attendance(&mut reader, &mut writer, true).await?;
         let events = &spawn.attendance_events;
-        assert_eq!(events.iter().map(|m| m.required_days).collect::<Vec<_>>(), [1, 3, 5, 7, 14]);
+        assert_eq!(events.iter().map(|m| m.required_days).collect::<Vec<_>>(), [1, 3, 5, 7, 14, 21, 28]);
         let gift = events[0].id;
         writer.write_packet(AttendanceRequest::Rewards).await?;
         assert!(matches!(receive::<AttendanceResponse>(&mut reader).await,
@@ -1005,7 +1005,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             panic!("Missing day-one gift list");
         };
         assert_eq!(gifts.len(), 1);
-        assert!(gifts[0].name.starts_with("ITEM_MALL_") && gifts[0].value > 0);
+        assert!(gifts[0].name == "ITEM_MALL_MOVE_SPEED_UP_100" && gifts[0].value == 5);
         for expected in [1, 3] {
             writer.write_packet(AttendanceRequest::ClaimGift { gift, selection: 1 }).await?;
             assert!(matches!(receive::<AttendanceResponse>(&mut reader).await,

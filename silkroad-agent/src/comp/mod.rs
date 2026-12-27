@@ -76,7 +76,7 @@ impl Health {
     pub fn upgrade(&mut self, new_max: u32) {
         let diff = i64::from(new_max) - i64::from(self.current_health);
         self.max_health = new_max;
-        self.increase_max(new_max);
+        self.current_health = new_max;
         self.add_change(diff as i32)
     }
 

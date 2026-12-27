@@ -27,7 +27,8 @@ pub struct PartyKickRequest {
 
 /// Reader 00D9D790, "Item [%s %d pieces]is distributed to [%s]." The width of
 /// the amount depends on the item. The client stops at an assertion when a
-/// single item does not say 1 (00D9D948). Gold (u32) is not sent.
+/// single item does not say 1 (00D9D948). For gold it prints
+/// "[%d]gold is distributed to [%s]." (00D9D876).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Packet)]
 #[packet(opcode = 0x3068)]
 pub struct PartyLoot {
@@ -42,6 +43,7 @@ pub enum LootAmount {
     /// Second type number 3 (006E3060).
     Stack(u16),
     Single,
+    Gold(u32),
 }
 
 impl ByteSize for PartyLoot {
@@ -49,6 +51,7 @@ impl ByteSize for PartyLoot {
         8 + match self.amount {
             LootAmount::Stack(_) => 2,
             LootAmount::Single => 1,
+            LootAmount::Gold(_) => 4,
         }
     }
 }
@@ -60,6 +63,7 @@ impl Serialize for PartyLoot {
         match self.amount {
             LootAmount::Stack(count) => count.write_to(writer, ctx),
             LootAmount::Single => 1u8.write_to(writer, ctx),
+            LootAmount::Gold(amount) => amount.write_to(writer, ctx),
         }
     }
 }
@@ -71,10 +75,14 @@ impl Deserialize for PartyLoot {
         ctx: &SerdeContext,
     ) -> Result<Self, SerializationError> {
         let (member, item) = (u32::read_from(reader, ctx)?, u32::read_from(reader, ctx)?);
-        let low = u8::read_from(reader, ctx)?;
-        let amount = match u8::read_from(reader, ctx) {
-            Ok(high) => LootAmount::Stack(u16::from_le_bytes([low, high])),
-            Err(_) => LootAmount::Single,
+        let mut rest = Vec::new();
+        while let Ok(byte) = u8::read_from(reader, ctx) {
+            rest.push(byte);
+        }
+        let amount = match rest[..] {
+            [a, b, c, d] => LootAmount::Gold(u32::from_le_bytes([a, b, c, d])),
+            [low, high] => LootAmount::Stack(u16::from_le_bytes([low, high])),
+            _ => LootAmount::Single,
         };
         Ok(Self { member, item, amount })
     }
@@ -402,7 +410,11 @@ mod tests {
 
     #[test]
     fn the_width_of_shared_loot_depends_on_the_item() {
-        for (amount, tail) in [(LootAmount::Stack(300), &[0x2c, 1][..]), (LootAmount::Single, &[1])] {
+        for (amount, tail) in [
+            (LootAmount::Stack(300), &[0x2c, 1][..]),
+            (LootAmount::Single, &[1]),
+            (LootAmount::Gold(70_000), &[0x70, 0x11, 1, 0]),
+        ] {
             let loot = PartyLoot { member: 7, item: 24639, amount };
             let mut wire = bytes::BytesMut::new();
             loot.write_to(&mut wire, &SerdeContext::default()).unwrap();

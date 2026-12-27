@@ -34,6 +34,8 @@ static CATALOG: OnceLock<Catalog> = OnceLock::new();
 struct Catalog {
     machine: u32,
     sets: [u32; 4],
+    // 7118 sends the sixth column of GachaItemSet, scoped to the card tier.
+    selections: HashMap<(u32, u32), u32>,
     targets: HashMap<(u32, u32), Prize>,
     consolation: HashMap<u32, Vec<u32>>,
 }
@@ -59,6 +61,7 @@ impl Catalog {
         if mappings.next().is_some() {
             return None;
         }
+        let mut selections = HashMap::new();
         let mut targets = HashMap::new();
         let mut consolation: HashMap<u32, Vec<u32>> = HashMap::new();
         for line in table.lines().filter(|s| s.starts_with("1\t")) {
@@ -71,7 +74,12 @@ impl Catalog {
                 return None;
             }
             match (index % 2, *cols.get(4)?) {
-                (0, "1") => (),
+                (0, "1") => {
+                    let selection = cols.get(5)?.parse().ok()?;
+                    if selection == 0 || selections.insert((set, selection), id).is_some() {
+                        return None;
+                    }
+                }
                 (1, "3") => consolation.entry(set).or_default().push(id),
                 _ => return None,
             }
@@ -112,6 +120,7 @@ impl Catalog {
         Some(Self {
             machine,
             sets,
+            selections,
             targets,
             consolation,
         })
@@ -161,7 +170,7 @@ impl Catalog {
             _ => return None,
         };
         let mut set = self.sets[index];
-        let mut id = req.target_item_ref_id;
+        let mut id = *self.selections.get(&(set, req.selection_id))?;
         let selected = self.targets.get(&(set, id))?;
         if level < selected.level {
             return None;
@@ -181,8 +190,8 @@ impl Catalog {
             self.prize(items, set, id)?;
         }
         let mut coupon = unit(items, if win { RED } else { GREEN })?;
-        // The expendable wire representation contains only quantity. The existing
-        // per-item variance column persists this private receipt atomically.
+        // Keep the set private. The client needs the reward ID and quantity
+        // both on pickup and when the bag is sent again on login.
         coupon.variance = Some((u64::from(set) << 32) | u64::from(id));
         replace(draft, req.card_slot, coupon)?;
         Some(Reply::Play(win))
@@ -214,6 +223,12 @@ impl Catalog {
         }
         None
     }
+}
+
+pub(super) fn coupon_prize_id(item: &Item) -> Option<u32> {
+    let receipt = item.variance?;
+    let (set, id) = ((receipt >> 32) as u32, receipt as u32);
+    CATALOG.get()?.targets.contains_key(&(set, id)).then_some(id)
 }
 
 fn unit(items: Items, id: u32) -> Option<Item> {
@@ -268,6 +283,7 @@ pub(in crate::game) enum Reply {
 }
 impl Reply {
     pub(in crate::game) fn send(&self, client: &Client, ok: bool) {
+        tracing::info!(play = matches!(self, Self::Play(_)), ok, "Magic POP reply");
         match self {
             Self::Play(win) => client.send(if ok {
                 MagicPopPlayResponse::Success {
@@ -310,10 +326,21 @@ pub(crate) fn handle_magic_pop_play(
         let Ok((client, player, here, mut bag, gold, health, level, occupied)) = players.get_mut(entity) else {
             continue;
         };
+        let mut reason = "catalog unavailable";
         let plan = (|| {
             let catalog = CATALOG.get()?;
+            reason = "machine not found";
             let (npc, place, model) = npcs.get(lookup.get_entity_for_id(id)?).ok()?;
-            if bag.busy() || !free(player, health, occupied) || !(here.gap_to(place) < MAX_TARGET_DISTANCE) {
+            reason = "inventory busy";
+            if bag.busy() {
+                return None;
+            }
+            reason = "player busy";
+            if !free(player, health, occupied) {
+                return None;
+            }
+            reason = "out of range";
+            if !(here.gap_to(place) < MAX_TARGET_DISTANCE) {
                 return None;
             }
             let mut draft = Draft::new(&bag, *gold);
@@ -323,9 +350,11 @@ pub(crate) fn handle_magic_pop_play(
                 } else {
                     NPC_MENU_BIT_GACHA_PRE
                 };
+                reason = "machine or menu";
                 if model.ref_id != catalog.machine || npc.option_mask & (1 << bit) == 0 {
                     return None;
                 }
+                reason = "slot, card or prize";
                 let mut rng = rand::rng();
                 catalog.play(
                     &mut draft,
@@ -344,8 +373,28 @@ pub(crate) fn handle_magic_pop_play(
             Some((draft, reply))
         })();
         if let Some((draft, reply)) = plan {
+            tracing::info!(play = play.is_some(), "Magic POP submitting inventory change");
             store.submit(entity, player, &mut bag, draft, Receipt::MagicPop(reply), client);
-        } else if play.is_some() {
+        } else if let Some(req) = play {
+            let card = bag
+                .slot_from_raw(req.card_slot)
+                .ok()
+                .and_then(|slot| bag.get_item_at(slot))
+                .map(|v| v.reference.common.ref_id);
+            let target_known = CATALOG.get().is_some_and(|cat| {
+                let set = cat.sets[if req.card_kind == 0 { 0 } else { 2 }];
+                cat.selections.contains_key(&(set, req.selection_id))
+            });
+            tracing::info!(
+                reason,
+                machine = id,
+                target = req.selection_id,
+                target_known,
+                slot = req.card_slot,
+                tier = req.card_kind,
+                ?card,
+                "Magic POP play declined"
+            );
             Reply::Play(false).send(client, false)
         } else {
             Reply::Exchange.send(client, false)
@@ -368,6 +417,10 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
     .unwrap();
     load(&media).unwrap();
     let items = crate::world::packed_test_items();
+    silkroad_protocol::spawn::register_ref_id(items.iter().filter_map(|def| {
+        let kind = silkroad_definitions::type_id::ObjectType::from_type_id(&def.common.type_id)?;
+        Some((def.common.ref_id, kind))
+    }).collect());
     crate::game::alchemy::stones::load_test_catalog();
     let catalog = CATALOG.get().unwrap();
     assert_eq!(catalog.targets.len(), 7816);
@@ -387,20 +440,35 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
         assert_eq!(flag.magic[0] >> 32, points);
         assert_eq!(flag.magic[1] >> 32, points);
     }
-    for (card, tier) in [(9238, 0), (35511, 0), (42441, 1), (42684, 2)] {
-        let (set, id) = if tier == 0 { (1, 25833) } else { (3, 4014) };
+    assert_eq!(catalog.selections.len(), 7792);
+    // 4014 is both an item and a different selection. Never fall back to a raw item ID.
+    assert_eq!(catalog.selections.get(&(3, 4014)), Some(&4092));
+    for (card, tier, selection_id, id) in [
+        (9238, 0, 1, 25833),
+        (35511, 0, 1, 25833),
+        (42441, 1, 3918, 4014),
+        (42684, 2, 3918, 4014),
+        (35511, 0, 3841, 10144),
+        (35511, 0, 3842, 10145),
+        (35511, 0, 3845, 41740),
+        (35511, 0, 3846, 41741),
+        (35511, 0, 3847, 41742),
+        (42441, 1, 8712, 10144),
+    ] {
+        let set = if tier == 0 { 1 } else { 3 };
         let weight = catalog.targets[&(set, id)].weight;
         for (roll, win) in [(weight - 1, true), (weight, false)] {
-            let mut bag = PlayerInventory::for_test(18);
-            let slot = bag.slot_from_raw(17).unwrap();
+            let mut bag = PlayerInventory::for_test(49);
+            let raw = if card == 35511 { 47 + u8::from(win) } else { 17 };
+            let slot = bag.slot_from_raw(raw).unwrap();
             bag.put_item_at(slot, unit(items, card).unwrap()).unwrap();
             sqlx::query("DELETE FROM character_items").execute(&pool).await?;
             crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
             let mut draft = Draft::new(&bag, GoldPouch::new(0));
             let req = MagicPopPlayRequest {
                 npc_unique_id: 1,
-                target_item_ref_id: id,
-                card_slot: 17,
+                selection_id,
+                card_slot: raw,
                 card_kind: tier,
             };
             assert!(catalog
@@ -418,7 +486,7 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
                     &mut draft,
                     items,
                     &MagicPopPlayRequest {
-                        target_item_ref_id: 9238,
+                        selection_id: if tier == 0 { 8712 } else { 3847 },
                         ..req
                     },
                     110,
@@ -436,12 +504,16 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
             assert!(catalog.play(&mut draft, items, &req, 110, 0, 0).is_none());
             checkout::persist_test_draft(&pool, &bag, &mut draft).await?;
             let (stored, receipt): (i32, i64) =
-                sqlx::query_as("SELECT item_obj_id,variance FROM character_items WHERE slot=17")
+                sqlx::query_as("SELECT item_obj_id,variance FROM character_items WHERE slot=$1")
+                    .bind(i16::from(raw))
                     .fetch_one(&pool)
                     .await?;
-            let mut bag = PlayerInventory::for_test(18);
+            let mut bag = PlayerInventory::for_test(49);
             let mut coupon = unit(items, stored as u32).unwrap();
             coupon.variance = Some(receipt as u64);
+            let content = crate::game::chest::build_item_content_data(&coupon);
+            let result = content.magic_pop_prize.expect("a reloaded coupon needs both prize fields");
+            assert_eq!((result.item_id, result.quantity), (expected, 1));
             bag.set_item(slot, coupon).unwrap();
             let mut draft = Draft::new(&bag, GoldPouch::new(0));
             assert!(catalog.redeem(&mut draft, items).is_some());

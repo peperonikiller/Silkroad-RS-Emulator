@@ -1,6 +1,8 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
+    println!("cargo:rerun-if-changed=../launcher-patcher/patch-dialog.rc");
+    println!("cargo:rerun-if-changed=../launcher-patcher/skin/RR.ico");
     println!("cargo:rerun-if-changed=launcher.rc");
     println!("cargo:rerun-if-changed=launcher.manifest");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("launcher.res");

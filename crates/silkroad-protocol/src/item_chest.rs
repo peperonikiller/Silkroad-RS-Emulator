@@ -86,12 +86,16 @@ pub struct ItemChestPushUpdate {
     pub entries: Vec<ItemChestEntry>,
 }
 
-/// `C->S 0x7558`: Claims an item from the HUD Item Chest into the character's inventory.
-/// Byte-verified against `sro_client.exe` v1.696 (`0x00D471F0`).
+/// `C->S 0x7558`: Take All sends a zero serial (1.696, 00E98C79).
+/// Take sends the selected row's serial (00E98D3C). Both use 00D471E0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x7558)]
 pub struct ItemChestClaimRequest {
     pub serial_id: u64,
+}
+
+impl ItemChestClaimRequest {
+    pub const TAKE_ALL: Self = Self { serial_id: 0 };
 }
 
 /// Inventory slot + item payload delivered in `0xB558`.
@@ -337,6 +341,11 @@ mod tests {
         buf.clear();
         ItemChestClaimRequest { serial_id: 42 }.write_to(&mut buf, &ctx).unwrap();
         assert_eq!(&buf[..], &42u64.to_le_bytes());
+
+        buf.clear();
+        ItemChestClaimRequest::TAKE_ALL.write_to(&mut buf, &ctx).unwrap();
+        assert_eq!(&buf[..], &[0; 8]);
+        assert_eq!(ItemChestClaimRequest::read_from(&mut &buf[..], &ctx).unwrap(), ItemChestClaimRequest::TAKE_ALL);
 
         buf.clear();
         ItemChestHistoryRequest { page: 3 }.write_to(&mut buf, &ctx).unwrap();

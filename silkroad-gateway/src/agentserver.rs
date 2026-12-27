@@ -117,6 +117,7 @@ impl AgentServer {
 
 #[derive(Clone)]
 pub(crate) struct AgentServerManager {
+    local_handoff: bool,
     farms: Vec<Farm>,
     servers: Arc<RwLock<Vec<AgentServer>>>,
 }
@@ -192,7 +193,11 @@ impl AgentServerManager {
             }
         });
 
-        AgentServerManager { servers, farms }
+        AgentServerManager { servers, farms, local_handoff: false }
+    }
+
+    pub(crate) fn use_local_handoff(&mut self) {
+        self.local_handoff = true;
     }
 
     async fn request_server_status(server: &AgentServer) -> Result<ServerStatusReport, reqwest::Error> {
@@ -211,7 +216,7 @@ impl AgentServerManager {
         servers
             .iter()
             .find(|server| server.id == server_id)
-            .map(|server| server.address)
+            .and_then(|server| handoff(server.address, &server.rpc_address, self.local_handoff))
     }
 
     pub(crate) async fn reserve(
@@ -243,4 +248,21 @@ impl AgentServerManager {
     pub(crate) fn farms(&self) -> &Vec<Farm> {
         &self.farms
     }
+}
+
+fn handoff(advertised: SocketAddr, rpc: &str, local: bool) -> Option<SocketAddr> {
+    if !local {
+        return Some(advertised);
+    }
+    rpc.parse::<SocketAddr>().ok().filter(|addr| addr.ip().is_loopback())?;
+    Some(SocketAddr::from(([127, 0, 0, 1], advertised.port())))
+}
+
+#[test]
+fn only_the_dedicated_listener_hands_off_to_a_local_agent() {
+    let public = SocketAddr::from(([192, 0, 2, 10], 15780));
+    let local = SocketAddr::from(([127, 0, 0, 1], 15780));
+    assert_eq!(handoff(public, "127.0.0.1:15337", false), Some(public));
+    assert_eq!(handoff(public, "127.0.0.1:15337", true), Some(local));
+    assert_eq!(handoff(public, "192.0.2.10:15337", true), None);
 }

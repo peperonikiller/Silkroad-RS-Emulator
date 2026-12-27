@@ -35,7 +35,6 @@ use rand::RngExt;
 use silkroad_data::npc_pos::NpcPosition;
 use silkroad_data::DataEntry;
 use silkroad_data::quest::{QuestCategory, QuestDefinition};
-use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{ObjectConsumable, ObjectItem, ObjectType};
 use silkroad_game_base::{Inventory, Item, ItemTypeData, LocalPosition, MainInventorySlot, Race, SpawningState, Stats};
 use silkroad_protocol::companions::BagItemUpdate;
@@ -1808,20 +1807,6 @@ pub(crate) fn pickup(
     }
 }
 
-/// Champions, giants and party monsters do not count. A boss does: its own
-/// character row makes it one, so a quest that names it means the boss. The same
-/// goes for the elites of the Pharaoh's Tomb, the soldiers of the Test Arena, which are champions,
-/// and the giant that a bell wakes.
-fn counts_for_quests(monster: &Monster, ref_id: u32) -> bool {
-    let kind = monster.rarity.kind();
-    let by_itself = || WorldData::character_rarity(ref_id).is_some_and(|rarity| rarity.kind() == kind);
-    !monster.rarity.is_party()
-        && match kind {
-            EntityRarityType::Normal | EntityRarityType::Unique | EntityRarityType::Unique2 => true,
-            _ => by_itself(),
-        }
-}
-
 /// The last member of a party that got an item of a quest, by party, quest and
 /// objective.
 type QuestTurns = std::collections::HashMap<(u32, u32, usize), Entity>;
@@ -1845,7 +1830,7 @@ fn next_in_turn(members: &[Entity], needy: &[Entity], last: Option<Entity>) -> O
 
 pub(crate) fn credit_kills(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&Monster, &GameEntity, &Position)>,
+    monsters: Query<(&GameEntity, &Position), With<Monster>>,
     mut players: Query<
         (&Player, &GameEntity, &QuestJournal, &mut QuestSession, &Position, &Health),
         Without<Recovery>,
@@ -1858,13 +1843,13 @@ pub(crate) fn credit_kills(
 ) {
     for death in deaths.read() {
         let Some(killer) = death.killer else { continue };
-        let Ok((monster, identity, position)) = monsters.get(death.died.0) else {
+        let Ok((identity, position)) = monsters.get(death.died.0) else {
             continue;
         };
         let Ok((_, actor, _, _, stands, _)) = players.get(killer.0) else {
             continue;
         };
-        if *actor != killer.1 || *identity != death.died.1 || !counts_for_quests(monster, identity.ref_id) {
+        if *actor != killer.1 || *identity != death.died.1 {
             continue;
         }
         let (party, members) = hunting_party(&parties, killer.0, |member| {
@@ -2177,7 +2162,7 @@ pub(crate) fn refresh_hunt_guidance(
         ),
         Without<Recovery>,
     >,
-    monsters: Query<(&Monster, &Health, &Position, &GameEntity)>,
+    monsters: Query<(&Health, &Position, &GameEntity), With<Monster>>,
     rules: Res<StarterQuests>,
 ) {
     let today = quest_day();
@@ -2206,11 +2191,9 @@ pub(crate) fn refresh_hunt_guidance(
                             if !matches {
                                 return None;
                             }
-                            let (monster, health, target, identity) = monsters.get(reference.0).ok()?;
-                            (*identity == reference.1
-                                && !health.is_dead()
-                                && counts_for_quests(monster, identity.ref_id))
-                            .then_some((identity.unique_id, position.distance_to(target)))
+                            let (health, target, identity) = monsters.get(reference.0).ok()?;
+                            (*identity == reference.1 && !health.is_dead())
+                                .then_some((identity.unique_id, position.distance_to(target)))
                         })
                         .min_by(|a, b| {
                             (Some(a.0) != previous)

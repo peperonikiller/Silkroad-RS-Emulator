@@ -90,7 +90,7 @@ fn alert(h: HWND, s: &str) {
         MessageBoxW(
             h,
             wide(s).as_ptr(),
-            wide("Rusty Multi-client").as_ptr(),
+            wide("RustyRoad Launcher").as_ptr(),
             MB_OK | MB_ICONWARNING,
         );
     }
@@ -127,6 +127,7 @@ unsafe fn select(h: HWND, index: usize) {
     let (addr, port) = match index {
         0 => (PUBLIC, GATEWAY),
         1 => (LOCAL, GATEWAY),
+        3 => (LOCAL, 15778),
         _ if saved.host != PUBLIC && saved.host != LOCAL || saved.port != GATEWAY => {
             (saved.host.as_str(), saved.port)
         }
@@ -143,6 +144,7 @@ unsafe fn init(h: HWND) {
     let index = match saved.host.as_str() {
         PUBLIC if saved.port == GATEWAY => 0,
         LOCAL if saved.port == GATEWAY => 1,
+        LOCAL if saved.port == 15778 => 3,
         _ => 2,
     };
     SendDlgItemMessageW(h, 100, CB_SETCURSEL, index, 0);
@@ -155,19 +157,24 @@ unsafe fn init(h: HWND) {
 unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, _l: LPARAM) -> isize {
     match msg {
         WM_INITDIALOG => {
+            let icon = LoadIconW(GetModuleHandleW(std::ptr::null()), 1usize as *const u16);
+            for size in [ICON_SMALL, ICON_BIG] {
+                SendMessageW(h, WM_SETICON, size as usize, icon as isize);
+            }
             let root = folder();
             SetWindowTextW(
                 h,
                 wide(format!(
-                    "Rusty Multi-client   |   {}",
+                    "RustyRoad Launcher   |   {}",
                     root.file_name().unwrap_or_default().to_string_lossy()
                 ))
                 .as_ptr(),
             );
             for label in [
-                "Pep Media    /    Rusty",
+                "RustyRoad    /    Public server",
                 "Local server    /    This computer",
                 "Custom server",
+                "Local test bridge    /    127.0.0.1:15778",
             ] {
                 SendDlgItemMessageW(h, 100, CB_ADDSTRING, 0, wide(label).as_ptr() as isize);
             }
@@ -196,6 +203,22 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, _l: LPARAM) -> is
                 select(h, SendDlgItemMessageW(h, 100, CB_GETCURSEL, 0, 0) as usize);
             } else if id == IDCANCEL {
                 EndDialog(h, 0);
+            } else if id == 105 {
+                match rusty_launcher_patcher::setup(h) {
+                    -1 => alert(h, "Could not open launcher setup."),
+                    1 => {
+                        SendDlgItemMessageW(h, 100, CB_SETCURSEL, 2, 0);
+                        for field in [101, 102] {
+                            EnableWindow(GetDlgItem(h, field), 1);
+                        }
+                        set(h, 103, "Open Silkroad.exe to update before using Play.");
+                    }
+                    104 => {
+                        init(h);
+                        set(h, 103, "Launcher restored. Check your server before playing.");
+                    }
+                    _ => {}
+                }
             } else if id == IDOK || id == 104 {
                 let target = if id == IDOK {
                     match Target::parse(&get(h, 101), &get(h, 102)) {
@@ -209,7 +232,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, _l: LPARAM) -> is
                     None
                 };
                 SetWindowLongPtrW(h, GWLP_USERDATA, 1);
-                for item in [100, 101, 102, 104, IDOK, IDCANCEL] {
+                for item in [100, 101, 102, 104, 105, IDOK, IDCANCEL] {
                     EnableWindow(GetDlgItem(h, item), 0);
                 }
                 set(
@@ -228,7 +251,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, _l: LPARAM) -> is
                             MessageBoxW(
                                 handle as HWND,
                                 wide(message).as_ptr(),
-                                wide("Rusty Multi-client").as_ptr(),
+                                wide("RustyRoad Launcher").as_ptr(),
                                 MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
                             ) == IDYES
                         })?;
@@ -253,7 +276,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: WPARAM, _l: LPARAM) -> is
             };
             SetWindowLongPtrW(h, GWLP_USERDATA, 0);
 
-            for id in [100, IDOK, IDCANCEL] {
+            for id in [100, 105, IDOK, IDCANCEL] {
                 EnableWindow(GetDlgItem(h, id), 1);
             }
             match result {
@@ -298,7 +321,7 @@ fn main() {
     if !root.join("sro_client.exe").is_file() || !root.join("Media.pk2").is_file() {
         alert(
             null_mut(),
-            "Place Rusty Multi-client beside sro_client.exe and Media.pk2 first.",
+            "Place RustyRoad Launcher beside sro_client.exe and Media.pk2 first.",
         );
         return;
     }
@@ -314,5 +337,24 @@ fn main() {
             alert(null_mut(), "Could not open the server selection window.");
         }
         HANDOFF.with(|hold| hold.borrow_mut().clear());
+    }
+}
+
+#[test]
+fn both_windows_ship_and_the_test_profile_uses_the_private_port() {
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        let main = CreateDialogParamW(module, 101usize as *const u16, null_mut(), Some(dialog), 0);
+        assert!(!main.is_null());
+        assert!(!GetDlgItem(main, 105).is_null());
+        select(main, 3);
+        assert_eq!((get(main, 101), get(main, 102)), (LOCAL.into(), "15778".into()));
+        let setup = CreateDialogParamW(module, 102usize as *const u16, main, None, 0);
+        assert!(!setup.is_null());
+        for field in [101, 102, 103, 104, IDOK, IDCANCEL] {
+            assert!(!GetDlgItem(setup, field).is_null());
+        }
+        DestroyWindow(setup);
+        DestroyWindow(main);
     }
 }

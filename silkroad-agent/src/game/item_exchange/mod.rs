@@ -24,9 +24,13 @@ use silkroad_data::{DataEntry, DataMap};
 use silkroad_definitions::TypeId;
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::inventory::{InventoryOperationError as Error, InventoryOperationResult};
-use silkroad_protocol::item_exchange::{ItemExchangeReply, ItemExchangeRequest, NPC_MENU_BIT_ITEM_EXCHANGE};
+use silkroad_protocol::item_exchange::{
+    EquipmentExchangeRequest, ItemExchangeReply, ItemExchangeRequest, NPC_MENU_BIT_EQUIPMENT_EXCHANGE,
+    NPC_MENU_BIT_ITEM_EXCHANGE,
+};
 
 pub(crate) mod catalog;
+pub(in crate::game) mod equipment;
 #[cfg(test)]
 mod tests;
 
@@ -34,9 +38,11 @@ mod tests;
 const EXCHANGER: &str = "NPC_CH_GACHA_OPERATOR";
 
 pub(super) fn install(app: &mut App) {
-    app.add_message::<PlayerInputEvent<ItemExchangeRequest>>().add_systems(
+    app.add_message::<PlayerInputEvent<ItemExchangeRequest>>()
+        .add_message::<PlayerInputEvent<EquipmentExchangeRequest>>()
+        .add_systems(
         Update,
-        (advertise, exchange)
+        (advertise, exchange, equipment::exchange)
             .chain()
             .after(checkout::finish)
             .run_if(|settings: Res<GameConfig>| settings.systems.item_extras),
@@ -51,18 +57,17 @@ fn code(error: Error) -> u16 {
     match error {
         Error::Busy => 0x181e,
         Error::InventoryFull => 0x1807,
+        Error::NotEnoughGold => 0x180f,
         _ => 0x183e,
     }
 }
 
-/// Show "Exchange items." in the menu of the NPC.
+/// Show "Exchange items." and the exchange of equipment in the menu of the NPC.
 fn advertise(mut npcs: Query<(&GameEntity, &mut NPC), Added<NPC>>) {
-    if catalog().is_none_or(Catalog::is_empty) {
-        return;
-    }
+    let coupons = catalog().is_some_and(|coupons| !coupons.is_empty());
     for (entity, mut npc) in &mut npcs {
         if WorldData::characters().find_id(entity.ref_id).is_some_and(|data| data.code() == EXCHANGER) {
-            npc.option_mask |= 1 << NPC_MENU_BIT_ITEM_EXCHANGE;
+            npc.option_mask |= u64::from(coupons) << NPC_MENU_BIT_ITEM_EXCHANGE | 1 << NPC_MENU_BIT_EQUIPMENT_EXCHANGE;
         }
     }
 }

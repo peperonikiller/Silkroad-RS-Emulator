@@ -796,7 +796,7 @@ type Leaver = (
     &'static Evicted,
 );
 
-const ALIVE: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), followup: None };
+const ALIVE: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), experience: 0, followup: None };
 
 /// Everybody who has to leave goes, dead or alive.
 pub(super) fn evict(

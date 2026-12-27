@@ -16,21 +16,21 @@ The reply handler is at `00E05640`. Choice construction at `00EA5B10` increments
 
 ## Server policy
 
-All accounts share 14-day periods starting every other Monday at 00:00 UTC, anchored to 1970-01-05. The date ranges cross month and year boundaries. The calendar keeps monthly date masks. The server counts distinct check-ins within the current period. Day 14 requires all 14 days. Reconnect after rollover to refresh the five event rows. Each period gets new event IDs so an old dialog cannot spend a new reward.
+One UTC calendar month per account. Check-ins need not be consecutive. February always has enough days for every milestone. A player can miss up to three days in a 31-day month. Reconnect after the first of the month to refresh the seven event rows. Event IDs change each month so an old dialog cannot redeem a new gift.
 
-At startup the agent joins the active rows in `refpricepolicyofitem` (positive Silk price, payment type 2), `refscrapofpackageitem` (contents and quantity) and `refpackageitem` (name and icon) in Media.pk2. It checks the item definition, stack size and icon. Each prize contains the full single-item package, with a minimum quantity of one. A duplicate item uses its cheapest eligible package. Mixed bundles, unknown prices and disabled items are excluded. No Silk is spent.
-
-| Check-ins | Package value in Silk |
+| Distinct check-ins | Item Chest reward |
 | --- | --- |
-| 1 | 1–11 |
-| 3 | 12–19 |
-| 5 | 20–39 |
-| 7 | 40–69 |
-| 14 | 70 or more |
+| 1 | Five 100% movement speed boosts |
+| 3 | Five Reverse Return Scrolls |
+| 5 | Ten 100% movement speed boosts |
+| 7 | One pick pet summon scroll |
+| 14 | One Clock of Reincarnation for a pick pet (28 days) |
+| 21 | One attack pet summon scroll |
+| 28 | One avatar back attachment, choice of male or female variant |
 
-The pool uses `ITEM_MALL_` recovery supplies, ammunition, town and reverse returns, repair hammers and Devil’s Spirit extensions. Other types need their grant and use behavior verified first. Each tier rotates in item-code order, one position per period. Keep the same Media.pk2 throughout a period. A missing price tier disables check-ins and logs an error at startup.
+The server selects the same monthly pets and attachment style for everyone. The catalog uses a curated list of item codes, checks item type, stack limits, the name key and icon against Media.pk2, and pairs matching attachment variants. Missing variants skip that style. The entire calendar stays disabled if a tier is empty. This is a local reward schedule. No Silk is charged. The clock targets a pick pet, not an attack pet or Fellow.
 
-Check-in and creation of an earned reward share a transaction. A claim locks the matching unclaimed row. Item Chest insertion and marking the row as claimed commit together. When upgrading, apply `20261230000001_attendance_rotation.sql` with the old agent stopped. This transfers eligible unclaimed monthly gifts to the Item Chest once, excluding expired rewards. Existing check-in dates within the period count toward subsequent milestones. Earlier days are not re-awarded.
+Each new check-in and earned reward share a transaction. The primary item identifies a choice group. Claiming locks that row, validates the selection and records the selected item and Item Chest delivery together. Redeem in any order before the end of the month. Existing check-in dates count toward later milestones. Earlier days are not awarded twice.
 
 ## Reproduction
 

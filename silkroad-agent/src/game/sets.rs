@@ -89,8 +89,8 @@ impl Worn {
     fn with(catalog: &Catalog, inventory: &Inventory) -> Self {
         let mut pieces: HashMap<u8, usize> = HashMap::new();
         for (_, item) in inventory.equipment_items() {
-            // Like all other bonuses, a broken piece gives nothing.
-            if item.reference.combat.set_id != 0 && !item.broken() {
+            // A broken piece counts, as in the window of the client. Owner decision.
+            if item.reference.combat.set_id != 0 {
                 *pieces.entry(item.reference.combat.set_id).or_default() += 1;
             }
         }

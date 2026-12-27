@@ -72,7 +72,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 **Local choices**
 
 - Items always drop for an eligible kill. The client data has no chances.
-- Champions, giants and party monsters do not count for ordinary targets, as before. A target that is a named boss counts.
+- Champions, giants, uniques and party monsters count like the ordinary monster of the same name. Owner decision of 26 December.
 - The outfit is needed for the start and the turn-in. A delivery needs the transport both times.
 - Quest 46 collects only the first of its three items. The texts do not mention the others.
 - The texts of 827 and 828 name another level and amount than their title and the reward table. The server follows the title and the table.

@@ -2,7 +2,7 @@
 
 Switch: `item-extras` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply and the NPC menu looks as before.
 
-A player trades a coupon for an item at Magic POP Guide Gori (`NPC_CH_GACHA_OPERATOR`). It needs no migration. The second half of this page describes the gemstone window (`758A`, `758B`), which is not built.
+A player trades a coupon for an item at Magic POP Guide Gori (`NPC_CH_GACHA_OPERATOR`). It needs no migration. The [second part](#another-kind-of-weapon-or-armour) covers the exchange of a weapon or armour piece for another kind.
 
 ## Messages
 
@@ -65,29 +65,37 @@ In official 1.696 on a disposable server, choose **Exchange items** at Gori. Exc
 
 The local PostgreSQL check also forced the coupon update to fail. Neither stack changed and all three coupons remained. After removing the fault, closing and reopening the window allowed a successful retry.
 
-## Gemstone window, not built
+## Another kind of weapon or armour
 
-Window `109` (`NIFEquipTranslationWnd`) opens by itself from NPC menu bit `33` (`00D2B060`, `00E7C640`).
+At Gori a player can turn a weapon or armour piece into another kind of the same series, for example a sword into a bow. Window `109` (`NIFEquipTranslationWnd`) opens by itself from NPC menu bit `33` (hexadecimal, `00D1B5A5`, `00E7C640`). The fortress manager has the same bit in a menu of its own.
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
-| `758A` | Request | u32 NPC, u8 slot of the gemstone `40082` (`ITEM_ETC_CHARGE_GOLD`) | Read | `00E7CB1E` |
-| `B58A` | Reply | `1`, or another value and a u16 error | Read | `00E7D010` |
 | `758B` | Request | u32 NPC, u8 slot, u32 wanted item | Read | `00E7C9BE` |
-| `B58B` | Reply | `1` and a u8 that is probably the slot, or another value and a u16 error | Layout read, meaning inferred | `00E7D060` |
+| `B58B` | Reply | `1` and a u8 that the client does not use, or `2` and a u16 error with the texts of `B034` | Read | `00E7D060` |
 
-`758A` appraises a gemstone for gold. `758B` turns a weapon or armour piece into another kind of the same series. The client gives this much for `758B`: the fee is 15 percent of the price in the item data (`00E7B5B0`, factor at `014B9894`), the item must have no plus and be of degree 15 at most, and the possible targets follow from the item code (`004E9B2A` to `004EA129`).
+`B58B` only empties the window. The old item leaves with `B034` kind `0F`, the new one arrives in the same slot with `B034` kind `06`, and the gold has its own update.
 
-Missing for `758A`:
+### From the client
 
-- How much gold a gemstone gives, and with which chances. The client only has five verdict texts (`UIIT_STT_TC_APPRAISAL_*`).
-- When the appraisal closes for the day and how often a player may use it. The client only has the text for "closed".
+- The wanted item has the same code with one word replaced (`004E9B2A` to `004EA129`). Degree, rank, part, sex and people stay.
 
-Missing for `758B`:
+| Row | Kinds |
+| --- | --- |
+| Chinese weapon | Sword, blade, spear, glaive, bow |
+| European weapon | One-handed sword, two-handed sword, axe, dark staff, two-handed staff, crossbow, dagger, harp, cleric rod |
+| Armour | Clothes, light, heavy |
 
-- What the new item keeps: stats, durability, blue options and sockets.
+- The item lies in the bag, can be traded, has no plus and is of degree 15 at most. Shields and accessories are not taken.
+- The fee is 15 percent of the price of the old item, cut off (`00E7B5B0`).
 
-Missing for both: which NPC has menu bit `33`.
+### Owner decision
+
+The new item keeps everything: its stats in percent, blue options, sockets with their stones and the durability that was lost. In 1.696 the two items of all 23,202 pairs have the same degree and the same number of sockets and blue options. A blue option goes only if `magicoptionassign.txt` allows it for the old kind and not for the new one. As the client takes no item with a plus, there is no plus to keep.
+
+### Still closed
+
+The same window appraises a gemstone (`758A`, item `40082`) for gold. The client and its tables name neither the amount nor the chances, so the server does not answer it.
 
 ## Test with the official client
 
@@ -97,16 +105,19 @@ Missing for both: which NPC has menu bit `33`.
 4. Put in the weapon coupon, choose a weapon and confirm. It must have +7.
 5. Fill the bag and try again. The client must say that the bag is full, and the coupon stays.
 6. Log in again and compare the bag.
+7. Choose the entry for the equipment exchange. Put in a sword without a plus that has blue options, and choose a bow. The window names the fee. After the exchange the bow lies in the same slot with the same percentages, blue options and sockets, and the fee is gone.
+8. Try a sword with a plus, a shield and too little gold. Nothing changes.
+9. Exchange a worn armour piece from heavy to light. Log in again and compare both items and the gold.
 
 
 ## Magic POP draws
 
 At the machine, choose a target and put a card in the slot. A win produces a red coupon for that target. A loss produces a green coupon for a weighted consolation item. Take either to the Magic POP Guide and exchange it for the prize. This follows the [published play guide](https://silkroad.gamegami.com/guide.php?catid=71). These coupons are separate from Gori's other exchanges.
 
-- In 1.696 the main screen sends `7118` with a world ID, desired item, absolute bag slot and card tier. The older screen omits the tier and can play only normal cards. The machine must be nearby and serve that tier. Paying Premium Silk for a normal card does not make it a premium card.
+- In 1.696 the main screen sends `7118` with a world ID, selection number, absolute bag slot and card tier. Look up the selection in column 6 of the matching GachaItemSet and take the awarded item ID from column 3. Normal selection 3847 is Special Roc Insignia (M), item 41742. An item ID can also be the selection number of an entirely different prize. The older screen omits the tier and can play only normal cards. The machine must be nearby and serve that tier. Paying Premium Silk for a normal card does not make it a premium card.
 - `GachaNpcMap.txt` selects the four sets in `GachaItemSet.txt`. Normal and premium use different targets and different consolation pools. Each consolation pool must sum to 10,000. Unknown layouts disable draws instead of silently changing the odds.
 - Local interpretation of the tables uses the base rate per 10,000, column 16 (one-based) as the minimum player level and the last number of each packed STR/INT expression as the bonus. Alternate rate columns and the original server's equipment variance rolls are unconfirmed. Equipment starts with zero random variance. No server-side parity claim for rates or random stats.
-- Play replaces the card in place. The coupon is a single expendable with its set and item ID in the persisted variance field. The server commits both before sending inventory changes and `B118`. Retrying a completed request cannot spend the same card again. The client receives the coupon quantity only.
+- Play replaces the card in place. The coupon is a single expendable with its set and item ID in the persisted variance field. The server commits the replacement before sending any result. Send `B118` first so the official client can still find its registered card and unlock the window. Then send the card removal and coupon pickup. Gori's exchange still sends the inventory updates before `B119`. Retrying a completed request cannot spend the same card again. For both red and green results (3.3.14.2), the stack count is followed by the prize item ID and award quantity, both little-endian u32. This applies to pickup, storage and login. Only the server knows the draw set. Entry cards have no prize fields.
 - `7119` supplies only the nearby exchange NPC's world ID. One valid coupon in bag order becomes the saved prize in the same slot. The server checks coupon color, set and prize membership before committing the change and replying `B119`. No fresh roll occurs at redemption.
 
 For an owner check, play one normal and one premium card. Check that the client plays the result animation, then relog with a coupon, exchange it at Gori and confirm the awarded item survives another login. The ignored `magic_pop_packed` test uses local game data and temporary database tables.

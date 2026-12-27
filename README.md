@@ -68,7 +68,7 @@ The [alchemy notes](docs/alchemy.md) distinguish the rates in 1.696 Media from l
 
 ## Attendance rewards
 
-Accounts can check in once per UTC day. Every other Monday at 00:00 UTC a new 14-day rotation starts. Days 1, 3, 5, 7 and 14 award increasingly valuable `ITEM_MALL_` packages ranked by Silk price in Media.pk2. Claim unlocked rewards in any order before the rotation ends. Each claim delivers one stack to the account’s Item Chest. The calendar still displays monthly check-in history.
+Accounts can check in once per UTC day. The calendar resets on the first of each month. Days 1, 3, 5, 7, 14, 21 and 28 unlock speed boosts, Reverse Return Scrolls, a pick pet, a pet extension, an attack pet and a choice of avatar back attachment. Claim in any order before month-end for delivery to the account’s Item Chest.
 
 The iSRO 1.696 calendar uses the event ID from character spawn to ask for the available choices. The shared packet still calls this field `page` for compatibility. See [attendance behavior and verification](docs/attendance.md) for the packet sequence and test procedure.
 
