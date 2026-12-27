@@ -199,6 +199,7 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     }
     if !item.reference.common.service
         || crate::game::quest::is_quest_item(item)
+        || crate::game::companions::is_trade_goods(item.reference)
         || !matches!(
             item.type_data,
             ItemTypeData::Consumable { .. } | ItemTypeData::Equipment { .. }
@@ -560,6 +561,46 @@ pub(super) mod tests {
         checkout::persist_test_draft(&pool, &sale.inventory, &mut restore).await?;
         assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 5));
         assert!(buyback(&mut restore.inventory, &mut restore.gold, 0).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires local Media.pk2 and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+    async fn bound_and_quest_sales_restore_the_exact_item_and_gold() -> Result<(), sqlx::Error> {
+        let pool = checkout::merchant_test_pool().await?;
+        let items = crate::world::packed_test_items();
+        sqlx::query("INSERT INTO characters VALUES (1,5,NULL,0)").execute(&pool).await?;
+        for id in [38362, 35141, 36249, 40583, 2200, 10292, 10128, 23441, 24610] {
+            let mut inv = PlayerInventory::for_test(19);
+            let reference = items.find_id(id).unwrap();
+            let slot = inv.slot_from_raw(17).unwrap();
+            inv.put_item_at(slot, Item { reference, ..stack(id, 1, None) }).unwrap();
+            crate::comp::inventory::save_inventory(&pool, 1, &inv.changes(), None).await?;
+            let mut draft = checkout::Draft::new(&inv, GoldPouch::new(0));
+            let request = InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 };
+            let saved = "SELECT gold, (SELECT count(*) FROM character_items) FROM characters WHERE id=1";
+            if id != 24610 {
+                assert!(matches!(trade(&mut draft, 2003, request, None), Err(Error::Indisposable)));
+                assert!(draft.inventory.changes().is_empty() && draft.inventory.sold.is_empty());
+                assert_eq!(draft.gold.amount(), 0);
+                assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 1));
+                sqlx::query("DELETE FROM character_items").execute(&pool).await?;
+                continue;
+            }
+            // A permitted, bound starter potion still uses the existing one-gold floor.
+            trade(&mut draft, 2003, request, None).unwrap();
+            assert!(trade(&mut draft, 2003, request, None).is_err());
+            checkout::persist_test_draft(&pool, &inv, &mut draft).await?;
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (1, 0));
+            let mut restore = checkout::Draft::new(&draft.inventory, draft.gold);
+            buyback(&mut restore.inventory, &mut restore.gold, 0).unwrap();
+            assert!(buyback(&mut restore.inventory, &mut restore.gold, 0).is_err());
+            checkout::persist_test_draft(&pool, &draft.inventory, &mut restore).await?;
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 1));
+            let restored: i32 = sqlx::query_scalar("DELETE FROM character_items RETURNING item_obj_id")
+                .fetch_one(&pool).await?;
+            assert_eq!(restored, id as i32);
+        }
         Ok(())
     }
 

@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 type Row = (i64, i16, i32, i64, i32, i64, i64, i64, i64);
 
-pub(in crate::game::companions) async fn load(
-    pool: &sqlx::PgPool, character: u32,
+pub(in crate::game::companions) async fn load<'a>(
+    pool: impl sqlx::Executor<'a, Database = sqlx::Postgres>, character: u32,
 ) -> Result<HashMap<i64, Fellow>, sqlx::Error> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT f.pet_id, f.level, f.satiety, f.stored_sp, f.sp_rest, f.auto_skills, f.full_until, f.rested_at, f.hunger_ns

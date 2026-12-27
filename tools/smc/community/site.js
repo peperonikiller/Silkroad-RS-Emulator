@@ -414,6 +414,8 @@ document.addEventListener("change",async ev=>{
 async function downloads(){
     const files=await api("downloads");
     const products={
+        "RustyRoad-Launcher":["RustyRoad Launcher","One Windows app for setup and multi-client play. Extract beside Silkroad.exe, choose your server and apply the patch. Run Silkroad.exe for updates before using Play for each game window."],
+        "Rusty-Development-Bridge":["Development Bridge · Admin only","Windows MCP tools for a dedicated local test client. Read START-HERE.txt before pairing. Requires Python and a loopback server."],
         "RustyRoad-Press-Kit":["RustyRoad Press Kit","72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark."],
         "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall."],
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
@@ -421,7 +423,7 @@ async function downloads(){
     };
     return heading("Downloads","RustyRoad · Windows")+files.map(f=>{
         const patcher=f.product==="RustyRoad-Launcher-Patcher";
-        const version=patcher && /^RustyRoad-Launcher-Patcher-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
+        const version=/^(?:RustyRoad-Launcher(?:-Patcher)?|Rusty-Development-Bridge)-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
         return `<article class="card release"><div class="spread">
         <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>

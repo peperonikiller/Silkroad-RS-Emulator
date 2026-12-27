@@ -1,5 +1,5 @@
 use super::*;
-use silkroad_definitions::rarity::EntityRarity;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use std::sync::Arc;
 
 const FIELD: (f32, f32) = (10_000., 10_000.);
@@ -195,12 +195,12 @@ fn a_turn_skips_those_who_need_nothing() {
 }
 
 #[test]
-fn only_ordinary_monsters_and_named_bosses_count() {
+fn every_variant_of_a_monster_counts() {
     use EntityRarityType::*;
     let kill = |quest, rarity| credited(quest, rarity, 1907);
     assert_eq!(kill(1129, Normal.into()), 1);
     for rarity in [Champion.into(), Giant.into(), EntityRarity::new(true, Normal), EntityRarity::new(true, Unique2)] {
-        assert_eq!(kill(1129, rarity), 0, "{rarity:?}");
+        assert_eq!(kill(1129, rarity), 1, "{rarity:?}");
     }
     // Quest 539 asks for Apis. The character data makes it a boss.
     assert_eq!(kill(539, Unique2.into()), 1);

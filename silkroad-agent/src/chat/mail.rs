@@ -20,10 +20,28 @@ const INBOX_LIMIT: i64 = 30;
 /// Messages from one account that may sit in one inbox. Deleting them makes room.
 const SENDER_LIMIT: i64 = 10;
 
-/// When a letter ends. Letters stay until they are deleted, but the window
-/// always counts the days to a date. This is the last one it can read:
-/// 2063-12-31 23:59:59.
-pub(super) const NEVER: u32 = 63 | 12 << 6 | 31 << 10 | 23 << 15 | 59 << 20 | 59 << 26;
+/// Letters are kept for this long. Owner decision.
+const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+/// When a letter ends. One with an item that still waits is not deleted, so its
+/// time starts over whenever it is shown.
+pub(super) fn end_of(sent: i64, item_waits: bool) -> u32 {
+    let from = if item_waits { chrono::Utc::now().timestamp() } else { sent };
+    letter_date(from + KEPT_SECONDS)
+}
+
+/// Remove what is too old from one inbox. Nobody loses an item this way.
+async fn sweep(db: &mut PgConnection, recipient: i32) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM personal_mail WHERE recipient=$1 AND (item_ref IS NULL OR claimed)
+         AND sent < now() - $2 * interval '1 second'",
+    )
+    .bind(recipient)
+    .bind(KEPT_SECONDS)
+    .execute(db)
+    .await
+    .map(|_| ())
+}
 
 /// The date of a letter from seconds since 1970.
 fn letter_date(seconds: i64) -> u32 {
@@ -63,6 +81,7 @@ async fn execute(
     refusing: &HashSet<String>,
 ) -> Result<Outcome, sqlx::Error> {
     let op = operation(&cmd);
+    sweep(&mut *db, actor).await?;
     let data = match cmd {
         Command::Check => {
             let (n, unread): (i64, Option<bool>) =
@@ -89,7 +108,7 @@ async fn execute(
                         sender,
                         subject,
                         sent: letter_date(sent),
-                        expires: NEVER,
+                        expires: end_of(sent, item.is_some() && !claimed),
                         items: item.into_iter().map(|id| id as u32).collect(),
                     })
                     .collect(),
@@ -178,6 +197,7 @@ async fn execute(
                 if own_guild {
                     continue;
                 }
+                sweep(&mut *db, recipient).await?;
                 let Some((id, sent)) = sqlx::query_as::<_, (i64, i64)>(
                     "INSERT INTO personal_mail(recipient,sender,subject,body,kind,sender_id)
                    SELECT $1,$2,$3,$4,$5,$6 WHERE (SELECT count(*) FROM personal_mail WHERE recipient=$1)<$7
@@ -211,7 +231,7 @@ async fn execute(
                             sender,
                             subject: subject.clone(),
                             sent: letter_date(sent),
-                            expires: NEVER,
+                            expires: end_of(sent, false),
                             items: vec![],
                         },
                     },
@@ -507,8 +527,11 @@ mod queue_tests {
         // 2026-12-25 04:05:06
         let sent = read(letter_date(1_798_171_506)).expect("the arrival is a date");
         assert_eq!(sent.to_string(), "2026-12-25 04:05:06");
-        let end = read(NEVER).expect("the end is a date");
-        assert!((end - sent).num_days() > 365 * 30, "letters stay until they are deleted");
+        let end = read(end_of(1_798_171_506, false)).expect("the end is a date");
+        assert_eq!((end - sent).num_days(), 30);
+        // An item that waits holds its letter back.
+        let waits = read(end_of(0, true)).expect("the end is a date");
+        assert!((29..=30).contains(&(waits - chrono::Utc::now().naive_utc()).num_days()));
     }
 
     #[test]
@@ -625,6 +648,19 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
             data: Data::Status { total: 1, .. }
         }
     ));
+    // A letter goes after 30 days, but not while its item waits.
+    sqlx::query("UPDATE personal_mail SET sent=now()-interval '31 days' WHERE id=$1").bind(mail as i64).execute(&mut *tx).await?;
+    sqlx::raw_sql(
+        "INSERT INTO personal_mail(recipient,sender,subject,body,sent) VALUES
+           (2,'Old','','',now()-interval '31 days'),(2,'New','','',now()-interval '29 days'),(3,'Else','','',now()-interval '31 days')",
+    )
+    .execute(&mut *tx)
+    .await?;
+    execute(&mut tx, 2, Command::Check).await?;
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT sender FROM personal_mail ORDER BY id").fetch_all(&mut *tx).await?;
+    assert_eq!(left, ["Sender", "New", "Else"]);
+    sqlx::raw_sql("DELETE FROM personal_mail WHERE sender IN ('New','Else')").execute(&mut *tx).await?;
     // Two characters of one account share a limit. Others still get through.
     let mut accepted = 0;
     for _ in 0..SENDER_LIMIT {

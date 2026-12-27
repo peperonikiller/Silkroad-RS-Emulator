@@ -44,6 +44,18 @@ pub(crate) fn load_test_catalog() {
     load(&archive).unwrap();
 }
 
+/// The magic options that stay when `old` becomes `new`. An option goes only if
+/// the old kind may have it and the new kind may not.
+pub(in crate::game) fn carried_options(magic: &[u64], old: &RefItemData, new: &RefItemData) -> Vec<u64> {
+    let table = CATALOG.get();
+    let fits = |entry: u64| {
+        table.is_none_or(|table| {
+            table.resolve(entry).is_none_or(|option| table.allowed(new, option) || !table.allowed(old, option))
+        })
+    };
+    magic.iter().copied().filter(|&entry| fits(entry)).collect()
+}
+
 /// Magic POP BIIV entries name a pair of STR and INT options.
 pub(in crate::game) fn pop_options(degree: u8, value: u32) -> Option<[u64; 2]> {
     let table = CATALOG.get()?;

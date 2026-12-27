@@ -525,7 +525,7 @@ fn a_dead_player_in_a_cave_rises_there_or_in_town() {
         app.world_mut().get_mut::<Health>(player).unwrap().current_health = 0;
         app.world_mut().entity_mut(player).remove::<Idle>().insert(crate::agent::state::Dead);
         if scroll {
-            app.world_mut().entity_mut(player).insert(crate::game::boosters::Risen);
+            app.world_mut().entity_mut(player).insert(crate::game::boosters::Risen(0));
         }
         app.world_mut().write_message(crate::input::PlayerInputEvent::new(player, RebirthRequest { mode }));
         tick(&mut app, 16);

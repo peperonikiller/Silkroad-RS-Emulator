@@ -2,6 +2,12 @@
 
 The community site sells packages from the server's Media tables. Purchases debit the signed-in website account and deliver to its in-game Item Chest. Normal and Premium Silk are separate account balances. These are game credits only.
 
+## Item Storage Box and Take Log
+
+The agent loads display names from Media at startup. Web Mall rows in the Item Storage Box (0xB557) and Take Log entries (0xB559) use the same name for an item code. Packages that agree on a shop title use that title. Other deliveries, including retired offers, use the underlying item name when available. Event and Web Gacha list rows still use reference IDs. Saved codes, amounts and claim IDs stay intact.
+
+To check both tabs in the official client, compare a pending delivery with an earlier claim of the same item. For example, a premium reverse scroll should read “Reverse Return Scroll” in each. The client may shorten long titles to fit the column.
+
 ## Install and test
 
 1. Back up the database and apply the server migrations including `20261231163000_silk_mall.sql`. New community site provisioning installs the wallet functions after that migration. On an existing site, run `tools/smc/community/silk.sql` in a single transaction as the schema owner. Keep the website on the restricted `rusty_website` role.

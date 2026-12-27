@@ -533,15 +533,47 @@ fn collect(
     may_be_carried(&drop.item).map_err(|_| CANNOT_BE_PICKED)?;
     let pet = active.object.unique_id;
     if let ItemTypeData::Gold { amount } = drop.item.type_data {
-        let after = owner.gold.amount().saturating_add(u64::from(amount));
+        let (origin, locked) = (*owner.position, vitals.held(owner.player.character.id));
+        let mut mates = parties.gold_mates(entity, &drop);
+        mates.retain(|&mate| !locked && players.get(mate).is_ok_and(|row| {
+            row.player.character.state == SpawningState::Finished
+                && !row.health.is_dead()
+                && !row.inventory.busy()
+                && !vitals.held(row.player.character.id)
+                && crate::game::party::in_range(&origin, row.position)
+        }));
+        let part = crate::game::party::gold_part(amount, mates.len() + 1);
+        let mut left = amount;
+        let mut paid = Vec::new();
+        for mate in mates {
+            let Ok(mut row) = players.get_mut(mate) else { continue };
+            let after = row.gold.amount().saturating_add(u64::from(part));
+            let (account, character) = (row.player.user.id, row.player.character.id);
+            if writes.ground_gold(vitals, tasks, pool, account, character, &mut row.gold, after) {
+                left -= part;
+                paid.push((mate, part));
+            }
+        }
+        let mut owner = players.get_mut(entity).map_err(|_| NOT_POSSIBLE)?;
+        let after = owner.gold.amount().saturating_add(u64::from(left));
         let (account, character) = (owner.player.user.id, owner.player.character.id);
         if !writes.ground_gold(vitals, tasks, pool, account, character, &mut owner.gold, after) {
             return Err(CANNOT_BE_PICKED);
         }
         owner.client.send(InventoryOperationResult::Success(Reply::PetPickupForOwner {
             pet,
-            received: ItemPickupData::gold(amount),
+            received: ItemPickupData::gold(left),
         }));
+        if !paid.is_empty() {
+            paid.push((entity, left));
+        }
+        for (member, amount) in paid {
+            let part = Item { type_data: ItemTypeData::Gold { amount }, ..drop.item };
+            parties.tell_loot(member, &part, |member| {
+                let row = players.get(member).ok()?;
+                (row.player.character.state == SpawningState::Finished).then_some((row.client, row.entity.unique_id))
+            });
+        }
     } else {
         let item = drop.item;
         let mut receive = |owner: &mut CollectorItem| {

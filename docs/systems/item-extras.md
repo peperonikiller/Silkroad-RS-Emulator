@@ -82,7 +82,7 @@ The rule is read from the client and not tested live.
 | Item lock: `7580`, `7581`, `7583`, `3585` | A lock on an item of the bag | Nothing. The owner does not want an item lock. The layouts are below |
 | `7680` | Opens a random box or exchanges equipment. u8 kind and u8 slot (`00885220`): kind 1 Silkroad Box, 2 limited equipment box, 3 ruin equipment box, 7 recipe box, 8 avatar box. Kind 5 is another type. Kind 4 is the Equipment Exchange Ticket for equipment of degree 16 or higher, with two slots (`00EC0260`). `B680` is u8 result, u8 kind, then u32 item, or u16 error (`00DCAB70`) | The possible results and their chances. They are not in the client. The boxes come from the Item Mall or events |
 | Chat kind 18 | A party line that starts with `^`, see [party_extras.md](party_extras.md) | Who receives it. The writer gets a failure |
-| `758A`, `758B`, `7591` | See [item-exchange](item-exchange.md) | `7591` works there. For `758A` and `758B` the page lists the missing values |
+| `758A`, `758B`, `7591` | See [item-exchange](item-exchange.md) | `758B` and `7591` work there. For `758A` the amounts are unknown |
 
 The item lock, for the record:
 

@@ -258,6 +258,36 @@ fn a_used_scroll_cannot_be_dropped() {
 }
 
 #[test]
+fn dismissed_pet_storage_keeps_bags_but_rejects_busy_or_duplicate_pets() {
+    use super::storage::Transfer;
+    let owner = Entity::PLACEHOLDER;
+    let mut keeper = PetKeeper::new([pet()]);
+    keeper.get_mut(PET).unwrap().bag.set(4, Some(potions(1)));
+    let mut active = Companions::default();
+    let deposit = Transfer::plan(Some(&scroll()), None).unwrap().unwrap();
+    assert!(deposit.allowed(owner, &keeper, &active));
+    let mut restricted = potions(1);
+    let mut reference = restricted.reference.clone();
+    reference.can_store = false;
+    restricted.reference = Box::leak(Box::new(reference));
+    keeper.get_mut(PET).unwrap().bag.set(4, Some(restricted));
+    assert!(!deposit.allowed(owner, &keeper, &active));
+    keeper.get_mut(PET).unwrap().bag.set(4, None);
+    assert!(deposit.allowed(owner, &keeper, &active));
+    assert!(Transfer::plan(Some(&scroll()), Some(&scroll())).is_err());
+    assert!(!Transfer::plan(None, Some(&scroll())).unwrap().unwrap().allowed(owner, &keeper, &active));
+    keeper.locked = true;
+    assert!(!deposit.allowed(owner, &keeper, &active));
+    keeper.locked = false;
+    keeper.resume.push(PET);
+    assert!(!deposit.allowed(owner, &keeper, &active));
+    keeper.resume.clear();
+    assert!(active.summon(owner, GameEntity { unique_id: 1, ref_id: 2 },
+        place(0.0), &pet(), &mut EntityIdPool::default()));
+    assert!(!deposit.allowed(owner, &keeper, &active));
+}
+
+#[test]
 fn only_a_dismissed_empty_pet_can_be_retired() {
     let owner = Entity::PLACEHOLDER;
     let mut keeper = PetKeeper::new([pet()]);
@@ -946,4 +976,24 @@ fn a_stray_number_is_no_pet_but_a_stored_or_unknown_one_stays_locked() {
     game.use_scroll(owner);
     assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
     assert!(game.app.world().resource::<Pending>().0.is_empty());
+}
+
+#[test]
+fn a_pet_brings_gold_to_the_whole_sharing_party() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let (mate, _other) = game.join(2, &[]);
+    game.use_scroll(owner);
+    let pet = game.shown(owner).unwrap();
+    game.app.insert_resource(Parties::for_test(&[owner, mate], 2));
+    let identity = EntityReference(owner, *game.app.world().get::<GameEntity>(owner).unwrap());
+    let gold = |game: &Game, player| game.app.world().get::<GoldPouch>(player).unwrap().amount();
+    let before = [gold(&game, owner), gold(&game, mate)];
+    let pile = Item { type_data: ItemTypeData::Gold { amount: 101 }, ..potions(1) };
+    game.drop_item(9001, 1000.0, pile, Some(identity));
+    sent(&peer);
+    game.send(owner, collect(pet, 9001));
+    game.walk();
+    assert_eq!([gold(&game, owner) - before[0], gold(&game, mate) - before[1]], [51, 50]);
+    assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(None))));
 }

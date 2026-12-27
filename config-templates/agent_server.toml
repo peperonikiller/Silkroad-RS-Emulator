@@ -21,6 +21,10 @@ data-location = "./Silkroad"
 # shutdown-grace = 30
 # shutdown-save-timeout = 60
 
+# Percent of a level's experience that a death by a monster costs from level 5
+# on. 0 turns it off. See docs/systems/death.md.
+# death-experience-loss = 2
+
 # Experimental hunger ticks, wear and guaranteed conversions (unverified).
 # fellow-local-rates = false
 

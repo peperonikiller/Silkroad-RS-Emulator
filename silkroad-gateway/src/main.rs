@@ -107,7 +107,7 @@ async fn main() -> Result<()> {
         agent_server_manager,
     );
 
-    server.run().await.context("Could not start Gateway")
+    server.run(configuration.local_test_port).await.context("Could not start Gateway")
 }
 
 async fn create_db(configuration: &DbOptions) -> Result<PgPool> {

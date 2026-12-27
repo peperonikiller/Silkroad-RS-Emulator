@@ -1,0 +1,19 @@
+RR_PATCH_DIALOG DIALOGEX 0, 0, 333, 223
+STYLE 0x80C808C0
+CAPTION "RustyRoad Launcher Patcher"
+FONT 10, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "RustyRoad   /   Global launcher   /   Setup", -1, 13, 10, 303, 12
+    LTEXT "Place this tool next to Silkroad.exe. Close all launchers and games before making a change.", -1, 13, 26, 304, 26
+    LTEXT "&Server address", -1, 13, 58, 220, 11
+    LTEXT "&Gateway port", -1, 256, 58, 66, 11
+    EDITTEXT 101, 13, 71, 232, 16, 0x50810080
+    EDITTEXT 102, 256, 71, 64, 16, 0x50812080
+    LTEXT "&Website host for panel and Item Mall (blank uses server address)", -1, 13, 95, 310, 12
+    EDITTEXT 103, 13, 109, 307, 16, 0x50810080
+    LTEXT "Adds Report a bug and uses your default browser for external links. Website host must fit 20 characters and serve /b.", -1, 13, 133, 308, 26
+    LTEXT "Apply changes Silkroad.exe and sro_client.exe. Signatures will no longer be valid. Restore reverses the changes.", -1, 13, 163, 308, 24
+    PUSHBUTTON "&Restore", 104, 13, 193, 73, 19
+    DEFPUSHBUTTON "&Apply patch", 1, 168, 193, 78, 19
+    PUSHBUTTON "Close", 2, 252, 193, 68, 19
+END

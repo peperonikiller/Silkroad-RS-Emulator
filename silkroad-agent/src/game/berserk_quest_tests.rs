@@ -162,7 +162,7 @@ impl Game {
     fn aim_at(&mut self, monster: u32) {
         self.next_id += 1;
         let object = GameEntity { unique_id: self.next_id, ref_id: monster };
-        let rarity = EntityRarityType::Normal.into();
+        let rarity = silkroad_definitions::rarity::EntityRarityType::Normal.into();
         let stands = *self.app.world().get::<Position>(self.player).unwrap();
         let target = self.app.world_mut().spawn((Monster { target: None, rarity }, object, stands, Health::new(100))).id();
         self.app.world_mut().entity_mut(self.player).insert(Target::for_test(target));
@@ -438,7 +438,7 @@ fn a_bell_wakes_one_ghost_at_a_time() {
     // As the spawn system does it.
     let wake = |game: &mut Game, by: SpawnedBy| {
         let object = GameEntity { unique_id: 900, ref_id: 23475 };
-        let rarity = EntityRarityType::Normal.into();
+        let rarity = silkroad_definitions::rarity::EntityRarityType::Normal.into();
         game.app.world_mut().spawn((Monster { target: None, rarity }, object, place(1000.0), Health::new(100), by)).id()
     };
     let orders = ring(&mut game);

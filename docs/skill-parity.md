@@ -8,6 +8,14 @@ The owner's `0x30D2` table comes before the public `0x3057` status mask. Each se
 
 To verify, take a timed hit and watch the icon. Get hit again with the same effect before expiry. Check the timer restarts, a different effect keeps its own time and curing clears the icon. A nearby observer should see the status without receiving the owner's timing table.
 
+## Power Shot and monster pushback
+
+Power Shot (8073 at rank one) has `kb 50 50` and `da 150` in the local 1.696 pack. It rolls a 50% chance to push the target five metres and deals extra damage to a fallen target. Blast Shot (8170) has `ko` instead. It can knock a target down. Intense Shot and Triple Shooter have pushback on their later stages. The agent uses the existing per-hit rolls for all these skills.
+
+Retain the existing checked endpoint and a single B023 correction. The [SRO Codex combat reference](https://srocodex.com/mechanics/combat) documents a two-second walk restriction after knockback with skills still available. This is a recovery window, not a movement velocity. Skip queued movement until recovery ends. Do not inject a temporary run speed or walk animation. Original visual timing still needs a native capture.
+
+With 1.696, equip a crossbow and bolts and use Power Shot repeatedly on a surviving monster in open ground. Watch from a second character. On a successful roll both should see one displacement away from the shooter and a two-second pause before pursuit. Repeat beside a wall and verify the monster stays on the walkable side. Run `power_shot_and_upgrades_push_only_on_the_configured_stages` with `SILKROAD_MEDIA_PK2` and `--ignored` for packed data and two simulated viewers.
+
 ## Movement during buffs
 
 The 1.696 data has 32 sustained Grass Walk ranks in groups 260, 262 and 769. Their Lightning movement skill codes and speed modifier identify them at runtime. The agent keeps the active movement goal and its queue when the cast succeeds and sends the speed change to the caster and observers. The 20 teleport ranks in groups 261 and 768 still use their own destination. Ordinary support casts such as Concentration still stop the caster. Rejections leave travel unchanged.

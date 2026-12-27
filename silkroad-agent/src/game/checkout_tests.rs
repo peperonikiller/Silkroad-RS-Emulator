@@ -111,7 +111,7 @@ fn a_paid_resurrection_scroll_raises_the_player() {
         let mut vitals = VitalWrites::default();
         let write = ProgressionWrites::default().enqueue_wallet(&mut vitals, &tasks, 1, 11, async move { outcome }).unwrap();
         let used = silkroad_protocol::inventory::ItemUseResponse::Success { slot: 17, remaining_amount: 2, type_id: [0; 4] };
-        let receipt = Receipt::Scroll(Reply::Rise { used });
+        let receipt = Receipt::Scroll(Reply::Rise { used, experience: 60 });
         app.world_mut().resource_mut::<Pending>().0.push(Order { entity, draft, receipt, write, discarding: false });
         app.insert_resource(vitals);
         let start = std::time::Instant::now();
@@ -120,7 +120,7 @@ fn a_paid_resurrection_scroll_raises_the_player() {
             app.update();
             std::thread::yield_now();
         }
-        assert_eq!(app.world().entity(entity).contains::<Risen>(), rises);
+        assert_eq!(app.world().entity(entity).get::<Risen>().map(|risen| risen.0), rises.then_some(60));
     }
 }
 
@@ -358,6 +358,16 @@ fn equipment_followups_atomic_swap_stow_and_retry() {
         let plan = |bag: &PlayerInventory| {
             let mut draft = Draft::new(bag, GoldPouch::new(1000));
             let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+            // Invalid counts must leave the shield equipped and the stow slot free.
+            for amount in [2, u16::MAX] {
+                assert!(matches!(
+                    plan_move(&mut draft.inventory, who, slot(17), slot(6), amount),
+                    Err(InventoryOperationError::InvalidTarget)
+                ));
+                assert!(draft.inventory.changes().is_empty());
+                assert!(draft.inventory.get_item_at(slot(7)).is_some());
+                assert!(draft.inventory.get_item_at(slot(18)).is_none());
+            }
             let reply = plan_move(&mut draft.inventory, who, slot(17), slot(6), 1).unwrap();
             (draft, Receipt::Trade(reply))
         };
@@ -488,6 +498,88 @@ pub(in crate::game) async fn merchant_test_pool() -> Result<sqlx::PgPool, sqlx::
     .execute(&pool)
     .await?;
     Ok(pool)
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn offhand_swap_checks_the_return_stack_but_allows_unloading() -> Result<(), sqlx::Error> {
+    use crate::game::equipment::{plan_move, Wearer};
+    use silkroad_game_base::Race;
+
+    let items = crate::world::packed_test_items();
+    for (ammo, weapon, race, model) in [
+        (62, 215, Race::Chinese, "CHAR_CH_MAN_TEST"),
+        (10376, 10883, Race::European, "CHAR_EU_MAN_TEST"),
+    ] {
+        let pool = merchant_test_pool().await?;
+        sqlx::query("INSERT INTO characters VALUES (11,7,NULL,1000)").execute(&pool).await?;
+        sqlx::query(
+            "INSERT INTO character_items VALUES
+               (11,7,$1,0,0,20,NULL), (11,17,$1,0,27,5,NULL), (11,18,$1,0,NULL,10,NULL)",
+        )
+        .bind(ammo as i32)
+        .execute(&pool)
+        .await?;
+        // Legacy loadout with ammunition but no weapon. Only unloading is legal.
+        let mut bag = PlayerInventory::for_test(20);
+        let slot = |n| MainInventorySlot::from_raw(n).unwrap();
+        let ammunition = items.find_id(ammo).unwrap();
+        for (raw, amount, variance) in [(7, 20, Some(0)), (17, 5, Some(27)), (18, 10, None)] {
+            let item = Item {
+                reference: ammunition,
+                type_data: ItemTypeData::Consumable { amount },
+                variance,
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
+            };
+            bag.set_item(slot(raw), item).unwrap();
+        }
+        let who = Wearer::from_model(40, race, model, None);
+        let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+        assert!(matches!(
+            plan_move(&mut draft.inventory, who, slot(7), slot(17), 20),
+            Err(InventoryOperationError::EquipItemErr)
+        ));
+        assert!(matches!(
+            plan_move(&mut draft.inventory, who, slot(7), slot(18), 1),
+            Err(InventoryOperationError::EquipItemErr)
+        ));
+        assert!(draft.inventory.changes().is_empty());
+        plan_move(&mut draft.inventory, who, slot(7), slot(19), 1).unwrap();
+        assert_eq!(draft.inventory.get_item_at(slot(19)).unwrap().stack_size(), 20);
+
+        let bow = Item {
+            reference: items.find_id(weapon).unwrap(),
+            type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+            variance: Some(0),
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        bag.set_item(slot(6), bow).unwrap();
+        sqlx::query("INSERT INTO character_items VALUES (11,6,$1,0,0,1,NULL)").bind(weapon as i32).execute(&pool).await?;
+        let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+        assert!(matches!(
+            plan_move(&mut draft.inventory, who, slot(7), slot(18), 1),
+            Ok(InventoryOperationResponseData::UpdateSlots { amount: 1, .. })
+        ));
+        let plan = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+        assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+        assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+        let saved = sqlx::query_as::<_, (i16, i16, Option<i64>, i64)>(
+            "SELECT slot,amount,variance,gold FROM character_items JOIN characters ON character_id=id ORDER BY slot",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(saved, [
+            (6, 1, Some(0), 1000),
+            (7, 10, None, 1000),
+            (17, 5, Some(27), 1000),
+            (18, 20, Some(0), 1000),
+        ]);
+    }
+    Ok(())
 }
 
 #[tokio::test]
