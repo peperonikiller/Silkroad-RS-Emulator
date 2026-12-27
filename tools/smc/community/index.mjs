@@ -2,7 +2,7 @@ import {schedulePurge} from "./moderation.mjs";
 import {adminHistory} from "./history.mjs";
 import {gameShop} from "./game-shop.mjs";
 import {store} from "./mall.mjs";
-import {extras,markdown} from "./extras.mjs";
+import {extras,markdown,guideImages} from "./extras.mjs";
 import {download} from "./patch.mjs";
 import pg from "pg";
 import { readFileSync } from "node:fs";
@@ -188,6 +188,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     }
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
     const stopPurge=schedulePurge(pool);
+    for(const path of guideImages)assets.set(path,path.slice("/community/".length));
     const sample=()=>observe().then(game.sample).catch(()=>{});
     const clock=setInterval(sample,60000);
     clock.unref();

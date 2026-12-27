@@ -162,6 +162,10 @@ test("Markdown rejects executable markup and remote image embeds",async()=>{
     const html=markdown("## Hello\n\n**Bold** <svg onload=alert(1)> [bad](javascript:alert(1)) ![](https://example.invalid)");
     assert.match(html,/<h2>Hello/);assert.match(html,/<strong>Bold/);
     assert.doesNotMatch(html,/<svg|<img|href="javascript:/);
+    const guide=markdown("![Settings](/community/guides/bot-training.png)");
+    assert.match(guide,/<img src="\/community\/guides\/bot-training\.png" alt="Settings"/);
+    for(const path of ["/community/me","//example.invalid","/community/guides/bot-training.png?track=1","data:image/png;base64,AA=="])
+        assert.doesNotMatch(markdown("![test]("+path+")"),/<img/);
 });
 
 test("standalone launcher art preserves notices and requires a staff account",{skip:!url},async t=>{

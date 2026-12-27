@@ -10,9 +10,17 @@ import {PNG} from "pngjs";
 import MarkdownIt from "markdown-it";
 import {requireThat,transaction,field} from "./accounts.mjs";
 
-const md=MarkdownIt({html:false,linkify:false,maxNesting:12}).disable("image");
-const validate=md.validateLink;
-md.validateLink=url=>/^(?:https:\/\/|#)/i.test(url)&&validate(url);
+// Only embed curated public assets. No trackers, arbitrary local API calls or data URLs.
+export const guideImages=["start","training","field","protection"].map(id=>"/community/guides/bot-"+id+".png");
+const md=MarkdownIt({html:false,linkify:false,maxNesting:12});
+const validate=md.validateLink,renderImage=md.renderer.rules.image;
+md.validateLink=url=>(guideImages.includes(url)||/^(?:https:\/\/|#)/i.test(url))&&validate(url);
+md.renderer.rules.image=(tokens,i,...args)=>{
+    const token=tokens[i],src=token.attrGet("src");
+    if(!guideImages.includes(src))return md.utils.escapeHtml(token.content);
+    token.attrSet("loading","lazy");
+    return `<a href="${src}" target="_blank" rel="noopener noreferrer">${renderImage(tokens,i,...args)}</a>`;
+};
 export const markdown=text=>md.render(text);
 
 function picture(value){

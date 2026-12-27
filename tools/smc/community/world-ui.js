@@ -148,16 +148,36 @@ function savedTopics(){
     const value=readPref("topics",[]);
     return Array.isArray(value)?value.filter(Number.isSafeInteger).slice(0,80):[];
 }
-function forumFilter(query){
-    return `<form class="board-tools" id="forumFilter">
-      <input name="search" placeholder="Search titles, posts or authors" aria-label="Search discussions" maxlength="80" type="search" value="${e(query.get("search"))}">
-      <select name="sort" aria-label="Sort discussions">${[["active","Last activity"],["new","Newest first"],["popular","Most replies"],["unanswered","Unanswered"]]
-          .map(([key,label])=>`<option value="${key}" ${query.get("sort")===key?"selected":""}>${label}</option>`).join("")}</select>
-      ${user?`<label><input type="checkbox" name="saved" value="1" ${query.has("saved")?"checked":""}>Saved only</label>`:""}
-      <button>Search</button><button type="button" class="quiet" id="clearFilter">Reset</button></form>`;
+function forumFilter(query,board){
+    const options=(name,list)=>list.map(([key,label])=>
+        `<option value="${key}" ${query.get(name)===key?"selected":""}>${label}</option>`).join("");
+    const bugs=board==="bugs";
+    return `<form role="search" class="board-tools" id="forumFilter">
+      <div class="forum-query">
+        <label for="forumSearch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>Search forums</label>
+        <input id="forumSearch" name="search" placeholder="Search titles, posts, replies or authors" maxlength="80" type="search" value="${e(query.get("search"))}">
+        <button>Search</button>
+      </div>
+      <div class="forum-options">
+        <select name="scope" aria-label="${e(translate("Search in"))}">${options("scope",[["all","All fields"],["title","Titles only"],["posts","Posts and replies"],["author","Author"]])}</select>
+        ${bugs?`<select name="status" aria-label="${e(translate("Report status"))}">${options("status",[["","All statuses"],...Array.from(bugStates.keys(),v=>[v,v])])}</select>`:""}
+        <select name="sort" aria-label="Sort discussions">${options("sort",[["active","Last activity"],["new","Newest first"],["popular","Most replies"],["unanswered","Unanswered"]])}</select>
+        ${user?`<label><input type="checkbox" name="saved" value="1" ${query.has("saved")?"checked":""}>Saved only</label>`:""}
+        <button type="button" class="quiet" id="clearFilter">Reset</button>
+      </div></form>`;
+}
+function searchExcerpt(t,search){
+    if(!search)return "";
+    let value="";
+    if(t.match_text){
+        const raw=t.match_text,at=raw.toLowerCase().indexOf(search.toLowerCase());
+        value=at<0?e(raw):e(raw.slice(0,at))+"<mark>"+e(raw.slice(at,at+search.length))+"</mark>"+e(raw.slice(at+search.length));
+    }
+    const reply=t.match_reply?`<a class="link" href="#topic/${t.id}/${t.match_page}/reply-${t.match_reply}">${e(translate("Matching reply ↗"))}</a>${t.match_author?` · <bdi>${e(t.match_author)}</bdi>`:""}`:"";
+    return reply||value?`<div class="search-hit">${reply}<div translate="no">${value}</div></div>`:"";
 }
 function forumSubmit(f){
-    const board=location.hash.split("/")[1]||"all";
+    const selected=location.hash.split("/")[1],board=Object.hasOwn(boards,selected)?selected:"all";
     const params=f?new URLSearchParams(new FormData(f)).toString():"";
     go("#forum/"+board+"/0"+(params?"/"+params:""));
 }
@@ -172,6 +192,8 @@ function byAuthor(v,kind,reply){
 }
 function mountCommunity(){
     filterBosses();
+    for(const field of main.querySelectorAll("#forumFilter select,#forumFilter [type=checkbox]"))
+        field.onchange=()=>forumSubmit(field.form);
     $("forumFilter")?.addEventListener("submit",event=>{
         event.preventDefault();event.stopPropagation();forumSubmit(event.currentTarget);
     });

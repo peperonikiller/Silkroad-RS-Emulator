@@ -73,9 +73,19 @@ function ranked(rows,kind="level"){
       <span class="badge">${kind==="jobs"?"Job ":""}Lv. ${num(r.rank_level??r.level)}</span></div>`).join("")||'<p class="empty">No entries yet.</p>';
 }
 const bugStates=new Map([["Open","open"],["In Progress","progress"],["Fixed","fixed"],["Closed","closed"]]);
+const bugGuide={
+    Open:"The report has been submitted and awaits investigation.",
+    "In Progress":"The issue is being investigated or a fix is underway.",
+    Fixed:"A fix has been implemented. Please retest when the update is available.",
+    Closed:"The report has been resolved, duplicated, determined to be intended behavior or otherwise concluded."
+};
+function reportGuide(){
+    return `<details class="report-key"><summary>What do the statuses mean?</summary>${Array.from(bugStates.keys(),state=>
+        `<div>${bugBadge({board:"bugs",bug_status:state})}<span>${bugGuide[state]}</span></div>`).join("")}</details>`;
+}
 function bugBadge(t){
     if(t.board!=="bugs"||!bugStates.has(t.bug_status))return "";
-    return `<span class="bug-state bug-${bugStates.get(t.bug_status)}" translate="no">${e(translate(t.bug_status))}</span>`;
+    return `<span title="${e(translate(bugGuide[t.bug_status]))}" class="bug-state bug-${bugStates.get(t.bug_status)}" translate="no">${e(translate(t.bug_status))}</span>`;
 }
 function bugControl(t){
     if(!user?.admin||t.board!=="bugs")return "";
@@ -84,9 +94,9 @@ function bugControl(t){
         hidden("id",t.id)+hidden("revision",t.revision)+
         `<label>Report status<select name="status">${options}</select></label>`,"Update status")}</div>`;
 }
-function discussions(rows){
+function discussions(rows,search=""){
     return rows.map(t=>`<div class="line">${face(t)}<div class="grow"><div class="thread-title"><strong>${link((t.pinned?"Pinned · ":"")+t.title,"#topic/"+t.id)}</strong>${bugBadge(t)}</div>
-       <small>${e(translate(boards[t.board]))} · ${player(t)} · ${when(t.bumped)}</small></div><span class="badge">${t.locked?(t.board==="bugs"?"Locked":"Closed"):num(t.replies)+(" "+translate(t.replies===1?"reply":"replies"))}</span></div>`).join("")||
+       <small>${e(translate(boards[t.board]))} · ${player(t)} · ${when(t.bumped)}</small>${searchExcerpt(t,search)}</div><span class="badge">${t.locked?(t.board==="bugs"?"Locked":"Closed"):num(t.replies)+(" "+translate(t.replies===1?"reply":"replies"))}</span></div>`).join("")||
         '<p class="empty">No discussions here yet.</p>';
 }
 const excerpt=s=>e(s.replace(/^#{1,6} +|^> +/gm,"").replace(/\*\*|\x60/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1"));
@@ -143,12 +153,22 @@ const pager=(path,p,next)=>`<div class="spread panelgap">${p?btn("← Previous",
 async function forum(board="all",page=0,filters=""){
     if(!Object.hasOwn(boards,board)||(!user?.admin&&board==="staff"))board="all";page=Number(page)||0;
     const params=new URLSearchParams(filters);
-    const query=new URLSearchParams({board,page,sort:params.get("sort")||"",search:params.get("search")||""});
+    const search=(params.get("search")||"").trim().slice(0,80);
+    const query=new URLSearchParams({board,page,sort:params.get("sort")||"",search,scope:params.get("scope")||"all"});
+    if(board==="bugs"&&bugStates.has(params.get("status")))query.set("status",params.get("status"));
     if(params.has("saved")&&user)query.set("saved",savedTopics().join(","));
     const rows=await api("topics?"+query);
     const url=p=>"#forum/"+board+"/"+p+(filters?"/"+params.toString():"");
+    const categories={all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))};
+    const next=new URLSearchParams(params);
+    next.delete("status");
+    const switcher=`<div class="tabs">${Object.entries(categories).map(([key,label])=>
+        btn(label,"#forum/"+key+(next.size?"/0/"+next.toString():""),key===board)).join("")}</div>`;
+    const filtering=search||query.has("status")||query.has("saved")||params.get("sort")==="unanswered";
+    const summary=search?`<p role="status" class="match-summary"><strong>Search results</strong> · <bdi>${e(search)}</bdi> · <span>${categories[board]}</span></p>`:"";
     return heading(board==="bugs"?"Bug reports":"Community forum","RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?(board==="bugs"?"Report a bug":"New topic"):"Sign in to post",user||board==="bugs"?"#new/"+(board==="all"?"general":board):"#login",true)))+
-        moderationBar()+tabs({all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))},board,"forum")+forumFilter(params)+`<div class="card">${discussions(rows.slice(0,20))}</div>
+        moderationBar()+forumFilter(params,board)+switcher+(board==="bugs"?reportGuide():"")+summary+
+        `<div class="card">${filtering&&!rows.length?'<p class="empty">No matching discussions. Try another search or reset the filters.</p>':discussions(rows.slice(0,20),search)}</div>
         <div class="spread panelgap">${page?btn("← Previous",url(page-1)):""}${rows.length>20?btn("Next →",url(page+1)):""}</div>`;
 }
 function editor(board="general"){
@@ -205,8 +225,8 @@ async function topic(id,page=0,review=false){
     const saved=user&&savedTopics().includes(Number(id));
     return `<section class="thread"><div class="spread">${link("← "+boards[t.board],"#forum/"+t.board)}
         ${user&&!review?`<button class="outline" id="saveTopic" data-id="${Number(id)}" aria-pressed="${saved}">${saved?"Unsave topic":"Save topic"}</button>`:""}</div>${moderationBar()}<article class="card panelgap"><h1 class="post">${e(t.title)}${bugBadge(t)}</h1>
-        ${content(t,"topic")}${review?"":bugControl(t)}
-        ${t.replies.slice(0,20).map(r=>`<div class="comment">${content(r,"reply")}</div>`).join("")}
+        ${!review&&t.board==="bugs"?`<p class="status-help">${bugGuide[t.bug_status||"Open"]}</p>${bugControl(t)}`:""}${content(t,"topic")}
+        ${t.replies.slice(0,20).map(r=>`<div class="comment" id="reply-${r.id}">${content(r,"reply")}</div>`).join("")}
         ${pager((review?"#review/":"#topic/")+t.id,page,t.replies.length>20)}
         ${review||t.locked?"This discussion is closed.":user?form("reply",hidden("id",t.id)+postBox,"Add reply"):link("Sign in to reply","#login")}</article></section>`;
 }
@@ -279,10 +299,14 @@ async function render(){
         if(!user&&["moderation","review","history","account","botting","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         appearance();access(page);localize($("access"));
-        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic,account,security,sender};
+        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic:(id,page)=>topic(id,page),account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
-        main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();mountCommunity();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
+        main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();mountCommunity();
+        const hit=page==="topic"&&/^reply-[0-9]+$/.test(filters)?$(filters):null;
+        if(hit){hit.classList.add("matched-reply");hit.scrollIntoView({block:"center"})}
+        else window.scrollTo(0,0);
+        document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
     }catch(err){
         if(n!==sequence)return;
         main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${link("Return home","#home")}</section>`;localize(main);
