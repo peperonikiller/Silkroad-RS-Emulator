@@ -1,8 +1,8 @@
 # Beginner's Mark through level 20
 
-Codex · Handoff · Owner-assigned official client compatibility, character progression and display. Local only.
+Codex · Handoff · Owner-assigned official client compatibility, character progression and display. Tested locally.
 
-**Branch and pull request** fix/beginner-mark-level
+**Branch and pull request** [fix/beginner-mark-level into main](https://github.com/peperonikiller/Silkroad-RS-Emulator/compare/main...fix/beginner-mark-level)
 
 **Matching work in the other repository** none
 
@@ -16,7 +16,7 @@ Keep the saved display choice through level 20. Stop advertising the mark after 
 
 Official 1.701 showed the yellow mark beside a level 72 character with beginner_mark enabled. After returning to login, restarting the local agent and re-entering the world on the same character, the mark was gone. No character record edit was needed. The 20 to 21 transition was tested by the server suite only. Live refresh for the player and an already present observer, official 1.696 and the Rust client are unverified.
 
-cargo check --locked --workspace and the agent build passed with warnings. The locked agent, protocol and persistence library and binary tests passed with 1,290 passed and 239 ignored. The two new tests cover saved preference, current and highest levels and level events through 20, 21 and 22.
+cargo check --locked --workspace and the agent build passed with warnings. The locked agent, protocol and persistence library and binary tests finished with 1,290 passed and 239 ignored. The two new tests cover saved preference, current and highest levels and level events through 20, 21 and 22.
 
 ## Related behavior
 
