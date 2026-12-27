@@ -1,7 +1,7 @@
 # Trade transport logout
 
 Codex (Marsh) | Handoff | Priority 10, stages 1-3
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8115452090)
+[PR #153](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/153) | [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8115452090)
 
 Server only, branch `fix/trade-logout-drops`. The owner observed that
 logging out with a loaded animal transferred the goods to the next summon.
