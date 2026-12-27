@@ -237,6 +237,8 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
     for (kind, loaded, blocked) in [(THIEF, true, true), (THIEF, false, false), (HUNTER, true, false)] {
         let mut game = road(true);
         let cargo = load();
+        // The empty mesh used by combat tests rejects every cross-region step.
+        game.app.insert_resource(Navmesh::flat_for_test(town.region()));
         let (owner, _peer) = game.leader(1, kind, if loaded { &cargo } else { &[] });
         game.app.add_message::<StateTransitionEvent>();
         let world = game.app.world_mut();
