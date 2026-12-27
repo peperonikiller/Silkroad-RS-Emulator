@@ -15,6 +15,17 @@ use silkroad_data::skilldata::{RefSkillData, SkillType};
 use silkroad_protocol::combat::PerformActionError;
 use silkroad_protocol::fortress::WarSide;
 use silkroad_protocol::spawn::STRUCTURE_OPEN;
+use super::super::structures::places;
+use crate::chat::guild::Queue;
+use crate::input::PlayerInputEvent;
+use silkroad_protocol::local_guild::GuildState;
+use silkroad_protocol::fortress::codes;
+use silkroad_data::common::{RefCommon, RefOrigin};
+use silkroad_data::itemdata::{RefBiologicalType, RefItemData, RefItemRarity};
+use silkroad_definitions::TypeId;
+use silkroad_game_base::{Item, ItemTypeData};
+use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
+use silkroad_protocol::world::RebirthRequest;
 use skrillax_server::DetachedPeer;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
@@ -24,13 +35,19 @@ const HEART: u32 = 137;
 
 const TOWN: u16 = 25000;
 const FIELD: u16 = 25001;
+const GATE: u16 = 17488;
 
-pub(super) fn field(fortress: &Fortress, _: &Navmesh) -> Option<Position> {
+pub(in super::super) fn field(fortress: &Fortress, _: &Navmesh) -> Option<Position> {
     assert_eq!((fortress.id, fortress.field_gate()), (BANDIT, 142));
     Some(inside(FIELD))
 }
 
-pub(super) fn home(_: &Player, _: &Navmesh) -> Option<Position> {
+pub(in super::super) fn inner(fortress: &Fortress, _: &Navmesh) -> Option<Position> {
+    assert_eq!((fortress.id, fortress.return_gate()), (BANDIT, 144));
+    Some(inside(GATE))
+}
+
+pub(in super::super) fn home(_: &Player, _: &Navmesh) -> Option<Position> {
     Some(inside(TOWN))
 }
 
@@ -290,7 +307,7 @@ fn towers_seal_and_heart_fall_in_this_order() {
     assert_eq!(click(&mut app, attacker, 138, Some(skill)), Err(PerformActionError::InvalidTarget));
 
     let (_, unique_id, _) = building(&mut app, 138);
-    let fell = |unique_id, structure| FortressNews::Structure { fortress: BANDIT, unique_id, structure, state: 1 };
+    let fell = |unique_id, structure| FortressNews::Structure { fortress: BANDIT, unique_id, structure, state: 1, guild: None };
     destroy(&mut app, 138);
     app.update();
     app.update();
@@ -599,15 +616,275 @@ fn a_closed_gate_stops_everybody_until_it_is_open() {
     assert_eq!(through(&app), open);
 }
 
-#[test]
-fn the_dead_of_a_war_leave_the_fortress() {
-    let (mut app, _runtime) = battle();
-    let mesh = Navmesh::from(silkroad_navmesh::GlobalNavmesh::default());
-    assert!(app.world().resource::<Wars>().way_out(&inside(17487), &mesh).is_none(), "peace");
+fn wait(app: &mut App, seconds: u64) {
+    let mut time = app.world_mut().resource_mut::<Time>();
+    time.advance_by(Duration::from_secs(seconds));
+    app.update();
+    // The request of the server itself is read a tick later.
+    app.update();
+}
+
+fn revival() -> (App, Arc<Runtime>) {
+    let (mut app, runtime) = battle();
+    app.init_resource::<crate::game::revival::Offers>()
+        .add_message::<crate::game::prompts::Reply>()
+        .add_message::<PlayerInputEvent<RebirthRequest>>()
+        .add_systems(Update, crate::game::recovery::begin_recovery.before(super::super::refresh));
     begin(&mut app, known(None));
-    let gate = app.world().resource::<Wars>().way_out(&inside(17487), &mesh).unwrap();
-    assert_eq!(gate.location().region().id(), FIELD);
-    assert!(app.world().resource::<Wars>().way_out(&inside(25000), &mesh).is_none());
+    (app, runtime)
+}
+
+fn fall(app: &mut App, player: Entity) {
+    app.world_mut().get_mut::<Health>(player).unwrap().current_health = 0;
+    app.world_mut().entity_mut(player).insert((crate::agent::state::Dead, crate::comp::exp::Leveled::new(60, 60)));
+    app.update();
+    app.update();
+}
+
+fn press(app: &mut App, player: Entity) {
+    let request = RebirthRequest { mode: RebirthRequest::RETURN_POINT };
+    app.world_mut().write_message(PlayerInputEvent::new(player, request));
+    app.update();
+    app.update();
+}
+
+fn gets_up(app: &App, player: Entity) -> Option<u16> {
+    Some(app.world().get::<Recovery>(player)?.destination()?.location().region().id())
+}
+
+#[test]
+fn the_dead_of_a_war_wait_and_get_up_at_the_place_of_their_side() {
+    let (mut app, _runtime) = revival();
+    let (owner, _a) = person(&mut app, 1, Some(7), 17487);
+    let (ally, _b) = person(&mut app, 2, Some(8), 17487);
+    let (attacker, _c) = person(&mut app, 3, Some(9), 17487);
+    let (silent, _d) = person(&mut app, 4, Some(9), 17487);
+    app.update();
+    let all = [owner, ally, attacker, silent];
+    for player in all {
+        fall(&mut app, player);
+    }
+    for player in [owner, ally, attacker] {
+        press(&mut app, player);
+    }
+    wait(&mut app, 14);
+    assert_eq!(all.map(|player| gets_up(&app, player)), [None; 4]);
+    // One press is enough. Without the mesh the owner stands at the gate too.
+    wait(&mut app, 1);
+    assert_eq!(all.map(|player| gets_up(&app, player)), [Some(GATE), Some(GATE), Some(FIELD), None]);
+    assert!(app.world().get::<Recovery>(attacker).unwrap().revives_for_test());
+    wait(&mut app, 164);
+    assert_eq!(gets_up(&app, silent), None);
+    wait(&mut app, 1);
+    assert_eq!(gets_up(&app, silent), Some(FIELD));
+}
+
+/// The owner stays inside at the end, and the window of the client is closed already.
+#[test]
+fn a_press_before_the_end_of_the_war_is_not_lost() {
+    let (mut app, _runtime) = revival();
+    let (pressed, _a) = person(&mut app, 1, Some(7), 17487);
+    let (waits, _b) = person(&mut app, 2, Some(7), 17487);
+    app.update();
+    for player in [pressed, waits] {
+        fall(&mut app, player);
+    }
+    press(&mut app, pressed);
+    let asked = |app: &App| {
+        let requests = app.world().resource::<Messages<PlayerInputEvent<RebirthRequest>>>();
+        requests.iter_current_update_messages().map(|request| request.player).collect::<Vec<_>>()
+    };
+    pass(&mut app, "22:00:00");
+    assert_eq!(asked(&app), [pressed]);
+}
+
+#[test]
+fn the_owner_gets_up_at_the_gate_of_resurrection() {
+    let (mut app, _runtime) = revival();
+    app.insert_resource(Navmesh::flat_for_test(silkroad_definitions::Region::new(17231)));
+    let (owner, _a) = person(&mut app, 1, Some(7), 17487);
+    app.update();
+    fall(&mut app, owner);
+    press(&mut app, owner);
+    wait(&mut app, 15);
+    // The mesh of the test is at height 0, too far below the gate.
+    assert_eq!(gets_up(&app, owner), Some(GATE));
+}
+
+const CAMP: u32 = 172;
+
+const MANUAL: TypeId = TypeId(3, 3, 3, 8);
+/// The slot of the manuals.
+const SLOT: u8 = 17;
+
+/// Five of an item that builds or repairs this, for these roles.
+fn tools(type_id: TypeId, what: &str, roles: isize) -> PlayerInventory {
+    let reference = Box::leak(Box::new(RefItemData {
+        common: RefCommon {
+            service: true,
+            ref_id: 9267,
+            id: "ITEM_ETC_GUILD_RECALL".into(),
+            type_id,
+            country: RefOrigin::General,
+            despawn_time: Duration::ZERO,
+        },
+        price: 0,
+        npc_sell_price: None,
+        repair_cost: 0,
+        broken_repair_cost: 0,
+        rarity: RefItemRarity::General,
+        can_drop: true,
+        public_drop: false,
+        can_trade: true,
+        can_store: true,
+        storage_unit_price: 0,
+        standard_exchange_flags: false,
+        max_stack_size: 50,
+        durability_range: [0; 2],
+        range: None,
+        required_level: None,
+        equip_requirements: Default::default(),
+        biological_type: RefBiologicalType::Both,
+        params: [0, 1, 1, 1_800_000],
+        linked_skill: Some(what.into()),
+        extra_params: [roles, 0, 0, 0],
+        stone_option: None,
+        socket_skills: None,
+        processing: None,
+        combat: Default::default(),
+    }));
+    let mut bag = PlayerInventory::for_test(49);
+    let slot = bag.slot_from_raw(SLOT).unwrap();
+    let type_data = ItemTypeData::Consumable { amount: 5 };
+    let item = Item { magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None, type_data };
+    bag.set_item(slot, item).unwrap();
+    bag
+}
+
+/// Uses a manual and returns the error, if any.
+fn put_up(app: &mut App, who: (Entity, &DetachedPeer), site: u32) -> Option<u16> {
+    employ(app, who, MANUAL, [BANDIT, site].map(u32::to_le_bytes).concat())
+}
+
+fn employ(app: &mut App, (player, peer): (Entity, &DetachedPeer), type_id: TypeId, extra: Vec<u8>) -> Option<u16> {
+    received::<ItemUseResponse>(peer);
+    let request = ItemUseRequest { slot: SLOT, type_id: type_id.to_packed_le_bytes(), extra };
+    app.world_mut().write_message(PlayerInputEvent::new(player, request));
+    app.update();
+    match received::<ItemUseResponse>(peer)[..] {
+        [ItemUseResponse::Success { slot: SLOT, .. }] => None,
+        [ItemUseResponse::Failure { error_code }] => Some(error_code),
+        ref other => panic!("{other:?}"),
+    }
+}
+
+fn left(app: &App, player: Entity) -> u16 {
+    let bag = app.world().get::<PlayerInventory>(player).unwrap();
+    bag.get_item_at(bag.slot_from_raw(SLOT).unwrap()).map_or(0, |item| item.stack_size())
+}
+
+fn stand_at(app: &mut App, player: Entity, site: u32) {
+    let place = places(BANDIT).find(|place| place.id == site).unwrap().stand();
+    *app.world_mut().get_mut::<Position>(player).unwrap() = place;
+}
+
+/// With manuals, and the master of the guild if it says so.
+fn builder(app: &mut App, id: u32, guild: u32, master: bool, site: u32) -> (Entity, DetachedPeer) {
+    let (player, peer) = person(app, id, Some(guild), 17487);
+    app.world_mut().entity_mut(player).insert(tools(MANUAL, "STRUCTURE_HEADQUARTERS_01", 3));
+    stand_at(app, player, site);
+    if master {
+        let state = GuildState { grade: 3, ..default() };
+        app.world_mut().resource_mut::<Queue>().remember(player, state);
+    }
+    (player, peer)
+}
+
+#[test]
+fn attackers_put_up_a_camp_and_get_up_there() {
+    let (mut app, _runtime) = revival();
+    let (nine, seen) = builder(&mut app, 3, 9, true, CAMP);
+    let (own, defends) = builder(&mut app, 1, 7, true, CAMP);
+    let (member, refused) = builder(&mut app, 4, 9, false, CAMP);
+    let (ten, tells) = builder(&mut app, 5, 10, true, CAMP);
+    let (eleven, _e) = person(&mut app, 6, Some(11), 17487);
+    app.update();
+    assert_eq!(put_up(&mut app, (own, &defends), CAMP), Some(codes::ITEM_NOT_FOR_DEFENDERS));
+    assert_eq!(put_up(&mut app, (member, &refused), CAMP), Some(codes::ITEM_NO_PERMISSION));
+    // A barricade place, a tower, a place far away and none.
+    for site in [156, 138, 179, 0] {
+        assert_eq!(put_up(&mut app, (nine, &seen), site), Some(codes::ITEM_WRONG_PLACE), "{site}");
+    }
+    assert_eq!((buildings(&mut app), left(&app, nine)), (5, 5));
+
+    news(&defends);
+    assert_eq!((put_up(&mut app, (nine, &seen), CAMP), left(&app, nine)), (None, 4));
+    let (camp, unique_id, structure) = building(&mut app, CAMP);
+    let told = FortressNews::Structure {
+        fortress: BANDIT, unique_id, structure: CAMP, state: 0, guild: Some("Dawn".into()),
+    };
+    assert_eq!(news(&defends), [told]);
+    assert_eq!(structure.camp_guild().unwrap().guild, 9);
+    // The place is taken, and the manual is not ready again.
+    assert_eq!(put_up(&mut app, (ten, &tells), CAMP), Some(codes::ITEM_ALREADY_BUILT));
+    assert_eq!(put_up(&mut app, (nine, &seen), CAMP), Some(0x181e));
+    app.world_mut().resource_mut::<Wars>().reuse.clear();
+    stand_at(&mut app, nine, 173);
+    assert_eq!(put_up(&mut app, (nine, &seen), 173), Some(codes::ITEM_NO_MORE_STRUCTURES));
+    assert_eq!((left(&app, nine), left(&app, ten)), (4, 5));
+
+    // Its own side cannot attack it. Everybody else can.
+    assert!(click(&mut app, nine, CAMP, None).is_err());
+    assert_eq!(click(&mut app, own, CAMP, None), Ok(()));
+    assert_eq!(click(&mut app, ten, CAMP, None), Ok(()));
+
+    // Who belongs to the camp gets up at it, others at the gate in the field.
+    let region = app.world().get::<Position>(camp).unwrap().location().region();
+    app.insert_resource(Navmesh::flat_for_test(region));
+    let mut place = app.world_mut().get_mut::<Position>(camp).unwrap();
+    *place = Position::new(place.location().with_y(0.), place.rotation());
+    for player in [member, eleven] {
+        fall(&mut app, player);
+        press(&mut app, player);
+    }
+    wait(&mut app, 15);
+    let place = app.world().get::<Recovery>(member).unwrap().destination().unwrap();
+    let far = place.distance_to(app.world().get::<Position>(camp).unwrap()).sqrt();
+    assert!((85. ..155.).contains(&far), "{far}");
+    assert_eq!(gets_up(&app, eleven), Some(FIELD));
+
+    // It falls, stays a moment and frees its place.
+    destroy(&mut app, CAMP);
+    news(&seen);
+    app.update();
+    app.update();
+    let fell = |news: &FortressNews| matches!(news, FortressNews::Structure { structure: CAMP, state: 1, guild: Some(_), .. });
+    assert_eq!(news(&seen).iter().filter(|news| fell(news)).count(), 1);
+    assert_eq!(buildings(&mut app), 6);
+    wait(&mut app, 6);
+    assert_eq!(buildings(&mut app), 5);
+
+    // Nothing outlives the war.
+    assert_eq!(put_up(&mut app, (ten, &tells), CAMP), None);
+    pass(&mut app, "22:00:00");
+    app.update();
+    assert_eq!(buildings(&mut app), 0);
+    assert_eq!(put_up(&mut app, (nine, &seen), CAMP), Some(codes::ITEM_ONLY_IN_WAR));
+}
+
+#[test]
+fn two_guilds_ask_for_the_same_place_in_one_tick() {
+    let (mut app, _runtime) = revival();
+    let (nine, _a) = builder(&mut app, 3, 9, true, CAMP);
+    let (ten, _b) = builder(&mut app, 5, 10, true, CAMP);
+    app.update();
+    let extra = [BANDIT, CAMP].map(u32::to_le_bytes).concat();
+    for player in [nine, nine, ten] {
+        let request = ItemUseRequest { slot: SLOT, type_id: MANUAL.to_packed_le_bytes(), extra: extra.clone() };
+        app.world_mut().write_message(PlayerInputEvent::new(player, request));
+    }
+    app.update();
+    assert_eq!((buildings(&mut app), left(&app, nine), left(&app, ten)), (6, 4, 5));
 }
 
 fn phase(app: &App) -> &'static str {
@@ -935,4 +1212,129 @@ fn a_structure_reaches_the_clients_like_everybody_else() {
     for peer in [&first, &second, &third] {
         assert_eq!(sights(peer), [[Sight::Gone(50)]]);
     }
+}
+
+fn slay(app: &mut App, killer: (Entity, u32), died: (Entity, u32)) {
+    let reference = |(entity, id)| EntityReference(entity, GameEntity { unique_id: id, ref_id: 1907 });
+    app.world_mut().write_message(EntityDeath { died: reference(died), killer: Some(reference(killer)) });
+    app.update();
+}
+
+#[test]
+fn kills_count_and_bring_a_rank() {
+    let (mut app, _runtime) = battle();
+    begin(&mut app, known(None));
+    let (own, seen) = person(&mut app, 1, Some(7), 17487);
+    let (enemy, fallen) = person(&mut app, 2, Some(9), 17487);
+    let (ally, watched) = person(&mut app, 3, Some(8), 17487);
+    let (far, told) = person(&mut app, 4, Some(9), 25000);
+    app.update();
+    app.update();
+    let score = |kills, deaths| FortressNews::Kills { unknown: 0, kills, deaths };
+    let clear = || [&seen, &fallen, &watched, &told].map(news);
+    clear();
+    slay(&mut app, (own, 1), (enemy, 2));
+    assert_eq!(clear(), [vec![score(1, 0)], vec![score(0, 1)], vec![], vec![]]);
+    // An ally and somebody outside are no enemies here.
+    slay(&mut app, (own, 1), (ally, 3));
+    slay(&mut app, (own, 1), (far, 4));
+    assert_eq!(clear(), [const { Vec::new() }; 4]);
+    let buffs = |app: &App| app.world().get::<ActiveStatusEffects>(own).unwrap().buffs.iter().map(|buff| buff.skill_id).collect::<Vec<_>>();
+
+    // Reached with the last blow, but dead: the buff waits.
+    app.world_mut().resource_mut::<Wars>().scores.insert(1, Score::for_test(44));
+    app.world_mut().get_mut::<Health>(own).unwrap().current_health = 0;
+    slay(&mut app, (own, 1), (enemy, 2));
+    use silkroad_protocol::fortress::RankHolder::{Other, Own};
+    let other = FortressNews::Rank { who: Other { name: "P1".into() }, rank: 1 };
+    let mine = FortressNews::Rank { who: Own, rank: 1 };
+    assert_eq!(clear(), [vec![score(45, 0), mine], vec![score(0, 2), other.clone()], vec![other], vec![]]);
+    assert_eq!(buffs(&app), [0; 0]);
+    app.world_mut().get_mut::<Health>(own).unwrap().current_health = 50;
+    app.update();
+    app.update();
+    assert_eq!(buffs(&app), [20510]);
+    slay(&mut app, (own, 1), (enemy, 2));
+    assert_eq!((clear()[0].clone(), buffs(&app)), (vec![score(46, 0)], vec![20510]));
+
+    // The same character after a new login.
+    app.world_mut().entity_mut(own).despawn();
+    let (_again, seen) = person(&mut app, 1, Some(7), 17487);
+    app.update();
+    app.update();
+    assert_eq!(news(&seen).last(), Some(&score(46, 0)));
+
+    // The next war begins with nothing, and the end counts nobody.
+    pass(&mut app, "22:00:00");
+    clear();
+    slay(&mut app, (enemy, 2), (ally, 3));
+    assert!(!clear()[1].iter().any(|news| matches!(news, FortressNews::Kills { .. })));
+}
+
+const BARRICADE: u32 = 162;
+
+#[test]
+fn defenders_put_up_a_barricade() {
+    let (mut app, _runtime) = revival();
+    let (own, seen) = builder(&mut app, 1, 7, true, BARRICADE);
+    let (nine, other) = builder(&mut app, 3, 9, true, BARRICADE);
+    for player in [own, nine] {
+        app.world_mut().entity_mut(player).insert(tools(MANUAL, "STRUCTURE_BARRICADE_01", 7));
+    }
+    app.update();
+    assert_eq!(put_up(&mut app, (nine, &other), BARRICADE), Some(codes::ITEM_NOT_FOR_ATTACKERS));
+    assert_eq!(put_up(&mut app, (own, &seen), CAMP), Some(codes::ITEM_WRONG_PLACE));
+    assert_eq!((put_up(&mut app, (own, &seen), BARRICADE), left(&app, own)), (None, 4));
+    app.update();
+    assert_eq!(app.world().resource::<Navmesh>().doors_for_test(), 3);
+    let (.., barricade) = building(&mut app, BARRICADE);
+    assert_eq!((barricade.camp_guild(), barricade.state), (None, 0));
+    assert!(click(&mut app, own, BARRICADE, None).is_err());
+    assert_eq!(click(&mut app, nine, BARRICADE, None), Ok(()));
+    destroy(&mut app, BARRICADE);
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<Navmesh>().doors_for_test(), 2);
+    app.world_mut().resource_mut::<Wars>().reuse.clear();
+    assert_eq!(put_up(&mut app, (own, &seen), BARRICADE), Some(codes::ITEM_ALREADY_BUILT));
+    wait(&mut app, 6);
+    assert_eq!(put_up(&mut app, (own, &seen), BARRICADE), None);
+}
+
+#[test]
+fn a_kit_repairs_a_structure_in_four_pulses() {
+    const KIT: TypeId = TypeId(3, 3, 1, 10);
+    const TOWER: u32 = 138;
+    let (mut app, _runtime) = revival();
+    let (own, seen) = builder(&mut app, 1, 7, true, TOWER);
+    let (ally, told) = builder(&mut app, 2, 8, true, TOWER);
+    let (nine, other) = builder(&mut app, 3, 9, true, TOWER);
+    for player in [own, ally, nine] {
+        app.world_mut().entity_mut(player).insert(tools(KIT, "SKILL_FORT_REPAIR_KIT_02", 3));
+    }
+    app.update();
+    let (tower, id, _) = building(&mut app, TOWER);
+    let (_, far, _) = building(&mut app, HEART);
+    let on = |id: u32| id.to_le_bytes().to_vec();
+    assert_eq!(employ(&mut app, (own, &seen), KIT, on(id)), Some(codes::ITEM_WRONG_TARGET), "whole");
+    app.world_mut().get_mut::<Health>(tower).unwrap().reduce(500);
+    for extra in [on(far), on(1), vec![]] {
+        assert_eq!(employ(&mut app, (own, &seen), KIT, extra), Some(codes::ITEM_WRONG_TARGET));
+    }
+    assert_eq!(employ(&mut app, (nine, &other), KIT, on(id)), Some(codes::ITEM_NOT_FOR_ATTACKERS));
+    assert_eq!((employ(&mut app, (own, &seen), KIT, on(id)), left(&app, own)), (None, 4));
+    assert_eq!((employ(&mut app, (ally, &told), KIT, on(id)), left(&app, ally)), (Some(0x181e), 5));
+    let points = |app: &App| app.world().get::<Health>(tower).unwrap().current_health;
+    let mut seen_points = vec![];
+    for _ in 0..6 {
+        wait(&mut app, 3);
+        seen_points.push(points(&app));
+    }
+    assert_eq!(seen_points, [520, 540, 560, 580, 580, 580]);
+    // One reuse time for all kits. Somebody else may go on, and what falls stays down.
+    assert_eq!(employ(&mut app, (own, &seen), KIT, on(id)), Some(0x181e));
+    assert_eq!(employ(&mut app, (ally, &told), KIT, on(id)), None);
+    destroy(&mut app, TOWER);
+    wait(&mut app, 3);
+    assert_eq!(points(&app), 0);
 }

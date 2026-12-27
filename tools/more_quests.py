@@ -54,7 +54,7 @@ SPEECHES = {
     '133': dict(full=5, turn=13, ready=16),
     '136': TALK,
     '559-573 579-584 590-597': {},
-    '603 605 606 718 758 785 800': TALK,
+    '603 605 606 718 721 758 785 800': TALK,
     # The Pharaoh's Tomb and what follows it.
     '540-544 546-550 574-578 585-589 598-602 644-650 652-658': {},
     '545 551 643 651 659 661 663 665': TALK,
@@ -80,6 +80,11 @@ SPEECHES = {
     '815-825 827-832 865-875 877-882': dict(accepted=2, refused=4, progress=5, turn=8, ready=9),
     '833-853 855-864 883-903 905-914': dict(accepted=2, refused=4, progress=5, turn=7, ready=5),
     '1528-1533 1661-1684': dict(turn=5, ready=6),
+    # The Forgotten World. Speech 5 of the daily ones is only a word to whoever comes back too early.
+    '720 722 724 727 729 730 732-737 759 761 762 765-769 786-788 801-804': {},
+    '723 725 728 760 763': PARCEL,
+    '726 731 738 764': dict(turn=5, ready=6, full=7),
+    '739-756 770-783 789-798 805 807-814': dict(turn=6, ready=7),
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
@@ -95,6 +100,26 @@ ITEMS = {
     269: ['01'],  # 02 is the reward.
     134: ['01'],  # The speech asks for room for one key.
 }
+# The Forgotten World. Quest.txt has no monsters for these quests, so they come from the task text,
+# in the words of the client. The levels choose the group in the codes.
+FORGOTTEN = {
+    'Togui': 'TOGUI_TOGUI', 'Togui Fighter': 'TOGUI_TOGUICRAZY', 'Togui Boomer': 'TOGUI_TOGUIBOOM',
+    'Togui Sorcerer': 'TOGUI_TOGUIMAGIC', 'Togui Warrior': 'TOGUI_TOGUISTRONG', 'Togui Soldier': 'TOGUI_TOGUISOLDIER',
+    'Togui Doll': 'TOGUI_TOGUIDOLL', 'Togui General': 'TOGUI_TOGUIGENERAL', 'Togui Captain': 'TOGUI_TOGUICAPTAIN',
+    'Togui Generals': 'TOGUI_TOGUIGENERAL', 'Togui Captains': 'TOGUI_TOGUICAPTAIN',
+    'Togui Elder': 'TOGUI_TOGUIELDER', '\ud1a0\uadc0': 'TOGUI_TOGUI',
+    'Flame Salamander': 'FLAME_SALAMANDER', 'Flame Giant': 'FLAME_GIANT', 'Flame Ghost': 'FLAME_GHOST',
+    'Flame Archer': 'FLAME_ARCHER', 'Flame Evil': 'FLAME_EVIL', 'Flame Gigante': 'FLAME_GIGANTIC',
+    'Flame Master': 'FLAME_CRAZY', 'Flame Witch': 'FLAME_WITCH', 'Flame Captain': 'FLAME_CAPTAIN',
+    'Honghaea': 'FLAME_ADJUTANT', 'Flame Cow King': 'FLAME_COWKING',
+    'Ghost Marauder': 'GHOST_MARAUDER', 'Seiren': 'GHOST_SEIREN', 'Ghost King Nipper': 'GHOST_KINGNIPPER',
+    'Ghost Pirate': 'GHOST_PIRATE', 'Ghost Commander': 'GHOST_COMMANDER', 'Ghost Specter': 'GHOST_SPECTER',
+    'Ghost Wreck': 'GHOST_WRECK', 'Ghost Glutton': 'GHOST_GLUTTONY', 'Ghost Beast': 'GHOST_BEAST',
+    'Ghost Sereness': 'GHOST_UNDINE',
+}
+FORGOTTEN_MAPS = {'Phantom of the Crimson Blood': 'TOGUI', 'Burning Abyss': 'FLAME', 'Green Abyss': 'GHOST',
+                  'Sea of Resentment': 'GHOST'}
+FORGOTTEN_LEVELS = {'35~50': 'A', '51~60': 'B', '61~70': 'C', '71~80': 'A', '81~90': 'B', '91~100': 'A', '101~110': 'B'}
 REWARD_ITEM = {269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 419: 10}
 GUILD_MANAGERS = ['NPC_CA_GUILD', 'NPC_EU_GUILD', 'NPC_WC_GUILD', 'NPC_KT_GUILD', 'NPC_SD_M_AREA_GUILD',
                   'NPC_SD_T_AREA_GUILD2', 'NPC_AR_GUILD', 'NPC_CH_GENARAL_SP']
@@ -180,6 +205,7 @@ def load(root):
     data.mobs = {r[2]: r[11].split(',') for r in rows('Quest') if len(r) > 11}
     data.actors = {r[2]: r for r in table('CharacterData')}
     data.items = {r[2]: int(r[1]) for r in table('ItemData')}
+    data.names = {r[2]: r[5] for r in table('ItemData')}
     data.texts = {r[2]: r[9] for name in ('textquest_otherstring', 'textquest_queststring', 'textquest_speech&name')
                   for r in table(name) if len(r) >= 10 and r[9] != '0'}
     data.regions = collections.defaultdict(set)
@@ -199,7 +225,7 @@ def plain(text):
 def repeats(data, row):
     note = data.texts.get(row[10], '') or re.search(
         '(?:Format|Type) (.*?) \u25c8', plain(data.texts[row[8]]))[1]
-    if 'Once per day' in note:
+    if 'Once per day' in note or 'Restricted to once per day' in plain(data.texts[row[8]]):
         return 'Daily'
     if int(row[1]) in ARENA_QUESTS:
         require(re.search(r'Available (?:1 Time Only|once)', note, re.I), (row[2], note))
@@ -232,6 +258,25 @@ def bits(objectives):
 
 def tomb_monsters(data, i, zone):
     return [f'MOB_SD_{name}{TOMB_ZONES[zone]}' for name in TOMB_HUNTS[i]]
+
+
+def forgotten_monsters(data, i):
+    """A list of codes for each objective."""
+    text = re.search(r'Monsters (.*?) ?\u25c8', plain(data.texts[data.quests[i][8]]).split('NPC', 1)[1])[1]
+    level = re.search(r'level (\d+~\d+)', text)[1]
+    end = FORGOTTEN_LEVELS[level]
+    world, = {short for name, short in FORGOTTEN_MAPS.items() if name in text}
+    standing = {code for code, r in data.actors.items() if data.regions[int(r[1])]}
+
+    def codes(name):
+        found = sorted(code for code in standing if re.fullmatch(f'MOB_GOD_{name}_{end}[1-4]', code))
+        require(found, (i, name, end))
+        return found
+    if text.startswith('Monsters '):
+        require('Except Envy and Treasure Box' in text, (i, text))
+        return [[code for code in codes(world + '_[A-Z]+') if not re.search('_ENVY_|_TREASUREBOX_', code)]]
+    names = [name.strip() for name in text.split('(')[0].split(',')]
+    return [codes(FORGOTTEN[name]) for name in names]
 
 
 def generate(data):
@@ -321,7 +366,7 @@ def quest(data, i, lines, previous, bands, daily):
         receivers.sort(key=lambda n: n not in givers)
 
     limit = repeats(data, row)
-    collection, packages, also, visits, returns, reward = 'None', [], [], [], [], 'None'
+    collection, packages, also, visits, returns, reward, select = 'None', [], [], [], [], 'None', []
     job, deed, talk, same_day = 'None', 'None', code, []
     if code.startswith('QSP_DAILY_'):
         talk = code[:12]
@@ -367,7 +412,8 @@ def quest(data, i, lines, previous, bands, daily):
         require(all(counts), (code, texts))
         amounts = [int(m[2]) for m in counts]
         require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Collect', 'Collecting'} and all(0 < n <= 1000 for n in amounts), code)
-        level = re.search(r'Monsters? (?:Lv|level) ?(\d+) ?[-~] ?(\d+)', plain(data.texts.get(row[8], '')))
+        forgotten = code.startswith('QNO_FW_')
+        level = not forgotten and re.search(r'Monsters? (?:Lv|level) ?(\d+) ?[-~] ?(\d+)', plain(data.texts.get(row[8], '')))
         if level:
             low, high = int(level[1]), int(level[2])
             if i in WRONG_BAND:
@@ -377,6 +423,17 @@ def quest(data, i, lines, previous, bands, daily):
             require(len(chosen) == len(amounts) == 1, (code, chosen))
             monsters = [(band(data, low, high)[0], amounts[0])]
             collection = f'Some(CollectionDefinition {{ items: {rust(chosen)}, sources: {name} }})'
+        elif forgotten:
+            groups = [[actor[name] for name in names] for names in forgotten_monsters(data, i)]
+            require(len(groups) == len(amounts), (code, groups))
+            monsters = [(group[0], n) for group, n in zip(groups, amounts)]
+            if counts[0][1] == 'Collect':
+                require(len(chosen) == 1, (code, chosen))
+                drops = [(n, 100) for n in groups[0]]
+                collection = f'Some(CollectionDefinition {{ items: {rust(chosen)}, sources: {rust(drops)} }})'
+            else:
+                require(not chosen, (code, chosen))
+                also = [(n, k) for k, group in enumerate(groups) for n in group[1:]]
         else:
             names = tomb_monsters(data, i, *data.mobs[code]) if i in TOMB_HUNTS else data.mobs[code]
             sources = [actor[name] for name in names]
@@ -400,6 +457,12 @@ def quest(data, i, lines, previous, bands, daily):
         ((*_, item, _, _, _, amount, _, _, _),) = [r[:2] + r[3:] for r in data.gifts[i]]
         require(int(amount) == REWARD_ITEM[i], (code, amount))
         reward = f'Some(({data.items[item]}, {amount}))'
+    elif code.startswith('QNO_FW_') and data.gifts[i]:
+        # "Select 1". Every item of the list has the amount 1.
+        note = plain(data.texts[row[8]])
+        require('Select 1 ' in note and all(r[7] == '1' and r[4] == 'xxx' for r in data.gifts[i]), (code, data.gifts[i]))
+        select = [(data.items[r[3]], f'"SN_{r[3]}"') for r in data.gifts[i]]
+        require(all(f'"SN_{r[3]}"' == f'"{data.names[r[3]]}"' for r in data.gifts[i]), code)
     elif '_A_' not in code:
         require(not data.gifts[i], code)
 
@@ -450,7 +513,8 @@ def quest(data, i, lines, previous, bands, daily):
                f'speech: {line(greeting)}, given: {line(given)}, after: {line(after)}, full: {line(full)}, '
                f'notice: {shown} }},')
     yield '        ],'
-    yield f'        job: {job}, deed: {deed},'
+    chosen = '&[' + ', '.join(f'({n}, {name})' for n, name in select) + ']'
+    yield f'        job: {job}, deed: {deed}, select: {chosen},'
     yield '    },'
 
 

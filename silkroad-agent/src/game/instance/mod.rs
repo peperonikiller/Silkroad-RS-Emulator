@@ -1,9 +1,10 @@
 //! Copies of a map for one player or party, and the calls into them (7519,
-//! 751A, 751C and 751D): the Battlefield of Infinity, the Pharaoh's Tomb and the Test Arena.
+//! 751A, 751C and 751D): the Battlefield of Infinity, the Pharaoh's Tomb, the Test Arena and
+//! the Forgotten World.
 //! The number of a copy is part of `Position`, so nothing in one copy is near
 //! anything in another. See docs/systems/dungeon-calls.md,
-//! docs/systems/battlefield-of-infinity.md, docs/systems/pharaoh-tomb.md and
-//! docs/systems/test-arena.md.
+//! docs/systems/battlefield-of-infinity.md, docs/systems/pharaoh-tomb.md,
+//! docs/systems/test-arena.md and docs/systems/forgotten-world.md.
 use crate::comp::pos::Position;
 use crate::comp::npc::NPC;
 use crate::comp::GameEntity;
@@ -15,6 +16,7 @@ use data::{Arena, Fight};
 use silkroad_protocol::dungeon::{
     menu, BattlefieldRequest, CallAnswer, CallListRequest, CallRequest, LeaveDungeonRequest,
 };
+use silkroad_protocol::inventory::ItemUseRequest;
 use silkroad_protocol::world::{GateTravel, GateTravelTarget};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -26,6 +28,7 @@ mod data;
 mod door;
 mod entries;
 mod fight;
+mod forgotten;
 mod keep;
 mod tomb;
 mod trial;
@@ -36,6 +39,10 @@ mod tests;
 
 pub(crate) use clicks::{refuse, TombClicks};
 pub(crate) use data::{separate_copy, DungeonConfig};
+pub(crate) use forgotten::{claims_item_use, in_forgotten, HoleGate};
+#[cfg(test)]
+pub(crate) use forgotten::is_ruler;
+pub(in crate::game) use forgotten::Reply as HoleReply;
 pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
 pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
 
@@ -45,6 +52,7 @@ const TOWN_MANAGER: u32 = 26790;
 pub(super) fn install(app: &mut App) {
     let battlefields = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity;
     let entered = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity || settings.systems.pharaoh_tomb;
+    let forgotten = |settings: Res<GameConfig>| settings.systems.forgotten_world;
     let trials = |settings: Res<GameConfig>| settings.systems.test_arena;
     let calls = |settings: Res<GameConfig>| settings.systems.dungeon_calls;
     app.init_resource::<Instances>()
@@ -62,18 +70,30 @@ pub(super) fn install(app: &mut App) {
             (
                 (prepare, advertise, fight::requests).chain().run_if(battlefields),
                 (tomb::prepare, door::enter).chain().run_if(entered),
+                (forgotten::prepare, forgotten::ask, forgotten::pay, forgotten::raise, forgotten::enter)
+                    .chain()
+                    .run_if(forgotten),
                 (calls::list, calls::call, calls::answer, calls::leave).chain().run_if(calls),
                 (trial::prepare, trial::enter).chain().run_if(trials),
-                (door::settle, fight::waves, trial::run, keep::keep).chain(),
+                (door::settle, fight::waves, trial::run, keep::keep, forgotten::close).chain(),
             )
-                .chain(),
-        );
+                .chain()
+                .after(crate::game::inventory::checkout::finish),
+        )
+        .init_resource::<forgotten::Purchases>()
+        .add_message::<PlayerInputEvent<ItemUseRequest>>()
+        .add_message::<crate::event::EntityDeath>()
+        .add_message::<crate::game::drop::SpawnDrop>()
+        .add_systems(PostUpdate, (forgotten::haunt, forgotten::settle_pillars).run_if(forgotten));
 }
 
-/// Whether this request belongs to `door::enter`, and not to the travel list.
+/// Whether this request belongs to `door::enter` or `forgotten::enter`, and not to the travel list.
 pub(crate) fn claims_travel(settings: &GameConfig, request: &GateTravel) -> bool {
-    let GateTravelTarget::City(gate) = request.target else { return false };
-    Arena::of_gate(gate).is_some_and(|arena| arena.enabled(settings))
+    match request.target {
+        GateTravelTarget::City(gate) => Arena::of_gate(gate).is_some_and(|arena| arena.enabled(settings)),
+        GateTravelTarget::Instance(_) => settings.systems.forgotten_world,
+        _ => false,
+    }
 }
 
 impl Arena {
@@ -94,6 +114,8 @@ pub(crate) struct Instances {
     fights: Option<BTreeMap<u16, Arc<Fight>>>,
     /// The same for the tomb.
     tombs: Option<BTreeMap<u16, Arc<tomb::Tomb>>>,
+    /// By Dimension Hole.
+    grounds: Option<BTreeMap<u32, Arc<forgotten::Ground>>>,
     /// By quest, for the Test Arena.
     trials: Option<BTreeMap<u32, Arc<trial::Ground>>>,
     last_number: u32,
@@ -108,7 +130,7 @@ pub(crate) struct Instances {
 
 struct MapCopy {
     arena: &'static Arena,
-    /// None in the tomb, where the monsters stand from the start, and in the Test Arena.
+    /// None in the tomb and the Forgotten World, where the monsters stand from the start, and in the Test Arena.
     fight: Option<Arc<Fight>>,
     trial: Option<trial::Run>,
     /// None on a battlefield for one player.
@@ -132,6 +154,10 @@ enum Stage {
 }
 
 impl Instances {
+    fn copies_of(&self, arena: &Arena) -> usize {
+        self.copies.values().filter(|copy| copy.arena == arena).count()
+    }
+
     pub(super) fn allows_nostrum(&self, position: &Position, character: u32, now: Duration) -> bool {
         self.copies.get(&position.copy_number()).is_some_and(|copy| {
             copy.fight.is_some() && copy.entered.contains(&character) && copy.stage != Stage::Over && now < copy.closes_at

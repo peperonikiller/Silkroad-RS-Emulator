@@ -121,7 +121,7 @@ pub(crate) fn player_visibility_update(
             Option<&Monster>,
             Option<&Drop>,
             Option<&NPC>,
-            Has<ReturnGate>,
+            (Has<ReturnGate>, Option<&super::instance::HoleGate>),
             Has<Dead>,
             Option<&Moving>,
             Has<crate::agent::state::Sitting>,
@@ -141,7 +141,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, gate, dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise))) =
                 lookup.get(added)
             {
                 // The spawn has no field for burns, poison and the like.
@@ -235,6 +235,10 @@ pub(crate) fn player_visibility_update(
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::skill_object(
                         ground.skill.ref_id, entity.unique_id, pos.as_protocol(),
                     )));
+                } else if let Some(hole) = hole {
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::hole_gate(
+                        entity.unique_id, pos.as_protocol(), hole.owner.clone(), hole.item(),
+                    )));
                 } else if gate {
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::TeleportGate {
                         ref_id: entity.ref_id,
@@ -258,6 +262,7 @@ pub(crate) fn player_visibility_update(
                         EntityMovementState::standing(MovementType::Running, 0, structure.heading),
                         // Its own state says whether it fell.
                         entity_state_from_agent(agent, false, None, entity.unique_id),
+                        structure.camp_guild(),
                     )));
                 } else if let Some(npc) = npc_opt {
                     let agent = agent_opt.unwrap();

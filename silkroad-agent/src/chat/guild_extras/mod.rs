@@ -15,7 +15,7 @@ pub(super) mod rules;
 pub(super) mod sheet;
 mod store;
 
-pub(crate) use history::{spend, Bill, Spent, Treasury};
+pub(crate) use history::{read as read_spending, spend, Bill, Spent, Treasury};
 pub(super) use alliances::Prompts;
 pub(crate) use names::Plates;
 pub(crate) use recall::claims_item_use;

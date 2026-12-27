@@ -1,33 +1,30 @@
-RustyRoad Launcher 3.0.0  |  Windows x64  |  Silkroad.exe
+RustyRoad 3.1.0  |  Windows x64  |  Global 1.696
 
-NEW INSTALLATION
-1. Start with a clean install of SilkroadOnlineGlobal_Official_v1_657.exe.
-   Use a writable folder on an NTFS drive. Keep the installer.
-2. Run the original Silkroad.exe to update to Global 1.696, then close it
-   before pressing Start. RustyRoad cannot update a 1.657 base. If the
-   official updater cannot provide the supported build, stop here. Do not
-   substitute a newer build or download replacement EXEs from strangers.
-3. Show file name extensions in Explorer. Rename the updated original
-   Silkroad.exe to RustyRoad-StockLauncher.bak (no .exe at the end).
-   Keep that backup in the game folder beside sro_client.exe and Media.pk2.
-4. Extract both files from this ZIP into that folder. Open the new
-   Silkroad.exe. No separate patcher or multi-client program is needed.
+FULL CLIENT ZIP
+Extract all files into a new writable NTFS folder. Keep the original backup
+and all five PK2 files together. No installer or separate patcher is needed.
+Open Silkroad.exe, let RustyRoad update and press Start.
 
-ALREADY USING RUSTYROAD?
-Close every game and launcher. Keep RustyRoad-StockLauncher.bak intact.
-Save the current Silkroad.exe under another name before extracting the ZIP.
-If you have no backup, follow the clean installation steps above.
-To undo, close all windows and put your saved launcher back as Silkroad.exe.
+LAUNCHER-ONLY ZIP
+1. For a new installation, start with a clean install of
+   SilkroadOnlineGlobal_Official_v1_657.exe. Run the original Silkroad.exe
+   to update to Global 1.696. If that build is unavailable, use the full
+   RustyRoad client ZIP instead. Other builds are not supported.
+2. Close every launcher and game. Enable file name extensions in Explorer.
+   Rename the updated original Silkroad.exe to RustyRoad-StockLauncher.bak.
+   Already have this backup? Keep it and save your current launcher under
+   another name instead. Never overwrite the original backup.
+3. Extract the launcher ZIP next to sro_client.exe and Media.pk2.
+   Use a dedicated RustyRoad installation. This updates the game files in
+   that folder. Keep a separate original if you want to play elsewhere.
+4. Open Silkroad.exe. Let updates finish and press Start.
 
-PLAY
-Choose RustyRoad or a trusted server in the strip below the updater.
-Allow about 6 GB of extra space per server for its private update folder.
-Let updates finish and press Start. Always reopen the root Silkroad.exe.
-Use Start another client for more windows. They share the updated files.
-Localhost (next only) directs one window to your own server with the same
-graphics settings. It needs about 1 GB extra the first time. The next start
-returns to the original server. Close all games to change servers.
+MULTIPLE WINDOWS
+Use Start another client on the strip. Check Localhost (next only) before
+clicking to point just that window at your local RustyRoad server. The next
+window returns to RustyRoad. All windows share one set of game archives
+and graphics settings. Each extra window uses a small game executable.
+Close all games before updating. Open Silkroad.exe again to show the strip.
 
-This launcher and the modified private copies are unsigned. Windows may ask
-for administrator approval. Use only servers you trust to supply updates.
-Check the ZIP SHA-256 against Downloads before extracting.
+The launcher and modified game files are unsigned. Windows may request
+administrator approval. Check the ZIP hash against the Downloads page.

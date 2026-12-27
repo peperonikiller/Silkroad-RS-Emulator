@@ -35,7 +35,11 @@ pub(super) fn offer(id: u32) -> Option<&'static Offer> {
         .filter(|s| s.rule.id == id)
 }
 
-fn equipment(id: u32) -> Option<Item> {
+pub(super) fn equipment(id: u32) -> Option<Item> {
+    #[cfg(test)]
+    if !WorldData::loaded() {
+        return Some(more_quest_tests::stand_in(id, 1));
+    }
     let reference = WorldData::items().find_id(id)?;
     if !reference.common.service
         || !matches!(

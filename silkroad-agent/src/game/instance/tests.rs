@@ -30,6 +30,8 @@ use tokio::runtime::Runtime;
 mod tomb_tests;
 #[path = "trial_tests.rs"]
 mod trial_tests;
+#[path = "forgotten_tests.rs"]
+mod forgotten_tests;
 
 const SOLO: usize = 0;
 const PARTY: usize = 2;
@@ -64,6 +66,7 @@ impl Game {
         let mut settings = GameConfig::default();
         settings.systems.dungeon_calls = true;
         settings.systems.battlefield_of_infinity = true;
+        settings.systems.forgotten_world = false;
         settings.client_timeout = 60;
         app.insert_resource(settings)
             .insert_resource(TaskCreator::from(runtime.clone()))

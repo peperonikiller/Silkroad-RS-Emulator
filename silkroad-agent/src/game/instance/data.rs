@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// One of the eight Battlefields of Infinity, which use the same map, one depth of the
-/// Pharaoh's Tomb, or one part of the Test Arena, which has no gate.
+/// Pharaoh's Tomb, one part of the Test Arena, which has no gate, or one part of the Forgotten
+/// World, which has a gate for each Dimension Hole.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Arena {
     /// The name in the config file.
@@ -26,10 +27,11 @@ pub(crate) struct Arena {
     pub(super) levels: (u8, u8),
     pub(super) tomb: Option<super::tomb::Depth>,
     pub(super) trial: Option<super::trial::Trial>,
+    pub(super) hole: Option<super::forgotten::Hole>,
 }
 
 const fn arena(name: &'static str, gate: u16, manager: u32, party: bool, lowest: u8) -> Arena {
-    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None }
+    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None, hole: None }
 }
 
 /// teleportdata.txt and gameworldconfigdata.txt of Media.pk2. The limit is
@@ -67,19 +69,25 @@ impl Arena {
     }
 
     pub(super) fn capacity(&self) -> usize {
+        if let Some(hole) = &self.hole {
+            return hole.players;
+        }
         if self.party { PARTY_SIZE } else { 1 }
     }
 
-    /// The battlefields ask for the highest level that a character ever had, the tomb for the
-    /// one that it has (LEVEL_MINIMUM_NUM without MAX).
+    /// The battlefields ask for the highest level that a character ever had, the tomb and the
+    /// Forgotten World for the one that it has (LEVEL_MINIMUM_NUM without MAX).
     pub(super) fn admits(&self, level: &Leveled) -> bool {
-        let level = if self.tomb.is_some() { level.current_level() } else { level.max_level_reached() };
+        let level = if self.tomb.is_some() || self.hole.is_some() { level.current_level() } else { level.max_level_reached() };
         (self.levels.0..=self.levels.1).contains(&level)
     }
 
     pub(super) fn entrance(&self) -> Position {
         if let Some(trial) = &self.trial {
             return trial.entrance();
+        }
+        if let Some(hole) = &self.hole {
+            return hole.entrance();
         }
         self.tomb.as_ref().map_or_else(entrance, |depth| depth.entrance())
     }
@@ -88,6 +96,9 @@ impl Arena {
         let region = position.position().region();
         if let Some(trial) = &self.trial {
             return trial.holds(region);
+        }
+        if let Some(hole) = &self.hole {
+            return hole.holds(region);
         }
         self.tomb.as_ref().map_or(region.id() == REGION, |depth| depth.holds(region))
     }
@@ -104,6 +115,7 @@ pub(crate) struct DungeonConfig {
     pub(crate) battlefields: BTreeMap<String, FightConfig>,
     pub(crate) pharaoh_tomb: TombConfig,
     pub(crate) test_arena: super::trial::TestArenaConfig,
+    pub(crate) forgotten_world: super::forgotten::ForgottenConfig,
 }
 
 #[derive(Deserialize, Clone, Debug)]

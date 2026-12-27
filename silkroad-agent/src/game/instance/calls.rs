@@ -38,7 +38,7 @@ fn led_copy<'a>(door: &'a Door, player: Entity) -> Option<(u32, &'a MapCopy)> {
     let row = door.players.get(player).ok().filter(|row| !row.recovering && !row.health.is_dead())?;
     let number = row.position.copy_number();
     // Nobody in the tomb offers a call.
-    let copy = door.instances.copies.get(&number).filter(|copy| copy.fight.is_some())?;
+    let copy = door.instances.copies.get(&number).filter(|copy| copy.fight.is_some() || copy.arena.hole.is_some())?;
     let (party, members, _) = door.parties.formed(player)?;
     (copy.party == Some(party) && members.first() == Some(&player)).then_some((number, copy))
 }
@@ -64,13 +64,13 @@ pub(super) fn list(mut requests: MessageReader<PlayerInputEvent<CallListRequest>
             row.client.send(CallListReply::Failure { code: codes::enter::BUSY });
             continue;
         };
-        let gate = copy.arena.gate;
+        let arena = copy.arena;
         let members = door.parties.members(request.player).unwrap_or_default();
         let characters = members
             .iter()
             .filter_map(|&member| Some(door.players.get(member).ok()?.player.character.id as i32))
             .collect();
-        let entries = door.read_entries(characters, gate);
+        let entries = door.read_entries(characters, arena);
         door.instances.lists.push(List { leader: request.player, copy: number, entries });
     }
     for mut list in std::mem::take(&mut door.instances.lists) {

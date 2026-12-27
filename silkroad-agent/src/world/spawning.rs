@@ -36,13 +36,13 @@ use std::cmp::min;
 use std::collections::{HashMap, HashSet};
 use tracing::trace;
 
-type NpcSpawnKey = (u32, u16, u32, u32, u32);
+pub(crate) type NpcSpawnKey = (u32, u16, u32, u32, u32);
 
-fn npc_spawn_key(ref_id: u32, region: u16, x: f32, y: f32, z: f32) -> NpcSpawnKey {
+pub(crate) fn npc_spawn_key(ref_id: u32, region: u16, x: f32, y: f32, z: f32) -> NpcSpawnKey {
     (ref_id, region, x.to_bits(), y.to_bits(), z.to_bits())
 }
 
-fn npc_headings() -> HashMap<NpcSpawnKey, u16> {
+pub(crate) fn npc_headings() -> HashMap<NpcSpawnKey, u16> {
     include_str!("../../data/npc-rotations-1696.tsv")
         .lines()
         .map(|line| {
@@ -102,7 +102,7 @@ pub(crate) fn is_nest(spawn: &silkroad_data::npc_pos::NpcPosition, monster: &Ref
         && (spawn.x, spawn.y, spawn.z) != (0., 0., 0.)
 }
 
-fn same_spot(a: &silkroad_data::npc_pos::NpcPosition, b: &silkroad_data::npc_pos::NpcPosition) -> bool {
+pub(crate) fn same_spot(a: &silkroad_data::npc_pos::NpcPosition, b: &silkroad_data::npc_pos::NpcPosition) -> bool {
     (a.npc_id, a.region) == (b.npc_id, b.region)
         && [a.x - b.x, a.y - b.y, a.z - b.z].iter().all(|gap| gap.abs() < 2.0)
 }
@@ -127,7 +127,8 @@ pub(crate) fn spawn_npcs(
     let headings = npc_headings();
     let nests = nest_rules();
     let mut placed: Vec<&silkroad_data::npc_pos::NpcPosition> = Vec::new();
-    for spawn in npc_spawns.iter() {
+    // The Forgotten World is only there in copies.
+    for spawn in npc_spawns.iter().filter(|spawn| !instance::in_forgotten(spawn.region.into())) {
         let character_data = WorldData::characters()
             .find_id(spawn.npc_id)
             .expect("Could not find character data for NPC to spawn.");
@@ -308,7 +309,8 @@ fn spawn_n_monsters(
         })
         .map(|pos| {
             let pos = position.beside(pos.position(), pos.rotation());
-            // PARTYMONSTER_SPAWN is off in the only copies with nests, those of the Pharaoh's Tomb.
+            // PARTYMONSTER_SPAWN is off in the only copies with nests, the Pharaoh's Tomb and the
+            // Forgotten World.
             let sharing = position.copy_number() == 0 && near_sharing_party(&pos, pairs);
             spawn_monster(
                 spawner_entity,

@@ -1,4 +1,4 @@
-//! Isolated updater installations. No writable archive is shared with a game.
+//! One writable installation. Only the small window executables differ.
 use crate::{
     instances, journal,
     profile::{self, Target},
@@ -7,8 +7,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File},
-    io,
+    fs,
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -30,12 +29,7 @@ const FILES: &[&str] = &[
     "silkcfg.dat",
     "RustyRoad-StockLauncher.bak",
 ];
-const DISPLAY_FILES: &[&str] = &[
-    "SROptionSet.dat",
-    "wndpos.dat",
-    "SRExtQSOption.dat",
-    "SRExtQSOption2.dat",
-];
+
 const BASE: &str = "RustyRoad-Base.bin";
 
 fn ordinary(path: &Path, dir: bool) -> Result<()> {
@@ -49,125 +43,51 @@ fn ordinary(path: &Path, dir: bool) -> Result<()> {
     Ok(())
 }
 
-fn copy(source: &Path, to: &Path) -> Result<()> {
-    ordinary(source, false)?;
-    let mut from = File::open(source)?;
-    let mut dest = File::create_new(to)?;
-    ensure!(
-        io::copy(&mut from, &mut dest)? == from.metadata()?.len(),
-        "Incomplete copy"
-    );
-    dest.sync_all()?;
-    Ok(())
-}
-
-fn web(t: &Target) -> &str {
-    if t.host == profile::LOCAL || t.host == "localhost" {
-        profile::PUBLIC
-    } else {
-        &t.host
+pub(crate) fn public() -> Target {
+    Target {
+        host: profile::PUBLIC.into(),
+        port: profile::GATEWAY,
     }
 }
 
-fn slot(root: &Path, t: &Target) -> PathBuf {
-    let key = format!("{:x}", Sha256::digest(format!("{}:{}", t.host, t.port)));
-    root.join(format!("RustyRoad-{}-1", &key[..16]))
-}
-
-fn initialize(root: &Path, dir: &Path, t: &Target) -> Result<()> {
-    // Publish only after every copy and gateway read-back succeeds.
-    let tmp = root.join(format!(
-        "RustyRoad-Copy-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    fs::create_dir(&tmp)?;
-    let result = (|| -> Result<()> {
-        for name in FILES {
-            copy(&root.join(name), &tmp.join(name)).with_context(|| format!("Copying {name}"))?;
-        }
-        for name in ["Setting", "Dump", "TempPath", "RD"] {
-            fs::create_dir(tmp.join(name))?;
-        }
-        // Seed only saved display preferences. Do not copy account-specific data.
-        for name in DISPLAY_FILES {
-            let source = root.join("Setting").join(name);
-            if source.is_file() {
-                copy(&source, &tmp.join("Setting").join(name))?;
-            }
-        }
-        rusty_launcher_patcher::prepare_private(&tmp, &t.host, t.port, web(t))?;
-        ensure!(profile::matches_target(&tmp, t)?, "Gateway verification failed.");
-        // The updater stores its own preference in RustyRoad-Owner.txt.
-        // Save the verified route for the coordinator before publishing the folder.
-        journal::save(
-            &tmp.join("RustyRoad-Direct.txt"),
-            format!("{}:{}", t.host, t.port).as_bytes(),
-        )?;
-        copy(&tmp.join("sro_client.exe"), &tmp.join(BASE))?;
-        fs::rename(&tmp, dir)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        // Only our newly created, unpublished staging directory.
-        if tmp.parent() == Some(root) && ordinary(&tmp, true).is_ok() {
-            let _ = fs::remove_dir_all(&tmp);
-        }
+pub(crate) fn locked(root: &Path) -> Result<Option<Target>> {
+    if !root.join("Media.pk2").is_file() {
+        return Ok(None);
     }
-    result
+    Ok(servers::busy(root)?.then(public))
 }
 
 #[cfg(not(test))]
-pub(crate) fn prepare(root: &Path, t: &Target, consent: impl FnOnce(u64) -> bool) -> Result<(PathBuf, String)> {
-    prepare_with(root, t, consent, instances::active)
+pub(crate) fn prepare(root: &Path) -> Result<(PathBuf, String)> {
+    prepare_with(root, instances::active)
 }
 
-fn prepare_with(
-    root: &Path,
-    t: &Target,
-    consent: impl FnOnce(u64) -> bool,
-    in_use: impl Fn(&str) -> Result<bool>,
-) -> Result<(PathBuf, String)> {
-    let dir = slot(root, t);
-    ensure!(
-        locked(root)?.is_none(),
-        "Use Start another client while a game is open."
-    );
-    if !dir.try_exists()? {
+fn prepare_with(root: &Path, in_use: impl Fn(&str) -> Result<bool>) -> Result<(PathBuf, String)> {
+    let t = public();
+    ensure!(locked(root)?.is_none(), "Close all clients before updating.");
+    let game = root.join("sro_client.exe");
+    let base = root.join(BASE);
+    if !base.try_exists()? {
         rusty_launcher_patcher::check_installation(root)?;
-        let mut total = 0;
-        for file in FILES {
-            total += root
-                .join(file)
-                .metadata()
-                .with_context(|| format!("Missing {file}"))?
-                .len();
+        for name in FILES {
+            ordinary(&root.join(name), false)?;
         }
-        ensure!(consent(total.div_ceil(1024 * 1024)), "Setup cancelled.");
-        initialize(root, &dir, t)?;
-    }
-    ordinary(&dir, true)?;
-    ensure!(
-        Target::saved(&dir) == *t && dir.join("RustyRoad-Direct.txt").is_file(),
-        "Unexpected server in saved folder."
-    );
-    ensure!(!running(&dir)?, "Close all clients using these files before updating.");
-    for name in FILES.iter().copied().chain([BASE, "Silkroad.exe"]) {
-        let path = dir.join(name);
-        ordinary(&path, false)?;
-        if name.ends_with(".pk2") {
-            ensure!(
-                journal::identity(&File::open(path)?)? != journal::identity(&File::open(root.join(name))?)?,
-                "Server archive shares files with the original installation."
-            );
+        for name in ["Setting", "Dump", "TempPath", "RD"] {
+            let path = root.join(name);
+            if !path.try_exists()? {
+                fs::create_dir(&path)?;
+            }
+            ordinary(&path, true)?;
         }
+        rusty_launcher_patcher::prepare_shared(root, &t.host, t.port, &t.host)?;
+        journal::save(&base, &fs::read(&game)?)?;
     }
-    let mut image = fs::read(dir.join(BASE))?;
+    ordinary(&base, false)?;
+    ordinary(&game, false)?;
+    rusty_launcher_patcher::verify_shared(root, &t.host)?;
+    let mut image = fs::read(&base)?;
     let n = instances::free_profile(in_use)?;
     instances::set_profile(&mut image, n)?;
-    let game = dir.join("sro_client.exe");
     let mut current = fs::read(&game)?;
     // Only our four-character window identifier may differ between starts.
     let offset = instances::PROFILE_OFFSET;
@@ -181,42 +101,17 @@ fn prepare_with(
         current == image,
         "Game changed outside this launcher. Review the client before starting."
     );
-    rusty_launcher_patcher::verify_private(&dir, web(t))?;
-    profile::prepare(&dir, Some(t))?;
+
+    profile::prepare(root, Some(&t))?;
+    profile::setup_local(root)?;
     ensure!(
-        profile::matches_target(&dir, t)?,
-        "Wrong gateway. Check DNS and try again."
+        profile::matches_target(root, &t)?,
+        "Check the RustyRoad server address."
     );
     if changed {
         journal::save(&game, &image)?;
     }
-    Ok((dir, instances::identifier(n)?))
-}
-
-const LOOPBACK: &str = "RustyRoad-Local";
-fn running(dir: &Path) -> Result<bool> {
-    let local = dir.join(LOOPBACK);
-    Ok(servers::busy(dir)? || (local.join("Media.pk2").try_exists()? && servers::busy(&local)?))
-}
-
-// Recover the lock even when the strip was closed and reopened mid-game.
-pub(crate) fn locked(root: &Path) -> Result<Option<Target>> {
-    for entry in fs::read_dir(root)? {
-        let entry = entry?;
-        if !entry.file_name().to_string_lossy().starts_with("RustyRoad-") || !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let dir = entry.path();
-        if !dir.join(BASE).is_file() {
-            continue;
-        }
-        ordinary(&dir, true)?;
-        let target = Target::saved(&dir);
-        if slot(root, &target) == dir && running(&dir)? {
-            return Ok(Some(target));
-        }
-    }
-    Ok(None)
+    Ok((root.to_owned(), instances::identifier(n)?))
 }
 
 // The ordinary gateway may advertise a public agent after a local login.
@@ -282,110 +177,48 @@ pub(crate) fn local_port() -> u16 {
     profile::GATEWAY
 }
 
-fn share_display(dir: &Path, local: &Path) -> Result<()> {
-    let settings = dir.join("Setting");
-    let local_settings = local.join("Setting");
-    ordinary(&settings, true)?;
-    ordinary(&local_settings, true)?;
-    for name in DISPLAY_FILES {
-        let file = settings.join(name);
-        if file.is_file() {
-            ordinary(&file, false)?;
-            servers::link(&file, &local_settings, true)?;
-        }
+// On the supported Global build the gateway reader opens two UTF-16 pack paths.
+// The launcher validates the full game image before selecting these records.
+fn route_local(image: &mut [u8], port: u16) -> Result<()> {
+    let entry = if port == 15778 {
+        profile::TEST_PORT
+    } else {
+        profile::LOCAL_PORT
+    };
+    let wide = |name: &str| name.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    for (at, old, new) in [
+        (0x103bce4, "divisioninfo.txt", profile::LOCAL_DIV),
+        (0x103bd40, "gateport.txt", entry),
+    ] {
+        let (old, new) = (wide(old), wide(new));
+        ensure!(
+            old.len() == new.len() && image.get(at..at + old.len()) == Some(old.as_slice()),
+            "Unexpected gateway entry in game."
+        );
+        image[at..at + old.len()].copy_from_slice(&new);
     }
-    ordinary(&dir.join("silkcfg.dat"), false)?;
-    servers::link(&dir.join("silkcfg.dat"), local, true)
+    Ok(())
 }
 
-// One local connection record per updated installation. Never run an updater
-// in this view. Only Media contains gateway data. The large packs are links.
-fn local_view(dir: &Path, exe: &Path) -> Result<PathBuf> {
-    let local = dir.join(LOOPBACK);
-    let t = Target::parse(profile::LOCAL, &local_port().to_string())?;
-    if !local.try_exists()? {
-        fs::create_dir(&local)?;
-    }
-    ordinary(&local, true)?;
-    let pack = local.join("Media.pk2");
-    let source = dir.join("Media.pk2");
-    let stamp = local.join("RustyRoad-Source.json");
-    let metadata = source.metadata()?;
-    let version = serde_json::to_vec(&(
-        journal::identity(&File::open(&source)?)?,
-        metadata.len(),
-        metadata.last_write_time(),
-    ))?;
-    let busy = pack.try_exists()? && servers::busy(&local)?;
-    let game = servers::link_game(dir, exe, &local, !busy && stamp.is_file())?;
-    if pack.try_exists()? {
-        ordinary(&pack, false)?;
-        ensure!(
-            journal::identity(&File::open(&source)?)? != journal::identity(&File::open(&pack)?)?,
-            "Local Media must be independent."
-        );
-    }
-    if !pack.is_file() || fs::read(&stamp).ok().as_ref() != Some(&version) {
-        ensure!(
-            !busy,
-            "Close the old local client before refreshing its gateway settings."
-        );
-        let temp = local.join(format!("Media-{}.tmp", std::process::id()));
-        let result = (|| -> Result<()> {
-            copy(&source, &temp)?;
-            fs::rename(&temp, &pack)?;
-            profile::prepare(&local, Some(&t))?;
-            journal::save(&stamp, &version)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temp);
-        }
-        result?;
-    }
-    for name in ["Setting", "Dump", "RD"] {
-        if !local.join(name).try_exists()? {
-            fs::create_dir(local.join(name))?;
-        }
-        ordinary(&local.join(name), true)?;
-    }
-    if !busy {
-        share_display(dir, &local)?;
-    }
-    if !busy && !profile::matches_target(&local, &t)? {
-        profile::prepare(&local, Some(&t))?;
-    }
+pub(crate) fn extra(root: &Path, localhost: bool, in_use: impl Fn(&str) -> Result<bool>) -> Result<PathBuf> {
     ensure!(
-        profile::matches_target(&local, &t)?,
-        "Close the old localhost session before changing the local gateway."
+        locked(root)?.is_some(),
+        "Reopen the updater after the last game closes."
     );
-    Ok(game)
-}
-
-pub(crate) fn extra(
-    root: &Path,
-    t: &Target,
-    localhost: bool,
-    in_use: impl Fn(&str) -> Result<bool>,
-) -> Result<PathBuf> {
-    let dir = slot(root, t);
-    ensure!(
-        locked(root)?.as_ref() == Some(t),
-        "The original game closed. Load the server again."
-    );
-    let mut image = fs::read(dir.join(BASE))?;
+    let mut image = fs::read(root.join(BASE))?;
     let n = instances::free_profile(in_use)?;
     instances::set_profile(&mut image, n)?;
+    if localhost {
+        profile::check_local(root)?;
+        route_local(&mut image, local_port())?;
+    }
     let digest = format!("{:x}", Sha256::digest(&image));
-    let exe = dir.join(format!("RustyRoad-Profile{n}-{}.exe", &digest[..12]));
+    let exe = root.join(format!("RustyRoad-Profile{n}-{}.exe", &digest[..12]));
     if !exe.try_exists()? {
-        instances::publish(&dir, &exe, &image)?;
+        instances::publish(root, &exe, &image)?;
     }
     ordinary(&exe, false)?;
-    ensure!(fs::read(&exe)? == image, "The saved game profile has changed.");
-    if localhost && (t.host != profile::LOCAL || t.port != local_port()) {
-        return local_view(&dir, &exe);
-    }
+    ensure!(fs::read(&exe)? == image, "The saved window executable has changed.");
     Ok(exe)
 }
 
@@ -403,120 +236,61 @@ mod tests {
     }
 
     #[test]
-    fn localhost_reuses_graphics_and_layout_without_copying_account_files() -> Result<()> {
-        let dir = std::env::temp_dir().join(format!("rusty-graphics-{}", std::process::id()));
-        let view = dir.join(LOOPBACK);
-        fs::create_dir(&dir)?;
-        fs::create_dir(dir.join("Setting"))?;
-        fs::create_dir(&view)?;
-        fs::create_dir(view.join("Setting"))?;
-        fs::write(dir.join("silkcfg.dat"), b"resolution")?;
-        fs::write(dir.join("Setting/private.dat"), b"test")?;
-        for name in DISPLAY_FILES {
-            fs::write(dir.join("Setting").join(name), b"saved")?;
-            fs::write(view.join("Setting").join(name), b"defaults")?;
-        }
-        share_display(&dir, &view)?;
-        assert!(!view.join("Setting/private.dat").exists());
-        assert_eq!(fs::read(view.join("silkcfg.dat"))?, b"resolution");
-        for name in DISPLAY_FILES {
-            let local = view.join("Setting").join(name);
-            assert_eq!(fs::read(&local)?, b"saved");
-            fs::write(&local, b"edited")?;
-            assert_eq!(fs::read(dir.join("Setting").join(name))?, b"edited");
-        }
-        fs::remove_dir_all(dir)?;
-        Ok(())
-    }
-    #[test]
-    fn server_folders_are_independent() {
-        let root = Path::new("game");
-        let a = Target::parse("127.0.0.1", "15779").unwrap();
-        let b = Target::parse("127.0.0.1", "15778").unwrap();
-        let c = Target::parse("example.net", "15779").unwrap();
-        assert_ne!(slot(root, &a), slot(root, &b));
-        assert_ne!(slot(root, &a), slot(root, &c));
-
-        assert_eq!(web(&a), profile::PUBLIC);
-        assert_eq!(web(&c), "example.net");
-    }
-
-    #[test]
-    #[ignore = "Read-only check with the public game running in the disposable fixture"]
-    fn running_game_reserves_its_real_profile() -> Result<()> {
-        let root = PathBuf::from(std::env::var_os("RR_DISPOSABLE_ROOT").unwrap());
-        let public = Target::parse(profile::PUBLIC, "15779")?;
-        let local = Target::parse(profile::LOCAL, &local_port().to_string())?;
-        let first = slot(&root, &public);
-        assert!(servers::busy(&first)?);
-        assert!(instances::active("GSRO")?);
-        assert!(profile::matches_target(&first, &public)?);
-        let second = first.join(LOOPBACK);
-        assert!(profile::matches_target(&second, &local)?);
-        for name in DISPLAY_FILES {
-            let settings = first.join("Setting").join(name);
-            if settings.is_file() {
-                assert_eq!(
-                    journal::identity(&File::open(settings)?)?,
-                    journal::identity(&File::open(second.join("Setting").join(name))?)?
-                );
-            }
-        }
-        assert_eq!(
-            journal::identity(&File::open(first.join("silkcfg.dat"))?)?,
-            journal::identity(&File::open(second.join("silkcfg.dat"))?)?
-        );
-        let mut image = fs::read(first.join(BASE))?;
-        let n = instances::free_profile(instances::active)?;
-        assert_ne!(n, 1);
-        instances::set_profile(&mut image, n)?;
-        assert_ne!(instances::identifier(n)?, "GSRO");
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires RR_DISPOSABLE_ROOT and space for a server folder and one local Media pack"]
-    fn real_archives_stay_separate() -> Result<()> {
-        use std::os::windows::fs::OpenOptionsExt;
-        let root = PathBuf::from(std::env::var_os("RR_DISPOSABLE_ROOT").unwrap());
-        let a = Target::parse(profile::PUBLIC, "15779")?;
-        let b = Target::parse(profile::LOCAL, &local_port().to_string())?;
-        let (one, id) = prepare_with(&root, &a, |_| true, |_| Ok(false))?;
-        assert_eq!(id, "GSRO");
-        let handle = File::options().read(true).share_mode(1).open(one.join("Media.pk2"))?;
-        assert!(servers::busy(&one)?);
-        assert_eq!(locked(&root)?, Some(a.clone()));
-        assert!(prepare_with(&root, &b, |_| panic!("offered full copy"), |_| Ok(false)).is_err());
-        let other = extra(&root, &a, false, |id| Ok(id == "GSRO"))?;
-        assert_eq!(other.parent(), Some(one.as_path()));
-        let local = extra(&root, &a, true, |id| Ok(id == "GSRO" || id == "L002"))?;
-        let two = local.parent().unwrap();
-        assert_eq!(Target::saved(&one), a);
-        assert_eq!(Target::saved(two), b);
-        assert!(profile::matches_target(&one, &a)? && profile::matches_target(two, &b)?);
-        assert!(!profile::matches_target(&one, &b)? && !profile::matches_target(two, &a)?);
-        for name in FILES.iter().filter(|s| s.ends_with(".pk2")) {
-            assert_eq!(
-                journal::identity(&File::open(one.join(name))?)? == journal::identity(&File::open(two.join(name))?)?,
-                *name != "Media.pk2"
+    fn only_two_gateway_paths_change() -> Result<()> {
+        let mut data = vec![0; 0x103bd60];
+        let write = |data: &mut [u8], at: usize, name: &str| {
+            let bytes: Vec<_> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            data[at..at + bytes.len()].copy_from_slice(&bytes);
+        };
+        assert!(route_local(&mut data, 15778).is_err());
+        write(&mut data, 0x103bce4, "divisioninfo.txt");
+        write(&mut data, 0x103bd40, "gateport.txt");
+        for port in [15778, 15779] {
+            let mut local = data.clone();
+            route_local(&mut local, port)?;
+            let mut want = data.clone();
+            write(&mut want, 0x103bce4, profile::LOCAL_DIV);
+            write(
+                &mut want,
+                0x103bd40,
+                if port == 15778 {
+                    profile::TEST_PORT
+                } else {
+                    profile::LOCAL_PORT
+                },
             );
+            assert!(local == want);
         }
-        let local_running = File::options().read(true).share_mode(1).open(two.join("Media.pk2"))?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a fresh disposable Global directory in RR_DISPOSABLE_ROOT"]
+    fn one_installation_for_all_windows() -> Result<()> {
+        use std::{fs::File, os::windows::fs::OpenOptionsExt};
+        let root = PathBuf::from(std::env::var_os("RR_DISPOSABLE_ROOT").unwrap());
+        let coordinator = fs::read(root.join("Silkroad.exe"))?;
+        let (one, id) = prepare_with(&root, |_| Ok(false))?;
+        assert_eq!(id, "GSRO");
+        assert_eq!(one, root);
+        assert_eq!(coordinator, fs::read(root.join("Silkroad.exe"))?);
+        let pack = root.join("Media.pk2");
+        let before = pack.metadata()?.modified()?;
+        let handle = File::options().read(true).share_mode(1).open(&pack)?;
+        assert_eq!(locked(&root)?, Some(public()));
+        assert!(prepare_with(&root, |_| Ok(false)).is_err());
+        let local = extra(&root, true, |id| Ok(id == "GSRO"))?;
+        let third = extra(&root, false, |id| Ok(id == "GSRO" || id == "L002"))?;
+        assert_eq!(local.parent(), Some(root.as_path()));
+        assert_eq!(third.parent(), Some(root.as_path()));
+        assert!(!root.join("RustyRoad-Local").exists());
+        assert!(profile::matches_target(&root, &public())?);
+        profile::check_local(&root)?;
+        assert_eq!(before, pack.metadata()?.modified()?);
         drop(handle);
-        assert_eq!(locked(&root)?, Some(a.clone()));
-        assert_eq!(
-            extra(&root, &a, false, |id| Ok(id == "0003"))?.parent(),
-            Some(one.as_path())
-        );
-        assert_eq!(extra(&root, &a, true, |id| Ok(id == "0003"))?.parent(), Some(two));
-        drop(local_running);
         assert!(locked(&root)?.is_none());
-        let (reused, id) = prepare_with(&root, &a, |_| panic!(), |id| Ok(id == "GSRO" || id == "L002"))?;
-        assert_eq!(id, "0003");
-        assert_eq!(reused, one);
-        assert_eq!(prepare_with(&root, &a, |_| panic!(), |_| Ok(false))?.1, "GSRO");
-        let _running = File::options().read(true).share_mode(1).open(one.join("Media.pk2"))?;
-        assert_eq!(extra(&root, &a, true, |id| Ok(id == "GSRO"))?.parent(), Some(two));
+        prepare_with(&root, |_| Ok(false))?;
+        assert_eq!(before, pack.metadata()?.modified()?);
         Ok(())
     }
 }
