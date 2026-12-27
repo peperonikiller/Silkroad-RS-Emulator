@@ -13,7 +13,7 @@ Use Node.js 20 or newer. Run these commands from the server repository. The loca
 
 ### Restart after saving
 
-Save settings, then choose **Restart game agent** under Services. The console checks the settings revision, service status, agent executable and listening process. The agent closes admission under the login lock only when there are no sessions, reservations or edits. The console waits for graceful exit and confirms that the replacement owns both game and status ports. It leaves PostgreSQL, the gateway, shard and game server running. If any check fails, inspect the service status and local SMC logs before retrying.
+Save settings, then choose **Restart game agent** under Services. The console checks the settings revision, service status, agent executable and listening process. The agent closes admission under the login lock only when all remaining sessions are detached hunters and there are no reservations or edits. Players and offline stalls still block this action. Hunters exit through the ordinary character save process. The console waits for graceful exit and confirms that the replacement owns both game and status ports. It leaves PostgreSQL, the gateway, shard and game server running. If any check fails, inspect the service status and local SMC logs before retrying.
 
 This restart path is for the local Windows layout with `target\debug\silkroad-agent.exe`, TCP 15780 and RPC 127.0.0.1 port 15337. The service inherits the dashboard environment, loads the saved overlay and logs to the SMC directory. Managed profiles have their own controls.
 

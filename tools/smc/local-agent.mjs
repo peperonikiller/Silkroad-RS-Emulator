@@ -82,7 +82,8 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                     const rpc = current?.rpc;
                     const pid = current?.pids?.agent;
                     if (!Number.isSafeInteger(pid) || pid < 1 || !current.agent || !current.database ||
-                        !rpc?.healthy || !rpc.accepting || rpc.sessions !== 0 || rpc.reservations !== 0 ||
+                        !rpc?.healthy || !rpc.accepting || !Number.isSafeInteger(rpc.sessions) || rpc.sessions < 0 ||
+                        rpc.sessions !== (rpc.offline_hunters ?? 0) || rpc.reservations !== 0 ||
                         !(Math.abs(Date.now() - current.checked) < 10000)) {
                         return error(409, "Agent unavailable or busy. All players and pending logins must clear first.");
                     }

@@ -23,6 +23,7 @@ struct AgentStatus {
     report: ServerStatusReport,
     accepting: bool,
     sessions: u16,
+    offline_hunters: usize,
     reservations: usize,
     world: Option<WorldStatus>,
 }
@@ -40,6 +41,7 @@ async fn handle_capacity(
         },
         accepting,
         sessions,
+        offline_hunters: queue.offline_hunters(),
         reservations,
         world,
     })

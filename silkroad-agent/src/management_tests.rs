@@ -39,6 +39,27 @@ fn step(app: &mut App, seconds: u64) -> (Vec<Entity>, Option<AppExit>) {
 }
 
 #[test]
+fn restart_notices_pause_only_offline_hunts_and_expire_if_cancelled_or_missed() {
+    let request = ShutdownRequest::default();
+    let now = std::time::Instant::now();
+    for text in ["Server restart cancelled.", "Town is open", "Restart in progress?",
+        "Server restart in many minutes", "Server restart in 1 hour", "Server restart in 0 seconds"] {
+        request.observe_notice(text, now);
+        assert!(!request.offline_paused(now));
+    }
+    request.observe_notice("Scheduled server restart in 15 minutes.", now);
+    assert!(!request.requested());
+    assert!(request.offline_paused(now + Duration::from_secs(890)));
+    assert!(!request.offline_paused(now + Duration::from_secs(931)));
+    request.observe_notice("Rusty will restart in 15 seconds.", now);
+    assert!(request.offline_paused(now));
+    request.observe_notice("Server restart canceled.", now);
+    assert!(!request.offline_paused(now));
+    request.request();
+    assert!(request.offline_paused(now));
+}
+
+#[test]
 fn shutdown_refuses_logins_then_closes_sessions_after_the_deadline() {
     let (mut app, queue, session) = app(30);
     assert_eq!(step(&mut app, 100), (vec![], None), "nothing happens without a request");

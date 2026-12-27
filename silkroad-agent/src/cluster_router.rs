@@ -307,6 +307,7 @@ impl AgentClusterBridge {
                     },
                     ClusterFrame::GlobalNotice { message } => {
                         if let Some(text) = notice_text(&message) {
+                            shutdown.observe_notice(text, std::time::Instant::now());
                             if let Ok(mut q) = self.pending_notices.lock() {
                                 if q.len() < 32 {
                                     q.push_back(text.to_owned());

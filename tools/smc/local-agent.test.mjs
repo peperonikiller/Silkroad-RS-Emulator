@@ -18,6 +18,21 @@ test("restart rejects sessions, logins, stale status and stale settings", async 
     assert.equal((await admin.call("restart",{revision:"old"},"now"))[0],409);
 });
 
+test("a manual restart can retire offline hunters but cannot disconnect anyone else", async () => {
+    for (const [rpc, expected] of [
+        [{ sessions: 2, offline_hunters: 2 }, 200],
+        [{ sessions: 2, offline_hunters: 1 }, 409],
+        [{ sessions: 1, offline_hunters: 1, reservations: 1 }, 409],
+        [{ sessions: 1, offline_hunters: 2 }, 409],
+        [{ sessions: 1, offline_hunters: "1" }, 409],
+    ]) {
+        let calls = 0;
+        const admin = localAgent("key", async () => current(rpc), () => {}, async () => { calls++; return 43; });
+        assert.equal((await admin.call("restart", { revision: "now" }, "now"))[0], expected);
+        assert.equal(calls, expected === 200 ? 1 : 0);
+    }
+});
+
 test("only one restart can run and it targets the observed agent", async () => {
     let resolve;
     const wait = new Promise(done=>{resolve=done;});

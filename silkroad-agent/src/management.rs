@@ -10,8 +10,8 @@ use crate::tasks::TaskCreator;
 use bevy::prelude::*;
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 
 /// The second warning, for a grace period that is longer than this.
@@ -21,15 +21,47 @@ const LAST_WARNING: Duration = Duration::from_secs(10);
 const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Resource, Clone, Default)]
-pub(crate) struct ShutdownRequest(Arc<AtomicBool>);
+pub(crate) struct ShutdownRequest {
+    requested: Arc<AtomicBool>,
+    offline_pause: Arc<Mutex<Option<Instant>>>,
+}
 
 impl ShutdownRequest {
     pub(crate) fn request(&self) {
-        self.0.store(true, Ordering::Release);
+        self.requested.store(true, Ordering::Release);
     }
 
     pub(crate) fn requested(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.requested.load(Ordering::Acquire)
+    }
+
+    // Only the trusted shard sends these notices. A warning must never
+    // request shutdown itself. Expire the guard if maintenance is abandoned.
+    pub(crate) fn observe_notice(&self, text: &str, now: Instant) {
+        let text = text.trim().to_ascii_lowercase();
+        let mut pause = self.offline_pause.lock().unwrap();
+        if matches!(text.trim_end_matches('.'), "server restart cancelled" | "server restart canceled"
+            | "scheduled server restart cancelled" | "scheduled server restart canceled") {
+            *pause = None;
+            return;
+        }
+        let Some(rest) = ["scheduled server restart in ", "rusty will restart in ", "rustyroad will restart in ",
+            "server restart in ", "server will restart in ", "server restarting in ", "the server is shutting down in "]
+            .iter().find_map(|prefix| text.strip_prefix(prefix)) else { return };
+        let mut parts = rest.split_ascii_whitespace();
+        let Some(count) = parts.next().and_then(|s| s.parse::<u64>().ok()) else { return };
+        let secs = match parts.next().unwrap_or("").trim_end_matches(['.', ',', '!', ':']) {
+            "second" | "seconds" | "sec" | "secs" => count,
+            "minute" | "minutes" | "min" | "mins" => count.saturating_mul(60),
+            _ => return,
+        };
+        if (1..=3600).contains(&secs) {
+            *pause = Some(now + Duration::from_secs(secs + 30));
+        }
+    }
+
+    pub(crate) fn offline_paused(&self, now: Instant) -> bool {
+        self.requested() || self.offline_pause.lock().unwrap().is_some_and(|until| now < until)
     }
 }
 

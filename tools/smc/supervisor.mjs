@@ -62,6 +62,7 @@ export async function agentStatus({ host, port }) {
             accepting: status.accepting ?? status.healthy,
             population: status.population ?? null,
             sessions: status.sessions ?? null,
+            offline_hunters: status.offline_hunters ?? 0,
             reservations: status.reservations ?? null,
             world: status.world ?? null,
         };
