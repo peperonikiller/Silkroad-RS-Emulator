@@ -73,7 +73,7 @@ The skills 7995 to 7999, 8000 to 8005, 37094 and 37095 and the socket stones 361
 | --- | --- |
 | Duplicate: not when one of the two wears a job outfit or a PvP cape (`3039`), nor on a player above the level of the skill (`3035`) | Read: texts and data |
 | The same in an arena | Local choice |
-| Guild wars do not matter for any look | Local choice. No text names them |
+| Guild wars and the [fortress war](fortress-war.md) do not matter for any look | Local choice. No text names them |
 | Neither of them while berserk (`3031`) | Read |
 | Duplicate does not work on somebody who looks like a monster or is under Illusion | Read for monsters, local choice for Illusion: the true look would come out |
 | Copying a copy gives the look that is shown and not the one behind it | Local choice |

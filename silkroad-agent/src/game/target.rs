@@ -124,6 +124,7 @@ pub(crate) fn player_update_target(
         Option<&ReturnGate>,
         Has<super::companions::raid::Cart>,
         Option<&GameEntity>,
+        Has<crate::game::fortress::structures::Structure>,
     )>,
     fortresses: Option<Res<crate::game::fortress::Fortresses>>,
     mut conversations: Query<&mut QuestSession>,
@@ -160,7 +161,7 @@ pub(crate) fn player_update_target(
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         // The answer for a hidden player is the same as for one that does not exist.
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id).filter(|&other| sight.can_see(entity, other)) {
-            if let Ok((target_pos, health, monster, npc, player, gate, cart, model)) = target_lookup.get(target_entity) {
+            if let Ok((target_pos, health, monster, npc, player, gate, cart, model, structure)) = target_lookup.get(target_entity) {
                 let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
                 if distance >= MAX_TARGET_DISTANCE {
@@ -198,7 +199,7 @@ pub(crate) fn player_update_target(
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }
-                if let Some(health) = health.filter(|_| cart) {
+                if let Some(health) = health.filter(|_| cart || structure) {
                     // 00DC6520 reads the health and the menu options, without the monster's extra u32.
                     let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
                     client.send(TargetEntityResponse::new(result));

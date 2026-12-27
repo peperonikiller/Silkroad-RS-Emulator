@@ -127,6 +127,14 @@ data-location = "./Silkroad"
 # constantinople = "GuildName"
 # bandit = "GuildName"
 
+# The fortress war. These are the values without this section. The times are the
+# clock of this machine. No windows or no fortresses means no war. The names are
+# jangan, hotan, constantinople and bandit, but only bandit is ready for a test.
+# [game.fortress]
+# schedule = [{ days = ["sunday"], from = "20:00", to = "22:00" }]
+# fortresses = ["bandit"]
+# application-ends-minutes = 30
+
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,
 # remove the "#" before [game.systems] and before its line, then restart the

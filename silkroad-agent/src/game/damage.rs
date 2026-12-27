@@ -158,6 +158,10 @@ pub(crate) fn handle_damage(
         if attacker_entity != damage_event.source.1 || *target != damage_event.target.1 {
             continue;
         }
+        let structure = fighters.structure(damage_event.target.0).is_some();
+        if structure && (indirect || secondary || !super::disguise::is_plain_blow(damage_event.attack.skill)) {
+            continue;
+        }
         // Last line of defence for area effects, pulses and summons.
         // The source of a pet's hit is its owner, but a pet never hurts players.
         let pet = matches!(damage_event.attack.origin, DamageOrigin::Companion(_));
@@ -343,7 +347,7 @@ pub(crate) fn handle_damage(
         }
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets
-        if !indirect && any_non_blocked && !warded && !health.is_dead() {
+        if !indirect && any_non_blocked && !warded && !health.is_dead() && !structure {
             if duel {
                 target_status.note_player_source(attacker_entity.unique_id);
             }
@@ -459,10 +463,13 @@ pub(crate) fn handle_damage(
                     .try_remove::<PerformingSkill>()
                     .try_insert(Idle);
             }
-            entity_died.write(EntityDeath {
-                died: damage_event.target,
-                killer: Some(damage_event.source),
-            });
+            // Nobody gains anything from a wall. The war sees by itself that it fell.
+            if !structure {
+                entity_died.write(EntityDeath {
+                    died: damage_event.target,
+                    killer: Some(damage_event.source),
+                });
+            }
             controller.clear();
             controller.push(Transition::force(AgentState::Dead));
         }

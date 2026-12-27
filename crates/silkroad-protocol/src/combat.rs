@@ -264,7 +264,7 @@ pub enum SkillPartDamage {
     Abort,
 }
 
-#[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Debug)]
+#[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
 pub enum PerformActionError {
     #[silkroad(value = 0x00)]
     Completed,
@@ -313,6 +313,18 @@ pub enum PerformActionError {
     /// murderer state" (UIIT_SKILL_USE_FAIL_DUPLICATE).
     #[silkroad(value = 0x39)]
     Conflict,
+    /// Only the structures of the defenders can be attacked, for a defender (code 0x303f).
+    #[silkroad(value = 0x3F)]
+    OwnStructure,
+    /// The towers still stand (code 0x3040).
+    #[silkroad(value = 0x40)]
+    TowersStand,
+    /// Structures can be attacked during the war only (code 0x3041).
+    #[silkroad(value = 0x41)]
+    NotInWar,
+    /// The seal of the heart is not broken yet (code 0x3046).
+    #[silkroad(value = 0x46)]
+    SealHolds,
     /// "Cannot be used in the current situation".
     #[silkroad(value = 0x49)]
     NotNow,

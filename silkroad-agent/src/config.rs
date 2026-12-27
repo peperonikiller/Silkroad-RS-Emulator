@@ -1,3 +1,4 @@
+use crate::game::events::schedule::Schedule;
 use bevy::prelude::*;
 use config::{ConfigError, FileFormat};
 use log::LevelFilter;
@@ -88,12 +89,81 @@ pub(crate) struct GameConfig {
     pub(crate) fortress: FortressConfig,
 }
 
-#[derive(Deserialize, Default, Clone)]
+#[derive(Deserialize, Clone)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(crate) struct FortressConfig {
     /// First owners by guild name. A fortress that has an owner keeps it.
     #[serde(default)]
     pub(crate) owners: FortressOwners,
+    /// When the war runs. No windows at all means never.
+    #[serde(default = "war_time")]
+    pub(crate) schedule: Schedule,
+    /// The fortresses that are fought for.
+    #[serde(default = "war_places")]
+    pub(crate) fortresses: Vec<FortressName>,
+    /// Guilds can apply until this long before the war.
+    #[serde(default = "application_end")]
+    pub(crate) application_ends_minutes: u16,
+}
+
+impl Default for FortressConfig {
+    fn default() -> Self {
+        Self {
+            owners: default(),
+            schedule: war_time(),
+            fortresses: war_places(),
+            application_ends_minutes: application_end(),
+        }
+    }
+}
+
+fn war_time() -> Schedule {
+    Schedule::weekly("Sunday", "20:00", "22:00")
+}
+
+fn war_places() -> Vec<FortressName> {
+    vec![FortressName::Bandit]
+}
+
+fn application_end() -> u16 {
+    30
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum FortressName {
+    Jangan = 1,
+    Hotan = 3,
+    Constantinople = 4,
+    Bandit = 6,
+}
+
+impl FortressConfig {
+    pub(crate) fn takes_part(&self, fortress: u32) -> bool {
+        self.fortresses.iter().any(|name| *name as u32 == fortress)
+    }
+
+    /// The next war for this fortress. `over` is the beginning of the last one
+    /// that is over, which a corrected clock can bring once more.
+    pub(crate) fn next_war(
+        &self,
+        fortress: u32,
+        over: Option<chrono::NaiveDateTime>,
+        now: chrono::NaiveDateTime,
+    ) -> Option<crate::game::events::schedule::Opening> {
+        let next = self.schedule.next(now).filter(|_| self.takes_part(fortress))?;
+        if Some(next.start) == over { self.schedule.next(next.start) } else { Some(next) }
+    }
+
+    /// The war for this fortress that is due now.
+    pub(crate) fn due_war(
+        &self,
+        fortress: u32,
+        over: Option<chrono::NaiveDateTime>,
+        now: chrono::NaiveDateTime,
+    ) -> Option<crate::game::events::schedule::Opening> {
+        self.schedule.current(now).filter(|war| self.takes_part(fortress) && Some(war.start) != over)
+    }
 }
 
 #[derive(Deserialize, Default, Clone)]
