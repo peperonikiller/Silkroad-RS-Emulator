@@ -91,6 +91,34 @@ test("disposable world, real listings, rate, grants, repeat orders, chest rollba
         const order=buy(normal);
         await assert.rejects(shop.apply(user,order,false,"invalid"),/Reopen F10/);
         await assert.rejects(shop.apply({id:id+1},order,false,gate.handle),/Reopen F10/);
+        // Run production checkout inside a savepoint of this disposable fixture.
+        const batch=store({async connect(){return {release(){},query(sql,args){
+            return run(({BEGIN:"SAVEPOINT cart",ROLLBACK:"ROLLBACK TO cart",COMMIT:"RELEASE cart"})[sql]||sql,args);
+        }}}},server);
+        const pack=o=>({...o,...buy(o)});
+        const before=await shop.view(user,false);
+        await assert.rejects(batch.checkout(id,gate.handle,[pack(normal),pack(premium)]),/Insufficient/);
+        assert.equal((await shop.view(user,false)).normal,before.normal);
+        await assert.rejects(batch.checkout(id,gate.handle,[pack(normal),{...pack(normal),amount:999999}]),/Contents changed/);
+        await run("RESET ROLE");
+        assert.equal((await first("SELECT count(*)::int n FROM account_item_chest WHERE user_id=$1",[id])).n,0);
+        await run("SAVEPOINT success_cart");
+        await run("SET LOCAL ROLE rusty_website");
+        await shop.apply(admin,act("grant",true,premium.price,{target}),true);
+        const orders=[pack(normal),pack(premium)];
+        await batch.checkout(id,gate.handle,orders);
+        assert.equal((await shop.view(user,false)).normal,before.normal-normal.price);
+        assert.equal((await shop.view(user,false)).premium,before.premium);
+        await assert.rejects(batch.checkout(id,gate.handle,orders),/Already/);
+        await run("RESET ROLE");
+        assert.equal((await first("SELECT count(*)::int n FROM account_item_chest WHERE user_id=$1",[id])).n,2);
+        await run("ROLLBACK TO success_cart");
+        await run("INSERT INTO account_item_chest(user_id,item_ref_id,item_code) SELECT $1,$2,'qa' FROM generate_series(1,99)",[id,normal.ref]);
+        await run("SET LOCAL ROLE rusty_website");
+        await assert.rejects(batch.checkout(id,gate.handle,[pack(normal),pack(normal)]),/Collect items/);
+        assert.equal((await shop.view(user,false)).normal,before.normal);
+        await run("ROLLBACK TO success_cart");
+        await run("SET LOCAL ROLE rusty_website");
         await shop.apply(user,order,false,gate.handle);
         await run("RESET ROLE");
         await run("UPDATE user_item_mall SET expiry=clock_timestamp() WHERE id=$1",[ticket.id]);
