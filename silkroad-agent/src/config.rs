@@ -372,6 +372,7 @@ mod tests {
             config::Config::builder()
                 .add_source(config::File::from_str(DEFAULT_CONFIG, FileFormat::Toml))
                 .add_source(config::File::from_str(extra, FileFormat::Toml))
+                .set_override("game.data-location", "./Silkroad").unwrap()
                 .build().unwrap().get::<GameConfig>("game").unwrap()
         };
         let settings = load("");
