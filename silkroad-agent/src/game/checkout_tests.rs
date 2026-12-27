@@ -496,73 +496,79 @@ async fn offhand_swap_checks_the_return_stack_but_allows_unloading() -> Result<(
     use crate::game::equipment::{plan_move, Wearer};
     use silkroad_game_base::Race;
 
-    let pool = merchant_test_pool().await?;
-    sqlx::raw_sql(
-        "INSERT INTO characters VALUES (11,7,NULL,1000);
-         INSERT INTO character_items VALUES
-           (11,7,62,0,0,20,NULL), (11,17,62,0,27,5,NULL), (11,18,62,0,NULL,10,NULL)",
-    )
-    .execute(&pool)
-    .await?;
-    // Legacy loadout with arrows but no bow. Only unloading is legal.
-    let mut bag = PlayerInventory::for_test(20);
-    let slot = |n| MainInventorySlot::from_raw(n).unwrap();
     let items = crate::world::packed_test_items();
-    let arrows = items.find_id(62).unwrap();
-    for (raw, amount, variance) in [(7, 20, Some(0)), (17, 5, Some(27)), (18, 10, None)] {
-        let item = Item {
-            reference: arrows,
-            type_data: ItemTypeData::Consumable { amount },
-            variance,
+    for (ammo, weapon, race, model) in [
+        (62, 215, Race::Chinese, "CHAR_CH_MAN_TEST"),
+        (10376, 10883, Race::European, "CHAR_EU_MAN_TEST"),
+    ] {
+        let pool = merchant_test_pool().await?;
+        sqlx::query("INSERT INTO characters VALUES (11,7,NULL,1000)").execute(&pool).await?;
+        sqlx::query(
+            "INSERT INTO character_items VALUES
+               (11,7,$1,0,0,20,NULL), (11,17,$1,0,27,5,NULL), (11,18,$1,0,NULL,10,NULL)",
+        )
+        .bind(ammo as i32)
+        .execute(&pool)
+        .await?;
+        // Legacy loadout with ammunition but no weapon. Only unloading is legal.
+        let mut bag = PlayerInventory::for_test(20);
+        let slot = |n| MainInventorySlot::from_raw(n).unwrap();
+        let ammunition = items.find_id(ammo).unwrap();
+        for (raw, amount, variance) in [(7, 20, Some(0)), (17, 5, Some(27)), (18, 10, None)] {
+            let item = Item {
+                reference: ammunition,
+                type_data: ItemTypeData::Consumable { amount },
+                variance,
+                magic: [0; 11],
+                advanced: 0,
+                sockets: [-1; 3],
+            };
+            bag.set_item(slot(raw), item).unwrap();
+        }
+        let who = Wearer::from_model(40, race, model, None);
+        let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+        assert!(matches!(
+            plan_move(&mut draft.inventory, who, slot(7), slot(17), 20),
+            Err(InventoryOperationError::EquipItemErr)
+        ));
+        assert!(matches!(
+            plan_move(&mut draft.inventory, who, slot(7), slot(18), 1),
+            Err(InventoryOperationError::EquipItemErr)
+        ));
+        assert!(draft.inventory.changes().is_empty());
+        plan_move(&mut draft.inventory, who, slot(7), slot(19), 1).unwrap();
+        assert_eq!(draft.inventory.get_item_at(slot(19)).unwrap().stack_size(), 20);
+
+        let bow = Item {
+            reference: items.find_id(weapon).unwrap(),
+            type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+            variance: Some(0),
             magic: [0; 11],
             advanced: 0,
             sockets: [-1; 3],
         };
-        bag.set_item(slot(raw), item).unwrap();
+        bag.set_item(slot(6), bow).unwrap();
+        sqlx::query("INSERT INTO character_items VALUES (11,6,$1,0,0,1,NULL)").bind(weapon as i32).execute(&pool).await?;
+        let mut draft = Draft::new(&bag, GoldPouch::new(1000));
+        assert!(matches!(
+            plan_move(&mut draft.inventory, who, slot(7), slot(18), 1),
+            Ok(InventoryOperationResponseData::UpdateSlots { amount: 1, .. })
+        ));
+        let plan = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+        assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+        assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+        let saved = sqlx::query_as::<_, (i16, i16, Option<i64>, i64)>(
+            "SELECT slot,amount,variance,gold FROM character_items JOIN characters ON character_id=id ORDER BY slot",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(saved, [
+            (6, 1, Some(0), 1000),
+            (7, 10, None, 1000),
+            (17, 5, Some(27), 1000),
+            (18, 20, Some(0), 1000),
+        ]);
     }
-    let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
-    let mut draft = Draft::new(&bag, GoldPouch::new(1000));
-    assert!(matches!(
-        plan_move(&mut draft.inventory, who, slot(7), slot(17), 20),
-        Err(InventoryOperationError::EquipItemErr)
-    ));
-    assert!(matches!(
-        plan_move(&mut draft.inventory, who, slot(7), slot(18), 1),
-        Err(InventoryOperationError::EquipItemErr)
-    ));
-    assert!(draft.inventory.changes().is_empty());
-    plan_move(&mut draft.inventory, who, slot(7), slot(19), 1).unwrap();
-    assert_eq!(draft.inventory.get_item_at(slot(19)).unwrap().stack_size(), 20);
-
-    let bow = Item {
-        reference: items.find_id(215).unwrap(),
-        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
-        variance: Some(0),
-        magic: [0; 11],
-        advanced: 0,
-        sockets: [-1; 3],
-    };
-    bag.set_item(slot(6), bow).unwrap();
-    sqlx::query("INSERT INTO character_items VALUES (11,6,215,0,0,1,NULL)").execute(&pool).await?;
-    let mut draft = Draft::new(&bag, GoldPouch::new(1000));
-    assert!(matches!(
-        plan_move(&mut draft.inventory, who, slot(7), slot(18), 1),
-        Ok(InventoryOperationResponseData::UpdateSlots { amount: 1, .. })
-    ));
-    let plan = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
-    assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
-    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
-    let saved = sqlx::query_as::<_, (i16, i16, Option<i64>, i64)>(
-        "SELECT slot,amount,variance,gold FROM character_items JOIN characters ON character_id=id ORDER BY slot",
-    )
-    .fetch_all(&pool)
-    .await?;
-    assert_eq!(saved, [
-        (6, 1, Some(0), 1000),
-        (7, 10, None, 1000),
-        (17, 5, Some(27), 1000),
-        (18, 20, Some(0), 1000),
-    ]);
     Ok(())
 }
 
