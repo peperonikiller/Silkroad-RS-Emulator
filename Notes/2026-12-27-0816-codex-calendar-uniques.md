@@ -1,6 +1,6 @@
 # Attendance clock and Unique announcements
 
-Codex · In progress · Owner assigned official attendance calendar and roadmap 12, Unique notices. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8122387673). Server branch fix/attendance-and-notices.
+Codex · Handoff · [PR #160](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/160) · Owner assigned attendance calendar, roadmap 12 Unique notices and 14 GM history. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8122387673). Server branch fix/attendance-and-notices.
 
 Trace B4DD and 3013 against the official client, check public spawning, highest damage credit and death reports in game/unique, protocol and related tests. Inspect Rust client handling.
 
