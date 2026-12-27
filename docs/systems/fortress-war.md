@@ -32,37 +32,44 @@ Not built: the camp of the attackers and reviving there, barricades and other st
 - Only a guild master applies. The guild needs level 3 and 7 members, must not own a fortress, must not be in a guild war and can apply for one fortress only. At most 15 guilds apply for the Bandit fortress and 30 for each other one.
 - Allies of the owner may only defend, everybody else may only attack. An attack costs 2,500,000 gold at the Bandit fortress and 5,000,000 at the others. Defending is free. The texts of the client name a fee for the attack only.
 - Fee and application are stored in one transaction. The bag stays locked until the result is known. After a lost answer the player has to log in again and sees what was stored.
-- A guild can cancel in the application period. The fee is not returned, as the texts of the client say.
+- A guild can cancel until its war begins, also after the end of the application period. The fee is not returned then, as the texts of the client say.
+- If no war will come for the fortress, because it left the list or the schedule has no more dates, the server cancels by itself and gives the fee back. The gold goes to the guild master as soon as they are online, and the guild sees `0D`.
+- An application that reaches the database after the war began is refused with `2814` and costs nothing.
 - The other members of the guild who are online see `0C` or `0D`.
 
 ### In the war
 
 - The war begins when the database has stored it. Without a database there is no war, and the applications stay.
 - The sides are entries in `Contests`. The holder and its allies defend. All other guilds in the war attack. Allied attackers are on one side, all others fight each other too. A guild has a part in the war if it owned the fortress at the beginning, applied to attack, or applied to defend and is still allied with the owner or the holder. Changes of guilds and alliances count within ten seconds.
-- Opponents can fight inside the fortress without free PvP. They lose no items and no experience. A job outfit takes a player out of the war.
-- At the beginning everybody inside goes to their return point, except the guild that owns the fortress. The others come back through the gates in the field.
-- Through a gate come only guilds in the war (`1C1C`), without a job outfit (`1C1A`), and no more than 200 people at the Bandit fortress, 300 elsewhere. A guild that is not allowed in and is inside anyway, for example after leaving the guild or after a login, is sent away after five seconds. Game masters may stay.
+- Players on one side cannot hurt each other inside, whatever capes they wear and whatever other war their guilds have.
+- Opponents can fight inside the fortress without free PvP. They lose no items and no experience, and nobody scores for a guild war that started in the meantime. A job outfit takes a player out of the war.
+- At the beginning everybody inside goes to their return point, except the guild that owns the fortress. The others come back through the gates in the field. Whoever was still loading then goes to the first gate in the field, except the owner. So does everybody who logs in inside during the war, on both sides. Otherwise they would come past the gate and its count.
+- Through a gate come only guilds in the war (`1C1C`), without a job outfit (`1C1A`), and no more than 200 people at the Bandit fortress, 300 elsewhere. A guild that is not allowed in and is inside anyway, for example after leaving the guild, is sent away after five seconds. Game masters may stay.
+- Nobody enters with a transport or with goods in one (`1C10`), and none can be called inside (`1879`), in peace too. If somebody is sent away with a transport anyway, it follows with its goods.
 - `705D` is refused during the war with `7C09`. It would be a way around the gates.
 - Somebody who dies inside and asks to revive gets up at the first gate in the field, whichever button was used. Skills and paid scrolls revive at the same place as always.
 - Structures lose HP only through basic attacks of the attackers (help row 83). Skills are refused, and splash, pets and reflected damage do nothing. Nobody gets experience, items or quest credit for them.
-- The heart can be attacked when all towers fell and 180 seconds passed. The client counts these seconds by itself after `0A`.
-- When the heart falls, the guild with the most damage on it holds the fortress. The damage counts for the guild that a player was in at that moment. If that guild is gone, the next one follows. Everybody sees kind 8. All structures stand again, everybody who does not defend goes to the gate in the field, and for five minutes only defenders come in (`1C1E`).
+- The heart can be attacked when all towers fell and 180 seconds passed. The client counts these seconds by itself after `0A`. That message has no field for the time that is left, so somebody who comes in later gets none and sees no countdown. Only the list at login has the seconds.
+- When the heart falls, the guild with the most damage on it holds the fortress. The damage counts for the guild that a player was in at that moment. If that guild is gone, the next one follows. Everybody sees kind 8. All structures stand again, also if no guild is left that could hold it, and everybody inside gets the new list. Everybody who does not defend goes to the gate in the field, and for five minutes only defenders come in (`1C1E`).
 - The same can happen again until the end. The owner keeps the taxes and the manager until then, but cannot change anything during the war (`2818`).
 - A closed gate stops players on the server. An open or destroyed one does not. The master, the deputies and the battle administrator of the holder open and close it at the pulley. Attackers have to destroy it.
-- At the end the structures disappear. The last holder becomes the owner in one transaction, with a rate of 0, no introduction and no taxes of the old owner. A heart that fell in the last second still counts. All applications for that fortress are deleted. Everybody but the owner and its allies goes to their return point.
+- At the end the structures disappear. The last holder becomes the owner in one transaction, with a rate of 0, no introduction and no taxes of the old owner. A heart that fell in the last second still counts. The applications of this war are deleted. Everybody but the owner and its allies goes to their return point.
 - A fortress without an owner has no defenders at first. The seal works as usual. If nobody destroys the heart, it stays without an owner.
 
 ### Interruptions
 
-- `local_fortress_applicant` has the applications and `local_fortress_war` the war that runs, with the guild that holds the fortress. After a restart in the war it goes on: the same holder, all structures whole and the damage forgotten. The people inside keep their places. Nobody pays again.
-- If the server was down at the end, the next start stores the owner. If it was down for a whole war, the applications count for the next one.
+- `local_fortress_applicant` has the applications and `local_fortress_war` the war that runs, with the guild that holds the fortress. An application belongs to a war from the moment that war begins, and only the end of that war deletes it. After a restart in the war it goes on: the same holder, all structures whole and the damage forgotten. Whoever logs in inside goes to the gate in the field. Nobody pays again.
+- If the server was down at the end, the next start stores the owner. If it was down for a whole war, or the switch was off, the applications count for the next one.
+- If the clock is set back by up to an hour, the war goes on and lasts that much longer. That also covers the hour that repeats at the end of summer time. A restart in that hour ends the war: a guild that had taken the fortress owns it, and otherwise the war begins again at its time with the same applications. If the clock goes back farther than an hour before the beginning, the war is taken back: the structures disappear, a conquest is forgotten, the applications stay, and the war begins again at its time. The same happens if the database could not store a war before it was over.
+- `local_fortress_war_over` has the beginning of the last war that is over. A war that ended does not begin again when its hour comes twice, not even after a restart.
+- If the fortress left the list or the schedule changed in the middle of a war, the next start ends that war. A guild that had taken the fortress owns it. Otherwise the applications stay.
 - A guild that disbands loses its application and the fee. If it held the fortress, nobody holds it, and without another conquest it has no owner after the war.
 - A database that does not answer is asked again every five seconds. Until the owner is stored, nobody can apply.
-- A player who logs out inside is there again after the login. If the guild has no part in the war, or the war is over and the fortress belongs to somebody else, the server sends the player away.
+- A player who logs out inside is there again after the login. If the war is over and the fortress belongs to somebody else, the server sends the player away.
 
 ## Rules
 
-- `[game.fortress.owners]` names the first owner of `jangan`, `hotan`, `constantinople` and `bandit` by guild. It counts only for a fortress without an owner, once at the start. A guild owns one fortress at most.
+- `[game.fortress.owners]` names the first owner of `jangan`, `hotan`, `constantinople` and `bandit` by guild. It counts only for a fortress without an owner, once at the start, and not for a guild that applied for a war. A guild owns one fortress at most. One that got another fortress in the meantime cannot take a second one.
 - A disbanded guild loses its fortress. Taxes that it did not collect are cleared in the same transaction, as the owner decided. A trade that is being stored at that moment is cleared too or pays nobody. The next owner also starts without a rate and an introduction.
 - Without a war the gates in the field lead inside only for the owning guild and its allies without a job outfit. The gates inside lead out for everybody.
 - A reverse scroll never leads into a fortress, also not to a party member inside, and no point can be saved there. The scroll does not know guilds, and what the client expects for members is not known. A guild recall starts only in a town, so it cannot lead inside either. Both can bring somebody out, also in a war. So can a return scroll. The client has texts that forbid it in a war (`18EB`, `18EE`), which are not used.
@@ -87,6 +94,9 @@ Not built: the camp of the attackers and reviving there, barricades and other st
 - A guild in a guild war, and one that comes after the last place is taken, get the general text `2839`. A full fortress says `1C1C`. The client has no text of its own for these.
 - The pulley moves the gate that is nearest to it. No table joins them.
 - Attackers can swing at towers and the heart from 67 units farther away than at monsters, because the client stops at their foot. That value is estimated from the size of the models.
+- The distance to a gate is measured to the nearest point of its model, so it can be hit at its wings. For Constantinople, where the model is not known, it is measured to the centre.
+- The health of a structure reaches the client like that of a monster: in the spawn, in the answer to a click and as damage in `B070`. Neither gets a `3057` with its health.
+- An hour is the limit for a clock that is set back.
 - On the server only gates stop players. The client also stops at the heart and at towers.
 - The place and size of closed gates come from the walking mesh of their models. For Jangan the mesh of a similar gate is used, and Constantinople has none.
 - The rate goes from 0 to 20 percent. The slider of the client also allows negative rates. Those would pay customers with gold that nobody gave, so they are refused with `2815`.
@@ -257,4 +267,6 @@ application-ends-minutes = 5
 8. Destroy both towers. The countdown of 180 seconds must appear. Destroy the heart after it. To save time, give the attackers strong weapons.
 9. Everybody sees the new holder. The losers stand outside and cannot come in for five minutes. The structures are whole again.
 10. Restart the agent now and log in again. The same guild must hold the fortress.
-11. Wait for the end. The winner owns the fortress in the window, the rate is 0, and a new application is possible.
+11. Hit a gate at its far left and right end. The character must walk there and hit.
+12. Log out inside and in again. You must land at the gate in the field.
+13. Wait for the end. The winner owns the fortress in the window, the rate is 0, and a new application is possible.
