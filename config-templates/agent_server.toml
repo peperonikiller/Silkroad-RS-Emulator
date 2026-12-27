@@ -25,6 +25,10 @@ data-location = "./Silkroad"
 # on. 0 turns it off. See docs/systems/death.md.
 # death-experience-loss = 2
 
+# Milliseconds that a character stands still to pick something up, 100 to 1000.
+# The animation of the 1.696 client lasts 533. See docs/automation.md.
+# pickup-delay-ms = 550
+
 # Experimental hunger ticks, wear and guaranteed conversions (unverified).
 # fellow-local-rates = false
 
