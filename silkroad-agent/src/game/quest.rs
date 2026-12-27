@@ -207,6 +207,7 @@ impl StarterQuests {
         let available = |position: &&NpcPosition| {
             in_field(position)
                 || ways.contains_key(&position.region.into()) && (position.x, position.y, position.z) != (0., 0., 0.)
+                || super::instance::in_forgotten(position.region.into()) && navmesh.has_region(position.region.into())
         };
         // The marker of a hunt in a cave points at the entrance. Local choice.
         let place_marker = |id: u32, kind: u8, point: &NpcPosition| {
@@ -297,7 +298,11 @@ impl StarterQuests {
                         monster,
                         needed,
                         text_key: key,
-                        marker: hunt_pos.map(|point| place_marker(definition.id, 2, point)),
+                        // No place leads into the Forgotten World. Its gate stands wherever a hole
+                        // was used, so the marker stays with the person. Local choice.
+                        marker: hunt_pos.and_then(|point| {
+                            if super::instance::in_forgotten(point.region.into()) { turn_in_pos } else { Some(point) }
+                        }).map(|point| place_marker(definition.id, 2, point)),
                     }
                 })
                 .collect();
@@ -483,6 +488,7 @@ impl StarterQuest {
                 .is_some_and(|visit| !visit.takes.is_empty() || !visit.gives.is_empty()),
             QuestTransition::Complete | QuestTransition::CompletePart => {
                 packages || errands || self.definition.collection.is_some() || self.definition.item_reward.is_some()
+                    || self.more.is_some_and(|more| !more.select.is_empty())
             },
             QuestTransition::Abandon => packages || errands || self.definition.collection.is_some(),
             _ => false,
@@ -768,6 +774,8 @@ struct Dialogue {
 enum DialoguePage {
     SelectQuest { ids: Vec<u32>, offset: usize },
     Gift { quest: u32, options: Vec<&'static supplier::Gift>, selected: Option<usize> },
+    /// The end of a quest that leaves the reward to the player.
+    Select { quest: u32, items: Vec<u32> },
     Confirm { quest: u32, action: QuestTransition },
     /// Pages with one answer each. The action follows the last one.
     Steps { quest: u32, action: QuestTransition, steps: &'static [feats::Step] },
@@ -798,6 +806,9 @@ impl QuestInput {
                         options.len() == 1, |ref_id| ref_id != 0 && gift.ref_id == ref_id,
                     )
                 })
+            }
+            (Self::Reward(id, Some(choice)), Some(DialoguePage::Select { quest, items })) => {
+                id == *quest && items.contains(&choice)
             }
             (Self::Accept(id), Some(DialoguePage::Confirm { quest, action: QuestTransition::Accept })) |
             (Self::Reward(id, None), Some(DialoguePage::Confirm { quest, action: QuestTransition::Complete })) => id == *quest,
@@ -955,6 +966,7 @@ impl TurnInFee {
 
 fn quest_inventory(
     inventory: &Inventory, rule: &StarterQuest, action: QuestTransition, fee: TurnInFee, row: Option<&StoredQuest>,
+    prize: Option<u32>,
 ) -> Option<InventoryPlan> {
     let mut next = inventory.preview();
     let def = rule.definition;
@@ -1032,6 +1044,10 @@ fn quest_inventory(
             }
             if let Some(slots) = expansion_slots(def.id) {
                 next.expand_bag(slots)?;
+            }
+            if rule.more.is_some_and(|more| !more.select.is_empty()) {
+                let prize = prize.filter(|id| rule.more.is_some_and(|more| more.select.iter().any(|item| item.0 == *id)))?;
+                next.add_item(supplier::equipment(prize)?)?;
             }
             if let Some((id, amount)) = def.item_reward {
                 next.add_item(quest_item(id, amount)?)?;
@@ -1216,6 +1232,15 @@ fn show_quest(
         let modes = ["SN_TALK_COMMON_SAFE", "SN_TALK_COMMON_DANGER", "SN_TALK_COMMON_DENY"];
         choices(player.client, quest.line(line), modes.map(String::from).to_vec());
         return Some(DialoguePage::Mode { quest: quest.id() });
+    }
+    if let Some(more) = quest.more.filter(|more| {
+        matches!(action, Some(QuestTransition::Complete)) && !more.select.is_empty()
+    }) {
+        let (items, mut labels): (Vec<_>, Vec<_>) =
+            more.choices(player.player.character.race).into_iter().map(|(id, name)| (id, name.to_owned())).unzip();
+        labels.push("SN_TALK_COMMON_EXIT".into());
+        choices(player.client, quest.line(line), labels);
+        return Some(DialoguePage::Select { quest: quest.id(), items });
     }
     if let Some(action) = action {
         if matches!(action, QuestTransition::Visit { .. }) {
@@ -1470,6 +1495,18 @@ pub(crate) fn select_dialogue(
             DialoguePage::Steps { .. } => DialoguePage::Message,
             page => page,
         };
+        let mut prize = None;
+        let (page, selection) = match page {
+            DialoguePage::Select { quest, items } => {
+                prize = match input {
+                    QuestInput::Reward(_, item) => item,
+                    _ => selection.checked_sub(FIRST_CHOICE).and_then(|n| items.get(usize::from(n)).copied()),
+                };
+                let answer = if prize.is_some() { FIRST_CHOICE } else { SECOND_CHOICE };
+                (DialoguePage::Confirm { quest, action: QuestTransition::Complete }, answer)
+            },
+            page => (page, selection),
+        };
         match page {
             DialoguePage::SelectQuest { ids, offset } => {
                 let selected = selection.checked_sub(FIRST_CHOICE)
@@ -1619,7 +1656,7 @@ pub(crate) fn select_dialogue(
                                 Some((gold.amount(), QuestGold::Award(rule.gold_reward()))),
                             _ => None,
                         };
-                        let Some(plan) = quest_inventory(&inventory, rule, action, fee, row) else {
+                        let Some(plan) = quest_inventory(&inventory, rule, action, fee, row, prize) else {
                             input.reply(player.client, false);
                             let visit = match action {
                                 QuestTransition::Visit { done, .. } => rule.more.and_then(|more| more.visit(done)),
@@ -1659,7 +1696,7 @@ pub(crate) fn select_dialogue(
                     close_dialogue(player.client);
                 }
             },
-            DialoguePage::Message | DialoguePage::Steps { .. } => {
+            DialoguePage::Message | DialoguePage::Steps { .. } | DialoguePage::Select { .. } => {
                 close_dialogue(player.client);
             },
         }
@@ -1704,7 +1741,7 @@ pub(crate) fn abandon(
         }
         session.dialogue = None;
         let write = if let Some(rule) = rules.by_id(id).filter(|rule| rule.moves_items(QuestTransition::Abandon)) {
-            let Some(plan) = quest_inventory(&inventory,rule,QuestTransition::Abandon,TurnInFee::Free,None) else {
+            let Some(plan) = quest_inventory(&inventory,rule,QuestTransition::Abandon,TurnInFee::Free,None,None) else {
                 player.client.send(AbandonQuestResult::Failure(ABANDON_NOT_ALLOWED));
                 continue;
             };

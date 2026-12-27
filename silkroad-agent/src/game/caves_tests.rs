@@ -371,13 +371,14 @@ fn the_quests_of_the_donwhang_cave_have_targets() {
     // Some of these monsters also live in a field region that the shipped settings close.
     assert!((1206..=1235).all(|id| with.contains(&id)));
     let added: Vec<u32> = with.difference(&without).copied().collect();
-    // The Tomb of Qin-Shi, the Egypt temple and the Donwhang cave.
+    // The Tomb of Qin-Shi, the Egypt temple, Flame Mountain in the Forgotten World and the Donwhang cave.
     let tomb = [254, 255, 256, 257, 258, 259, 261, 263, 266, 267, 268, 269, 270, 271, 272, 274, 278, 280, 281, 284, 293];
     // The tombstone ghosts of the way to the berserk level live in the tomb too.
     let bell = [348];
     let temple = [605, 606];
+    let flame = (759..=783).filter(|id| ![760, 763].contains(id)).collect::<Vec<_>>();
     let donwhang = [1206, 1207, 1209, 1210, 1212, 1213, 1214, 1215, 1218, 1220, 1221];
-    assert_eq!(added, [&tomb[..], &bell, &temple, &donwhang].concat());
+    assert_eq!(added, [&tomb[..], &bell, &temple, &flame, &donwhang].concat());
     assert!(without.is_subset(&with), "the open world keeps its quests");
 }
 

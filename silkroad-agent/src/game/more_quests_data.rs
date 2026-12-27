@@ -112,7 +112,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[(3798, 0)], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -126,7 +126,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[(3805, 0)], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -140,7 +140,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -154,7 +154,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -168,7 +168,7 @@ const MORE: &[More] = &[
         sp_exp: 50000, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -182,7 +182,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -196,7 +196,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -210,7 +210,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -224,7 +224,7 @@ const MORE: &[More] = &[
         sp_exp: 100000, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -238,7 +238,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 145000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -252,7 +252,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -266,7 +266,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 90000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -280,7 +280,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 70000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -294,7 +294,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -309,7 +309,7 @@ const MORE: &[More] = &[
         visits: &[
             Visit { npcs: &[2017], takes: &[], gives: &[10524], done: 1, speech: 5, given: 10, after: 6, full: 7, notice: None },
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -323,7 +323,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 98000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -337,7 +337,7 @@ const MORE: &[More] = &[
         sp_exp: 30000, gold: 150000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -351,7 +351,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 124000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -365,7 +365,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -379,7 +379,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 80000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -393,7 +393,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 100000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -407,7 +407,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 130000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -422,7 +422,7 @@ const MORE: &[More] = &[
         visits: &[
             Visit { npcs: &[2062], takes: &[10535], gives: &[10536, 22630], done: 1, speech: 6, given: 10, after: 7, full: 5, notice: None },
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -436,7 +436,7 @@ const MORE: &[More] = &[
         sp_exp: 10000, gold: 102000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -450,7 +450,7 @@ const MORE: &[More] = &[
         sp_exp: 12500, gold: 130000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -464,7 +464,7 @@ const MORE: &[More] = &[
         sp_exp: 12500, gold: 130000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -478,7 +478,7 @@ const MORE: &[More] = &[
         sp_exp: 60000, gold: 170000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -492,7 +492,7 @@ const MORE: &[More] = &[
         sp_exp: 40000, gold: 130000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -506,7 +506,7 @@ const MORE: &[More] = &[
         sp_exp: 35000, gold: 190000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -520,7 +520,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 66000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -534,7 +534,7 @@ const MORE: &[More] = &[
         sp_exp: 20000, gold: 107000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -548,7 +548,7 @@ const MORE: &[More] = &[
         sp_exp: 25000, gold: 140000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -562,7 +562,7 @@ const MORE: &[More] = &[
         sp_exp: 15000, gold: 82000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -577,7 +577,7 @@ const MORE: &[More] = &[
         visits: &[
             Visit { npcs: &[2023], takes: &[], gives: &[10564], done: 1, speech: 5, given: 10, after: 6, full: 7, notice: None },
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -591,7 +591,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -605,7 +605,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[(23473, 0)], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -619,7 +619,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[(23477, 0)], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -633,7 +633,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: Some(Deed::AcademyMatching),
+        job: None, deed: Some(Deed::AcademyMatching), select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -647,7 +647,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: Some(Deed::FriendRequest),
+        job: None, deed: Some(Deed::FriendRequest), select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -662,7 +662,7 @@ const MORE: &[More] = &[
         visits: &[
             Visit { npcs: &[10122, 7525, 9273, 9274, 26739, 26762, 40490, 2021], takes: &[], gives: &[], done: 1, speech: 8, given: 0, after: 0, full: 8, notice: None },
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -676,7 +676,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: Some(Deed::Dismantling),
+        job: None, deed: Some(Deed::Dismantling), select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -690,7 +690,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: Some(Deed::AcademyFounding),
+        job: None, deed: Some(Deed::AcademyFounding), select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -704,7 +704,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14700, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -718,7 +718,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14043, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -732,7 +732,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2340, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -746,7 +746,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2340, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -760,7 +760,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2340, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -774,7 +774,287 @@ const MORE: &[More] = &[
         sp_exp: 500, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 727, code: "QNO_FW_RB1_011", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33414, 100)], collection: Some(CollectionDefinition { items: &[33132], sources: &[(33414, 100), (33415, 100)] }),
+            packages: &[], exp: 9620, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_011", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 3500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 732, code: "QNO_FW_RB1_016", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33380, 500)], collection: None,
+            packages: &[], exp: 50800, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_016", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 40000, gold: 0, also: &[(33381, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 739, code: "QNO_FW_RB2_001", race: None, previous: &[],
+            giver: 2086, turn_in: 2086, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33392, 350)], collection: None,
+            packages: &[], exp: 291600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2086], receivers: &[2086],
+        sp_exp: 17500, gold: 0, also: &[(33393, 0), (33428, 0), (33429, 0), (33386, 0), (33387, 0), (33416, 0), (33417, 0), (33638, 0), (33639, 0), (33422, 0), (33423, 0), (33398, 0), (33399, 0), (33410, 0), (33411, 0), (33404, 0), (33405, 0), (33380, 0), (33381, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 740, code: "QNO_FW_RB2_002", race: None, previous: &[],
+            giver: 2087, turn_in: 2087, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33392, 100)], collection: Some(CollectionDefinition { items: &[33137], sources: &[(33392, 100), (33393, 100), (33428, 100), (33429, 100), (33386, 100), (33387, 100), (33416, 100), (33417, 100), (33638, 100), (33639, 100), (33422, 100), (33423, 100), (33398, 100), (33399, 100), (33410, 100), (33411, 100), (33404, 100), (33405, 100), (33380, 100), (33381, 100)] }),
+            packages: &[], exp: 250000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2087], receivers: &[2087],
+        sp_exp: 15000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 741, code: "QNO_FW_RB2_003", race: None, previous: &[],
+            giver: 2089, turn_in: 2089, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33376, 140)], collection: None,
+            packages: &[], exp: 131000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2089], receivers: &[2089],
+        sp_exp: 7000, gold: 0, also: &[(33377, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 742, code: "QNO_FW_RB2_004", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33382, 40)], collection: None,
+            packages: &[], exp: 37600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 2000, gold: 0, also: &[(33383, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 743, code: "QNO_FW_RB2_005", race: None, previous: &[],
+            giver: 2075, turn_in: 2075, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33388, 45)], collection: None,
+            packages: &[], exp: 42300, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2075], receivers: &[2075],
+        sp_exp: 2250, gold: 0, also: &[(33389, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 744, code: "QNO_FW_RB2_006", race: None, previous: &[],
+            giver: 2083, turn_in: 2083, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33396, 40)], collection: None,
+            packages: &[], exp: 91000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2083], receivers: &[2083],
+        sp_exp: 2000, gold: 0, also: &[(33397, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 745, code: "QNO_FW_RB2_007", race: None, previous: &[],
+            giver: 2088, turn_in: 2088, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33402, 30)], collection: None,
+            packages: &[], exp: 68300, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2088], receivers: &[2088],
+        sp_exp: 1500, gold: 0, also: &[(33403, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 746, code: "QNO_FW_RB2_008", race: None, previous: &[],
+            giver: 2077, turn_in: 2077, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33410, 30)], collection: None,
+            packages: &[], exp: 25000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2077], receivers: &[2077],
+        sp_exp: 1500, gold: 0, also: &[(33411, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 747, code: "QNO_FW_RB2_009", race: None, previous: &[],
+            giver: 2077, turn_in: 2077, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33416, 40)], collection: None,
+            packages: &[], exp: 33300, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2077], receivers: &[2077],
+        sp_exp: 2000, gold: 0, also: &[(33417, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 748, code: "QNO_FW_RB2_010", race: None, previous: &[],
+            giver: 2092, turn_in: 2092, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33422, 2)], collection: None,
+            packages: &[], exp: 42000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2092], receivers: &[2092],
+        sp_exp: 2500, gold: 0, also: &[(33423, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 749, code: "QNO_FW_RB2_011", race: None, previous: &[],
+            giver: 2091, turn_in: 2091, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33428, 2)], collection: None,
+            packages: &[], exp: 42000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_011", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2091], receivers: &[2091],
+        sp_exp: 2500, gold: 0, also: &[(33429, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 750, code: "QNO_FW_RB2_012", race: None, previous: &[],
+            giver: 2090, turn_in: 2090, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33376, 35)], collection: Some(CollectionDefinition { items: &[33138], sources: &[(33376, 100), (33377, 100)] }),
+            packages: &[], exp: 113000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2090], receivers: &[2090],
+        sp_exp: 7000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 751, code: "QNO_FW_RB2_013", race: None, previous: &[],
+            giver: 2074, turn_in: 2074, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33394, 40)], collection: Some(CollectionDefinition { items: &[33139], sources: &[(33394, 100), (33395, 100)] }),
+            packages: &[], exp: 37600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_013", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2074], receivers: &[2074],
+        sp_exp: 2000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 752, code: "QNO_FW_RB2_014", race: None, previous: &[],
+            giver: 2073, turn_in: 2073, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33412, 40)], collection: Some(CollectionDefinition { items: &[33140], sources: &[(33412, 100), (33413, 100)] }),
+            packages: &[], exp: 37600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_014", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2073], receivers: &[2073],
+        sp_exp: 2000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 753, code: "QNO_FW_RB2_015", race: None, previous: &[],
+            giver: 2073, turn_in: 2073, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33378, 20)], collection: Some(CollectionDefinition { items: &[33141], sources: &[(33378, 100), (33379, 100)] }),
+            packages: &[], exp: 273000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_015", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2073], receivers: &[2073],
+        sp_exp: 6000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 754, code: "QNO_FW_RB2_016", race: None, previous: &[],
+            giver: 2072, turn_in: 2072, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33402, 10)], collection: Some(CollectionDefinition { items: &[33142], sources: &[(33402, 100), (33403, 100)] }),
+            packages: &[], exp: 68300, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_016", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2072], receivers: &[2072],
+        sp_exp: 1500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 755, code: "QNO_FW_RB2_017", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33384, 40)], collection: Some(CollectionDefinition { items: &[33143], sources: &[(33384, 100), (33385, 100)] }),
+            packages: &[], exp: 91000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_017", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 2000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 756, code: "QNO_FW_RB2_018", race: None, previous: &[],
+            giver: 2076, turn_in: 2076, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33392, 30)], collection: Some(CollectionDefinition { items: &[33144], sources: &[(33392, 100), (33393, 100)] }),
+            packages: &[], exp: 37500, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB2_018", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2076], receivers: &[2076],
+        sp_exp: 1500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -788,7 +1068,231 @@ const MORE: &[More] = &[
         sp_exp: 500, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 765, code: "QNO_FW_BA1_009", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33486, 120)], collection: None,
+            packages: &[], exp: 205000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 17500, gold: 0, also: &[(33487, 0), (33488, 0), (33489, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 769, code: "QNO_FW_BA1_013", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33644, 1)], collection: None,
+            packages: &[], exp: 37840200, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_013", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 300000, gold: 0, also: &[(33645, 0), (33646, 0), (33647, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 770, code: "QNO_FW_BA2_001", race: None, previous: &[],
+            giver: 2088, turn_in: 2088, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33518, 250)], collection: None,
+            packages: &[], exp: 2082000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2088], receivers: &[2088],
+        sp_exp: 12500, gold: 0, also: &[(33519, 0), (33520, 0), (33521, 0), (33470, 0), (33471, 0), (33472, 0), (33473, 0), (33510, 0), (33511, 0), (33512, 0), (33513, 0), (33644, 0), (33645, 0), (33646, 0), (33647, 0), (33494, 0), (33495, 0), (33496, 0), (33497, 0), (33478, 0), (33479, 0), (33480, 0), (33481, 0), (33462, 0), (33463, 0), (33464, 0), (33465, 0), (33454, 0), (33455, 0), (33456, 0), (33457, 0), (33486, 0), (33487, 0), (33488, 0), (33489, 0), (33446, 0), (33447, 0), (33448, 0), (33449, 0), (33502, 0), (33503, 0), (33504, 0), (33505, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 771, code: "QNO_FW_BA2_002", race: None, previous: &[],
+            giver: 2089, turn_in: 2089, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33518, 120)], collection: Some(CollectionDefinition { items: &[33153], sources: &[(33518, 100), (33519, 100), (33520, 100), (33521, 100), (33470, 100), (33471, 100), (33472, 100), (33473, 100), (33510, 100), (33511, 100), (33512, 100), (33513, 100), (33644, 100), (33645, 100), (33646, 100), (33647, 100), (33494, 100), (33495, 100), (33496, 100), (33497, 100), (33478, 100), (33479, 100), (33480, 100), (33481, 100), (33462, 100), (33463, 100), (33464, 100), (33465, 100), (33454, 100), (33455, 100), (33456, 100), (33457, 100), (33486, 100), (33487, 100), (33488, 100), (33489, 100), (33446, 100), (33447, 100), (33448, 100), (33449, 100), (33502, 100), (33503, 100), (33504, 100), (33505, 100)] }),
+            packages: &[], exp: 1998000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2089], receivers: &[2089],
+        sp_exp: 12000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 772, code: "QNO_FW_BA2_003", race: None, previous: &[],
+            giver: 2079, turn_in: 2079, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33442, 25)], collection: None,
+            packages: &[], exp: 479000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2079], receivers: &[2079],
+        sp_exp: 1300, gold: 0, also: &[(33443, 0), (33444, 0), (33445, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 773, code: "QNO_FW_BA2_004", race: None, previous: &[],
+            giver: 2072, turn_in: 2072, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33450, 25)], collection: None,
+            packages: &[], exp: 479000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2072], receivers: &[2072],
+        sp_exp: 1300, gold: 0, also: &[(33451, 0), (33452, 0), (33453, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 774, code: "QNO_FW_BA2_005", race: None, previous: &[],
+            giver: 2092, turn_in: 2092, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33458, 30)], collection: None,
+            packages: &[], exp: 575000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2092], receivers: &[2092],
+        sp_exp: 1500, gold: 0, also: &[(33459, 0), (33460, 0), (33461, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 775, code: "QNO_FW_BA2_006", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33466, 26)], collection: None,
+            packages: &[], exp: 498000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 1300, gold: 0, also: &[(33467, 0), (33468, 0), (33469, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 776, code: "QNO_FW_BA2_007", race: None, previous: &[],
+            giver: 2083, turn_in: 2083, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33478, 25)], collection: None,
+            packages: &[], exp: 208000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2083], receivers: &[2083],
+        sp_exp: 1250, gold: 0, also: &[(33479, 0), (33480, 0), (33481, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 777, code: "QNO_FW_BA2_008", race: None, previous: &[],
+            giver: 2093, turn_in: 2093, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33486, 40)], collection: None,
+            packages: &[], exp: 333000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2093], receivers: &[2093],
+        sp_exp: 2000, gold: 0, also: &[(33487, 0), (33488, 0), (33489, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 778, code: "QNO_FW_BA2_009", race: None, previous: &[],
+            giver: 2076, turn_in: 2076, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33494, 30)], collection: None,
+            packages: &[], exp: 250000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2076], receivers: &[2076],
+        sp_exp: 1500, gold: 0, also: &[(33495, 0), (33496, 0), (33497, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 779, code: "QNO_FW_BA2_010", race: None, previous: &[],
+            giver: 2078, turn_in: 2078, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33502, 30)], collection: None,
+            packages: &[], exp: 250000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2078], receivers: &[2078],
+        sp_exp: 1500, gold: 0, also: &[(33503, 0), (33504, 0), (33505, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 780, code: "QNO_FW_BA2_011", race: None, previous: &[],
+            giver: 2073, turn_in: 2073, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33450, 10)], collection: Some(CollectionDefinition { items: &[33154], sources: &[(33450, 100), (33451, 100), (33452, 100), (33453, 100)] }),
+            packages: &[], exp: 540000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_011", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2073], receivers: &[2073],
+        sp_exp: 1000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 781, code: "QNO_FW_BA2_012", race: None, previous: &[],
+            giver: 2072, turn_in: 2072, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33490, 30)], collection: Some(CollectionDefinition { items: &[33155], sources: &[(33490, 100), (33491, 100), (33492, 100), (33493, 100)] }),
+            packages: &[], exp: 575000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2072], receivers: &[2072],
+        sp_exp: 1500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 782, code: "QNO_FW_BA2_013", race: None, previous: &[],
+            giver: 2078, turn_in: 2078, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33498, 15)], collection: Some(CollectionDefinition { items: &[33156], sources: &[(33498, 100), (33499, 100), (33500, 100), (33501, 100)] }),
+            packages: &[], exp: 575000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_013", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2078], receivers: &[2078],
+        sp_exp: 1500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 783, code: "QNO_FW_BA2_014", race: None, previous: &[],
+            giver: 2084, turn_in: 2084, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33478, 25)], collection: Some(CollectionDefinition { items: &[33157], sources: &[(33478, 100), (33479, 100), (33480, 100), (33481, 100)] }),
+            packages: &[], exp: 208000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA2_014", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2084], receivers: &[2084],
+        sp_exp: 1250, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -802,7 +1306,147 @@ const MORE: &[More] = &[
         sp_exp: 500, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 789, code: "QNO_FW_GS2_001", race: None, previous: &[],
+            giver: 2090, turn_in: 2090, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33602, 200)], collection: None,
+            packages: &[], exp: 5150000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2090], receivers: &[2090],
+        sp_exp: 10000, gold: 0, also: &[(33603, 0), (33604, 0), (33605, 0), (33570, 0), (33571, 0), (33572, 0), (33573, 0), (33594, 0), (33595, 0), (33596, 0), (33597, 0), (33554, 0), (33555, 0), (33556, 0), (33557, 0), (33538, 0), (33539, 0), (33540, 0), (33541, 0), (33562, 0), (33563, 0), (33564, 0), (33565, 0), (33546, 0), (33547, 0), (33548, 0), (33549, 0), (33578, 0), (33579, 0), (33580, 0), (33581, 0), (33648, 0), (33649, 0), (33650, 0), (33651, 0), (33586, 0), (33587, 0), (33588, 0), (33589, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 790, code: "QNO_FW_GS2_002", race: None, previous: &[],
+            giver: 2084, turn_in: 2084, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33538, 35)], collection: None,
+            packages: &[], exp: 901000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2084], receivers: &[2084],
+        sp_exp: 1750, gold: 0, also: &[(33539, 0), (33540, 0), (33541, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 791, code: "QNO_FW_GS2_003", race: None, previous: &[],
+            giver: 2077, turn_in: 2077, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33546, 35)], collection: None,
+            packages: &[], exp: 901000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2077], receivers: &[2077],
+        sp_exp: 1750, gold: 0, also: &[(33547, 0), (33548, 0), (33549, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 792, code: "QNO_FW_GS2_004", race: None, previous: &[],
+            giver: 2092, turn_in: 2092, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33554, 30)], collection: None,
+            packages: &[], exp: 772000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2092], receivers: &[2092],
+        sp_exp: 1500, gold: 0, also: &[(33555, 0), (33556, 0), (33557, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 793, code: "QNO_FW_GS2_005", race: None, previous: &[],
+            giver: 2083, turn_in: 2083, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33562, 14)], collection: None,
+            packages: &[], exp: 360000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2083], receivers: &[2083],
+        sp_exp: 700, gold: 0, also: &[(33563, 0), (33564, 0), (33565, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 794, code: "QNO_FW_GS2_006", race: None, previous: &[],
+            giver: 2089, turn_in: 2089, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33570, 30)], collection: None,
+            packages: &[], exp: 772000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2089], receivers: &[2089],
+        sp_exp: 1500, gold: 0, also: &[(33571, 0), (33572, 0), (33573, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 795, code: "QNO_FW_GS2_007", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33578, 20)], collection: None,
+            packages: &[], exp: 515000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 1000, gold: 0, also: &[(33579, 0), (33580, 0), (33581, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 796, code: "QNO_FW_GS2_008", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33586, 20)], collection: None,
+            packages: &[], exp: 515000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 1000, gold: 0, also: &[(33587, 0), (33588, 0), (33589, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 797, code: "QNO_FW_GS2_009", race: None, previous: &[],
+            giver: 2075, turn_in: 2075, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33538, 35)], collection: Some(CollectionDefinition { items: &[33161], sources: &[(33538, 100), (33539, 100), (33540, 100), (33541, 100)] }),
+            packages: &[], exp: 901000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2075], receivers: &[2075],
+        sp_exp: 1750, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 798, code: "QNO_FW_GS2_010", race: None, previous: &[],
+            giver: 2073, turn_in: 2073, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33554, 30)], collection: Some(CollectionDefinition { items: &[33162], sources: &[(33554, 100), (33555, 100), (33556, 100), (33557, 100)] }),
+            packages: &[], exp: 901000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS2_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[2073], receivers: &[2073],
+        sp_exp: 1500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -816,7 +1460,147 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 804, code: "QNO_FW_RS1_006", race: None, previous: &[],
+            giver: 26758, turn_in: 26758, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33652, 1)], collection: None,
+            packages: &[], exp: 63671500, sp: 1000, item_reward: None,
+        },
+        talk: "QNO_FW_RS1_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
+        sp_exp: 0, gold: 0, also: &[(33653, 0), (33654, 0), (33655, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 805, code: "QNO_FW_RS2_001", race: None, previous: &[],
+            giver: 26756, turn_in: 26756, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33606, 200)], collection: Some(CollectionDefinition { items: &[33166], sources: &[(33606, 100), (33607, 100), (33608, 100), (33609, 100), (33574, 100), (33575, 100), (33576, 100), (33577, 100), (33598, 100), (33599, 100), (33600, 100), (33601, 100), (33558, 100), (33559, 100), (33560, 100), (33561, 100), (33542, 100), (33543, 100), (33544, 100), (33545, 100), (33566, 100), (33567, 100), (33568, 100), (33569, 100), (33550, 100), (33551, 100), (33552, 100), (33553, 100), (33582, 100), (33583, 100), (33584, 100), (33585, 100), (33652, 100), (33653, 100), (33654, 100), (33655, 100), (33590, 100), (33591, 100), (33592, 100), (33593, 100)] }),
+            packages: &[], exp: 5260000, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26756], receivers: &[26756],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 807, code: "QNO_FW_RS2_003", race: None, previous: &[],
+            giver: 26758, turn_in: 26758, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33598, 1)], collection: None,
+            packages: &[], exp: 1316770, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26758], receivers: &[26758],
+        sp_exp: 0, gold: 0, also: &[(33599, 0), (33600, 0), (33601, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 808, code: "QNO_FW_RS2_004", race: None, previous: &[],
+            giver: 26745, turn_in: 26745, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33606, 1)], collection: None,
+            packages: &[], exp: 1316770, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26745], receivers: &[26745],
+        sp_exp: 0, gold: 0, also: &[(33607, 0), (33608, 0), (33609, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 809, code: "QNO_FW_RS2_005", race: None, previous: &[],
+            giver: 26744, turn_in: 26744, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33550, 35)], collection: Some(CollectionDefinition { items: &[33167], sources: &[(33550, 100), (33551, 100), (33552, 100), (33553, 100)] }),
+            packages: &[], exp: 921000, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26744], receivers: &[26744],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 810, code: "QNO_FW_RS2_006", race: None, previous: &[],
+            giver: 26764, turn_in: 26764, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33566, 14)], collection: Some(CollectionDefinition { items: &[33168], sources: &[(33566, 100), (33567, 100), (33568, 100), (33569, 100)] }),
+            packages: &[], exp: 368000, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26764], receivers: &[26764],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 811, code: "QNO_FW_RS2_007", race: None, previous: &[],
+            giver: 26734, turn_in: 26734, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33574, 30)], collection: Some(CollectionDefinition { items: &[33169], sources: &[(33574, 100), (33575, 100), (33576, 100), (33577, 100)] }),
+            packages: &[], exp: 790000, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26734], receivers: &[26734],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 812, code: "QNO_FW_RS2_008", race: None, previous: &[],
+            giver: 26737, turn_in: 26737, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33574, 10)], collection: Some(CollectionDefinition { items: &[33170], sources: &[(33574, 100), (33575, 100), (33576, 100), (33577, 100)] }),
+            packages: &[], exp: 790000, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26737], receivers: &[26737],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 813, code: "QNO_FW_RS2_009", race: None, previous: &[],
+            giver: 26743, turn_in: 26743, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33582, 1)], collection: Some(CollectionDefinition { items: &[33171], sources: &[(33582, 100), (33583, 100), (33584, 100), (33585, 100)] }),
+            packages: &[], exp: 526000, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26743], receivers: &[26743],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 814, code: "QNO_FW_RS2_010", race: None, previous: &[],
+            giver: 26758, turn_in: 26758, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33590, 10)], collection: Some(CollectionDefinition { items: &[33172], sources: &[(33590, 100), (33591, 100), (33592, 100), (33593, 100)] }),
+            packages: &[], exp: 526000, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26758], receivers: &[26758],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -830,7 +1614,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -844,7 +1628,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -858,7 +1642,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -872,7 +1656,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -886,7 +1670,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -900,7 +1684,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -914,7 +1698,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1164900, part: Some((7, 3530)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1164900, part: Some((7, 3530)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -928,7 +1712,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1518000, part: Some((7, 4600)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1518000, part: Some((7, 4600)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -942,7 +1726,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 2348500, part: Some((7, 6100)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 2348500, part: Some((7, 6100)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -956,7 +1740,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 4576000, part: Some((7, 8320)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 4576000, part: Some((7, 8320)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -970,7 +1754,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 6072000, part: Some((7, 11040)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 6072000, part: Some((7, 11040)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -984,7 +1768,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -998,7 +1782,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1012,7 +1796,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1026,7 +1810,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1040,7 +1824,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1054,7 +1838,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1068,7 +1852,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1082,7 +1866,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1096,7 +1880,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1110,7 +1894,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1124,7 +1908,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1138,7 +1922,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1152,7 +1936,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1166,7 +1950,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1180,7 +1964,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1194,7 +1978,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1208,7 +1992,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5940300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5940300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1222,7 +2006,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 12873400, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 12873400, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1236,7 +2020,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 18351800, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 18351800, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1250,7 +2034,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 26530900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 26530900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1264,7 +2048,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 36850040, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 36850040, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1278,7 +2062,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 51731300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 51731300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1292,7 +2076,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70418100, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70418100, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1306,7 +2090,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 171520000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 171520000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1320,7 +2104,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 351509000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 351509000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1334,7 +2118,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 491113500, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 491113500, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1348,7 +2132,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1011151900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1011151900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1362,7 +2146,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1376,7 +2160,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1390,7 +2174,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1404,7 +2188,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1418,7 +2202,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1432,7 +2216,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1446,7 +2230,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1460,7 +2244,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1474,7 +2258,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1488,7 +2272,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1502,7 +2286,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1516,7 +2300,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1530,7 +2314,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1544,7 +2328,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1558,7 +2342,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1572,7 +2356,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1586,7 +2370,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1164900, part: Some((7, 3530)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1164900, part: Some((7, 3530)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1600,7 +2384,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1518000, part: Some((7, 4600)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 1518000, part: Some((7, 4600)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1614,7 +2398,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 2348500, part: Some((7, 6100)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 2348500, part: Some((7, 6100)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1628,7 +2412,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 4576000, part: Some((7, 8320)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 4576000, part: Some((7, 8320)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1642,7 +2426,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 6072000, part: Some((7, 11040)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 6072000, part: Some((7, 11040)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1656,7 +2440,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 3520, part: Some((7, 160)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1670,7 +2454,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 20900, part: Some((7, 380)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1684,7 +2468,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 73700, part: Some((7, 670)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1698,7 +2482,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 132000, part: Some((7, 1200)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1712,7 +2496,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 277200, part: Some((7, 1680)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1726,7 +2510,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 550000, part: Some((7, 2500)) }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1740,7 +2524,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1754,7 +2538,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1768,7 +2552,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1782,7 +2566,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1796,7 +2580,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1810,7 +2594,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1824,7 +2608,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1838,7 +2622,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1852,7 +2636,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1866,7 +2650,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1880,7 +2664,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5940300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5940300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1894,7 +2678,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 12873400, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 12873400, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1908,7 +2692,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 18351800, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 18351800, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1922,7 +2706,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 26530900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 26530900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1936,7 +2720,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 36850040, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 36850040, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1950,7 +2734,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 51731300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 51731300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1964,7 +2748,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70418100, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70418100, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1978,7 +2762,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 171520000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 171520000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -1992,7 +2776,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 351509000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 351509000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2006,7 +2790,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 491113500, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 491113500, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2020,7 +2804,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1011151900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1011151900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2034,7 +2818,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 5900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2048,7 +2832,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 24300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2062,7 +2846,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 70500, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2076,7 +2860,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 176900, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2090,7 +2874,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 347200, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2104,7 +2888,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 651300, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2118,7 +2902,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1096800, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2132,7 +2916,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1769000, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2146,7 +2930,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 2714400, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2160,7 +2944,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None,
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2174,7 +2958,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2188,7 +2972,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2202,7 +2986,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2216,7 +3000,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2230,7 +3014,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2244,7 +3028,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2258,7 +3042,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2272,7 +3056,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2286,7 +3070,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2300,7 +3084,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2314,7 +3098,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2328,7 +3112,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2342,7 +3126,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2356,7 +3140,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2370,7 +3154,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2384,7 +3168,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2398,7 +3182,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2412,7 +3196,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2426,7 +3210,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2440,7 +3224,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2454,7 +3238,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2468,7 +3252,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2482,7 +3266,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2496,7 +3280,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2510,7 +3294,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2524,7 +3308,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2538,7 +3322,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2552,7 +3336,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2566,7 +3350,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2580,7 +3364,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2594,7 +3378,7 @@ const MORE: &[More] = &[
         sp_exp: 80000, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2608,7 +3392,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 425000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2624,7 +3408,7 @@ const MORE: &[More] = &[
             Visit { npcs: &[5906], takes: &[6097], gives: &[5928, 5926], done: 12, speech: 6, given: 8, after: 17, full: 9, notice: Some(15) },
             Visit { npcs: &[5905], takes: &[5926], gives: &[5927], done: 3, speech: 10, given: 11, after: 18, full: 12, notice: None },
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2638,7 +3422,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 445000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2652,7 +3436,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 120000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2666,7 +3450,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 95000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2680,7 +3464,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2694,7 +3478,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 102000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2709,7 +3493,7 @@ const MORE: &[More] = &[
         visits: &[
             Visit { npcs: &[2005], takes: &[10554], gives: &[10555], done: 1, speech: 6, given: 11, after: 7, full: 8, notice: None },
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2723,7 +3507,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2737,7 +3521,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2751,7 +3535,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2765,7 +3549,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2779,7 +3563,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14831, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2793,7 +3577,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14043, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2807,7 +3591,91 @@ const MORE: &[More] = &[
         sp_exp: 500, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 728, code: "QNO_FW_RB1_012", race: None, previous: &[727],
+            giver: 2085, turn_in: 2017, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[33133], exp: 8420, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2017],
+        sp_exp: 500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 733, code: "QNO_FW_RB1_017", race: None, previous: &[732],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33392, 180)], collection: None,
+            packages: &[], exp: 19800, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_017", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 16000, gold: 0, also: &[(33393, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 759, code: "QNO_FW_BA1_003", race: None, previous: &[758],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33442, 20)], collection: Some(CollectionDefinition { items: &[33145], sources: &[(33442, 100), (33443, 100), (33444, 100), (33445, 100)] }),
+            packages: &[], exp: 163700, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 12500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 766, code: "QNO_FW_BA1_010", race: None, previous: &[765],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33494, 100)], collection: None,
+            packages: &[], exp: 150000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 12500, gold: 0, also: &[(33495, 0), (33496, 0), (33497, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 786, code: "QNO_FW_GS1_003", race: None, previous: &[785],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33546, 20)], collection: Some(CollectionDefinition { items: &[33158], sources: &[(33546, 100), (33547, 100), (33548, 100), (33549, 100)] }),
+            packages: &[], exp: 1261600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS1_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 10000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 801, code: "QNO_FW_RS1_003", race: None, previous: &[800],
+            giver: 26758, turn_in: 26758, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33550, 50)], collection: Some(CollectionDefinition { items: &[33163], sources: &[(33550, 100), (33551, 100), (33552, 100), (33553, 100)] }),
+            packages: &[], exp: 270700, sp: 500, item_reward: None,
+        },
+        talk: "QNO_FW_RS1_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2821,7 +3689,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2835,7 +3703,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 150000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2849,7 +3717,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 120000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2863,7 +3731,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2877,7 +3745,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2891,7 +3759,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2905,7 +3773,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2919,7 +3787,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2933,7 +3801,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2947,7 +3815,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14962, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2961,7 +3829,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 23625, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2975,7 +3843,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 23625, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -2989,7 +3857,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 23625, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3003,7 +3871,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 37800, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3017,7 +3885,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 23843, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3031,7 +3899,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 23843, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3045,7 +3913,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 23843, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3059,7 +3927,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 38150, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3073,7 +3941,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 38500, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3087,7 +3955,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 38500, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3101,7 +3969,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 38850, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3115,7 +3983,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 38850, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3129,7 +3997,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 38850, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3143,7 +4011,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14700, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3157,7 +4025,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14831, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3171,7 +4039,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 14962, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3185,7 +4053,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15093, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3199,7 +4067,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15225, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3213,7 +4081,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 39200, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3227,7 +4095,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 39200, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3241,7 +4109,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 49437, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3255,7 +4123,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 49875, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3269,7 +4137,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 49875, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3283,7 +4151,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 49875, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3297,7 +4165,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15093, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3311,7 +4179,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15225, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3325,7 +4193,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3339,7 +4207,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3353,7 +4221,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3367,7 +4235,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 50312, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3381,7 +4249,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 50312, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3395,7 +4263,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 50750, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3409,7 +4277,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 50750, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3423,7 +4291,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 49437, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3437,7 +4305,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 50750, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3451,7 +4319,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 51187, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3465,7 +4333,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 49437, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3479,7 +4347,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3493,7 +4361,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3507,7 +4375,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3521,7 +4389,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3535,7 +4403,105 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15356, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 720, code: "QNO_FW_RB1_004", race: None, previous: &[719],
+            giver: 2078, turn_in: 2078, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33376, 60)], collection: Some(CollectionDefinition { items: &[33127], sources: &[(33376, 100), (33377, 100)] }),
+            packages: &[], exp: 27600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2078], receivers: &[2078],
+        sp_exp: 30000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 729, code: "QNO_FW_RB1_013", race: None, previous: &[728],
+            giver: 2017, turn_in: 2017, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33396, 100)], collection: Some(CollectionDefinition { items: &[33134], sources: &[(33396, 100), (33397, 100)] }),
+            packages: &[], exp: 27500, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_013", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2017], receivers: &[2017],
+        sp_exp: 12500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 734, code: "QNO_FW_RB1_018", race: None, previous: &[733],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33398, 120)], collection: None,
+            packages: &[], exp: 17500, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_018", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 14000, gold: 0, also: &[(33399, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 760, code: "QNO_FW_BA1_004", race: None, previous: &[759],
+            giver: 2085, turn_in: 2075, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[33146], exp: 2600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2075],
+        sp_exp: 500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 767, code: "QNO_FW_BA1_011", race: None, previous: &[766],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33502, 10)], collection: Some(CollectionDefinition { items: &[33151], sources: &[(33502, 100), (33503, 100), (33504, 100), (33505, 100)] }),
+            packages: &[], exp: 125000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_011", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 10000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 787, code: "QNO_FW_GS1_004", race: None, previous: &[786],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33554, 20)], collection: Some(CollectionDefinition { items: &[33159], sources: &[(33554, 100), (33555, 100), (33556, 100), (33557, 100)] }),
+            packages: &[], exp: 1261600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS1_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 10000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 802, code: "QNO_FW_RS1_004", race: None, previous: &[801],
+            giver: 26758, turn_in: 26758, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33566, 50)], collection: Some(CollectionDefinition { items: &[33164], sources: &[(33566, 100), (33567, 100), (33568, 100), (33569, 100)] }),
+            packages: &[], exp: 270700, sp: 500, item_reward: None,
+        },
+        talk: "QNO_FW_RS1_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3549,7 +4515,7 @@ const MORE: &[More] = &[
         sp_exp: 50000, gold: 240000, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3563,7 +4529,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3577,7 +4543,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3591,7 +4557,105 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15093, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 721, code: "QNO_FW_RB1_005", race: None, previous: &[720],
+            giver: 2078, turn_in: 2085, turn_in_line: 5, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 1100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2078], receivers: &[2085],
+        sp_exp: 500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 730, code: "QNO_FW_RB1_014", race: None, previous: &[729],
+            giver: 2017, turn_in: 2017, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33402, 100)], collection: Some(CollectionDefinition { items: &[33135], sources: &[(33402, 100), (33403, 100)] }),
+            packages: &[], exp: 19200, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_014", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2017], receivers: &[2017],
+        sp_exp: 7000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 735, code: "QNO_FW_RB1_019", race: None, previous: &[734],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33404, 160)], collection: None,
+            packages: &[], exp: 12250, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_019", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 10000, gold: 0, also: &[(33405, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 761, code: "QNO_FW_BA1_005", race: None, previous: &[760],
+            giver: 2075, turn_in: 2075, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33466, 20)], collection: Some(CollectionDefinition { items: &[33147], sources: &[(33466, 100), (33467, 100), (33468, 100), (33469, 100)] }),
+            packages: &[], exp: 130900, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2075], receivers: &[2075],
+        sp_exp: 10000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 768, code: "QNO_FW_BA1_012", race: None, previous: &[767],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33510, 2)], collection: Some(CollectionDefinition { items: &[33152], sources: &[(33510, 100), (33511, 100), (33512, 100), (33513, 100)] }),
+            packages: &[], exp: 292500, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 40000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 788, code: "QNO_FW_GS1_005", race: None, previous: &[787],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33602, 100)], collection: Some(CollectionDefinition { items: &[33160], sources: &[(33602, 100), (33603, 100), (33604, 100), (33605, 100), (33570, 100), (33571, 100), (33572, 100), (33573, 100), (33594, 100), (33595, 100), (33596, 100), (33597, 100), (33554, 100), (33555, 100), (33556, 100), (33557, 100), (33538, 100), (33539, 100), (33540, 100), (33541, 100), (33562, 100), (33563, 100), (33564, 100), (33565, 100), (33546, 100), (33547, 100), (33548, 100), (33549, 100), (33578, 100), (33579, 100), (33580, 100), (33581, 100), (33648, 100), (33649, 100), (33650, 100), (33651, 100), (33586, 100), (33587, 100), (33588, 100), (33589, 100)] }),
+            packages: &[], exp: 47788160, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS1_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 300000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 803, code: "QNO_FW_RS1_005", race: None, previous: &[802],
+            giver: 26758, turn_in: 26758, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33574, 50)], collection: Some(CollectionDefinition { items: &[33165], sources: &[(33574, 100), (33575, 100), (33576, 100), (33577, 100)] }),
+            packages: &[], exp: 270700, sp: 500, item_reward: None,
+        },
+        talk: "QNO_FW_RS1_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3605,7 +4669,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3619,7 +4683,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3633,7 +4697,63 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 15225, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 722, code: "QNO_FW_RB1_006", race: None, previous: &[721],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33394, 80)], collection: Some(CollectionDefinition { items: &[33128], sources: &[(33394, 100), (33395, 100)] }),
+            packages: &[], exp: 9200, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 10000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 731, code: "QNO_FW_RB1_015", race: None, previous: &[730],
+            giver: 2017, turn_in: 2017, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33408, 100)], collection: Some(CollectionDefinition { items: &[33136], sources: &[(33408, 100), (33409, 100)] }),
+            packages: &[], exp: 19200, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_015", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 7 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2017], receivers: &[2017],
+        sp_exp: 7000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[(4068, "SN_ITEM_CH_BLADE_07_A_RARE"), (4176, "SN_ITEM_CH_BOW_07_A_RARE"), (4104, "SN_ITEM_CH_SPEAR_07_A_RARE"), (4032, "SN_ITEM_CH_SWORD_07_A_RARE"), (4140, "SN_ITEM_CH_TBLADE_07_A_RARE"), (11189, "SN_ITEM_EU_AXE_07_A_RARE"), (11225, "SN_ITEM_EU_CROSSBOW_07_A_RARE"), (11081, "SN_ITEM_EU_DAGGER_07_A_RARE"), (11261, "SN_ITEM_EU_DARKSTAFF_07_A_RARE"), (11333, "SN_ITEM_EU_HARP_07_A_RARE"), (11369, "SN_ITEM_EU_STAFF_07_A_RARE"), (11117, "SN_ITEM_EU_SWORD_07_A_RARE"), (11297, "SN_ITEM_EU_TSTAFF_07_A_RARE"), (11153, "SN_ITEM_EU_TSWORD_07_A_RARE")],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 736, code: "QNO_FW_RB1_020", race: None, previous: &[735],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33410, 120)], collection: None,
+            packages: &[], exp: 12250, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_020", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 10000, gold: 0, also: &[(33411, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 762, code: "QNO_FW_BA1_006", race: None, previous: &[761],
+            giver: 2075, turn_in: 2075, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33474, 20)], collection: Some(CollectionDefinition { items: &[33148], sources: &[(33474, 100), (33475, 100), (33476, 100), (33477, 100)] }),
+            packages: &[], exp: 99000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2075], receivers: &[2075],
+        sp_exp: 7500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3647,7 +4767,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3661,7 +4781,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3675,7 +4795,49 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2471, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 723, code: "QNO_FW_RB1_007", race: None, previous: &[722],
+            giver: 2085, turn_in: 2017, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[33129], exp: 1100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2017],
+        sp_exp: 500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 737, code: "QNO_FW_RB1_021", race: None, previous: &[736],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33422, 8), (33428, 8)], collection: None,
+            packages: &[], exp: 30800, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_021", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 40000, gold: 0, also: &[(33423, 0), (33429, 1)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 763, code: "QNO_FW_BA1_007", race: None, previous: &[762],
+            giver: 2075, turn_in: 2085, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[33149], exp: 2600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2075], receivers: &[2085],
+        sp_exp: 500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3689,7 +4851,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3703,7 +4865,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3717,7 +4879,49 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 4987, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 724, code: "QNO_FW_RB1_008", race: None, previous: &[723],
+            giver: 2017, turn_in: 2017, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33406, 20)], collection: Some(CollectionDefinition { items: &[33130], sources: &[(33406, 100), (33407, 100)] }),
+            packages: &[], exp: 9200, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2017], receivers: &[2017],
+        sp_exp: 10000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 738, code: "QNO_FW_RB1_022", race: None, previous: &[737],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33638, 1)], collection: None,
+            packages: &[], exp: 61600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_022", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 7 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 50000, gold: 0, also: &[(33639, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[(4071, "SN_ITEM_CH_BLADE_08_A_RARE"), (4179, "SN_ITEM_CH_BOW_08_A_RARE"), (4107, "SN_ITEM_CH_SPEAR_08_A_RARE"), (4035, "SN_ITEM_CH_SWORD_08_A_RARE"), (4143, "SN_ITEM_CH_TBLADE_08_A_RARE"), (11192, "SN_ITEM_EU_AXE_08_A_RARE"), (11228, "SN_ITEM_EU_CROSSBOW_08_A_RARE"), (11084, "SN_ITEM_EU_DAGGER_08_A_RARE"), (11264, "SN_ITEM_EU_DARKSTAFF_08_A_RARE"), (11336, "SN_ITEM_EU_HARP_08_A_RARE"), (11372, "SN_ITEM_EU_STAFF_08_A_RARE"), (11120, "SN_ITEM_EU_SWORD_08_A_RARE"), (11300, "SN_ITEM_EU_TSTAFF_08_A_RARE"), (11156, "SN_ITEM_EU_TSWORD_08_A_RARE")],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 764, code: "QNO_FW_BA1_008", race: None, previous: &[763],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33514, 2)], collection: Some(CollectionDefinition { items: &[33150], sources: &[(33514, 100), (33515, 100), (33516, 100), (33517, 100)] }),
+            packages: &[], exp: 327300, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 7 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 40000, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[(4074, "SN_ITEM_CH_BLADE_09_A_RARE"), (4182, "SN_ITEM_CH_BOW_09_A_RARE"), (4110, "SN_ITEM_CH_SPEAR_09_A_RARE"), (4038, "SN_ITEM_CH_SWORD_09_A_RARE"), (4146, "SN_ITEM_CH_TBLADE_09_A_RARE"), (11195, "SN_ITEM_EU_AXE_09_A_RARE"), (11231, "SN_ITEM_EU_CROSSBOW_09_A_RARE"), (11087, "SN_ITEM_EU_DAGGER_09_A_RARE"), (11267, "SN_ITEM_EU_DARKSTAFF_09_A_RARE"), (11339, "SN_ITEM_EU_HARP_09_A_RARE"), (11375, "SN_ITEM_EU_STAFF_09_A_RARE"), (11123, "SN_ITEM_EU_SWORD_09_A_RARE"), (11303, "SN_ITEM_EU_TSTAFF_09_A_RARE"), (11159, "SN_ITEM_EU_TSWORD_09_A_RARE")],
     },
     More {
         rule: HuntDefinition {
@@ -3731,7 +4935,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3745,7 +4949,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3759,7 +4963,21 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 7546, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 725, code: "QNO_FW_RB1_009", race: None, previous: &[724],
+            giver: 2017, turn_in: 2085, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[33131], exp: 1100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2017], receivers: &[2085],
+        sp_exp: 500, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3773,7 +4991,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[(23479, 0)], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3787,7 +5005,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[(23482, 0)], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3801,7 +5019,21 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 7546, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 726, code: "QNO_FW_RB1_010", race: None, previous: &[725],
+            giver: 2085, turn_in: 2085, turn_in_line: 5, ready_line: 6,
+            monsters: &[(33412, 150)], collection: None,
+            packages: &[], exp: 3200, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 7 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 3500, gold: 0, also: &[(33413, 0)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[(4066, "SN_ITEM_CH_BLADE_06_B_RARE"), (4174, "SN_ITEM_CH_BOW_06_B_RARE"), (4102, "SN_ITEM_CH_SPEAR_06_B_RARE"), (4030, "SN_ITEM_CH_SWORD_06_B_RARE"), (4138, "SN_ITEM_CH_TBLADE_06_B_RARE"), (11187, "SN_ITEM_EU_AXE_06_B_RARE"), (11223, "SN_ITEM_EU_CROSSBOW_06_B_RARE"), (11079, "SN_ITEM_EU_DAGGER_06_B_RARE"), (11259, "SN_ITEM_EU_DARKSTAFF_06_B_RARE"), (11331, "SN_ITEM_EU_HARP_06_B_RARE"), (11367, "SN_ITEM_EU_STAFF_06_B_RARE"), (11115, "SN_ITEM_EU_SWORD_06_B_RARE"), (11295, "SN_ITEM_EU_TSTAFF_06_B_RARE"), (11151, "SN_ITEM_EU_TSWORD_06_B_RARE")],
     },
     More {
         rule: HuntDefinition {
@@ -3815,7 +5047,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3829,7 +5061,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3843,7 +5075,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5075, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3857,7 +5089,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3871,7 +5103,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3885,7 +5117,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3899,7 +5131,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3913,7 +5145,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3927,7 +5159,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2493, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3941,7 +5173,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3955,7 +5187,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3969,7 +5201,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3983,7 +5215,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3997,7 +5229,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4011,7 +5243,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4025,7 +5257,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4039,7 +5271,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4053,7 +5285,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4067,7 +5299,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4081,7 +5313,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4095,7 +5327,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4109,7 +5341,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4123,7 +5355,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 49437, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4137,7 +5369,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4151,7 +5383,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4165,7 +5397,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4179,7 +5411,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4193,7 +5425,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2559, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4207,7 +5439,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4221,7 +5453,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4235,7 +5467,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4249,7 +5481,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4263,7 +5495,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4277,7 +5509,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4291,7 +5523,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 25593, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4305,7 +5537,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4319,7 +5551,7 @@ const MORE: &[More] = &[
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
         visits: &[
         ],
-        job: None, deed: None,
+        job: None, deed: None, select: &[],
     },
 ];
 /// The berserk level after these quests.
