@@ -266,8 +266,15 @@ impl Queue {
     /// The master, the deputies and the battle administrator (help rows 83 and 87).
     pub(crate) fn leads_battles(&self, player: Entity, character: u32) -> bool {
         use silkroad_protocol::guild_war::role::{BATTLE, DEPUTY};
-        let role = self.sheet(player).and_then(|sheet| sheet.people.get(&character)).map(|person| person.role);
-        self.is_master(player) || matches!(role, Some(DEPUTY | BATTLE))
+        self.is_master(player) || matches!(self.siege_role(player, character), DEPUTY | BATTLE)
+    }
+
+    /// The role in a fortress. The master is the commander.
+    pub(crate) fn siege_role(&self, player: Entity, character: u32) -> u8 {
+        if self.is_master(player) {
+            return silkroad_protocol::guild_war::role::COMMANDER;
+        }
+        self.sheet(player).and_then(|sheet| sheet.people.get(&character)).map_or(0, |person| person.role)
     }
 
     /// Everybody else in the guild sees who came or left.

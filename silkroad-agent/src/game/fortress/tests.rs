@@ -42,6 +42,9 @@ pub(super) fn game(on: bool) -> (App, Arc<Runtime>) {
         .init_resource::<crate::ext::EntityIdPool>()
         .init_resource::<ProgressionWrites>()
         .init_resource::<VitalWrites>()
+        .init_resource::<crate::ext::ActionIdCounter>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
+        .init_resource::<Time>()
         .init_resource::<Time<Real>>()
         .add_message::<ClientDisconnectedEvent>();
     install(&mut app);
@@ -534,7 +537,7 @@ fn the_pulley_moves_the_nearest_gate_for_the_holder_only() {
         let done = ManageReply::Gate { fortress: 6, structure: 141, state: 2 };
         assert_eq!(received::<ManageReply>(&people[0].1), [done]);
         assert!(opened(received(&people[0].1)).is_empty());
-        let news = FortressNews::Structure { fortress: 6, unique_id: 77, structure: 141, state: 2 };
+        let news = FortressNews::Structure { fortress: 6, unique_id: 77, structure: 141, state: 2, guild: None };
         let told = if round == 0 { vec![news] } else { vec![] };
         assert_eq!(opened(received(&people[2].1)), told, "a second click changes nothing");
     }
@@ -604,6 +607,7 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
     for migration in [
         include_str!("../../../../migrations/20261219000001_local_guild.sql"),
         include_str!("../../../../migrations/20261227000011_guild_unions.sql"),
+        include_str!("../../../../migrations/20261227000016_guild_history.sql"),
         include_str!("../../../../migrations/20261229000026_fortress.sql"),
         "ALTER TABLE local_guild ADD COLUMN level smallint NOT NULL DEFAULT 1;",
         include_str!("../../../../migrations/20261231030000_fortress_war.sql"),
@@ -656,6 +660,12 @@ async fn fortress_transactions() -> Result<(), sqlx::Error> {
 
     assert_eq!(store::apply(&mut tx, 1, 1, 1, &Order::Rate(15)).await?, Settled::Rate(15));
     assert_eq!(store::apply(&mut tx, 1, 1, 1, &Order::Rate(15)).await?, Settled::Refused(codes::SAME_RATE));
+    sqlx::raw_sql("INSERT INTO local_guild_spending (guild_id, name, points, kind) VALUES (1, 'Player1', 500, 6), (2, 'P', 9, 5)")
+        .execute(&mut *tx)
+        .await?;
+    let Settled::Spending(spent) = store::apply(&mut tx, 1, 1, 1, &Order::Spending).await? else { panic!("no rows") };
+    assert_eq!(spent.iter().map(|row| (row.name.as_str(), row.points, row.kind)).collect::<Vec<_>>(), [("Player1", 500, 6)]);
+    assert_eq!(store::apply(&mut tx, 1, 1, 2, &Order::Spending).await?, denied);
     let text = Order::Introduction(Some("Hi".into()));
     assert_eq!(store::apply(&mut tx, 1, 1, 1, &text).await?, Settled::IntroductionSaved("Hi".into()));
     let read = store::apply(&mut tx, 1, 1, 1, &Order::Introduction(None)).await?;
@@ -898,7 +908,7 @@ fn the_shipped_files_know_every_structure() {
     let name = |id| WorldData::characters().find_id(id).unwrap().common.id.as_str();
     for fortress in &catalog::FORTRESSES {
         assert!(name(fortress.official).contains("_FORTRESS_OFFICIAL"), "{}", name(fortress.official));
-        let mut kinds = [0; 3];
+        let mut kinds = [0; 5];
         for place in structures::places(fortress.id) {
             let model = WorldData::characters().find_id(place.ref_id).unwrap();
             // The shared crate writes these like structures.
@@ -910,7 +920,7 @@ fn the_shipped_files_know_every_structure() {
             assert!(structure && model.hp > 0, "{}", place.id);
             kinds[place.kind as usize] += 1;
         }
-        assert!(kinds[0] == 1 && kinds[1] >= 2 && kinds[2] >= 2, "{kinds:?}");
+        assert!(kinds[0] == 1 && kinds[1..].iter().all(|count| *count >= 2), "{kinds:?}");
     }
     for (pulley, fortress) in [(19566, 1), (24149, 6), (24150, 6), (24151, 3), (40940, 4)] {
         assert_eq!(catalog::of_pulley(name(pulley)).map(|place| place.id), Some(fortress));
@@ -941,6 +951,12 @@ fn the_shipped_gates_lead_into_their_fortress() {
     }
     known_gates.sort();
     assert_eq!(known_gates, [TOMB_GATE_BUILDING, TEMPLE_GATES[0], TEMPLE_GATES[1]]);
+    for fortress in &catalog::FORTRESSES {
+        for place in structures::places(fortress.id) {
+            let there = catalog::at(place.stand().location().region());
+            assert_eq!(there.map(|there| there.id), Some(fortress.id), "{}", place.id);
+        }
+    }
     let mut gates = 0;
     for (gate, building, has_tax) in WorldData::return_gates().filter(|(gate, ..)| catalog::is_gate(gate.ref_id)) {
         let fortress = catalog::entered_by(gate.ref_id.into()).map(|fortress| fortress.id);

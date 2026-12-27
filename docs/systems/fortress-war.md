@@ -2,25 +2,27 @@
 
 Switch: `fortress-war` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply, the fortress gates do not appear, nobody pays taxes and there is no war.
 
-Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql` and `20261231030000_fortress_war.sql`. It has not been tested with the official client yet.
+Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner, with kills and battle ranks, camps, barricades and repair kits. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql` and `20261231030000_fortress_war.sql`. It has not been tested with the official client yet.
 
 ## What works
 
 | Request | State |
 | --- | --- |
 | `705D`, `B05D` | Built |
-| `385F` kinds 0 to 9, `0A` to `0D`, `0F`, `10`, `1A`, `33`, `34` | Built. The list is sent once after login |
+| `385F` kinds 0 to 9, `0A` to `11`, `1A`, `33`, `34` | Built. The list is sent once after login |
 | `705E` kinds 0, 1 and 2 | Built: tax window, tax rate, levy |
 | `705E` kinds `19` and `1A` | Built: introduction |
 | `705E` kind 3 | Always answers that nobody is employed |
 | `705E` kind 5 | Built: schedule |
 | `705E` kinds 6, 7 and 8 | Built: window of the official, apply, cancel |
 | `705E` kind `15` | Built: gate pulley |
-| `705E` kinds 4, `1B`, `1C`, `1D`, `1E` | Refused with a text, because the manager's menu offers them: employment, history of guild points, blessing, cave |
+| `705E` kind `1B` | Built: history of spent guild points |
+| `705E` kinds 4, `1C`, `1D`, `1E` | Refused with a text, because the manager's menu offers them: employment, blessing, cave |
+| `704C` with a camp, a barricade or a repair kit | Built, see below |
 | `705E` kinds `0A` to `14`, `16` to `18`, `1F`, `20` | Unhandled. Their menu entries are not set, so the client cannot send them |
 | Every other push | Not sent |
 
-Not built: the camp of the attackers and reviving there, barricades and other structures that players place, tower upgrades and repairs, towers that shoot, guards, siege vehicles, production, blessing, the cave, battle ranks and kill counters (`0E`, `11`), and any reward besides the fortress and its taxes. Only the heart, the towers and the gates of the files stand in a war.
+Not built: levels of structures and the repair at the battle aide, towers that shoot, guards, flags, tablets, siege vehicles, production, employment, blessing, the cave, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
 
 ## The war
 
@@ -47,8 +49,14 @@ Not built: the camp of the attackers and reviving there, barricades and other st
 - Through a gate come only guilds in the war (`1C1C`), without a job outfit (`1C1A`), and no more than 200 people at the Bandit fortress, 300 elsewhere. A guild that is not allowed in and is inside anyway, for example after leaving the guild, is sent away after five seconds. Game masters may stay.
 - Nobody enters with a transport or with goods in one (`1C10`), and none can be called inside (`1879`), in peace too. If somebody is sent away with a transport anyway, it follows with its goods.
 - `705D` is refused during the war with `7C09`. It would be a way around the gates.
-- Somebody who dies inside and asks to revive gets up at the first gate in the field, whichever button was used. Skills and paid scrolls revive at the same place as always.
+- Somebody who dies inside waits 15 seconds, which the client counts itself (`009F8850`). Whoever pressed a button by then gets up at the end of that time, and one press is enough. After three minutes everybody gets up. Both buttons lead to the same place. The guild that holds the fortress gets up at the Gate of Resurrection inside, its allies at the first gate inside. Attackers get up near their own camp, else near one of their alliance, else at the first gate in the field (help row 49, `UIIT_MSG_FORT_REVIVE_TEXT_*` and `UIIT_MSG_FORT_REVIVE_PENALTY_TEXT_*`). Skills and paid scrolls revive at the same place as always and without the wait.
 - Structures lose HP only through basic attacks of the attackers (help row 83). Skills are refused, and splash, pets and reflected damage do nothing. Nobody gets experience, items or quest credit for them.
+- A kill of an opponent inside is one point (help row 49). Both players see their count of kills and deaths in this war (`11`). The client draws nothing below 45 kills. At 45, 75, 135, 210, 300 and 450 kills a player gets the next battle rank. Everybody inside sees it (`0E`), and the player gets the buff of that rank (skills 20510 to 20515) once, as soon as they are alive. The counts stay after a new login and are forgotten at the next war and after a restart.
+- The master, a deputy or the battle administrator of an attacking guild puts up a camp with the command post manual (item 19230), at one of the 8 places of the Bandit fortress that the client offers. Everybody but its own side can destroy it. It has 300,000 HP and shows the name of its guild.
+- The defenders put up barricades (item 19231) at 16 places, for which the commander, a deputy and the battle administrator have the right. A barricade has 80,000 HP and stops everybody, on the server too. Attackers can destroy it.
+- The commander and the deputies of the defenders repair the heart, a tower or a gate with a repair kit (items 19234, 19609, 19610): 1, 2 or 3 percent of its HP every 3 seconds, four times. All kits share one reuse time of 30 minutes.
+- What people put up disappears 5 seconds after it fell, and at a conquest, the end of the war and a restart. The item is spent. After a conquest and at a restart that also means the camp.
+- The fortress officials sell these items (`STORE_*_OFFICIAL_TAB1`). They work only inside, only in the war and not with a job outfit. The reuse times come from `itemdata.txt`: 30 minutes for a camp and 30 seconds for a barricade. They are kept for each character and forgotten at the next war and after a restart.
 - A [look](transformations.md) goes on in the war, as in a guild war. Name and guild stay visible, so everybody can tell the side. Going through a gate ends the look of a monster and a copy, as every loading screen does. In the look of a monster a player has only the ordinary attack, and that counts at structures. The trace mark, Duplicate and taking a Death Essence do not work on a structure (`3006`), and nothing is paid. The trace mark and Duplicate work on enemies too.
 - The heart can be attacked when all towers fell and 180 seconds passed. The client counts these seconds by itself after `0A`. That message has no field for the time that is left, so somebody who comes in later gets none and sees no countdown. Only the list at login has the seconds.
 - When the heart falls, the guild with the most damage on it holds the fortress. The damage counts for the guild that a player was in at that moment. If that guild is gone, the next one follows. Everybody sees kind 8. All structures stand again, also if no guild is left that could hold it, and everybody inside gets the new list. Everybody who does not defend goes to the gate in the field, and for five minutes only defenders come in (`1C1E`).
@@ -89,7 +97,12 @@ Not built: the camp of the attackers and reviving there, barricades and other st
 - The official server never told how much a basic attack takes from a structure. It is normal damage against the defence of the structure. The files say 0 for that, so the general rule for a level 1 target is used. The heart and the gates of the Bandit fortress have 464,000 HP.
 - Of two guilds with equal damage, the one that had it first holds the fortress.
 - After a conquest all structures are restored, and the towers have to fall again. No text says it.
-- The dead get up outside at the first gate in the field, for both sides and without the wait of 15 seconds. The official game has places inside for the defenders and the camp for attackers.
+- "Near" a camp is 90 to 150 units, at a random free place. The place in front of the Gate of Resurrection is 100 units from it, on the side of the heart. If nothing is free there, the first gate inside is used.
+- A player whose guild has no part in the war gets up in the field.
+- A guild can have one standing camp. No text or file has a number.
+- Only defenders use barricades and kits. The text of the barricade says that it keeps the foes out of the castle, and the kit names only structures of the defenders. A structure takes one kit at a time, and none if it is whole.
+- A pulse of a kit is read from the parameters of the skills 20507 to 20509 (`dura` 12000, `puls` 3000, `heal`). Nobody has seen the effect of one.
+- Kills count only between opponents of the war, only inside. Killing the same player again counts again.
 - Everybody inside leaves at the beginning, except the owner. Nobody is told to wait.
 - The application period and its end 30 minutes before the war.
 - Defending is free, and allies of the owner cannot attack.
@@ -100,7 +113,7 @@ Not built: the camp of the attackers and reviving there, barricades and other st
 - The health of a structure reaches the client like that of a monster: in the spawn, in the answer to a click and as damage in `B070`. Neither gets a `3057` with its health.
 - An hour is the limit for a clock that is set back.
 - The war ends no look. A cape, an arena and a job outfit do, but no text of the client names the fortress war.
-- On the server only gates stop players. The client also stops at the heart and at towers.
+- On the server only gates and barricades stop players. The client also stops at the heart, at towers and at camps.
 - The place and size of closed gates come from the walking mesh of their models. For Jangan the mesh of a similar gate is used, and Constantinople has none.
 - The rate goes from 0 to 20 percent. The slider of the client also allows negative rates. Those would pay customers with gold that nobody gave, so they are refused with `2815`.
 - The introduction has at most 100 characters. The limit of the client is not known.
@@ -172,13 +185,13 @@ u8 kind first.
 | 7 | u32 fortress, u16 rate | New tax rate |
 | 8 | u32 fortress, ansi guild, ansi master, utf16 introduction, u32 guild ID, u32 guild crest, u32 alliance ID, u32 alliance crest | New owner. The client asserts if the fortress was not in the list of kind 0 |
 | `0A` | u32 fortress | Seals broken. Starts a countdown of 180 seconds |
-| `0B` | u32 fortress, u32 object, u32 structure, u16 state. For a camp (type 5) also ansi guild | Structure state. State 1 means destroyed, 2 open |
+| `0B` | u32 fortress, u32 object, u32 structure, u16 state. For a camp (type 5) also ansi guild (`00DE8E69`) | Structure state. State 1 means destroyed, 2 open |
 | `0C` | u32 fortress, u8 side | The own guild applied |
 | `0D` | u32 fortress, u8 side | The own guild cancelled |
-| `0E` | u8 own. If 0: ansi name, u8 rank. Otherwise u8 rank | Battle rank |
+| `0E` | u8 own. If 0: ansi name, u8 rank. Otherwise u8 rank (`00DE99E7`) | Battle rank, 1 to 6 |
 | `0F` | u32 fortress, u8 count. Each: u32 structure, u32 reference, u32 HP, u16 state, u8 and if not 0 ansi name | All structures |
 | `10` | u32 fortress, u8 count, count times u32 guild | Guilds in the war |
-| `11` | u32, u32 kills, u32 count to the next rank | Kill counter |
+| `11` | u32 dropped by the client, u32 kills, u32 times the player was killed (`00DE9F77`, `UIIT_STT_FORT_PK_NUM_01` and `_02`) | Kill counter. The client finds the rank by itself, and it clears the counter at the end of the war |
 | `12` | u32 fortress, u8 mask | Employed NPCs changed |
 | `13` | | Reward went to the master |
 | `14` | u8 | 0 shows a text |
@@ -226,13 +239,34 @@ Active fortresses in `siegefortress.txt`:
 | 4 | Constantinople | 5 | `FORT_CT_AREA` | `GATE_EU` | 300 | 30 | 5,000,000 |
 | 6 | Bandit | 7 | `FORT_BJ_AREA` | `GATE_CH` | 200 | 15 | 2,500,000 |
 
-The columns for people, guilds and fee have no names in the file. Their meaning is inferred. World numbers come from `gameworlddata.txt`. Taxed NPCs name their fortress in column 56 of the character data, taxed gates in `teleportbuilding.txt`. The slider of the tax window goes from -20 to 20 percent (`00CE9430`). `siegefortressbattlerank.txt` has six ranks at 45, 75, 135, 210, 300 and 450 points with the skills 20510 to 20515. `siegefortressitemforge.txt` has the production costs. `siegefortressguard.txt` has the guards of each fortress. Positions exist for officials, managers, battle aides, smiths, gate pulleys and also for the heart, the towers and the gates: `eventzonedata.txt` and `objectstring.ifo` have them. `silkroad-agent/data/fortress-structures-1696.tsv` is what the server uses: fortress, structure, kind, reference, region, x, y, z, angle, yaw, and for a gate the least and greatest x and z of its model. The angle is worked out from the reader at `00D3658C`.
+The columns for people, guilds and fee have no names in the file. Their meaning is inferred. World numbers come from `gameworlddata.txt`. Taxed NPCs name their fortress in column 56 of the character data, taxed gates in `teleportbuilding.txt`. The slider of the tax window goes from -20 to 20 percent (`00CE9430`). `siegefortressbattlerank.txt` has six ranks at 45, 75, 135, 210, 300 and 450 points with the skills 20510 to 20515. `siegefortressitemforge.txt` has the production costs. `siegefortressguard.txt` has the guards of each fortress. Positions exist for officials, managers, battle aides, smiths, gate pulleys and also for the heart, the towers and the gates: `eventzonedata.txt` and `objectstring.ifo` have them. `silkroad-agent/data/fortress-structures-1696.tsv` is what the server uses: fortress, structure, kind, reference, region, x, y, z, angle, yaw, and for a gate or barricade the least and greatest x and z of its model. Rows of camps and barricades are the empty places. The angle is worked out from the reader at `00D3658C`.
 
 ### Structures
 
-A structure (type 1.2.5) in `3015` and `3019` has u32 reference, u32 HP, u32 structure (the row of `eventzonedata.txt`), u16 state and then the same bytes as every character: u32 object, position, movement and state (`009CDAF0`, `009DF1F0`). A camp (1.2.5.5) also has the name of a guild and is not sent. The shared crate has tests with the exact bytes, also for what follows a structure in the same message.
+A structure (type 1.2.5) in `3015` and `3019` has u32 reference, u32 HP, u32 structure (the row of `eventzonedata.txt`), u16 state and then the same bytes as every character: u32 object, position, movement and state (`009CDAF0`, `009DF1F0`). A camp (1.2.5.5) has u32 guild and, if that is not 0, ansi name behind them, in front of the spawn event of `3015` (`009CDCF3`, `009CDD5F`). The shared crate has tests with the exact bytes, also for what follows a structure in the same message.
 
 A click on one is answered like a click on a transport: object and HP. Refused attacks use category `30`: `303F` only attackers, `3040` the towers still stand, `3041` only during the war, `3046` the seal is not broken yet.
+
+### Items in 704C
+
+The part behind the item word, and the parameters of the item in `itemdata.txt`.
+
+| Item | Type | Behind the item | Writer |
+| --- | --- | --- | --- |
+| Camp, barricade | 3.3.3.8 | u32 fortress, u32 structure | `00888955` |
+| Repair kit | 3.3.1.10 | u32 object | `00888B06` |
+| Guard scroll | 3.3.3.7 | u32 fortress, u16 region, f32 x, y, z | `008884A7` |
+
+The client marks the free places by itself. It takes them from its own files (`009139F3`, `00913960`), so the server sends no empty places. Column 119 names the structure or the skill, 120 is 1 for inside only, 122 is 1 for only in a war and 2 for never in one, 124 is the reuse time in milliseconds and 126 the roles (1 commander, 2 deputy, 4 battle, 8 production, 16 training, 32 engineer; `00C83DFA` to `00C843BA`).
+
+Refusals in `B04C`: `18E0` wrong place, `18E1` only inside, `18E2` only in the war, `18E3` only attackers, `18E4` only defenders, `18E6` no right, `18E8` no more structures, `18E9` job uniform, `18EA` cannot be used, `18EC` wrong target, `18EF` too many, `18F1` already built, `18F2` not in the war, `181E` busy.
+
+## Not built
+
+- Levels. `siegestructupgradedata.txt` has the next forms of each structure, and the character data of a form its level (column 57) and HP (59). Columns 94 (10,000 to 40,000), 95 (1,000 to 4,000) and 96 (10,080) fit the gold, guild points and minutes that the window of the battle aide shows (`00D0D5D0`, `00D0D736`, `00D0D825`), but the columns were not followed into that window. The window belongs to an employed battle aide and to structures that stand in peace. Here nobody can be employed, and structures stand only in a war. The effect of higher towers, which shoot, is missing too.
+- The repair at the battle aide (`705E 0C`), for the same reason. The formula of its price is not known.
+- Employment. No file with its price was found.
+- Guards. The scrolls name the place where the player stands, and `siegefortressguard.txt` lists the guards. Whom they attack, how far and how they come back is not in the files. The menu to dismiss them (`705E 16`) and the payment with guild points depend on them.
 
 ## Test with the official client
 
@@ -246,7 +280,7 @@ Before anything else, click an ordinary teleporter in a town. `B045` for telepor
 6. As a stranger, buy a potion in Jangan. Compare the gold with the price in the window. Buy ten at once and compare again. Sell something and buy it back.
 7. As a member, buy the same potion. It must cost the plain price.
 8. As the master, open the tax window, take a part of the income and log in again. Gold and income must fit.
-9. Try employment, history, blessing and cave. Each must show a text and close normally.
+9. Try employment, blessing and cave. Each must show a text and close normally.
 10. Click a gate pulley in the Bandit fortress. Without a war it must say that this is not possible. At another fortress a window without a function must open and close normally.
 11. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
 
@@ -266,10 +300,23 @@ application-ends-minutes = 5
 4. Go in through the gate in the field with both guilds. **Watch the first moment inside closely: the client reads the structures here.** The heart, two towers and two gates must stand at their places and look in the right direction, and players and NPCs must appear as usual. If the client closes, note the last message in the log and turn off `fortress-war`.
 5. Walk against a closed gate. The client and the server must stop at the same place. As the master of the holder, open it at the pulley. Both clients must see it open.
 6. As an attacker, hit the heart, use a skill on a tower, and as a defender hit a tower. Each is refused with a text. Then hit a tower with a basic attack. Its HP must go down for both clients.
-7. Attack a player of the other side without a PvP cape. Die, and revive with both buttons. You must stand at the gate in the field without a loss of experience.
+7. Attack a player of the other side without a PvP cape. Die, and revive with both buttons. The client counts 15 seconds. Then an attacker without a camp must stand at the gate in the field, the owner at the Gate of Resurrection inside and an ally of the owner at a gate inside, all without a loss of experience.
 8. Destroy both towers. The countdown of 180 seconds must appear. Destroy the heart after it. To save time, give the attackers strong weapons.
 9. Everybody sees the new holder. The losers stand outside and cannot come in for five minutes. The structures are whole again.
 10. Restart the agent now and log in again. The same guild must hold the fortress.
 11. Hit a gate at its far left and right end. The character must walk there and hit.
 12. Log out inside and in again. You must land at the gate in the field.
 13. Wait for the end. The winner owns the fortress in the window, the rate is 0, and a new application is possible.
+
+### Camp, barricade, repair and ranks
+
+1. Buy the manuals and a repair kit from the clerk of the Bandit fortress in Jangan. Use the manual of the command post in peace: a text.
+2. In the war, as the master of the attackers, use it near a place that the client marks, and click the mark. **Watch the moment when the camp appears, for both clients.** It must show the name of the guild. If a client closes, note the last message in the log.
+3. Log in with another character who then sees the camp in a group of things. Nothing behind it in the list may be missing.
+4. Use the manual again at once, as a normal member, and as a defender. Each is refused with a text.
+5. Die as an attacker. After 15 seconds you must stand close to the camp, on ground where you can walk.
+6. As a defender, destroy the camp. The message must name the guild. The place is free again after a few seconds.
+7. As the master of the defenders, put up a barricade. Both clients must stop at it, and nobody may jump back when walking against it. Destroy it as an attacker and walk through.
+8. Damage a tower and use a repair kit on it. Its HP must go up four times for both clients.
+9. For the ranks, 45 kills are needed. The counter must appear at 45 with the rank, and the buff must show for 10 minutes. Without that many, look only that nothing appears after a kill.
+10. As the master of the owner, open the history of guild points at the manager. It must have the same rows as the guild manager in a town.

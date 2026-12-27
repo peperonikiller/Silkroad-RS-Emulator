@@ -43,7 +43,7 @@ pub(super) async fn record(
 }
 
 /// The newest first. Somebody who is no member sees nothing.
-pub(super) async fn read(db: &mut PgConnection, guild: i32, character: i32) -> Result<Vec<HistoryRow>, sqlx::Error> {
+pub(crate) async fn read(db: &mut PgConnection, guild: i32, character: i32) -> Result<Vec<HistoryRow>, sqlx::Error> {
     let rows: Vec<(i64, String, i32, i16)> = sqlx::query_as(
         "SELECT extract(epoch FROM s.spent_at)::bigint, s.name, s.points, s.kind FROM local_guild_spending s
          JOIN local_guild_member m ON m.guild_id = s.guild_id AND m.character_id = $2
