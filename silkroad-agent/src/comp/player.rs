@@ -40,6 +40,11 @@ impl CharacterRace {
 }
 
 impl Player {
+    // Keep the saved opt-out. A character that has outgrown the mark cannot regain it by losing XP.
+    pub(crate) fn beginner_mark(enabled: bool, level: u8, highest: u8) -> bool {
+        enabled && level.max(highest) <= 20
+    }
+
     pub fn from_loaded(mut user: ServerUser, loaded: &WorldJoinCharacter, inventory: &PlayerInventory) -> Self {
         user.permissions = user.permissions.for_character(loaded.game_master, &loaded.name);
         let race = match loaded.race {
@@ -64,7 +69,7 @@ impl Player {
             current_mp: loaded.current_mp.min(mp),
             berserk_points: loaded.berserk_points,
             gold: loaded.gold,
-            beginner_mark: loaded.beginner_mark,
+            beginner_mark: Self::beginner_mark(loaded.beginner_mark, loaded.level, loaded.max_level),
             gm: user.permissions.can_open_console(),
             state: SpawningState::Loading,
             masteries: loaded.masteries.clone(),
