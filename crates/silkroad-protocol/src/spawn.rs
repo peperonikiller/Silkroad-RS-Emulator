@@ -746,9 +746,9 @@ pub(crate) fn is_ability_pet_ref(id: u32) -> bool {
     is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::AbilityPet])
 }
 
-/// The two kinds that the server creates with a name.
-pub(crate) fn is_pet_ref(id: u32) -> bool {
-    is_attack_pet_ref(id) || is_ability_pet_ref(id)
+/// Attack pets and fellow pets: a level, orders and a state byte in 3015.
+pub(crate) fn is_fighting_pet_ref(id: u32) -> bool {
+    is_attack_pet_ref(id) || is_fellow_ref(id)
 }
 
 /// A fellow pet (type 1.2.3.9).
@@ -916,7 +916,7 @@ pub enum EntityTypeSpawnData {
     },
     // CICCos 009D27D0 reads the two names and job type, then one byte
     // only for the attack pet. 009D237D reads the owner before the event.
-    #[silkroad(when = "is_pet_ref(tag)")]
+    #[silkroad(when = "is_named_companion_ref(tag)")]
     Companion {
         #[silkroad(tag)]
         ref_id: u32,
@@ -928,7 +928,7 @@ pub enum EntityTypeSpawnData {
         name: String,
         owner_name: String,
         job_type: u8,
-        #[silkroad(when = "is_attack_pet_ref(tag)")]
+        #[silkroad(when = "is_fighting_pet_ref(tag)")]
         attack_state: Option<u8>,
         owner: u32,
         spawn_event: u8,
@@ -1315,6 +1315,7 @@ pub(crate) mod tests {
     pub(crate) const TEST_ABILITY_PET: u32 = 90_004;
     pub(crate) const TEST_TRANSPORT: u32 = 90_002;
     pub(crate) const TEST_ATTACK_PET: u32 = 90_003;
+    pub(crate) const TEST_FELLOW: u32 = 90_009;
     pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
     const TEST_QUEST_ITEM: u32 = 90_022;
     const TEST_OTHER_QUEST_ITEM: u32 = 90_023;
@@ -1357,7 +1358,7 @@ pub(crate) mod tests {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
-        for (id, kind) in [(2191, 1), (TEST_TRANSPORT, 2), (TEST_ATTACK_PET, 3), (TEST_ABILITY_PET, 4)] {
+        for (id, kind) in [(2191, 1), (TEST_TRANSPORT, 2), (TEST_ATTACK_PET, 3), (TEST_ABILITY_PET, 4), (TEST_FELLOW, 9)] {
             let ty = silkroad_definitions::type_id::TypeId(1, 2, 3, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
@@ -1500,7 +1501,7 @@ pub(crate) mod tests {
                 vehicle: 20, reference, hp: 101, max_hp: 101,
                 growth: attack.then_some(PetGrowth { experience: 0, level: 1, satiety: 10_000 }),
                 pet: Some(PetInfo { name: "Pet".into(), settings: 0 }),
-                inventory_slots: 0, items: None, source: Some(PetSource { slot: 21, owner: 7 }), cargo_owner: None,
+                inventory_slots: 0, items: None, source: Some(PetSource { slot: 21, owner: 7 }), cargo_owner: None, fellow: None, fellow_source: None,
             };
             let mut bytes = bytes::BytesMut::new();
             info.write_to(&mut bytes, &ctx).unwrap();

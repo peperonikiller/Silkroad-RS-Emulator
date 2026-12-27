@@ -73,6 +73,10 @@ pub(super) fn fight(
         let uid = event.input.vehicle;
         let Ok((owner, view)) = owners.get(event.player) else { continue };
         let shown = companions.shown_to_owner(event.player, uid);
+        // `fellow::battle` answers for its pets.
+        if shown.is_some() && companions.active(event.player, Kind::Fellow) == shown {
+            continue;
+        }
         let active = companions.get_mut(event.player, Kind::Attack).filter(|active| Some(active.pet) == shown);
         let Some(active) = active else {
             // Pickup pets follow anyway.

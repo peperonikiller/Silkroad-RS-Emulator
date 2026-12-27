@@ -221,6 +221,10 @@ pub(crate) fn handle_damage(
                 _ => raw_amount,
             };
             let raw_amount = shares.divide(target_status.after_absorption(raw_amount, magical));
+            let raw_amount = match target_player.as_deref() {
+                Some(owner) if raw_amount > 0 => pets.share(damage_event.target.0, owner, raw_amount, magical),
+                _ => raw_amount,
+            };
             let amount = if raw_amount > 0 {
                 let snow_pct = target_status.snow_shield_pct();
                 if snow_pct > 0.0 {

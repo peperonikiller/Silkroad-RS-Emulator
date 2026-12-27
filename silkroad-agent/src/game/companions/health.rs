@@ -110,7 +110,7 @@ pub(super) fn suffer(
     time: Res<Time>,
     (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
 ) {
-    for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
+    for (&(entity, _), active) in companions.fighters() {
         let Ok((mut owner, recovering)) = owners.get_mut(entity) else { continue };
         let present = !recovering
             && owner.player.character.state == SpawningState::Finished

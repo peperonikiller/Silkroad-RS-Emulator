@@ -8,6 +8,8 @@ pub(in crate::game) use quotes::specialty_quotes;
 mod combat;
 mod commands;
 mod defence;
+mod fellow;
+pub(crate) use fellow::growth::load as load_fellow_growth;
 mod health;
 mod manage;
 pub(crate) use defence::PetDefence;
@@ -98,6 +100,7 @@ pub(crate) fn install(app: &mut App) {
         )
         // A kill counts in the frame of the last hit.
         .add_systems(Update, combat::grow.after(super::damage::handle_damage).run_if(enabled))
+        .add_plugins(fellow::install)
         // Before the next frame can tick an effect on a transport.
         .add_systems(
             Update,
@@ -182,7 +185,7 @@ impl PetSale {
         let (owner, keeper, active) = pets.ok_or(Indisposable)?;
         let pet = keeper.of_scroll(item).ok().flatten().ok_or(Indisposable)?;
         if keeper.locked || keeper.resume.contains(&pet.id)
-            || !matches!(pet.kind, Kind::Pickup | Kind::Attack)
+            || !matches!(pet.kind, Kind::Pickup | Kind::Attack | Kind::Fellow)
             || Kind::of_scroll(item.reference) != Some(pet.kind)
             || active.active(owner, pet.kind) == Some(pet.id)
             || pet.bag.items().next().is_some() || item.stack_size() != 1
@@ -226,6 +229,7 @@ pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest, extras:
             Kind::of_scroll(reference).is_some()
                 || is_time_extension(reference)
                 || is_pet_supply(reference)
+                || fellow::is_supply(reference)
                 || (extras && is_cure(reference))
         })
 }

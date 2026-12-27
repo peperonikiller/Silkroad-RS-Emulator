@@ -81,6 +81,11 @@ pub enum InventoryOperationRequest {
     WithdrawPetItem { pet: u32, pet_slot: u8, inventory_slot: u8 },
     #[silkroad(value = 0x1B)]
     DepositPetItem { pet: u32, inventory_slot: u8, pet_slot: u8 },
+    /// The equipment window of a fellow pet, with the codec of 0x1A and 0x1B.
+    #[silkroad(value = 0x31)]
+    EquipFellow { pet: u32, inventory_slot: u8, pet_slot: u8 },
+    #[silkroad(value = 0x32)]
+    UnequipFellow { pet: u32, pet_slot: u8, inventory_slot: u8 },
     // Guild storage. 00876440 selects the layout by operation, 00D986B0 the two windows.
     #[silkroad(value = 0x1D)]
     MoveGuild {
@@ -116,7 +121,9 @@ impl InventoryOperationRequest {
             | Self::BuyCargo { pet, .. }
             | Self::SellCargo { pet, .. }
             | Self::WithdrawPetItem { pet, .. }
-            | Self::DepositPetItem { pet, .. } => Some(pet),
+            | Self::DepositPetItem { pet, .. }
+            | Self::EquipFellow { pet, .. }
+            | Self::UnequipFellow { pet, .. } => Some(pet),
             _ => None,
         }
     }
@@ -346,6 +353,10 @@ pub enum InventoryOperationResponseData {
     WithdrawPetItem { pet: u32, pet_slot: u8, inventory_slot: u8 },
     #[silkroad(value = 0x1B)]
     DepositPetItem { pet: u32, inventory_slot: u8, pet_slot: u8 },
+    #[silkroad(value = 0x31)]
+    EquipFellow { pet: u32, inventory_slot: u8, pet_slot: u8 },
+    #[silkroad(value = 0x32)]
+    UnequipFellow { pet: u32, pet_slot: u8, inventory_slot: u8 },
     /// Collected by the pet, received by the player. Gold always goes this way.
     #[silkroad(value = 0x1C)]
     PetPickupForOwner { pet: u32, received: ItemPickupData },
@@ -441,7 +452,7 @@ pub struct PetScrollRecord {
     pub model: u32,
     #[silkroad(when = "crate::spawn::is_named_companion_ref(model)")]
     pub name: Option<String>,
-    #[silkroad(when = "crate::spawn::is_attack_pet_ref(model) || crate::spawn::is_fellow_ref(model)")]
+    #[silkroad(when = "crate::spawn::is_fighting_pet_ref(model)")]
     pub level: Option<u8>,
     #[silkroad(when = "crate::spawn::is_ability_pet_ref(model)")]
     pub remaining_seconds: Option<u32>,

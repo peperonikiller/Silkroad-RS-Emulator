@@ -51,6 +51,9 @@ const LEVEL: u16 = 0x1810;
 /// "The selected item is unusable." (00CDE6F9). `INVALID` has no text.
 const UNUSABLE: u16 = 0x183e;
 
+/// B0CB category 14, 00CD7F85: UIIT_MSG_CMSERR_CANT_RIDE_ON_IT.
+const CANNOT_RIDE_IT: u16 = 0xE408;
+
 const SCROLL: TypeId = TypeId(3, 3, 3, 2);
 const RIDDEN: TypeId = TypeId(1, 2, 3, 1);
 
@@ -69,10 +72,25 @@ struct Horse {
     speeds: Agent,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Steed {
+    Horse,
+    /// With goods for a job.
+    Transport,
+    /// A fellow pet with a saddle.
+    Fellow,
+}
+
+impl Steed {
+    /// It belongs to the companions and already has a spawn, window and world
+    /// ID. Never allocate, despawn or recycle it through the horse subsystem.
+    fn borrowed(self) -> bool {
+        self != Self::Horse
+    }
+}
+
 struct Ride {
-    // A transport already has a spawn, window and world ID. Never allocate,
-    // despawn or recycle it through the horse subsystem.
-    transport: bool,
+    steed: Steed,
     rider: GameEntity,
     horse: Horse,
     ending: bool,
@@ -106,17 +124,17 @@ impl Rides {
     pub(crate) fn mount_for_test(&mut self, owner: Entity, speed: f32) {
         let object = GameEntity { unique_id: 900, ref_id: 900 };
         let horse = Horse { object, hp: 1, speeds: Agent::new(speed, speed, speed) };
-        self.0.insert(owner, Ride { rider: object, horse, ending: false, viewers: HashSet::new(), transport: false });
+        self.0.insert(owner, Ride { rider: object, horse, ending: false, viewers: HashSet::new(), steed: Steed::Horse });
     }
 
     #[cfg(test)]
     pub(crate) fn mount_rider_for_test(&mut self, owner: Entity, rider: GameEntity) {
         let horse = Horse { object: rider, hp: 1, speeds: Agent::default() };
-        self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), transport: false });
+        self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), steed: Steed::Horse });
     }
 
     pub(crate) fn on_transport(&self, owner: Entity) -> bool {
-        self.0.get(&owner).is_some_and(|ride| ride.transport && !ride.ending)
+        self.0.get(&owner).is_some_and(|ride| ride.steed == Steed::Transport && !ride.ending)
     }
 
     pub(crate) fn mounted(&self, owner: Entity) -> bool {
@@ -175,7 +193,7 @@ impl Rides {
         self.0.insert(
             owner,
             Ride {
-                transport: false,
+                steed: Steed::Horse,
                 rider,
                 horse,
                 viewers: HashSet::new(),
@@ -215,6 +233,13 @@ fn commands(
             if let Some((rider, object, speeds, hp, _)) = companions.as_deref()
                 .and_then(|pets| pets.rideable(request.player, request.input.vehicle, Some(pos)))
             {
+                let fellow = companions.as_deref().is_some_and(|pets| pets.is_fellow(request.player, object.unique_id));
+                let steed = if fellow { Steed::Fellow } else { Steed::Transport };
+                // The rule for horses, see `NO_VEHICLE_IN_DUNGEON`. That code has no text here.
+                if fellow && (pos.copy_number() != 0 || pos.location().region().is_dungeon()) {
+                    client.send(RideResponse::Failure { reason: CANNOT_RIDE_IT });
+                    continue;
+                }
                 if combats.boarding_blocked(request.player, time.elapsed())
                     || companions.as_deref().is_some_and(|pets|
                         pets.boarding_blocked(request.player, request.input.vehicle, time.elapsed()))
@@ -224,7 +249,7 @@ fn commands(
                     continue;
                 }
                 rides.0.insert(request.player, Ride {
-                    transport: true, rider, horse: Horse { object, speeds, hp },
+                    steed, rider, horse: Horse { object, speeds, hp },
                     viewers: HashSet::new(), ending: false,
                 });
                 motion.write(halt(request.player, pos));
@@ -250,7 +275,7 @@ fn commands(
             continue;
         };
         if let Some(ride) = rides.controlled(request.player, request.input.pet) {
-            if ride.transport {
+            if ride.steed.borrowed() {
                 client.send(PetReleaseResponse::Failure { reason: INVALID });
                 continue;
             }
@@ -265,7 +290,7 @@ fn commands(
         };
         let CompanionRequest { vehicle, operation, .. } = request.input;
         // The companion system answers the orders for pets.
-        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP) {
+        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP | COMPANION_SKILL) {
             continue;
         }
         let target = request
@@ -346,7 +371,7 @@ fn unlink_transports(
     clients: Query<(&Client, &Visibility), Without<Recovery>>,
 ) {
     for (&owner, ride) in &rides.0 {
-        if !ride.transport { continue; }
+        if !ride.steed.borrowed() { continue; }
         let reference = EntityReference(owner, ride.rider);
         let active = !ride.ending
             && riders.get(owner).is_ok_and(|(hp, obj)| !hp.is_dead() && *obj == ride.rider)
@@ -374,7 +399,7 @@ fn replicate(
             .ok()
             .filter(|(_, hp, obj)| !hp.is_dead() && **obj == ride.rider && !ride.ending);
         let vehicle = ride.horse.object.unique_id;
-        if ride.transport {
+        if ride.steed.borrowed() {
             // Companion replication already sent each new viewer the transport
             // spawn. Only add the native rider link, including for late arrivals.
             let cart = companions.as_deref().and_then(|pets| pets.rideable(owner, vehicle, None));

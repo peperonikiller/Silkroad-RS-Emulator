@@ -774,7 +774,7 @@ fn physical_and_magical_scaling(){
     assert_eq!(attack_profile(8,44),(true,44));
     assert_eq!(attack_profile(10,167),(true,167));
 }
-fn hit_count(skill: &silkroad_data::skilldata::RefSkillData) -> usize {
+pub(crate) fn hit_count(skill: &silkroad_data::skilldata::RefSkillData) -> usize {
     let hits = skill.params.iter().find_map(|p| match *p {
         SkillParam::Chain { unknown, .. } if unknown > 1 => Some(unknown.min(8) as usize),
         _ => None,
