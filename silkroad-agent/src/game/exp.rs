@@ -114,7 +114,9 @@ pub(crate) fn distribute_experience(
         Option<&MasteryKnowledge>,
     )>,
     config: Res<GameConfig>,
+    season: Option<Res<super::events::seasonal::Seasonal>>,
 ) {
+    let boost = season.as_ref().map_or(1.0, |s| s.multiplier());
     let characters = WorldData::characters();
     for event in death_events.read() {
         let Ok((damage_distribution, death_location, monster_opt, origin)) = dead_query.get(event.died.0) else {
@@ -171,8 +173,8 @@ pub(crate) fn distribute_experience(
                     rarity_mult,
                     damage as f32 / total_damage,
                     party_bonus(count as usize, monster_data.level, level),
-                    config.drop.experience,
-                    config.drop.sp_experience,
+                    config.drop.experience * boost,
+                    config.drop.sp_experience * boost,
                 );
                 experience_writer.write(ReceiveExperienceEvent {
                     source: Some(event.died),
@@ -440,6 +442,20 @@ pub(crate) mod tests {
                 assert_eq!(rewards[1].0, peer);
                 assert!(rewards[0].1.abs_diff(rewards[1].1) <= 1);
                 assert!(rewards[0].2.abs_diff(rewards[1].2) <= 1);
+            }
+            // The server buff applies equally to a solo attacker and a
+            // party member who dealt no damage and handed in no flakes.
+            crate::game::events::seasonal::simulate_boost(app.world_mut());
+            app.world_mut().write_message(EntityDeath { died: EntityReference(dead, id), killer: None });
+            app.update();
+            let bonus = app.world_mut().resource_mut::<Messages<ReceiveExperienceEvent>>()
+                .drain().map(|e| (e.target.0, e.exp, e.sp)).collect::<Vec<_>>();
+            assert_eq!(bonus.len(), rewards.len());
+            for ((player, exp, sp), (recipient, xp, skill)) in rewards.into_iter().zip(bonus) {
+                assert_eq!(player, recipient);
+                // Rate is applied before whole-number rounding and party splitting.
+                assert!(xp.abs_diff(exp * 12 / 10) <= 2);
+                assert!(skill.abs_diff(sp * 12 / 10) <= 2);
             }
             // What the bell of a quest woke teaches nothing.
             app.world_mut().entity_mut(dead).insert(crate::comp::monster::SpawnedBy::Quest(1));

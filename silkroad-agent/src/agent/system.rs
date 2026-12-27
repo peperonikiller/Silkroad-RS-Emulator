@@ -174,6 +174,8 @@ pub(crate) fn movement_input(
 }
 
 pub(crate) fn pickup(
+    season: Option<Res<crate::game::events::seasonal::Seasonal>>,
+    claims: Query<&crate::game::events::claims::Claims>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<(Entity, &Client, &mut PickingUp, Option<&mut GoalTracker>)>,
     mut players: Query<(&Player, &Client, &Position, &Health, &mut PlayerInventory, &mut GoldPouch, &GameEntity)>,
@@ -282,7 +284,8 @@ pub(crate) fn pickup(
             }
             // Tracked drops already went to QuestPickup. Jooa counts Rubber Pieces
             // directly, so hand pickup needs no active quest for this one item.
-            if crate::game::quest::is_quest_item(&drop.item) && !crate::game::events::is_carnival_rubber(&drop.item) {
+            if crate::game::quest::is_quest_item(&drop.item) && !crate::game::events::is_carnival_rubber(&drop.item)
+                && !season.as_ref().is_some_and(|s|s.accepts(&drop.item,claims.get(entity).ok())) {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
                 continue;
             }

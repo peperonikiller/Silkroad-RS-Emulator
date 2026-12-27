@@ -34,15 +34,22 @@ impl Doors {
         let (systems, events) = (&settings.systems, &settings.events);
         let (balloon, draw) = (&events.balloon, &events.prize_draw);
         use chrono::Timelike;
-        let balloon = (systems.balloon_event && balloon.planned()).then(|| balloon.schedule.current(now)).flatten();
+        let balloon = (systems.balloon_event && balloon.planned())
+            .then(|| balloon.schedule.current(now))
+            .flatten();
         let giveaway = balloon.filter(|_| now.minute() >= 50).map(|window| {
             let start = now.date().and_hms_opt(now.hour(), 50, 0).unwrap();
-            Opening { start, end: window.end.min(start + chrono::Duration::minutes(10)) }
+            Opening {
+                start,
+                end: window.end.min(start + chrono::Duration::minutes(10)),
+            }
         });
         Self {
             balloon,
             giveaway,
-            draw: (systems.prize_draw && draw.planned()).then(|| draw.schedule.current(now)).flatten(),
+            draw: (systems.prize_draw && draw.planned())
+                .then(|| draw.schedule.current(now))
+                .flatten(),
         }
     }
 
@@ -75,6 +82,7 @@ pub(super) fn label(npcs: Query<(Entity, &GameEntity), Added<NPC>>, mut cmd: Com
 pub(super) fn watch(
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,
+    seasons: Option<Res<super::seasonal::Seasonal>>,
     mut doors: ResMut<Doors>,
     mut next: Local<Duration>,
     npcs: Query<(Entity, &Host, Option<&HoldsEvent>)>,
@@ -86,7 +94,12 @@ pub(super) fn watch(
         doors.set_if_neq(now);
     }
     for (entity, host, held) in &npcs {
-        let topic = doors.topic(*host);
+        let mask = seasons.as_ref().map_or(0, |s| s.menu());
+        let topic = if *host == Host::SoOk && mask != 0 {
+            Some(Topic::Seasonal(mask, doors.draw.is_some()))
+        } else {
+            doors.topic(*host)
+        };
         if held.map(|held| held.0) != topic {
             match topic {
                 Some(topic) => cmd.entity(entity).insert(HoldsEvent(topic)),

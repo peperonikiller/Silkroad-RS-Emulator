@@ -523,3 +523,105 @@ if (location.pathname === "/admin") {
     text("role", "Administrator");
     refresh();
 }
+
+// Seasonal controls use the existing authenticated admin session. Only a
+// deliberate reload replaces edits while the live progress line refreshes.
+{
+    const panel=$("seasons"),form=$("seasonForm");
+    const titles={winter:"Freezing Winter",lucky:"Lucky Boxes",letters:"Event Letters"};
+    const info={
+        winter:"Snow Slaves drop Snowflakes. Trade 10 at So-Ok to advance the gauge. The goal is 10,000 Snowflakes per character on this server, including offline characters, counted at the start of each round. Everyone gets +20% EXP and skill EXP for one hour. Each goal earns a White Knight wave. After five clears, the Princess joins the Knights. Each boss winner gets one cleaning credit for a Dirty Lamp at So-Ok.",
+        lucky:"Collect boxes from monsters and exchange them at So-Ok. Unspent event boxes expire at the scheduled end.",
+        letters:"Collect one item per letter, including repeats. Use only T, H, A, N, K and S. Keep an empty bag slot for the prize."
+    };
+    let draft,loading=false;
+    const localTime=ms=>ms?new Date(ms-new Date(ms).getTimezoneOffset()*60000).toISOString().slice(0,16):"";
+    function progress(data){
+        const r=data.report;
+        const state=!r?"Agent report unavailable":r.error?"Agent rejected the schedule. Check the server log.":
+            r.revision!==data.revision?"Waiting for the game agent":r.active.length?"Live · "+r.active.map(k=>titles[k]).join(", "):"No seasonal events running";
+        text("seasonState",state+(r?.active?.includes("winter")?" · "+r.flakes+" / "+r.goal+" flakes · "+r.clears+" clears · "+r.bosses+" bosses left"+(r.until>Date.now()?" · Boost ends "+new Date(r.until).toLocaleString():""):"")+
+            (draft && data.revision!==draft.revision?" · Another admin saved changes. Reload before editing.":""));
+    }
+    function draw(data){
+        const {names,report,...plan}=data;
+        draft=plan;
+        const cards=$("seasonCards");
+        cards.replaceChildren();
+        for(const [key,title] of Object.entries(titles)){
+            const row=draft.events[key],box=document.createElement("fieldset");
+            box.innerHTML='<legend></legend><label class="seasonEnabled"><input type="checkbox"> Enable during schedule</label><p></p><div class="seasonFields"></div><details><summary>Prize weights &amp; odds</summary></details>';
+            box.querySelector("legend").textContent=title;
+            box.querySelector("p").textContent=info[key];
+            const toggle=box.querySelector("input");
+            toggle.checked=row.enabled;
+            toggle.onchange=()=>{row.enabled=toggle.checked;for(const i of box.querySelectorAll("[type=datetime-local]"))i.required=toggle.checked};
+            function field(label,obj,name,min,max,step=1){
+                const el=document.createElement("label"),input=document.createElement("input");
+                el.textContent=label;
+                if(min==="date"){
+                    input.type="datetime-local"; input.value=localTime(obj[name]); input.required=row.enabled;
+                    input.oninput=()=>obj[name]=input.value?new Date(input.value).getTime():0;
+                }else if(min==="word"){
+                    input.required=true;input.maxLength=12;input.pattern="[THANKS]{1,12}";input.value=obj[name];
+                    input.oninput=()=>obj[name]=input.value=input.value.toUpperCase();
+                }else{
+                    Object.assign(input,{type:"number",required:true,min,max,step,value:obj[name]});
+                    input.oninput=()=>obj[name]=input.valueAsNumber;
+                }
+                el.append(input);box.querySelector(".seasonFields").append(el);
+            }
+            field("Starts",row,"start","date");field("Ends",row,"end","date");
+            field(key==="winter"?"Snowflake drop %":"Drop per kill %",row,"chance",0.000001,100,"any");
+            field("Max level gap · 0 for any",row,"gap",0,140);
+            if(key==="winter"){
+                const w=draft.winter;
+                field("Boss level · 110 to 140",w,"level",110,140,10);
+                field("Spawn interval in seconds",w,"interval",10,3600);
+                field("Snow Slave limit",w,"cap",1,500);
+            }
+            if(key==="letters")field("Word to collect",draft,"word","word");
+            if(key==="lucky")field("Boxes per roll",draft,"boxes",1,10);
+            const odds=[];
+            function update(){
+                const total=Object.values(row.weights).reduce((a,b)=>a+b,0);
+                for(const [id,out] of odds)out.value=total?(100*row.weights[id]/total).toFixed(2)+"%":"—";
+            }
+            for(const [id,value] of Object.entries(row.weights)){
+                const el=document.createElement("label"),input=document.createElement("input"),out=document.createElement("output");
+                el.className="seasonPrize";
+                el.textContent=names[id];
+                Object.assign(input,{type:"number",min:0,max:10000,required:true,value});
+                input.oninput=()=>{row.weights[id]=input.valueAsNumber;update()};
+                odds.push([id,out]);el.append(input,out);box.querySelector("details").append(el);
+            }
+            update();cards.append(box);
+        }
+        text("seasonZone",Intl.DateTimeFormat().resolvedOptions().timeZone);
+        progress(data);form.hidden=false;
+    }
+    async function load(reset){
+        if(loading || !panel.open || $("dashboard").hidden)return;
+        loading=true;
+        try{
+            const data=await api("seasons");
+            if(reset||!draft)draw(data);else progress(data);
+        }catch(error){text("seasonState",error.message)}
+        finally{loading=false}
+    }
+    panel.ontoggle=()=>load(false);
+    $("reloadSeasons").onclick=()=>load(true);
+    setInterval(()=>load(false),15000);
+    form.onsubmit=async event=>{
+        event.preventDefault();
+        if(!confirm("Save all seasonal schedules and reward odds? Active changes apply to the entire server. Unspent Lucky Boxes expire at the end of their event."))return;
+        const button=form.querySelector("[type=submit]");button.disabled=true;
+        try{
+            const saved=await api("seasons","PUT",draft);
+            draft.revision=saved.revision;
+            text("seasonResult","Schedule saved. Check the agent status above for activation.");
+            await load(false);
+        }catch(error){text("seasonResult",error.message)}
+        finally{button.disabled=false}
+    };
+}

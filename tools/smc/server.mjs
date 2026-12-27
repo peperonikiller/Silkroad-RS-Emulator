@@ -6,6 +6,7 @@ import { isIPv4 } from "node:net";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { manager as seasonalManager } from "./seasons.mjs";
 import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
 import { noticeSender } from "./notices.mjs";
@@ -163,6 +164,7 @@ const schedule = args.local && scheduler({
     restart: at => agent.scheduledRestart(pid => scheduledWorldRestart(localRoot, localDir, pid, at)),
 });
 
+const seasons = args.local && seasonalManager(localDir,agent);
 const access = args.local && localAccess(localDir);
 const siteFile = args.local && join(localDir, "community.json");
 const community = siteFile && existsSync(siteFile) && await (await import("./community/index.mjs")).site({
@@ -285,6 +287,18 @@ const server = createServer(async (request, response) => {
         if (args.local && request.method === "GET" && route === "/api/overview") {
             const current = await observedStatus();
             return reply(response, 200, { current, admin: true, agent: agent.state, schedule: schedule.view() });
+        }
+        if (seasons && route === "/api/seasons") {
+            if(request.method==="GET")return reply(response,200,await seasons.view());
+            if(request.method==="PUT"){
+                const [code,result]=seasons.save(await jsonBody(request,16384));
+                if(code===200){
+                    audit("seasonal-settings",result);
+                    await community?.history?.record(operator,"Seasonal events updated",Object.entries(result.events)
+                        .map(([key,row])=>key+" "+(row.enabled?new Date(row.start).toISOString()+" to "+new Date(row.end).toISOString():"off")).join(" · "));
+                }
+                return reply(response,code,result);
+            }
         }
         if (schedule && route === "/api/schedule" && request.method === "PUT") {
             const body = await jsonBody(request);

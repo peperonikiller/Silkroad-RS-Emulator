@@ -743,6 +743,9 @@ pub(crate) fn finish(
         let Order {
             draft, mut receipt, write, ..
         } = pending.0.swap_remove(i);
+        if let (Outcome::Saved, Receipt::Event(crate::game::events::Reply::Seasonal(Some(season)))) = (&result, &receipt) {
+            crate::game::events::seasonal::contribute(&mut cmd, *season);
+        }
         if let (Outcome::Saved, Receipt::Hole(reply)) = (&result, &mut receipt) {
             reply.paid();
         }

@@ -21,6 +21,7 @@ use silkroad_protocol::balloon::{self as balloon_wire, BalloonReply, BalloonRequ
 use silkroad_protocol::prize_draw::{self as draw_wire, EnterPrizeDraw, PrizeDrawReply, PrizeResult, PrizeTableRequest};
 
 mod balloon;
+pub(crate) mod seasonal;
 pub(crate) mod claims;
 pub(crate) mod config;
 mod doors;
@@ -38,13 +39,16 @@ pub(crate) use balloon::{claims_item_use, is_carnival_rubber};
 pub(crate) use doors::HoldsEvent;
 
 pub(super) fn install(app: &mut App) {
-    let any = |settings: Res<GameConfig>| {
-        let systems = &settings.systems;
-        systems.balloon_event || systems.prize_draw
-    };
     let balloon = |settings: Res<GameConfig>| settings.systems.balloon_event;
     let draw = |settings: Res<GameConfig>| settings.systems.prize_draw;
     app.init_resource::<doors::Doors>()
+        .init_resource::<seasonal::Seasonal>()
+        .add_systems(Update, (
+            seasonal::tick.before(doors::watch),
+            seasonal::spawns.after(seasonal::tick),
+            seasonal::kills.after(seasonal::tick),
+            seasonal::expire.after(seasonal::tick).after(checkout::finish),
+        ))
         .init_resource::<balloon::Scores>()
         .add_message::<PlayerInputEvent<BalloonRequest>>()
         .add_message::<PlayerInputEvent<PrizeTableRequest>>()
@@ -52,7 +56,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             Update,
             (
-                (doors::label, doors::watch, claims::load, talk::open, talk::choose).chain().run_if(any),
+                (doors::label, doors::watch, claims::load, talk::open, talk::choose).chain(),
                 (balloon::announce, balloon::ranking, balloon::rubber_drops, balloon::summon, balloon::press, balloon::settle).chain().run_if(balloon),
                 (draw::list, draw::enter).chain().run_if(draw),
             )
@@ -92,6 +96,7 @@ pub(crate) fn client_flags(settings: &GameConfig) -> u32 {
 pub(in crate::game) enum Reply {
     /// The Carnival Manager says this line.
     Balloon { line: &'static str },
+    Seasonal(Option<i64>),
     Settled(BalloonReply),
     Draw { offer: u32, won: bool },
 }
@@ -99,6 +104,7 @@ pub(in crate::game) enum Reply {
 impl Reply {
     pub(in crate::game) fn send(self, client: &Client) {
         match self {
+            Self::Seasonal(_) => {},
             Self::Balloon { line } => talk::say(client, line),
             Self::Settled(reply) => {
                 client.send(reply);
@@ -118,6 +124,7 @@ impl Reply {
     /// nearest one that it can show.
     pub(in crate::game) fn reject(&self, client: &Client) {
         match self {
+            Self::Seasonal(_) => talk::say(client, talk::BAG_FULL),
             Self::Balloon { line } if line.ends_with("_C_1") => talk::say(client, talk::ALREADY_GIVEN),
             Self::Balloon { .. } => talk::say(client, talk::BAG_FULL),
             Self::Settled(BalloonReply::Pump(_)) => client.send(balloon::PUMP_FAILED),

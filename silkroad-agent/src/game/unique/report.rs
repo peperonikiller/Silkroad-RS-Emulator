@@ -103,6 +103,7 @@ fn next_in(alive: bool, delay: Option<Duration>) -> Option<u64> {
 pub(crate) fn publish(
     time: Res<Time>,
     mut last: Local<Option<Duration>>,
+    seasons: Option<Res<crate::game::events::seasonal::Seasonal>>,
     timers: Res<UniqueTimers>,
     config: Res<GameConfig>,
     monsters: Query<(&GameEntity, &Monster, &Position, &Health), Without<Dead>>,
@@ -138,7 +139,7 @@ pub(crate) fn publish(
         .collect();
     let now = schedule::now();
     let data = json!({"sampled":chrono::Utc::now().timestamp_millis(),"clock":now.to_string(),
-        "uniques":rows,"carnival":carnival(&config,now)});
+        "uniques":rows,"seasonal":seasons.as_ref().map(|s|s.report()),"carnival":carnival(&config,now)});
     if let Ok(mut current) = REPORT.write() {
         *current = Some(data)
     }

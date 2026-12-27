@@ -124,3 +124,17 @@ body .hero svg{display:none}
 
 body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/community/banner.png) right center/58% auto no-repeat}
 @media(max-width:760px){body .hero{background-size:cover;background-position:center;background-blend-mode:normal; background-image:linear-gradient(90deg,#000e,#0007),url(/community/banner.png)}}
+
+.seasons summary{cursor:pointer;font-size:1.25rem;color:#ffda87;font-weight:600}
+.seasons p{line-height:1.6;max-width:85ch}
+.seasons fieldset{border:1px solid #71603e;border-radius:10px;margin:1rem 0;padding:clamp(.7rem,2vw,1.4rem);min-width:0}
+.seasons legend{color:#ffda87;font-size:1.1rem;padding:0 .4rem}
+.seasons .seasonFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:1rem;margin:1rem 0}
+.seasons label{display:grid;align-content:start;gap:.4rem;min-width:0}
+.seasons input:not([type=checkbox]){max-width:100%;min-width:0;width:100%;box-sizing:border-box}
+.seasons .seasonEnabled{display:flex;align-items:center;font-weight:600}
+.seasons .seasonPrize{display:grid;grid-template-columns:minmax(0,1fr) 5rem 5rem;align-items:center;gap:.5rem;border-bottom:1px solid #89724940;padding:.36rem 0}
+.seasons output{color:#ffda87;text-align:end;font-variant-numeric:tabular-nums}
+.seasons details summary{font-size:.96rem}
+.seasons details{padding:.65rem 0}
+.seasons [role=status]{color:#ffda87;overflow-wrap:anywhere}

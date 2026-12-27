@@ -51,7 +51,7 @@ pub(crate) fn create_drops(
             && (spawn.quest_id.is_some() && super::quest::is_quest_item(&spawn.item)
                 || super::events::is_carnival_rubber(&spawn.item)
                 || super::companions::is_trade_goods(spawn.item.reference));
-        if !objective && !spawn.item.reference.allows_ground_loot() {
+        if !objective && !super::events::seasonal::collectible(&spawn.item) && !spawn.item.reference.allows_ground_loot() {
             continue;
         }
         let pos = random_position_around(&navmesh, spawn.origin.position(), spawn.fallback_y, 2.0);

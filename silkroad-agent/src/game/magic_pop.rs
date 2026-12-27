@@ -231,7 +231,7 @@ pub(super) fn coupon_prize_id(item: &Item) -> Option<u32> {
     CATALOG.get()?.targets.contains_key(&(set, id)).then_some(id)
 }
 
-fn unit(items: Items, id: u32) -> Option<Item> {
+pub(super) fn unit(items: Items, id: u32) -> Option<Item> {
     let reference = items.find_id(id).filter(|def| def.common.service)?;
     let equipment = PlayerInventory::uses_equipment_data(reference)?;
     let type_data = if equipment {

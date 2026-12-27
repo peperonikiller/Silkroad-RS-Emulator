@@ -70,6 +70,16 @@
 <a id="staffForum" hidden href="/#forum/staff">Staff forum</a>
 </div>
 </nav>
+<details class="card seasons" id="seasons">
+<summary>Seasonal Event Manager</summary>
+<p id="seasonState" role="status">Open to load the current schedule.</p>
+<form id="seasonForm" hidden>
+<p>Times use this browser’s time zone · <span id="seasonZone"></span>. Changes take effect automatically. Drop rates, spawn density and prize weights are local estimates. Set a weight to zero to exclude a prize.</p>
+<div id="seasonCards"></div>
+<div class="buttons"><button type="button" id="reloadSeasons">Reload</button><button type="submit">Save seasonal events</button></div>
+<p role="status" id="seasonResult"></p>
+</form>
+</details>
 <section class="card" id="scheduleCard" hidden>
 <div class="row"><h2>Scheduled restarts</h2><small id="scheduleBadge">Off</small></div>
 <form id="scheduleForm">

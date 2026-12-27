@@ -81,20 +81,37 @@ function giftName(g){
     else if(item==="ITEM_ETC_SCROLL_RETURN_01")item="Return Scroll";
     return num(g.amount)+" × "+e(item.replaceAll("_"," "));
 }
-function festival(r){
+function seasonalEvents(r,now){
+    const s=r.seasonal;
+    if(!s?.events?.length)return "";
+    const date=ms=>e(new Date(ms).toLocaleString(locale));
+    return '<div class="world-grid">'+s.events.map(row=>{
+        const end=row.active?row.end:row.start;
+        const winter=row.key==="winter";
+        const target=winter?"10 Snowflakes from Snow Slaves":row.key==="lucky"?num(s.boxes)+" Lucky Box(es) from monsters":"the letters in "+e(s.word)+" from monsters";
+        return `<article class="card ${winter?"wide":""}"><div class="eyebrow">${row.active?"Active":"Upcoming"} · ${row.active?"Ends":"Starts"} in <time data-end="${end}">${clock(end-now)}</time></div>
+        <h2>${e(row.name)}</h2><p>Collect ${target}. Exchange at Event So-Ok with one open inventory slot. ${row.key==="lucky"?"Unspent boxes expire when the event ends.":""}</p>
+        <p>${date(row.start)} – ${date(row.end)} · ${pct(row.chance/100)} drop chance ${row.gap?"· Level gap ±"+num(row.gap):""}</p>
+        ${winter?`<p>The shared goal is 10,000 Snowflakes per server character each round. Trade at So-Ok to unlock +${num(s.percent)}% EXP and skill EXP for ${num(s.minutes)} minutes. After five Knight clears, the Princess joins the Knights immediately. Boss level ${num(s.level)}. Each boss winner earns a cleaning credit. Bring a Dirty Lamp to So-Ok and choose “Hand the lamp” for a Genie’s Lamp.</p>
+        ${row.active?`<progress max="${s.goal||1}" value="${Math.min(s.goal,s.flakes)}"></progress> ${num(s.flakes)} / ${num(s.goal)} flakes · ${num(s.clears)} clears · ${num(s.bosses)} bosses remaining
+        ${s.until>now?`<p>Boost ends in <time data-end="${s.until}">${clock(s.until-now)}</time></p>`:""}`:""}`:""}</article>`
+    }).join("")+"</div>";
+}
+function festival(r,now){
+    const special=seasonalEvents(r,now);
     const c=r.carnival;
-    if(!c)return '<article class="card"><h2>Active events</h2><p>No active events.</p><h2>Upcoming events</h2><p>No events scheduled.</p></article>';
+    if(!c)return special || '<article class="card"><h2>Active events</h2><p>No active events.</p><h2>Upcoming events</h2><p>No events scheduled.</p></article>';
     const stamp=value=>e(value.slice(0,16));
     const upcoming=c.windows.slice(c.active?1:0);
     const giveaway=r.clock.slice(14,16)>="50"&&c.active;
-    return `<div class="world-grid"><article class="card wide carnival"><div class="eyebrow">${c.active?"Active events":"Upcoming events"}</div>
+    return special+`<div class="world-grid"><article class="card wide carnival"><div class="eyebrow">${c.active?"Active events":"Upcoming events"}</div>
         <h2>Balloon Carnival</h2><p>Visit Carnival Manager Jooa in Jangan. Summon a balloon in town with your pet dismissed. Pump to advance, or choose Tack to take the current prize. A burst ends the attempt.</p>
         ${details([["Season",num(c.season)],["Daily attempts",c.daily===2147483647?"Unlimited":num(c.daily)],["Rainbow points",num(c.points)],["Server time",stamp(r.clock)]])}</article>
         <article class="card"><h2>Balloon giveaway</h2><p class="signal ${giveaway?"lit":""}">${giveaway?"Open now":":50 – :59"}</p>
         <p>During the last ten minutes of each active hour, claim two random balloons once from Jooa. The stock resets hourly.</p>
         ${details([["Claims per hour",num(c.claims)],["Rubber drop",pct(c.rubber)],["Level gap","±"+num(c.gap)]])}
         <p>Pick up Rubber Pieces by hand from monsters within the level gap. Jooa trades every ten pieces for one Unicorn balloon.</p></article>
-        <article class="card"><h2>Upcoming events</h2><p>${upcoming.length?"Balloon Carnival · "+stamp(upcoming[0].start):"No events scheduled."}</p>
+        <article class="card"><h2>Upcoming events</h2><p>${upcoming.length?"Balloon Carnival · "+stamp(upcoming[0].start):"No further Carnival dates."}</p>
         <h3>Event schedule</h3><small>Server time</small>${c.windows.map(win=>`<div class="event-slot"><time>${stamp(win.start)}</time> → <time>${stamp(win.end)}</time></div>`).join("")}</article>
         <article class="card wide"><h2>Pump chances &amp; prizes</h2>
         <p>Each attempt counts toward the daily limit, including bursts. Level 6 settles automatically.</p>
@@ -102,7 +119,7 @@ function festival(r){
 }
 function worldBody(kind,{stats:s,now,samples,report:r}){
     if(kind==="stats")return statistics(s,r,samples);
-    return r?(kind==="uniques"?bossList(r,now):festival(r)):'<p class="card">Waiting for the game server.</p>';
+    return r?(kind==="uniques"?bossList(r,now):festival(r,now)):'<p class="card">Waiting for the game server.</p>';
 }
 function filterBosses(){
     if(!$("findBoss"))return;
