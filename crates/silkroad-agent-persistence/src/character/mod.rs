@@ -3,7 +3,7 @@ mod quest;
 
 pub use quest::{
     advance as advance_quest, quest_day, Next as QuestNext, QuestInventorySlot, QuestJobGain, QuestLimit, QuestState, QuestTerms,
-    QuestTransition, QuestWriteResult, SavedPoints, SavedProgression, SavedStats, StoredQuest,
+    QuestTransition, QuestWriteResult, SavedPoints, SavedProgression, SavedStats, StoredQuest, TemplePoints,
 };
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;

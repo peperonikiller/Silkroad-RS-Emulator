@@ -81,6 +81,14 @@ pub struct QuestJobGain {
     pub after: (u8, u64),
 }
 
+/// What a turn-in adds for a union of jobs in the Egypt temple.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TemplePoints {
+    pub shrine_group: u8,
+    pub union: u8,
+    pub amount: u32,
+}
+
 /// The rules of a quest that the database has to enforce.
 #[derive(Clone, Debug, Default)]
 pub struct QuestTerms {
@@ -93,6 +101,7 @@ pub struct QuestTerms {
     pub job: Option<QuestJobGain>,
     /// The berserk level that the turn-in gives, or 0. A higher one is kept.
     pub berserk_level: u8,
+    pub temple: Option<TemplePoints>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,6 +300,19 @@ pub(super) async fn transition(
             .bind(i16::from(terms.berserk_level))
             .execute(&mut *tx)
             .await?;
+    }
+    if let Some(points) = terms.temple.filter(|_| finished) {
+        sqlx::query(
+            "INSERT INTO local_temple_points (server_id, shrine_group, union_id, points) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (server_id, shrine_group, union_id)
+             DO UPDATE SET points = local_temple_points.points + EXCLUDED.points",
+        )
+        .bind(i32::from(owner.server_id))
+        .bind(i16::from(points.shrine_group))
+        .bind(i16::from(points.union))
+        .bind(i64::from(points.amount))
+        .execute(&mut *tx)
+        .await?;
     }
     if let Some(QuestJobGain { before, after }) = terms.job {
         let grown = sqlx::query(
