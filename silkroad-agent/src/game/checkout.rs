@@ -65,6 +65,7 @@ pub(in crate::game) enum Receipt {
     Event(crate::game::events::Reply),
     Avatar(crate::game::avatar_options::Reply),
     Scroll(crate::game::boosters::Reply),
+    Hole(crate::game::instance::HoleReply),
 }
 
 impl Receipt {
@@ -87,6 +88,7 @@ impl Receipt {
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
+            Self::Hole(reply) => reply.send(client),
             Self::Expansion { used, update, .. } => {
                 client.send(used);
                 client.send(update);
@@ -134,7 +136,8 @@ impl Receipt {
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Expansion { .. } | Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. } => {
+            Self::Expansion { .. } | Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. }
+            | Self::Hole(_) => {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
             },
         }
@@ -570,6 +573,16 @@ impl Pending {
     }
 }
 
+#[cfg(test)]
+impl Pending {
+    /// Answers the oldest order in place of the database.
+    pub(in crate::game) fn answer_for_test(&mut self, saved: bool) {
+        let (answer, result) = tokio::sync::oneshot::channel();
+        assert!(answer.send(if saved { Outcome::Saved } else { Outcome::RolledBack }).is_ok());
+        self.0.first_mut().expect("an order").write.result = result;
+    }
+}
+
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Store<'w> {
     pub(in crate::game) progression: ResMut<'w, ProgressionWrites>,
@@ -696,8 +709,11 @@ pub(crate) fn finish(
             continue;
         }
         let Order {
-            draft, receipt, write, ..
+            draft, mut receipt, write, ..
         } = pending.0.swap_remove(i);
+        if let (Outcome::Saved, Receipt::Hole(reply)) = (&result, &mut receipt) {
+            reply.paid();
+        }
         if let (Outcome::Saved, Some(bill), Some(spent)) = (&result, draft.bill, &mut spent) {
             spent.0.push(bill.guild);
         }

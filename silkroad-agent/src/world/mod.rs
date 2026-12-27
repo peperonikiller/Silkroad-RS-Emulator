@@ -211,6 +211,9 @@ impl Plugin for WorldPlugin {
             // Without its monsters the quests of the tomb are not offered.
             npcs.retain(|spawn| !crate::game::instance::in_tomb(spawn.region.into()));
         }
+        if !systems.forgotten_world {
+            npcs.retain(|spawn| !crate::game::instance::in_forgotten(spawn.region.into()));
+        }
         let job_quests = systems.jobs && systems.companions && systems.job_progress;
         let mut starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
         if !systems.test_arena {

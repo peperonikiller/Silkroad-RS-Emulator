@@ -17,6 +17,8 @@ pub(crate) struct PlayerLevelUp(pub Entity, pub u8);
 pub(crate) struct UniqueKilledEvent {
     pub player: String,
     pub unique: GameEntity,
+    /// The copy of a map where it fell, or 0.
+    pub copy: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

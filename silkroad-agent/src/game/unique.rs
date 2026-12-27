@@ -245,21 +245,25 @@ pub(crate) fn unique_minion_waves(
 }
 
 /// Connections on character select or still loading are not in the world yet.
-fn announce(players: &Query<(&Client, &Player)>, notice: GameNotification) {
-    for (client, _) in players.iter().filter(|(_, player)| player.character.state == SpawningState::Finished) {
+/// What happens in a copy of a map is only told in this copy.
+fn announce(players: &Query<(&Client, &Player, Option<&Position>)>, copy: u32, notice: GameNotification) {
+    let hears = |place: Option<&Position>| copy == 0 || place.is_some_and(|place| place.copy_number() == copy);
+    for (client, ..) in players.iter().filter(|(_, player, place)| {
+        player.character.state == SpawningState::Finished && hears(*place)
+    }) {
         client.send(notice.clone());
     }
 }
 
 pub(crate) fn unique_spawned(
-    query: Query<(&GameEntity, &Monster), Added<Monster>>,
-    notify: Query<(&Client, &Player)>,
+    query: Query<(&GameEntity, &Monster, Option<&Position>), Added<Monster>>,
+    notify: Query<(&Client, &Player, Option<&Position>)>,
 ) {
-    for (entity, _) in query
+    for (entity, _, place) in query
         .iter()
-        .filter(|(_, monster)| monster.rarity == EntityRarityType::Unique)
+        .filter(|(_, monster, _)| monster.rarity == EntityRarityType::Unique)
     {
-        announce(&notify, GameNotification::uniquespawned(entity.ref_id));
+        announce(&notify, place.map_or(0, Position::copy_number), GameNotification::uniquespawned(entity.ref_id));
     }
 }
 
@@ -271,12 +275,13 @@ const NOBODY: &str = "???";
 /// Announce the same uniques whose spawn was announced.
 pub(super) fn record_unique_kills(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<&Monster>,
+    monsters: Query<(&Monster, Option<&Position>)>,
     players: Query<(&Player, super::jobs::Dress)>,
     mut kills: MessageWriter<UniqueKilledEvent>,
 ) {
     for death in deaths.read() {
-        if !monsters.get(death.died.0).is_ok_and(|monster| monster.rarity == EntityRarityType::Unique) {
+        let Ok((monster, place)) = monsters.get(death.died.0) else { continue };
+        if monster.rarity != EntityRarityType::Unique {
             continue;
         }
         // The killer may have logged out before a damage tick landed. In a job outfit everybody
@@ -286,13 +291,13 @@ pub(super) fn record_unique_kills(
             || NOBODY.to_owned(),
             |(player, dress)| dress.public_name(&player.character.name),
         );
-        kills.write(UniqueKilledEvent { player, unique: death.died.1 });
+        kills.write(UniqueKilledEvent { player, unique: death.died.1, copy: place.map_or(0, Position::copy_number) });
     }
 }
 
-pub(crate) fn unique_killed(mut events: MessageReader<UniqueKilledEvent>, notify: Query<(&Client, &Player)>) {
+pub(crate) fn unique_killed(mut events: MessageReader<UniqueKilledEvent>, notify: Query<(&Client, &Player, Option<&Position>)>) {
     for kill in events.read() {
-        announce(&notify, GameNotification::uniquekilled(kill.unique.ref_id, kill.player.clone()));
+        announce(&notify, kill.copy, GameNotification::uniquekilled(kill.unique.ref_id, kill.player.clone()));
     }
 }
 
@@ -501,7 +506,7 @@ fn unique_notices_reach_only_players_in_the_world() {
     let waiting = [join(None), join(Some(SpawningState::Loading))];
     let id = GameEntity { unique_id: 5, ref_id: 1954 };
     app.world_mut().spawn((id, Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Unique) }));
-    app.world_mut().write_message(UniqueKilledEvent { player: "Slayer".into(), unique: id });
+    app.world_mut().write_message(UniqueKilledEvent { player: "Slayer".into(), unique: id, copy: 0 });
     app.update();
     assert_eq!(std::iter::from_fn(|| playing.sent()).count(), 2);
     assert!(waiting.iter().all(|peer| peer.sent().is_none()));

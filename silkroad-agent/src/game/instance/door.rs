@@ -1,6 +1,7 @@
 //! Who may enter a copy, and the way in and out.
 use super::data::{Arena, MAX_COPIES};
-use super::{entries, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
+use super::forgotten::HoleGate;
+use super::{entries, forgotten, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -62,6 +63,10 @@ pub(super) enum Refusal {
     LeaderChooses,
     /// The same as `NoEntryLeft`, in the words of the tomb.
     TombEntriesUsed,
+    /// A Dimension Hole needs a party.
+    HoleNeedsParty,
+    TooEarly,
+    InvalidItem,
 }
 
 impl Refusal {
@@ -84,7 +89,25 @@ impl Refusal {
             Self::NoParty => PARTY_OF_TWO,
             Self::LeaderChooses => LEADER_CHOOSES,
             Self::TombEntriesUsed => TOMB_ENTRIES_USED,
-            Self::Busy | Self::JobOutfit | Self::NotInTown => BUSY,
+            Self::HoleNeedsParty => HOLE_NEEDS_PARTY,
+            Self::Busy | Self::JobOutfit | Self::NotInTown | Self::TooEarly | Self::InvalidItem => BUSY,
+        }
+    }
+
+    /// B04C.
+    pub(super) fn item_code(self) -> u16 {
+        use codes::hole::*;
+        match self {
+            Self::Dead => DEAD,
+            Self::Busy => BUSY,
+            Self::Level => LEVEL,
+            Self::JobOutfit | Self::Riding => UNFIT,
+            Self::NotInTown => NOT_IN_TOWN,
+            Self::NotLeader => NOT_LEADER,
+            Self::HoleNeedsParty => NO_PARTY,
+            Self::TooEarly => TOO_EARLY,
+            Self::InvalidItem => INVALID_ITEM,
+            _ => UNAVAILABLE,
         }
     }
 
@@ -113,7 +136,7 @@ pub(super) struct Visitor {
     pub(super) position: &'static Position,
     pub(super) health: &'static Health,
     level: &'static Leveled,
-    bag: &'static PlayerInventory,
+    pub(super) bag: &'static PlayerInventory,
     visibility: &'static mut Visibility,
     goals: &'static mut GoalTracker,
     queue: &'static mut AgentStateQueue,
@@ -139,6 +162,7 @@ impl VisitorReadOnlyItem<'_, '_> {
 pub(super) enum Origin {
     Gate,
     Call { copy: u32 },
+    Hole { gate: Entity },
 }
 
 /// An entry that the database is counting. The player enters after that.
@@ -151,11 +175,18 @@ pub(super) struct Admission {
     taken: Receiver<Result<bool, sqlx::Error>>,
 }
 
+fn at_once<T>(answer: T) -> Receiver<Result<T, sqlx::Error>> {
+    let (reply, waiting) = tokio::sync::oneshot::channel();
+    let _ = reply.send(Ok(answer));
+    waiting
+}
+
 #[derive(SystemParam)]
 pub(super) struct Door<'w, 's> {
     pub(super) players: Query<'w, 's, Visitor>,
     pub(super) npcs: Query<'w, 's, (&'static GameEntity, &'static NPC, &'static Position, &'static Agent)>,
     gates: Query<'w, 's, (&'static ReturnGate, &'static Position)>,
+    pub(super) holes: Query<'w, 's, (Entity, &'static mut HoleGate, &'static Position)>,
     pub(super) instances: ResMut<'w, Instances>,
     pub(super) parties: Res<'w, Parties>,
     pub(super) settings: Res<'w, GameConfig>,
@@ -189,6 +220,11 @@ impl Door<'_, '_> {
         self.players.get(player).ok().zip(gate).is_some_and(|(row, (gate, place))| {
             gate.teleport_id == TOMB_GATE && row.position.gap_to(place) < MAX_TARGET_DISTANCE
         })
+    }
+
+    pub(super) fn hole_gate_near(&self, player: Entity, uid: u32) -> Option<(Entity, &HoleGate)> {
+        let (entity, gate, place) = self.holes.get(self.lookup.get_entity_for_id(uid)?).ok()?;
+        (self.players.get(player).ok()?.position.gap_to(place) < MAX_TARGET_DISTANCE).then_some((entity, gate))
     }
 
     /// The state of the player alone, without party and entries.
@@ -259,6 +295,26 @@ impl Door<'_, '_> {
             let copies = instances.copies.values().filter(|copy| copy.arena == arena).count();
             return if open && copies < MAX_COPIES { Ok(None) } else { Err(Refusal::Closed) };
         }
+        if let Some(hole) = &arena.hole {
+            let (id, members, _) = party.ok_or(Refusal::HoleNeedsParty)?;
+            if let Some((&number, copy)) = instances.copies.iter().find(|(_, copy)| copy.party == Some(id)) {
+                return if copy.arena != arena {
+                    Err(Refusal::Elsewhere)
+                } else if copy.closes_at <= self.now() {
+                    Err(Refusal::Over)
+                } else if self.players.iter().filter(|row| row.stays_in(number)).count() >= arena.capacity() {
+                    Err(Refusal::Full)
+                } else {
+                    Ok(Some(number))
+                };
+            }
+            if members.first() != Some(&player) {
+                return Err(Refusal::NotLeader);
+            }
+            let open = instances.grounds.as_ref().is_some_and(|grounds| grounds.contains_key(&hole.item));
+            let space = instances.copies_of(arena) < forgotten::MAX_COPIES;
+            return if open && space { Ok(None) } else { Err(Refusal::Closed) };
+        }
         if arena.party {
             let (id, members, settings) = party.ok_or(Refusal::PartyMustShare)?;
             if settings & 3 != 3 {
@@ -296,6 +352,12 @@ impl Door<'_, '_> {
     pub(super) fn count_entry(&mut self, player: Entity, arena: &'static Arena, origin: Origin) {
         let Ok(row) = self.players.get(player) else { return };
         let (account, character) = (row.player.user.id, row.player.character.id);
+        if arena.hole.is_some() {
+            // The item was the price. Nothing in the data counts these entries.
+            let taken = at_once(true);
+            self.instances.admissions.push(Admission { player, account, character, arena, origin, taken });
+            return;
+        }
         let (pool, gate) = ((**self.pool).clone(), arena.gate);
         let taken = self.writes.enqueue(&self.tasks, account, async move { entries::take(&pool, character, gate).await });
         self.instances.admissions.push(Admission { player, account, character, arena, origin, taken });
@@ -303,13 +365,20 @@ impl Door<'_, '_> {
 
     /// Entries left today for these characters.
     pub(super) fn read_entries(
-        &mut self, characters: Vec<i32>, gate: u16,
+        &mut self, characters: Vec<i32>, arena: &Arena,
     ) -> Receiver<Result<std::collections::HashMap<u32, u8>, sqlx::Error>> {
+        if arena.hole.is_some() {
+            return at_once(characters.into_iter().map(|character| (character as u32, 1)).collect());
+        }
+        let gate = arena.gate;
         let pool = (**self.pool).clone();
         self.tasks.create_task(async move { entries::left(&pool, characters, gate).await })
     }
 
     fn give_back(&mut self, admission: &Admission) {
+        if admission.arena.hole.is_some() {
+            return;
+        }
         let (pool, character, gate) = ((**self.pool).clone(), admission.character, admission.arena.gate);
         let _ = self.writes.enqueue(&self.tasks, admission.account, async move {
             if let Err(error) = entries::give_back(&pool, character, gate).await {
@@ -321,6 +390,9 @@ impl Door<'_, '_> {
     fn open(&mut self, player: Entity, arena: &'static Arena) -> Option<u32> {
         if arena.tomb.is_some() {
             return self.open_tomb(player, arena);
+        }
+        if let Some(hole) = &arena.hole {
+            return self.open_forgotten(player, arena, hole.item);
         }
         let entrance = arena.entrance();
         let fight = self.instances.fights.as_ref()?.get(&arena.gate)?.clone();
@@ -382,6 +454,29 @@ impl Door<'_, '_> {
                 row.client.send(GameNotification::TombDepthChosen { world });
             }
         }
+        Some(number.get())
+    }
+
+    fn open_forgotten(&mut self, player: Entity, arena: &'static Arena, item: u32) -> Option<u32> {
+        let ground = self.instances.grounds.as_ref()?.get(&item)?.clone();
+        let (party, ..) = self.parties.formed(player)?;
+        let number = NonZeroU32::new(self.instances.last_number.checked_add(1)?)?;
+        let anchor = arena.entrance().inside(Copied::new(number, arena.entrance().position()));
+        ground.furnish(anchor, &self.settings, &mut self.ids, &mut self.commands)?;
+        let closes_at = self.time.elapsed() + ground.lifetime;
+        self.instances.last_number = number.get();
+        self.instances.copies.insert(number.get(), MapCopy {
+            arena,
+            party: Some(party),
+            entered: BTreeSet::new(),
+            anchor,
+            stage: Stage::Waiting,
+            closes_at,
+            warned: ground.lifetime.as_secs() / 60,
+            empty_since: None,
+            fight: None,
+            trial: None,
+        });
         Some(number.get())
     }
 
@@ -462,6 +557,18 @@ impl Door<'_, '_> {
             (Some(number), Origin::Gate) => number,
             (Some(number), Origin::Call { copy }) if number == *copy => number,
             (None, Origin::Gate) => self.open(admission.player, admission.arena).ok_or(Refusal::Closed)?,
+            (target, &Origin::Hole { gate }) => {
+                let copy = self.holes.get(gate).map_err(|_| Refusal::Over)?.1.copy;
+                match (target, copy) {
+                    (Some(number), Some(copy)) if number == copy => number,
+                    (None, None) => {
+                        let number = self.open(admission.player, admission.arena).ok_or(Refusal::Closed)?;
+                        self.holes.get_mut(gate).map_err(|_| Refusal::Over)?.1.copy = Some(number);
+                        number
+                    },
+                    _ => return Err(Refusal::Over),
+                }
+            },
             _ => return Err(Refusal::Over),
         };
         let copy = self.instances.copies.get_mut(&number).ok_or(Refusal::Over)?;
@@ -473,7 +580,7 @@ impl Door<'_, '_> {
             false,
             |place| admission.arena.entrance().inside(Copied::new(number, place.position())),
             |client| match admission.origin {
-                Origin::Gate => client.send(GateTravelResult::Success),
+                Origin::Gate | Origin::Hole { .. } => client.send(GateTravelResult::Success),
                 Origin::Call { .. } => client.send(CallAnswerReply::Success),
             },
         );
@@ -533,7 +640,7 @@ pub(super) fn settle(mut door: Door) {
         let Ok(row) = door.players.get(admission.player) else { continue };
         let code = refusal.enter_code();
         match admission.origin {
-            Origin::Gate => row.client.send(GateTravelResult::Failure { code }),
+            Origin::Gate | Origin::Hole { .. } => row.client.send(GateTravelResult::Failure { code }),
             Origin::Call { .. } => row.client.send(CallAnswerReply::Failure { code }),
         }
     }
