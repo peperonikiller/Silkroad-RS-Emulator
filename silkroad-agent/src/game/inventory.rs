@@ -660,6 +660,8 @@ fn answered_word(request: &ItemUseRequest, used: [u8; 4]) -> [u8; 4] {
 }
 
 const BATTLE_NOSTRUM: u32 = 39746;
+/// The skill of the Combat Essence (24169), a reward on Mount Roc: an hour of hit and parry rate.
+const COMBAT_ESSENCE: u32 = 31108;
 const NOSTRUM_TYPE: [u8; 4] = [0x30, 0x0c, 1, 13];
 
 // Only consume a paid buff when all of its effects can be applied. Do not
@@ -668,13 +670,17 @@ fn mall_buff(
     skill: &'static silkroad_data::skilldata::RefSkillData,
     status: &ActiveStatusEffects,
 ) -> Result<ItemUseEffect, u16> {
-    if !skill.id.starts_with("SKILL_MALL_")
+    let essence = skill.ref_id == COMBAT_ESSENCE;
+    if !(essence || skill.id.starts_with("SKILL_MALL_"))
         || !matches!(skill.params.as_slice(), [SkillParam::ItemBuff, SkillParam::Duration(1..), _, ..])
     {
         return Err(INVALID_ITEM);
     }
     for param in &skill.params[2..] {
         let conflict = match param {
+            // Skills raise these too, so only another essence is in the way.
+            SkillParam::IncreaseHitRate { .. } | SkillParam::IncreaseEvasion { .. } if essence =>
+                status.buffs.iter().any(|b| b.skill_id == skill.ref_id),
             SkillParam::IncreaseDamage { phys: 1.., mag: 1.. } =>
                 status.buffs.iter().any(|b| b.mods.phy_atk_pct > 0.0 || b.mods.mag_atk_pct > 0.0),
             SkillParam::AbsorbDamage { level: 15, percent: 1.. } =>
@@ -725,7 +731,7 @@ fn take_usable_item(
             ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff) => {
                 let skill_code = item.reference.linked_skill.as_deref().ok_or(INVALID_ITEM)?;
                 let skill = WorldData::skills().find_code(skill_code).ok_or(INVALID_ITEM)?;
-                if matches!(skill.ref_id, 3109..=3122 | 32880..=32887) {
+                if matches!(skill.ref_id, 3109..=3122 | 32880..=32887 | COMBAT_ESSENCE) {
                     if !request.extra.is_empty() || request.kind() != item.reference.common.type_id.to_packed_le_bytes() {
                         return Err(INVALID_ITEM);
                     }
@@ -1691,6 +1697,28 @@ mod item_use_tests {
             count += 1;
         }
         assert_eq!(count, 20);
+    }
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn the_essences_of_mount_roc_work() {
+        let items = crate::world::packed_test_items();
+        let skills = crate::world::packed_test_skills();
+        let item = |id| items.find_id(id).unwrap();
+        // Recovery: all HP and MP at once, by the ordinary potions.
+        assert!(matches!(ObjectType::from_type_id(&item(24168).common.type_id),
+            Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Recovery(ObjectConsumableRecovery::Vigor))))));
+        // Resurrection: the scroll that gives back half of the lost experience.
+        assert!(item(24170).common.type_id == silkroad_definitions::type_id::TypeId(3, 3, 13, 6));
+        assert_eq!(item(24170).params[2], 50);
+        let skill = skills.find_code(item(24169).linked_skill.as_deref().unwrap()).unwrap();
+        assert_eq!(skill.ref_id, COMBAT_ESSENCE);
+        let mut status = ActiveStatusEffects::default();
+        assert!(mall_buff(skill, &status).is_ok());
+        let buff = super::super::status::build_skill_buff(skill, 1, 0, 0);
+        assert_eq!((buff.remaining_ms, buff.mods.hit_rate_flat, buff.mods.parry_rate_flat), (3_600_000, 30.0, 30.0));
+        status.add_or_replace_buff(buff);
+        assert!(mall_buff(skill, &status).is_err());
     }
 
     fn use_request(slot: MainInventorySlot, type_id: [u8; 4]) -> ItemUseRequest {
