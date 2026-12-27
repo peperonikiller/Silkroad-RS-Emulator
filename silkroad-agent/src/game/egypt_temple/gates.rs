@@ -54,7 +54,7 @@ const BALANCED_FROM: u32 = 30;
 const LARGEST_SHARE: u32 = 70;
 /// GAMEWORLD_ENTRY_UNTOUCHABLE_TIME of the temple.
 const PROTECTED: Duration = Duration::from_secs(15);
-const ALIVE: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), followup: None };
+const ALIVE: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), experience: 0, followup: None };
 
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Portal {
@@ -64,6 +64,10 @@ pub(crate) struct Portal {
 
 #[cfg(test)]
 impl Portal {
+    pub(crate) fn for_test() -> Self {
+        Self { shrine: &SHRINES[0], inward: true }
+    }
+
     pub(super) fn is(&self, shrine: &Shrine, inward: bool) -> bool {
         (self.shrine.region, self.inward) == (shrine.region, inward)
     }

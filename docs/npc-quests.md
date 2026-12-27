@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server reports **785 available quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server reports **873 available quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -13,8 +13,8 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 301 |
-| **Total rules** | **785** |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 389 |
+| **Total rules** | **873** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -49,7 +49,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 301 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (38), Roc Mountain (12), Taklamakan (4), Egypt (83), Forgotten World messengers (5), beginner support (5), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 389 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (38), Roc Mountain (12), Taklamakan (4), Egypt (83), [Forgotten World](systems/forgotten-world.md) (93), beginner support (5), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -72,7 +72,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 **Local choices**
 
 - Items always drop for an eligible kill. The client data has no chances.
-- Champions, giants and party monsters do not count for ordinary targets, as before. A target that is a named boss counts.
+- Champions, giants, uniques and party monsters count like the ordinary monster of the same name. Owner decision of 26 December.
 - The outfit is needed for the start and the turn-in. A delivery needs the transport both times.
 - Quest 46 collects only the first of its three items. The texts do not mention the others.
 - The texts of 827 and 828 name another level and amount than their title and the reward table. The server follows the title and the table.
@@ -86,18 +86,18 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 809 | The configured world has the required route, subject to individual eligibility |
+| AVAILABLE | 897 | The configured world has the required route, subject to individual eligibility |
 | ROUTE | 1 | Has a rule, but a target has no place. The last column has the reason |
 | REQUIRES | 2 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 436 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 348 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-436 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 184 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+348 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 96 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
-| Forgotten World | 5 | 93 | The Forgotten World is closed |
+| Forgotten World | 93 | 5 | The talisman book, and a monster without a place |
 | Egypt | 223 | 3 | Haroeris has no place, see [Egypt temple](systems/egypt-temple.md) |
 | Hwan | 28 | 0 | |
 | Roc Mountain | 12 | 25 | Roc is closed, capture and party objectives, unknown amounts |

@@ -317,7 +317,7 @@ pub(super) fn call_off(clients: &Query<&Client>, player: Entity, game: Game) {
     });
 }
 
-const WHOLE: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 100), followup: None };
+const WHOLE: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 100), experience: 0, followup: None };
 
 /// Starts the teleports, and sends away whoever has no match in an arena.
 #[allow(clippy::type_complexity)]

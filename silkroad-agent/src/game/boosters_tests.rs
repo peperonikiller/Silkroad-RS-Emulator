@@ -163,7 +163,7 @@ fn a_resurrection_scroll_is_for_the_dead() {
     assert_eq!(left(&alive), 2);
     let mut dead = draft(item);
     let used = ItemUseResponse::Success { slot: 17, remaining_amount: 1, type_id: request.type_id };
-    assert_eq!(ask(&mut dead, true), Ok(Reply::Rise { used }));
+    assert_eq!(ask(&mut dead, true), Ok(Reply::Rise { used, experience: 60 }));
     assert!(left(&dead) == 1 && dead.progress.is_none());
 }
 

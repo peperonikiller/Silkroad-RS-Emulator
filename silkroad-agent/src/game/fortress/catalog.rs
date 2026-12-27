@@ -1,9 +1,12 @@
 //! The four active fortresses of the 1.696 files. The numbers come from
 //! siegefortress.txt, gameworlddata.txt, teleportdata.txt and column 56 of the
 //! character data. The regions are read from refregion.txt at the start.
+use crate::comp::pos::Position;
 use crate::config::FortressOwners;
+use cgmath::Vector3;
 use pk2_sync::sync::readonly::Pk2;
 use silkroad_definitions::Region;
+use silkroad_game_base::{Heading, LocalPosition};
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::sync::OnceLock;
@@ -23,6 +26,8 @@ pub(crate) struct Fortress {
     outside: &'static [u16],
     /// Gates inside. The first one is where 705D leads.
     inside: &'static [u16],
+    /// `gate_4/revival_gate.bsr` on the map: region and place.
+    resurrection: (u16, [f32; 3]),
     /// Shops that collect taxes. Trade goods, ferries and gates are not taxed yet.
     shops: &'static [u32],
 }
@@ -38,6 +43,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 30,
         outside: &[46, 47, 48],
         inside: &[49, 50, 51],
+        resurrection: (17735, [795.55, 0., 1472.53]),
         shops: &[2003, 2004, 2005, 2008],
     },
     Fortress {
@@ -50,6 +56,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 30,
         outside: &[150, 151, 152],
         inside: &[153, 154, 155, 156],
+        resurrection: (15175, [1553.46, 80.54, 29.75]),
         shops: &[2072, 2073, 2074, 2075],
     },
     Fortress {
@@ -62,6 +69,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 30,
         outside: &[250, 257, 258],
         inside: &[251, 252, 253],
+        resurrection: (15710, [1225.04, -0.23, 1034.18]),
         shops: &[7495, 7496, 7497, 7498],
     },
     // Only ferries and a dealer of trade goods pay taxes to it.
@@ -75,6 +83,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 15,
         outside: &[142, 143],
         inside: &[144, 145, 146],
+        resurrection: (17231, [101.3, 1376.69, 587.22]),
         shops: &[],
     },
 ];
@@ -84,7 +93,13 @@ impl Fortress {
         self.inside[0]
     }
 
-    /// Where the dead and the losers of a conquest go.
+    pub(super) fn resurrection_gate(&self) -> Position {
+        let (region, [x, y, z]) = self.resurrection;
+        let place = LocalPosition(Region::new(region), Vector3::new(x, y, z));
+        Position::new(place.to_global(), Heading(0.))
+    }
+
+    /// Where attackers without a camp and the losers of a conquest go.
     pub(super) fn field_gate(&self) -> u16 {
         self.outside[0]
     }
@@ -164,5 +179,5 @@ pub(crate) fn taxed_by(shop: u32) -> Option<&'static Fortress> {
 
 #[cfg(test)]
 pub(in crate::game) fn set_regions_for_test() {
-    let _ = REGIONS.set(HashMap::from([(17221, 1), (17990, 1), (14661, 3), (17486, 6), (17487, 6), (17488, 6), (17230, 6)]));
+    let _ = REGIONS.set(HashMap::from([(17221, 1), (17990, 1), (14661, 3), (17486, 6), (17487, 6), (17488, 6), (17230, 6), (17231, 6), (17997, 6)]));
 }

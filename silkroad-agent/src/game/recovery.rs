@@ -480,35 +480,37 @@ pub(crate) fn begin_recovery(
     mut answers: MessageReader<super::prompts::Reply>,
     mut offers: ResMut<super::revival::Offers>,
     game_time: Res<Time>,
-    mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>, Without<super::arena::Contestant>)>,
+    mut players: Query<(&Client, &mut Player, &Health, &Leveled, &Position, &mut Visibility, Option<&mut super::fortress::fallen::Fallen>), (With<Dead>, Without<Recovery>, Without<ReturnPointSave>, Without<super::arena::Contestant>)>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
     time: Res<Time<Real>>,
-    risen: Query<Entity, With<super::boosters::Risen>>,
+    risen: Query<(Entity, &super::boosters::Risen)>,
     wars: Option<Res<super::fortress::war::Wars>>,
     mut commands: Commands,
 ) {
     use super::revival::{Restore, RevivalEffect};
-    for entity in &risen {
+    for (entity, _) in &risen {
         commands.entity(entity).try_remove::<super::boosters::Risen>();
     }
     // A paid scroll comes first. The other ways need no payment.
-    for (entity,req,answer) in risen.iter().map(|player|(player,None,None))
+    for (entity,req,answer) in risen.iter().map(|(player,_)|(player,None,None))
         .chain(requests.read().map(|r|(r.player,Some(&r.input),None)))
         .chain(answers.read().filter(|r| r.owner == super::prompts::Owner::Revival).map(|r|(r.player,None,Some(r.input)))) {
-        let Ok((client,mut player,health,level,position,mut visibility))=players.get_mut(entity) else{continue};
+        let Ok((client,mut player,health,level,position,mut visibility,fallen))=players.get_mut(entity) else{continue};
         if !health.is_dead() || player.character.state!=SpawningState::Finished {continue;}
         let (present,restore)=if let Some(req)=req {
             if !req.available_at(level.current_level()){continue;}
-            (req.mode == RebirthRequest::PRESENT_POINT, RevivalEffect { vitals: Restore(0,100,0,0), followup: None })
+            (req.mode == RebirthRequest::PRESENT_POINT, RevivalEffect { vitals: Restore(0,100,0,0), experience: 0, followup: None })
         }else if let Some(restore)=answer.and_then(|reply|offers.answer(entity,game_time.elapsed(),reply)){
             (true,restore)
-        }else if risen.contains(entity) && answer.is_none() {
-            (true,super::boosters::RISEN)
+        }else if let Some((_, scroll))=risen.get(entity).ok().filter(|_| answer.is_none()) {
+            (true,RevivalEffect { experience: scroll.0, ..super::boosters::RISEN })
         }else{continue};
-        let siege = wars.as_ref().filter(|_| req.is_some()).and_then(|wars| wars.way_out(position, &navmesh));
-        let destination = if let Some(gate) = siege {
-            gate
+        let siege = req.is_some() && wars.as_ref().is_some_and(|wars| wars.rages_at(position));
+        let destination = if siege {
+            // Too early, or the death is not noticed yet.
+            let Some(place) = fallen.and_then(|mut fallen| fallen.rise()) else { continue };
+            place
         } else if present {
             *position
         } else {
@@ -547,7 +549,8 @@ pub(crate) struct RecoveringPlayer {
     buffs: &'static mut Buffed,
     agent: &'static mut Agent,
     level: &'static Leveled,
-    exp: &'static Experienced,
+    exp: &'static mut Experienced,
+    lost: Option<&'static super::death::LostExperience>,
     sp: &'static SP,
     stats: &'static StatPoints,
     gold: &'static mut GoldPouch,
@@ -612,6 +615,10 @@ pub(crate) fn finish_reset(
                 player.mana.change=None;
             }
             player.health.change = None;
+            if let Some(lost) = player.lost {
+                player.exp.restore(lost.part(effect.experience));
+                commands.entity(request.player).try_remove::<super::death::LostExperience>();
+            }
             if let Some(skill) = effect.followup
                 .and_then(|id| crate::world::WorldData::skills().find_id(id))
                 .filter(|s| super::revival::is_followup(&s.id))

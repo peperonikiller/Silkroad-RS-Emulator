@@ -239,6 +239,7 @@ impl Game {
         self.player::<QuestSession, _>(|session| match session.dialogue.as_ref()?.page {
             DialoguePage::Confirm { action, .. } | DialoguePage::Steps { action, .. } => Some(action),
             DialoguePage::Mode { .. } => Some(QuestTransition::Accept),
+            DialoguePage::Select { .. } => Some(QuestTransition::Complete),
             _ => None,
         })
     }
@@ -340,7 +341,7 @@ impl Game {
     fn kill(&mut self, monster: u32) {
         self.next_id += 1;
         let object = GameEntity { unique_id: self.next_id, ref_id: monster };
-        let rarity = EntityRarityType::Normal.into();
+        let rarity = silkroad_definitions::rarity::EntityRarityType::Normal.into();
         let target = self.app.world_mut().spawn((Monster { target: None, rarity }, object, place(1000.0))).id();
         let killer = EntityReference(self.player, *self.app.world().get::<GameEntity>(self.player).unwrap());
         self.app.world_mut().resource_mut::<Messages<SpawnDrop>>().clear();
@@ -531,7 +532,12 @@ fn play(game: &mut Game, id: u32, safe_mode: bool) {
     game.turn_in(id, receivers[0]);
     // What is left in the bag is the reward, nothing else.
     let reward: BTreeMap<u32, u16> = game.stored.bag.values().copied().collect();
-    assert_eq!(reward, definition.item_reward.into_iter().collect(), "{id}");
+    let select = more.map_or(&[][..], |more| more.select);
+    if select.is_empty() {
+        assert_eq!(reward, definition.item_reward.into_iter().collect(), "{id}");
+    } else {
+        assert_eq!(reward, BTreeMap::from([(select[0].0, 1)]), "{id}");
+    }
     let gold = game.rule(id).gold_reward();
     assert_eq!(game.stored.gold, if id == 222 { paid - 10_000 } else { paid + gold }, "{id}");
     let sp_exp = more.map_or(0, |more| more.sp_exp);
@@ -605,7 +611,11 @@ fn the_further_rules_are_consistent() {
             assert_eq!(more.same_day, other.same_day);
             assert_eq!((rule.sp, rule.monsters), (other.rule.sp, other.rule.monsters));
         }
-        assert_eq!(more.limit == QuestLimit::Daily, more.same_day.contains(&rule.id));
+        if more.limit == QuestLimit::Daily && !rule.code.starts_with("QNO_FW_") {
+            assert!(more.same_day.contains(&rule.id));
+        } else {
+            assert!(more.same_day.is_empty());
+        }
     }
 }
 
@@ -920,6 +930,7 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
         let stands = |spawn: &&NpcPosition| {
             crate::world::spawning::is_nest(spawn, monster) || crate::game::instance::is_god(spawn, monster)
                 || crate::game::egypt_temple::in_shrine(spawn.region.into())
+                || crate::game::instance::is_ruler(spawn, monster)
         };
         npcs.positions_of(id).filter(stands).any(|spawn| {
             let nest = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
@@ -973,6 +984,43 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
             assert_eq!(game.stored.bag, items);
         }
     }
+}
+
+/// "Select 1 6th grade Seal of Moon weapon": the player gets the one that they chose, once.
+#[test]
+fn the_player_chooses_the_weapon_at_the_end() {
+    let ready = |game: &mut Game| {
+        game.stored.rows.insert(725, StoredQuest::new(725, QuestState::Completed));
+        game.relog();
+        game.accept(726, false);
+        game.fulfil(726);
+        game.talk_about(2085, 726);
+        assert_eq!(game.offered(), Some(QuestTransition::Complete));
+    };
+    let mut game = game(&[725, 726]);
+    ready(&mut game);
+    // A Chinese character sees the five Chinese weapons and the way out.
+    game.choose(FIRST_CHOICE + 5);
+    assert_eq!((game.open_writes(), game.stored.bag.len()), (0, 0));
+    for request in [vec![], vec![11187], vec![4066, 4174]] {
+        game.talk_about(2085, 726);
+        game.send(SelectQuestReward { quest: 726, choices: request });
+        assert_eq!(game.open_writes(), 0);
+    }
+    game.talk_about(2085, 726);
+    game.send(SelectQuestReward { quest: 726, choices: vec![4174] });
+    assert_eq!(game.open_writes(), 1);
+    assert!(matches!(game.answer(false), QuestWriteResult::Saved(_)));
+    assert_eq!(game.stored.bag.values().copied().collect::<Vec<_>>(), [(4174, 1)]);
+    game.choose(FIRST_CHOICE);
+    game.talk_about(2085, 726);
+    assert_eq!((game.offered(), game.open_writes()), (None, 0));
+
+    game.join(2, Race::European);
+    ready(&mut game);
+    game.choose(FIRST_CHOICE);
+    assert!(matches!(game.answer(false), QuestWriteResult::Saved(_)));
+    assert_eq!(game.stored.bag.values().copied().collect::<Vec<_>>(), [(11187, 1)]);
 }
 
 /// The stable keeper of 46 is not the one of 47, 38 and 44 have no speech 01, and the second page

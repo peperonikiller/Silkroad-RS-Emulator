@@ -287,7 +287,28 @@ pub(crate) fn pickup(
                 continue;
             }
             if let ItemTypeData::Gold { amount } = drop.item.type_data {
-                let after = gold.amount().saturating_add(u64::from(amount));
+                let mut mates = parties.gold_mates(entity, &drop);
+                let (origin, locked) = (*stands, vitals.held(player.character.id));
+                mates.retain(|&mate| !locked && players.get(mate).is_ok_and(|(player, _, position, health, bag, ..)| {
+                    player.character.state == SpawningState::Finished
+                        && !health.is_dead()
+                        && !bag.busy()
+                        && !vitals.held(player.character.id)
+                        && crate::game::party::in_range(&origin, position)
+                }));
+                let part = crate::game::party::gold_part(amount, mates.len() + 1);
+                let mut left = amount;
+                let mut paid = Vec::new();
+                for mate in mates {
+                    let Ok((player, .., mut gold, _)) = players.get_mut(mate) else { continue };
+                    let after = gold.amount().saturating_add(u64::from(part));
+                    if writes.ground_gold(&mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after) {
+                        left -= part;
+                        paid.push((mate, part));
+                    }
+                }
+                let Ok((player, client, .., mut gold, _)) = players.get_mut(entity) else { continue };
+                let after = gold.amount().saturating_add(u64::from(left));
                 if !writes.ground_gold(
                     &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after,
                 ) {
@@ -297,6 +318,16 @@ pub(crate) fn pickup(
                 drop.claimed = true;
                 cmd.entity(pickup.parameter.target).despawn();
                 client.send(PerformActionResponse::Do(DoActionResponseCode::Success));
+                if !paid.is_empty() {
+                    paid.push((entity, left));
+                }
+                for (member, amount) in paid {
+                    let part = Item { type_data: ItemTypeData::Gold { amount }, ..drop.item };
+                    parties.tell_loot(member, &part, |member| {
+                        let (player, client, .., object) = players.get(member).ok()?;
+                        (player.character.state == SpawningState::Finished).then_some((client, object.unique_id))
+                    });
+                }
                 continue;
             }
 

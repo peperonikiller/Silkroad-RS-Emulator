@@ -16,6 +16,7 @@ const SWEEP_TIME: Duration = Duration::from_secs(60);
 /// GAMEWORLD_DISAPPEARANCE_TIME of these worlds in the game data.
 const BATTLEFIELD_WARNINGS: &[u8] = &[30, 20, 10, 5];
 const TOMB_WARNINGS: &[u8] = &[30, 10, 5];
+const FORGOTTEN_WARNINGS: &[u8] = &[60, 10, 5];
 
 impl MapCopy {
     fn warning(&mut self, now: Duration) -> Option<u8> {
@@ -25,7 +26,13 @@ impl MapCopy {
         }
         let left = self.closes_at.saturating_sub(now);
         // The shortest one that is due, so that nobody reads four at once.
-        let warnings = if self.arena.tomb.is_some() { TOMB_WARNINGS } else { BATTLEFIELD_WARNINGS };
+        let warnings = if self.arena.tomb.is_some() {
+            TOMB_WARNINGS
+        } else if self.arena.hole.is_some() {
+            FORGOTTEN_WARNINGS
+        } else {
+            BATTLEFIELD_WARNINGS
+        };
         let due = warnings.iter().copied().rfind(|&minutes| left <= Duration::from_secs(u64::from(minutes) * 60))?;
         (u64::from(due) < self.warned).then(|| {
             self.warned = due.into();

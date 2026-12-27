@@ -1,7 +1,7 @@
 //! Hold inventory moves, merchant, portable repair and storage replies until all changes commit.
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
-use crate::game::companions::{PetKeeper, PetSale};
+use crate::game::companions::{storage as pet_storage, PetKeeper, PetSale};
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
 use crate::game::chest::Vault;
@@ -62,9 +62,11 @@ pub(in crate::game) enum Receipt {
     Withdrawal(crate::game::withdrawal::Reply),
     Crafting(crate::game::crafting::Reply),
     ItemExchange(silkroad_protocol::item_exchange::ItemExchangeReply),
+    EquipmentExchange(silkroad_protocol::item_exchange::EquipmentExchangeReply),
     Event(crate::game::events::Reply),
     Avatar(crate::game::avatar_options::Reply),
     Scroll(crate::game::boosters::Reply),
+    Hole(crate::game::instance::HoleReply),
 }
 
 impl Receipt {
@@ -84,9 +86,11 @@ impl Receipt {
             Self::Withdrawal(reply) => reply.send(client),
             Self::Crafting(reply) => reply.send(client),
             Self::ItemExchange(reply) => client.send(reply),
+            Self::EquipmentExchange(reply) => client.send(reply),
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
+            Self::Hole(reply) => reply.send(client),
             Self::Expansion { used, update, .. } => {
                 client.send(used);
                 client.send(update);
@@ -128,13 +132,17 @@ impl Receipt {
             Self::Withdrawal(reply) => reply.reject(client),
             Self::Crafting(reply) => reply.reject(client),
             Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
+            Self::EquipmentExchange(_) => {
+                client.send(crate::game::item_exchange::equipment::refusal(InventoryOperationError::Busy))
+            },
             Self::Event(reply) => reply.reject(client),
             Self::Avatar(reply) => reply.reject(client),
             Self::Scroll(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
-            Self::Expansion { .. } | Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. } => {
+            Self::Expansion { .. } | Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. }
+            | Self::Hole(_) => {
                 client.send(ItemUseResponse::Failure { error_code: 0x181e });
             },
         }
@@ -148,6 +156,7 @@ pub(in crate::game) struct Draft {
     /// Stacks that only got smaller. Sent after `debits`.
     pub(in crate::game) amounts: Vec<BagItemUpdate>,
     pub(super) pet_sale: Option<PetSale>,
+    pub(super) pet_transfer: Option<pet_storage::Transfer>,
     before: u64,
     expansion: Option<Capacity>,
     storage: Option<StorageEdit>,
@@ -287,6 +296,7 @@ impl Draft {
             honor: 0,
             tax: None,
             pet_sale: None,
+            pet_transfer: None,
         }
     }
 }
@@ -352,6 +362,7 @@ struct Commit {
     account: i32,
     character: u32,
     pet_sale: Option<PetSale>,
+    pet_transfer: Option<pet_storage::Transfer>,
     before: i64,
     after: u64,
     expansion: Option<Capacity>,
@@ -369,6 +380,7 @@ struct Commit {
 #[derive(Debug)]
 enum Outcome {
     Saved,
+    Pets(Box<pet_storage::Update>),
     RolledBack,
     Reload,
 }
@@ -418,6 +430,7 @@ impl Commit {
             account,
             character,
             pet_sale: draft.pet_sale,
+            pet_transfer: draft.pet_transfer,
             before: i64::try_from(draft.before).ok()?,
             after: draft.gold.amount(),
             expansion: draft.expansion,
@@ -518,6 +531,15 @@ impl Commit {
                 return Ok(Outcome::Reload);
             }
         }
+        let pets = if let Some(pets) = self.pet_transfer {
+            if self.storage.is_none() || !matches!(self.vault, Vault::Account(_)) {
+                tx.rollback().await?;
+                return Ok(Outcome::RolledBack);
+            }
+            Some(pets.write(&mut tx, self.account, self.character).await?)
+        } else {
+            None
+        };
         if let Some(progress) = &self.progress {
             if !progress.write(&mut tx, self.character as i32).await? {
                 tx.rollback().await?;
@@ -535,7 +557,7 @@ impl Commit {
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
         match tx.commit().await {
-            Ok(()) => Ok(Outcome::Saved),
+            Ok(()) => Ok(pets.map_or(Outcome::Saved, |update| Outcome::Pets(Box::new(update)))),
             Err(error) if refused(&error) => Err(error),
             // A connection loss at COMMIT cannot safely be treated as a rollback.
             Err(_) => Ok(Outcome::Reload),
@@ -567,6 +589,16 @@ pub(crate) struct Pending(Vec<Order>);
 impl Pending {
     pub(in crate::game) fn refilling(&self, entity: Entity) -> bool {
         self.0.iter().any(|job| job.entity == entity && matches!(job.draft.progress, Some(Progress::Berserk { .. })))
+    }
+}
+
+#[cfg(test)]
+impl Pending {
+    /// Answers the oldest order in place of the database.
+    pub(in crate::game) fn answer_for_test(&mut self, saved: bool) {
+        let (answer, result) = tokio::sync::oneshot::channel();
+        assert!(answer.send(if saved { Outcome::Saved } else { Outcome::RolledBack }).is_ok());
+        self.0.first_mut().expect("an order").write.result = result;
     }
 }
 
@@ -680,6 +712,11 @@ pub(crate) fn finish(
             Err(TryRecvError::Closed) => Outcome::Reload,
             Ok(outcome) => outcome,
         };
+        let (result, pets) = match result {
+            Outcome::Pets(update) if keepers.contains(entity) => (Outcome::Saved, Some(update)),
+            Outcome::Pets(_) => (Outcome::Reload, None),
+            other => (other, None),
+        };
         let stale_chest = matches!(result, Outcome::Saved)
             && job.draft.storage.as_ref().is_some_and(
                 |transfer| match (players.get(entity), job.draft.guild) {
@@ -696,8 +733,11 @@ pub(crate) fn finish(
             continue;
         }
         let Order {
-            draft, receipt, write, ..
+            draft, mut receipt, write, ..
         } = pending.0.swap_remove(i);
+        if let (Outcome::Saved, Receipt::Hole(reply)) = (&result, &mut receipt) {
+            reply.paid();
+        }
         if let (Outcome::Saved, Some(bill), Some(spent)) = (&result, draft.bill, &mut spent) {
             spent.0.push(bill.guild);
         }
@@ -715,6 +755,11 @@ pub(crate) fn finish(
                 // saved outfit and rejected inventory writes must never warp.
                 if let Some(change) = crate::game::jobs::ChangingOutfit::between(&bag, &draft.inventory) {
                     cmd.entity(entity).try_insert(change);
+                }
+                if let Some(update) = pets {
+                    if let (Ok(mut keeper), Some(room)) = (keepers.get_mut(entity), chest.as_deref_mut()) {
+                        update.apply(&mut keeper, room);
+                    }
                 }
                 if let Some(sale) = draft.pet_sale {
                     if let Ok(mut keeper) = keepers.get_mut(entity) {
@@ -744,8 +789,8 @@ pub(crate) fn finish(
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
                 }
-                if matches!(receipt, Receipt::Scroll(crate::game::boosters::Reply::Rise { .. })) {
-                    cmd.entity(entity).try_insert(crate::game::boosters::Risen);
+                if let Receipt::Scroll(crate::game::boosters::Reply::Rise { experience, .. }) = receipt {
+                    cmd.entity(entity).try_insert(crate::game::boosters::Risen(experience));
                 }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts, player.as_deref_mut());

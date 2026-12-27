@@ -45,6 +45,11 @@ SURVIVAL_COLOSSEUM = 1
 SURVIVAL_DESERT = 1
 SURVIVAL_PALACE = 1
 EVENT_GHOST = 0
+# Forgotten World. A part that is not loaded stays closed, and its quests are not offered.
+GOD_TOGUI = 1
+GOD_FLAME = 1
+GOD_WRECK_OUT = 1
+GOD_WRECK_IN = 1
 
 # --- High-Cap / Unused Continents (0 = UNLOADED to save RAM & CPU!) ---
 ARABIA_TOWN = 0
@@ -55,6 +60,3 @@ ARABIA_DUNGEON = 0
 JUPITER_FIELD = 0
 JUPITER_A = 0
 JUPITER_B = 0
-GOD_TOGUI = 0
-GOD_WRECK_OUT = 0
-GOD_WRECK_IN = 0

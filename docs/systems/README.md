@@ -14,12 +14,12 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Items | [Cures](cures.md), [item extras](item-extras.md), [energy of life](energy-of-life.md), [item exchange](item-exchange.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
 | World | [Weather](weather.md) |
-| Health | [Natural recovery](natural-recovery.md) |
+| Health | [Natural recovery](natural-recovery.md), [experience loss on death](death.md) |
 | Shops between players | [Stalls and the stall network](stalls.md), [consignment](consignment.md) |
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
 | Parties and people | [Party basics](party-basics.md), [party extras](party_extras.md), [party guide](party-guide.md), [party proximity](party-proximity.md), [academy](academy.md), [block list](block_list.md), [name changes](renaming.md), [titles](titles.md), [target support](target-support.md), [global chat](global-chat.md) |
 | Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md), [stealth and detection](stealth.md), [trace mark and transformations](transformations.md) |
-| Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md), [Pharaoh's Tomb](pharaoh-tomb.md), [Test Arena and berserk level](test-arena.md), [Egypt temple](egypt-temple.md) |
+| Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md), [Pharaoh's Tomb](pharaoh-tomb.md), [Forgotten World](forgotten-world.md), [Test Arena and berserk level](test-arena.md), [Egypt temple](egypt-temple.md) |
 | Events | [Overview](events.md) |
 | Not built, layouts only | [Mercenaries](mercenaries.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
 | Single requests | [Request identification](request-identification.md) |
@@ -43,7 +43,7 @@ The server never removes the row of a character. Deleting only sets the time at 
 | Guild storage | The lease ends when the player leaves the world, or after five minutes. A guild without members disappears, its stored items stay in the database |
 | Consignment | Goods can still be bought until their time runs out. Unsold goods and gold stay in the database, but nobody can collect them |
 | Titles, arena records, daily event and dungeon counts | They stay in the database and nobody uses them |
-| Pets | The pet and its bag stay with the character. A used scroll cannot be given away or stored, so no other character can hold one |
+| Pets | A dismissed pickup, attack or fellow pet and its bag belong to the account while stored. Deleting the depositor leaves the stored pet intact. Withdrawal transfers ownership to the receiving character |
 
 If somebody removes the row by hand, the listings, pets, academy places, block list entries, titles, records and daily counts go with it. A guild member cannot be removed that way.
 

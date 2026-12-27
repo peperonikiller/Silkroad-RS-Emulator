@@ -610,18 +610,18 @@ pub(crate) fn credit_survivors(
 /// Monsters leave the supplies for whoever killed them.
 pub(crate) fn drop_supplies(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&Monster, &GameEntity, &Position)>,
+    monsters: Query<(&GameEntity, &Position), With<Monster>>,
     players: Query<(&GameEntity, &QuestJournal, &PlayerInventory), Without<Recovery>>,
     rules: Res<StarterQuests>,
     mut drops: MessageWriter<SpawnDrop>,
 ) {
     for death in deaths.read() {
         let Some(killer) = death.killer else { continue };
-        let (Ok((monster, body, place)), Ok((actor, journal, bag))) = (monsters.get(death.died.0), players.get(killer.0))
+        let (Ok((body, place)), Ok((actor, journal, bag))) = (monsters.get(death.died.0), players.get(killer.0))
         else {
             continue;
         };
-        if *actor != killer.1 || *body != death.died.1 || !counts_for_quests(monster, body.ref_id) {
+        if *actor != killer.1 || *body != death.died.1 {
             continue;
         }
         for feat in FEATS.iter().filter(|feat| journal.state(feat.quest) == Some(QuestState::Hunting)) {

@@ -13,7 +13,7 @@ use windows_sys::Win32::{
 
 const PRIMARY: &str = "52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34";
 const SECOND: &str = "02f5b4f8c7edc1b4b4511234fa3466f28727dcb000f59a9f97454288e8bdadd6";
-const PROFILE_OFFSET: usize = 17_004_398;
+pub(crate) const PROFILE_OFFSET: usize = 17_004_398;
 const GAME_SIZE: usize = 20_665_840;
 // Keep in sync with tools/launcher-patcher/src/report.rs (Global 1.696).
 const REPORT: usize = 17_190_900;
@@ -21,7 +21,7 @@ const ORIGINAL_URL: &str = "https://bit.ly/Silkroad_FB_ins";
 const BROWSER: usize = 0x1065034;
 const ORIGINAL_PREFIX: &str = "microsoft-edge:";
 
-fn active(id: &str) -> Result<bool> {
+pub(crate) fn active(id: &str) -> Result<bool> {
     let name = wide(format!(r"Global\Silkroad Client {id}"));
     unsafe {
         let handle = OpenSemaphoreW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr());
@@ -56,7 +56,7 @@ fn verify(bytes: &[u8]) -> Result<(usize, bool)> {
     let patched = slot != url;
     if patched {
         let units: Vec<_> = slot
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|u| u16::from_le_bytes([u[0], u[1]]))
             .collect();
         let text = String::from_utf16(&units)?;
@@ -95,7 +95,7 @@ fn verify(bytes: &[u8]) -> Result<(usize, bool)> {
 
 // Keep the two original identifiers compatible with 1.0/1.1. The game reads
 // four UTF-16 units. Use the remaining printable base-36 names in order.
-fn identifier(n: usize) -> Result<String> {
+pub(crate) fn identifier(n: usize) -> Result<String> {
     if n == 1 {
         return Ok("GSRO".into());
     }
@@ -112,7 +112,7 @@ fn identifier(n: usize) -> Result<String> {
     Ok(String::from_utf8(bytes.to_vec())?)
 }
 
-fn free_profile(in_use: impl Fn(&str) -> Result<bool>) -> Result<usize> {
+pub(crate) fn free_profile(in_use: impl Fn(&str) -> Result<bool>) -> Result<usize> {
     for n in 1.. {
         let id = identifier(n)?;
         if n > 2 && matches!(id.as_str(), "GSRO" | "L002") {
@@ -125,7 +125,7 @@ fn free_profile(in_use: impl Fn(&str) -> Result<bool>) -> Result<usize> {
     unreachable!()
 }
 
-fn publish(root: &Path, path: &Path, data: &[u8]) -> Result<()> {
+pub(crate) fn publish(root: &Path, path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     // Publish a complete file without overwriting an existing executable.
     let temp = root.join(format!("RustyRoad-Profile-{}.tmp", std::process::id()));
@@ -139,6 +139,26 @@ fn publish(root: &Path, path: &Path, data: &[u8]) -> Result<()> {
     let _ = fs::remove_file(&temp);
     result
         .context("Could not create a game profile in this folder. Use a writable NTFS game folder.")
+}
+
+pub(crate) fn set_profile(bytes: &mut [u8], n: usize) -> Result<()> {
+    let (_, patched) = verify(bytes)?;
+    let id = identifier(n)?;
+    for (pair, unit) in bytes[PROFILE_OFFSET..PROFILE_OFFSET + 8]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(id.encode_utf16())
+    {
+        pair.copy_from_slice(&unit.to_le_bytes());
+    }
+    if n <= 2 {
+        ensure!(
+            verify(bytes)? == (n, patched),
+            "Game profile verification failed."
+        );
+    }
+    Ok(())
 }
 
 fn select(root: &Path, n: usize, confirm: &impl Fn(&str) -> bool) -> Result<PathBuf> {
@@ -159,21 +179,7 @@ fn select(root: &Path, n: usize, confirm: &impl Fn(&str) -> bool) -> Result<Path
         String::new()
     };
     let path = root.join(format!("RustyRoad-Profile{n}{suffix}.exe"));
-    let id = identifier(n)?;
-    for (pair, unit) in bytes[PROFILE_OFFSET..PROFILE_OFFSET + 8]
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .zip(id.encode_utf16())
-    {
-        pair.copy_from_slice(&unit.to_le_bytes());
-    }
-    if n <= 2 {
-        ensure!(
-            verify(&bytes)? == (n, patched),
-            "Game profile verification failed."
-        );
-    }
+    set_profile(&mut bytes, n)?;
     if path.try_exists()? {
         ensure!(
             fs::read(&path)? == bytes,
@@ -281,13 +287,15 @@ mod tests {
         let primary = root.join("sro_client.exe");
         fs::copy(&game, &primary)?;
         fs::copy(game.with_file_name("Media.pk2"), &pack)?;
-        let target = profile::Target::parse(profile::LOCAL, "15779")?;
+        let target = profile::Target::parse(profile::LOCAL, "15778")?;
         let first = select(&root, 1, &|_| panic!())?;
         assert_eq!(
             servers::prepare(&root, first, &target, |_| panic!())?,
             primary
         );
         assert!(profile::matches_target(&root, &target)?);
+        assert_eq!(profile::Target::saved(&root), target);
+        assert!(!profile::matches_target(&root, &profile::Target::parse(profile::LOCAL, "15779")?)?);
         let running = fs::File::open(&pack)?;
         for n in [2, 3] {
             let profile = select(&root, n, &|_| true)?;

@@ -213,6 +213,9 @@ impl Plugin for WorldPlugin {
             npcs.retain(|spawn| !crate::game::instance::in_tomb(spawn.region.into()));
         }
         crate::game::egypt_temple::place_haroeris(app.world().resource::<GameConfig>(), &mut npcs, &navmesh);
+        if !systems.forgotten_world {
+            npcs.retain(|spawn| !crate::game::instance::in_forgotten(spawn.region.into()));
+        }
         let job_quests = systems.jobs && systems.companions && systems.job_progress;
         let mut starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
         if !systems.test_arena {

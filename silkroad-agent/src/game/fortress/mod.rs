@@ -33,8 +33,9 @@ use bevy::prelude::*;
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::fortress::*;
-use silkroad_protocol::inventory::InventoryOperationError;
+use silkroad_protocol::inventory::{InventoryOperationError, ItemUseRequest};
 use silkroad_protocol::spawn::STRUCTURE_OPEN;
+use silkroad_protocol::world::RebirthRequest;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 use store::{Order, Purse, Settled, Start};
@@ -42,6 +43,9 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 mod campaign;
 pub(crate) mod catalog;
+pub(crate) mod fallen;
+pub(crate) mod ranks;
+pub(crate) mod sites;
 mod store;
 pub(crate) mod structures;
 pub(crate) mod war;
@@ -65,6 +69,9 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<war::Wars>()
         .add_message::<PlayerInputEvent<FortressReturn>>()
         .add_message::<PlayerInputEvent<ManageRequest>>()
+        .add_message::<PlayerInputEvent<ItemUseRequest>>()
+        .add_message::<PlayerInputEvent<RebirthRequest>>()
+        .add_message::<crate::event::EntityDeath>()
         .add_systems(
             Update,
             (refresh, settle, requests, give_back, return_home)
@@ -75,10 +82,11 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (war::run, war::people, war::evict, structures::doors)
+            (ranks::score, sites::build, sites::repair, war::run, sites::clear, fallen::wait, war::people, war::evict, structures::doors)
                 .chain()
                 .after(return_home)
                 .after(super::damage::handle_damage)
+                .after(super::inventory::handle_item_use_input)
                 .run_if(enabled),
         )
         .add_systems(PostUpdate, greet.after(super::join::load_finished).run_if(enabled));
@@ -529,6 +537,7 @@ fn settle(
                 ManageReply::IntroductionSaved
             },
             Settled::Levied(amount) => ManageReply::Levied { amount },
+            Settled::Spending(rows) => ManageReply::Spending(rows),
             Settled::Enrolled { applicant, .. } => {
                 let side = applicant.side;
                 fortresses.reading = None;
@@ -576,6 +585,7 @@ fn settle(
 fn order(action: &Manage, gold: u64, account: i32, awaits_war: bool) -> Result<Order, u16> {
     match action {
         Manage::Tax { .. } => Ok(Order::Look),
+        Manage::Spending { .. } => Ok(Order::Spending),
         Manage::SetRate { rate, .. } if (0..=MAX_RATE).contains(rate) => Ok(Order::Rate(*rate as u8)),
         Manage::SetRate { .. } => Err(codes::RATE_NOT_ALLOWED),
         Manage::Levy { amount, .. } if *amount > 0 => Ok(Order::Levy { amount: *amount, gold, account }),
@@ -705,7 +715,7 @@ impl Campaign<'_, '_> {
             .ok_or(codes::WRONG_STATE)?;
         let news = (structure.state != state).then(|| {
             structure.state = state;
-            FortressNews::Structure { fortress, unique_id: entity.unique_id, structure: gate, state }
+            structure.news(entity.unique_id)
         });
         Ok((ManageReply::Gate { fortress, structure: gate, state }, news))
     }

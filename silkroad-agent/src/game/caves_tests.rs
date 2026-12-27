@@ -371,7 +371,7 @@ fn the_quests_of_the_donwhang_cave_have_targets() {
     // Some of these monsters also live in a field region that the shipped settings close.
     assert!((1206..=1235).all(|id| with.contains(&id)));
     let added: Vec<u32> = with.difference(&without).copied().collect();
-    // The Tomb of Qin-Shi, the Egypt temple and the Donwhang cave.
+    // The Tomb of Qin-Shi, the Egypt temple, Flame Mountain in the Forgotten World and the Donwhang cave.
     let tomb = [254, 255, 256, 257, 258, 259, 261, 263, 266, 267, 268, 269, 270, 271, 272, 274, 278, 280, 281, 284, 293];
     // The tombstone ghosts of the way to the berserk level live in the tomb too.
     let bell = [348];
@@ -379,8 +379,9 @@ fn the_quests_of_the_donwhang_cave_have_targets() {
     let shrines: Vec<u32> = (552..=555).chain([557, 558]).collect();
     let temple = [605, 606];
     let contest: Vec<u32> = (613..=617).chain(619..=623).chain(631..=635).chain(637..=641).collect();
+    let flame = (759..=783).filter(|id| ![760, 763].contains(id)).collect::<Vec<_>>();
     let donwhang = [1206, 1207, 1209, 1210, 1212, 1213, 1214, 1215, 1218, 1220, 1221];
-    assert_eq!(added, [&tomb[..], &bell, &shrines, &temple, &contest, &donwhang].concat());
+    assert_eq!(added, [&tomb[..], &bell, &shrines, &temple, &contest, &flame, &donwhang].concat());
     assert!(without.is_subset(&with), "the open world keeps its quests");
 }
 
@@ -528,7 +529,7 @@ fn a_dead_player_in_a_cave_rises_there_or_in_town() {
         app.world_mut().get_mut::<Health>(player).unwrap().current_health = 0;
         app.world_mut().entity_mut(player).remove::<Idle>().insert(crate::agent::state::Dead);
         if scroll {
-            app.world_mut().entity_mut(player).insert(crate::game::boosters::Risen);
+            app.world_mut().entity_mut(player).insert(crate::game::boosters::Risen(0));
         }
         app.world_mut().write_message(crate::input::PlayerInputEvent::new(player, RebirthRequest { mode }));
         tick(&mut app, 16);

@@ -29,6 +29,8 @@ mod store;
 mod tests;
 
 pub(crate) use gates::{Board, Entrance};
+#[cfg(test)]
+pub(crate) use gates::Portal;
 pub(crate) use kills::TempleKill;
 
 /// LEVEL_MINIMUM_NUM of GROUP_TEMPLE_DEFAULT in gameworldconfigdata.txt. The quests name it too.

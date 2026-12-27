@@ -5,7 +5,7 @@ or what the client data does not say.
 """
 LEVEL_CAP = 110
 HAROERIS = "Hunts Haroeris, which has no place in the client data. The configuration can name one"
-WORLD = "Needs the Forgotten World, which is closed"
+TALISMANS = "Collects the talismans of the Forgotten World. Where they drop is not in the client data, and the server has no collection book"
 MARKET = "Opens a trade market for merchants only. The server has no merchant job, and the texts do not say what opens"
 LAMP = "The reward is a random draw, and the client has no chances for it"
 WEEKEND = "Event quest. The client names the hour, but not the days or the rules"
@@ -46,7 +46,8 @@ REASONS = {
     "556": HAROERIS,
     "557": "Follows quest 556",
     "558": "Follows quest 557",
-    "717 720-757 759-784 786-799 801-814": WORLD,
+    "717 757 784 799": TALISMANS,
+    "806": "The Ghost Curse to hunt stands nowhere in the client data",
     "826 876": "The monsters of level 111 and above stand in places that are closed",
     "1116 1122": "A tutorial step without a reward, and the client has no speech for it",
     "1117 1123": "Needs the free potions of the Medicine Supplier. Their number is not in the client data",

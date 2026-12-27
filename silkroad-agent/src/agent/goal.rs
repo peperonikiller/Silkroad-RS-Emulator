@@ -225,11 +225,10 @@ pub(crate) fn apply_goal(
         let auto_hunt = macro_session.is_some_and(MacroSession::hunt_active);
         match &goal.goal {
             AgentGoal::Attacking(args) => {
-                // An acknowledged shot owns its target until the action timer expires.
-                // Resetting a dead target here suppresses the final B074 on a lethal cast.
-                if !goal.should_notify()
-                    && performing_skill.is_some_and(|active| active.parameter.target.is_entity(args.target))
-                {
+                // A new target replaces the goal, never the swing already in progress.
+                // Wait through recovery before validating or chasing the next target.
+                // This also leaves the final B074 for a lethal shot to the action timer.
+                if performing_skill.is_some() {
                     continue;
                 }
                 let Ok((target_pos, dead, target_monster, _)) = target_query.get(args.target) else {
@@ -253,18 +252,9 @@ pub(crate) fn apply_goal(
                     continue;
                 }
 
-                // Monsters wait for Idle before re-running navmesh waypoint selection;
-                // players can immediately interrupt walking or switch away from a different target.
-                if stroll.is_some() {
-                    if idle.is_none() {
-                        continue;
-                    }
-                } else if idle.is_none() && moving.is_none() {
-                    let switching_target = performing_skill
-                        .is_some_and(|ps| !ps.parameter.target.is_entity(args.target));
-                    if !switching_target {
-                        continue;
-                    }
+                // Players can interrupt walking. Monsters finish their current waypoint.
+                if idle.is_none() && (stroll.is_some() || moving.is_none()) {
+                    continue;
                 }
 
                 let Some(skill) = args.skill.or_else(|| match inventory {

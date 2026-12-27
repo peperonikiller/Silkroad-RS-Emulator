@@ -33,7 +33,7 @@ pub struct ReceiveExperienceEvent {
 /// - Base EXP from `CharacterData.txt` (`monster.exp`, fallback `level * 60`)
 /// - Base SP-EXP derived from Silkroad 1:1 base pool scaled by Mastery Gap (`0x005B4860`)
 /// - Level-difference scaling (`0x004938F0` / smooth decay for grey mobs)
-/// - Damage contribution ratio & Party Auto-Share bonus (`+10%` per extra nearby party member)
+/// - Damage contribution ratio & Party Auto-Share bonus (see `party_bonus`)
 pub(crate) fn calculate_exp_and_sp(
     monster: &RefCharacterData,
     player_level: u8,
@@ -75,6 +75,21 @@ fn damage_pools<K: Eq + std::hash::Hash>(
         }
     }
     pools
+}
+
+/// What a party that shares experience gains on top. SRO_MSGTIP_116 to 119: 20 percent for each
+/// further member, and 30, 60 or 90 percent for a monster 5, 7 or 9 levels above the member.
+fn party_bonus(members: usize, monster: u8, member: u8) -> f32 {
+    if members < 2 {
+        return 1.0;
+    }
+    let strong = match monster.saturating_sub(member) {
+        9.. => 90,
+        7.. => 60,
+        5.. => 30,
+        _ => 0,
+    };
+    (100 + 20 * (members as u32 - 1) + strong) as f32 / 100.0
 }
 
 // Preserve the sum for equal modifiers and keep the existing one-point minimum.
@@ -145,7 +160,6 @@ pub(crate) fn distribute_experience(
         });
         for (eligible, damage) in pools {
             let count = eligible.len() as u64;
-            let party_bonus = 1.0 + 0.10 * (count as f32 - 1.0);
             for (index, entity) in eligible.into_iter().enumerate() {
                 let (object, _, _, level, _, masteries) = receiver_query.get(entity).unwrap();
                 let (object, level, mastery) = (*object, level.current_level(), highest_mastery_level(masteries));
@@ -156,7 +170,7 @@ pub(crate) fn distribute_experience(
                     mastery,
                     rarity_mult,
                     damage as f32 / total_damage,
-                    party_bonus,
+                    party_bonus(count as usize, monster_data.level, level),
                     config.drop.experience,
                     config.drop.sp_experience,
                 );
@@ -320,6 +334,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn living_level_up_refills_both_bars_and_publishes_the_actual_gain() {
+        let mut app = App::new();
+        app.add_message::<LevelUpEvent>().add_systems(Update, reset_health_mana_on_level);
+        let stats = StatPoints::new(Player::for_test("hero").character.stats, 0);
+        let id = app.world_mut().spawn((stats, Health::new(7), Mana::with_max(9))).id();
+        let target = EntityReference(id, GameEntity { unique_id: 1, ref_id: 1 });
+        for level in [2, 3] {
+            app.world_mut().write_message(LevelUpEvent { target, level });
+        }
+        app.update();
+        let h = app.world().get::<Health>(id).unwrap();
+        let m = app.world().get::<Mana>(id).unwrap();
+        assert!(h.max_health > 7 && m.max_mana > 9);
+        assert_eq!((h.current_health, m.current_mana), (h.max_health, m.max_mana));
+        assert_eq!(h.change, Some(h.max_health as i32 - 7));
+        assert_eq!(m.change, Some(m.max_mana as i32 - 9));
+    }
+
+    #[test]
     fn beginner_mark_expires_on_live_level_up_even_when_dead() {
         let mut app = App::new();
         app.add_message::<LevelUpEvent>().add_systems(Update, reset_health_mana_on_level);
@@ -333,6 +366,7 @@ pub(crate) mod tests {
             app.world_mut().write_message(LevelUpEvent { target, level });
             app.update();
             assert_eq!(app.world().get::<Player>(id).unwrap().character.beginner_mark, expected);
+            assert!(app.world().get::<Health>(id).unwrap().is_dead());
         }
     }
 
@@ -425,12 +459,20 @@ pub(crate) mod tests {
         let pools = damage_pools(&distribution, |_| Some(Entity::PLACEHOLDER));
         assert_eq!(pools.len(), 1);
         let ratio = pools[&Entity::PLACEHOLDER] as f32 / distribution.total_damage() as f32;
-        let (exp, sp) = calculate_exp_and_sp(&mob, 20, 20, 1.0, ratio, 1.7, 1.0, 1.0);
+        let (exp, sp) = calculate_exp_and_sp(&mob, 20, 20, 1.0, ratio, party_bonus(8, 20, 20), 1.0, 1.0);
         for pool in [exp, sp] {
-            assert_eq!(pool, 1702);
+            assert_eq!(pool, 2402);
             assert_eq!((0..8).map(|index| member_share(pool, 8, index)).sum::<u64>(), pool);
         }
         assert_eq!(member_share(1, 8, 7), 1);
+    }
+
+    #[test]
+    fn a_sharing_party_gains_what_the_tips_of_the_client_say() {
+        let percent = |members, monster| (party_bonus(members, monster, 40) * 100.0).round() as u32;
+        assert_eq!([1, 2, 3, 4, 8].map(|members| percent(members, 40)), [100, 120, 140, 160, 240]);
+        assert_eq!([30, 44, 45, 46, 47, 48, 49, 60].map(|monster| percent(2, monster)), [120, 120, 150, 150, 180, 180, 210, 210]);
+        assert_eq!(percent(1, 60), 100, "a single player has no party");
     }
 
     #[test]

@@ -906,6 +906,34 @@ fn equipment_pool_excludes_bound_and_unrepairable_copies_but_keeps_jewelry() {
 }
 
 #[test]
+fn tablet_catalogue_has_all_recipes_without_inventing_drop_rates() {
+    use crate::definition::{DistributionDef, GeneratorDef, LootFileV1};
+    let bands: LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
+    let tablets: LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/tablets.ron")).unwrap();
+    assert_eq!(tablets.pools.len(), 12);
+    for profile in &bands.profiles {
+        assert!(profile.rolls.iter().all(|r| !r.pool.starts_with("tablets-d")));
+    }
+    let mut degrees = std::collections::HashSet::new();
+    for pool in &tablets.pools {
+        let degree: u8 = pool.name.strip_prefix("tablets-d").unwrap().parse().unwrap();
+        assert!((1..=12).contains(&degree) && degrees.insert(degree));
+        let mut codes = std::collections::HashSet::new();
+        for entry in &pool.entries {
+            let GeneratorDef::Item(item) = &entry.generator else { panic!("expected tablet") };
+            assert!(matches!(item.amount, DistributionDef::Fixed(1)));
+            assert_eq!(entry.weight, 1);
+            assert!(codes.insert(item.code.as_str()));
+            assert!(item.code.ends_with(pool.name.strip_prefix("tablets-d").unwrap()));
+        }
+        for family in ["ITEM_ETC_ARCHEMY_MAGICTABLET_", "ITEM_ETC_ARCHEMY_ATTRTABLET_"] {
+            assert_eq!(codes.iter().filter(|code| code.starts_with(family)).count(), 14);
+        }
+        assert_eq!(codes.len(), 28);
+    }
+}
+
+#[test]
 fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
     let base: crate::definition::LootFileV1 =
         ron::from_str(include_str!("../../../../configs/loot/base.ron")).unwrap();

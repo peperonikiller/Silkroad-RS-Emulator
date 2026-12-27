@@ -54,6 +54,7 @@ pub(crate) mod block_list;
 mod friends;
 pub(crate) mod guild_storage;
 pub(crate) mod social;
+pub(crate) mod death;
 pub(crate) mod drop;
 pub(crate) mod exp;
 pub(crate) mod events;
@@ -253,7 +254,7 @@ impl Plugin for GamePlugin {
                 Update,
                 (
                     (toggles::run,links::run,pulses::auras,pulses::tick,tick_status_and_buffs).chain().before(AgentSet::Execute),
-                    (hawk::strike,reflect::reflect,handle_damage).chain().after(AgentSet::Execute),
+                    (hawk::strike,reflect::reflect,damage::advance_pushbacks,handle_damage).chain().after(AgentSet::Execute),
                     (unique::initialize_summoners,unique_minion_waves,unique::cleanup_escorts).chain().after(handle_damage),
                     (
                         quest::apply_writes,
@@ -289,6 +290,7 @@ impl Plugin for GamePlugin {
                     distribute_experience.after(handle_damage),
                     loot::generate_loot.after(handle_damage),
                     receive_experience.after(distribute_experience),
+                    death::lose_experience.after(receive_experience),
                     reset_health_mana_on_level.after(receive_experience),
                     update_max_hp_mp_on_stat_change
                         .after(increase_stats_str)

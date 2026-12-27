@@ -2,7 +2,7 @@
 
 Switch: `item-extras` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply and the NPC menu looks as before.
 
-A player trades a coupon for an item at Magic POP Guide Gori (`NPC_CH_GACHA_OPERATOR`). It needs no migration. The second half of this page describes the gemstone window (`758A`, `758B`), which is not built.
+A player trades a coupon for an item at Magic POP Guide Gori (`NPC_CH_GACHA_OPERATOR`). It needs no migration. The [second part](#another-kind-of-weapon-or-armour) covers the exchange of a weapon or armour piece for another kind.
 
 ## Messages
 
@@ -65,29 +65,37 @@ In official 1.696 on a disposable server, choose **Exchange items** at Gori. Exc
 
 The local PostgreSQL check also forced the coupon update to fail. Neither stack changed and all three coupons remained. After removing the fault, closing and reopening the window allowed a successful retry.
 
-## Gemstone window, not built
+## Another kind of weapon or armour
 
-Window `109` (`NIFEquipTranslationWnd`) opens by itself from NPC menu bit `33` (`00D2B060`, `00E7C640`).
+At Gori a player can turn a weapon or armour piece into another kind of the same series, for example a sword into a bow. Window `109` (`NIFEquipTranslationWnd`) opens by itself from NPC menu bit `33` (hexadecimal, `00D1B5A5`, `00E7C640`). The fortress manager has the same bit in a menu of its own.
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
-| `758A` | Request | u32 NPC, u8 slot of the gemstone `40082` (`ITEM_ETC_CHARGE_GOLD`) | Read | `00E7CB1E` |
-| `B58A` | Reply | `1`, or another value and a u16 error | Read | `00E7D010` |
 | `758B` | Request | u32 NPC, u8 slot, u32 wanted item | Read | `00E7C9BE` |
-| `B58B` | Reply | `1` and a u8 that is probably the slot, or another value and a u16 error | Layout read, meaning inferred | `00E7D060` |
+| `B58B` | Reply | `1` and a u8 that the client does not use, or `2` and a u16 error with the texts of `B034` | Read | `00E7D060` |
 
-`758A` appraises a gemstone for gold. `758B` turns a weapon or armour piece into another kind of the same series. The client gives this much for `758B`: the fee is 15 percent of the price in the item data (`00E7B5B0`, factor at `014B9894`), the item must have no plus and be of degree 15 at most, and the possible targets follow from the item code (`004E9B2A` to `004EA129`).
+`B58B` only empties the window. The old item leaves with `B034` kind `0F`, the new one arrives in the same slot with `B034` kind `06`, and the gold has its own update.
 
-Missing for `758A`:
+### From the client
 
-- How much gold a gemstone gives, and with which chances. The client only has five verdict texts (`UIIT_STT_TC_APPRAISAL_*`).
-- When the appraisal closes for the day and how often a player may use it. The client only has the text for "closed".
+- The wanted item has the same code with one word replaced (`004E9B2A` to `004EA129`). Degree, rank, part, sex and people stay.
 
-Missing for `758B`:
+| Row | Kinds |
+| --- | --- |
+| Chinese weapon | Sword, blade, spear, glaive, bow |
+| European weapon | One-handed sword, two-handed sword, axe, dark staff, two-handed staff, crossbow, dagger, harp, cleric rod |
+| Armour | Clothes, light, heavy |
 
-- What the new item keeps: stats, durability, blue options and sockets.
+- The item lies in the bag, can be traded, has no plus and is of degree 15 at most. Shields and accessories are not taken.
+- The fee is 15 percent of the price of the old item, cut off (`00E7B5B0`).
 
-Missing for both: which NPC has menu bit `33`.
+### Owner decision
+
+The new item keeps everything: its stats in percent, blue options, sockets with their stones and the durability that was lost. In 1.696 the two items of all 23,202 pairs have the same degree and the same number of sockets and blue options. A blue option goes only if `magicoptionassign.txt` allows it for the old kind and not for the new one. As the client takes no item with a plus, there is no plus to keep.
+
+### Still closed
+
+The same window appraises a gemstone (`758A`, item `40082`) for gold. The client and its tables name neither the amount nor the chances, so the server does not answer it.
 
 ## Test with the official client
 
@@ -97,6 +105,9 @@ Missing for both: which NPC has menu bit `33`.
 4. Put in the weapon coupon, choose a weapon and confirm. It must have +7.
 5. Fill the bag and try again. The client must say that the bag is full, and the coupon stays.
 6. Log in again and compare the bag.
+7. Choose the entry for the equipment exchange. Put in a sword without a plus that has blue options, and choose a bow. The window names the fee. After the exchange the bow lies in the same slot with the same percentages, blue options and sockets, and the fee is gone.
+8. Try a sword with a plus, a shield and too little gold. Nothing changes.
+9. Exchange a worn armour piece from heavy to light. Log in again and compare both items and the gold.
 
 
 ## Magic POP draws

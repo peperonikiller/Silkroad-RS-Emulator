@@ -24,7 +24,7 @@ const LEVELS: &str = "1\t59\t0\n2\t235\t0\n3\t529\t1\n4\t940\t2\n6\t1\t4\n";
 const PROMOTIONS: &str = "1\t1\t1000\txxx\n2\t1\t5000\txxx\n2\t2\tTEST_41\t10\n3\t7\tx\txxx\n";
 const NPC_UID: u32 = 700;
 
-pub(super) fn outfit(kind: u8) -> Item {
+pub(in crate::game) fn outfit(kind: u8) -> Item {
     item(60 + u32::from(kind), TypeId(3, 1, 7, kind), 1)
 }
 

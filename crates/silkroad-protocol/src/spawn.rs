@@ -590,11 +590,21 @@ pub fn register_teleport_gate_refs(gates: HashMap<u32, bool>) {
     let _ = TELEPORT_GATES.set(gates);
 }
 
+/// INS_QUEST_TELEPORT, the gate that a Dimension Hole makes.
+pub const HOLE_GATE_BUILDING: u32 = 19076;
+
+fn is_hole_gate_ref(id: u32) -> bool {
+    id == HOLE_GATE_BUILDING
+}
+
 fn is_teleport_gate_ref(id: u32) -> bool {
     TELEPORT_GATES.get().is_some_and(|gates| gates.contains_key(&id))
 }
 
 fn wire_entity_kind(ref_id: u32) -> WireEntityKind {
+    if is_hole_gate_ref(ref_id) {
+        return WireEntityKind::TeleportGate { has_tax: false };
+    }
     if let Some(&has_tax) = TELEPORT_GATES.get().and_then(|gates| gates.get(&ref_id)) {
         return WireEntityKind::TeleportGate { has_tax };
     }
@@ -813,15 +823,29 @@ fn is_portal_ref(id: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// Parts of a fortress (type 1.2.5, `CICATStruct`). A camp (1.2.5.5) has the
-/// name of a guild behind it and is not built.
+/// Parts of a fortress (type 1.2.5, `CICATStruct`).
 fn is_structure_ref(id: u32) -> bool {
-    use silkroad_definitions::type_id::ObjectFortificationStructure;
     matches!(
         REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
-        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::FortificationStructure(kind))))
-            if *kind != ObjectFortificationStructure::Headquarters
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::FortificationStructure(_))))
     )
+}
+
+/// A camp has the guild that built it behind the rest (009CDCBF).
+fn is_camp_ref(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectFortificationStructure::Headquarters;
+    matches!(
+        REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::FortificationStructure(Headquarters))))
+    )
+}
+
+/// 009CDCF3 and 009CDD5F. The name is only there if the number is not 0.
+#[derive(Clone, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+pub struct CampGuild {
+    pub guild: u32,
+    #[silkroad(when = "guild != 0")]
+    pub name: Option<String>,
 }
 
 /// 30B8 sets the same value at +0x539.
@@ -1019,6 +1043,8 @@ pub enum EntityTypeSpawnData {
         movement: EntityMovementState,
         entity_state: EntityState,
         interaction_options: InteractOptions,
+        #[silkroad(when = "is_camp_ref(tag)")]
+        camp: Option<CampGuild>,
         /// Only the single 3015 packet has it (00DDD24B). The constructors of
         /// the two packets set it.
         #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
@@ -1037,6 +1063,22 @@ pub enum EntityTypeSpawnData {
         unknown: u32,
         #[silkroad(when = "has_job_appearance(tag)")]
         job_appearance: Option<u8>,
+    },
+    /// Reader 00D59CC0, as for every gate. This kind has a name where the others have a number.
+    #[silkroad(when = "is_hole_gate_ref(tag)")]
+    HoleGate {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        flags: [u8; 2],
+        /// 1: only the owner sees it (00D5B890).
+        condition: u8,
+        /// 6: the owner is a character. 7 would be the number of a party, without a string.
+        kind: u8,
+        owner: String,
+        /// The item. The client takes the levels and the difficulty from it.
+        hole: u32,
     },
     #[silkroad(when = "is_teleport_gate_ref(tag)")]
     TeleportGate {
@@ -1083,9 +1125,16 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Structure { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::HoleGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. }
             | EntityTypeSpawnData::SkillObject { ref_id, unique_id, .. } => (*unique_id, *ref_id),
         }
+    }
+
+    /// The gate of a Dimension Hole for the character with this name.
+    pub fn hole_gate(unique_id: u32, position: Position, owner: String, hole: u32) -> Self {
+        let ref_id = HOLE_GATE_BUILDING;
+        EntityTypeSpawnData::HoleGate { ref_id, unique_id, position, flags: [0; 2], condition: 1, kind: 6, owner, hole }
     }
 
     pub fn skill_object(skill_id: u32, unique_id: u32, position: Position) -> Self {
@@ -1198,6 +1247,7 @@ impl EntityTypeSpawnData {
         position: Position,
         movement: EntityMovementState,
         entity_state: EntityState,
+        camp: Option<CampGuild>,
     ) -> Self {
         EntityTypeSpawnData::Structure {
             ref_id,
@@ -1209,6 +1259,7 @@ impl EntityTypeSpawnData {
             movement,
             entity_state,
             interaction_options: InteractOptions::None,
+            camp,
             spawn_event: None,
         }
     }
@@ -1343,6 +1394,31 @@ pub(crate) mod tests {
         expected.extend(5u16.to_le_bytes());
         assert_eq!(bytes[..], expected[..]);
         assert_eq!(object.byte_size(), expected.len());
+    }
+
+    /// 00D59CC0 reads four bytes, a string because the fourth is 6, and the item.
+    #[test]
+    fn the_gate_of_a_hole_names_its_owner() {
+        let gate = EntityTypeSpawnData::hole_gate(77, Position::new(1, 2.0, 3.0, 4.0, 5), "Ann".into(), 33214);
+        let context = SerdeContext::default();
+        WireEntityCatalog::install(&context);
+        let mut bytes = bytes::BytesMut::new();
+        gate.write_to(&mut bytes, &context).unwrap();
+        let mut expected = [19076u32, 77].map(u32::to_le_bytes).concat();
+        expected.extend(1u16.to_le_bytes());
+        for place in [2.0f32, 3.0, 4.0] {
+            expected.extend(place.to_le_bytes());
+        }
+        expected.extend(5u16.to_le_bytes());
+        expected.extend([0, 0, 1, 6, 3, 0, b'A', b'n', b'n']);
+        expected.extend(33214u32.to_le_bytes());
+        assert_eq!(bytes[..], expected[..]);
+        assert_eq!(gate.byte_size(), expected.len());
+        assert_eq!(wire_entity_kind(HOLE_GATE_BUILDING), WireEntityKind::TeleportGate { has_tax: false });
+        assert!(matches!(
+            EntityTypeSpawnData::read_from(&mut &bytes[..], &context).unwrap(),
+            EntityTypeSpawnData::HoleGate { unique_id: 77, condition: 1, kind: 6, hole: 33214, owner, .. } if owner == "Ann"
+        ));
     }
 
     #[test]
@@ -1483,9 +1559,13 @@ pub(crate) mod tests {
     }
 
     fn part_of_a_fortress(unique_id: u32, state: u16) -> EntityTypeSpawnData {
+        structure(TEST_GATE, unique_id, state, None)
+    }
+
+    fn structure(ref_id: u32, unique_id: u32, state: u16, camp: Option<CampGuild>) -> EntityTypeSpawnData {
         use crate::world::{ActionState, AliveState, BodyState};
         EntityTypeSpawnData::structure(
-            TEST_GATE,
+            ref_id,
             464_000,
             140,
             state,
@@ -1493,6 +1573,7 @@ pub(crate) mod tests {
             Position::new(17486, 535.8, 1378.6, 96.05, 32702),
             EntityMovementState::standing(crate::movement::MovementType::Walking, 0, 32702),
             EntityState::new(AliveState::Alive, ActionState::None, BodyState::None, 0.0, 0.0, 0.0, Vec::new()),
+            camp,
         )
     }
 
@@ -1584,12 +1665,28 @@ pub(crate) mod tests {
         ));
     }
 
-    /// A camp has two more fields, so it must not be taken for another part.
+    /// 009CDCF3 reads the guild before 00DDD24B reads the spawn event.
     #[test]
-    fn a_camp_is_not_sent() {
+    fn a_camp_names_its_guild() {
         ensure_test_ref_ids();
-        assert!(is_structure_ref(TEST_HEART) && is_structure_ref(TEST_GATE));
-        assert!(!is_structure_ref(TEST_CAMP) && !is_structure_ref(14717));
+        assert!(!is_camp_ref(TEST_GATE) && !is_structure_ref(14717));
+        let part = |unique_id| {
+            let mut bytes = part_as_the_client_reads_it(unique_id, 0);
+            bytes[..4].copy_from_slice(&TEST_CAMP.to_le_bytes());
+            bytes
+        };
+        let nobody = CampGuild { guild: 0, name: None };
+        let guild = CampGuild { guild: 9, name: Some("Ab".into()) };
+        for (camp, tail) in [(nobody, vec![0, 0, 0, 0]), (guild, vec![9, 0, 0, 0, 2, 0, b'A', b'b'])] {
+            let packet = EntitySpawn::new(structure(TEST_CAMP, 77, 0, Some(camp.clone())));
+            let mut bytes = bytes::BytesMut::new();
+            packet.write_to(&mut bytes, &connection()).unwrap();
+            let expected = [part(77), tail, vec![0]].concat();
+            assert_eq!(bytes[..], expected[..]);
+            assert_eq!(packet.byte_size(), expected.len());
+            let read = EntitySpawn::read_from(&mut std::io::Cursor::new(bytes.as_ref()), &connection()).unwrap();
+            assert!(matches!(read.data, EntityTypeSpawnData::Structure { camp: Some(found), .. } if found == camp));
+        }
     }
 
     #[cfg(feature = "v657")]

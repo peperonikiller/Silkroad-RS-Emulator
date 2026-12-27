@@ -21,6 +21,10 @@ data-location = "./Silkroad"
 # shutdown-grace = 30
 # shutdown-save-timeout = 60
 
+# Percent of a level's experience that a death by a monster costs from level 5
+# on. 0 turns it off. See docs/systems/death.md.
+# death-experience-loss = 2
+
 # Experimental hunger ticks, wear and guaranteed conversions (unverified).
 # fellow-local-rates = false
 
@@ -48,6 +52,14 @@ data-location = "./Silkroad"
 # only has the warnings before the end, see docs/systems/pharaoh-tomb.md.
 # [game.dungeons.pharaoh-tomb]
 # minutes = 120
+
+# The Forgotten World: how long a copy stays open (1 to 180), how long an unused
+# gate waits for its owner, and the chance that an ordinary monster leaves a
+# Dimension Pillar. Local numbers, see docs/systems/forgotten-world.md.
+# [game.dungeons.forgotten-world]
+# minutes = 120
+# gate-minutes = 10
+# pillar-chance = 0.002
 
 # The soldiers who come "on occasion" in the Test Arena: how many together, after
 # how many seconds, and how many may live at once with their captain. The game
@@ -185,6 +197,7 @@ data-location = "./Silkroad"
 # battlefield-of-infinity = false
 # dungeon-calls = false
 # pharaoh-tomb = false
+# forgotten-world = false
 # test-arena = false
 # fortress-war = false
 # egypt-temple = false

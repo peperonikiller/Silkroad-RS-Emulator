@@ -66,14 +66,14 @@ export function extras({pool,server,dir,root,agent}){
             return run;
         });
     }
-    async function releases(){
+    async function releases(user){
         if(!files)files=(async()=>{
             const folder=join(dir,"downloads"),out=[];
             const entries=await readdir(folder,{withFileTypes:true}).catch(e=>{if(e.code==="ENOENT")return [];throw e});
-            // The patcher shares the client prefix. Classify it before choosing each version.
-            for(const product of ["RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad"]){
-                const name=entries.filter(f=>f.isFile()&&f.name.startsWith(product+"-")
-                    &&(product!=="RustyRoad"||!/^RustyRoad-(Launcher-Patcher|Press-Kit)-/.test(f.name))&&/^[\w.-]+\.zip$/i.test(f.name))
+            for(const product of ["RustyRoad-Global","RustyRoad-Launcher","RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad","Rusty-Development-Bridge"]){
+                if(out.some(f=>f.product==="RustyRoad-Launcher") && ["RustyRoad-Launcher-Patcher","Rusty-Multi-client"].includes(product))continue;
+                const versioned=new RegExp("^"+product+"-[0-9]+(?:[.][0-9]+)+[.]zip$");
+                const name=entries.filter(f=>f.isFile()&&versioned.test(f.name))
                     .map(f=>f.name).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}))[0];
                 if(!name)continue;
                 const file=join(folder,name),hash=createHash("sha256");
@@ -82,13 +82,35 @@ export function extras({pool,server,dir,root,agent}){
             }
             return out;
         })().catch(e=>{files=null;throw e});
-        return files;
+        // Share hashes across requests, never share an authorization decision.
+        return (await files).filter(f=>f.product!=="Rusty-Development-Bridge"||user?.admin===true);
     }
-    async function send(name,res){
-        const f=(await releases()).find(v=>v.name===name);
+    async function send(name,res,user){
+        const f=(await releases(user)).find(v=>v.name===name);
         requireThat(f,"File unavailable.",404);
-        res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+f.name+'"',"Content-Length":f.size,"X-Content-Type-Options":"nosniff"});
-        await pipeline(createReadStream(join(dir,"downloads",f.name)),res).catch(()=>res.destroy());
+        const headers={"Cache-Control":"private, no-store","Vary":"Cookie","Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+f.name+'"',"Content-Length":f.size,"X-Content-Type-Options":"nosniff"};
+        // Resume the large game ZIP only after checking visibility and file identity.
+        let range;
+        if(f.product==="RustyRoad-Global"){
+            headers["Accept-Ranges"]="bytes";
+            headers.ETag='"'+f.hash+'"';
+            const request=res.req?.headers;
+            const match=/^bytes=(\d*)-(\d*)$/.exec(request?.range||"");
+            if(match && (!request["if-range"] || request["if-range"]===headers.ETag)){
+                const start=match[1]?Number(match[1]):Math.max(0,f.size-Number(match[2]));
+                const end=match[1]&&match[2]?Math.min(f.size-1,Number(match[2])):f.size-1;
+                if(start>end || start>=f.size){
+                    res.writeHead(416,{...headers,"Content-Range":"bytes */"+f.size,"Content-Length":0});
+                    res.end();
+                    return;
+                }
+                range={start,end};
+                headers["Content-Range"]=`bytes ${start}-${end}/${f.size}`;
+                headers["Content-Length"]=end-start+1;
+            }
+        }
+        res.writeHead(range?206:200,headers);
+        await pipeline(createReadStream(join(dir,"downloads",f.name),range),res).catch(()=>res.destroy());
     }
     async function cover(u,b){
         if(b){

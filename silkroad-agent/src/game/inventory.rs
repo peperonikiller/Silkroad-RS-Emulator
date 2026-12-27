@@ -74,7 +74,7 @@ use super::target::{OpenShop, Target};
 use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
-const INVALID_ITEM: u16 = 0x1803;
+pub(super) const INVALID_ITEM: u16 = 0x1803;
 /// "The item cannot be used at the moment." (00CDE38C)
 const NOT_NOW: u16 = 0x187A;
 const LEVEL_TOO_LOW: u16 = 0x1810;
@@ -246,7 +246,18 @@ pub(crate) fn handle_inventory_input(
                 }
                 let highest_level = level.max_level_reached().max(level.current_level());
                 match checkout::Draft::storage_items(&inventory, *gold, &chest, event.input.data, highest_level) {
-                    Ok((draft, receipt)) => store.submit(event.player, player, &mut inventory, draft, receipt, client),
+                    Ok((draft, receipt)) => {
+                        if let Some(transfer) = draft.pet_transfer {
+                            let allowed = keeper.zip(companions.as_deref()).is_some_and(|(keeper, active)| {
+                                wardrobe.companions() && transfer.allowed(event.player, keeper, active)
+                            });
+                            if !allowed {
+                                client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidStorageItem));
+                                continue;
+                            }
+                        }
+                        store.submit(event.player, player, &mut inventory, draft, receipt, client);
+                    },
                     Err(error) => client.send(InventoryOperationResult::Failure(error)),
                 }
             },
@@ -359,22 +370,24 @@ pub(crate) fn handle_inventory_input(
                 }
             },
             InventoryOperationRequest::BuyItem { npc_unique_id, amount, .. }
+            | InventoryOperationRequest::BuyWithTokens { npc_unique_id, amount, .. }
             | InventoryOperationRequest::SellItem { npc_unique_id, amount, .. } => {
                 let mut draft = checkout::Draft::new(&inventory, *gold);
                 let result = merchant::shop_id(&lookup, &npcs, position, npc_unique_id, shop_context)
                     .ok_or(InventoryOperationError::InvalidTarget)
                     .and_then(|shop| {
                         let shop = wardrobe.shop(event.player, &inventory, shop);
+                        let request = merchant::checkout_request(shop, event.input.data)?;
                         let before = draft.gold.amount();
-                        super::companions::may_buy(wardrobe.companions(), shop, &event.input.data)?;
-                        draft.bill = treasury.bill(event.player, shop, &event.input.data)?;
+                        super::companions::may_buy(wardrobe.companions(), shop, &request)?;
+                        draft.bill = treasury.bill(event.player, shop, &request)?;
                         if let Some(academies) = &academies {
-                            draft.honor = academies.honor_price(player.character.id, shop, &event.input.data)?;
+                            draft.honor = academies.honor_price(player.character.id, shop, &request)?;
                         }
                         let pets = keeper.zip(companions.as_deref())
                             .filter(|_| wardrobe.companions())
                             .map(|(keeper, active)| (event.player, keeper, active));
-                        merchant::trade(&mut draft, shop, event.input.data, pets)
+                        merchant::trade(&mut draft, shop, request, pets)
                         .and_then(|reply| {
                             draft.tax = treasury.taxes.collect(event.player, shop, amount, before, &mut draft.gold)?;
                             Ok(reply)
@@ -943,7 +956,13 @@ pub(crate) fn handle_item_use_input(
             && crate::chat::guild_crests::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.fortress_war && super::fortress::sites::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.forgotten_world && super::instance::claims_item_use(&inventory, &event.input) {
             continue;
         }
         if settings.systems.balloon_event && super::events::claims_item_use(&inventory, &event.input) {

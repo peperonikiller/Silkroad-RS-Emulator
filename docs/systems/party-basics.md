@@ -48,7 +48,18 @@ Local choice: the range is the one for shared experience. The turns are kept in 
 
 - The u8 is an amount and not the plus of the item. The client stops at an assertion `wCount == 1` for any other number (`00D9D948`).
 - When a shared item is picked up, by hand or by a pet, everybody else in the party who is in the world reads who got it. The recipient sees the usual pickup line.
-- For gold the amount would be a u32. It is not sent, because gold is not shared yet.
+- For gold the amount is a u32, and the client prints "[%d]gold is distributed to [%s]." (`00D9D876`). Every member reads one line for each other member who got a part.
+
+### Gold
+
+With item share on, the gold of a monster is divided equally: two members get 50 percent each, four get 25 percent, eight get 12.5 percent. It does not matter who picks it up, by hand or with a pet.
+
+- A member gets a part when alive, in the world, not in the middle of a trade, and within the [party range](party-proximity.md) of 75 metres of whoever picks it up. The gold is divided among those members only.
+- What cannot be divided goes to whoever picks it up. That is also everything when there are fewer coins than members.
+- Without item share the gold belongs to the player who killed the monster, as before.
+- Gold that a player put down is never divided.
+
+Local choice: equal parts and the range. The owner decided that the split depends on the setting and on the number of members.
 
 ## Test with the official client
 
@@ -58,3 +69,4 @@ Local choice: the range is the one for shared experience. The turns are kept in 
 4. Take the same hunting quest with both characters and form a party with experience and item share. Kill with one. Both count. Repeat with a quest that collects items. The items take turns.
 5. Repeat it with one character far away, then dead, then in a party without item share. Only the killer counts.
 6. Kill monsters until shared items fall and pick them up with one character. The other one reads who got each item.
+7. Pick up gold of a monster in that party. Both characters get half, and each reads the line of the other. Repeat with the second one far away, in a party without item share, with gold that one of them dropped, and with a pickup pet.

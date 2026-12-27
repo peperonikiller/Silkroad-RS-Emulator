@@ -81,6 +81,8 @@ pub(super) struct More {
     pub(super) returns: &'static [u32],
     pub(super) job: Option<JobTerms>,
     pub(super) deed: Option<Deed>,
+    /// The player chooses one of these at the end, by item and name.
+    pub(super) select: &'static [(u32, &'static str)],
 }
 
 include!("more_quests_data.rs");
@@ -105,6 +107,7 @@ const PLAIN: More = More {
     returns: &[],
     job: None,
     deed: None,
+    select: &[],
 };
 
 pub(super) fn rules() -> impl Iterator<Item = &'static HuntDefinition> {
@@ -140,8 +143,15 @@ impl More {
         let published = data.reward.as_ref().map_or((0, 0, 0, 0), |r| (r.exp, r.sp_exp, r.sp, r.gold));
         let mut errands = self.visits.iter().flat_map(|visit| visit.takes.iter().chain(visit.gives)).chain(self.returns);
         // The SP of the daily quests stand in their own column.
-        (paid == published || self.limit == QuestLimit::Daily)
+        (paid == published || !self.same_day.is_empty())
+            && self.select.iter().all(|&(id, _)| supplier::equipment(id).is_some())
             && errands.all(|&id| quest_item(id, 1).is_some_and(|item| is_quest_item(&item)))
+    }
+
+    /// The rewards for this race. Nobody can use the weapons of the other one.
+    pub(super) fn choices(&self, race: Race) -> Vec<(u32, &'static str)> {
+        let other = if race == Race::European { "SN_ITEM_CH_" } else { "SN_ITEM_EU_" };
+        self.select.iter().filter(|(_, name)| !name.starts_with(other)).copied().collect()
     }
 
     /// No map marker leads to a quest that several people offer in different

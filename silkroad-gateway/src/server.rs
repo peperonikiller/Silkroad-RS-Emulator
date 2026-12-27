@@ -20,6 +20,7 @@ use tracing::{debug, info, warn};
 const TCP_PING_SERVER_PORT: u16 = 0x32BD; // 12989 - CTcpPingClient (0xA107) in sro_client.exe v1.696
 const UDP_PING_SERVER_PORT: u16 = 0x3DEA; // 15850 - CUdpPingClient (0xA106) in sro_client.exe v1.696
 
+#[derive(Clone)]
 pub(crate) struct GatewayServer {
     news: Arc<Mutex<NewsCacheAsync>>,
     patcher: Arc<Patcher>,
@@ -48,7 +49,20 @@ impl GatewayServer {
         }
     }
 
-    pub async fn run(self) -> Result<(), io::Error> {
+    pub async fn run(self, local_test_port: Option<u16>) -> Result<(), io::Error> {
+        if let Some(port) = local_test_port {
+            // Public traffic may also arrive via a loopback proxy. Never infer
+            // the requested handoff from the peer address of the main listener.
+            let mut local = self.clone();
+            local.socket = SocketAddr::from(([127, 0, 0, 1], port));
+            local.agent_servers.use_local_handoff();
+            tokio::try_join!(local.listen(false), self.listen(true))?;
+            return Ok(());
+        }
+        self.listen(true).await
+    }
+
+    async fn listen(self, primary: bool) -> Result<(), io::Error> {
         let server = Server::new(
             self.socket,
             PacketRegistry::builder()
@@ -58,12 +72,14 @@ impl GatewayServer {
                 .build()
                 .expect("Should be able to build registry."),
         )?;
-        info!("Server up and accepting clients.");
-        let tcp_ping_addr = SocketAddr::new(self.socket.ip(), TCP_PING_SERVER_PORT);
-        tokio::spawn(run_tcp_ping_responder(tcp_ping_addr, self.cancellation.child_token()));
-        let udp_ping_addr = SocketAddr::new(self.socket.ip(), UDP_PING_SERVER_PORT);
-        tokio::spawn(run_udp_ping_responder(udp_ping_addr, self.cancellation.child_token()));
-        skrillax_server::management::report_managed_ready();
+        info!(address = %self.socket, "Server up and accepting clients.");
+        if primary {
+            let tcp_ping_addr = SocketAddr::new(self.socket.ip(), TCP_PING_SERVER_PORT);
+            tokio::spawn(run_tcp_ping_responder(tcp_ping_addr, self.cancellation.child_token()));
+            let udp_ping_addr = SocketAddr::new(self.socket.ip(), UDP_PING_SERVER_PORT);
+            tokio::spawn(run_udp_ping_responder(udp_ping_addr, self.cancellation.child_token()));
+            skrillax_server::management::report_managed_ready();
+        }
         while let Some(connection) = tokio::select! {
             connected = server.await_client() => Some(connected),
             _ = self.cancellation.cancelled() => None
