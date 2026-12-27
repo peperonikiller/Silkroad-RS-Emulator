@@ -50,3 +50,13 @@ Recognize ordinary Silk and Premium Silk recovery bags in Protection, label stac
 Verified against isolated 1.696 item data. The simulated trip used the last high-speed return, requested one standard replacement, repaired, requested reverse recall and resumed the hunt. 1,142 default agent tests passed (279 ignored), plus explicit packed supply, imbue and admin round-trip tests. All five bot page tests and desktop/mobile checks passed. Live inventory and gold were left untouched.
 
 Handoff. Installed after a fresh empty-server and session check. Verified agent hash, healthy game services, exact public script, and anonymous denial. Live checks remaining are actual protection doses and one complete resupply and recall during an authorized hunt.
+
+## Automatic merchant crash
+
+The 1.696 client exited after an unsolicited shop-open reply and before the next merchant action. The dump and last loop state agree. No game executable or pack changes. The supply controller now walks to the NPC and issues a server-only Visit instead of simulating manual selection and talk. Recheck the hunt sequence, stage, inventory, live merchant, distance, catalog and payment before committing. Send normal bag, durability and wallet updates without shop replies. Manual shopping remains separate.
+
+Automatic sales are final per owner direction and preserve the manual buyback list. The website warns before every hunt with sales enabled. A stale page that omits confirmation cannot start it. The command is still bound to revision, session and sequence.
+
+Isolated checks passed with the official 1.696 data for sale, purchase, spare restock, repair order, reverse recall, stale orders and return to hunt. Also passed 1,142 default agent tests (279 ignored), five extra merchant database tests, five Botting tests, desktop/mobile browser checks including cancel and fresh consent, and the separate combat and console checks.
+
+Handoff. Installed with the server empty. Verified game service health, running build, public website file and private route denial. Pending a live official-client trip through the blacksmith and reconnect checks. No live sales were performed by these tests.

@@ -118,7 +118,7 @@ const roadBot=(()=>{
             supplyQty("horses","Red horses for riding",10)+
             '<small class="btWide" id="btTravel"></small>'+
             '<small class="btWide">The fastest town scroll goes first, including Silk. With none left, the loop buys at least one standard scroll in town. Reverse uses a separate scroll to return to a recall point inside the training area. Otherwise you walk back.</small>')}
-        ${pane(9,"Inventory","Select an item type to sell all eligible stacks at the blacksmith on future town loops. This applies to new pickups too. Save settings, enable Loop and start a new online hunt.",
+        ${pane(9,"Inventory","Select an item type to sell all eligible stacks at the blacksmith on future town loops. This includes future pickups. Automatic sales are final and cannot be bought back. You must confirm them each time you start a hunt.",
             '<div class="btWide"><h3>Sale rules</h3><div id="btRules" class="btControls"></div><p id="btEstimate"></p>'+
             '<div class="btScroll" id="btStock"></div><small>Equipped, rare, enhanced, bound and quest items are protected. Selected supplies are reserved. Saving rules never sells anything immediately.</small></div>')}
         ${pane(10,"Active quests","Your in-game journal refreshes while you play. Quests ready to turn in appear first.",'<div class="btWide" id="btJournal"></div>')}
@@ -631,13 +631,15 @@ const roadBot=(()=>{
                 try{stall=order();if(!stall)return}catch(e){note(e.message);return}
             }
             if(op==="reset")return reset();
-            if(op==="start"&&original.supply.enabled&&!confirm("Start with automatic resupply? This spends real character gold for requested supplies and repairs. Travel uses the fastest town scroll first, including Silk, and restocks one standard scroll if empty."+(original.sellIds?.length?"\n\nSell all eligible stacks of these items at the blacksmith on every trip?\n"+original.sellIds.map(id=>(current.saleNames?.[id]||itemName(current.status,id))+" (#"+id+")").join(", "):"")))return;
+            const confirmFinalSales=op==="start"&&original.supply.enabled&&!!original.sellIds?.length;
+            if(op==="start"&&original.supply.enabled&&!confirm("Start with automatic resupply? This spends character gold on supplies and repairs. Travel uses the fastest town scroll first, including Silk, and restocks one standard scroll if empty."))return;
+            if(confirmFinalSales&&!confirm("Automatic sales are FINAL. No buyback.\n\nSell every eligible stack of these items, including future pickups, at the blacksmith on every trip this hunt?\n\n"+original.sellIds.map(id=>(current.saleNames?.[id]||itemName(current.status,id))+" (#"+id+")").join(", ")))return;
             if(op==="offline"&&!window.confirm("Disconnect "+data.name+" and keep hunting? The character can die and lose XP. Hunting ends on Stop, session timeout or PLUS expiry."))return;
             busy=true;epoch++;render();
             try{
                 const settings=op==="save"?collect():undefined;
                 for(const n of all(".btGrid input,.btGrid select"))n.disabled=true;
-                const result=await api("botting",{op,id:data.id,session:current.session,revision,command:current.command,settings,stall});
+                const result=await api("botting",{op,id:data.id,session:current.session,revision,command:current.command,settings,stall,confirmFinalSales});
                 if(!root.isConnected)return;
                 current=result;failed=false;
                 if(op==="save"){

@@ -109,9 +109,9 @@ pub(crate) fn handle_inventory_input(
     mut drops: Local<public_drop::Pending>,
     mut gold_drops: Local<gold_drop::Pending>,
     mut splits: Local<Vec<stack_split::Pending>>,
-    (mut reader, sales): (
+    (mut reader, visits): (
         MessageReader<PlayerInputEvent<InventoryOperation>>,
-        Query<(Entity, &super::macro_settings::hunt::supply::AutoSale, Option<&super::macro_settings::hunt::Run>)>,
+        Query<(Entity, &super::macro_settings::hunt::supply::Visit, Option<&super::macro_settings::hunt::Run>)>,
     ),
     loot: Res<LootResource>,
     lookup: Res<EntityLookup>,
@@ -172,15 +172,8 @@ pub(crate) fn handle_inventory_input(
     // Only a server-held move can finish a timer. Replan it against current
     // equipment, job, town and wallet, never a ten-second-old checkout draft.
     let ready = wardrobe.completed_countdowns();
-    // One shot, canceled on Stop/restart. Manual input goes first. Check the
-    // current bag here so a concurrent slot change cannot sell a different item.
-    let pending: Vec<_> = sales.iter().filter_map(|(entity, sale, run)| {
-        commands.entity(entity).try_remove::<super::macro_settings::hunt::supply::AutoSale>();
-        Some((PlayerInputEvent::new(entity, sale.request(run?)?), *sale))
-    }).collect();
-    for (elapsed, event, sale) in ready.iter().map(|e| (true, e, None))
-        .chain(reader.read().map(|e| (false, e, None)))
-        .chain(pending.iter().map(|(e,s)| (false,e,Some(s)))) {
+    for (elapsed, event) in ready.iter().map(|e| (true, e))
+        .chain(reader.read().map(|e| (false, e))) {
         let Ok((
             client, player, level, race, model, mut inventory, gold, position, mut goal, chest, shop_context, masteries, guild_room, keeper,
         )) = query.get_mut(event.player)
@@ -188,7 +181,6 @@ pub(crate) fn handle_inventory_input(
             continue;
         };
 
-        if sale.is_some_and(|s| !s.valid(&inventory)) { continue }
         if elapsed {
             commands.entity(event.player).try_remove::<super::jobs::ChangingOutfit>();
             inventory.quest_pending = false;
@@ -445,6 +437,47 @@ pub(crate) fn handle_inventory_input(
             | InventoryOperationRequest::EquipFellow { .. }
             | InventoryOperationRequest::UnequipFellow { .. } => {},
         }
+    }
+    // Manual input goes first. This component is never accepted from the wire.
+    // The simulated character must still be alive and at the intended merchant.
+    use super::macro_settings::hunt::supply::{Visit, Order};
+    for (entity, visit, run) in &visits {
+        commands.entity(entity).try_remove::<Visit>();
+        let Some(run) = run else { continue };
+        let Ok((client, player, level, _, _, mut bag, gold, pos, _, _, (health, _, open), ..)) = query.get_mut(entity) else { continue };
+        if health.is_dead() || open.is_some() || player.character.state != silkroad_game_base::SpawningState::Finished {
+            continue;
+        }
+        let Some(npc) = lookup.get_entity_for_id(visit.npc) else { continue };
+        let Some(shop) = merchant::nearby_shop(&npcs, pos, npc) else { continue };
+        if shop != visit.model || wardrobe.shop(entity, &bag, shop) != shop { continue }
+        let Some(order) = visit.order(run, &bag) else { continue };
+        let mut draft = checkout::Draft::new(&bag, *gold);
+        let updates = match order {
+            Order::Trade(request) => {
+                let amount = match request {
+                    InventoryOperationRequest::BuyItem { amount, .. } | InventoryOperationRequest::SellItem { amount, .. } => amount,
+                    _ => continue,
+                };
+                if super::companions::may_buy(wardrobe.companions(), shop, &request).is_err() { continue }
+                let Ok(bill) = treasury.bill(entity, shop, &request) else { continue };
+                draft.bill = bill;
+                let before = draft.gold.amount();
+                if merchant::supply_trade(&mut draft, shop, request).is_err() { continue }
+                let Ok(tax) = treasury.taxes.collect(entity, shop, amount, before, &mut draft.gold) else { continue };
+                draft.tax = tax;
+                Vec::new()
+            }
+            Order::Repair(request) => {
+                if !WorldData::character_code(shop).is_some_and(|name| merchant::can_repair(&name)) { continue }
+                let highest = level.max_level_reached().max(level.current_level());
+                let Ok((_, updates)) = repair(&mut draft.inventory, &mut draft.gold, highest, request) else { continue };
+                if updates.is_empty() { continue }
+                draft.refresh_repair_limits(&bag, &updates);
+                updates
+            }
+        };
+        store.submit(entity, player, &mut bag, draft, checkout::Receipt::Supply(updates), client);
     }
 }
 

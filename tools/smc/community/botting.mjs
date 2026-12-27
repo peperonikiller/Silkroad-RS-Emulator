@@ -76,6 +76,7 @@ export async function botting(pool,server,u,b){
             settings=${stall?"jsonb_set(h.settings,'{webStall}',$7::jsonb)":"h.settings - 'webStall'"},offline=${op==="offline"?"true":"false"},run_session=${start?"h.session_key":"NULL"}
             FROM characters c WHERE h.character_id=c.id AND ${owner}
             ${op==="offline"?"AND coalesce(h.settings->'supply'->>'enabled','false')='false' AND (h.status->>'plusUntil')::bigint > extract(epoch from now())*1000":""}
+            ${op==="start"&&b.confirmFinalSales!==true?"AND (coalesce(h.settings->'supply'->>'enabled','false')='false' OR coalesce(h.settings->'sellIds','[]'::jsonb)='[]'::jsonb)":""}
             ${stall?"AND h.status->>'town'='true'":""}
             ${start?"AND coalesce(h.status->>'stall','')='' AND h.session_key=$4 AND h.revision=$5 AND h.command=$6 AND h.heartbeat>now()-interval '5 seconds' AND h.status->>'active'='false' AND (h.status->>'seq')::bigint=h.command":""}`,
             start?[...args,b.session,b.revision,b.command,...(stall?[JSON.stringify(b.stall)]:[])]:args);

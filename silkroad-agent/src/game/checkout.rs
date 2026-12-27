@@ -47,6 +47,8 @@ pub(in crate::game) enum Receipt {
     Trade(InventoryOperationResponseData),
     Restore(InventoryOperationResponseData),
     Repair(Vec<ItemDurabilityUpdate>),
+    /// Server-initiated shop visit. Bag and wallet updates are handled at commit.
+    Supply(Vec<ItemDurabilityUpdate>),
     Berserk {
         used: ItemUseResponse,
         source: u32,
@@ -110,6 +112,11 @@ impl Receipt {
                 client.send(InventoryOperationResult::Success(reply));
                 client.send(BuybackResponse::Success);
             },
+            Self::Supply(updates) => {
+                for update in updates {
+                    client.send(update);
+                }
+            },
             Self::Repair(updates) => {
                 for update in updates {
                     client.send(update);
@@ -140,6 +147,7 @@ impl Receipt {
             Self::Scroll(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
+            Self::Supply(_) => {}, // No client request to reject. The loop verifies the result.
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
             Self::Expansion { .. } | Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. }
             | Self::Hole(_) => {

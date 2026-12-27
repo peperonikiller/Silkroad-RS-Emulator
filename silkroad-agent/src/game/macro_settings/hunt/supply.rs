@@ -7,11 +7,9 @@ use crate::comp::{
     player::PendingReturnScroll,
 };
 use crate::ext::Navmesh;
-use crate::game::target::{OpenShop, Target};
 use cgmath::{InnerSpace, Vector2};
 use silkroad_game_base::{GlobalLocation, MainInventorySlot};
 use silkroad_protocol::inventory::{InventoryOperation, InventoryOperationRequest, ItemRepairRequest, ReverseTarget};
-use silkroad_protocol::world::{NpcTalkRequest, TargetEntity, NPC_OPTION_TALK_END, NPC_SHOP_OPTION};
 
 #[derive(Default, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -141,8 +139,8 @@ pub(super) fn inventory(bag: &PlayerInventory) -> Vec<serde_json::Value> {
         })
         .collect()
 }
-#[derive(Component, Clone, Copy)]
-pub(in crate::game) struct AutoSale {
+#[derive(Clone, Copy)]
+struct AutoSale {
     seq: i64,
     slot: u8,
     id: u32,
@@ -203,6 +201,54 @@ impl AutoSale {
     }
 }
 
+// Server-only one-shot order. Never open a client dialog on the player's behalf.
+#[derive(Component)]
+pub(in crate::game) struct Visit {
+    pub npc: u32,
+    pub model: u32,
+    seq: i64,
+    sale: Option<AutoSale>,
+}
+pub(in crate::game) enum Order {
+    Trade(InventoryOperationRequest),
+    Repair(ItemRepairRequest),
+}
+impl Visit {
+    pub(in crate::game) fn order(&self, run: &Run, bag: &PlayerInventory) -> Option<Order> {
+        let plan = run.plan.as_ref()?;
+        if self.seq != run.seq || !plan.supply.enabled || plan.offline || bag.busy() {
+            return None;
+        }
+        match run.trip.as_ref()?.stage {
+            Stage::VerifySale(_, _) => {
+                let sale = self.sale?;
+                if !sale.valid(bag) || sale.npc != self.npc {
+                    return None;
+                }
+                Some(Order::Trade(sale.request(run)?.data))
+            },
+            Stage::VerifyBuy(id, before) if before == count(bag, id) => {
+                let (item, need) = plan.supply.needed(bag)?;
+                if item != id {
+                    return None;
+                }
+                let buy = offer(self.model, item, need)?;
+                Some(Order::Trade(InventoryOperationRequest::BuyItem {
+                    tab: buy.tab,
+                    slot: buy.slot,
+                    amount: buy.amount,
+                    npc_unique_id: self.npc,
+                }))
+            },
+            Stage::VerifyRepair => Some(Order::Repair(ItemRepairRequest {
+                npc_unique_id: self.npc,
+                repair_type: 0x82,
+                slot: None,
+            })),
+            _ => None,
+        }
+    }
+}
 fn count(bag: &PlayerInventory, id: u32) -> u32 {
     bag.items()
         .filter(|(slot, i)| matches!(slot, MainInventorySlot::Bag(_)) && i.reference.common.ref_id == id)
@@ -251,9 +297,7 @@ pub(super) struct Trip {
     repaired: bool,
     last: Position,
     moved: Duration,
-    tries: u8,
     vehicle: Option<u32>,
-    shop: Option<u32>,
 }
 impl Trip {
     pub fn new(now: Duration, at: Position) -> Self {
@@ -264,9 +308,7 @@ impl Trip {
             repaired: false,
             last: at,
             moved: now,
-            tries: 0,
             vehicle: None,
-            shop: None,
         }
     }
     pub fn loading(&self) -> bool {
@@ -274,7 +316,6 @@ impl Trip {
     }
     fn go(&mut self, stage: Stage, now: Duration) {
         self.stage = stage;
-        self.tries = 0;
         self.moved = now;
     }
 }
@@ -370,18 +411,8 @@ fn step(nav: &Navmesh, from: &Position, to: &Position) -> Option<silkroad_game_b
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Requests<'w> {
     uses: MessageWriter<'w, PlayerInputEvent<ItemUseRequest>>,
-    target: MessageWriter<'w, PlayerInputEvent<TargetEntity>>,
-    talk: MessageWriter<'w, PlayerInputEvent<NpcTalkRequest>>,
-    buy: MessageWriter<'w, PlayerInputEvent<InventoryOperation>>,
-    repair: MessageWriter<'w, PlayerInputEvent<ItemRepairRequest>>,
     #[cfg(feature = "riding-horses")]
     ride: MessageWriter<'w, PlayerInputEvent<silkroad_protocol::mounts::RideRequest>>,
-}
-impl Requests<'_> {
-    fn talk(&mut self, e: Entity, unique_id: u32, option: u8) {
-        self.talk
-            .write(PlayerInputEvent::new(e, NpcTalkRequest { unique_id, option }));
-    }
 }
 pub(crate) fn drive(
     mut commands: Commands,
@@ -393,8 +424,6 @@ pub(crate) fn drive(
         &Position,
         &GameEntity,
         &mut GoalTracker,
-        Option<&OpenShop>,
-        Option<&Target>,
         Has<PendingReturnScroll>,
         Has<crate::agent::state::Moving>,
     )>,
@@ -405,15 +434,9 @@ pub(crate) fn drive(
     mut req: Requests,
 ) {
     let now = time.elapsed();
-    for (e, mut run, p, bag, pos, actor, mut goal, open, target, scroll, moving) in &mut players {
+    for (e, mut run, p, bag, pos, actor, mut goal, scroll, moving) in &mut players {
         let Some(mut trip) = run.trip.take() else { continue };
-        let close = |trip: &mut Trip, req: &mut Requests| {
-            if let Some(id) = trip.shop.take() {
-                req.talk(e, id, NPC_OPTION_TALK_END)
-            }
-        };
         let Some(plan) = run.plan.as_ref() else {
-            close(&mut trip, &mut req);
             continue;
         };
         let cfg = &plan.supply;
@@ -512,13 +535,12 @@ pub(crate) fn drive(
                     let sale = AutoSale::next(plan, bag, run.seq);
                     let needed = if sale.is_some() { None } else { cfg.needed(bag) };
                     if sale.is_none() && needed.is_none() && trip.repaired {
-                        close(&mut trip, &mut req);
                         trip.go(Stage::Depart, now);
                         return Ok(Some("Supplies ready"));
                     }
-                    let (npc, model, spot, buy) = npcs
+                    let (model, spot, buy) = npcs
                         .iter()
-                        .filter_map(|(npc, model, spot, info)| {
+                        .filter_map(|(_, model, spot, info)| {
                             if info.menu != NpcMenu::Shop
                                 || !is_town(spot.location().region())
                                 || pos.distance_to(spot) > 5000.0f32.powi(2)
@@ -533,16 +555,11 @@ pub(crate) fn drive(
                                 }
                                 None
                             };
-                            Some((npc, model, spot, buy))
+                            Some((model, spot, buy))
                         })
-                        .min_by_key(|(_, model, spot, _)| (pos.distance_to(spot) as u32, model.unique_id))
+                        .min_by_key(|(model, spot, _)| (pos.distance_to(spot) as u32, model.unique_id))
                         .ok_or("No matching gold merchant nearby")?;
                     let uid = model.unique_id;
-                    if trip.shop.is_some_and(|s| s != uid) {
-                        close(&mut trip, &mut req);
-                        trip.tries = 0;
-                        return Ok(Some("Leaving shop"));
-                    }
                     if pos.gap_to(spot) > 80.0f32.powi(2) {
                         walk(spot)?;
                         return Ok(Some("Walking to merchant"));
@@ -550,45 +567,24 @@ pub(crate) fn drive(
                     if moving {
                         return Ok(Some("Arriving at merchant"));
                     }
-                    if trip.tries > 5 {
-                        return Err("Merchant unavailable");
-                    }
-                    trip.tries += 1;
-                    if !target.is_some_and(|t| t.entity() == npc) {
-                        req.target
-                            .write(PlayerInputEvent::new(e, TargetEntity { unique_id: uid }));
-                        return Ok(Some("Selecting merchant"));
-                    }
-                    trip.shop = Some(uid);
-                    if !open.is_some_and(|s| s.0 == npc) {
-                        req.talk(e, uid, NPC_SHOP_OPTION);
-                        return Ok(Some("Opening shop"));
-                    }
-                    if let Some(mut sale) = sale {
-                        sale.npc = uid;
-                        commands.entity(e).insert(sale);
+                    let sale = sale.map(|mut s| {
+                        s.npc = uid;
+                        s
+                    });
+                    commands.entity(e).insert(Visit {
+                        npc: uid,
+                        model: model.ref_id,
+                        seq: run.seq,
+                        sale,
+                    });
+                    if let Some(sale) = sale {
                         trip.go(Stage::VerifySale(sale.id, count(bag, sale.id)), now);
                         return Ok(Some("Selling selected loot"));
                     }
                     if let Some(b) = buy {
-                        let data = InventoryOperationRequest::BuyItem {
-                            tab: b.tab,
-                            slot: b.slot,
-                            amount: b.amount,
-                            npc_unique_id: uid,
-                        };
-                        req.buy.write(PlayerInputEvent::new(e, InventoryOperation { data }));
                         trip.go(Stage::VerifyBuy(b.item, count(bag, b.item)), now);
                         Ok(Some("Buying supplies"))
                     } else {
-                        req.repair.write(PlayerInputEvent::new(
-                            e,
-                            ItemRepairRequest {
-                                npc_unique_id: uid,
-                                repair_type: 0x82,
-                                slot: None,
-                            },
-                        ));
                         trip.go(Stage::VerifyRepair, now);
                         Ok(Some("Repairing gear"))
                     }
@@ -676,7 +672,6 @@ pub(crate) fn drive(
                 run.next = now + Duration::from_secs(1)
             },
             Err(reason) => {
-                close(&mut trip, &mut req);
                 goal.reset();
                 run.state = reason;
                 run.plan = None
@@ -871,11 +866,7 @@ mod tests {
         run.trip = Some(Trip::new(Duration::ZERO, field));
         app.init_resource::<Time>()
             .insert_resource(Navmesh::flat_for_test(town.location().region()))
-            .add_message::<PlayerInputEvent<TargetEntity>>()
-            .add_message::<PlayerInputEvent<NpcTalkRequest>>()
             .add_message::<PlayerInputEvent<ItemUseRequest>>()
-            .add_message::<PlayerInputEvent<InventoryOperation>>()
-            .add_message::<PlayerInputEvent<ItemRepairRequest>>()
             .add_message::<PlayerInputEvent<silkroad_protocol::mounts::RideRequest>>()
             .add_systems(Update, drive);
         let owner = app
@@ -909,9 +900,9 @@ mod tests {
                 ))
                 .id()
         };
-        let pharmacy = add(2005);
-        let smith = add(2003);
-        let grocery = add(2008);
+        add(2005);
+        add(2003);
+        add(2008);
         let tick = |app: &mut App| {
             app.world_mut()
                 .resource_mut::<Time>()
@@ -933,52 +924,68 @@ mod tests {
         app.world_mut().entity_mut(owner).insert((town, with_item(7, 2)));
         tick(&mut app);
         tick(&mut app);
-        assert_eq!(emitted!(TargetEntity).unique_id, 2003);
-        app.world_mut()
-            .entity_mut(owner)
-            .insert((Target::for_test(smith), OpenShop(smith)));
-        tick(&mut app);
-        let pending = app.world().get::<AutoSale>(owner).unwrap();
-        let run = app.world().get::<Run>(owner).unwrap();
+        let take_order = |app: &mut App| {
+            let visit = app.world_mut().entity_mut(owner).take::<Visit>().unwrap();
+            let run = app.world().get::<Run>(owner).unwrap();
+            let bag = app.world().get::<PlayerInventory>(owner).unwrap();
+            let order = visit.order(run, bag).expect("valid server order");
+            if let Order::Trade(request) = order {
+                use crate::comp::gold::GoldPouch;
+                use crate::game::inventory::{checkout::Draft, merchant::supply_trade};
+                let mut draft = Draft::new(bag, GoldPouch::new(1_000_000));
+                supply_trade(&mut draft, visit.model, request).unwrap();
+                assert_eq!(draft.debits.len() + draft.amounts.len(), 1);
+                match request {
+                    InventoryOperationRequest::SellItem { .. } => {
+                        assert!(draft.gold.amount() > 1_000_000);
+                        assert_eq!(count(&draft.inventory, 7), 0);
+                        assert_eq!(draft.inventory.sold.len(), bag.sold.len());
+                    },
+                    InventoryOperationRequest::BuyItem { .. } => {
+                        assert!(draft.gold.amount() < 1_000_000);
+                        let item = if visit.model == 2008 { 61 } else { 5 };
+                        assert_eq!(count(&draft.inventory, item), if item == 61 { 1 } else { 10 });
+                    },
+                    _ => panic!("unexpected merchant order"),
+                }
+            }
+            let stale = Visit {
+                seq: visit.seq + 1,
+                ..visit
+            };
+            assert!(stale.order(run, bag).is_none());
+            order
+        };
         assert!(matches!(
-            pending.request(run).unwrap().data,
-            InventoryOperationRequest::SellItem {
+            take_order(&mut app),
+            Order::Trade(InventoryOperationRequest::SellItem {
                 slot: 18,
                 amount: 2,
                 npc_unique_id: 2003
-            }
+            })
         ));
-        app.world_mut()
-            .entity_mut(owner)
-            .remove::<AutoSale>()
-            .insert(make_bag(1));
+        app.world_mut().entity_mut(owner).insert(make_bag(1));
         tick(&mut app);
-        tick(&mut app);
-        assert_eq!(emitted!(NpcTalkRequest).option, NPC_OPTION_TALK_END);
-        tick(&mut app);
-        assert_eq!(emitted!(TargetEntity).unique_id, 2005);
-        app.world_mut().entity_mut(owner).insert(Target::for_test(pharmacy));
-        tick(&mut app);
-        assert_eq!(emitted!(NpcTalkRequest).option, NPC_SHOP_OPTION);
-        app.world_mut().entity_mut(owner).insert(OpenShop(pharmacy));
         tick(&mut app);
         assert!(matches!(
-            emitted!(InventoryOperation).data,
-            InventoryOperationRequest::BuyItem {
+            take_order(&mut app),
+            Order::Trade(InventoryOperationRequest::BuyItem {
                 amount: 9,
                 npc_unique_id: 2005,
                 ..
-            }
+            })
         ));
         app.world_mut().entity_mut(owner).insert(make_bag(10));
         tick(&mut app);
         tick(&mut app);
-        assert_eq!(emitted!(NpcTalkRequest).option, NPC_OPTION_TALK_END);
-        app.world_mut()
-            .entity_mut(owner)
-            .insert((Target::for_test(smith), OpenShop(smith)));
-        tick(&mut app);
-        assert_eq!(emitted!(ItemRepairRequest).repair_type, 0x82);
+        assert!(matches!(
+            take_order(&mut app),
+            Order::Repair(ItemRepairRequest {
+                repair_type: 0x82,
+                npc_unique_id: 2003,
+                ..
+            })
+        ));
         tick(&mut app);
         tick(&mut app);
         tick(&mut app);
@@ -997,37 +1004,36 @@ mod tests {
         }
         app.world_mut()
             .entity_mut(owner)
-            .remove::<(Target, OpenShop)>()
             .insert(travel_bag(&[(5, 10), (35207, 1), (35208, 12)]));
         tick(&mut app);
         assert_eq!(emitted!(ItemUseRequest).slot, 18);
         app.world_mut().get_mut::<Player>(owner).unwrap().reverse.recall(field);
-        app.world_mut().entity_mut(owner).insert((
-            town,
-            travel_bag(&[(5, 10), (35208, 12)]),
-            Target::for_test(grocery),
-            OpenShop(grocery),
-        ));
+        app.world_mut()
+            .entity_mut(owner)
+            .insert((town, travel_bag(&[(5, 10), (35208, 12)])));
         tick(&mut app);
         tick(&mut app);
         assert!(matches!(
-            emitted!(InventoryOperation).data,
-            InventoryOperationRequest::BuyItem {
+            take_order(&mut app),
+            Order::Trade(InventoryOperationRequest::BuyItem {
                 amount: 1,
                 npc_unique_id: 2008,
                 ..
-            }
+            })
         ));
         app.world_mut()
             .entity_mut(owner)
             .insert(travel_bag(&[(5, 10), (35208, 12), (61, 1)]));
         tick(&mut app);
         tick(&mut app);
-        app.world_mut()
-            .entity_mut(owner)
-            .insert((Target::for_test(smith), OpenShop(smith)));
-        tick(&mut app);
-        assert_eq!(emitted!(ItemRepairRequest).repair_type, 0x82);
+        assert!(matches!(
+            take_order(&mut app),
+            Order::Repair(ItemRepairRequest {
+                repair_type: 0x82,
+                npc_unique_id: 2003,
+                ..
+            })
+        ));
         tick(&mut app);
         tick(&mut app);
         tick(&mut app);

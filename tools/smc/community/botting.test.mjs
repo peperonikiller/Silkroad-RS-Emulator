@@ -88,6 +88,11 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         assert.equal((await request("view")).saleNames[23],"Test arrows");
         await report(6,Date.now()+60000);
         await assert.rejects(request("offline",{...start,revision:2,command:6}));
+        const sales={...start,revision:2,command:6};
+        await assert.rejects(request("start",sales));
+        await assert.rejects(request("start",{...sales,confirmFinalSales:"true"}));
+        await request("start",{...sales,confirmFinalSales:true});
+        await assert.rejects(request("start",{...sales,confirmFinalSales:true}));
         await assert.rejects(c.query("UPDATE character_hunt SET status='{}'"));
     }finally{await c.query("ROLLBACK");await c.end()}
 });
