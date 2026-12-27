@@ -107,7 +107,7 @@ const MORE: &[More] = &[
             monsters: &[(3796, 500)], collection: None,
             packages: &[], exp: 5975100, sp: 0, item_reward: None,
         },
-        talk: "QNO_KT_SOLDIER_EA2_1", lines: Lines { offer: 0, again: 2, accepted: 3, refused: 4, progress: 5, full: 5 },
+        talk: "QNO_KT_SOLDIER_EA2_1", lines: Lines { offer: 2, again: 2, accepted: 3, refused: 4, progress: 5, full: 5 },
         limit: QuestLimit::Times(3), same_day: &[], givers: &[2089], receivers: &[2089],
         sp_exp: 0, gold: 0, also: &[(3798, 0)], returns: &[],
         visits: &[
@@ -121,7 +121,7 @@ const MORE: &[More] = &[
             monsters: &[(3803, 500)], collection: None,
             packages: &[], exp: 8156000, sp: 0, item_reward: None,
         },
-        talk: "QNO_KT_SOLDIER_WE1_1", lines: Lines { offer: 0, again: 2, accepted: 3, refused: 4, progress: 5, full: 5 },
+        talk: "QNO_KT_SOLDIER_WE1_1", lines: Lines { offer: 2, again: 2, accepted: 3, refused: 4, progress: 5, full: 5 },
         limit: QuestLimit::Times(3), same_day: &[], givers: &[2092], receivers: &[2092],
         sp_exp: 0, gold: 0, also: &[(3805, 0)], returns: &[],
         visits: &[
@@ -135,7 +135,7 @@ const MORE: &[More] = &[
             monsters: &[(3806, 100)], collection: Some(CollectionDefinition { items: &[3744], sources: &[(3806, 100), (3808, 100)] }),
             packages: &[], exp: 8731000, sp: 0, item_reward: None,
         },
-        talk: "QNO_KT_POTION_2", lines: Lines { offer: 1, again: 2, accepted: 3, refused: 4, progress: 5, full: 5 },
+        talk: "QNO_KT_POTION_2", lines: Lines { offer: 2, again: 2, accepted: 3, refused: 4, progress: 5, full: 5 },
         limit: QuestLimit::Times(3), same_day: &[], givers: &[2074], receivers: &[2074],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
@@ -149,7 +149,7 @@ const MORE: &[More] = &[
             monsters: &[(3807, 250)], collection: Some(CollectionDefinition { items: &[3745], sources: &[(3807, 100), (3809, 100)] }),
             packages: &[], exp: 9231000, sp: 0, item_reward: None,
         },
-        talk: "QNO_KT_HORSE_1", lines: Lines { offer: 1, again: 7, accepted: 2, refused: 3, progress: 4, full: 4 },
+        talk: "QNO_KT_HORSE_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Times(3), same_day: &[], givers: &[2076], receivers: &[2076],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[

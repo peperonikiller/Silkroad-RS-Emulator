@@ -44,8 +44,9 @@ SPEECHES = {
     '291': dict(turn=8, ready=10),
     '295 297': dict(full=5, turn=6, ready=7),
     '296': dict(accepted=4, refused=5, progress=6, turn=7, ready=8),
-    '38 44 45': REPEATED,
-    '46': dict(again=7),
+    # 38 and 44 have no speech 01. The offer of 45 has two pages, and the second one names the task.
+    '38 44 45': dict(REPEATED, offer=2),
+    '46': {},
     '90 123': dict(full=5, turn=6, ready=7),
     '124': {},
     '125 126 135': AGAIN_LAST,
@@ -426,6 +427,7 @@ def quest(data, i, lines, previous, bands, daily):
         """0 stands for a speech without English text."""
         return number if number and f'SN_TALK_{talk}_{number:02}' in data.texts else 0
     said = {name: line(number) for name, number in lines.items()}
+    require(said['offer'] and said['again'] and said['turn'], (code, 'no text for the offer or the reward'))
     require(said['ready'] or said['progress'] or i in (416,), (code, 'no text to go by'))
     yield '    More {'
     yield '        rule: HuntDefinition {'
