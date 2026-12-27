@@ -127,6 +127,14 @@ impl Position {
     }
 
     /// The squared distance on the ground. Infinite between copies of a map.
+    /// Like `distance_to`, but to a point of something large that stands at `other`.
+    pub(crate) fn distance_on_map(&self, other: &Position, point: GlobalLocation) -> f32 {
+        if self.copy_number() != other.copy_number() {
+            return f32::INFINITY;
+        }
+        self.location.to_location().0.distance2(point.0)
+    }
+
     pub fn distance_to(&self, other: &Position) -> f32 {
         if self.copy_number() != other.copy_number() {
             return f32::INFINITY;

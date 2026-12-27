@@ -60,6 +60,11 @@ impl Contests {
         of(self).opposes(&of(other))
     }
 
+    /// Whether both are on the same side of a contest of this kind.
+    pub(crate) fn shares_side(&self, kind: ContestKind, other: &Self) -> bool {
+        self.0.iter().any(|side| side.kind == kind && other.0.contains(side))
+    }
+
     pub(crate) fn opposes(&self, other: &Self) -> bool {
         self.0
             .iter()

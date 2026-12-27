@@ -283,7 +283,8 @@ pub(crate) fn apply_goal(
                     + crate::game::training::reach(status, skill) + 15.0
                     + fighters.structure(args.target).map_or(0.0, |structure| structure.bulk());
                 let range_squared = range.pow(2);
-                let range_to_target = position.distance_to(target_pos);
+                let aim = fighters.aim(args.target, position, target_pos);
+                let range_to_target = position.distance_on_map(target_pos, aim);
                 if range_to_target.is_infinite() {
                     // It is in another copy of the map.
                     if let Some(client) = client {
@@ -313,7 +314,7 @@ pub(crate) fn apply_goal(
                     let destination = if range_to_target <= range_squared || (stroll.is_some() && !can_reach) {
                         target_pos.location()
                     } else {
-                        position.location().point_in_line_with_range(target_pos.location(), approach_range)
+                        position.location().point_in_line_with_range(aim, approach_range)
                     };
                     let new_target_position = if let Some(stroll) = stroll {
                         let allowed = |point| stroll.in_pursuit_area(point);

@@ -552,7 +552,8 @@ pub(crate) fn action(
                         + crate::game::training::reach(attacker_status, skill) + 20.0
                         + fighters.structure(target).map_or(0.0, |structure| structure.bulk());
                 let monster_combat = monster || target_monster;
-                if position.distance_to(target_pos) > range * range
+                let aim = fighters.aim(target, position, target_pos);
+                if position.distance_on_map(target_pos, aim) > range * range
                     || (monster_combat
                         && (is_town(position.location().region()) || is_town(target_pos.location().region())))
                 {

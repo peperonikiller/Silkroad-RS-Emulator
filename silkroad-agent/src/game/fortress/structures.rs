@@ -11,7 +11,7 @@ use crate::game::contest::{ContestKind, Contests, CONTESTS_OPEN};
 use bevy::prelude::*;
 use cgmath::Vector3;
 use silkroad_data::skilldata::RefSkillData;
-use silkroad_game_base::{Heading, LocalPosition};
+use silkroad_game_base::{GlobalLocation, Heading, LocalPosition};
 use silkroad_protocol::combat::PerformActionError;
 use silkroad_protocol::fortress::StructureRow;
 use silkroad_protocol::spawn::{STRUCTURE_DESTROYED, STRUCTURE_OPEN};
@@ -84,8 +84,12 @@ fn place(line: &str) -> Option<Place> {
 }
 
 impl Place {
+    pub(super) fn stand(&self) -> Position {
+        Position::new(self.at.to_global(), Heading(0.))
+    }
+
     fn door(&self) -> Option<Door> {
-        Some(Door { at: self.at.to_global(), yaw: self.yaw, bounds: self.bounds? })
+        Some(Door::new(self.at.to_global(), self.yaw, self.bounds?))
     }
 }
 
@@ -98,6 +102,8 @@ pub(crate) struct Structure {
     pub(crate) state: u16,
     pub(super) seal: Seal,
     pub(crate) heading: u16,
+    /// The body of a gate. The files have none for Constantinople.
+    door: Option<Door>,
 }
 
 impl Structure {
@@ -125,7 +131,17 @@ impl Structure {
     /// Towers and hearts are about 134 units wide, and the client stops at their
     /// foot. A swing has to reach them from there.
     pub(crate) fn bulk(&self) -> f32 {
-        if self.kind == Kind::Gate { 10. } else { 67. }
+        match (self.kind, &self.door) {
+            (Kind::Gate, Some(_)) => 0.,
+            (Kind::Gate, None) => 10.,
+            _ => 67.,
+        }
+    }
+
+    /// Where somebody at `from` hits it. A gate is wide, so its wings count.
+    /// `at` is the place of the structure.
+    pub(crate) fn aim(&self, from: &Position, at: &Position) -> GlobalLocation {
+        self.door.as_ref().map_or_else(|| at.location(), |door| door.nearest(from.location()))
     }
 
     /// Whether somebody may hit it now, and otherwise the text for them.
@@ -172,10 +188,11 @@ impl StructureBundle {
                 state: 0,
                 seal: if place.kind == Kind::Heart { Seal::Towers } else { Seal::Broken },
                 heading: place.heading,
+                door: place.door(),
             },
             entity: GameEntity { unique_id, ref_id: place.ref_id },
             health: Health::new(health),
-            position: Position::new(place.at.to_global(), Heading(0.)),
+            position: place.stand(),
             visibility: Visibility::with_radius(500.),
             agent: Agent::default(),
             queue: AgentStateQueue::default(),
@@ -184,6 +201,13 @@ impl StructureBundle {
             status: ActiveStatusEffects::default(),
         }
     }
+}
+
+/// Puts up one structure with the seal broken.
+#[cfg(test)]
+pub(crate) fn raise_for_test(world: &mut World, fortress: u32, id: u32, unique_id: u32) -> Entity {
+    let place = places(fortress).find(|place| place.id == id).unwrap();
+    world.spawn(StructureBundle::new(place, unique_id, 1_000)).id()
 }
 
 /// All structures of a fortress, whole and closed.
@@ -225,15 +249,11 @@ pub(super) fn doors(structures: Query<&Structure>, mut navmesh: ResMut<Navmesh>,
     let shut = |structure: &&Structure| {
         structure.kind == Kind::Gate && structure.state & (STRUCTURE_DESTROYED | STRUCTURE_OPEN) == 0
     };
-    let mut now: Vec<_> = structures.iter().filter(shut).map(|gate| (gate.fortress, gate.id)).collect();
-    now.sort_unstable();
-    let ids: Vec<_> = now.iter().map(|gate| gate.1).collect();
+    let mut now: Vec<_> = structures.iter().filter(shut).collect();
+    now.sort_unstable_by_key(|gate| gate.id);
+    let ids: Vec<_> = now.iter().map(|gate| gate.id).collect();
     if *closed != ids {
-        navmesh.close(
-            now.iter()
-                .filter_map(|&(fortress, id)| places(fortress).find(|place| place.id == id)?.door())
-                .collect(),
-        );
+        navmesh.close(now.iter().filter_map(|gate| gate.door.clone()).collect());
         *closed = ids;
     }
 }
@@ -242,7 +262,7 @@ pub(super) fn doors(structures: Query<&Structure>, mut navmesh: ResMut<Navmesh>,
 pub(super) fn gate_near(pulley: &Position, fortress: u32) -> Option<u32> {
     places(fortress)
         .filter(|place| place.kind == Kind::Gate)
-        .map(|place| (Position::new(place.at.to_global(), Heading(0.)).distance_to(pulley), place.id))
+        .map(|place| (place.stand().distance_to(pulley), place.id))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, id)| id)
 }

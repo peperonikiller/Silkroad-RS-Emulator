@@ -40,28 +40,69 @@ impl From<GlobalNavmesh> for Navmesh {
 
 /// A closed gate. The ground below it is open in the navmesh, and the client
 /// asks the gate itself (00D8A400).
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Door {
-    pub(crate) at: GlobalPosition,
-    pub(crate) yaw: f32,
+    at: GlobalPosition,
+    sin: f32,
+    cos: f32,
     /// The least x, the greatest x, the least z and the greatest z of the model.
-    pub(crate) bounds: [f32; 4],
+    bounds: [f32; 4],
+    /// Nothing of it is farther from its place.
+    reach: f32,
+}
+
+impl std::fmt::Debug for Door {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Door{:?}", self.bounds)
+    }
 }
 
 impl Door {
-    fn holds(&self, place: GlobalLocation) -> bool {
+    pub(crate) fn new(at: GlobalPosition, yaw: f32, bounds: [f32; 4]) -> Self {
+        let [left, right, back, front] = bounds;
+        let reach = left.abs().max(right.abs()).hypot(back.abs().max(front.abs()));
+        Self { at, sin: yaw.sin(), cos: yaw.cos(), bounds, reach }
+    }
+
+    /// The way back of `silkroad_navmesh::dungeon::placed`.
+    fn local(&self, place: GlobalLocation) -> (f32, f32) {
         let far = place.0 - self.at.to_location().0;
-        let (sin, cos) = self.yaw.sin_cos();
-        // The way back of `silkroad_navmesh::dungeon::placed`.
-        let (x, z) = (far.x * cos + far.y * sin, far.y * cos - far.x * sin);
+        (far.x * self.cos + far.y * self.sin, far.y * self.cos - far.x * self.sin)
+    }
+
+    fn holds(&self, place: GlobalLocation) -> bool {
+        let (x, z) = self.local(place);
         let [left, right, back, front] = self.bounds;
         (left..=right).contains(&x) && (back..=front).contains(&z)
+    }
+
+    /// The point of the gate that is closest to this place.
+    pub(crate) fn nearest(&self, place: GlobalLocation) -> GlobalLocation {
+        let (x, z) = self.local(place);
+        let [left, right, back, front] = self.bounds;
+        let (x, z) = (x.clamp(left, right), z.clamp(back, front));
+        let centre = self.at.to_location().0;
+        GlobalLocation(cgmath::Vector2::new(
+            centre.x + x * self.cos - z * self.sin,
+            centre.y + x * self.sin + z * self.cos,
+        ))
+    }
+
+    /// Almost every way on the map is far from every gate.
+    fn is_far_from(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
+        let (way, there) = (to.0 - from.0, self.at.to_location().0 - from.0);
+        let length = way.magnitude2();
+        let part = if length > 0. { (way.dot(there) / length).clamp(0., 1.) } else { 0. };
+        (there - way * part).magnitude2() > self.reach * self.reach
     }
 
     /// Whoever stands in it can leave, as on the client (00D8A488).
     fn stops(&self, from: &Spot, to: GlobalLocation) -> bool {
         // Closer than half of the thinnest gate.
         const STEP: f32 = 3.;
+        if self.is_far_from(from.location, to) {
+            return false;
+        }
         let near = |y: f32| (y - self.at.0.y).abs() <= silkroad_navmesh::collision::OBJECT_VERTICAL_TOLERANCE;
         let way = to.0 - from.location.0;
         let steps = (way.magnitude() / STEP).ceil().max(1.);

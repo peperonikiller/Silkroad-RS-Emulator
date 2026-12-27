@@ -78,6 +78,12 @@ fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>, conte
     }
 }
 
+/// Defenders and allied attackers of one fortress are on one side. Neither free
+/// PvP nor another fight sets them against each other there.
+fn comrades(contests: [Option<&Contests>; 2]) -> bool {
+    matches!(contests, [Some(a), Some(b)] if a.shares_side(ContestKind::Fortress, b))
+}
+
 fn set_opponents(source: &mut Option<Fighter>, target: &mut Option<Fighter>, contests: [Option<&Contests>; 2]) {
     // A guild war or a job does not make opponents of team mates in an arena.
     let arena = [&*source, &*target].into_iter().flatten().any(|fighter| fighter.contestant);
@@ -118,6 +124,11 @@ impl Fighters<'_, '_> {
         self.structures.get(entity).ok()
     }
 
+    /// The point of the target that a swing from here meets.
+    pub(crate) fn aim(&self, target: Entity, from: &Position, at: &Position) -> silkroad_game_base::GlobalLocation {
+        self.structure(target).map_or_else(|| at.location(), |structure| structure.aim(from, at))
+    }
+
     pub(crate) fn is_player(&self, entity: Entity) -> bool {
         self.players.contains(entity)
     }
@@ -144,8 +155,12 @@ impl Fighters<'_, '_> {
         if let Ok(cart) = self.carts.get(target) {
             return may_raid(self.get(source), target, cart, [source, cart.owner].map(|player| self.contests.get(player).ok()));
         }
+        let contests = [source, target].map(|player| self.contests.get(player).ok());
+        if comrades(contests) {
+            return false;
+        }
         let (mut attacker, mut victim) = (self.get(source), self.get(target));
-        set_opponents(&mut attacker, &mut victim, [source, target].map(|player| self.contests.get(player).ok()));
+        set_opponents(&mut attacker, &mut victim, contests);
         // Pets, NPCs and everything else that is no monster cannot be hurt by players.
         (attacker.is_none() || victim.is_some() || self.monsters.contains(target))
             && hostile_action_allowed(attacker, victim)
@@ -198,6 +213,7 @@ pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, position
     match (get(source), get(target)) {
         // Pets, NPCs and structures are neither.
         (Some((Some(_), ..)), Some((None, false, _))) => false,
+        (Some((.., a)), Some((.., b))) if comrades([a, b]) => false,
         (Some((mut source, _, a)), Some((mut target, _, b))) => {
             set_opponents(&mut source, &mut target, [a, b]);
             hostile_action_allowed(source, target)

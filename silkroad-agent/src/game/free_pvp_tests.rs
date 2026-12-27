@@ -958,3 +958,43 @@ fn a_pet_never_hurts_a_player_even_between_teams() {
     assert_eq!(bite(monster, Companion(77)), 70);
     assert_eq!(bite(foe, Direct), 70, "the owner may");
 }
+
+#[test]
+fn a_blow_reaches_the_wing_of_a_gate() {
+    use crate::game::contest::ContestKind;
+    let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(10)]);
+    (skill.requires_target, skill.target, skill.range) = (true, TargetOption::ENEMY_MONSTER, 20);
+    (skill.timings.duration, skill.consumed_mp) = (0, 0);
+    let skill: &'static RefSkillData = Box::leak(Box::new(skill));
+    let at_the_gate = |ahead: f32| {
+        let mut app = arena();
+        app.add_systems(Update, (apply_goal, run_transitions).chain());
+        let gate = crate::game::fortress::structures::raise_for_test(app.world_mut(), 6, 141, 50);
+        let centre = *app.world().get::<Position>(gate).unwrap();
+        // The wings of this gate lie along z.
+        let place = GlobalPosition(centre.position().0 + cgmath::Vector3::new(ahead, 0., 65.));
+        let (attacker, _peer) = player(&mut app, 1, 0, Position::new(place, Heading(0.)));
+        let mut contests = Contests::default();
+        contests.join(Side { kind: ContestKind::Fortress, id: 6, side: 9 });
+        put(&mut app, attacker, contests);
+        app.world_mut().get_mut::<GoalTracker>(attacker.0).unwrap().switch_goal(AgentGoal::attacking_with(gate, skill));
+        step(&mut app, 10);
+        (app, attacker.0, gate, place)
+    };
+    let (mut app, attacker, gate, _) = at_the_gate(40.);
+    assert!(app.world().entity(attacker).contains::<PerformingSkill>());
+    // Without a client the swing needs no weapon.
+    app.world_mut().entity_mut(attacker).remove::<Client>();
+    let mut swing = Schedule::default();
+    swing.add_systems(action);
+    swing.run(app.world_mut());
+    let hits: Vec<_> = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain().collect();
+    assert_eq!(hits.iter().map(|hit| hit.target.0).collect::<Vec<_>>(), [gate]);
+
+    // From farther away the attacker walks straight to the wing, not to the centre.
+    let (app, attacker, _, place) = at_the_gate(150.);
+    let Some(Moving { parameter: MovementTarget::Location(goal), .. }) = app.world().get::<Moving>(attacker) else {
+        panic!("not on the way")
+    };
+    assert!((goal.0.z - place.0.z).abs() < 1. && goal.0.x < place.0.x - 50., "{:?} from {:?}", goal.0, place.0);
+}
