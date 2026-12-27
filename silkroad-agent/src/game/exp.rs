@@ -334,6 +334,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn living_level_up_refills_both_bars_and_publishes_the_actual_gain() {
+        let mut app = App::new();
+        app.add_message::<LevelUpEvent>().add_systems(Update, reset_health_mana_on_level);
+        let stats = StatPoints::new(Player::for_test("hero").character.stats, 0);
+        let id = app.world_mut().spawn((stats, Health::new(7), Mana::with_max(9))).id();
+        let target = EntityReference(id, GameEntity { unique_id: 1, ref_id: 1 });
+        for level in [2, 3] {
+            app.world_mut().write_message(LevelUpEvent { target, level });
+        }
+        app.update();
+        let h = app.world().get::<Health>(id).unwrap();
+        let m = app.world().get::<Mana>(id).unwrap();
+        assert!(h.max_health > 7 && m.max_mana > 9);
+        assert_eq!((h.current_health, m.current_mana), (h.max_health, m.max_mana));
+        assert_eq!(h.change, Some(h.max_health as i32 - 7));
+        assert_eq!(m.change, Some(m.max_mana as i32 - 9));
+    }
+
+    #[test]
     fn beginner_mark_expires_on_live_level_up_even_when_dead() {
         let mut app = App::new();
         app.add_message::<LevelUpEvent>().add_systems(Update, reset_health_mana_on_level);
@@ -347,6 +366,7 @@ pub(crate) mod tests {
             app.world_mut().write_message(LevelUpEvent { target, level });
             app.update();
             assert_eq!(app.world().get::<Player>(id).unwrap().character.beginner_mark, expected);
+            assert!(app.world().get::<Health>(id).unwrap().is_dead());
         }
     }
 

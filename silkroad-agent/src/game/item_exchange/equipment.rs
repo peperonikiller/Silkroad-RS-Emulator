@@ -107,7 +107,7 @@ fn convert(
     item.set_magic(&carried_options(old.magic_options(), old.reference, new));
     // Another kind can have another maximum. The damage stays.
     let worn = old.max_durability().saturating_sub(old.durability());
-    let left = item.max_durability().saturating_sub(worn).max(u32::from(old.durability() > 0));
+    let left = if old.durability() == 0 { 0 } else { item.max_durability().saturating_sub(worn).max(1) };
     item.type_data = ItemTypeData::Equipment { upgrade_level, durability: durability.map(|_| left) };
     bag.remove_from_slot(slot).ok_or(Error::Unusable)?;
     bag.put_item_at(slot, item).map_err(|_| Error::Unusable)?;
