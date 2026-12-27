@@ -618,8 +618,12 @@ fn hide_disabled(states: &mut States, systems: &crate::config::SystemsConfig) {
     }
 }
 
+/// "Guild name must consist of 2~12 English letters." The window for a guild war takes no other
+/// length either (00C3C274). Guilds with a longer name from before keep it.
+const NAME_LENGTH: std::ops::RangeInclusive<usize> = 2..=12;
+
 pub(crate) fn valid_name(name: &str) -> bool {
-    (3..=16).contains(&name.len())
+    NAME_LENGTH.contains(&name.len())
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -961,8 +965,8 @@ pub(super) fn handle(
             Some((0x4c06, "Please wait and try again."))
         } else if gold.amount() < FEE {
             Some((0x4c0c, "You need 500,000 gold."))
-        } else if !(3..=16).contains(&req.name.len()) {
-            Some((0x4c18, "Use 3-16 characters."))
+        } else if !NAME_LENGTH.contains(&req.name.len()) {
+            Some((0x4c18, "Use 2-12 characters."))
         } else if !valid_name(&req.name) {
             Some((0x4c19, "Invalid guild name."))
         } else if q.active.as_ref().is_some_and(|job| job.0 == actor)

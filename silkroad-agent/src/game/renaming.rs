@@ -97,11 +97,10 @@ impl Kind {
     }
 
     fn accepts(self, name: &str) -> bool {
-        NAME_LIMITS.contains(&name.len())
-            && match self {
-                Kind::Character | Kind::Alias => names::check_new_name(name).is_ok(),
-                Kind::Guild => guild::valid_name(name),
-            }
+        match self {
+            Kind::Character | Kind::Alias => NAME_LIMITS.contains(&name.len()) && names::check_new_name(name).is_ok(),
+            Kind::Guild => guild::valid_name(name),
+        }
     }
 
     fn permit(self, bag: &PlayerInventory) -> Option<Spend> {
