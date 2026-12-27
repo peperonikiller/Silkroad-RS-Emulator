@@ -149,7 +149,8 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     let ActionTarget::Area(point) = target else { return None };
     let region = silkroad_definitions::Region::new(point.region);
     let here = pos.location().region();
-    let within = |value: &i32| region.is_dungeon() || (0..1920).contains(value);
+    // The next region may be meant, see `Ground` in the movement messages.
+    let within = |value: &i32| region.is_dungeon() || (-1920..3840).contains(value);
     if !within(&point.x) || !within(&point.z) || (region.is_dungeon() || here.is_dungeon()) && region != here {
         return None;
     }

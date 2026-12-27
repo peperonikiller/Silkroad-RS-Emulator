@@ -316,7 +316,10 @@ fn ghost_walk_dash_reaches_caster_and_observer_without_a_position_snap() {
         let from = LocalLocation(region, cgmath::Vector2::new(x as f32, z as f32)).to_global();
         let start = Position::new(from.with_y(nav.walkable_height(from)?), Heading(90.));
         let point = SkillPoint { region: region.id(), x: x + 300, y: 0, z };
-        blink_destination(&start, &ActionTarget::Area(point), 250, &nav)?;
+        let end = blink_destination(&start, &ActionTarget::Area(point), 250, &nav)?;
+        // The same place, counted from the region to the west.
+        let beside = SkillPoint { region: region.id() - 1, x: point.x + 1920, ..point };
+        assert_eq!(blink_destination(&start, &ActionTarget::Area(beside), 250, &nav).unwrap().0, end.0);
         Some((start, point))
     }).unwrap();
     let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());

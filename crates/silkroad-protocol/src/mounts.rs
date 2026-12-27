@@ -200,8 +200,8 @@ impl CompanionRequest {
             MovementTarget::Direction { unknown: 0..=1, .. }
             | MovementTarget::TargetLocation {
                 region: 0..=0x7fff,
-                x: 0..=1920,
-                z: 0..=1920,
+                x: -1920..=3840,
+                z: -1920..=3840,
                 ..
             }
             | MovementTarget::TargetLocation { region: 0x8000.., .. } => Some(target),
@@ -373,7 +373,12 @@ mod tests {
                 ..
             })
         ));
-        req.payload[2] |= 128;
+        // Over the border of the region the client names, but not further than the next one.
+        req.payload = vec![1, 0x5c, 0x61, 0xe2, 255, 0xf6, 255, 32, 0];
+        assert!(matches!(req.movement(), Some(MovementTarget::TargetLocation { region: 0x615c, x: -30, y: -10, z: 32 })));
+        req.payload = vec![1, 0x5c, 0x61, 0, 0x80, 0xf6, 255, 32, 0];
+        assert!(req.movement().is_none());
+        req.payload = vec![1, 0x5c, 0xe1, 0x20, 3, 0xf6, 255, 32, 0];
         assert!(req.movement().is_none());
         req.payload = vec![1, 1, 0x80, 0x20, 3, 0, 0, 0xf6, 255, 255, 255, 0xe0, 255, 255, 255];
         assert!(matches!(

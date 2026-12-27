@@ -12,8 +12,9 @@ pub enum MovementType {
 }
 
 /// A place in whole units, as 1.696 writes it in 7021, B021 and spawn data (00D87AB0, 009D48B0).
-/// A field region has two bytes for each axis. A dungeon, with bit 15 in its region, counts from
-/// its middle and has a signed value of four bytes.
+/// A field region has two bytes for each axis. They are signed: on a floor that reaches over the
+/// border of its region the client keeps naming that region, with a place before 0 or behind 1920.
+/// A dungeon, with bit 15 in its region, counts from its middle and has four bytes, signed too.
 #[derive(Copy, Clone, Debug)]
 struct Ground {
     region: u16,
@@ -40,9 +41,10 @@ impl Serialize for Ground {
             self.y.write_to(writer, ctx)?;
             self.z.write_to(writer, ctx)
         } else {
-            (self.x.clamp(0, u16::MAX.into()) as u16).write_to(writer, ctx)?;
-            (self.y.clamp(i16::MIN.into(), i16::MAX.into()) as i16).write_to(writer, ctx)?;
-            (self.z.clamp(0, u16::MAX.into()) as u16).write_to(writer, ctx)
+            for axis in [self.x, self.y, self.z] {
+                (axis.clamp(i16::MIN.into(), i16::MAX.into()) as i16).write_to(writer, ctx)?;
+            }
+            Ok(())
         }
     }
 }
@@ -57,9 +59,9 @@ impl Deserialize for Ground {
             (i32::read_from(reader, ctx)?, i32::read_from(reader, ctx)?, i32::read_from(reader, ctx)?)
         } else {
             (
-                u16::read_from(reader, ctx)?.into(),
                 i16::read_from(reader, ctx)?.into(),
-                u16::read_from(reader, ctx)?.into(),
+                i16::read_from(reader, ctx)?.into(),
+                i16::read_from(reader, ctx)?.into(),
             )
         };
         Ok(Self { region, x, y, z })
@@ -436,6 +438,11 @@ fn round_trip<T: Serialize + Deserialize + ByteSize + std::fmt::Debug>(value: T)
 fn field_regions_keep_their_short_coordinates() {
     let walk = PlayerMovementRequest { kind: MovementTarget::targetlocation(25000, 1090, -32, 1369) };
     assert_eq!(round_trip(walk), [1, 0xA8, 0x61, 0x42, 0x04, 0xE0, 0xFF, 0x59, 0x05]);
+    // From the official client in the shipwreck. It stood 13 units east of the border and kept its region.
+    let over = [1, 0xF3, 0x72, 0xE2, 0xFF, 0xF6, 0xFC, 0xC3, 0x03];
+    let read = PlayerMovementRequest::read_from(&mut &over[..], &SerdeContext::default()).unwrap();
+    assert!(matches!(read.kind, MovementTarget::TargetLocation { region: 29427, x: -30, y: -778, z: 963 }), "{read:?}");
+    assert_eq!(round_trip(read), over);
     let turn = PlayerMovementRequest { kind: MovementTarget::direction(1, 0x1234) };
     assert_eq!(round_trip(turn), [0, 1, 0x34, 0x12]);
     let answer = PlayerMovementResponse::new(

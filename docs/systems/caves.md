@@ -80,7 +80,7 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 
 | ID | Direction | In a field region | In a dungeon | Evidence |
 | --- | --- | --- | --- | --- |
-| `7021`, `70C5` | client | u8 1, u16 region, u16 x, i16 y, u16 z | u8 1, u16 region, i32 x, i32 y, i32 z | read |
+| `7021`, `70C5` | client | u8 1, u16 region, i16 x, i16 y, i16 z | u8 1, u16 region, i32 x, i32 y, i32 z | read, the signs of x and z seen in the field |
 | `B021` destination | server | u8 1, u16 region, u16 x, i16 y, u16 z | u8 1, u16 region, i32 x, i32 y, i32 z | read |
 | `B021` source | server | u8 1, u16 region, u16 x, f32 y, u16 z | u8 1, u16 region, i32 x, f32 y, i32 z | read |
 | Spawn data, moving | server | u8 1, u8 pace, u16 region, three of 2 bytes | u8 1, u8 pace, u16 region, three of i32 | read |

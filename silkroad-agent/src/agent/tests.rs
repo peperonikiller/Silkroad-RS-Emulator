@@ -537,6 +537,14 @@ fn the_platform_at_the_jangan_ferry_has_a_rim_steps_and_a_tower() {
     assert!((tower.0 - 5018.5).hypot(tower.1 - 1140.5) < 1., "the client stands at 5018,1140, the server at {tower:?}");
 }
 
+/// In the shipwreck the floor goes on behind the border of a map square.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn the_floor_of_the_wreck_goes_on_behind_a_map_square() {
+    let stop = run_on_client_data((20744., 4358.), (20728., 4358.));
+    assert!(stop.0 < 20730., "the server stops at {stop:?}");
+}
+
 /// The foot of these stairs is a wall in the data. Both clients stayed at x 6496.
 #[test]
 #[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
