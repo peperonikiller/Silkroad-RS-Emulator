@@ -204,13 +204,15 @@ impl Plugin for WorldPlugin {
             crate::game::fortress::catalog::load(&media_pk2).expect("Should be able to load fortress regions");
         }
         let gates = WorldData::return_gates().map(|(_, building, tax)| (building.common.ref_id, tax));
-        register_teleport_gate_refs(gates.chain(crate::game::instance::buildings().map(|id| (id, false))).collect());
+        let own = crate::game::instance::buildings().chain(crate::game::egypt_temple::buildings());
+        register_teleport_gate_refs(gates.chain(own.map(|id| (id, false))).collect());
 
         let systems = &app.world().resource::<GameConfig>().systems;
         if !systems.pharaoh_tomb {
             // Without its monsters the quests of the tomb are not offered.
             npcs.retain(|spawn| !crate::game::instance::in_tomb(spawn.region.into()));
         }
+        crate::game::egypt_temple::place_haroeris(app.world().resource::<GameConfig>(), &mut npcs, &navmesh);
         if !systems.forgotten_world {
             npcs.retain(|spawn| !crate::game::instance::in_forgotten(spawn.region.into()));
         }
@@ -218,6 +220,9 @@ impl Plugin for WorldPlugin {
         let mut starter_quests = StarterQuests::from_world(&npcs, &navmesh, job_quests);
         if !systems.test_arena {
             starter_quests.close_test_arena();
+        }
+        if !crate::game::egypt_temple::enabled(app.world().resource::<GameConfig>()) {
+            starter_quests.close_temple();
         }
         let navmesh = Navmesh::from(navmesh);
         npcs.retain(|spawn| !effective_disabled_regions.contains(&spawn.region));

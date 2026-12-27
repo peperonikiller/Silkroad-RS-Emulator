@@ -154,7 +154,8 @@ pub(crate) fn settle(position: Position, race: Race, saved: Option<u16>, navmesh
     if !place.region().is_dungeon() {
         return position;
     }
-    if ways_in(navmesh).contains_key(&place.region()) {
+    // The shrines of the temple send away whoever may not be there.
+    if super::egypt_temple::with_shrines(ways_in(navmesh), navmesh).contains_key(&place.region()) {
         if let Some(floor) = navmesh.dungeon_floor(place) {
             return Position::new(place.to_location().with_y(floor), position.rotation());
         }

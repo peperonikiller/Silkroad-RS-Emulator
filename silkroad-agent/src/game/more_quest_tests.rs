@@ -118,13 +118,14 @@ impl Game {
             .add_message::<PlayerInputEvent<MentorPageRequest>>()
             .add_message::<PlayerInputEvent<FriendCommand>>()
             .add_message::<EntityDeath>()
+            .add_message::<crate::game::egypt_temple::TempleKill>()
             .add_message::<SpawnDrop>()
             .add_message::<QuestPickup>()
             .add_message::<LevelUpEvent>()
             .add_message::<ClientDisconnectedEvent>()
             .add_systems(
                 Update,
-                (apply_writes, open_dialogue, select_dialogue, abandon, pickup, credit_kills, credit_deeds).chain(),
+                (apply_writes, open_dialogue, select_dialogue, abandon, pickup, credit_kills, credit_deeds, credit_temple_kills).chain(),
             );
         berserk::register(&mut app);
         let player = app.world_mut().spawn_empty().id();
@@ -426,6 +427,17 @@ impl Game {
                     self.app.world_mut().resource_mut::<crate::game::academy::Academies>().found_for_test(id);
                     self.app.update();
                 },
+                more::Deed::TemplePlayers => {
+                    let player = self.player;
+                    for _ in 0..19 {
+                        self.app.world_mut().write_message(crate::game::egypt_temple::TempleKill(player));
+                        self.app.update();
+                        self.answer(false);
+                    }
+                    assert_eq!(self.state(id), Some(QuestState::Hunting), "{id}");
+                    self.app.world_mut().write_message(crate::game::egypt_temple::TempleKill(player));
+                    self.app.update();
+                },
                 more::Deed::Holding(item) => {
                     let missing = definition.monsters[0].1 - self.held(item).min(definition.monsters[0].1);
                     if missing > 0 {
@@ -681,7 +693,7 @@ fn a_daily_quest_counts_in_every_town_until_midnight() {
 
 #[test]
 fn giving_up_takes_every_item_back() {
-    let rules = [133, 273, 285, 264, 833, 815, 1528, 274, 719, 134];
+    let rules = [133, 273, 285, 264, 833, 815, 1528, 274, 719, 134, 552];
     let mut game = game(&rules);
     for id in rules {
         // Right after the start, and in the middle of an errand.
@@ -917,8 +929,12 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
     let media = open("SILKROAD_MEDIA_PK2");
     WorldData::load_data_from(&media).unwrap();
     crate::game::caves::load(&media).unwrap();
-    let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+    let mut npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
+    // Haroeris only stands where the configuration puts it.
+    let mut settings = GameConfig::default();
+    settings.egypt_temple.haroeris_place = Some([8240., 102., 37.]);
+    crate::game::egypt_temple::place_haroeris(&settings, &mut npcs, &mesh);
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
     let ids: Vec<_> = rules.0.iter().filter(|quest| quest.can_offer(LEVEL)).map(StarterQuest::id).collect();
     for rule in more::rules() {
@@ -932,6 +948,7 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
         let monster = WorldData::characters().find_id(id).unwrap();
         let stands = |spawn: &&NpcPosition| {
             crate::world::spawning::is_nest(spawn, monster) || crate::game::instance::is_god(spawn, monster)
+                || crate::game::egypt_temple::in_shrine(spawn.region.into())
                 || crate::game::instance::is_ruler(spawn, monster)
         };
         npcs.positions_of(id).filter(stands).any(|spawn| {
@@ -1350,4 +1367,23 @@ fn everybody_on_the_way_to_the_key_can_be_reached_on_foot() {
     for id in [5904, 5907, 5908, 41292, 24179, 24180, 3868, 3869, 3872, 3873].into_iter().chain(5872..=5878) {
         assert!(spots(id).into_iter().any(|spot| wander(&ground, spot, 20., joined).1), "{id}");
     }
+}
+
+#[test]
+fn points_for_a_union_are_part_of_the_turn_in() {
+    use silkroad_agent_persistence::TemplePoints;
+    let game = game(&[552, 613, 623, 639]);
+    let points = |id| game.rule(id).terms(false, None).temple;
+    assert_eq!(points(552), None);
+    assert_eq!(points(613), Some(TemplePoints { shrine_group: 0, union: 1, amount: 100 }));
+    assert_eq!(points(623), Some(TemplePoints { shrine_group: 0, union: 2, amount: 500 }));
+    assert_eq!(points(639), Some(TemplePoints { shrine_group: 1, union: 2, amount: 1000 }));
+}
+
+#[test]
+fn the_quests_of_the_shrines_close_with_the_temple() {
+    let mut game = game(&[552, 613, 641, 605]);
+    game.app.world_mut().resource_mut::<StarterQuests>().close_temple();
+    let offered = game.app.world().resource::<StarterQuests>().offered(LEVEL);
+    assert_eq!(offered, BTreeSet::from([605]));
 }

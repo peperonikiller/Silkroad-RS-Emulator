@@ -501,9 +501,16 @@ pub(super) fn raise(
 }
 
 /// 705A from the window of the gate. The members come by the recall pillar inside.
-pub(super) fn enter(mut requests: MessageReader<PlayerInputEvent<GateTravel>>, mut door: Door) {
+pub(super) fn enter(
+    mut requests: MessageReader<PlayerInputEvent<GateTravel>>, mut door: Door,
+    temple: crate::game::egypt_temple::Entrance, lookup: Res<crate::world::EntityLookup>,
+) {
     for request in requests.read() {
         let GateTravelTarget::Instance(_) = request.input.target else { continue };
+        // The gates of the shrines send the same request.
+        if temple.claims(&request.input, &lookup) {
+            continue;
+        }
         let Ok(row) = door.players.get(request.player) else { continue };
         if row.recovering {
             continue;

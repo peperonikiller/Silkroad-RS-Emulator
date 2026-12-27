@@ -382,14 +382,16 @@ impl UniqueTimers {
             return timers;
         }
         let mut groups = BTreeMap::<u32, UniqueSpawn>::new();
-        for line in include_str!("../../data/world-uniques-1696.tsv").lines() {
+        let temple = super::egypt_temple::enabled(config);
+        let haroeris = config.egypt_temple.haroeris_row().filter(|_| temple);
+        for line in include_str!("../../data/world-uniques-1696.tsv").lines().chain(haroeris.as_deref()) {
             let row: Vec<_> = line.split('\t').collect();
             let id = row[0].parse().unwrap();
             let region = silkroad_definitions::Region::new(row[1].parse().unwrap());
             let eligible = WorldData::characters()
                 .find_id(id)
                 .is_some_and(|entry| entry.common.service && has_timer(entry.rarity.kind()));
-            if !eligible || is_town(region) || config.disabled_regions.contains(&region.id()) {
+            if !eligible || is_town(region) || !temple && super::egypt_temple::in_shrine(region) || config.disabled_regions.contains(&region.id()) {
                 continue;
             }
             let local = LocalPosition(
@@ -554,11 +556,12 @@ fn a_boss_returns_only_when_its_time_is_over() {
 /// The places of the bosses are on loaded floors that players can walk to.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
-fn the_generals_of_the_tomb_and_apis_have_a_floor() {
+fn the_generals_of_the_tomb_apis_and_the_gods_of_the_shrines_have_a_floor() {
     let open = |name| pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os(name).unwrap(), "169841").unwrap();
     WorldData::load_data_from(&open("SILKROAD_MEDIA_PK2")).unwrap();
-    // The gate of the Tomb of Qin-Shi in the field, for the way in.
-    let field = [19017, WorldData::teleports()[&55].spawn_region.id()];
+    // The gates of the Tomb of Qin-Shi and of the temple in the field, for the way in.
+    let gate = |id: u16| WorldData::teleports()[&id].spawn_region.id();
+    let field = [19017, gate(55), gate(171), gate(172)];
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |region| {
         region.is_dungeon() || field.contains(&region.id())
     })
@@ -566,15 +569,25 @@ fn the_generals_of_the_tomb_and_apis_have_a_floor() {
     let navmesh = Navmesh::from(mesh);
     let mut config = GameConfig::default();
     config.unique_spawns_enabled = true;
+    config.systems.egypt_temple = false;
+    let gods = [32767, 32768, 32769, 32770, 26683];
+    let shrines = |timers: &UniqueTimers| timers.0.iter().filter(|unique| gods.contains(&unique.reference)).count();
+    assert_eq!(shrines(&UniqueTimers::new(&config, &navmesh)), 0, "the temple is off");
+    config.systems.egypt_temple = true;
     let timers = UniqueTimers::new(&config, &navmesh);
-    let ways = super::caves::ways_in(&navmesh);
-    for id in (14825..=14832).chain([32751]) {
+    assert!(timers.0.iter().all(|unique| unique.reference != 26681), "Haroeris has no place");
+    let ways = super::egypt_temple::with_shrines(super::caves::ways_in(&navmesh), &navmesh);
+    for id in (14825..=14832).chain([32751]).chain(gods) {
         let rarity = WorldData::characters().find_id(id).unwrap().rarity;
-        assert_eq!(rarity, EntityRarityType::Unique2);
+        assert!(has_timer(rarity.kind()), "{id}");
         let boss = timers.0.iter().find(|unique| unique.reference == id).unwrap_or_else(|| panic!("{id} has no place"));
         assert_eq!(boss.places.len(), 1);
         let place = boss.places[0];
-        let expected = if id == 32751 { 10_800..=21_600 } else { 1800..=3600 };
+        let expected = match id {
+            32751 => 10_800..=21_600,
+            _ if gods.contains(&id) => 10_800..=10_800,
+            _ => 1800..=3600,
+        };
         assert_eq!(boss.interval, expected);
         assert!(boss.timer.duration().as_secs() >= *expected.start());
         if place.region().is_dungeon() {

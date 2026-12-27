@@ -125,6 +125,7 @@ pub(crate) fn player_update_target(
         Has<super::companions::raid::Cart>,
         Option<&GameEntity>,
         Has<crate::game::fortress::structures::Structure>,
+        Option<&crate::game::egypt_temple::Board>,
         Option<&crate::game::instance::HoleGate>,
     )>,
     fortresses: Option<Res<crate::game::fortress::Fortresses>>,
@@ -162,7 +163,7 @@ pub(crate) fn player_update_target(
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         // The answer for a hidden player is the same as for one that does not exist.
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id).filter(|&other| sight.can_see(entity, other)) {
-            if let Ok((target_pos, health, monster, npc, player, gate, cart, model, structure, hole)) = target_lookup.get(target_entity) {
+            if let Ok((target_pos, health, monster, npc, player, gate, cart, model, structure, board, hole)) = target_lookup.get(target_entity) {
                 let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
                 if distance >= MAX_TARGET_DISTANCE {
@@ -206,8 +207,11 @@ pub(crate) fn player_update_target(
                         gate.has_tax.then_some(0),
                     );
                     if model.is_some_and(|model| silkroad_protocol::world::TEMPLE_GATES.contains(&model.ref_id)) {
-                        // The players inside are not counted. The client shows the numbers from 30 on.
+                        // The client shows the numbers from 30 on.
                         reply = reply.with_gate_crowd(0, 0);
+                    }
+                    if let Some(board) = board {
+                        reply = board.complete(reply);
                     }
                     client.send(TargetEntityResponse::new(reply));
                     ClientWindows::dialogue_shown(&mut cmd, entity);

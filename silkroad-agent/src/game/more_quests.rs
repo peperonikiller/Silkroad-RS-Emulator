@@ -58,6 +58,8 @@ pub(super) enum Deed {
     FriendRequest,
     Dismantling,
     AcademyFounding,
+    /// Defeats players of the other union in the Egypt temple.
+    TemplePlayers,
     /// Having enough of an item that belongs to the player and is paid at the end.
     Holding(u32),
 }
@@ -86,9 +88,32 @@ pub(super) struct More {
 }
 
 include!("more_quests_data.rs");
+include!("egypt_temple_data.rs");
+
+/// What the quests of the temple have in common.
+const PLAIN: More = More {
+    rule: HuntDefinition {
+        id: 0, code: "", race: None, previous: &[], giver: 0, turn_in: 0, turn_in_line: 0, ready_line: 0,
+        monsters: &[], collection: None, packages: &[], exp: 0, sp: 0, item_reward: None,
+    },
+    talk: "",
+    lines: Lines { offer: 0, again: 0, accepted: 0, refused: 0, progress: 0, full: 0 },
+    limit: QuestLimit::Once,
+    same_day: &[],
+    givers: &[],
+    receivers: &[],
+    sp_exp: 0,
+    gold: 0,
+    also: &[],
+    visits: &[],
+    returns: &[],
+    job: None,
+    deed: None,
+    select: &[],
+};
 
 pub(super) fn rules() -> impl Iterator<Item = &'static HuntDefinition> {
-    MORE.iter().map(|more| &more.rule)
+    MORE.iter().chain(TEMPLE).map(|more| &more.rule)
 }
 
 /// The Guardrokies of Mount Roc. One lives on each of the seven peaks.
@@ -109,7 +134,16 @@ pub(crate) fn is_quarry(monster: u32) -> bool {
 }
 
 pub(super) fn find(id: u32) -> Option<&'static More> {
-    MORE.iter().find(|more| more.rule.id == id)
+    MORE.iter().chain(TEMPLE).find(|more| more.rule.id == id)
+}
+
+pub(super) fn of_temple(id: u32) -> bool {
+    TEMPLE.iter().any(|more| more.rule.id == id)
+}
+
+/// The union that a quest of the temple belongs to, as the client numbers them.
+pub(crate) fn temple_union(id: u32) -> Option<u8> {
+    find(id)?.job.as_ref().map(|job| job.side as u8)
 }
 
 impl More {
@@ -268,11 +302,33 @@ pub(crate) fn credit_deeds(
                     let counted = row.objective_counts.first().copied().unwrap_or(0);
                     held(inventory, item).min(needed.into()).saturating_sub(counted.into())
                 },
+                Deed::TemplePlayers => 0,
             };
             for _ in 0..steps {
                 let credit = QuestTransition::CreditKill { index: 0, needed, total: needed };
                 session.pending.push_back(writes.transition(player, row.id, credit, QuestTerms::default()));
             }
+        }
+    }
+}
+
+pub(crate) fn credit_temple_kills(
+    mut kills: MessageReader<crate::game::egypt_temple::TempleKill>,
+    mut players: Query<(&Player, &QuestJournal, &mut QuestSession), Without<Recovery>>,
+    rules: Res<StarterQuests>,
+    mut writes: QuestWrites,
+) {
+    for kill in kills.read() {
+        let Ok((player, journal, mut session)) = players.get_mut(kill.0) else { continue };
+        for row in journal.quests.values().filter(|row| row.state == QuestState::Hunting) {
+            let Some(quest) = rules.by_id(row.id) else { continue };
+            if quest.more.and_then(|more| more.deed) != Some(Deed::TemplePlayers) {
+                continue;
+            }
+            // Kills after the last one that counts change nothing in the database.
+            let needed = quest.objectives[0].needed;
+            let credit = QuestTransition::CreditKill { index: 0, needed, total: needed };
+            session.pending.push_back(writes.transition(player, row.id, credit, QuestTerms::default()));
         }
     }
 }

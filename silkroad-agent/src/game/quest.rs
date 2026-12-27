@@ -124,7 +124,7 @@ mod supplier;
 
 #[path = "more_quests.rs"]
 mod more;
-pub(crate) use more::{credit_deeds, crowd, is_quarry, Dismantled};
+pub(crate) use more::{credit_deeds, credit_temple_kills, crowd, is_quarry, temple_union, Dismantled, TEMPLE_POINTS};
 
 #[path = "berserk_quests.rs"]
 mod feats;
@@ -200,7 +200,7 @@ impl StarterQuests {
     /// Without job progress the job quests have nothing to pay with, so `jobs`
     /// leaves them out.
     pub(crate) fn from_world(positions: &NpcPositionList, navmesh: &GlobalNavmesh, jobs: bool) -> Self {
-        let ways = super::caves::ways_in(navmesh);
+        let ways = super::egypt_temple::with_shrines(super::caves::ways_in(navmesh), navmesh);
         let in_field = |position: &&NpcPosition| navmesh.mesh_for(position.region.into()).is_some();
         // Monsters also count in a cave that players can enter.
         let available = |position: &&NpcPosition| {
@@ -465,6 +465,7 @@ impl StarterQuest {
             settled: self.more.is_some() && !paid,
             job,
             berserk_level: feats::level_of(self.id()),
+            temple: super::egypt_temple::points_of(self.id()),
         }
     }
 
@@ -982,7 +983,7 @@ fn quest_inventory(
             rule.more?.visit(done)?.takes.iter().map(|&id| (id, Some(1))).collect()
         },
         QuestTransition::Abandon => {
-            let mut all: Vec<u32> = def.collection.as_ref().map_or(def.packages, |c| c.items).to_vec();
+            let mut all = [def.packages, def.collection.as_ref().map_or(&[][..], |c| c.items)].concat();
             all.extend(visits.iter().flat_map(|visit| visit.gives));
             all.into_iter().map(|id| (id, None)).collect()
         },
@@ -991,7 +992,8 @@ fn quest_inventory(
         _ => match (&def.collection, rule.more) {
             (Some(collection), more) => collection.items.iter().zip(&rule.objectives)
                 .map(|(&id, objective)| (id, Some(objective.needed)))
-                .chain(more.into_iter().flat_map(|more| more.returns).map(|&id| (id, Some(1)))).collect(),
+                .chain(more.into_iter().flat_map(|more| more.returns).map(|&id| (id, Some(1))))
+                .chain(def.packages.iter().map(|&id| (id, Some(1)))).collect(),
             (None, Some(more)) if !visits.is_empty() => more.returns.iter().map(|&id| (id, Some(1))).collect(),
             _ => def.packages.iter().map(|&id| (id, Some(1))).collect(),
         },
@@ -2083,6 +2085,10 @@ pub(crate) fn apply_writes(
                         // Only one completion of a quest can wait to be stored as settled.
                         player.journal.settled.retain(|&(other, _)| other != id);
                         player.journal.settled.push(reward);
+                    }
+                    let points = super::egypt_temple::points_of(id).filter(|_| state == QuestState::Completed);
+                    if let Some(points) = points {
+                        player.client.send(silkroad_protocol::world::CharacterPointsUpdate::TemplePoints { amount: points.amount });
                     }
                     match quest.progress(&row) {
                         Some(progress) if old_state.is_none_or(|old| old == QuestState::Completed) => player.client.send(QuestProgressUpdate::Add(progress)),

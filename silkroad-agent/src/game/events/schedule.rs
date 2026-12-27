@@ -172,6 +172,12 @@ impl Schedule {
         Self::built(RawWindow { from: Some(from.to_owned()), to: Some(to.to_owned()), ..RawWindow::default() })
     }
 
+    /// A second time on each day. For constants only.
+    pub(crate) fn and(mut self, from: &str, to: &str) -> Self {
+        self.0.extend(Self::daily(from, to).0);
+        self
+    }
+
     /// On one day of the week between two times. For constants only.
     pub(crate) fn weekly(day: &str, from: &str, to: &str) -> Self {
         Self::built(RawWindow {
