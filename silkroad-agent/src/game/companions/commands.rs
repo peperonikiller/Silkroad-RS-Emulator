@@ -69,8 +69,8 @@ pub(super) enum Effect {
     Care { slot: u8, remaining: u16, type_id: [u8; 4], care: Care },
     /// Goods bought or sold. The answer already names slot and count.
     Trade { payment: Payment, gain: Option<Gain>, escorts: Vec<Escort>, reply: Reply },
-    /// A destroyed transport loses its goods. They appear once that is stored.
-    Raid { spoils: Vec<SpawnDrop>, rewards: Vec<Escort> },
+    /// A destroyed or released transport loses its goods. They appear once that is stored.
+    Raid { spoils: Vec<SpawnDrop>, rewards: Vec<Escort>, manual: bool },
     /// Goods from the ground for the bag of a transport. The drop is claimed
     /// until the answer.
     Haul { drop: Option<Entity>, stacks: Vec<(u8, Item)> },
@@ -115,6 +115,10 @@ pub(crate) struct Store<'w> {
 }
 
 impl Store<'_> {
+    pub(super) fn save_pet(&mut self, player: &Player, pet: &mut Pet) {
+        store::save(&mut self.writes, &self.tasks, &self.pool, player, pet);
+    }
+
     /// Before a change that holds the skill points. See `ProgressHold`.
     pub(super) fn flush_progress(
         &mut self, player: &Player, progress: Option<ProgressItem>, masteries: Option<&crate::comp::mastery::MasteryKnowledge>,
@@ -148,7 +152,7 @@ impl Store<'_> {
         }
         let mut owner = owners.get_mut(trader).expect("checked owner");
         let next = self.pending.0.len();
-        self.submit(trader, &mut owner, vec![], pet, Effect::Raid { spoils, rewards });
+        self.submit(trader, &mut owner, vec![], pet, Effect::Raid { spoils, rewards, manual: false });
         if let Some(Change { effect: Effect::Raid { rewards, .. }, .. }) = self.pending.0.get(next) {
             for reward in rewards {
                 if let Ok(mut peer) = owners.get_mut(reward.entity) {
@@ -437,7 +441,12 @@ fn settle_one(
                 owner.client.send(career.grown(gain));
             }
         },
-        Effect::Raid { .. } => companions.end(change.player, change.pet.id),
+        Effect::Raid { manual, .. } => {
+            if *manual {
+                owner.client.send(PetReleaseResponse::Success);
+            }
+            companions.end(change.player, change.pet.id);
+        }
         Effect::Haul { stacks, .. } => {
             for (slot, stack) in shown.is_some().then_some(stacks).into_iter().flatten() {
                 let mut content = crate::game::chest::build_item_content_data(stack);
@@ -462,6 +471,7 @@ fn refuse(client: &Client, effect: &Effect) {
             client.send(InventoryOperationResult::Failure(Error::Busy));
         },
         Effect::Fellow(act) => act.refused(client),
+        Effect::Raid { manual: true, .. } => client.send(PetReleaseResponse::Failure { reason: BUSY }),
         // Tried again by `raid::fall`.
         Effect::Raid { .. } => {},
     }

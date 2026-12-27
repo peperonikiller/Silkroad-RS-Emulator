@@ -277,6 +277,10 @@ fn commands(
             continue;
         };
         if let Some(ride) = rides.controlled(request.player, request.input.pet) {
+            // The companion handler commits cargo loss before detaching the rider.
+            if ride.steed == Steed::Transport {
+                continue;
+            }
             if ride.steed.borrowed() {
                 client.send(PetReleaseResponse::Failure { reason: INVALID });
                 continue;
