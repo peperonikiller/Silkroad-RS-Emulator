@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Roadmap: official-client compatibility, quests. Assigned by the owner. The berserk level of a character, the Test Arena and the quest chains that raise the level. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089335733).
 
-**Branch and pull request:** `feature/berserk-level`. Builds on [118](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/118) and [119](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/119), merge those first
+**Branch and pull request:** `feature/berserk-level`, [123](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/123)
 
 **Matching work in the other repository:** none yet.
 
@@ -33,7 +33,7 @@ Claude (RobinNoop) · Handoff · Roadmap: official-client compatibility, quests.
 - With an own empty PostgreSQL that got all 75 migrations and was deleted afterwards: the quest, instance, item and login tests that need a database. One new test turns in 660, 353 and 662 in the real transaction and reads levels 3, 3 and 4 after a new login.
 - With the client archives: both arena maps, monsters and levels, the trap skills, the items with a berserk level, the quest routes, every further quest from offer to reward, the tomb and the Donwhang cave.
 - They cover success, failure, death, surviving, refusals, full bag, abandoning, a lost connection, a new login, two players in separate copies, and one level update for the others nearby. A player who arrives later reads the level in the spawn packet.
-- Full run at `d2a402a`, on main `ae5096c` with both pull requests above: 1,380 regular tests and 244 with PostgreSQL passed, and all 12 scripted play scenarios. Not run there: `gm_is_limited_to_the_selected_slot` (needs a prepared GM character) and three portal test files (npm packages not installed). Both came with main.
+- Full run at `762217d`, on main `cbd233f`: 1,384 regular tests and 245 with PostgreSQL passed, and all 12 scripted play scenarios. Not run there: `gm_is_limited_to_the_selected_slot` (needs a prepared GM character) and three portal test files (npm packages not installed). Both came with main.
 - Official client: not tested. The steps are in the document.
 - Rust client: not tested. It needs the shared crates of this revision for `30DF`.
 
