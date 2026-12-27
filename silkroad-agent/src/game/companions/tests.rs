@@ -671,6 +671,45 @@ fn login_restores_both_kinds_but_never_a_dead_wolf() {
 }
 
 #[test]
+fn traveling_pets_refresh_before_a_distant_follow_correction() {
+    use super::combat_tests::{wolf, wolf_scroll, WOLF};
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll()), (18, wolf_scroll())]);
+    let mut keeper = PetKeeper::new([pet(), Pet::new(WOLF, 20, Kind::Attack, wolf(2), i64::MAX)]);
+    keeper.resume.extend([PET, WOLF]);
+    game.app.world_mut().entity_mut(owner).insert(keeper);
+    game.app.update();
+    sent(&peer);
+
+    // Simulate a long trip with a short server-side leash throughout.
+    // Crossing back over the same border must not churn either pet window.
+    for (x, renew) in [(3200., false), (3900., true), (3800., false), (3900., false), (1000., true)] {
+        game.app.world_mut().entity_mut(owner).insert(place(x));
+        let mut pets = game.app.world_mut().resource_mut::<Companions>();
+        let old = [Kind::Pickup, Kind::Attack].map(|kind| {
+            let pet = pets.get_mut(owner, kind).unwrap();
+            pet.position = place(x - 100.);
+            pet.destination = None;
+            (kind, pet.object.unique_id)
+        });
+        game.app.update();
+        let messages = sent(&peer);
+        for (kind, id) in old {
+            let pet = &game.app.world().resource::<Companions>().0[&(owner, kind)];
+            let current = pet.object.unique_id;
+            assert_eq!(current != id, renew);
+            if renew {
+                assert!(pet.destination.is_none());
+                assert_eq!(pet.spawn_region, place(x).location().region());
+                assert!(messages.iter().any(|m| matches!(m, Sent::Despawn(old) if *old == id)));
+                assert!(messages.iter().any(|m| matches!(m, Sent::Spawn(new) if *new == current)));
+                assert!(messages.iter().any(|m| matches!(m, Sent::Window(info) if info.vehicle == current)));
+            }
+        }
+    }
+}
+
+#[test]
 fn pickup_and_attack_pets_reappear_at_the_owner_from_exactly_one_hundred_meters() {
     use super::combat_tests::{wolf, wolf_scroll, WOLF};
     let mut game = Game::new();

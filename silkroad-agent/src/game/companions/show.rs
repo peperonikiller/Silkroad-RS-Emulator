@@ -106,6 +106,7 @@ pub(in crate::game) fn replicate(
             let _ = ids.return_id(active.object.unique_id);
             active.object.unique_id = unique_id;
             active.position = *position;
+            active.spawn_region = position.location().region();
             (active.hidden, active.lost) = (false, false);
         }
         let reference = EntityReference(entity, active.owner);

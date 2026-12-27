@@ -70,6 +70,8 @@ pub(super) struct Active {
     pub owner: GameEntity,
     pub object: GameEntity,
     pub position: Position,
+    /// Outdoor tile where the current client model was created.
+    pub spawn_region: silkroad_definitions::Region,
     pub destination: Option<GlobalPosition>,
     pub speed: Agent,
     pub job: Option<Job>,
@@ -260,6 +262,7 @@ impl Companions {
             owner: entity,
             object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
             position,
+            spawn_region: position.location().region(),
             destination: None,
             speed: Agent::from_character_data(pet.model),
             job: None,
@@ -453,7 +456,18 @@ pub(super) fn advance(
         if !beyond_limit(active) {
             active.step(time.delta_secs());
         }
-        if beyond_limit(active) {
+        // Global 1.696 can retain a follower's old navigation cell after a
+        // blocked path. Once that tile unloads, a B021 source correction
+        // dereferences the missing mesh. Renew the model before sending
+        // another follow command beyond the adjacent outdoor tiles.
+        let here = owner_position.location().region();
+        let origin = active.spawn_region;
+        let refresh = matches!(active.kind, Kind::Pickup | Kind::Attack)
+            && !origin.is_dungeon() && !here.is_dungeon()
+            && (here.x().abs_diff(origin.x()) > 1 || here.y().abs_diff(origin.y()) > 1)
+            && active.job.is_none() && active.fight.prey.is_none()
+            && !active.body.rooted() && !active.viewers.is_empty();
+        if beyond_limit(active) || refresh {
             // Replication retires the old ID and spawns at the owner for all viewers.
             active.lost = true;
             active.fight.prey = None;
