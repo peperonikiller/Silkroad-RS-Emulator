@@ -60,6 +60,7 @@ pub(in crate::game) fn item(ref_id: u32, type_id: TypeId, amount: u16) -> Item {
         rarity: RefItemRarity::General,
         can_drop: true,
         public_drop: true,
+        can_trade: true,
         can_store: true,
         storage_unit_price: 0,
         standard_exchange_flags: true,

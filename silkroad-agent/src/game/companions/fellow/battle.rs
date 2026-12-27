@@ -44,7 +44,6 @@ const FIGHT_RANGE: f32 = 500.0;
 /// Local choice: how often the pet thinks about buffs. The chance of a skill
 /// counts once each time.
 const LOOK: Duration = Duration::from_secs(1);
-const SHORTEST_PAUSE: u64 = 1000;
 
 /// Skill errors that the client shows for operation 2, see `combat`.
 const WRONG_TARGET: u16 = 0x3006;
@@ -69,6 +68,7 @@ type Monsters<'w, 's> = Query<'w, 's, (Entity, Prey<'static>), (With<Monster>, W
 
 #[derive(SystemParam)]
 pub(super) struct Tools<'w> {
+    settings: Res<'w, GameConfig>,
     nav: Res<'w, Navmesh>,
     ids: Res<'w, ActionIdCounter>,
     time: Res<'w, Time>,
@@ -334,7 +334,7 @@ pub(super) fn fight(
             active.fellow.order = None;
         }
         active.fellow.used(skill, now, pet, master.client, uid);
-        if gear::wear(uid, pet, true, Some(master.client)) {
+        if tools.settings.fellow_local_rates && gear::wear(uid, pet, true, Some(master.client)) {
             pets::save(&mut tools.writes, &tools.tasks, &tools.pool, master.player, pet);
         }
     }
@@ -448,7 +448,7 @@ impl Live {
     fn used(&mut self, skill: &RefSkillData, now: Duration, pet: &mut Pet, client: &Client, uid: u32) {
         let timings = &skill.timings;
         let swing = u64::from(timings.cast_time) + timings.duration.max(0) as u64;
-        self.busy_until = now + Duration::from_millis(swing.max(SHORTEST_PAUSE));
+        self.busy_until = now + Duration::from_millis(swing.max(u64::from(timings.next_delay)));
         self.ready.insert(skill.group, now + Duration::from_millis(timings.cooldown.into()));
         let cost = u32::from(skill.consumed_mp);
         if let Some(fellow) = pet.fellow.as_mut().filter(|fellow| cost > 0 && unix_now() >= fellow.full_until) {

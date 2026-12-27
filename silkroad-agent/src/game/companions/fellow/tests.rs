@@ -657,6 +657,10 @@ fn a_level_moves_from_one_resting_pet_to_another() {
         origin: 0,
         action: FellowGrowthAction::TransferLevel { item_slot, source_slot, target_slot },
     };
+    game.send(owner, request(19, 17, 18));
+    assert!(matches!(answers(&peer)[..], [Got::Growth(FellowGrowthResponse::Transfer { result: TransferResult::Failed { .. } })]));
+    assert_eq!((game.amount(owner, 19), game.waiting()), (2, 0));
+    game.app.world_mut().resource_mut::<GameConfig>().fellow_local_rates = true;
     for (request, wanted) in [
         (request(19, 18, 17), LEVEL_NOT_HIGHER), (request(19, 17, 17), LEVEL_NOT_HIGHER),
         (request(17, 17, 18), WRONG_STATE), (request(19, 17, 30), WRONG_STATE),
@@ -763,6 +767,7 @@ fn an_evolution_potion_turns_an_attack_pet_into_a_fellow_pet() {
         let ask = |scroll_slot: u8, choice: u8| FellowGrowthRequest {
             origin: 0, action: FellowGrowthAction::Evolve { item_slot: 18, scroll_slot, choice },
         };
+        game.app.world_mut().resource_mut::<GameConfig>().fellow_local_rates = true;
         game.send(owner, ask(17, 3));
         game.send(owner, ask(18, choice));
         assert_eq!((answers(&peer).len(), game.waiting()), (2, 0));
@@ -1133,10 +1138,17 @@ async fn a_fellow_pet_and_its_other_changes_are_stored_together() {
     let mut pet = fellow(DINO, 12, dino(), 30);
     let state = pet.fellow.as_mut().unwrap();
     (state.satiety, state.stored_sp, state.sp_rest, state.auto_skills, state.full_until) = (900, 7, 399, 0xFFF, 1 << 40);
+    state.rested_at = unix_now() + 30;
+    state.since_meal = Duration::from_millis(299_750);
     let kept = pet.fellow.clone();
     let write = PetWrite::of(1, &mut pet);
     assert!(commit(&pool, &write, &[], None, None).await == WriteOutcome::Stored);
     assert_eq!(super::store::load(&pool, 1).await.unwrap().remove(&(DINO as i64)), kept);
+    let mut loaded = super::store::load(&pool, 1).await.unwrap().remove(&(DINO as i64)).unwrap();
+    assert_eq!(loaded.may_return(20), Err(TIRED));
+    assert!(!loaded.advance_hunger(Duration::from_millis(249), 300));
+    assert!(loaded.advance_hunger(Duration::from_millis(2), 300));
+    assert_eq!((loaded.satiety, loaded.since_meal), (600, Duration::from_millis(1)));
     assert!(super::store::load(&pool, 2).await.unwrap().is_empty());
     assert_eq!(load(&pool, 1).await.unwrap().len(), 1);
 

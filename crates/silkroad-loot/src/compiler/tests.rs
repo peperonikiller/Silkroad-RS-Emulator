@@ -34,11 +34,15 @@ fn item_row(
     // Origin: general (usable by both origins).
     elements[14] = String::from("3");
     elements[15] = rarity.to_string();
+    elements[16..21].clone_from_slice(&["1".into(), "1".into(), "1".into(), "255".into(), "3".into()]);
     elements[21] = can_drop.to_string();
+    elements[27] = String::from("100");
     elements[26] = String::from("100");
     elements[33] = required_level.to_string();
     elements[57] = max_stack.to_string();
     elements[58] = String::from("2");
+    elements[63] = String::from("20");
+    elements[64] = String::from("30");
     elements[94] = String::from("0");
     for column in [118, 120, 122, 124] {
         elements[column] = String::from("0");
@@ -876,4 +880,56 @@ fn unknown_item_code_is_reported() {
 
     let error = compile_in(dir.path(), &catalog).unwrap_err();
     assert!(first_issue(&error).contains("unknown item code"), "{}", error);
+}
+
+#[test]
+fn equipment_pool_excludes_bound_and_unrepairable_copies_but_keeps_jewelry() {
+    use super::generators::as_supported_equipment;
+    for rarity in [0, 2] {
+        let gear = |kind| RefItemData::from_str(&item_row(20, "ITEM_TEST", kind, 1, 1, rarity, 5, 1)).unwrap();
+        let mut weapon = gear((3, 1, 6, 2));
+        assert!(as_supported_equipment(&weapon).is_some());
+        weapon.public_drop = false;
+        assert!(as_supported_equipment(&weapon).is_none());
+        weapon.public_drop = true;
+        weapon.standard_exchange_flags = false;
+        assert!(as_supported_equipment(&weapon).is_none());
+        weapon.standard_exchange_flags = true;
+        weapon.repair_cost = 0;
+        assert!(as_supported_equipment(&weapon).is_none());
+        let mut ring = gear((3, 1, 5, 3));
+        ring.repair_cost = 0;
+        assert!(as_supported_equipment(&ring).is_some());
+        ring.standard_exchange_flags = false;
+        assert!(as_supported_equipment(&ring).is_none());
+    }
+}
+
+#[test]
+fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
+    let base: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/base.ron")).unwrap();
+    let pool = base.pools.iter().find(|p| p.name == "equipment-general").unwrap();
+    assert_eq!(pool.entries.len(), 2);
+    use crate::definition::ItemRarityDef::{General, Seal};
+    for (entry, weight, kind) in [(&pool.entries[0], 999, General), (&pool.entries[1], 1, Seal)] {
+        assert_eq!(entry.weight, weight);
+        let crate::definition::GeneratorDef::Equipment(selector) = &entry.generator else { panic!("expected gear") };
+        assert_eq!(selector.item_rarities, [kind]);
+    }
+    let bands: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
+    let mut count = 0;
+    for profile in bands.profiles.iter().filter(|p| p.name.starts_with("rigid-lv")) {
+        count += 1;
+        let mut gear = profile.rolls.iter().filter(|r| r.pool.starts_with("equipment-"));
+        let roll = gear.next().unwrap();
+        assert_eq!((roll.pool.as_str(), roll.attempts), ("equipment-general", 1));
+        assert!(gear.next().is_none());
+        if profile.name == "rigid-lv81-90" {
+            assert_eq!(roll.chance, 0.0053);
+            assert_eq!(profile.rolls.iter().find(|r| r.pool == "elixirs-reinforce").unwrap().chance, 0.0024);
+        }
+    }
+    assert_eq!(count, 12);
 }

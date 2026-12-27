@@ -218,7 +218,7 @@ impl Plugin for WorldPlugin {
         }
         let navmesh = Navmesh::from(navmesh);
         npcs.retain(|spawn| !effective_disabled_regions.contains(&spawn.region));
-        app.insert_resource(LootResource::new(loot_tables))
+        app.insert_resource(LootResource::new(loot_tables).with_local_stats(loot_config.local_drop_stats))
             .insert_resource(starter_quests)
             .insert_resource(StarterGearResource(starter_gear))
             .insert_resource(EntityIdPool::default())

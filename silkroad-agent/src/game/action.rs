@@ -220,7 +220,7 @@ fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, more: f32, f
 fn support_reach(skill: &RefSkillData, bag: &crate::comp::inventory::PlayerInventory) -> f32 {
     match skill.range {
         0 if disguise::copies(skill) || disguise::harvests(skill) =>
-            AttackSkill::get_range_for_attack(skill, bag.weapon().map(|item| item.reference)) + 20.0,
+            AttackSkill::get_range_for_attack(skill, bag.weapon().map(|item| item.reference)),
         range => range.into(),
     }
 }

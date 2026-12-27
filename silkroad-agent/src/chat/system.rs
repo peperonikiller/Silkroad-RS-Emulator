@@ -417,6 +417,10 @@ pub(crate) fn handle_gm_commands(
                     continue;
                 };
                 let object_type = ObjectType::from_type_id(&item.common.type_id);
+                if !item.allows_ground_loot() {
+                    client.send(GmResponse::success_message("Bound items cannot spawn on the ground.".into()));
+                    continue;
+                }
                 let mut count = 1u16;
                 let item_type = if matches!(object_type, Some(ObjectType::Item(ObjectItem::Equippable(_)))) {
                     if *upgrade > 15 {

@@ -42,6 +42,7 @@ pub(crate) fn definition(code: &str, tradeable: bool) -> &'static RefItemData {
         rarity: RefItemRarity::General,
         can_drop: true,
         public_drop: false,
+        can_trade: true,
         can_store: true,
         storage_unit_price: 0,
         standard_exchange_flags: tradeable,

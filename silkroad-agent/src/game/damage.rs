@@ -459,7 +459,6 @@ pub(crate) fn handle_damage(
                     .try_remove::<PerformingSkill>()
                     .try_insert(Idle);
             }
-            receiver.finisher = Some(damage_event.attack.skill);
             entity_died.write(EntityDeath {
                 died: damage_event.target,
                 killer: Some(damage_event.source),

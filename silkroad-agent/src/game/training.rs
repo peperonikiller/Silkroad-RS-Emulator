@@ -16,9 +16,8 @@ const NAMES: [&str; 20] = [
 type Values = HashMap<String, u32>;
 
 /// The second family of a passive continues the first, so the highest value counts.
-pub(super) fn values<'a>(passives: impl Iterator<Item = &'a RefSkillData> + Clone) -> Values {
+pub(super) fn values<'a>(passives: impl Iterator<Item = &'a RefSkillData>) -> Values {
     let mut values = Values::new();
-    let raises = passives.clone();
     for param in passives.flat_map(|skill| &skill.params) {
         if let SkillParam::SetValue { var, value, .. } = param {
             if NAMES.contains(&var.as_str()) {
@@ -27,27 +26,7 @@ pub(super) fn values<'a>(passives: impl Iterator<Item = &'a RefSkillData> + Clon
             }
         }
     }
-    for skill in raises {
-        let Some(&[percent]) = super::toggles::values(skill, "hwir") else { continue };
-        for param in &skill.params {
-            if let SkillParam::SetValue { var, .. } = param {
-                let entry = values.entry(format!("{BERSERK}{var}")).or_default();
-                *entry = (*entry).max(percent);
-            }
-        }
-    }
     values
-}
-
-/// Before the name of a value: the berserk gain of the skills that ask for it.
-const BERSERK: &str = "hwir:";
-
-/// The berserk gain of a kill with this skill, in percent of the usual one.
-pub(super) fn berserk(status: &ActiveStatusEffects, skill: &RefSkillData) -> u32 {
-    skill.params.iter().filter_map(|param| match param {
-        SkillParam::GetValue(name) => status.attack_values.get(&format!("{BERSERK}{name}")).copied(),
-        _ => None,
-    }).max().unwrap_or(100)
 }
 
 /// What `name` adds to this skill, 0 if the skill does not ask for it.

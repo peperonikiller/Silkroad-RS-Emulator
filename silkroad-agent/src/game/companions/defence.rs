@@ -104,7 +104,9 @@ impl PetDefence<'_, '_> {
             damage.push(SkillPartDamage::Default(value));
         }
         if pet.hp != previous {
-            super::fellow::gear::wear(uid, pet, false, self.clients.get(entity).ok());
+            if self.settings.as_ref().is_some_and(|cfg| cfg.fellow_local_rates) {
+                super::fellow::gear::wear(uid, pet, false, self.clients.get(entity).ok());
+            }
             store::save(writes, tasks, pool, owner, pet);
             if pet.hp > 0 && self.settings.as_ref().is_some_and(|settings| settings.systems.pet_extras) {
                 active.body.suffer_from(skill, event.source.1.unique_id);

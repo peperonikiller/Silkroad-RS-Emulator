@@ -61,7 +61,13 @@ pub(super) fn pet_requests(
             owner.client.send(PetReleaseResponse::Success);
         } else {
             owner.client.send(DismissPetResult::Success);
-            super::fellow::dismissed(owner.keeper.as_deref_mut(), companions.shown_to_owner(player, uid));
+            let id = companions.shown_to_owner(player, uid);
+            if let Some(pet) = id.and_then(|id| owner.keeper.as_deref_mut()?.get_mut(id)) {
+                if let Some(fellow) = &mut pet.fellow {
+                    fellow.rested_at = unix_now() + super::fellow::REST;
+                    store::save(&mut writes, &tasks, &pool, owner.player, pet);
+                }
+            }
         }
         companions.dismiss(player, uid);
     }

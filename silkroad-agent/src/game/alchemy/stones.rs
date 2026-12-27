@@ -183,6 +183,42 @@ fn rollable(target: &RefItemData, code: &str) -> bool {
     }
 }
 
+/// Roll once before spawning monster loot, keeping the table's upgrade.
+/// Use the same five-bit field order and valid ranges as attribute stones.
+pub(crate) fn roll_drop_stats(item: &mut silkroad_game_base::Item, rng: &mut impl rand::Rng) {
+    let target = item.reference;
+    let Some(fields) = attributes(target) else { return };
+    let mut variance = 0;
+    for (index, field) in fields.iter().enumerate() {
+        if rollable(target, field) {
+            variance = pack_variance_5bit(variance, index as u8, rng.random_range(0..32));
+        }
+    }
+    item.variance = Some(variance);
+    if let Some(catalog) = CATALOG.get() {
+        roll_drop_blues(catalog, target, &mut item.magic, rng);
+    }
+}
+
+fn roll_drop_blues(catalog: &Catalog, target: &RefItemData, magic: &mut [u64; MAX_MAGIC], rng: &mut impl rand::Rng) {
+    use rand::seq::SliceRandom;
+    // Local tuning. Exclude charges, penalties and special stone-only options.
+    let count = match rng.random_range(0..100) {
+        0..=4 => 2,
+        5..=24 => 1,
+        _ => return,
+    };
+    let mut codes = ["MATTR_STR", "MATTR_INT", "MATTR_HP", "MATTR_MP", "MATTR_HR", "MATTR_ER"];
+    codes.shuffle(rng);
+    let eligible = codes
+        .iter()
+        .filter_map(|code| catalog.option(code, target.combat.degree()))
+        .filter(|option| catalog.allowed(target, option));
+    for (slot, option) in magic.iter_mut().take(count).zip(eligible) {
+        *slot = pack(option.id, option.roll(rng));
+    }
+}
+
 fn pack(id: u32, value: u32) -> u64 {
     u64::from(id) | (u64::from(value) << 32)
 }
