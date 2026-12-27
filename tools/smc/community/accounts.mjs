@@ -126,10 +126,6 @@ export function accounts(pool,mail,history){
         return {ok:true};
     }
     return {current,
-        gameApproval(req,secure){
-            const key=keyOf(req,secure),session=sessions.get(key);
-            return ()=>!!session&&sessions.get(key)===session&&session.until>Date.now()&&session.idle>Date.now();
-        },
         async logout(req,res,secure){
             const key=keyOf(req,secure);
             sessions.delete(key);

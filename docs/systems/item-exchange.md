@@ -97,3 +97,16 @@ Missing for both: which NPC has menu bit `33`.
 4. Put in the weapon coupon, choose a weapon and confirm. It must have +7.
 5. Fill the bag and try again. The client must say that the bag is full, and the coupon stays.
 6. Log in again and compare the bag.
+
+
+## Magic POP draws
+
+At the machine, choose a target and put a card in the slot. A win produces a red coupon for that target. A loss produces a green coupon for a weighted consolation item. Take either to the Magic POP Guide and exchange it for the prize. This follows the [published play guide](https://silkroad.gamegami.com/guide.php?catid=71). These coupons are separate from Gori's other exchanges.
+
+- In 1.696 the main screen sends `7118` with a world ID, desired item, absolute bag slot and card tier. The older screen omits the tier and can play only normal cards. The machine must be nearby and serve that tier. Paying Premium Silk for a normal card does not make it a premium card.
+- `GachaNpcMap.txt` selects the four sets in `GachaItemSet.txt`. Normal and premium use different targets and different consolation pools. Each consolation pool must sum to 10,000. Unknown layouts disable draws instead of silently changing the odds.
+- Local interpretation of the tables uses the base rate per 10,000, column 16 (one-based) as the minimum player level and the last number of each packed STR/INT expression as the bonus. Alternate rate columns and the original server's equipment variance rolls are unconfirmed. Equipment starts with zero random variance. No server-side parity claim for rates or random stats.
+- Play replaces the card in place. The coupon is a single expendable with its set and item ID in the persisted variance field. The server commits both before sending inventory changes and `B118`. Retrying a completed request cannot spend the same card again. The client receives the coupon quantity only.
+- `7119` supplies only the nearby exchange NPC's world ID. One valid coupon in bag order becomes the saved prize in the same slot. The server checks coupon color, set and prize membership before committing the change and replying `B119`. No fresh roll occurs at redemption.
+
+For an owner check, play one normal and one premium card. Check that the client plays the result animation, then relog with a coupon, exchange it at Gori and confirm the awarded item survives another login. The ignored `magic_pop_packed` test uses local game data and temporary database tables.

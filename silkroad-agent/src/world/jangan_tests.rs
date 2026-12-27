@@ -94,11 +94,20 @@ fn jangan_services_match_the_packed_town() {
         }
     }
     assert_eq!((total, seen.len()), (58, 57)); // two circus bears
-    app.init_resource::<Time<Real>>()
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://127.0.0.1:1/unused").unwrap();
+    app.init_resource::<crate::game::inventory::checkout::Pending>()
+        .init_resource::<crate::persistence::ProgressionWrites>()
+        .init_resource::<crate::persistence::VitalWrites>()
+        .insert_resource(crate::tasks::TaskCreator::from(runtime.clone()))
+        .insert_resource(crate::ext::DbPool::from(pool))
+        .init_resource::<Time<Real>>()
         .init_resource::<EntityLookup>()
         .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
         .add_message::<PlayerInputEvent<MagicPopOpenRequest>>()
-        .add_systems(Update, crate::game::magic_pop::handle_magic_pop_open)
+        .add_message::<PlayerInputEvent<silkroad_protocol::magic_pop::MagicPopPlayRequest>>()
+        .add_systems(Update, crate::game::magic_pop::handle_magic_pop_play)
         .add_message::<PlayerInputEvent<TargetEntity>>()
         .add_message::<PlayerInputEvent<UnTargetEntity>>()
         .add_message::<PlayerInputEvent<NpcTalkRequest>>()
@@ -109,6 +118,8 @@ fn jangan_services_match_the_packed_town() {
         .spawn((
             Client(connection),
             Player::for_test("visitor"),
+            crate::comp::inventory::PlayerInventory::for_test(49),
+            crate::comp::gold::GoldPouch::new(0),
             Health::new(100),
             Leveled::new(50, 50),
             QuestSession::default(),
@@ -179,7 +190,7 @@ fn jangan_services_match_the_packed_town() {
                 app.update();
                 let packet = peer.sent().expect(code);
                 let answer = packet.as_packet::<MagicPopOpenResponse>().unwrap();
-                assert_eq!(answer.result == 1, !far && code == "NPC_CH_GACHA_MACHINE", "{code}");
+                assert_eq!(answer.result, 2, "{code} has no coupon to exchange");
             }
         }
         assert!(peer.sent().is_none(), "{code}");

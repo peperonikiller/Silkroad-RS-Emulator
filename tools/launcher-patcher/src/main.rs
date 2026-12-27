@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod icon;
 mod journal;
+mod shop_tls;
 mod mall;
 mod profile;
 mod report;
@@ -298,6 +299,11 @@ fn isolated() {
         let (_, _, data, theme, icons) = read();
         assert_ne!(icons,baseline.4);
         let client=fs::read(root.join("sro_client.exe")).unwrap();
+        assert!(shop_tls::configure(&mut client.clone(), true).unwrap());
+        let mut partial = client.clone();
+        partial[0x93dc42] = 0x5d;
+        assert!(shop_tls::configure(&mut partial, true).is_err());
+        assert_eq!(&client[0x10ae208..0x10ae211], b"https://\0");
         let url=report::address(host).unwrap().encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
         assert!(client.windows(url.len()).any(|v|v==url));
         let prefix: Vec<_> = "microsoft-edge:".encode_utf16().flat_map(u16::to_le_bytes).collect();
