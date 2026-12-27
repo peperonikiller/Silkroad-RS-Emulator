@@ -1,3 +1,5 @@
+pub(crate) mod history;
+use history::Journal;
 use crate::agent::component::Agent;
 use crate::comp::net::Client;
 use crate::comp::player::{Player, StatPoints};
@@ -73,7 +75,8 @@ pub struct CommandPlugin;
 
 impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CommandInvocation<AddStatPoints>>()
+        app.add_message::<history::Entry>()
+            .add_systems(Last, history::persist)
             .add_message::<IncomingCommand>()
             .add_message::<CommandResult>()
             .add_message::<CommandInvocation<AddStatPoints>>()
@@ -145,10 +148,11 @@ enum SilkroadCommands {
 #[derive(Debug, Options, PartialEq)]
 struct Help {}
 
-fn parse_commands(mut incoming: MessageReader<IncomingCommand>, mut cmds: Commands, players: Query<&Player>) {
+fn parse_commands(mut incoming: MessageReader<IncomingCommand>, mut cmds: Commands, players: Query<&Player>, mut journal: Journal) {
     for incoming in incoming.read() {
         if let Sender::Player(entity) = incoming.sender {
             if !players.get(entity).is_ok_and(|player| player.user.permissions.is_developer()) {
+                journal.record(entity, "Developer command", "Denied", "", true);
                 cmds.write_message(CommandResult {
                     receiver: incoming.sender,
                     outcome: CommandOutcome::ExecutionFailure("Developer command permission required.".to_owned()),
@@ -160,6 +164,9 @@ fn parse_commands(mut incoming: MessageReader<IncomingCommand>, mut cmds: Comman
         let cmd = match SilkroadCommand::parse_args_default(&command_args) {
             Ok(cmd) => cmd,
             Err(err) => {
+                if let Sender::Player(entity) = incoming.sender {
+                    journal.record(entity, "Developer command", "Invalid arguments", "", false);
+                }
                 cmds.write_message(CommandResult {
                     receiver: incoming.sender,
                     outcome: CommandOutcome::InvalidArguments(err.to_string()),
@@ -169,6 +176,11 @@ fn parse_commands(mut incoming: MessageReader<IncomingCommand>, mut cmds: Comman
         };
 
         let help_requested = cmd.help_requested();
+        if help_requested || matches!(&cmd.inner, None | Some(SilkroadCommands::Help(_))) {
+            if let Sender::Player(entity) = incoming.sender {
+                journal.record(entity, "Help", "OK", "", false);
+            }
+        }
         let Some(inner) = cmd.inner else {
             cmds.write_message(CommandResult {
                 receiver: incoming.sender,
@@ -265,6 +277,7 @@ struct AddStatPoints {
 }
 
 fn handle_stat_points(
+    mut journal: Journal,
     mut invocations: MessageReader<CommandInvocation<AddStatPoints>>,
     mut results: MessageWriter<CommandResult>,
     mut player_query: Query<&mut StatPoints>,
@@ -280,6 +293,13 @@ fn handle_stat_points(
 
         if let Ok(mut stats) = player_query.get_mut(player) {
             let args = add_stats.args;
+            let stat = match (args.str, args.int) {
+                (true, true) => "STR and INT each",
+                (true, false) => "STR",
+                (false, true) => "INT",
+                _ => "unassigned points",
+            };
+            journal.record(player, "Stat points", "Applied", &format!("+{} {stat}", args.amount), args.amount >= 100);
             if !args.str && !args.int {
                 stats.gain_points(args.amount);
             } else {
@@ -293,6 +313,7 @@ fn handle_stat_points(
                 }
             }
         } else {
+            journal.record(player, "Stat points", "Unavailable", "", false);
             results.write(CommandResult {
                 receiver: add_stats.sender,
                 outcome: CommandOutcome::ExecutionFailure(
@@ -310,6 +331,7 @@ struct AddSkillPoints {
 }
 
 fn handle_sp_points(
+    mut journal: Journal,
     mut invocations: MessageReader<CommandInvocation<AddSkillPoints>>,
     mut results: MessageWriter<CommandResult>,
     query: Query<&GameEntity>,
@@ -324,11 +346,20 @@ fn handle_sp_points(
             continue;
         };
 
+        let Some(sp) = add_stats.args.amount.checked_mul(400) else {
+            journal.record(player, "Skill points", "Rejected", "Amount out of range", true);
+            results.write(CommandResult {
+                receiver: add_stats.sender,
+                outcome: CommandOutcome::ExecutionFailure("Amount out of range.".into()),
+            });
+            continue;
+        };
+        journal.record(player, "Skill points", "Queued", &format!("+{} SP", add_stats.args.amount), add_stats.args.amount >= 10_000);
         experience_events.write(ReceiveExperienceEvent {
             source: None,
             target: EntityReference(player, *query.get(player).unwrap()),
             exp: 0,
-            sp: add_stats.args.amount * 400,
+            sp,
         });
     }
 }
@@ -340,9 +371,10 @@ struct ChangeLevel {
 }
 
 fn handle_level(
+    mut journal: Journal,
     mut invocations: MessageReader<CommandInvocation<ChangeLevel>>,
     mut results: MessageWriter<CommandResult>,
-    mut query: Query<(&mut Player, &GameEntity)>,
+    query: Query<(&Player, &GameEntity)>,
     mut experience_events: MessageWriter<ReceiveExperienceEvent>,
 ) {
     for change_level in invocations.read() {
@@ -355,9 +387,11 @@ fn handle_level(
         };
 
         let target_level = change_level.args.target_level;
-        let (player, entity_ref) = query.get_mut(player_entity).unwrap();
+        let (player, entity_ref) = query.get(player_entity).unwrap();
         let player_level = player.character.level;
+        let change = format!("{player_level} → {target_level}");
         if target_level <= player_level {
+            journal.record(player_entity, "Level", "Rejected", &change, false);
             results.write(CommandResult {
                 receiver: change_level.sender,
                 outcome: CommandOutcome::ExecutionFailure("Level needs to be higher than the current one.".to_string()),
@@ -372,6 +406,7 @@ fn handle_level(
             .sum();
 
         if total_required_exp == 0 {
+            journal.record(player_entity, "Level", "Unavailable", &change, false);
             results.write(CommandResult {
                 receiver: change_level.sender,
                 outcome: CommandOutcome::ExecutionFailure("Level is impossible.".to_string()),
@@ -380,6 +415,7 @@ fn handle_level(
         };
 
         let remaining = total_required_exp - player.character.exp;
+        journal.record(player_entity, "Level", "Queued", &change, target_level - player_level >= 10);
 
         experience_events.write(ReceiveExperienceEvent {
             source: None,
@@ -397,6 +433,7 @@ struct AlterMovespeed {
 }
 
 fn handle_movespeed(
+    mut journal: Journal,
     mut invocations: MessageReader<CommandInvocation<AlterMovespeed>>,
     mut results: MessageWriter<CommandResult>,
     mut query: Query<(&mut Agent, &Client, &GameEntity)>,
@@ -412,6 +449,7 @@ fn handle_movespeed(
 
         let (mut agent, client, entity_ref) = query.get_mut(player_entity).unwrap();
         let speed = change_speed.args.speed;
+        journal.record(player_entity, "Movement speed", "Applied", &speed.to_string(), false);
         agent.base_run_speed = speed;
         agent.set_speed(MovementSpeed::Running, speed);
         client.send(ChangeSpeed {
@@ -429,6 +467,7 @@ struct PrintPos {
 }
 
 fn handle_print_pos(
+    mut journal: Journal,
     mut invocations: MessageReader<CommandInvocation<PrintPos>>,
     mut results: MessageWriter<CommandResult>,
     query: Query<&Position>,
@@ -443,6 +482,7 @@ fn handle_print_pos(
         };
 
         let pos = query.get(player_entity).unwrap();
+        journal.record(player_entity, "Position", "OK", "", false);
         results.write(CommandResult {
             receiver: change_speed.sender,
             outcome: CommandOutcome::Success(Some(format_position(pos, change_speed.args.global))),
@@ -457,6 +497,7 @@ struct PrintTarget {
 }
 
 fn handle_print_target(
+    mut journal: Journal,
     mut invocations: MessageReader<CommandInvocation<PrintTarget>>,
     mut results: MessageWriter<CommandResult>,
     query: Query<Option<&Target>>,
@@ -472,6 +513,7 @@ fn handle_print_target(
         };
 
         let Some(target) = query.get(player_entity).unwrap() else {
+            journal.record(player_entity, "Target position", "No target", "", false);
             results.write(CommandResult {
                 receiver: change_speed.sender,
                 outcome: CommandOutcome::Success(Some("No target selected.".to_string())),
@@ -481,6 +523,7 @@ fn handle_print_target(
 
         // Commands run before the system that clears the target of somebody who left.
         let Ok(target_pos) = query_pos.get(target.entity()) else {
+            journal.record(player_entity, "Target position", "Unavailable", "", false);
             results.write(CommandResult {
                 receiver: change_speed.sender,
                 outcome: CommandOutcome::ExecutionFailure("The target is gone.".to_string()),
@@ -488,6 +531,7 @@ fn handle_print_target(
             continue;
         };
 
+        journal.record(player_entity, "Target position", "OK", "", false);
         results.write(CommandResult {
             receiver: change_speed.sender,
             outcome: CommandOutcome::Success(Some(format_position(target_pos, change_speed.args.global))),
@@ -516,6 +560,7 @@ struct TeleportArgs {
 }
 
 fn handle_teleport(
+    mut journal: Journal,
     settings: Res<crate::config::GameConfig>,
     mut invocations: MessageReader<CommandInvocation<TeleportArgs>>,
     mut results: MessageWriter<CommandResult>,
@@ -539,7 +584,9 @@ fn handle_teleport(
             location.with_y(height)
         };
 
+        let destination = format!("Region {}", target.region().id());
         if settings.disabled_regions.contains(&target.region().id()) {
+            journal.record(player_entity, "Teleport", "Blocked", &destination, false);
             results.write(CommandResult {
                 receiver: change_speed.sender,
                 outcome: CommandOutcome::ExecutionFailure("The destination region is closed.".to_string()),
@@ -548,13 +595,15 @@ fn handle_teleport(
         }
         let mut position = position.get_mut(player_entity).unwrap();
         position.move_to(target);
+        journal.record(player_entity, "Teleport", "Applied", &destination, false);
     }
 }
 
 #[test]
 fn a_target_that_just_left_does_not_stop_the_server() {
     let mut app = App::new();
-    app.add_message::<CommandInvocation<PrintTarget>>()
+    app.add_message::<history::Entry>()
+        .add_message::<CommandInvocation<PrintTarget>>()
         .add_message::<CommandResult>()
         .add_systems(Update, handle_print_target);
     let world = app.world_mut();

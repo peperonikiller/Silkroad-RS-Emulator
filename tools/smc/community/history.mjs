@@ -6,8 +6,8 @@ export function adminHistory(pool,shard) {
         const page=Number(query.get("page")||1);
         requireThat(Number.isSafeInteger(page)&&page>0&&page<=100000);
         const {rows}=await pool.query(`SELECT * FROM road_admin_history
-            WHERE (shard=$1 OR shard IS NULL) AND (NOT $2 OR flagged)
-            ORDER BY at_time DESC,ref DESC LIMIT 51 OFFSET $3`,[shard,query.get("large")==="1",(page-1)*50]);
+            WHERE (shard=$1 OR shard IS NULL) AND (NOT $2 OR flagged) AND (NOT $4 OR in_game)
+            ORDER BY at_time DESC,ref DESC LIMIT 51 OFFSET $3`,[shard,query.get("large")==="1",(page-1)*50,query.get("gm")==="1"]);
         return {entries:rows.slice(0,50),more:rows.length>50};
     }
     async function record(user,kind,subject=null) {

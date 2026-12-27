@@ -1,5 +1,11 @@
 # Attendance in iSRO 1.696
 
+## Reading the date
+
+The header shows the selected year, numeric month and abbreviated month. For example, `2026 12 DEC` stays visible throughout December. Check the numbered cells for individual days and the green stamps for completed check-ins.
+
+In Global 1.696, `00DD870E` unpacks the first word of character spawn (`0x3013`). Bits 6–9 hold the month and bits 10–14 hold the day, both starting at one. The client advances that clock with elapsed time at `007CCE40`. The attendance window reads its year and month at `00E376B4` and passes the month to `00E379A0`. It compares the grid day separately at `00E3641F`. The check-in masks below record attendance and do not set the clock.
+
 ## Observed client contract
 
 The local 1.696 executable builds its milestone rows from the attendance entries in character spawn (`0x3013`). The event identifier and required day count are separate fields. The UI at `00EA1540` builds the rows and `00EA7330` passes the selected identifier into the gift request and choice dialog.

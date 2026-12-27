@@ -1,5 +1,6 @@
 pub(crate) mod report;
 use crate::agent::state::Dead;
+use crate::comp::damage::DamageReceiver;
 use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::net::Client;
 use crate::comp::player::Player;
@@ -262,7 +263,7 @@ pub(crate) fn unique_spawned(
 ) {
     for (entity, _, place) in query
         .iter()
-        .filter(|(_, monster, _)| monster.rarity == EntityRarityType::Unique)
+        .filter(|(_, monster, _)| has_timer(monster.rarity.kind()))
     {
         announce(&notify, place.map_or(0, Position::copy_number), GameNotification::uniquespawned(entity.ref_id));
     }
@@ -276,22 +277,31 @@ const NOBODY: &str = "???";
 /// Announce the same uniques whose spawn was announced.
 pub(super) fn record_unique_kills(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&Monster, Option<&Position>)>,
-    players: Query<(&Player, super::jobs::Dress)>,
+    monsters: Query<(&Monster, Option<&Position>, Option<&DamageReceiver>)>,
+    players: Query<(Entity, &GameEntity, &Player, super::jobs::Dress)>,
     mut kills: MessageWriter<UniqueKilledEvent>,
 ) {
     for death in deaths.read() {
-        let Ok((monster, place)) = monsters.get(death.died.0) else { continue };
-        if monster.rarity != EntityRarityType::Unique {
+        let Ok((monster, place, damage)) = monsters.get(death.died.0) else { continue };
+        if !has_timer(monster.rarity.kind()) {
             continue;
         }
-        // The killer may have logged out before a damage tick landed. In a job outfit everybody
-        // nearby sees the alias, so the notice does not give the real name away either.
-        let killer = death.killer.and_then(|killer| players.get(killer.0).ok());
-        let player = killer.map_or_else(
-            || NOBODY.to_owned(),
-            |(player, dress)| dress.public_name(&player.character.name),
-        );
+        // Consider all player contributions, including damage ticks. Threat and proximity
+        // do not decide credit. Break ties by final hit, then by the lower world ID.
+        let finisher = death.killer.map(|k| k.0);
+        let winner = damage.and_then(|ledger| {
+            players.iter()
+                .filter_map(|(entity, id, _, _)| {
+                    let amount = ledger.total_damage_of(id.unique_id);
+                    (amount > 0).then_some(((amount, Some(entity) == finisher, std::cmp::Reverse(id.unique_id)), entity))
+                })
+                .max_by_key(|(score, _)| *score)
+                .map(|(_, entity)| entity)
+        });
+        // Scripted deaths can lack damage records. Only expose a player's public name.
+        let player = winner.or(finisher)
+            .and_then(|entity| players.get(entity).ok())
+            .map_or_else(|| NOBODY.to_owned(), |(_, _, player, dress)| dress.public_name(&player.character.name));
         kills.write(UniqueKilledEvent { player, unique: death.died.1, copy: place.map_or(0, Position::copy_number) });
     }
 }
@@ -466,7 +476,7 @@ fn a_unique_kill_is_reported_once_with_the_killers_name() {
     app.add_message::<EntityDeath>()
         .add_message::<UniqueKilledEvent>()
         .add_systems(Update, record_unique_kills);
-    let killer = app.world_mut().spawn(Player::for_test("Slayer")).id();
+    let killer = app.world_mut().spawn((Player::for_test("Slayer"), GameEntity { unique_id: 1, ref_id: 0 })).id();
     let fall = |app: &mut App, rarity, killer: Option<Entity>| {
         let id = GameEntity { unique_id: 5, ref_id: 1954 };
         let boss = app.world_mut().spawn(Monster { target: None, rarity: silkroad_definitions::rarity::EntityRarity::new(false, rarity) }).id();
@@ -482,8 +492,7 @@ fn a_unique_kill_is_reported_once_with_the_killers_name() {
     };
     assert_eq!(fall(&mut app, EntityRarityType::Unique, Some(killer)), [("Slayer".to_string(), 1954)]);
     assert!(fall(&mut app, EntityRarityType::Normal, Some(killer)).is_empty());
-    // Nothing says that the original announces the bosses of the caves and of the desert.
-    assert!(fall(&mut app, EntityRarityType::Unique2, Some(killer)).is_empty());
+    assert_eq!(fall(&mut app, EntityRarityType::Unique2, Some(killer)), [("Slayer".to_string(), 1954)]);
     let nobody = [("???".to_string(), 1954)];
     assert_eq!(fall(&mut app, EntityRarityType::Unique, None), nobody);
     let left = app.world_mut().spawn(Player::for_test("Gone")).id();
@@ -496,15 +505,55 @@ fn a_unique_kill_is_reported_once_with_the_killers_name() {
 }
 
 #[test]
+fn unique_credit_counts_damage_not_threat_or_last_hit() {
+    use crate::comp::EntityReference;
+    use silkroad_definitions::rarity::EntityRarity;
+
+    let mut app = App::new();
+    app.add_message::<EntityDeath>()
+        .add_message::<UniqueKilledEvent>()
+        .add_systems(Update, record_unique_kills);
+    let mut join = |name, unique_id| {
+        let id = GameEntity { unique_id, ref_id: 0 };
+        EntityReference(app.world_mut().spawn((Player::for_test(name), id)).id(), id)
+    };
+    let leader = join("Leader", 1);
+    let last = join("Finisher", 2);
+    let mut kill = |final_damage, killer| {
+        let mut damage = DamageReceiver::default();
+        damage.record_damage(1, 30);
+        damage.record_damage(1, 40);
+        damage.record_damage_with_threat(2, final_damage, 500);
+        damage.provoke(2, 10_000);
+        damage.record_damage(99, 500); // unrelated non-player
+        let id = GameEntity { unique_id: 5, ref_id: 1954 };
+        let monster = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Unique) };
+        let boss = app.world_mut().spawn((id, monster, damage)).id();
+        app.world_mut().write_message(EntityDeath { died: EntityReference(boss, id), killer });
+        app.update();
+        let mut events = app.world_mut().resource_mut::<Messages<UniqueKilledEvent>>();
+        let mut notices = events.drain();
+        let name = notices.next().unwrap().player;
+        assert!(notices.next().is_none());
+        name
+    };
+    assert_eq!(kill(60, Some(last)), "Leader");
+    assert_eq!(kill(70, Some(last)), "Finisher");
+    assert_eq!(kill(70, None), "Leader");
+    assert_eq!(kill(80, Some(leader)), "Finisher");
+}
+
+#[test]
 fn unique_notices_reach_only_players_in_the_world() {
     use silkroad_definitions::rarity::EntityRarity;
     use skrillax_server::Connection;
     let mut app = App::new();
     app.add_message::<UniqueKilledEvent>()
-        .add_systems(Update, (unique_spawned, unique_killed));
-    let mut join = |state: Option<SpawningState>| {
+        .add_systems(Update, (unique_spawned, unique_killed).chain());
+    let mut join = |state: Option<SpawningState>, region: u16| {
         let (connection, peer) = Connection::detached();
-        let mut entity = app.world_mut().spawn(Client(connection));
+        let place = LocalPosition(region.into(), Vector3::new(100., 0., 100.)).to_global();
+        let mut entity = app.world_mut().spawn((Client(connection), Position::new(place, Heading(0.))));
         if let Some(state) = state {
             let mut player = Player::for_test("player");
             player.character.state = state;
@@ -512,13 +561,21 @@ fn unique_notices_reach_only_players_in_the_world() {
         }
         peer
     };
-    let playing = join(Some(SpawningState::Finished));
-    let waiting = [join(None), join(Some(SpawningState::Loading))];
+    let playing = [join(Some(SpawningState::Finished), 25000), join(Some(SpawningState::Finished), 23000)];
+    let waiting = [join(None, 25000), join(Some(SpawningState::Loading), 25000)];
     let id = GameEntity { unique_id: 5, ref_id: 1954 };
     app.world_mut().spawn((id, Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Unique) }));
     app.world_mut().write_message(UniqueKilledEvent { player: "Slayer".into(), unique: id, copy: 0 });
     app.update();
-    assert_eq!(std::iter::from_fn(|| playing.sent()).count(), 2);
+    app.world_mut().write_message(UniqueKilledEvent { player: "Private".into(), unique: id, copy: 8 });
+    app.update();
+    for peer in playing {
+        assert!(matches!(peer.sent().unwrap().as_packet::<GameNotification>(),
+            Some(GameNotification::UniqueSpawned { ref_id: 1954 })));
+        assert!(matches!(peer.sent().unwrap().as_packet::<GameNotification>(),
+            Some(GameNotification::UniqueKilled { ref_id: 1954, player }) if player == "Slayer"));
+        assert!(peer.sent().is_none());
+    }
     assert!(waiting.iter().all(|peer| peer.sent().is_none()));
 }
 

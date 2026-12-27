@@ -60,6 +60,23 @@ Newest first|En yeniler|Neueste zuerst|Más recientes|الأحدث أولاً
 Last activity|Son etkinlik|Letzte Aktivität|Última actividad|آخر نشاط
 Most replies|En çok yanıt|Meiste Antworten|Más respuestas|الأكثر ردودًا
 Unanswered|Yanıtsız|Unbeantwortet|Sin respuesta|بلا ردود
+Search forums|Forumlarda ara|Foren durchsuchen|Buscar en foros|البحث في المنتديات
+Search|Ara|Suchen|Buscar|بحث
+Search titles, posts, replies or authors|Başlık, gönderi, yanıt veya yazar ara|Titel, Beiträge, Antworten oder Autoren|Títulos, mensajes, respuestas o autores|العناوين أو المشاركات أو الردود أو الكتّاب
+Search in|Arama alanı|Suchen in|Buscar en|البحث في
+All fields|Tüm alanlar|Alle Felder|Todos los campos|كل الحقول
+Titles only|Yalnızca başlıklar|Nur Titel|Solo títulos|العناوين فقط
+Posts and replies|Gönderiler ve yanıtlar|Beiträge und Antworten|Mensajes y respuestas|المشاركات والردود
+Author|Yazar|Autor|Autor|الكاتب
+All statuses|Tüm durumlar|Alle Status|Todos los estados|كل الحالات
+Search results|Arama sonuçları|Suchergebnisse|Resultados de búsqueda|نتائج البحث
+Matching reply ↗|Eşleşen yanıt ↗|Passende Antwort ↗|Respuesta encontrada ↗|الرد المطابق ↗
+No matching discussions. Try another search or reset the filters.|Eşleşen konu yok. Aramayı değiştir veya filtreleri sıfırla.|Keine Treffer. Ändere die Suche oder setze die Filter zurück.|No hay temas que coincidan. Cambia la búsqueda o restablece los filtros.|لا توجد مواضيع مطابقة. جرّب بحثًا آخر أو أعد ضبط المرشحات.
+What do the statuses mean?|Durumlar ne anlama geliyor?|Was bedeuten die Statusangaben?|¿Qué significan los estados?|ماذا تعني الحالات؟
+The report has been submitted and awaits investigation.|Rapor gönderildi ve inceleme bekliyor.|Der Bericht wurde eingereicht und wartet auf Prüfung.|El informe se ha enviado y está pendiente de revisión.|تم إرسال البلاغ وهو بانتظار التحقيق.
+The issue is being investigated or a fix is underway.|Sorun inceleniyor veya çözüm üzerinde çalışılıyor.|Das Problem wird untersucht oder behoben.|Se investiga el problema o se está preparando una solución.|يجري التحقيق في المشكلة أو العمل على إصلاحها.
+A fix has been implemented. Please retest when the update is available.|Düzeltme yapıldı. Güncelleme geldiğinde tekrar dene.|Eine Korrektur wurde umgesetzt. Bitte nach dem Update erneut testen.|Se ha implementado una solución. Vuelve a probar cuando esté disponible la actualización.|تم تنفيذ الإصلاح. يرجى إعادة الاختبار عند توفر التحديث.
+The report has been resolved, duplicated, determined to be intended behavior or otherwise concluded.|Rapor çözüldü, yinelendi, davranışın amaçlandığı belirlendi veya başka bir nedenle kapatıldı.|Der Fall ist gelöst, doppelt gemeldet, beabsichtigt oder anderweitig abgeschlossen.|El informe se ha resuelto, estaba duplicado, se consideró un comportamiento previsto o se cerró por otro motivo.|تم حل البلاغ أو تبين أنه مكرر أو أن السلوك مقصود أو أُغلق لسبب آخر.
 Search titles, posts or authors|Başlık, gönderi veya yazar ara|Titel, Beiträge oder Autoren suchen|Buscar títulos, mensajes o autores|ابحث في العناوين أو المنشورات أو الكتّاب
 Quote|Alıntıla|Zitieren|Citar|اقتباس
 View profile|Profili gör|Profil ansehen|Ver perfil|عرض الملف
@@ -285,6 +302,10 @@ The button below the minimap now opens Bug reports instead of Facebook. External
 Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.|Restore için yedekleri sakla. Yama aracı imzasızdır. Yamayı uygulamak Silkroad.exe ve sro_client.exe dosyalarının yayıncı imzalarını geçersiz kılar.|Bewahre die Sicherungen für Restore auf. Der Patcher ist unsigniert. Der Patch macht die Herstellersignaturen von Silkroad.exe und sro_client.exe ungültig.|Conserva las copias para Restore. El parcheador no tiene firma. Aplicar el parche invalida las firmas del editor de Silkroad.exe y sro_client.exe.|احتفظ بالنسخ الاحتياطية لخيار Restore. الأداة غير موقّعة. يؤدي تطبيق التصحيح إلى إبطال توقيعي الناشر على Silkroad.exe وsro_client.exe.
 Admin history|Yönetici geçmişi|Adminverlauf|Historial de administración|سجل الإدارة
 Administration|Yönetim|Verwaltung|Administración|الإدارة
+GM commands|GM komutları|GM-Befehle|Comandos de GM|أوامر المشرف
+Target or details|Hedef veya ayrıntılar|Ziel oder Details|Objetivo o detalles|الهدف أو التفاصيل
+Action and result|İşlem ve sonuç|Aktion und Ergebnis|Acción y resultado|الإجراء والنتيجة
+GM commands show the account and character. Queued means the game accepted the request. Delivery is not confirmed. Rejected grants, spawns of 10 or more monsters, equipment at +10 or above and grants of 100 or more stat points are also flagged.|GM komutları hesabı ve karakteri gösterir. Queued, oyunun isteği kabul ettiğini belirtir. Teslimat doğrulanmamıştır. Reddedilen tahsisler, 10 veya daha fazla canavar, +10 ve üzeri ekipman ve 100 veya daha fazla özellik puanı da işaretlenir.|GM-Befehle zeigen Konto und Charakter. Queued bedeutet, dass das Spiel die Anfrage angenommen hat. Die Ausführung ist unbestätigt. Abgelehnte Vergaben, mindestens 10 Monster, Ausrüstung ab +10 und mindestens 100 Attributpunkte werden ebenfalls markiert.|Los comandos de GM muestran la cuenta y el personaje. Queued indica que el juego aceptó la solicitud. La entrega no está confirmada. También se marcan las entregas rechazadas, la invocación de 10 monstruos o más, el equipo de +10 o superior y las asignaciones de 100 puntos de atributo o más.|تُظهر أوامر المشرف الحساب والشخصية. تعني Queued أن اللعبة قبلت الطلب ولم تؤكد التنفيذ بعد. تُميّز أيضًا المنح المرفوضة واستدعاء 10 وحوش أو أكثر والمعدات من +10 فما فوق ومنح 100 نقطة سمة أو أكثر.
 All activity|Tüm işlemler|Alle Aktivitäten|Toda la actividad|كل الأنشطة
 Flagged changes|İşaretli değişiklikler|Markierte Änderungen|Cambios marcados|التغييرات المحددة
 Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly rate change is flagged.|10 milyon altın, 10.000 SP, 10 seviye, 100 eşya, 1.000 Silk ve üzeri değişiklikler ile her saatlik oran değişikliğini incele.|Prüfe Änderungen ab 10 Mio. Gold, 10.000 SP, 10 Stufen, 100 Gegenständen oder 1.000 Silk sowie jede Änderung des Stundensatzes.|Revisa los cambios de al menos 10 millones de oro, 10.000 SP, 10 niveles, 100 objetos o 1.000 Silk y todos los cambios de la tarifa por hora.|راجع التغييرات من ١٠ ملايين ذهب أو ١٠ آلاف نقطة مهارة أو ١٠ مستويات أو ١٠٠ غرض أو ١٠٠٠ سيلك فأكثر وكل تغيير للمعدل الساعي.

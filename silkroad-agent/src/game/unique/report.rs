@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     ext::DbPool,
-    game::{events::schedule, jobs::Dress},
+    game::events::schedule,
     management::admin::catalogue::label,
     server_plugin::ServerId,
     tasks::TaskCreator,
@@ -17,9 +17,7 @@ pub(crate) fn snapshot() -> Option<Value> {
 }
 
 pub(crate) fn record(
-    mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&Monster, &Position)>,
-    players: Query<(&Player, Dress)>,
+    mut deaths: MessageReader<UniqueKilledEvent>,
     config: Res<GameConfig>,
     server: Res<ServerId>,
     pool: Res<DbPool>,
@@ -29,20 +27,14 @@ pub(crate) fn record(
         return;
     }
     for death in deaths.read() {
-        let Ok((monster, place)) = monsters.get(death.died.0) else {
-            continue;
-        };
-        if place.copy_number() != 0 || !has_timer(monster.rarity.kind()) {
+        if death.copy != 0 {
             continue;
         }
-        let killer = death
-            .killer
-            .and_then(|k| players.get(k.0).ok())
-            .map(|(p, dress)| dress.public_name(&p.character.name));
+        let killer = (death.player != NOBODY).then(|| death.player.clone());
         let db = sqlx::PgPool::clone(&pool);
         let (shard, id, at) = (
             i32::from(server.0),
-            death.died.1.ref_id as i32,
+            death.unique.ref_id as i32,
             chrono::Utc::now().timestamp_millis(),
         );
         tasks.spawn(async move {
