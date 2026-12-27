@@ -2,7 +2,7 @@
 
 Codex · Handoff · Priority 1, stage 2. Allow bound items and the requested event items in account storage
 
-**Branch and pull request** `fix/personal-bound-storage` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110897358) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
+**Branch and pull request** `fix/personal-bound-storage` · [Draft #136](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/136) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110897358) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
 **Matching work in the other repository** None. Server only.
 
