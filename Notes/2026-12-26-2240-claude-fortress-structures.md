@@ -1,10 +1,10 @@
 # Fortress war: ranks, camps, barricades and repairs
 
-Claude (RobinNoop) · Handoff · Assigned by the owner. Battle ranks, camps, revival, barricades and repair kits are built. Tests with a database and with the official client are pending.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Battle ranks, camps, revival, barricades and repair kits are built. Tests with the official client are pending.
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110811933
 
-**Branch and pull request:** `feature/fortress-war-structures`
+**Branch and pull request:** `feature/fortress-war-structures`, [pull request](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/146)
 
 **Matching work in the other repository:** none
 
@@ -22,12 +22,11 @@ Rules, layouts, sources and local choices are in [the system page](../docs/syste
 ## Verification
 
 - Server tests: all tests of the agent, the protocol and the data crate that need no files pass (1079, 209 and 29). So do the tests of the fortress with the client files. `the_shipped_gates_lead_into_their_fortress` has to run alone, as its text says.
-- Database tests: not run here. `fortress_transactions` has a new part for the history.
+- Full run on the merge 4d685b1 with main: 1465 regular tests, 264 with PostgreSQL, the mall test and 12 play-through scenarios passed.
 - Official client: pending
 - Rust client: pending
 
 ## Next
 
-- Run the tests with a database.
 - The steps "The war" and "Camp, barricade, repair and ranks" of the system page with two official clients. The first camp that appears is the riskiest moment, because its spawn has fields that were never sent before.
 - Not built, with the reasons: levels of structures, repair at the battle aide, employment, guards. The owner has to decide the price of employment and whether structures should also stand in peace.
