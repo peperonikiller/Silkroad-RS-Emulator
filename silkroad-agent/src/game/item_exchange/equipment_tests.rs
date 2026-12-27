@@ -33,6 +33,18 @@ fn ask(draft: &mut Draft, wanted: &str) -> Result<EquipmentExchangeReply, u16> {
 }
 
 #[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn exchange_does_not_repair_a_broken_weapon() {
+    for (from, to) in [("ITEM_CH_SWORD_05_B", "ITEM_CH_BOW_05_B"), ("ITEM_CH_BOW_05_B", "ITEM_CH_SWORD_05_B")] {
+        let mut broken = piece(from);
+        broken.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability: Some(0) };
+        let mut bag = draft(broken, 100_000);
+        assert!(ask(&mut bag, to).is_ok());
+        assert_eq!(held(&bag).durability(), 0);
+    }
+}
+
+#[test]
 fn words_that_can_replace_one_another() {
     assert_eq!(kind("ITEM_CH_SWORD_05_B_RARE"), Some((0, "CH_SWORD", "05_B_RARE")));
     assert_eq!(kind("ITEM_EU_TSTAFF_05_B"), Some((1, "EU_TSTAFF", "05_B")));

@@ -60,6 +60,8 @@ impl DbOptions {
 #[serde(rename_all = "kebab-case")]
 pub(crate) struct GatewayServerConfig {
     pub(crate) listen_port: Option<u16>,
+    /// Optional unforwarded test listener on 127.0.0.1 only.
+    pub(crate) local_test_port: Option<u16>,
     pub(crate) listen_address: Option<String>,
     pub(crate) patch: Option<PatchConfig>,
     pub(crate) database: DbOptions,

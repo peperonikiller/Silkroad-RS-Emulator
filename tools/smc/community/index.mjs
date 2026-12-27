@@ -90,7 +90,11 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
             if(path==="history")return history.read(u,query);
-            if(path==="downloads")return extra.releases();
+            if(path==="downloads"){
+                res.setHeader("Vary","Cookie");
+                res.setHeader("Cache-Control","private, no-store");
+                return extra.releases(u);
+            }
             if(path==="launcher-image"){
                 const png=await extra.cover();requireThat(png,"Image unavailable.",404);return png;
             }
@@ -182,7 +186,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 }else if(/^\/community\/game-shop\/[0-9a-f]{32}$/.test(path)&&secure){
                     await native.handle(req,res,new URLSearchParams(qs),mall,path.slice(-32));
                 }else if(req.method==="GET" && path==="/community/download"){
-                    await extra.send(new URLSearchParams(qs).get("file"),res);
+                    await extra.send(new URLSearchParams(qs).get("file"),res,await users.current(req,secure));
                 }else if(req.method==="GET" && path.startsWith("/community/patch/")){
                     if(!await download(root,path,res))reply(res,404,{error:"File unavailable."});
                 }else if(req.method==="GET" && path==="/community/launcher"){
