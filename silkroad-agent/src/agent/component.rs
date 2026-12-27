@@ -61,18 +61,17 @@ impl Agent {
 
     pub(crate) fn get_speed_value(&self, speed: MovementSpeed) -> f32 {
         match speed {
-            MovementSpeed::Running => self.running_speed,
+            // Berserk forces running. The rate already includes its multiplier
+            // so simulation, 30D0 and a newly arriving observer agree.
+            MovementSpeed::Running | MovementSpeed::Berserk => self.running_speed,
             MovementSpeed::Walking => self.walking_speed,
-            MovementSpeed::Berserk => self.berserk_speed,
         }
     }
 
     pub(crate) fn set_speed(&mut self, speed: MovementSpeed, value: f32) {
         match speed {
-            MovementSpeed::Running => self.running_speed = value,
             MovementSpeed::Walking => self.walking_speed = value,
-            // Not sure how berserk is being
-            _ => {},
+            MovementSpeed::Running | MovementSpeed::Berserk => self.running_speed = value,
         }
     }
 }

@@ -61,9 +61,16 @@ fn join(app: &mut App, uid: u32, x: f32) -> (Entity, DetachedPeer) {
 
 #[test]
 fn observers_see_normal_attack_timing_on_a_speed_buffed_player() {
+    check_observer_speed(None, 88.5);
+    check_observer_speed(Some(Duration::from_secs(30)), 177.0);
+}
+
+fn check_observer_speed(frenzy_until: Option<Duration>, expected_run: f32) {
     let mut app = field();
+    app.add_systems(PostUpdate, crate::game::status::sync_run_speed.before(player_visibility_update));
     let (player, _own) = join(&mut app, BEARER, 1000.0);
-    *app.world_mut().get_mut::<Agent>(player).unwrap() = Agent::new(16.0, 88.5, 177.0);
+    app.world_mut().entity_mut(player).insert((Health::new(100), Agent::new(16.0, 88.5, 177.0)));
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().frenzy_until = frenzy_until;
     let (_, peer) = join(&mut app, 5002, 1010.0);
     app.update();
     let mut speeds = Vec::new();
@@ -78,7 +85,7 @@ fn observers_see_normal_attack_timing_on_a_speed_buffed_player() {
             }
         }
     }
-    assert_eq!(speeds, [(16.0, 88.5, 100.0)]);
+    assert_eq!(speeds, [(16.0, expected_run, 100.0)]);
 }
 
 /// `group` decides which older buff this one replaces.
