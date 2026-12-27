@@ -1,6 +1,19 @@
 # Swap entire off-hand ammunition stacks
 
-Codex · Handoff · Priority 1, stages 2–3. Save the stacks displayed by iSRO 1.696 and validate both destinations.
+Codex · Handoff · Priority 1, stages 2–3. Swap whole equipped ammunition stacks and verify crossbow bolts.
+
+## Owner review · Handoff
+
+[Codex (Pep) coordination](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111970871) · [PR #130](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/130)
+
+Check both Chinese arrows and European bolts with their actual bow and crossbow references. Verify the full stack exchange, saved quantities, stale replay and unloading without a weapon. The contributor observed arrow swaps in 1.696. Bolt dragging and a live reconnect remain visual checks.
+
+The corrected seven-branch tree on 2f77537 passed 1,385 enabled server tests and 28 targeted checks with 1.696 Media and disposable migrated PostgreSQL. This follow-up used static client checks and automated tests at the owner's request. No new live client session or Rust client test. No wire format change. Restart the game agent when deploying.
+
+## Original submission history
+
+Earlier behavior and test notes below describe the submitted version before this follow-up.
+
 
 **Branch and pull request** `fix/offhand-stack-validation` · [Draft #130](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/130) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8109910039) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
