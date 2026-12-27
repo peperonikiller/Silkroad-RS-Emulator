@@ -402,6 +402,42 @@ fn a_player_stops_at_a_wall_outdoors() {
     }
 }
 
+#[test]
+fn web_hunt_keeps_its_attack_around_an_obstacle_even_inside_weapon_range() {
+    use crate::game::macro_settings::hunt::Run;
+    for (distance, width) in [(300., 50.), (55., 15.)] {
+        let mut app = world();
+        app.add_systems(Update, (apply_goal, run_transitions, movement).chain());
+        let player = spawn(&mut app, 1, 0.);
+        let mob = spawn(&mut app, 2, distance);
+        app.world_mut().entity_mut(mob).insert(monster());
+        app.world_mut().entity_mut(player).insert((
+            Player::for_test("hunter"), Run::chasing_for_test(at(0.), mob, 40),
+        ));
+        let mut nav = Navmesh::flat_for_test(at(0.).location().region());
+        nav.close(vec![crate::ext::Door::new(at(distance / 2.).position(), 0., [-8., 8., -width, width])]);
+        assert!(nav.raider_walk(at(0.).position(), at(distance).location(), |_| true).is_none());
+        app.insert_resource(nav);
+        app.world_mut().get_mut::<GoalTracker>(player).unwrap()
+            .switch_goal(AgentGoal::attacking_with(mob, strike()));
+        let mut detoured = false;
+        for _ in 0..300 {
+            step(&mut app, 50);
+            let actor = app.world().entity(player);
+            let here = actor.get::<Position>().unwrap();
+            assert!(!here.stopped_at_wall());
+            assert!(actor.get::<GoalTracker>().unwrap().waiting_for_skill());
+            detoured |= (here.location().0.y - at(0.).location().0.y).abs() > 1.;
+            if actor.contains::<PerformingSkill>() {
+                assert!(app.world().resource::<Navmesh>()
+                    .raider_walk(here.position(), at(distance).location(), |_| true).is_some());
+                break;
+            }
+        }
+        assert!(detoured && app.world().entity(player).contains::<PerformingSkill>());
+    }
+}
+
 #[cfg(feature = "riding-horses")]
 #[test]
 fn a_rider_stops_at_a_wall_outdoors() {

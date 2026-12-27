@@ -27,6 +27,8 @@ During a hunt the map follows the character. Zoom with + and − and use Fit to 
 
 In Skills, add learned attacks to the rotation or choose the saved game list. The controller skips unavailable ranks, rotates on the same live target and leaves basic attacks running between casts. Select one imbue for combat. Missing self buffs, speed, Devil’s Spirit and Berserk each have separate switches. A learned speed skill takes priority over a selected drug. Speed drugs consume real items. Ordinary cooldowns, gear and MP rules still apply.
 
+Online and offline hunts check the path to each monster before attacking. A hunter can walk around a tree or fence within the training circle while keeping the selected skill queued. If the monster moves, the hunter adjusts the route. When there is no safe route or the hunter makes no progress for four seconds, the bot skips that monster for ten seconds and looks for another.
+
 ## Protection
 
 Enable the HP or MP slot, choose a matching regular, leveling, Silk or Premium Silk recovery potion in your bag, move the slider and save. A slot uses only its chosen item when the bar falls **below** the percentage. Only the web slots selected for this hunt are reserved against automatic merchant sales. Use a stop limit lower than the corresponding slider. The server checks cooldowns and prioritizes manual item use. You can run out of potions. Each Silk bag is labeled separately from regular potions. Only the selected item ID is used, with no substitution or automatic Silk purchases.

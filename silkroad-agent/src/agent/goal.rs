@@ -15,6 +15,7 @@ use crate::ext::Navmesh;
 use crate::game::attack::{Attack};
 use crate::game::recovery::Recovery;
 use crate::game::macro_settings::MacroSession;
+use crate::game::macro_settings::hunt::{Approach, Run};
 use crate::input::PlayerInputEvent;
 use crate::world::monster_data::is_town;
 use crate::world::WorldData;
@@ -219,7 +220,10 @@ pub(crate) fn apply_goal(
     mut requests: MessageWriter<PlayerInputEvent<PerformAction>>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
+    mut hunts: Query<&mut Run>,
+    time: Res<Time>,
 ) {
+    let mut pursuit_budget = std::time::Duration::from_millis(3);
     for (entity, game_entity, mut goal, mut state, position, idle, moving, performing_skill, inventory, stroll, raider, macro_session, client, status) in query.iter_mut() {
         // Hold the goal while stunned. A rooted agent may still act in place.
         if goal.has_goal() && status.is_some_and(ActiveStatusEffects::is_action_blocked) {
@@ -293,6 +297,28 @@ pub(crate) fn apply_goal(
                     }
                     goal.reset();
                     continue;
+                }
+                if target_monster && !rooted {
+                    if let Ok(mut hunt) = hunts.get_mut(entity) {
+                        match hunt.approach(&navmesh, position, args.target, target_pos, range,
+                            moving, time.elapsed(), &mut pursuit_budget) {
+                            Some(Approach::Walk(step)) => {
+                                state.push(Transition::new(AgentState::Moving(MovementTarget::Location(step))));
+                                continue;
+                            },
+                            Some(Approach::KeepWalking) => continue,
+                            Some(result @ (Approach::Planning | Approach::Skip)) => {
+                                if matches!(result, Approach::Skip) {
+                                    goal.reset();
+                                }
+                                if moving.is_some() {
+                                    state.push(Transition::force(AgentState::Idle));
+                                }
+                                continue;
+                            },
+                            Some(Approach::Attack) | None => {},
+                        }
+                    }
                 }
                 let can_reach = if raider {
                     navmesh.raider_walk(position.position(), target_pos.location(), |_| true).is_some()

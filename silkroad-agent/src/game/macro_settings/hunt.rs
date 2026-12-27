@@ -2,6 +2,9 @@
 use super::*;
 mod drive;
 mod protection;
+mod pursuit;
+mod route;
+pub(crate) use pursuit::Approach;
 pub(crate) mod supply;
 use crate::agent::goal::GoalTracker;
 use crate::comp::{
@@ -173,6 +176,7 @@ pub(crate) struct Run {
     pickups: u32,
     last: Option<(Entity, Duration)>,
     skip: Option<(Entity, Duration)>,
+    pursuit: pursuit::Pursuit,
 }
 impl Run {
     pub(crate) fn pet_allows(&self, drop: &Drop, at: &Position, owner: &Position) -> bool {
@@ -204,6 +208,7 @@ impl Run {
             pickups: 0,
             last: None,
             skip: None,
+            pursuit: default(),
         }
     }
     fn receive(&mut self, now: Duration, seq: i64, start: Option<String>, cfg: &str, at: Position) {
@@ -213,6 +218,7 @@ impl Run {
         }
         self.seq = seq;
         self.plan = None;
+        self.pursuit = default();
         if start.as_deref() != Some(&self.key) {
             self.state = "Stopped";
             return;
@@ -512,7 +518,10 @@ pub(crate) fn tick(
         }
 
         let skip = run.skip;
-        let skipped = |e: Entity| skip.is_some_and(|(x, t)| x == e && now < t);
+        run.pursuit.unreachable.retain(|_, until| now < *until);
+        let skipped = |e: Entity| {
+            skip.is_some_and(|(x, t)| x == e && now < t) || run.pursuit.unreachable.contains_key(&e)
+        };
         // Ordinary attack goals persist after a skill finishes. Keep the target,
         // but allow the next ready cast as soon as the queued skill is consumed.
         let locked = goal.attack_target();
@@ -744,6 +753,12 @@ pub(crate) fn tick(
             run.attempts += 1;
             run.last = Some((e, now));
         } else {
+            // A locked monster can disappear or become ineligible between
+            // casts. Do not leave a stale attack chasing it without a route.
+            if locked.is_some() && run.last.map(|(e, _)| e) == locked {
+                goal.reset();
+                actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
+            }
             run.state = "Searching";
             run.last = None;
         }
@@ -969,6 +984,22 @@ mod tests {
         assert!(app.world().get::<OfflineHunt>(e).is_some());
         assert!(app.world().get::<Client>(e).unwrap().is_disconnected());
         assert!(app.world().resource::<Messages<ClientDisconnectedEvent>>().is_empty());
+        // The closest monster was unreachable. The next search must pick
+        // another one even if the blocked monster is still visible.
+        app.world_mut().get_mut::<Run>(e).unwrap().pursuit.unreachable
+            .insert(monster, Duration::from_secs(10));
+        let other = GameEntity { unique_id: 43, ref_id: 5 };
+        let alternative = app.world_mut().spawn((
+            other,
+            Position::new(GlobalPosition(cgmath::Vector3::new(10060., 0., 10000.)), Heading(0.)),
+            Health::new(100),
+            Monster { target: None, rarity: silkroad_definitions::rarity::EntityRarityType::Normal.into() },
+        )).id();
+        app.world_mut().get_mut::<Visibility>(e).unwrap().entities_in_radius
+            .insert(crate::comp::EntityReference(alternative, other));
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(1));
+        app.update();
+        assert_eq!(app.world().get::<Run>(e).unwrap().last.unwrap().0, alternative);
         app.world_mut().entity_mut(e).insert(plus_for_test(24305, 1));
         app.update();
         assert!(app.world().get::<Run>(e).unwrap().plan.is_none());
