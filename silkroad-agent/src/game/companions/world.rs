@@ -42,6 +42,8 @@ pub(super) const FOLLOW_FROM: f32 = 50.0;
 const FOLLOW_TO: f32 = 20.0;
 const RETARGET: f32 = 30.0;
 pub(super) const LOST: f32 = 700.0;
+/// Owner recall is independent of the shorter combat and XP range. Ten units per meter.
+const RECALL_DISTANCE: f32 = 1000.0;
 /// Local choice: a drop that cannot be reached in this time is given up.
 const PICKUP_TIME: Duration = Duration::from_secs(10);
 
@@ -440,11 +442,22 @@ pub(super) fn advance(
             active.destination = None;
             continue;
         }
-        // A trade cart stays on the road. Only ordinary pets catch up by respawning.
-        if active.kind != Kind::Transport && apart(&active.position, &owner_position) > LOST {
-            active.lost = true;
+        // Check both ends of a step. A returning pet may already be at the limit,
+        // and a pet chasing an old target can cross it during this tick.
+        let beyond_limit = |pet: &Active| {
+            pet.kind != Kind::Transport
+                && pet.position.distance_to(&owner_position) >= RECALL_DISTANCE * RECALL_DISTANCE
+        };
+        if !beyond_limit(active) {
+            active.step(time.delta_secs());
         }
-        active.step(time.delta_secs());
+        if beyond_limit(active) {
+            // Replication retires the old ID and spawns at the owner for all viewers.
+            active.lost = true;
+            active.fight.prey = None;
+            active.fight.engaged = None;
+            continue;
+        }
 
         let mut target = None;
         if let Some(job) = active.job.take() {
