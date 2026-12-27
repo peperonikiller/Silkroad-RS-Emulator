@@ -42,7 +42,7 @@ const SEAL: Span = Span::seconds(180);
 const LOCKED: Span = Span::minutes(5);
 /// A clock that is set back by less does not end a war. The hour that repeats at
 /// the end of summer time must not either. The war lasts that much longer.
-const SLIP: Span = Span::hours(1);
+pub(super) const SLIP: Span = Span::hours(1);
 const RETRY: Span = Span::seconds(5);
 /// Guilds arrive a moment after the player.
 const STRAY: Span = Span::seconds(5);
@@ -92,8 +92,9 @@ enum Phase {
     Running(Opening),
     /// The fight is over. The owners must be stored.
     Closing(Opening, Errand<Snapshot>),
-    /// The war did not take place. The applications must be free again.
-    Abandoning(Opening, Errand<Snapshot>),
+    /// The war did not take place. The applications must be free again. `true` if
+    /// its time is over. Then a fortress that was taken before a restart counts.
+    Abandoning(Opening, bool, Errand<Snapshot>),
 }
 
 /// Who has to leave at once.
@@ -220,22 +221,40 @@ impl Wars {
     }
 
     /// The time in which guilds can apply for the next war.
-    pub(super) fn applications(&self, settings: &FortressConfig) -> Option<Opening> {
-        let next = settings.schedule.next(self.now()).filter(|_| !settings.fortresses.is_empty())?;
-        let start = settings.schedule.previous(next.start).map_or(next.start - Span::days(7), |last| last.end);
+    pub(super) fn applications(
+        &self,
+        settings: &FortressConfig,
+        fortresses: &Fortresses,
+        fortress: u32,
+    ) -> Option<Opening> {
+        let now = self.now();
+        let next = fortresses.next_war(settings, fortress, now)?;
+        let mut last = settings.schedule.previous(next.start);
+        // The clock was set back, and this war is over already.
+        if let Some(war) = last.filter(|war| now < war.end && fortresses.over.get(&fortress) == Some(&war.start)) {
+            last = settings.schedule.previous(war.start);
+        }
+        let start = last.map_or(next.start - Span::days(7), |last| last.end);
         let end = next.start - Span::minutes(settings.application_ends_minutes.into());
         Some(Opening { start: start.min(end), end })
     }
 
-    pub(super) fn takes_applications(&self, settings: &FortressConfig) -> bool {
+    pub(super) fn takes_applications(
+        &self,
+        settings: &FortressConfig,
+        fortresses: &Fortresses,
+        fortress: u32,
+    ) -> bool {
         let now = self.now();
-        !self.busy() && self.applications(settings).is_some_and(|time| time.start <= now && now < time.end)
+        let time = self.applications(settings, fortresses, fortress);
+        !self.busy() && time.is_some_and(|time| time.start <= now && now < time.end)
     }
 
     /// The bits of the list at login. Taxes can always be managed.
-    pub(super) fn state(&self, settings: &FortressConfig) -> u8 {
+    pub(super) fn state(&self, settings: &FortressConfig, fortresses: &Fortresses) -> u8 {
         let war = if matches!(self.phase, Phase::Running(_)) { WAR_PERIOD } else { 0 };
-        let time = if self.takes_applications(settings) { APPLICATION_PERIOD } else { 0 };
+        let mut names = settings.fortresses.iter();
+        let time = if names.any(|name| self.takes_applications(settings, fortresses, *name as u32)) { APPLICATION_PERIOD } else { 0 };
         TAX_PERIOD | war | time
     }
 
@@ -306,15 +325,27 @@ fn home(player: &Player, navmesh: &Navmesh) -> Option<Position> {
 #[cfg(test)]
 use tests::{field, home};
 
+/// The next war for any fortress.
+fn next_war(settings: &FortressConfig, fortresses: &Fortresses, now: NaiveDateTime) -> Option<Opening> {
+    let wars = settings.fortresses.iter().filter_map(|name| fortresses.next_war(settings, *name as u32, now));
+    wars.min_by_key(|war| war.start)
+}
+
 /// What the clock says between two ticks. Nothing is told late: neither what
 /// passed before the server started nor what a clock that jumped went over.
-fn notices(last: NaiveDateTime, now: NaiveDateTime, settings: &FortressConfig, war: Option<Opening>) -> Vec<FortressNews> {
+fn notices(
+    last: NaiveDateTime,
+    now: NaiveDateTime,
+    settings: &FortressConfig,
+    fortresses: &Fortresses,
+    war: Option<Opening>,
+) -> Vec<FortressNews> {
     if now <= last || now - last > Span::minutes(1) || settings.fortresses.is_empty() {
         return Vec::new();
     }
     let passed = |at: NaiveDateTime| last < at && at <= now;
     let mut news = Vec::new();
-    if let Some(next) = settings.schedule.next(last) {
+    if let Some(next) = next_war(settings, fortresses, last) {
         if passed(next.start - Span::minutes(settings.application_ends_minutes.into())) {
             news.push(FortressNews::ApplicationEnds);
         }
@@ -386,7 +417,7 @@ pub(super) fn run(
                 }
             }
         }
-        told.extend(notices(last, now, settings, running).into_iter().map(|news| (None, news)));
+        told.extend(notices(last, now, settings, &fortresses, running).into_iter().map(|news| (None, news)));
     }
     if fortresses.owned.is_none() {
         // Nobody can tell yet who owns what.
@@ -395,24 +426,29 @@ pub(super) fn run(
     fight(wars, now, &directory, lookup.as_deref(), &mut buildings, &mut told);
     conquests(wars, now, &mut fortresses, (server.0, &tasks, &pool), &buildings, &mut ids, &mut commands, &mut told);
 
+    let due: Vec<(u32, Opening)> = settings
+        .fortresses
+        .iter()
+        .filter_map(|name| Some((*name as u32, fortresses.due_war(settings, *name as u32, now)?)))
+        .collect();
     wars.phase = match std::mem::take(&mut wars.phase) {
-        Phase::Peace => match settings.schedule.current(now) {
-            Some(opening) if fortresses.over != Some(opening.start) && !settings.fortresses.is_empty() => {
-                Phase::Opening(opening, Errand::default())
-            },
-            _ => Phase::Peace,
+        Phase::Peace => match due.first() {
+            Some((_, opening)) => Phase::Opening(*opening, Errand::default()),
+            None => Phase::Peace,
         },
         Phase::Opening(opening, mut errand) if now >= opening.end || now + SLIP < opening.start => {
             // The answer may have been lost, but not the war.
             if errand.under_way() {
                 Phase::Opening(opening, errand)
             } else {
-                tracing::error!(?opening, "The fortress war was not stored in time, so there is none");
-                Phase::Abandoning(opening, Errand::default())
+                tracing::error!(?opening, "The fortress war was not stored in time, so it does not go on");
+                Phase::Abandoning(opening, now >= opening.end, Errand::default())
             }
         },
         Phase::Opening(opening, mut errand) => {
-            let fortress: Vec<_> = settings.fortresses.iter().map(|name| *name as u32).collect();
+            let over = &fortresses.over;
+            let names = settings.fortresses.iter().map(|name| *name as u32);
+            let fortress: Vec<_> = names.filter(|id| over.get(id) != Some(&opening.start)).collect();
             let begun = errand.poll(now, || {
                 let (pool, places) = ((**pool).clone(), fortress.clone());
                 let begin = campaign::begin(pool, server.0, places, opening);
@@ -443,7 +479,7 @@ pub(super) fn run(
                 Phase::Closing(opening, Errand::default())
             } else {
                 tracing::warn!(?opening, %now, "The clock went back to before the fortress war");
-                Phase::Abandoning(opening, Errand::default())
+                Phase::Abandoning(opening, false, Errand::default())
             }
         },
         Phase::Running(opening) => Phase::Running(opening),
@@ -461,7 +497,7 @@ pub(super) fn run(
                     fortresses.adopt(snapshot);
                     wars.sweeps = wars.fronts.keys().map(|id| (*id, Sweep::End)).collect();
                     wars.fronts.clear();
-                    if settings.schedule.next(now).is_some() {
+                    if next_war(settings, &fortresses, now).is_some() {
                         told.push((None, FortressNews::ApplicationBegins));
                     }
                     Phase::Peace
@@ -469,9 +505,9 @@ pub(super) fn run(
                 None => Phase::Closing(opening, errand),
             }
         },
-        Phase::Abandoning(opening, mut errand) => {
+        Phase::Abandoning(opening, ended, mut errand) => {
             let stored = errand.poll(now, || {
-                let abandon = campaign::abandon((**pool).clone(), server.0, opening.start);
+                let abandon = campaign::abandon((**pool).clone(), server.0, opening.start, ended);
                 tasks.create_task(async move { report(abandon.await) })
             });
             match stored {
@@ -479,9 +515,12 @@ pub(super) fn run(
                     fortresses.adopt(snapshot);
                     wars.sweeps = wars.fronts.keys().map(|id| (*id, Sweep::End)).collect();
                     wars.fronts.clear();
+                    if ended && next_war(settings, &fortresses, now).is_some() {
+                        told.push((None, FortressNews::ApplicationBegins));
+                    }
                     Phase::Peace
                 },
-                None => Phase::Abandoning(opening, errand),
+                None => Phase::Abandoning(opening, ended, errand),
             }
         },
     };

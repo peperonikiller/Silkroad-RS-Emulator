@@ -124,8 +124,8 @@ struct Snapshot {
     /// that took one is gone.
     taken: BTreeMap<u32, Option<Holding>>,
     applicants: Vec<Applicant>,
-    /// The beginning of the last war that is over.
-    over: Option<NaiveDateTime>,
+    /// The beginning of the last war for each fortress that is over.
+    over: BTreeMap<u32, NaiveDateTime>,
 }
 
 /// The guild that owns a fortress.
@@ -153,7 +153,7 @@ pub(crate) struct Fortresses {
     owned: Option<BTreeMap<u32, Holding>>,
     taken: BTreeMap<u32, Option<Holding>>,
     applicants: Vec<Applicant>,
-    over: Option<NaiveDateTime>,
+    over: BTreeMap<u32, NaiveDateTime>,
     reading: Option<Receiver<Option<Snapshot>>>,
     next: Duration,
 }
@@ -213,6 +213,20 @@ impl Fortresses {
         guilds
     }
 
+    /// See `FortressConfig::next_war`.
+    fn next_war(&self, settings: &FortressConfig, fortress: u32, now: NaiveDateTime) -> Option<Opening> {
+        settings.next_war(fortress, self.over.get(&fortress).copied(), now)
+    }
+
+    fn due_war(&self, settings: &FortressConfig, fortress: u32, now: NaiveDateTime) -> Option<Opening> {
+        settings.due_war(fortress, self.over.get(&fortress).copied(), now)
+    }
+
+    /// Whether there is or will be a war for this fortress.
+    fn awaits_war(&self, settings: &FortressConfig, fortress: u32, now: NaiveDateTime) -> bool {
+        self.due_war(settings, fortress, now).is_some() || self.next_war(settings, fortress, now).is_some()
+    }
+
     fn application(&self, guild: Option<u32>) -> Option<&Applicant> {
         self.applicants.iter().find(|one| Some(one.guild) == guild)
     }
@@ -253,7 +267,7 @@ impl Fortresses {
         };
         FortressNews::List {
             fortresses: catalog::FORTRESSES.iter().map(row).collect(),
-            state: wars.state(settings),
+            state: wars.state(settings, self),
             applied: self.application(guild).map_or(0, |one| one.fortress),
         }
     }
@@ -619,7 +633,7 @@ impl Campaign<'_, '_> {
                     return Some(codes::NO_FORTRESS);
                 }
                 // Cancelling ends only when the war begins.
-                if applies && !self.wars.takes_applications(settings) || self.wars.settling(fortress) {
+                if applies && !self.wars.takes_applications(settings, &self.fortresses, fortress) || self.wars.settling(fortress) {
                     return Some(codes::NOT_APPLICATION_PERIOD);
                 }
                 let Some(guild) = guild else { return Some(codes::NO_GUILD) };
@@ -646,7 +660,7 @@ impl Campaign<'_, '_> {
     }
 
     /// The answers that need no database.
-    fn look(&self, player: Entity, action: &Manage) -> Option<Result<ManageReply, u16>> {
+    fn look(&self, player: Entity, served: u32, action: &Manage) -> Option<Result<ManageReply, u16>> {
         let settings = &self.settings.fortress;
         let now = self.wars.now();
         Some(match action {
@@ -657,7 +671,8 @@ impl Campaign<'_, '_> {
                 let day = |opening: Option<Opening>| {
                     opening.filter(|_| fought).map_or_else(WarDay::default, |opening| war_day(opening.start))
                 };
-                let next = settings.schedule.current(now).or_else(|| settings.schedule.next(now));
+                let due = self.fortresses.due_war(settings, *fortress, now);
+                let next = due.or_else(|| self.fortresses.next_war(settings, *fortress, now));
                 Ok(ManageReply::Schedule {
                     previous: day(settings.schedule.previous(now)),
                     next: day(next),
@@ -666,7 +681,8 @@ impl Campaign<'_, '_> {
             },
             Manage::Applications => {
                 let guild = self.directory.0.get(&player).map(|guild| guild.0);
-                let times = settings.schedule.next(now).zip(self.wars.applications(settings));
+                let war = self.fortresses.next_war(settings, served, now);
+                let times = war.zip(self.wars.applications(settings, &self.fortresses, served));
                 times.ok_or(codes::NOT_APPLICATION_PERIOD).map(|(war, time)| ManageReply::Applications {
                     war: [war_time(war.start), war_time(war.end)],
                     application: [war_time(time.start), war_time(time.end)],
@@ -766,7 +782,7 @@ fn requests(
             refuse(error);
             continue;
         }
-        if let Some(answer) = campaign.look(event.player, action) {
+        if let Some(answer) = campaign.look(event.player, fortress, action) {
             match answer {
                 Ok(reply) => client.send(reply),
                 Err(error) => refuse(error),
@@ -791,7 +807,8 @@ fn requests(
             }
             continue;
         }
-        let awaits_war = campaign.settings.fortress.awaits_war(fortress, campaign.wars.now());
+        let awaits_war =
+            campaign.fortresses.awaits_war(&campaign.settings.fortress, fortress, campaign.wars.now());
         let order = match order(action, gold.amount(), account, awaits_war) {
             Ok(order) => order,
             Err(error) => {
@@ -843,7 +860,8 @@ fn give_back(
         return;
     }
     let now = wars.now();
-    let stranded = campaign.fortresses.applicants.iter().filter(|one| !settings.awaits_war(one.fortress, now));
+    let fortresses = &campaign.fortresses;
+    let stranded = fortresses.applicants.iter().filter(|one| !fortresses.awaits_war(settings, one.fortress, now));
     for &Applicant { guild, fortress, side, .. } in stranded {
         *next = time.elapsed() + REFRESH;
         let master = players.iter_mut().find(|(entity, player, ..)| {

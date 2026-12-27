@@ -3,6 +3,7 @@ use super::super::{Applicant, Entrance};
 use super::*;
 use crate::chat::fixture::{join, received};
 use crate::comp::gold::GoldPouch;
+use crate::config::FortressName;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::EntityReference;
 use crate::event::{DamageOrigin, DamageHitInstance, DamageReceiveEvent, EntityDeath, SkillDefinition};
@@ -50,8 +51,16 @@ fn known(taken: Option<Option<Holding>>) -> Snapshot {
             applicant(10, WarSide::Siege, 3),
             applicant(11, WarSide::Siege, 3),
         ],
-        over: None,
+        over: default(),
     }
+}
+
+fn over(time: &str) -> BTreeMap<u32, NaiveDateTime> {
+    [(BANDIT, at(time))].into()
+}
+
+fn accepts(app: &App) -> bool {
+    app.world().resource::<Wars>().takes_applications(&default(), app.world().resource::<Fortresses>(), BANDIT)
 }
 
 fn held_by(guild: u32) -> Holding {
@@ -397,8 +406,8 @@ fn the_end_stores_the_owner_once() {
     assert_eq!((news(&seen), buildings(&mut app)), (vec![FortressNews::WarEnds], 0));
     assert_eq!([own, holder].map(|one| side(&app, one)), [None; 2]);
     let wars = app.world().resource::<Wars>();
-    assert!(wars.settling(BANDIT) && !wars.takes_applications(&default()));
-    for reply in [None, Some(Snapshot { owned: [(BANDIT, held_by(9))].into(), over: Some(at("20:00:00")), ..default() })] {
+    assert!(wars.settling(BANDIT) && !accepts(&app));
+    for reply in [None, Some(Snapshot { owned: [(BANDIT, held_by(9))].into(), over: over("20:00:00"), ..default() })] {
         let mut wars = app.world_mut().resource_mut::<Wars>();
         let Phase::Closing(_, errand) = &mut wars.phase else { panic!("too early") };
         *errand = answered(reply);
@@ -408,7 +417,7 @@ fn the_end_stores_the_owner_once() {
     }
     assert_eq!(news(&seen), [FortressNews::ApplicationBegins]);
     assert_eq!([own, holder].map(|one| way(&app, one)), [Some(Evicted::Town), None]);
-    assert!(app.world().resource::<Wars>().takes_applications(&default()));
+    assert!(accepts(&app));
     app.update();
     assert!(!app.world().resource::<Wars>().busy(), "one war for one opening");
 }
@@ -482,7 +491,7 @@ fn strangers_leave_in_peace_too() {
 fn the_clock_tells_every_moment_once() {
     let settings = FortressConfig { application_ends_minutes: 60, ..default() };
     let war = Opening { start: at("20:00:00"), end: at("22:00:00") };
-    let told = |last, now, war| notices(at(last), at(now), &settings, war);
+    let told = |last, now, war| notices(at(last), at(now), &settings, &default(), war);
     assert_eq!(told("18:59:59", "19:00:00", None), [FortressNews::ApplicationEnds]);
     assert_eq!(told("19:29:59", "19:30:00", None), [FortressNews::WarSoon]);
     assert!(told("19:30:00", "19:30:01", None).is_empty());
@@ -493,8 +502,8 @@ fn the_clock_tells_every_moment_once() {
         ("21:59", FortressNews::WarEndsIn1),
     ] {
         let now = at(&format!("{minute}:00"));
-        assert_eq!(notices(now - Span::seconds(1), now, &settings, Some(war)), [text]);
-        assert!(notices(now, now, &settings, Some(war)).is_empty());
+        assert_eq!(notices(now - Span::seconds(1), now, &settings, &default(), Some(war)), [text]);
+        assert!(notices(now, now, &settings, &default(), Some(war)).is_empty());
     }
     assert!(told("19:00:00", "21:55:00", Some(war)).is_empty(), "the clock jumped");
     assert!(told("21:30:01", "21:29:59", Some(war)).is_empty(), "back");
@@ -609,10 +618,10 @@ fn phase(app: &App) -> &'static str {
     }
 }
 
-fn answer_abandon(app: &mut App) {
+fn answer_abandon(app: &mut App, late: bool) {
     let mut wars = app.world_mut().resource_mut::<Wars>();
-    let Phase::Abandoning(opening, errand) = &mut wars.phase else { panic!("not given up") };
-    assert_eq!(opening.start, at("20:00:00"));
+    let Phase::Abandoning(opening, ended, errand) = &mut wars.phase else { panic!("not given up") };
+    assert_eq!((opening.start, *ended), (at("20:00:00"), late));
     *errand = answered(Some(known(None)));
     app.update();
 }
@@ -646,7 +655,7 @@ fn a_war_before_its_time_is_taken_back() {
     pass(&mut app, "18:59:59");
     assert_eq!((phase(&app), buildings(&mut app)), ("abandoning", 0));
     assert_eq!(news(&told), [FortressNews::WarEnds]);
-    answer_abandon(&mut app);
+    answer_abandon(&mut app, false);
     assert_eq!(phase(&app), "peace");
     assert_eq!(app.world().resource::<Fortresses>().applicants.len(), 4, "nobody lost the application");
     begin(&mut app, known(None));
@@ -664,8 +673,49 @@ fn a_war_that_was_never_stored_gives_the_applications_back() {
     assert_eq!(phase(&app), "opening", "it can still be stored");
     drop(sender);
     app.update();
-    answer_abandon(&mut app);
+    answer_abandon(&mut app, true);
     assert_eq!(phase(&app), "peace");
+}
+
+/// The clock ran ahead, and that war is over.
+#[test]
+fn nobody_applies_for_a_war_that_is_over_already() {
+    let (mut app, _runtime) = battle();
+    let (_far, told) = person(&mut app, 4, None, 25000);
+    app.world_mut().resource_mut::<Fortresses>().adopt(Snapshot { over: over("20:00:00"), ..known(None) });
+    pass(&mut app, "19:29:59");
+    news(&told);
+    assert!(accepts(&app));
+    let settings = FortressConfig::default();
+    let week = Span::weeks(1);
+    let fortresses = app.world().resource::<Fortresses>();
+    let time = app.world().resource::<Wars>().applications(&settings, fortresses, BANDIT).unwrap();
+    assert_eq!((time.start, time.end), (at("22:00:00") - week, at("19:30:00") + week));
+    for time in ["19:30:00", "20:00:00", "22:00:00"] {
+        pass(&mut app, time);
+        assert_eq!((phase(&app), news(&told)), ("peace", vec![]), "{time}");
+        assert!(accepts(&app), "{time}");
+    }
+    // Without another war the fee goes back.
+    let once = r#"schedule = [{ first-date = "2026-12-27", last-date = "2026-12-27", from = "20:00", to = "22:00" }]"#;
+    let once = config::Config::builder().add_source(config::File::from_str(once, config::FileFormat::Toml));
+    let once = once.build().unwrap().get::<schedule::Schedule>("schedule").unwrap();
+    let (once, now) = (FortressConfig { schedule: once, ..default() }, at("19:00:00"));
+    let mut fortresses = app.world_mut().resource_mut::<Fortresses>();
+    assert!(!fortresses.awaits_war(&once, BANDIT, now) && !fortresses.awaits_war(&once, BANDIT, at("21:00:00")));
+    fortresses.over.clear();
+    assert!(fortresses.awaits_war(&once, BANDIT, now) && fortresses.awaits_war(&once, BANDIT, at("21:00:00")));
+}
+
+#[test]
+fn a_war_can_be_over_for_one_fortress_only() {
+    let (mut app, _runtime) = battle();
+    app.world_mut().resource_mut::<GameConfig>().fortress.fortresses = vec![FortressName::Jangan, FortressName::Bandit];
+    let jangan = [(1, at("20:00:00"))].into();
+    app.world_mut().resource_mut::<Fortresses>().adopt(Snapshot { over: jangan, ..known(None) });
+    begin(&mut app, known(None));
+    let wars = app.world().resource::<Wars>();
+    assert!(wars.rages(BANDIT) && !wars.rages(1));
 }
 
 #[test]
@@ -674,9 +724,10 @@ fn an_hour_that_comes_twice_has_one_war() {
     app.init_resource::<EntityLookup>();
     app.insert_resource(Fortresses { next: Duration::MAX, ..default() });
     // After a restart only the database knows it.
-    app.world_mut().resource_mut::<Fortresses>().adopt(Snapshot { over: Some(at("20:00:00")), ..known(None) });
+    app.world_mut().resource_mut::<Fortresses>().adopt(Snapshot { over: over("20:00:00"), ..known(None) });
     pass(&mut app, "21:30:00");
     assert_eq!(phase(&app), "peace");
+    assert!(accepts(&app), "for the next one");
 }
 
 #[test]

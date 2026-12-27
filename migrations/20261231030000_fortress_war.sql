@@ -24,9 +24,11 @@ CREATE TABLE local_fortress_war (
     holder integer REFERENCES local_guild(id) ON DELETE SET NULL,
     PRIMARY KEY (server_id, fortress_id)
 );
--- The beginning of the last war that is over. A clock that repeats an hour must
--- not start it again after a restart.
+-- The beginning of the last war for a fortress that is over. A clock that
+-- repeats an hour must not start it again after a restart.
 CREATE TABLE local_fortress_war_over (
-    server_id integer PRIMARY KEY,
-    starts_at timestamp NOT NULL
+    server_id integer NOT NULL,
+    fortress_id smallint NOT NULL CHECK (fortress_id IN (1, 3, 4, 6)),
+    starts_at timestamp NOT NULL,
+    PRIMARY KEY (server_id, fortress_id)
 );

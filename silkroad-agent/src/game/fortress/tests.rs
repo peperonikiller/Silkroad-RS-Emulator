@@ -786,7 +786,7 @@ async fn war_transactions() -> Result<(), sqlx::Error> {
     campaign::start(&mut tx, 1, &[6], week(3)).await?;
     let after = store::load(&mut tx, 1).await?;
     assert!(after.owned.is_empty() && after.taken.is_empty());
-    assert_eq!(after.over, Some(week(2).start));
+    assert_eq!(after.over, [(6, week(2).start)].into());
     // An application that is too late costs nothing, and nobody leaves now.
     let late = codes::NOT_APPLICATION_PERIOD;
     assert_eq!(store::apply(&mut tx, 1, 6, 70, &siege(70, 1_000)).await?, refused(late));
@@ -802,7 +802,7 @@ async fn war_transactions() -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE local_fortress_applicant SET war = NULL WHERE guild_id = 8").execute(&mut *tx).await?;
     campaign::close_past(&mut tx, 1, week(5).start).await?;
     let after = store::load(&mut tx, 1).await?;
-    assert_eq!((guilds(&after), after.over), (vec![8], Some(week(4).start)));
+    assert_eq!((guilds(&after), after.over.clone()), (vec![8], [(6, week(4).start)].into()));
 
     // A war that is taken back leaves the applications and is not over.
     campaign::start(&mut tx, 1, &[6], week(5)).await?;
@@ -825,9 +825,44 @@ async fn war_transactions() -> Result<(), sqlx::Error> {
     campaign::tidy(&mut tx, 1, middle, &[1], Some(week(5))).await?;
     let taken = store::load(&mut tx, 1).await?;
     assert_eq!((taken.owned[&6].guild, guilds(&taken)), (8, vec![]));
-    assert_eq!(taken.over, Some(week(4).start), "the other fortress still has this war");
-    campaign::close(&mut tx, 1, 1).await?;
-    assert_eq!(store::load(&mut tx, 1).await?.over, Some(week(5).start));
+    assert_eq!(taken.over, [(6, week(5).start)].into(), "the other fortress still has this war");
+    campaign::release(&mut tx, 1, week(5).start, None).await?;
+
+    // The rows of two fortresses can be closed in any order. The clock went back
+    // far for one war and only a little for the other.
+    let hour = chrono::Duration::hours(1);
+    let ahead = Opening { start: week(8).start + hour * 3, end: week(8).end + hour * 3 };
+    let taken = "INSERT INTO local_fortress_war (server_id, fortress_id, starts_at, ends_at, taken, holder) VALUES (1, $1, $2, $3, true, $4)";
+    for order in [[6, 1], [1, 6]] {
+        let mut inner = sqlx::Connection::begin(&mut *tx).await?;
+        assert!(matches!(store::apply(&mut inner, 1, 6, 70, &siege(70, 600)).await?, Settled::Enrolled { .. }));
+        for fortress in order {
+            let war = if fortress == 6 { ahead } else { week(8) };
+            sqlx::query(taken).bind(fortress).bind(war.start).bind(war.end).bind(7).execute(&mut *inner).await?;
+        }
+        sqlx::query("UPDATE local_fortress_applicant SET war = $1").bind(ahead.start).execute(&mut *inner).await?;
+        campaign::tidy(&mut inner, 1, week(8).start - hour, &[1, 6], None).await?;
+        let after = store::load(&mut inner, 1).await?;
+        // The war for fortress 6 is still to come, with its application.
+        assert_eq!((after.owned[&6].guild, guilds(&after)), (8, vec![7]));
+        assert_eq!(after.over, [(1, week(8).start), (6, week(5).start)].into());
+        assert_eq!((after.owned[&1].guild, after.taken.len()), (7, 0));
+        inner.rollback().await?;
+    }
+
+    // After a restart the war never went on. Only a conquest before it counts.
+    for (ended, owner, waiting, over) in [(true, 7, vec![], 8), (false, 8, vec![7], 5)] {
+        let mut inner = sqlx::Connection::begin(&mut *tx).await?;
+        assert!(matches!(store::apply(&mut inner, 1, 6, 70, &siege(70, 600)).await?, Settled::Enrolled { .. }));
+        campaign::start(&mut inner, 1, &[1, 6], week(8)).await?;
+        assert_eq!(campaign::take(&mut inner, 1, 6, &[7]).await?, Some(7));
+        campaign::settle(&mut inner, 1, week(8).start, ended).await?;
+        let after = store::load(&mut inner, 1).await?;
+        assert_eq!((after.owned[&6].guild, guilds(&after)), (owner, waiting));
+        assert_eq!(after.over, [(6, week(over).start)].into(), "nobody took the other one");
+        assert_eq!(sqlx::query_scalar::<_, i64>(wars).fetch_one(&mut *inner).await?, 0);
+        inner.rollback().await?;
+    }
 
     // The fee goes back only to the wallet that the server knows.
     assert!(matches!(store::apply(&mut tx, 1, 6, 70, &siege(70, 600)).await?, Settled::Enrolled { .. }));

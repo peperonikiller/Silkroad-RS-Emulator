@@ -77,10 +77,12 @@ pub(super) async fn load(db: &mut PgConnection, server: u16) -> Result<Snapshot,
             None => {},
         }
     }
-    snapshot.over = sqlx::query_scalar("SELECT starts_at FROM local_fortress_war_over WHERE server_id = $1")
-        .bind(i32::from(server))
-        .fetch_optional(&mut *db)
-        .await?;
+    let over: Vec<(i16, NaiveDateTime)> =
+        sqlx::query_as("SELECT fortress_id, starts_at FROM local_fortress_war_over WHERE server_id = $1")
+            .bind(i32::from(server))
+            .fetch_all(&mut *db)
+            .await?;
+    snapshot.over = over.into_iter().map(|(fortress, start)| (fortress as u32, start)).collect();
     let applicants: Vec<(i32, i16, i16, Option<i32>)> = sqlx::query_as(
         "SELECT p.guild_id, p.fortress_id, p.side, a.alliance_id FROM local_fortress_applicant p
          LEFT JOIN local_alliance_guild a ON a.guild_id = p.guild_id

@@ -2,6 +2,7 @@
 //! and the final owner. Every function can run again after a lost answer.
 use super::store::{load, Purse, Settled};
 use super::{Applicant, Snapshot};
+use super::war::SLIP;
 use crate::chat::guild_extras::lock_guilds;
 use crate::game::events::schedule::Opening;
 use chrono::NaiveDateTime;
@@ -279,14 +280,42 @@ pub(super) async fn finish(pool: PgPool, server: u16, fortresses: Vec<u32>) -> R
     Ok(snapshot)
 }
 
-/// Takes back a war that did not take place. The guilds keep their applications.
-pub(super) async fn abandon(pool: PgPool, server: u16, start: NaiveDateTime) -> Result<Snapshot, sqlx::Error> {
+/// Takes back a war that did not take place. `ended` if its time is over.
+pub(super) async fn abandon(
+    pool: PgPool,
+    server: u16,
+    start: NaiveDateTime,
+    ended: bool,
+) -> Result<Snapshot, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    lock_guilds(&mut tx).await?;
-    release(&mut tx, server, start, None).await?;
+    settle(&mut tx, server, start, ended).await?;
     let snapshot = load(&mut tx, server).await?;
     tx.commit().await?;
     Ok(snapshot)
+}
+
+/// The guilds keep their applications, unless somebody took the fortress before
+/// a restart and the time of the war is over. Then that counts.
+pub(super) async fn settle(
+    db: &mut PgConnection,
+    server: u16,
+    start: NaiveDateTime,
+    ended: bool,
+) -> Result<(), sqlx::Error> {
+    lock_guilds(db).await?;
+    if ended {
+        let taken: Vec<i16> = sqlx::query_scalar(
+            "SELECT fortress_id FROM local_fortress_war WHERE server_id = $1 AND starts_at = $2 AND taken",
+        )
+        .bind(i32::from(server))
+        .bind(start)
+        .fetch_all(&mut *db)
+        .await?;
+        for fortress in taken {
+            close(db, server, fortress as u32).await?;
+        }
+    }
+    release(db, server, start, None).await
 }
 
 /// Forgets the war with this beginning for one fortress or for all.
@@ -329,8 +358,8 @@ pub(super) async fn close_past(db: &mut PgConnection, server: u16, now: NaiveDat
 
 /// Also ends the wars that cannot go on, because the schedule or the list of
 /// fortresses changed or the clock went back. If somebody took the fortress,
-/// that counts. Otherwise the applications wait for the next war. Must not run
-/// next to a war.
+/// that counts, but not if the war is still to come. Otherwise the applications
+/// wait for the next war. Must not run next to a war.
 pub(super) async fn tidy(
     db: &mut PgConnection,
     server: u16,
@@ -349,7 +378,7 @@ pub(super) async fn tidy(
         if opening.is_some_and(|opening| opening.start == start) && fortresses.contains(&fortress) {
             continue;
         }
-        if taken {
+        if taken && now + SLIP >= start {
             close(db, server, fortress).await?;
         } else {
             release(db, server, start, Some(fortress)).await?;
@@ -401,13 +430,12 @@ pub(super) async fn close(db: &mut PgConnection, server: u16, fortress: u32) -> 
         .bind(start)
         .execute(&mut *db)
         .await?;
-    // Another fortress may still have this war.
     sqlx::query(
-        "INSERT INTO local_fortress_war_over (server_id, starts_at)
-         SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM local_fortress_war WHERE server_id = $1 AND starts_at = $2)
-         ON CONFLICT (server_id) DO UPDATE SET starts_at = EXCLUDED.starts_at",
+        "INSERT INTO local_fortress_war_over (server_id, fortress_id, starts_at) VALUES ($1, $2, $3)
+         ON CONFLICT (server_id, fortress_id) DO UPDATE SET starts_at = EXCLUDED.starts_at",
     )
     .bind(server)
+    .bind(fortress)
     .bind(start)
     .execute(db)
     .await?;

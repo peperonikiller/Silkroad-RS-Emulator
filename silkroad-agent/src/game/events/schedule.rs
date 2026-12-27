@@ -191,6 +191,7 @@ impl Schedule {
         self.0.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn is_open(&self, now: NaiveDateTime) -> bool {
         self.current(now).is_some()
     }

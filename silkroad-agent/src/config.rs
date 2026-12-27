@@ -140,9 +140,26 @@ impl FortressConfig {
         self.fortresses.iter().any(|name| *name as u32 == fortress)
     }
 
-    /// Whether there is or will be a war for this fortress.
-    pub(crate) fn awaits_war(&self, fortress: u32, now: chrono::NaiveDateTime) -> bool {
-        self.takes_part(fortress) && (self.schedule.is_open(now) || self.schedule.next(now).is_some())
+    /// The next war for this fortress. `over` is the beginning of the last one
+    /// that is over, which a corrected clock can bring once more.
+    pub(crate) fn next_war(
+        &self,
+        fortress: u32,
+        over: Option<chrono::NaiveDateTime>,
+        now: chrono::NaiveDateTime,
+    ) -> Option<crate::game::events::schedule::Opening> {
+        let next = self.schedule.next(now).filter(|_| self.takes_part(fortress))?;
+        if Some(next.start) == over { self.schedule.next(next.start) } else { Some(next) }
+    }
+
+    /// The war for this fortress that is due now.
+    pub(crate) fn due_war(
+        &self,
+        fortress: u32,
+        over: Option<chrono::NaiveDateTime>,
+        now: chrono::NaiveDateTime,
+    ) -> Option<crate::game::events::schedule::Opening> {
+        self.schedule.current(now).filter(|war| self.takes_part(fortress) && Some(war.start) != over)
     }
 }
 
