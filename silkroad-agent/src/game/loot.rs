@@ -317,11 +317,30 @@ mod test {
         let tables = LootResource::new(
             LootTables::load_and_compile(&dir, 1.0, crate::world::packed_test_items(), monsters, gold).unwrap(),
         );
-        let tables = tables.with_local_stats(true);
         let monster = monsters
             .iter()
             .find(|m| m.level == 85 && m.common.service && tables.has_plan(m.common.ref_id))
             .unwrap();
+        // Sweep every possible pool selection. Force each drop attempt to succeed
+        // so the test is independent of the number of kills and the random seed.
+        struct Slot(u64);
+        impl silkroad_loot::LootRandom for Slot {
+            fn below(&mut self, bound: u64) -> u64 { self.0 % bound }
+            fn probability(&mut self, _: f64) -> bool { true }
+            fn range(&mut self, min: u32, _: u32) -> u32 { min }
+        }
+        let mut sealed = 0;
+        assert!(!crate::config::LootConfig::default().local_drop_stats);
+        for index in 0..1000 {
+            let drops = tables.0.generate(monster.common.ref_id,
+                EntityRarity::new(false, EntityRarityType::Normal), &mut Slot(index));
+            let mut equipment = drops.iter().filter(|item| matches!(item.type_data, ItemTypeData::Equipment { .. }));
+            let gear = equipment.next().unwrap();
+            assert!(equipment.next().is_none());
+            sealed += usize::from(matches!(gear.reference.rarity, silkroad_data::itemdata::RefItemRarity::Seal));
+        }
+        assert_eq!(sealed, 1);
+        let tables = tables.with_local_stats(true);
         let mut sample = None;
         let mut counts = [0usize; 7];
         for _ in 0..200_000 {
@@ -363,8 +382,7 @@ mod test {
             }
         }
         eprintln!("elixirs, gear, seals, variance, plus, blues, double blues = {counts:?}");
-        // Zero seals in this sample is valid. The exact ratio is tested on the shipped pool.
-        assert!(counts[1] > 0 && counts[2] * 100 < counts[1], "unexpected seal share {counts:?}");
+        // The deterministic sweep above covers rare results, including runs with no seals.
         assert!(counts.iter().enumerate().all(|(i, &n)| i == 2 || n > 0));
         let item = sample.unwrap();
         let mut bag = Inventory::new(45);

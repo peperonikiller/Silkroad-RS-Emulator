@@ -884,10 +884,11 @@ fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
         ron::from_str(include_str!("../../../../configs/loot/base.ron")).unwrap();
     let pool = base.pools.iter().find(|p| p.name == "equipment-general").unwrap();
     assert_eq!(pool.entries.len(), 2);
-    for (entry, weight, kind) in [(&pool.entries[0], 999, "General"), (&pool.entries[1], 1, "Seal")] {
+    use crate::definition::ItemRarityDef::{General, Seal};
+    for (entry, weight, kind) in [(&pool.entries[0], 999, General), (&pool.entries[1], 1, Seal)] {
         assert_eq!(entry.weight, weight);
         let crate::definition::GeneratorDef::Equipment(selector) = &entry.generator else { panic!("expected gear") };
-        assert_eq!(format!("{:?}", selector.item_rarities), format!("[{kind}]"));
+        assert_eq!(selector.item_rarities, [kind]);
     }
     let bands: crate::definition::LootFileV1 =
         ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
