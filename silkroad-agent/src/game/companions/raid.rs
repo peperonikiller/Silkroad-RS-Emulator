@@ -175,6 +175,16 @@ pub(super) fn cargo_drop(mut item: Item, place: &Position, trader: &str, carrier
     }
 }
 
+/// Stage the empty bag and the corresponding drops together. Only settlement
+/// publishes them, so neither a failed write nor a repeated request pays twice.
+pub(super) fn unload(pet: &mut Pet, place: &Position, owner: &OwnerItem) -> Vec<SpawnDrop> {
+    let goods: Vec<_> = pet.bag.items().map(|(slot, item)| (slot, *item)).collect();
+    goods.into_iter().map(|(slot, item)| {
+        pet.bag.set(slot, None);
+        cargo_drop(item, place, owner.shown_name(), owner.player.character.id)
+    }).collect()
+}
+
 /// A destroyed transport loses everything it carries, and leaves. Its scroll stays.
 pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>, mut store: Store, time: Res<Time>, settings: Res<GameConfig>) {
     for (&(entity, _), active) in companions.of_kind(Kind::Transport) {
@@ -188,17 +198,11 @@ pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>,
         }
         let Some(keeper) = owner.keeper.as_ref().filter(|keeper| !keeper.locked) else { continue };
         let Some(mut pet) = keeper.get(active.pet).cloned() else { continue };
-        let goods: Vec<(u8, Item)> = pet.bag.items().map(|(slot, item)| (slot, *item)).collect();
-        if goods.is_empty() {
+        let spoils = unload(&mut pet, &active.position, &owner);
+        if spoils.is_empty() {
             active.ending = true;
             continue;
         }
-        for (slot, _) in &goods {
-            pet.bag.set(*slot, None);
-        }
-        let trader = owner.shown_name().to_owned();
-        let place = active.position;
-        let spoils = goods.into_iter().map(|(_, item)| cargo_drop(item, &place, &trader, owner.player.character.id)).collect();
         active.raid.retry = Some(time.elapsed() + RETRY);
         let killer = active.raid.killer.filter(|_| settings.systems.jobs && settings.systems.job_progress);
         store.submit_raid(&mut owners, entity, killer, pet, spoils);

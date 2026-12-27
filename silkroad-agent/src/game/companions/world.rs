@@ -67,6 +67,8 @@ pub(super) struct Active {
     pub kind: Kind,
     /// The outfit of the owner. Clients read the owner only at the first sight.
     pub side: Option<JobType>,
+    /// Includes cargo being picked up until the store settles.
+    loaded: bool,
     pub owner: GameEntity,
     pub object: GameEntity,
     pub position: Position,
@@ -95,9 +97,19 @@ pub(super) struct Active {
 pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
 
 impl Companions {
+    /// Mounted riders bypass the leash, but still obey town boundaries.
+    pub(crate) fn town_blocked(&self, owner: Entity, from: &Position, next: GlobalLocation) -> bool {
+        self.0.get(&(owner, Kind::Transport)).is_some_and(|cart| {
+            !cart.ending && !cart.wrecked() && cart.blocks_town(from.location(), next)
+        })
+    }
+
     /// Clip a step to the 100 m circle around the actual cart. An owner already
     /// outside (e.g. after displacement) can always move closer. Ignore elevation.
     pub(crate) fn tether_limit(&self, owner: Entity, from: &Position, next: GlobalLocation) -> Option<GlobalLocation> {
+        if self.town_blocked(owner, from, next) {
+            return Some(from.location());
+        }
         const RADIUS: f32 = 1000.0; // ten world units per metre
         let cart = self.0.get(&(owner, Kind::Transport))?;
         if cart.hidden || cart.ending || cart.farewell || cart.wrecked()
@@ -257,6 +269,7 @@ impl Companions {
             pet: pet.id,
             kind: pet.kind,
             side: None,
+            loaded: pet.kind == Kind::Transport && pet.bag.items().next().is_some(),
             owner: entity,
             object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
             position,
@@ -291,6 +304,35 @@ impl Companions {
 }
 
 impl Active {
+    fn blocks_town(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
+        if !self.loaded || self.side != Some(JobType::Thief) || from.region() == to.region() {
+            return false;
+        }
+        let blocked = |point: GlobalLocation| super::commands::town_blocks_transport(JobType::Thief, point.region());
+        if blocked(to) {
+            return true;
+        }
+        // A follow leg can cut across the corner of a town with both endpoints
+        // outside. Inspect each outdoor region traversed by this segment.
+        if from.region().is_dungeon() || to.region().is_dungeon() {
+            return false;
+        }
+        let delta = to.0 - from.0;
+        let mut cuts = vec![0.0, 1.0];
+        for (start, end) in [(from.0.x, to.0.x), (from.0.y, to.0.y)] {
+            let lo = (start.min(end) / 1920.0).floor() as i32;
+            let hi = (start.max(end) / 1920.0).floor() as i32;
+            for edge in lo + 1..=hi {
+                cuts.push((edge as f32 * 1920.0 - start) / (end - start));
+            }
+        }
+        cuts.sort_unstable_by(f32::total_cmp);
+        cuts.windows(2).any(|pair| {
+            let point = from + delta * ((pair[0] + pair[1]) * 0.5);
+            pair[0] < pair[1] && point.region() != from.region() && blocked(point)
+        })
+    }
+
     /// A transport without health. It stays until its goods are stored as lost.
     pub(super) fn wrecked(&self) -> bool {
         self.kind == Kind::Transport && self.raid.hp == 0
@@ -332,7 +374,8 @@ impl Active {
         if flat(goal, owner.position()) <= limit {
             return None;
         }
-        Some(beside(owner.position(), self.position.position(), FOLLOW_TO))
+        let target = beside(owner.position(), self.position.position(), FOLLOW_TO);
+        (!self.blocks_town(self.position.location(), target.to_location())).then_some(target)
     }
 }
 
@@ -373,6 +416,7 @@ pub(super) fn advance(
     viewers: Query<&Client, Without<Recovery>>,
     mut drops: Query<(&mut Drop, &Position)>,
     lookup: Res<EntityLookup>,
+    pending: Res<super::commands::Pending>,
     (mut parties, exchanges): (ResMut<Parties>, Res<Exchanges>),
     (mut writes, mut vitals): (ResMut<ProgressionWrites>, ResMut<VitalWrites>),
     (tasks, pool): (Res<TaskCreator>, Res<DbPool>),
@@ -431,6 +475,18 @@ pub(super) fn advance(
             continue;
         }
         let owner_position = *owner.position;
+        if active.kind == Kind::Transport {
+            active.loaded = keeper.get(active.pet).is_some_and(|pet| pet.bag.items().next().is_some())
+                || (keeper.locked && pending.0.iter().any(|change| change.player == entity
+                    && matches!(change.effect, super::commands::Effect::Haul { .. })));
+            if active.destination.is_some_and(|goal| active.blocks_town(active.position.location(), goal.to_location())) {
+                let stop = active.head_to(active.position.position());
+                active.destination = None;
+                for client in active.viewers.iter().filter_map(|&viewer| viewers.get(viewer).ok()) {
+                    client.send(stop.clone());
+                }
+            }
+        }
         // Movement while linked is already simulated once by the rider.
         #[cfg(feature = "riding-horses")]
         {
