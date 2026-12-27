@@ -246,7 +246,18 @@ pub(crate) fn handle_inventory_input(
                 }
                 let highest_level = level.max_level_reached().max(level.current_level());
                 match checkout::Draft::storage_items(&inventory, *gold, &chest, event.input.data, highest_level) {
-                    Ok((draft, receipt)) => store.submit(event.player, player, &mut inventory, draft, receipt, client),
+                    Ok((draft, receipt)) => {
+                        if let Some(transfer) = draft.pet_transfer {
+                            let allowed = keeper.zip(companions.as_deref()).is_some_and(|(keeper, active)| {
+                                wardrobe.companions() && transfer.allowed(event.player, keeper, active)
+                            });
+                            if !allowed {
+                                client.send(InventoryOperationResult::Failure(InventoryOperationError::InvalidStorageItem));
+                                continue;
+                            }
+                        }
+                        store.submit(event.player, player, &mut inventory, draft, receipt, client);
+                    },
                     Err(error) => client.send(InventoryOperationResult::Failure(error)),
                 }
             },

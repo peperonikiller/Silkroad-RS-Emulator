@@ -258,6 +258,36 @@ fn a_used_scroll_cannot_be_dropped() {
 }
 
 #[test]
+fn dismissed_pet_storage_keeps_bags_but_rejects_busy_or_duplicate_pets() {
+    use super::storage::Transfer;
+    let owner = Entity::PLACEHOLDER;
+    let mut keeper = PetKeeper::new([pet()]);
+    keeper.get_mut(PET).unwrap().bag.set(4, Some(potions(1)));
+    let mut active = Companions::default();
+    let deposit = Transfer::plan(Some(&scroll()), None).unwrap().unwrap();
+    assert!(deposit.allowed(owner, &keeper, &active));
+    let mut restricted = potions(1);
+    let mut reference = restricted.reference.clone();
+    reference.can_store = false;
+    restricted.reference = Box::leak(Box::new(reference));
+    keeper.get_mut(PET).unwrap().bag.set(4, Some(restricted));
+    assert!(!deposit.allowed(owner, &keeper, &active));
+    keeper.get_mut(PET).unwrap().bag.set(4, None);
+    assert!(deposit.allowed(owner, &keeper, &active));
+    assert!(Transfer::plan(Some(&scroll()), Some(&scroll())).is_err());
+    assert!(!Transfer::plan(None, Some(&scroll())).unwrap().unwrap().allowed(owner, &keeper, &active));
+    keeper.locked = true;
+    assert!(!deposit.allowed(owner, &keeper, &active));
+    keeper.locked = false;
+    keeper.resume.push(PET);
+    assert!(!deposit.allowed(owner, &keeper, &active));
+    keeper.resume.clear();
+    assert!(active.summon(owner, GameEntity { unique_id: 1, ref_id: 2 },
+        place(0.0), &pet(), &mut EntityIdPool::default()));
+    assert!(!deposit.allowed(owner, &keeper, &active));
+}
+
+#[test]
 fn only_a_dismissed_empty_pet_can_be_retired() {
     let owner = Entity::PLACEHOLDER;
     let mut keeper = PetKeeper::new([pet()]);

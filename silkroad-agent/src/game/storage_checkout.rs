@@ -67,6 +67,9 @@ impl Draft {
             },
             _ => Self::storage_items(inventory, gold, &storage.room, request, NO_FEE_LEVEL)?,
         };
+        if draft.pet_transfer.is_some() {
+            return Err(InventoryOperationError::InvalidStorageItem);
+        }
         draft.guild = Some(storage.guild);
         let Receipt::Trade(reply) = receipt else { return Err(InventoryOperationError::InvalidTarget) };
         let reply = match reply {
@@ -132,6 +135,17 @@ impl Draft {
             },
             _ => return Err(InvalidTarget),
         };
+        // Either direction can exchange two occupied slots. Capture both
+        // scrolls before writing the chest or changing the live keeper.
+        if let InventoryOperationRequest::DepositItem { inventory_slot, .. }
+        | InventoryOperationRequest::WithdrawItem { inventory_slot, .. } = request
+        {
+            let slot = inventory.slot_from_raw(inventory_slot).map_err(|_| InvalidTarget)?;
+            draft.pet_transfer = pet_storage::Transfer::plan(
+                inventory.get_item_at(slot),
+                draft.inventory.get_item_at(slot),
+            )?;
+        }
         // Include empty targets in the query. A new occupant since the
         // snapshot must prevent the upsert just as a changed source does.
         if ops.iter().any(|op| {
