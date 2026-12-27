@@ -57,6 +57,14 @@ pub enum InventoryOperationRequest {
         amount: u16,
         npc_unique_id: u32,
     },
+    /// Token dealer purchase. The amount counts packages, as for 0x08.
+    #[silkroad(value = 0x2B)]
+    BuyWithTokens {
+        tab: u8,
+        slot: u8,
+        amount: u16,
+        npc_unique_id: u32,
+    },
     #[silkroad(value = 0x09)]
     SellItem {
         slot: u8,
@@ -1379,6 +1387,22 @@ mod tests {
         assert_eq!(&wire[..], &[1, 7, 17]);
         assert!(matches!(InventoryOperationResult::read_from(&mut &wire[..], &ctx).unwrap(),
             InventoryOperationResult::Success(InventoryOperationResponseData::DropItem { slot: 17 })));
+    }
+
+    #[test]
+    fn read_token_dealer_purchase() {
+        let ctx = SerdeContext::default();
+        let wire = [0x2B, 9, 0, 1, 0, 0x34, 0x12, 0, 0];
+        let mut input = &wire[..];
+        let request = InventoryOperationRequest::read_from(&mut input, &ctx).unwrap();
+        assert!(input.is_empty());
+        assert!(matches!(request, InventoryOperationRequest::BuyWithTokens {
+            tab: 9, slot: 0, amount: 1, npc_unique_id: 0x1234
+        }));
+        let mut encoded = bytes::BytesMut::new();
+        request.write_to(&mut encoded, &ctx).unwrap();
+        assert_eq!(&encoded[..], &wire);
+        assert!(InventoryOperationRequest::read_from(&mut &wire[..8], &ctx).is_err());
     }
 
     #[test]
