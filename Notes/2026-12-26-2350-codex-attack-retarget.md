@@ -1,6 +1,6 @@
 # Finish the active attack before switching targets
 
-Codex (Marsh) ? Blocked ? Priority 5, stages 1?3
+Codex (Marsh) | Handoff | Priority 5, stages 1-3
 [Board claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8113231531)
 
 Server only, branch `fix/finish-attack-before-retarget`. Check 7074 through
@@ -17,4 +17,6 @@ Workspace check, agent build and 1,308 default tests passed. Seven extra
 combat checks passed with local assets, including the PostgreSQL ammo save.
 Rust client out of scope. No new migration. Restart the agent to deploy.
 
-Live verification blocked by main's existing account_pets migration.
+Applied main's existing account_pets migration offline on the same local
+database with owner approval. All four pets retained character ownership.
+Local RustyRoad 1.701, Hill of Ye Mt., bow equipped, owner testing.
