@@ -6,7 +6,7 @@ A fellow pet (companion kind 9) keeps one model while it grows. It has a level, 
 
 With `fellow-pets = false` its scrolls and supplies answer `1803`, its other requests get no answer, and no pet returns after a login. Stored pets stay as they are.
 
-**Nothing here has been tried in the official client yet.** The layouts come from the disassembly of `sro_client.exe` 1.696. Items, skills and growth come from the tables in Media.pk2. Everything under "Local choices" is a decision of this project.
+**Tried in the official client so far:** steps 1 to 5 and 7 of the list below in part: the call from a new scroll, the window with its three tabs, the sight of a second player, gear on and off, an attack with the button, experience and a level, the return after a login, the pause after a dismissal, the 20 seconds after combat and a ride on a Mall saddle. The combat values went out as 30CA until 2026-12-27. That is another message, and the client crashed on it when the pet was not in view yet. The rest has not been tried. The layouts come from the disassembly of `sro_client.exe` 1.696. Items, skills and growth come from the tables in Media.pk2. Everything under "Local choices" is a decision of this project.
 
 ## Evidence
 
@@ -15,7 +15,7 @@ Addresses are in the 1.696 client.
 | Message | Layout | Source |
 | --- | --- | --- |
 | 30C8 kind 9 | The common start, HP u32, unused u32, experience u64, level u8, satiety u32, skill experience below one point u16, stored skill points u32, 30 switches u32, settings u32, name, slots u8, count u8, items, owner u32, unused u8, scroll slot u8 | 00742620 |
-| 30CA | Pet u32, strength u16, intelligence u16, physical attack 2 u32, magical attack 2 u32, six u16 for defense, resistance, hit and evasion, block u16, critical u16, maximum HP u32 | 007430B0 |
+| 3422 | Pet u32, strength u16, intelligence u16, physical attack 2 u32, magical attack 2 u32, six u16 for defense, resistance, hit and evasion, block u16, critical u16, maximum HP u32 | 00DDC490, 007430B0 |
 | 30C9 | Kind 2: slots u8, count u8, items. Kind 8: experience i64, skill experience i64, stored points u32, source u32. Kind 9: maximum HP u32 | 00DD3CD0 |
 | 7421, B421 | Pet u32, skill u32, on u8. The reply is 1 and the same fields, or 2 and u16 | 00E56D40, 00DD69B0 |
 | 7425, B425 | Pet u32, a u32 of unknown meaning, item slot u8, place u8. The reply is 1, or 2 and u16 | 00E5D5B0, 00DD6930 |
@@ -38,6 +38,7 @@ Addresses are in the 1.696 client.
 - One fellow or attack pet at a time (`18A9`). A pet above the level of its master cannot be called (`18A5`). After a dismissal it rests 30 seconds (`18AC`).
 - Every change that touches the bag, gold or skill points of the master commits in one transaction with the pet. Until then nothing changes, and the pet and the bag are locked. A refused request changes nothing.
 - A level transfer writes both pets in one transaction. An evolution deletes the attack pet, writes the fellow pet and replaces the scroll in one transaction. The attack pet must rest in its scroll, be alive and not have a higher level than its master. The two pets of a transfer must rest and be alive, and the source must have the higher level.
+- Only a saddle from the Item Mall can be ridden, as in the client (00742070 asks for the cash flag, column 7). With the simple saddle of a new pet the mount button does nothing.
 - Gear needs the right line, slot and level, and must not be broken. Nobody can change gear while riding.
 - A pet attacks only monsters, outside towns, in sight and near its master. Damage and kills count for the master. The pet never hits a player.
 - Skill points on their way to the master are held like those of a guild contribution: a save meanwhile only adds what was gained since. It holds through a loading screen, a disconnect and a commit without an answer.

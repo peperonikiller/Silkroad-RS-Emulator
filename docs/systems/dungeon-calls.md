@@ -7,7 +7,7 @@ Switch: `dungeon-calls` under `[game.systems]`, on by default. It covers `7519`,
 | ID | Direction | Layout | Evidence | Address |
 | --- | --- | --- | --- | --- |
 | `7519` | client | u32 NPC | read | `00D48EF0`, menu entry 3D |
-| `B519` | server | 1, u8 count, rows of u32 member, u8 state, u8 entries left, u16 minutes left; or 2, u16 code (texts 0D) | read. State must be 1 to 3, or the client aborts. Only 2 enables the button | `00E0B0D0` |
+| `B519` | server | 1, u8 count, rows of u32 member, u8 state, u8 level, u16 minutes left; or 2, u16 code (texts 0D) | read. State must be 1 to 3, or the client aborts. Only 2 enables the button. The window shows the third number under "Level", seen in the official client | `00E0B0D0` |
 | `751A` | client | u32 member | read | `00D48FA0` |
 | `B51A` | server | 1; or 2, u16 code (texts 21) | read | `00E054B0` |
 | `751A` | server, unasked | u32 call, u32, u32, text leader | read. The first number comes back in the answer. No use of the next two was found, the server sends the leader and 0 | `00E05510` |
@@ -56,7 +56,7 @@ Fill in a fight for `party-75` first, see [Battlefield of Infinity](battlefield-
 
 1. Form a party of three at level 71 to 80 with shared experience and items. The leader enters.
 2. The leader talks to the manager inside. "Summon Party member" and "Exit Dungeon" are in the menu.
-3. Open the summon window. Both members are listed with 2 entries and the rest of the time.
+3. Open the summon window. Both members are listed with their level and the rest of the time.
 4. Call one member. The question names the leader. Refuse. Nothing happens. Wait 5 seconds, call again, accept. The member arrives inside.
 5. Put on a cape with the third member and call. The leader reads why it fails.
 6. Exit with the member. They stand where they accepted. Enter again. It is refused.

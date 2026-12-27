@@ -100,3 +100,43 @@ pub(crate) fn agent_packet_registry() -> PacketRegistry {
         .build()
         .expect("Should be able to create registry.")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skrillax_stream::stream::{DynamicPacket, OutStreamError};
+
+    /// A message without an encoder is dropped with a warning in the log, and no other test sees
+    /// that. `300C` was lost this way for as long as the server existed.
+    #[test]
+    fn every_message_of_the_server_has_an_encoder() {
+        // Written down for later, sent by nothing.
+        const UNUSED: [u16; 2] = [0x366a, 0xb66a];
+        const FROM_THE_CLIENT: [u16; 5] = [0x308d, 0x30c4, 0x3303, 0x347f, 0x34a9];
+        let registry = agent_packet_registry();
+        let mut paths = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/silkroad-protocol/src"))];
+        let mut lost = std::collections::BTreeSet::new();
+        let mut seen = 0;
+        while let Some(path) = paths.pop() {
+            if path.is_dir() {
+                paths.extend(std::fs::read_dir(path).unwrap().map(|entry| entry.unwrap().path()));
+                continue;
+            }
+            let text = std::fs::read_to_string(path).unwrap();
+            for part in text.split("#[packet(opcode = 0x").skip(1) {
+                let opcode = u16::from_str_radix(&part[..4], 16).unwrap();
+                if !matches!(opcode >> 12, 0x3 | 0xb) || UNUSED.contains(&opcode) || FROM_THE_CLIENT.contains(&opcode)
+                {
+                    continue;
+                }
+                seen += 1;
+                let answer = registry.encode(DynamicPacket::from_value(opcode, ()), &Default::default());
+                if matches!(answer, Err(OutStreamError::UnknownOpcode(_))) {
+                    lost.insert(format!("{opcode:04X}"));
+                }
+            }
+        }
+        assert!(seen > 150, "{seen}");
+        assert!(lost.is_empty(), "{lost:?}");
+    }
+}

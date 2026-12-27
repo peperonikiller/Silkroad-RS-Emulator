@@ -86,12 +86,12 @@ At Gori a player can turn a weapon or armour piece into another kind of the same
 | European weapon | One-handed sword, two-handed sword, axe, dark staff, two-handed staff, crossbow, dagger, harp, cleric rod |
 | Armour | Clothes, light, heavy |
 
-- The item lies in the bag, can be traded, has no plus and is of degree 15 at most. Shields and accessories are not taken.
+- The item lies in the bag, can be traded and is of degree 15 at most. The client does not look at the plus (`00E7BAF0`). Shields and accessories are not taken.
 - The fee is 15 percent of the price of the old item, cut off (`00E7B5B0`).
 
 ### Owner decision
 
-The new item keeps everything: its stats in percent, blue options, sockets with their stones and the durability that was lost. In 1.696 the two items of all 23,202 pairs have the same degree and the same number of sockets and blue options. A blue option goes only if `magicoptionassign.txt` allows it for the old kind and not for the new one. As the client takes no item with a plus, there is no plus to keep.
+The new item keeps everything: its plus and advanced elixir, its stats in percent, blue options, sockets with their stones and the durability that was lost. In 1.696 the two items of all 23,202 pairs have the same degree and the same number of sockets and blue options. A blue option goes only if `magicoptionassign.txt` allows it for the old kind and not for the new one. What an official server does with the plus is unknown.
 
 ### Still closed
 
@@ -105,8 +105,8 @@ The same window appraises a gemstone (`758A`, item `40082`) for gold. The client
 4. Put in the weapon coupon, choose a weapon and confirm. It must have +7.
 5. Fill the bag and try again. The client must say that the bag is full, and the coupon stays.
 6. Log in again and compare the bag.
-7. Choose the entry for the equipment exchange. Put in a sword without a plus that has blue options, and choose a bow. The window names the fee. After the exchange the bow lies in the same slot with the same percentages, blue options and sockets, and the fee is gone.
-8. Try a sword with a plus, a shield and too little gold. Nothing changes.
+7. Choose the entry for the equipment exchange. Put in a sword with a plus and blue options, and choose a bow. The window names the fee. After the exchange the bow lies in the same slot with the same plus, percentages, blue options and sockets, and the fee is gone.
+8. Try a shield and too little gold. Nothing changes.
 9. Exchange a worn armour piece from heavy to light. Log in again and compare both items and the gold.
 
 

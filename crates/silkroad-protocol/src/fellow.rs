@@ -6,7 +6,7 @@ use skrillax_serde::{ByteSize, Deserialize, Serialize};
 /// 00DDC490 and 007430B0. The client stops if the pet is of another kind. The
 /// names are those of the labels in pet_ui.2dt.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
-#[packet(opcode = 0x30CA)]
+#[packet(opcode = 0x3422)]
 pub struct FellowStats {
     pub pet: u32,
     pub strength: u16,
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn values_and_growth() {
-        assert_eq!(FellowStats::ID, 0x30CA);
+        assert_eq!(FellowStats::ID, 0x3422);
         let stats = FellowStats {
             pet: PET, strength: 1, intelligence: 2, physical_attack: [3, 4], magical_attack: [5, 6],
             physical_defense: 7, magical_defense: 8, physical_resistance: 9, magical_resistance: 10,

@@ -63,13 +63,15 @@ fn the_new_weapon_keeps_what_was_on_the_old_one() {
     sword.set_magic(&options);
     sword.sockets = [0, (40_000_i64 << 32) | 7, -1];
     let max = sword.max_durability();
-    sword.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability: Some(max - 5) };
+    sword.type_data = ItemTypeData::Equipment { upgrade_level: 7, durability: Some(max - 5) };
+    sword.advanced = 2;
     let mut draft = draft(sword, 100_000);
     assert_eq!(ask(&mut draft, "ITEM_CH_BOW_05_B"), Ok(EquipmentExchangeReply::Success { slot: 17 }));
     let bow = held(&draft);
     assert_eq!(bow.reference.code(), "ITEM_CH_BOW_05_B");
     assert_eq!((bow.magic_options(), bow.sockets, bow.variance), (&options[..], sword.sockets, sword.variance));
     assert_eq!(bow.durability(), bow.max_durability() - 5);
+    assert!(matches!(bow.type_data, ItemTypeData::Equipment { upgrade_level: 7, .. }) && bow.advanced == 2);
     // 15 percent of 200500, the price of the sword and not of the bow.
     assert_eq!(draft.gold.amount(), 100_000 - 30_075);
     assert!(matches!(draft.debits[..], [
@@ -83,7 +85,7 @@ fn the_new_weapon_keeps_what_was_on_the_old_one() {
 
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
-fn only_plain_pieces_of_the_same_series_are_taken() {
+fn only_pieces_of_the_same_series_are_taken() {
     let sword = piece("ITEM_CH_SWORD_05_B");
     let mut refused = |item: Item, gold, wanted: &str, error| {
         let mut draft = draft(item, gold);
@@ -95,9 +97,6 @@ fn only_plain_pieces_of_the_same_series_are_taken() {
         refused(sword, 100_000, wanted, Error::Unusable);
     }
     refused(sword, 30_074, "ITEM_CH_BOW_05_B", Error::NotEnoughGold);
-    let plus = Item { type_data: ItemTypeData::Equipment { upgrade_level: 1, durability: None }, ..sword };
-    refused(plus, 100_000, "ITEM_CH_BOW_05_B", Error::Unusable);
-    refused(Item { advanced: 1, ..sword }, 100_000, "ITEM_CH_BOW_05_B", Error::Unusable);
     // Sex and part stay.
     let armour = piece("ITEM_CH_M_HEAVY_05_BA_B");
     refused(armour, 1_000_000, "ITEM_CH_W_LIGHT_05_BA_B", Error::Unusable);

@@ -114,8 +114,8 @@ pub(crate) fn movement_input(
                     continue;
                 }
                 let local_position = position.position().to_local();
-                // A copy holds one region only. What lies around it is empty.
-                if position.copy_number() != 0 && local_position.0.id() != region {
+                // Around the map of a copy there is nothing.
+                if position.copy_number() != 0 && !crate::game::instance::one_map(local_position.0, region.into()) {
                     continue;
                 }
                 let target_loc = LocalLocation(region.into(), Vector2::new(x as f32, z as f32));

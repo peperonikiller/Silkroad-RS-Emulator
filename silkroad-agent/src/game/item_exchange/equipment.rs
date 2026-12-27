@@ -91,8 +91,7 @@ fn convert(
     let old = *bag.get_item_at(slot).ok_or(Error::Unusable)?;
     let new = items.find_id(request.wanted).filter(|item| item.common.service).ok_or(Error::Unusable)?;
     let ItemTypeData::Equipment { upgrade_level, durability } = old.type_data else { return Err(Error::Unusable) };
-    if old.upgrade_level() != 0
-        || !old.reference.can_trade
+    if !old.reference.can_trade
         || old.reference.combat.degree() > HIGHEST_DEGREE
         || new.combat.degree() != old.reference.combat.degree()
         || !same_series(old.reference, new)

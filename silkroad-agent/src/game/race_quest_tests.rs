@@ -69,6 +69,11 @@ impl Published {
 /// Haroeris has no place in the client data, so 556 is not offered, and the others follow it.
 const OF_HAROERIS: [u32; 3] = [556, 557, 558];
 
+/// The lamp quests belong to a season and a level range. `more_quest_tests` checks them.
+fn audited(id: u32) -> bool {
+    !OF_HAROERIS.contains(&id) && more::lamp_range(id).is_none()
+}
+
 fn race_origin(race: Race) -> RefOrigin {
     if race == Race::Chinese { RefOrigin::Chinese } else { RefOrigin::European }
 }
@@ -410,7 +415,7 @@ fn audit(race: Race) {
         let rules = StarterQuests::from_world(&npcs, &mesh, true);
         (npcs, rules, mesh)
     };
-    let ids: Vec<u32> = all_rules().map(|rule| rule.id).filter(|id| !OF_HAROERIS.contains(id)).collect();
+    let ids: Vec<u32> = all_rules().map(|rule| rule.id).filter(|&id| audited(id)).collect();
     let missing: Vec<u32> = ids.iter().copied().filter(|&id| rules.by_id(id).is_none_or(|quest| !quest.can_offer(LEVEL))).collect();
     assert!(missing.is_empty(), "not offered to anybody: {missing:?}");
 
@@ -535,7 +540,7 @@ fn the_quests_for_the_levelling_estimate() {
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
     let mut table = String::from("quest\tcode\tlevel\trace\tjob\tlimit\tprevious\tkills\tboss_kills\texp\tsp\n");
     let mut written = 0;
-    for quest in rules.0.iter().filter(|quest| quest.can_offer(LEVEL) && !OF_HAROERIS.contains(&quest.id())) {
+    for quest in rules.0.iter().filter(|quest| quest.can_offer(LEVEL) && audited(quest.id())) {
         let definition = quest.definition;
         // The kills until every objective is full, with the chance of each item.
         let (mut kills, mut bosses) = (0., 0.);

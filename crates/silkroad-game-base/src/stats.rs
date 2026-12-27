@@ -29,12 +29,12 @@ impl Stats {
     }
 
     pub fn max_health(&self, level: u8) -> u32 {
-        let result = (SCALING.powi((level - 1) as i32)) * (self.str * 10) as f32;
+        let result = (SCALING.powi((level - 1) as i32)) * f32::from(self.str) * 10.;
         result as u32
     }
 
     pub fn max_mana(&self, level: u8) -> u32 {
-        let result = (SCALING.powi((level - 1) as i32)) * (self.int * 10) as f32;
+        let result = (SCALING.powi((level - 1) as i32)) * f32::from(self.int) * 10.;
         result as u32
     }
 
@@ -62,5 +62,7 @@ mod test {
         let default = Stats::default();
         assert_eq!(200, default.max_health(1));
         assert_eq!(200, default.max_mana(1));
+        // One broken row in the database must not stop the server.
+        assert_eq!(655_350, Stats::new(u16::MAX, 0).max_health(1));
     }
 }

@@ -17,7 +17,7 @@ fn exact<T: Serialize + Deserialize + ByteSize + Packet + PartialEq + Debug>(opc
 #[test]
 fn the_party_window_and_the_call() {
     exact(0x7519, CallListRequest { npc: 0x01020304 }, &[4, 3, 2, 1]); // 00D48EF0
-    let row = |member, state| CallRow { member, state, entries_left: 2, minutes_left: 0x0102 };
+    let row = |member, state| CallRow { member, state, level: 2, minutes_left: 0x0102 };
     // 00E0B0D0
     exact(
         0xb519,

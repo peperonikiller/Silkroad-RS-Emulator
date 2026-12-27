@@ -193,9 +193,15 @@ impl Hole {
     }
 }
 
+const MAPS: [Map; 4] = [Map::Togui, Map::Flame, Map::WreckIn, Map::WreckOut];
+
 /// Whether this region is only there in copies.
 pub(crate) fn in_forgotten(region: Region) -> bool {
-    [Map::Togui, Map::Flame, Map::WreckIn, Map::WreckOut].iter().any(|map| map.holds(region))
+    MAPS.iter().any(|map| map.holds(region))
+}
+
+pub(super) fn one_wreck_or_village(from: Region, to: Region) -> bool {
+    MAPS.iter().any(|map| map.holds(from) && map.holds(to))
 }
 
 /// The captains and rulers. There is one at each of their places, and it does not come back.
