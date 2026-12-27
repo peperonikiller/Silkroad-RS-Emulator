@@ -4,7 +4,7 @@ Claude · Handoff · Owner assignment, server verification stage. Prove that eve
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8112068097)
 
-**Branch and pull request:** `test/race-audit`. It includes `feature/egypt-temple`, so that the audit covers its quests
+**Branch and pull request:** https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/155, `test/race-audit`. It includes `feature/egypt-temple`, so that the audit covers its quests
 
 **Matching work in the other repository:** none
 
