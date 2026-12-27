@@ -582,8 +582,8 @@ document.addEventListener("input",ev=>{
 });
 
 async function activity(filter="all",number="1"){
-    const large=filter==="large",page=Math.max(1,Number(number)||1);
-    const {entries,more}=await api("history?large="+Number(large)+"&page="+page);
+    const large=filter==="large",gm=filter==="gm",page=Math.max(1,Number(number)||1);
+    const {entries,more}=await api("history?large="+Number(large)+"&gm="+Number(gm)+"&page="+page);
     const row=r=>{
         const changes=[];
         function delta(label,a,b){
@@ -600,12 +600,13 @@ async function activity(filter="all",number="1"){
           <td><bdi>${e(r.operator_name||translate("Not recorded"))}</bdi></td><td><bdi>${e(r.subject||"—")}</bdi></td>
           <td><strong>${e(r.kind)}</strong><div>${changes.join("<br>")}</div></td></tr>`;
     };
-    const go=n=>"#history/"+(large?"large":"all")+"/"+n;
+    const go=n=>"#history/"+(large?"large":gm?"gm":"all")+"/"+n;
     return heading("Admin history","Administration",btn("Admin portal","/admin"))+
-      tabs({all:"All activity",large:"Flagged changes"},large?"large":"all","history")+
+      tabs({all:"All activity",gm:"GM commands",large:"Flagged changes"},large?"large":gm?"gm":"all","history")+
       `<article class="card"><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly rate change is flagged.</p>
+      <p>GM commands show the account and character. Queued means the game accepted the request. Delivery is not confirmed. Rejected grants, spawns of 10 or more monsters, equipment at +10 or above and grants of 100 or more stat points are also flagged.</p>
       <small>Older character receipts may have no recorded operator. Times are local.</small>
-      <div class="auditScroll"><table class="auditTable"><thead><tr><th>Time</th><th>Operator</th><th>Target</th><th>Change</th></tr></thead>
+      <div class="auditScroll"><table class="auditTable"><thead><tr><th>Time</th><th>Operator</th><th>Target or details</th><th>Action and result</th></tr></thead>
       <tbody>${entries.map(row).join("")||'<tr><td colspan="4">No activity yet.</td></tr>'}</tbody></table></div>
       <div class="buttons">${page>1?btn("Previous",go(page-1)):""}${more?btn("Next",go(page+1)):""}</div></article>`;
 }

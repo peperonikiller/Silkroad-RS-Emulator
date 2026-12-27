@@ -14,3 +14,8 @@ Official 1.696 inspection and owner walkthrough
 Tests on a61a49c7 with the changes here passed 1,154 agent tests and two v657 wire tests. Three additional opt-in tests passed with 1.696 archives and temporary tables (boss placement, reward catalog and check-ins and claims).
 
 Owner also requested in-game GM command history in the same deployment. Scope includes chat/system.rs, cmd, tools/smc/community history and site. Only record server-selected metadata and outcomes for authenticated staff, no player chat or raw command input.
+
+GM history verification
+
+- Staff console (0x7010) and developer chat commands now emit structured metadata into the existing website history. A queued action is not reported as a delivered grant. No new game packet. Website permissions prohibit setting the in-game marker. Run tools/smc/community/history.sql before upgrading both processes. Filters and flag thresholds are described in its README. Database write failures are logged and can leave gaps.
+- The combined build passed 1,155 agent tests. Additionally verified two full-schedule starts with official 1.696 packs, GM audit persistence and attendance using temporary tables. The website passed 16 ordinary tests, the isolated PostgreSQL GM history upgrade and permissions test and a simulated admin session in Firefox at 320, 375 and 1440 pixels. Verified the live portal rejects logged-out GM history queries. The official walkthrough after deployment is to run a harmless staff command such as Ping, then open History, filter to GM commands and check the account, character, result and time. No live test command has been issued.
