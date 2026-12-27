@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close small gaps in event notices, guild votes, union options, guild names, the Roc gate, level-up and titles.
 
-**Branch and pull request:** `feature/roc-key`, together with the [Roc key](2026-12-27-0005-claude-roc-key.md)
+**Branch and pull request:** `feature/roc-key`, [pull request 151](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/151)
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110812183)
 
