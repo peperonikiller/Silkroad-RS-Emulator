@@ -191,6 +191,9 @@ pub(crate) struct Wars {
     seen: Option<NaiveDateTime>,
     /// By character.
     pub(super) scores: HashMap<u32, Score>,
+    /// When a character can use an item of the fortress again, by the item. All
+    /// repair kits count as one.
+    pub(super) reuse: HashMap<(u32, u32), Duration>,
     #[cfg(test)]
     pub(super) clock: Option<NaiveDateTime>,
 }
@@ -211,6 +214,11 @@ impl Wars {
 
     fn front(&self, fortress: u32) -> Option<&Front> {
         self.fronts.get(&fortress).filter(|_| self.rages(fortress))
+    }
+
+    /// Whether the heart fell and the structures go up again soon.
+    pub(super) fn falling(&self, fortress: u32) -> bool {
+        self.front(fortress).is_none_or(|front| front.conquest.is_some())
     }
 
     /// From the due time until the owners are stored.
@@ -289,11 +297,9 @@ impl Wars {
         })
     }
 
-    /// Where the dead of a war get up.
-    pub(crate) fn way_out(&self, position: &Position, navmesh: &Navmesh) -> Option<Position> {
-        let fortress = catalog::at(position.location().region())?;
-        self.front(fortress.id)?;
-        field(fortress, navmesh)
+    /// Whether whoever falls here falls in a war.
+    pub(crate) fn rages_at(&self, position: &Position) -> bool {
+        catalog::at(position.location().region()).is_some_and(|fortress| self.rages(fortress.id))
     }
 
     #[cfg(test)]
@@ -315,8 +321,13 @@ impl Wars {
 }
 
 #[cfg(not(test))]
-fn field(fortress: &Fortress, navmesh: &Navmesh) -> Option<Position> {
+pub(super) fn field(fortress: &Fortress, navmesh: &Navmesh) -> Option<Position> {
     gate_position(fortress.field_gate(), navmesh)
+}
+
+#[cfg(not(test))]
+pub(super) fn inner(fortress: &Fortress, navmesh: &Navmesh) -> Option<Position> {
+    gate_position(fortress.return_gate(), navmesh)
 }
 
 #[cfg(not(test))]
@@ -326,7 +337,7 @@ fn home(player: &Player, navmesh: &Navmesh) -> Option<Position> {
 
 /// The tests have no game data.
 #[cfg(test)]
-use tests::{field, home};
+pub(super) use tests::{field, home, inner};
 
 /// The next war for any fortress.
 fn next_war(settings: &FortressConfig, fortresses: &Fortresses, now: NaiveDateTime) -> Option<Opening> {
@@ -461,6 +472,7 @@ pub(super) fn run(
                 Some(snapshot) => {
                     fortresses.adopt(snapshot);
                     wars.scores.clear();
+                    wars.reuse.clear();
                     for id in fortress {
                         wars.fronts.insert(id, Front::new());
                         wars.sweeps.insert(id, Sweep::Begin);
@@ -573,9 +585,7 @@ fn fight(
             }
             if health.is_dead() && structure.stands() {
                 structure.state = STRUCTURE_DESTROYED;
-                let (unique_id, id) = (entity.unique_id, structure.id);
-                let news = FortressNews::Structure { fortress, unique_id, structure: id, state: structure.state };
-                told.push((Some(fortress), news));
+                told.push((Some(fortress), structure.news(entity.unique_id)));
                 if structure.kind == Kind::Heart {
                     front.conquest = Some((front.tally.ranking(), Errand::default()));
                 }
@@ -639,6 +649,12 @@ fn conquests(
             }
             structures::raise(fortress, ids, commands);
         }
+    }
+}
+
+pub(super) fn told_inside(people: &Query<(&Client, &Visitor)>, fortress: u32, news: FortressNews) {
+    for (client, _) in people.iter().filter(|(_, visitor)| visitor.fortress == fortress) {
+        client.send(news.clone());
     }
 }
 

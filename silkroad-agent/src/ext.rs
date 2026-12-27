@@ -488,6 +488,10 @@ fn enters_unknown_region(from: GlobalLocation, to: GlobalLocation, known: impl F
 
 #[cfg(test)]
 impl Navmesh {
+    pub(crate) fn doors_for_test(&self) -> usize {
+        self.1.len()
+    }
+
     /// One region of flat, open ground at height 0.
     pub(crate) fn flat_for_test(region: Region) -> Self {
         Self::walled_for_test(region, None)

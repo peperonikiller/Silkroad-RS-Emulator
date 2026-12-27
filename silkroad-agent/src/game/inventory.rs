@@ -74,7 +74,7 @@ use super::target::{OpenShop, Target};
 use silkroad_game_base::ChangeTracked;
 type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 
-const INVALID_ITEM: u16 = 0x1803;
+pub(super) const INVALID_ITEM: u16 = 0x1803;
 /// "The item cannot be used at the moment." (00CDE38C)
 const NOT_NOW: u16 = 0x187A;
 const LEVEL_TOO_LOW: u16 = 0x1810;
@@ -941,6 +941,9 @@ pub(crate) fn handle_item_use_input(
         }
         if settings.systems.guild_crests && settings.systems.guild_extras
             && crate::chat::guild_crests::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.fortress_war && super::fortress::sites::claims_item_use(&inventory, &event.input) {
             continue;
         }
         if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
