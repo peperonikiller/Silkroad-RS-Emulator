@@ -34,7 +34,18 @@ export function validate(plan){
     winter.level=plan.winter.level;
     const boxes=integer(plan.boxes,1,10,"Boxes per roll");
     check(/^[THANKS]{1,12}$/.test(plan.word)&&typeof plan.word==="string","Only T, H, A, N, K and S have item IDs in this client.");
-    return {events,winter,boxes,word:plan.word};
+    // A missing window means the installation still uses its legacy game schedule.
+    // Keep Carnival separate from the three So-Ok drop and prize tables.
+    let carnival=null;
+    if(plan.carnival!=null){
+        const {enabled,start,end}=plan.carnival;
+        check(typeof enabled==="boolean","Choose whether to run Balloon Carnival.");
+        integer(start,0,4102444800000,"Carnival start");
+        integer(end,0,4102444800000,"Carnival end");
+        check((!enabled&&!start&&!end)||(start>0&&end>start),"Enter both Carnival dates with the end after the start.");
+        carnival={enabled,start,end};
+    }
+    return {events,winter,boxes,word:plan.word,carnival};
 }
 export function manager(dir,agent){
     const path=join(dir,"seasonal.json");
@@ -59,6 +70,14 @@ export function manager(dir,agent){
             let plan;
             try{
                 plan=validate(body);
+                check(!previous.carnival || plan.carnival,"Reload to include the current Carnival schedule.");
+                if(plan.carnival){
+                    const row=plan.carnival,old=previous.carnival;
+                    check(!row.enabled || row.end>now || (old?.enabled&&old.end===row.end&&old.start===row.start),
+                        "Choose a future Carnival end time.");
+                    if(old?.enabled && old.start<=now && now<old.end)
+                        check(!row.enabled || row.start===old.start,"Pause Carnival before changing its start.");
+                }
                 for(const k of fields){
                     const row=plan.events[k],old=previous.events[k];
                     check(!row.enabled || row.end>now || (old.enabled&&row.end===old.end),"Choose a future end time.");

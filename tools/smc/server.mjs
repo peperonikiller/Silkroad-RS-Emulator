@@ -294,7 +294,7 @@ const server = createServer(async (request, response) => {
                 const [code,result]=seasons.save(await jsonBody(request,16384));
                 if(code===200){
                     audit("seasonal-settings",result);
-                    await community?.history?.record(operator,"Seasonal events updated",Object.entries(result.events)
+                    await community?.history?.record(operator,"Seasonal events updated",Object.entries(result.carnival?{...result.events,carnival:result.carnival}:result.events)
                         .map(([key,row])=>key+" "+(row.enabled?new Date(row.start).toISOString()+" to "+new Date(row.end).toISOString():"off")).join(" · "));
                 }
                 return reply(response,code,result);

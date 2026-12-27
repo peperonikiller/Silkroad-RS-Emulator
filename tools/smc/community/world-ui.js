@@ -84,7 +84,7 @@ function giftName(g){
 function seasonalEvents(r,now){
     const s=r.seasonal;
     if(!s?.events?.length)return "";
-    const date=ms=>e(new Date(ms).toLocaleString(locale));
+    const date=ms=>e(new Date(ms).toLocaleString(locale,{timeZone:"America/Chicago",timeZoneName:"short"}));
     return '<div class="world-grid">'+s.events.map(row=>{
         const end=row.active?row.end:row.start;
         const winter=row.key==="winter";
@@ -105,14 +105,14 @@ function festival(r,now){
     const upcoming=c.windows.slice(c.active?1:0);
     const giveaway=r.clock.slice(14,16)>="50"&&c.active;
     return special+`<div class="world-grid"><article class="card wide carnival"><div class="eyebrow">${c.active?"Active events":"Upcoming events"}</div>
-        <h2>Balloon Carnival</h2><p>Visit Carnival Manager Jooa in Jangan. Summon a balloon in town with your pet dismissed. Pump to advance, or choose Tack to take the current prize. A burst ends the attempt.</p>
-        ${details([["Season",num(c.season)],["Daily attempts",c.daily===2147483647?"Unlimited":num(c.daily)],["Rainbow points",num(c.points)],["Server time",stamp(r.clock)]])}</article>
+        <h2>Balloon Carnival</h2><p class="signal">${c.active?"Ends":"Starts"} ${stamp(c.windows[0][c.active?"end":"start"])} · Central Time (Chicago)</p><p>Visit Carnival Manager Jooa in Jangan. Summon a balloon in town with your pet dismissed. Pump to advance, or choose Tack to take the current prize. A burst ends the attempt.</p>
+        ${details([["Season",num(c.season)],["Daily attempts",c.daily===2147483647?"Unlimited":num(c.daily)],["Rainbow points",num(c.points)],["Central Time",stamp(r.clock)]])}</article>
         <article class="card"><h2>Balloon giveaway</h2><p class="signal ${giveaway?"lit":""}">${giveaway?"Open now":":50 – :59"}</p>
         <p>During the last ten minutes of each active hour, claim two random balloons once from Jooa. The stock resets hourly.</p>
         ${details([["Claims per hour",num(c.claims)],["Rubber drop",pct(c.rubber)],["Level gap","±"+num(c.gap)]])}
         <p>Pick up Rubber Pieces by hand from monsters within the level gap. Jooa trades every ten pieces for one Unicorn balloon.</p></article>
         <article class="card"><h2>Upcoming events</h2><p>${upcoming.length?"Balloon Carnival · "+stamp(upcoming[0].start):"No further Carnival dates."}</p>
-        <h3>Event schedule</h3><small>Server time</small>${c.windows.map(win=>`<div class="event-slot"><time>${stamp(win.start)}</time> → <time>${stamp(win.end)}</time></div>`).join("")}</article>
+        <h3>Event schedule</h3><small>Central Time · America/Chicago</small>${c.windows.map(win=>`<div class="event-slot"><time>${stamp(win.start)}</time> → <time>${stamp(win.end)}</time></div>`).join("")}</article>
         <article class="card wide"><h2>Pump chances &amp; prizes</h2>
         <p>Each attempt counts toward the daily limit, including bursts. Level 6 settles automatically.</p>
         ${c.gifts.map((tier,i)=>`<div class="prize"><b>Lv. ${i+1}</b><span>${i<c.chances.length?"Pump ↑ "+pct(c.chances[i]):"Max level"}</span><div>${tier.map(g=>giftName(g)+" · "+pct(g.chance)).join("<br>")}</div></div>`).join("")}</article></div>`;

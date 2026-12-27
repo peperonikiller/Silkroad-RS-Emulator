@@ -1,5 +1,5 @@
 //! Which events are open now, and the two NPCs that hold them.
-use super::schedule::{self, Opening};
+use super::schedule::Opening;
 use super::talk::Topic;
 use crate::comp::npc::NPC;
 use crate::comp::GameEntity;
@@ -31,12 +31,20 @@ pub(super) struct Doors {
 }
 
 impl Doors {
+    #[cfg(test)]
     pub(super) fn at(settings: &GameConfig, now: NaiveDateTime) -> Self {
+        Self::scheduled(settings, now, None, 0)
+    }
+
+    pub(super) fn scheduled(settings: &GameConfig, now: NaiveDateTime, managed: Option<super::seasonal::Carnival>, ms: i64) -> Self {
         let (systems, events) = (&settings.systems, &settings.events);
         let (balloon, draw) = (&events.balloon, &events.prize_draw);
         use chrono::Timelike;
         let balloon = (systems.balloon_event && balloon.planned())
-            .then(|| balloon.schedule.current(now))
+            .then(|| match managed {
+                Some(event) => event.window(ms).and_then(|(window, active)| active.then_some(window)),
+                None => balloon.schedule.current(now),
+            })
             .flatten();
         let giveaway = balloon.filter(|_| now.minute() >= 50).map(|window| {
             let start = now.date().and_hms_opt(now.hour(), 50, 0).unwrap();
@@ -91,9 +99,11 @@ pub(super) fn watch(
     npcs: Query<(Entity, &Host, Option<&HoldsEvent>)>,
     mut cmd: Commands,
 ) {
-    if time.elapsed() >= *next {
+    let managed = seasons.as_deref().and_then(super::seasonal::Seasonal::carnival);
+    if managed.is_some() || time.elapsed() >= *next {
         *next = time.elapsed() + Duration::from_secs(1);
-        let now = Doors::at(&settings, schedule::now());
+        let clock = chrono::Local::now();
+        let now = Doors::scheduled(&settings, clock.naive_local(), managed, clock.timestamp_millis());
         doors.set_if_neq(now);
     }
     for (entity, host, held) in &npcs {

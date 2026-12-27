@@ -72,8 +72,37 @@ struct Winter {
     interval: u32,
     cap: u32,
 }
+// A managed window replaces the repeating game schedule, even after it
+// ends. Absence preserves an existing installation until its first edit.
+#[derive(Deserialize, Clone, Copy, Default)]
+pub(crate) struct Carnival {
+    enabled: bool,
+    start: i64,
+    end: i64,
+}
+
+impl Carnival {
+    fn valid(self) -> bool {
+        (!self.enabled && self.start == 0 && self.end == 0)
+            || (self.start > 0 && self.end > self.start && self.end <= 4102444800000)
+    }
+
+    pub(crate) fn window(self, now: i64) -> Option<(super::schedule::Opening, bool)> {
+        if !self.enabled || now >= self.end {
+            return None;
+        }
+        // Compare UTC instants before formatting times on the server clock.
+        let local = |ms| chrono::DateTime::from_timestamp_millis(ms).map(|t| t.with_timezone(&chrono::Local).naive_local());
+        Some((super::schedule::Opening {
+            start: local(self.start)?,
+            end: local(self.end)?,
+        }, now >= self.start))
+    }
+}
+
 #[derive(Deserialize, Clone)]
 struct Plan {
+    carnival: Option<Carnival>,
     #[serde(default = "initial")]
     revision: String,
     events: BTreeMap<String, Event>,
@@ -105,6 +134,7 @@ impl Plan {
         BOSS_DROPS
             .iter()
             .all(|&id| crate::game::magic_pop::unit(items, id).is_some_and(|item| item.reference.allows_ground_loot()))
+            && self.carnival.is_none_or(Carnival::valid)
             && self.revision.len() <= 32
             && self.events.keys().eq(template.events.keys())
             && (1..=10).contains(&self.boxes)
@@ -271,13 +301,16 @@ impl Seasonal {
             1.0
         }
     }
-    pub(crate) fn report(&self) -> Value {
+    pub(crate) fn carnival(&self) -> Option<Carnival> {
+        if self.error { Some(Carnival::default()) } else { self.plan.carnival }
+    }
+    pub(crate) fn report(&self, carnival_active: bool) -> Value {
         let p = &self.progress;
         let rows:Vec<_>=KINDS.iter().enumerate().filter_map(|(i,&k)|{
         let row=&self.plan.events[k];
         (row.enabled && row.end>chrono::Utc::now().timestamp_millis()).then(||json!({"name":TITLES[i],"key":k,"start":row.start,"end":row.end,"active":self.live&(1<<i)!=0,"chance":row.chance,"gap":row.gap}))
     }).collect();
-        json!({"revision":self.plan.revision,"error":self.error,"events":rows,"active":KINDS.iter().enumerate().filter_map(|(i,k)|(self.live&(1<<i)!=0).then_some(k)).collect::<Vec<_>>(),
+        json!({"revision":self.plan.revision,"error":self.error,"events":rows,"active":KINDS.iter().enumerate().filter_map(|(i,k)|(self.live&(1<<i)!=0).then_some(*k)).chain(carnival_active.then_some("carnival")).collect::<Vec<_>>(),
         "level":self.plan.winter.level,"flakes":p.flakes,"goal":p.goal,"until":p.until,"clears":p.clears,"bosses":p.remaining.count_ones(),"percent":self.plan.winter.percent,"minutes":self.plan.winter.minutes,"boxes":self.plan.boxes,"word":self.plan.word})
     }
     fn reload(&mut self, dir: &std::path::Path) -> Result<(), String> {
@@ -867,6 +900,19 @@ mod tests {
     use super::*;
     use crate::game::magic_pop::unit;
     use crate::game::spend_item::bag;
+
+    #[test]
+    fn carnival_loads_old_plans_and_preserves_expiry_after_restart() {
+        let mut data: Value = serde_json::from_str(TEMPLATE).unwrap();
+        assert!(serde_json::from_value::<Plan>(data.clone()).unwrap().carnival.is_none());
+        data["carnival"] = json!({"enabled":true,"start":1000,"end":1500});
+        let loaded = serde_json::from_value::<Plan>(data).unwrap().carnival.unwrap();
+        assert!(loaded.valid());
+        assert!(loaded.window(1500).is_none());
+        assert!(!Carnival { start: 1500, ..loaded }.valid());
+        assert!(Carnival::default().valid());
+        assert_eq!(Seasonal::default().report(true)["active"], json!(["carnival"]));
+    }
 
     #[test]
     fn schedules_and_rolls_are_bounded() {

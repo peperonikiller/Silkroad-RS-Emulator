@@ -1,8 +1,14 @@
 # Seasonal events on Rusty
 
-Open Admin → Seasonal Event Manager. Dates use the browser time zone and the game checks UTC instants. The start is inclusive and the end is exclusive. All three events ship disabled. Saving changes while another admin is editing requires the second admin to reload. Changes take effect on the next agent poll. Check the status line after saving. Public Events lists enabled current and upcoming events.
+Open Admin → Seasonal Event Manager. Enter dates in Chicago time (America/Chicago), regardless of browser location. The scheduler rejects skipped spring times and uses the first occurrence of a repeated fall time. The game checks UTC instants. The start is inclusive and the end is exclusive. The three So-Ok events ship disabled. Saving changes while another admin is editing requires the second admin to reload. Changes take effect on the next agent poll. Check the status line after saving. Public Events lists enabled current and upcoming events.
 
 The website writes seasonal.json beside smc-settings.json. The agent validates the full plan against its own allowlist and loaded data. Keep seasonal-progress.json private and back it up with the database. It contains the persisted gauge, active boost deadline, remaining bosses, winner credit totals and Lucky Box expiry. Do not copy either runtime file into Git. A change of winter start creates a new round. An earned boost runs for its full hour and earned credits survive the change. One authoritative agent owns progress for this shard.
+
+## Balloon Carnival
+
+The [balloon event](balloon-event.md) follows its existing daily schedule until an admin takes control in the manager. Set a start and end and enable Carnival to open one window. To run through Sunday, set the end to Monday at 00:00. A paused or expired window stays closed across restarts until rescheduled. The game system switch and configured rewards still apply.
+
+Closing stops new balloons, rubber drops and exchanges. Players may finish balloons they already summoned. Jooa's hourly giveaway and claim limits still apply while the event is open.
 
 ## Freezing Winter
 

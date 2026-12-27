@@ -528,28 +528,52 @@ if (location.pathname === "/admin") {
 // deliberate reload replaces edits while the live progress line refreshes.
 {
     const panel=$("seasons"),form=$("seasonForm");
-    const titles={winter:"Freezing Winter",lucky:"Lucky Boxes",letters:"Event Letters"};
+    const titles={carnival:"Balloon Carnival",winter:"Freezing Winter",lucky:"Lucky Boxes",letters:"Event Letters"};
     const info={
+        carnival:"Schedule one run. Jooa offers balloons during the last ten minutes of each active hour. When the event ends, new summons, giveaways, exchanges and Rubber Piece drops stop. Players can finish balloons already in play.",
         winter:"Snow Slaves drop Snowflakes. Trade 10 at So-Ok to advance the gauge. The goal is 10,000 Snowflakes per character on this server, including offline characters, counted at the start of each round. Everyone gets +20% EXP and skill EXP for one hour. Each goal earns a White Knight wave. After five clears, the Princess joins the Knights. Each boss winner gets one cleaning credit for a Dirty Lamp at So-Ok.",
         lucky:"Collect boxes from monsters and exchange them at So-Ok. Unspent event boxes expire at the scheduled end.",
         letters:"Collect one item per letter, including repeats. Use only T, H, A, N, K and S. Keep an empty bag slot for the prize."
     };
-    let draft,loading=false;
-    const localTime=ms=>ms?new Date(ms-new Date(ms).getTimezoneOffset()*60000).toISOString().slice(0,16):"";
+    let draft,draftNames,loading=false;
+    const zone="America/Chicago";
+    const central=new Intl.DateTimeFormat("en-US",{
+        timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+    });
+    function localTime(ms){
+        if(!ms)return "";
+        const t=Object.fromEntries(central.formatToParts(ms).map(p=>[p.type,p.value]));
+        return t.year+"-"+t.month+"-"+t.day+"T"+t.hour+":"+t.minute;
+    }
+    function serverInstant(value){
+        if(!value)return 0;
+        // Inspect both sides of the selected date for a daylight-saving transition.
+        // Round-trip to reject skipped times and use the earlier occurrence of a repeated hour.
+        const wall=Date.parse(value+"Z");
+        if(!Number.isFinite(wall))return NaN;
+        for(const probe of [wall-86400000,wall+86400000]){
+            const instant=wall+probe-Date.parse(localTime(probe)+"Z");
+            if(localTime(instant)===value)return instant;
+        }
+        return NaN;
+    }
     function progress(data){
         const r=data.report;
         const state=!r?"Agent report unavailable":r.error?"Agent rejected the schedule. Check the server log.":
             r.revision!==data.revision?"Waiting for the game agent":r.active.length?"Live · "+r.active.map(k=>titles[k]).join(", "):"No seasonal events running";
-        text("seasonState",state+(r?.active?.includes("winter")?" · "+r.flakes+" / "+r.goal+" flakes · "+r.clears+" clears · "+r.bosses+" bosses left"+(r.until>Date.now()?" · Boost ends "+new Date(r.until).toLocaleString():""):"")+
+        text("seasonState",state+(r?.active?.includes("winter")?" · "+r.flakes+" / "+r.goal+" flakes · "+r.clears+" clears · "+r.bosses+" bosses left"+(r.until>Date.now()?" · Boost ends "+new Date(r.until).toLocaleString(undefined,{timeZone:zone,timeZoneName:"short"}):""):"")+
             (draft && data.revision!==draft.revision?" · Another admin saved changes. Reload before editing.":""));
     }
     function draw(data){
         const {names,report,...plan}=data;
         draft=plan;
+        draftNames=names;
         const cards=$("seasonCards");
         cards.replaceChildren();
         for(const [key,title] of Object.entries(titles)){
-            const row=draft.events[key],box=document.createElement("fieldset");
+            const carnival=key==="carnival";
+            const row=carnival?(draft.carnival??{enabled:false,start:0,end:0}):draft.events[key];
+            const box=document.createElement("fieldset");
             box.innerHTML='<legend></legend><label class="seasonEnabled"><input type="checkbox"> Enable during schedule</label><p></p><div class="seasonFields"></div><details><summary>Prize weights &amp; odds</summary></details>';
             box.querySelector("legend").textContent=title;
             box.querySelector("p").textContent=info[key];
@@ -561,7 +585,10 @@ if (location.pathname === "/admin") {
                 el.textContent=label;
                 if(min==="date"){
                     input.type="datetime-local"; input.value=localTime(obj[name]); input.required=row.enabled;
-                    input.oninput=()=>obj[name]=input.value?new Date(input.value).getTime():0;
+                    input.oninput=()=>{
+                        obj[name]=serverInstant(input.value);
+                        input.setCustomValidity(Number.isFinite(obj[name])?"":"Choose a valid Chicago time. The clock skips an hour in spring.");
+                    };
                 }else if(min==="word"){
                     input.required=true;input.maxLength=12;input.pattern="[THANKS]{1,12}";input.value=obj[name];
                     input.oninput=()=>obj[name]=input.value=input.value.toUpperCase();
@@ -572,6 +599,24 @@ if (location.pathname === "/admin") {
                 el.append(input);box.querySelector(".seasonFields").append(el);
             }
             field("Starts",row,"start","date");field("Ends",row,"end","date");
+            if(carnival){
+                box.querySelector("details").remove();
+                if(!draft.carnival){
+                    const hint=document.createElement("label"),manual=document.createElement("input");
+                    manual.type="checkbox";
+                    hint.className="seasonEnabled";
+                    hint.append(manual," Replace the existing server schedule");
+                    box.insertBefore(hint,box.querySelector(".seasonEnabled"));
+                    const manage=()=>{
+                        draft.carnival=manual.checked?row:null;
+                        for(const input of box.querySelectorAll("input"))if(input!==manual)input.disabled=!manual.checked;
+                    };
+                    manual.onchange=manage;
+                    manage();
+                }
+                cards.append(box);
+                continue;
+            }
             field(key==="winter"?"Snowflake drop %":"Drop per kill %",row,"chance",0.000001,100,"any");
             field("Max level gap · 0 for any",row,"gap",0,140);
             if(key==="winter"){
@@ -597,7 +642,7 @@ if (location.pathname === "/admin") {
             }
             update();cards.append(box);
         }
-        text("seasonZone",Intl.DateTimeFormat().resolvedOptions().timeZone);
+        text("seasonZone","Central Time · "+zone);
         progress(data);form.hidden=false;
     }
     async function load(reset){
@@ -619,6 +664,7 @@ if (location.pathname === "/admin") {
         try{
             const saved=await api("seasons","PUT",draft);
             draft.revision=saved.revision;
+            if(saved.carnival)draw({...saved,names:draftNames,report:null});
             text("seasonResult","Schedule saved. Check the agent status above for activation.");
             await load(false);
         }catch(error){text("seasonResult",error.message)}

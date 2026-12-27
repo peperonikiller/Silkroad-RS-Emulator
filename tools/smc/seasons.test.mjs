@@ -53,3 +53,42 @@ test("Public event cards respect disabled events and show the active gauge",()=>
     assert.match(cards,/30 \/ 110/);
     assert.doesNotMatch(cards,/Lucky Box/);
 });
+
+test("Balloon Carnival preserves a single midnight cutoff and the other event settings",async t=>{
+    const store=fixture(t,{active:["carnival"]});
+    const draft=await store.view();
+    assert.equal(draft.carnival,null);
+    const today=Date.parse("2026-12-27T00:00:00-06:00"),midnight=Date.parse("2026-12-28T00:00:00-06:00");
+    draft.carnival={enabled:true,start:today,end:midnight};
+    assert.equal(store.save(draft,today)[0],200);
+    const view=await store.view();
+    assert.deepEqual(view.carnival,draft.carnival);
+    assert.deepEqual(view.events,draft.events);
+    assert.deepEqual(view.report.active,["carnival"]);
+    assert.equal(store.save({...view,carnival:null},today)[0],400);
+    assert.equal(store.save({...view,carnival:{...view.carnival,start:today+1000}},today)[0],400);
+    assert.equal(store.save(view,midnight)[0],200);
+    const ended=await store.view();
+    ended.carnival.enabled=false;
+    assert.equal(store.save(ended,midnight)[0],200);
+    assert.equal((await store.view()).carnival.enabled,false);
+});
+test("Carnival rejects invalid dates, expired activations and forged controls",async t=>{
+    const store=fixture(t),draft=await store.view();
+    for(const carnival of [{enabled:1,start:1,end:100},{enabled:true,start:0,end:0},
+      {enabled:true,start:1,end:1},{enabled:true,start:1,end:50},{enabled:true,start:1,end:4102444800001}]){
+        assert.equal(store.save({...draft,carnival},50)[0],400);
+    }
+    assert.equal(store.save({...draft,carnival:{enabled:true,start:1,end:100,prizes:[123]}},50)[0],200);
+    assert.deepEqual((await store.view()).carnival,{enabled:true,start:1,end:100});
+});
+
+test("Chicago scheduling handles both DST transitions, independent of browser zone",()=>{
+    const js=readFileSync(new URL("./ui/local.js",import.meta.url),"utf8");
+    const {serverInstant,localTime}=runInNewContext(js.slice(js.indexOf('const zone="America/Chicago"'),js.indexOf("function progress(data)"))+";({serverInstant,localTime})");
+    assert.equal(localTime(Date.parse("2026-12-28T06:00Z")),"2026-12-28T00:00");
+    assert.equal(serverInstant("2026-12-28T00:00"),Date.parse("2026-12-28T06:00Z"));
+    assert.equal(serverInstant("2027-07-04T00:00"),Date.parse("2027-07-04T05:00Z"));
+    assert.ok(Number.isNaN(serverInstant("2027-03-14T02:30")));
+    assert.equal(serverInstant("2027-11-07T01:30"),Date.parse("2027-11-07T06:30Z"));
+});
