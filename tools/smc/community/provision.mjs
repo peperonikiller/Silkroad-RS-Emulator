@@ -28,6 +28,7 @@ try{
             GRANT SELECT,INSERT,UPDATE,DELETE ON news,road_launcher_art,road_launcher_cover TO rusty_website;
             GRANT SELECT,INSERT,DELETE ON road_remember TO rusty_website;
             GRANT USAGE ON SEQUENCE news_id_seq TO rusty_website;
+            GRANT SELECT, INSERT(character_id,settings,revision), UPDATE(settings,revision,command,run_session,offline) ON character_hunt TO rusty_website;
             GRANT SELECT(character_type) ON characters TO rusty_website;
             GRANT SELECT(grade,title) ON local_guild_member TO rusty_website;
             GRANT SELECT(id,leader) ON local_alliance TO rusty_website;

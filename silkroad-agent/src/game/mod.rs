@@ -218,7 +218,7 @@ impl Plugin for GamePlugin {
                     (potion::tick, handle_item_use_input).chain(),
                     scroll::cancel_return.after(handle_item_use_input),
                     tick_pending_return_scrolls.after(scroll::cancel_return).before(handle_action),
-                    (macro_settings::finish_writes, macro_settings::handle_input).chain(),
+                    (macro_settings::finish_writes, macro_settings::handle_input, macro_settings::hunt::attach, macro_settings::hunt::tick, macro_settings::hunt::retire).chain().before(handle_action),
                     increase_stats_int,
                     increase_stats_str,
                     visibility_update,

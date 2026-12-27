@@ -1,0 +1,26 @@
+# Botting from My characters
+
+Open **Account**, choose a character, then choose **Botting**. Set the radius, time limit and stopping conditions. Save once to connect that character's controls. The agent reports status every few seconds while the character is in the world.
+
+1. Walk to the center of the hunting area. Get off your mount, finish trading, and turn off the game's Auto-Hunt and Auto-Skills switches.
+2. Choose basic attacks, the attack list saved in the game's macro window or a custom order of learned skills. You can set self buffs separately. The selectors show IDs and reference names. Numeric lists accept comma-separated IDs.
+3. Choose monster ranks and optional filters. Search covers visible monsters inside the chosen radius. A wide radius does not reveal distant monsters or cause the character to patrol.
+4. Choose an item pickup rule. Only drops still assigned to the character qualify. Trade cargo is excluded.
+5. Set protection limits. A zero HP or MP threshold disables that check. Low HP, full inventory when configured, death, entering town, manual movement, changing to native combat automation or leaving the area stops the controller. The normal game rules for damage, death, cooldowns and loot apply.
+6. Choose **Start hunt** to play online. **Stop** ends the hunt. The Activity tab counts requests, not confirmed kills or items received. Editing a saved setup affects the next hunt. Presets stay in this browser for this character and never start a hunt by themselves.
+
+## Hunt offline
+
+Enter the world first. An active Premium Gold Time PLUS effect on that character enables **Hunt offline**. Confirming disconnects the game window. Keep the website open to monitor the character, or return later. Closing the browser does not stop it. **Stop** signs the detached character out. A fresh login does not replay a previous start. Wait for the old session to save before signing back in.
+
+The character remains in the world, can be attacked and can lose XP. If you want offline healing, enable the in-game Auto-Potion switch, set up your HP and MP items and percentages, then explicitly opt into offline potion use under Protection. Keep the potion thresholds above the stop limits. Normal item rules consume matching medicine in the inventory. No automated resurrection or town resupply is included.
+
+The active PLUS effect is checked by the agent on every update. PLUS expiry, the session limit (up to eight hours), loss of the control connection, or a server restart ends the offline session. Normal disconnection never opts a character into this mode.
+
+## Operations
+
+Apply `20261231210000_character_hunt.sql` before running the new agent or portal. The website role may change preferences and request commands, but the game agent owns the current session, entitlement, heartbeat and status. The server batches updates. The character ID, owner and server must agree. Freshness is checked for starts and a new game session invalidates old commands.
+
+The client macro window still controls its own loop. [Native macro contract](automation.md). The account page sends independent commands. No change to the game executable or client archives is required.
+
+For isolated tests, set `BOTTING_TEST_URL` to a disposable PostgreSQL database with a `rusty_website` role and run `node --test tools/smc/community/botting.test.mjs`. The test uses temporary tables and rolls back. Run the agent tests matching `macro_settings::hunt` and `offline_hunting` for command, filter, entitlement and disconnect behavior.

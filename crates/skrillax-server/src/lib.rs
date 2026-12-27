@@ -150,6 +150,11 @@ impl Connection {
         self.identifier
     }
 
+    /// Stop both halves of this transport without discarding its owner's world state.
+    pub fn close_transport(&self) {
+        self.cancel.cancel();
+    }
+
     pub fn is_disconnected(&self) -> bool {
         self.cancel.is_cancelled() || self.inbound.is_disconnected() || self.outbound.is_disconnected()
     }

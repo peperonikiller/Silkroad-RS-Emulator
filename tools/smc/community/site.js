@@ -230,7 +230,7 @@ main.addEventListener("error",ev=>{
     if(ev.target.matches(".idle")){ev.target.hidden=true;ev.target.nextElementSibling.hidden=false}
 },true);
 function character(c){
-    return `<article class="card character"><div class="spread"><h2>${e(c.name)}</h2><span class="badge">Lv. ${num(c.level)}</span></div>
+    return `<article class="card character"><div class="spread"><h2>${e(c.name)}</h2><div class="buttons"><span class="badge">Lv. ${num(c.level)}</span>${btn("Botting","#botting/"+c.id,true)}</div></div>
     <p>${e(c.race)} · ${guild(c)||"No guild"}${c.job_level?" · Job Lv. "+num(c.job_level):""}</p>
     <div class="stage"><div class="equipment">${slots(c,[0,2,1,3,4,5])}</div>
       <div class="figure"><img class="idle" alt="Equipped character" src="/community/look?id=${c.id}"><img class="backup" hidden alt="Portrait" src="/community/portrait?id=${c.model}"></div>
@@ -274,13 +274,13 @@ async function render(){
     let [page,a,b]=(location.hash.slice(1)||"home").split("/");
     try{
         ({user,mail,local}=await api("me"));
-        if(!user&&["moderation","review","history","account","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
+        if(!user&&["moderation","review","history","account","botting","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         access(page);localize($("access"));
-        const handlers={moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
+        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
-        main.innerHTML=view;if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
+        main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
     }catch(err){
         if(n!==sequence)return;
         main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${link("Return home","#home")}</section>`;localize(main);

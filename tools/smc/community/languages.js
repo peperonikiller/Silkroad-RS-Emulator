@@ -4,6 +4,35 @@
 const roadLanguage=(()=>{
     const keys=["en","tr","de","es","ar"],choice=document.getElementById("language");
     const words=new Map(`Home|Ana sayfa|Startseite|Inicio|الرئيسية
+Botting|Bot yönetimi|Botsteuerung|Automatización|الصيد التلقائي
+CHARACTER CONTROLS|KARAKTER KONTROLLERİ|CHARAKTERSTEUERUNG|CONTROLES DEL PERSONAJE|التحكم بالشخصية
+▷ Start hunt|▷ Avı başlat|▷ Jagd starten|▷ Iniciar caza|▷ بدء الصيد
+Hunt offline|Çevrimdışı avlan|Offline jagen|Cazar sin conexión|الصيد دون اتصال
+■ Stop|■ Durdur|■ Stoppen|■ Parar|■ إيقاف
+Training|Antrenman|Training|Entrenamiento|التدريب
+Training area|Antrenman alanı|Trainingsgebiet|Zona de entrenamiento|منطقة التدريب
+Targets|Hedefler|Ziele|Objetivos|الأهداف
+Monster selection|Canavar seçimi|Monsterauswahl|Selección de monstruos|اختيار الوحوش
+Skills|Beceriler|Fertigkeiten|Habilidades|المهارات
+Combat rotation|Saldırı sırası|Angriffsfolge|Rotación de combate|تسلسل القتال
+Loot|Ganimet|Beute|Botín|الغنائم
+Item pickup|Eşya toplama|Gegenstände sammeln|Recogida de objetos|التقاط العناصر
+Protection|Koruma|Schutz|Protección|الحماية
+Activity|Etkinlik|Aktivität|Actividad|النشاط
+Save settings|Ayarları kaydet|Einstellungen speichern|Guardar ajustes|حفظ الإعدادات
+Undo edits|Geri al|Zurücksetzen|Deshacer cambios|التراجع عن التعديلات
+Hunting radius|Av yarıçapı|Jagdradius|Radio de caza|نطاق الصيد
+Session limit|Oturum süresi|Zeitlimit|Límite de sesión|مدة الجلسة
+Decision interval|Karar aralığı|Entscheidungsintervall|Intervalo de decisión|فترة اتخاذ القرار
+Choose targets by|Hedef seçimi|Zielauswahl|Elegir objetivos por|اختيار الأهداف حسب
+Nearest to me|Bana en yakın|Mir am nächsten|Más cerca de mí|الأقرب إليّ
+Lowest current HP|En düşük HP|Wenigste LP|Menos PV|أقل نقاط صحة
+Higher rank first|Önce yüksek rütbe|Höchster Rang zuerst|Mayor rango primero|الرتبة الأعلى أولاً
+Nearest to center|Merkeze en yakın|Nächste zur Mitte|Más cerca del centro|الأقرب إلى المركز
+Prioritize monsters attacking me|Bana saldıranlara öncelik ver|Eigene Angreifer bevorzugen|Priorizar a mis atacantes|أولوية لمن يهاجمني
+Skip monsters fighting others|Başkalarıyla savaşanları atla|Fremde Kämpfe meiden|Evitar combates ajenos|تجاوز من يقاتل غيري
+Stop below HP|HP sınırı|LP-Untergrenze|Límite mínimo de PV|حد الصحة الأدنى
+Stop below MP|MP sınırı|MP-Untergrenze|Límite mínimo de PM|حد المانا الأدنى
 Moderation|Moderasyon|Moderation|Moderación|الإشراف
 Archive|Arşiv|Archiv|Archivo|الأرشيف
 Trash|Çöp kutusu|Papierkorb|Papelera|سلة المحذوفات
