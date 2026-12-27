@@ -160,3 +160,63 @@ fn damage_goes_back_to_an_attacker_in_reach_and_only_once() {
         assert_eq!((hp(&app, monster), hp(&app, victim)), left, "chance {chance}, distance {x}, damage {damage}");
     }
 }
+
+#[test]
+fn red_berserk_sends_the_actual_run_rate_to_both_clients_and_restores_it() {
+    use crate::comp::exp::Leveled;
+    use crate::comp::player::{Buffed, SpeedDrugBuff};
+    use crate::ext::DbPool;
+    use crate::persistence::ProgressionWrites;
+    use crate::tasks::TaskCreator;
+    use silkroad_protocol::world::BerserkRequest;
+
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = arena();
+    app.init_resource::<ProgressionWrites>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<PlayerInputEvent<BerserkRequest>>()
+        .add_systems(Update, crate::game::hwan::update)
+        .add_systems(PostUpdate, sync_run_speed.before(crate::sync::synchronize_updates));
+    let (runner, own) = player(&mut app, 1, 0, field(0.));
+    let (viewer, other) = player(&mut app, 2, 0, field(0.));
+    see(&mut app, runner, &[viewer]);
+    see(&mut app, viewer, &[runner]);
+    put(&mut app, runner, (Leveled::new(25, 25), Buffed::default()));
+    let check = |app: &App, rate: f32| {
+        let agent = app.world().get::<Agent>(runner.0).unwrap();
+        let mode = app.world().get::<MovementState>(runner.0).unwrap();
+        assert_eq!(agent.get_speed_value(**mode), rate);
+        for peer in [&own, &other] {
+            assert_eq!(speeds(peer), vec![(1, 16., rate)]);
+        }
+    };
+    let activate = |app: &mut App| {
+        app.world_mut().get_mut::<Player>(runner.0).unwrap().character.berserk_points = 5;
+        app.world_mut().write_message(PlayerInputEvent::new(runner.0, BerserkRequest(1)));
+        step(app, 1);
+    };
+    activate(&mut app);
+    check(&app, 100.);
+    step(&mut app, 500);
+    assert!(speeds(&own).is_empty() && speeds(&other).is_empty());
+    app.world_mut().get_mut::<Buffed>(runner.0).unwrap().speed_drug = Some(SpeedDrugBuff {
+        bonus_percent: 50, base_run_speed: 50., token: 42, skill_id: 42, duration_ms: 120_000,
+        expires_at: Duration::from_secs(120), expires_at_unix_ms: i64::MAX,
+    });
+    step(&mut app, 1);
+    check(&app, 150.);
+    step(&mut app, 59_499);
+    check(&app, 75.);
+    activate(&mut app);
+    check(&app, 150.);
+    app.world_mut().get_mut::<Buffed>(runner.0).unwrap().speed_drug = None;
+    step(&mut app, 1);
+    check(&app, 100.);
+    app.world_mut().get_mut::<Health>(runner.0).unwrap().reduce(100);
+    step(&mut app, 1);
+    check(&app, 50.);
+}

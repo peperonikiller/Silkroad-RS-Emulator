@@ -93,6 +93,7 @@ fn ground(runtime: &Arc<tokio::runtime::Runtime>) -> App {
     let mut app = App::new();
     app.init_resource::<Time>()
         .init_resource::<Parties>()
+        .init_resource::<crate::config::GameConfig>()
         .init_resource::<ProgressionWrites>()
         .init_resource::<VitalWrites>()
         .insert_resource(crate::tasks::TaskCreator::from(runtime.clone()))

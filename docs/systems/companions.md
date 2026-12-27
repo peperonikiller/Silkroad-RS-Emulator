@@ -231,7 +231,7 @@ With `pet_extras` on, these are added:
 | Longest time a pet can have | 365 days |
 | Name | 1 to 12 ASCII letters and digits |
 | Follow distance | Starts at 50 units and stops at 20 |
-| Left behind | More than 700 units. The pet appears again beside its owner |
+| Left behind | At 1,000 units (100 m) or more, pickup pets, attack pets and unmounted Fellows reappear at the owner. Trade transports keep their separate tether |
 | Pickup | The drop is within 500 units of the pet and the owner. 500 is the client's own search range. The pet gives up after 10 seconds |
 | Path | A straight line. Pets do not avoid walls |
 | Party share of an item to its owner | Into the pet's bag |

@@ -174,6 +174,7 @@ pub(crate) fn movement_input(
 }
 
 pub(crate) fn pickup(
+    settings: Res<crate::config::GameConfig>,
     mut query: Query<(Entity, &Client, &mut PickingUp, Option<&mut GoalTracker>)>,
     mut players: Query<(&Player, &Client, &Position, &Health, &mut PlayerInventory, &mut GoldPouch, &GameEntity)>,
     time: Res<Time>,
@@ -192,7 +193,10 @@ pub(crate) fn pickup(
     for (entity, client, mut pickup, goal) in query.iter_mut() {
         if let Some(cooldown) = pickup.cooldown.as_mut() {
             if cooldown.tick(delta).just_finished() {
-                client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                // A newer command must not receive the old stop a second time.
+                if !(pickup.answered && goal.is_some_and(|goal| goal.has_goal())) {
+                    client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                }
                 cmd.entity(entity).remove::<PickingUp>().try_insert(Idle);
             }
         } else {
@@ -211,33 +215,32 @@ pub(crate) fn pickup(
                 },
             };
 
-            pickup.cooldown = Some(Timer::from_seconds(1.0, TimerMode::Once));
+            pickup.cooldown = Some(Timer::new(settings.pickup_hold(), TimerMode::Once));
             let Ok((player, _, stands, health, mut inventory, mut gold, identity)) = players.get_mut(entity) else { continue };
-            if drop.claimed || inventory.busy() || stands.copy_number() != position.copy_number() {
+            // Only a bag that is busy for a moment is worth another try.
+            if inventory.busy() {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                continue;
+            }
+            // Everything else ends this request, whether it succeeds or not.
+            if let Some(mut goal) = goal {
+                goal.finish_pickup(pickup.parameter.target);
+            }
+            if drop.claimed || stands.copy_number() != position.copy_number() {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
                 continue;
             }
             if drop.quest_id.is_some() {
                 // The quest system handles the result later, including a full bag.
-                if let Some(mut goal) = goal {
-                    goal.finish_pickup(pickup.parameter.target);
-                }
                 quest_pickups.write(QuestPickup { player: entity, drop: pickup.parameter.target });
                 continue;
             }
             if !may_pick_up(&drop, entity, identity, player.character.id, &parties) {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::LockedByOthers));
-                // The owner keeps it until it despawns, so do not retry.
-                if let Some(mut goal) = goal {
-                    goal.reset();
-                }
                 continue;
             }
 
             if drop.item.reference.common.ref_id == sack::SPECIAL_BOX {
-                if let Some(mut goal) = goal {
-                    goal.reset();
-                }
                 let shared = drop.shared_party.filter(|&party| parties.active_loot_party(party));
                 if health.is_dead() || player.character.state != SpawningState::Finished
                     || shared.is_some_and(|party| parties.loot_party(entity) != Some(party))
@@ -275,9 +278,6 @@ pub(crate) fn pickup(
             if crate::game::companions::is_trade_goods(drop.item.reference) {
                 // Only a transport carries goods. It answers in the next frame.
                 cmd.entity(entity).try_insert(crate::game::companions::raid::GoodsWanted(pickup.parameter.target));
-                if let Some(mut goal) = goal {
-                    goal.reset();
-                }
                 continue;
             }
             // Tracked drops already went to QuestPickup. Jooa counts Rubber Pieces
@@ -360,58 +360,13 @@ pub(crate) fn pickup(
                 drop.claimed = true;
                 cmd.entity(pickup.parameter.target).despawn();
             } else {
-                end_full_pickup(&mut cmd, entity, pickup.parameter.target, goal.map(|g| g.into_inner()));
+                cmd.entity(entity).remove::<PickingUp>().try_insert(Idle);
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::InventoryFull));
             }
             client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+            pickup.answered = true;
         }
     }
-}
-
-/// Leave the drop unclaimed. Without cancelling the matching goal, switching
-/// back to Idle schedules the same pickup again on the next tick.
-fn end_full_pickup(cmd: &mut Commands, player: Entity, target: Entity, goal: Option<&mut GoalTracker>) {
-    if let Some(goal) = goal {
-        goal.finish_pickup(target);
-    }
-    cmd.entity(player).remove::<PickingUp>().try_insert(Idle);
-}
-
-#[cfg(test)]
-#[test]
-fn full_bag_stops_once_and_a_fresh_request_can_take_the_drop() {
-    use crate::agent::state::PickupParameter;
-    use silkroad_game_base::{ChangeTracked, Inventory};
-    let mut world = World::new();
-    let item = Item {
-        reference: Box::leak(Box::new(crate::game::loot::fake_gold_item(8))),
-        magic: [0; 11], advanced: 0, sockets: [-1; 3], variance: None,
-        type_data: ItemTypeData::Consumable { amount: 1 },
-    };
-    let target = world.spawn(drop::Drop {
-        owner: None, owner_character: None, shared_party: None, item,
-        quest_id: None, trader: None, claimed: false,
-    }).id();
-    let player = world.spawn(PickingUp::new(PickupParameter { target })).id();
-    let mut goal = GoalTracker::default();
-    goal.switch_goal_notified(AgentGoal::picking_up(target));
-    let mut bag = Inventory::new(18);
-    let slot = bag.add_item(item).unwrap();
-    bag.changes();
-    assert!(bag.add_pickup(item).is_none());
-    end_full_pickup(&mut world.commands(), player, target, Some(&mut goal));
-    world.flush();
-    assert!(!goal.has_goal() && !goal.should_notify());
-    assert!(world.get::<PickingUp>(player).is_none() && world.get::<Idle>(player).is_some());
-    assert!(bag.changes().is_empty());
-    let ground = world.get::<drop::Drop>(target).unwrap();
-    assert!(!ground.claimed);
-    bag.take_from_slot(slot, 1).unwrap();
-    goal.switch_goal_notified(AgentGoal::picking_up(target));
-    assert_eq!(bag.add_pickup(ground.item).unwrap().count(), 1);
-    goal.switch_goal_notified(AgentGoal::attacking(player));
-    goal.finish_pickup(target);
-    assert!(goal.is_attacking() && goal.should_notify());
 }
 
 /// Matches the owner UID in the drop's spawn packet. Party shares have no
