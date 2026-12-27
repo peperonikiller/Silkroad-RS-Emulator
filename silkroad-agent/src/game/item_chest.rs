@@ -10,7 +10,6 @@ use crate::tasks::TaskCreator;
 use crate::world::WorldData;
 use bevy::prelude::*;
 use chrono::{DateTime, Utc};
-use silkroad_definitions::type_id::{ObjectItem, ObjectType};
 use silkroad_game_base::{Inventory, InventoryChange, Item, ItemTypeData, MainInventorySlot, SpawningState};
 use silkroad_protocol::inventory::ItemInfo;
 use silkroad_protocol::item_chest::{
@@ -445,10 +444,9 @@ fn plan_claim(
     if row.amount == 0 {
         return Err(ITEM_CHEST_ERROR_UNAVAILABLE);
     }
-    let is_equippable = matches!(
-        ObjectType::from_type_id(&item_def.common.type_id),
-        Some(ObjectType::Item(ObjectItem::Equippable(_)))
-    );
+    // Match the login decoder, including unused pets and other non-stackable items.
+    let is_equippable = PlayerInventory::uses_equipment_data(item_def)
+        .ok_or(ITEM_CHEST_ERROR_UNAVAILABLE)?;
     let max_stack = if is_equippable { 1 } else { u32::from(item_def.max_stack_size.max(1)) };
     // Bound allocation by the actual bag, even for a very large stored reward.
     let needed = row.amount.div_ceil(max_stack) as usize;
@@ -706,6 +704,50 @@ mod tests {
             }
         }
         assert!(inv.take_final_slots().is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "local Media and disposable SILKROAD_MALL_TEST_DATABASE with the synced catalog"]
+    async fn every_mall_package_reaches_the_bag_once() -> Result<(), sqlx::Error> {
+        use silkroad_definitions::type_id::ObjectType;
+        let items = crate::world::packed_test_items();
+        silkroad_protocol::spawn::register_ref_id(items.iter().filter_map(|def| {
+            Some((def.common.ref_id, ObjectType::from_type_id(&def.common.type_id)?))
+        }).collect());
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .connect(&std::env::var("SILKROAD_MALL_TEST_DATABASE").unwrap()).await?;
+        sqlx::raw_sql(
+            "SET search_path TO pg_temp;
+             CREATE TEMP TABLE account_item_chest (LIKE public.account_item_chest INCLUDING DEFAULTS);
+             CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING DEFAULTS);
+             CREATE UNIQUE INDEX ON character_items (character_id, slot);
+             INSERT INTO account_item_chest (id, user_id, item_ref_id, item_code, amount)
+             SELECT package_id, 5, ref_id, code, amount FROM public.silk_catalog
+             WHERE server_id=(SELECT min(server_id) FROM public.silk_catalog)"
+        ).execute(&pool).await?;
+        let offers: Vec<(i64, i32, i32)> = sqlx::query_as(
+            "SELECT id, item_ref_id, amount FROM account_item_chest ORDER BY id"
+        ).fetch_all(&pool).await?;
+        assert_eq!(offers.len(), 837);
+        for (serial, id, quantity) in offers {
+            let run = || claim(pool.clone(), 5, 11, "Fixture".into(), serial,
+                PlayerInventory::for_test(49).preview(), |key| items.find_id(key));
+            let ClaimOutcome::Delivered(stacks) = run().await? else { panic!("package {serial} item {id}") };
+            assert_eq!(stacks.len(), 1, "package {serial}");
+            let (slot, item) = stacks[0];
+            assert_eq!(u8::from(slot), FIRST_BAG_SLOT);
+            assert_eq!(i32::from(item.stack_size()), quantity);
+            let content = crate::game::chest::build_item_content_data(&item);
+            assert_eq!(content.res_id, id as u32);
+            assert!(content.pet_state.is_some() || content.equipment_data.is_some()
+                || content.expendable_data.is_some(), "missing payload for {id}");
+            assert!(matches!(run().await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)));
+            let saved: (i32, i16) = sqlx::query_as(
+                "DELETE FROM character_items WHERE character_id=11 AND slot=17 RETURNING item_obj_id, amount"
+            ).fetch_one(&pool).await?;
+            assert_eq!(saved, (id, quantity as i16));
+        }
+        Ok(())
     }
 
     #[tokio::test]
