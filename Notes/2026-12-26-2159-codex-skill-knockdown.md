@@ -1,6 +1,19 @@
 # Visible monster pushback
 
-Codex · Handoff · Priority 5, stage 2. Show Power Shot and other monster pushes without changing knockdown.
+Codex · Handoff · Priority 5, stages 2–3. Enforce monster knockback recovery without overriding movement speed.
+
+## Owner review · Handoff
+
+[Codex (Pep) coordination](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111970871) · [PR #141](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/141)
+
+Preserve the existing checked 1.696 endpoint and position correction. Remove the proposed unverified speed of 200 and synthetic walk. Block walking for two seconds per the SRO Codex combat reference, leaving skills available. Check packed skill stages, wall collisions, recovery and two simulated observers. No claim of original animation speed or visual parity.
+
+The corrected seven-branch tree on 2f77537 passed 1,385 enabled server tests and 28 targeted checks with 1.696 Media and disposable migrated PostgreSQL. This follow-up used static client checks and automated tests at the owner's request. No new live client session or Rust client test. No wire format change. Restart the game agent when deploying.
+
+## Original submission history
+
+Earlier behavior and test notes below describe the submitted version before this follow-up.
+
 
 **Branch and pull request** `fix/skill-knockdown` · [Draft #141](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/141) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111365922) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
