@@ -1,14 +1,10 @@
-import {randomBytes,randomInt,randomUUID} from "node:crypto";
+import {randomBytes,randomUUID} from "node:crypto";
 import {InputError,requireThat} from "./accounts.mjs";
 
-const path="/community/game-shop";
-const key="__Host-rr-game=";
 const secret=()=>randomBytes(32).toString("hex");
 const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
-const cookie=req=>(req.headers.cookie||"").split(/;\s*/).find(t=>t.startsWith(key))?.slice(key.length);
 import {categoryName as label} from "./mall.mjs";
 const icon=o=>o.icon?`<img width="32" height="32" style="vertical-align:middle;margin-right:6px" alt="" src="/community/mall-icon?id=${o.id}">`:"";
-const link=(title,params={},active=false)=>`<a class="${active?"on":"tab"}" href="${path}?${esc(new URLSearchParams(params))}">${esc(title)}</a>`;
 function page(res,content,status=200){
     res.writeHead(status,{"Cache-Control":"no-store, private","Pragma":"no-cache","X-Frame-Options":"DENY",
         "Content-Type":"text/html; charset=utf-8","X-UA-Compatible":"IE=edge","Referrer-Policy":"no-referrer",
@@ -33,49 +29,45 @@ async function fields(req){
     return new URLSearchParams(text);
 }
 
-// A ticket arrives over a legacy HTTP hop. It may open the catalogue but
-// cannot authorize spending. Pair a separate HTTPS cookie from the portal.
+// WinINet can share a cookie jar across multiple clients. The route selects
+// a window, never an account. A separate HTTPS-only cookie proves possession.
 export function gameShop(host,limit){
     const sessions=new Map();
+    const route=id=>"/community/game-shop/"+id;
+    const key=id=>"__Secure-rr-game-"+id+"=";
     function prune(){
-        for(const [token,s] of sessions)if(s.until<=Date.now())sessions.delete(token);
+        for(const [id,s] of sessions)if(s.until<=Date.now())sessions.delete(id);
     }
-    function open(id,res){
+    function open(id,player,handle,res){
         prune();
-        for(const [token,s] of sessions)if(s.id===id)sessions.delete(token);
+        for(const [slot,s] of sessions)if(s.id===id)sessions.delete(slot);
         requireThat(sessions.size<3000,"Please retry later.",503);
-        const token=secret();
-        sessions.set(token,{id,code:String(randomInt(10000000,100000000)),until:Date.now()+10*60000});
-        res.writeHead(303,{"Set-Cookie":key+token+"; Path=/; HttpOnly; Secure; SameSite=Lax",
+        const slot=randomBytes(16).toString("hex"),token=secret(),path=route(slot);
+        sessions.set(slot,{id,player,handle,token,until:Date.now()+600000});
+        res.writeHead(303,{"Set-Cookie":key(slot)+token+"; Path="+path+"; Max-Age=600; HttpOnly; Secure; SameSite=Lax",
             "Location":path,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
         res.end();
     }
-    function pair(u,code,valid){
-        prune();
-        requireThat(u,"Sign in first.",401);
-        limit("game-link:"+u.id,5,600000);
-        const s=[...sessions.values()].find(s=>s.id===u.id&&s.code===code);
-        requireThat(s&&/^\d{8}$/.test(code),"Reopen F10 and check your account and code.",403);
-        delete s.code;
-        s.valid=valid;
-        s.until=Date.now()+10*60000;
-        return {ok:true};
-    }
-    async function handle(req,res,q,mall){
+    async function handle(req,res,q,mall,slot){
+        const path=route(slot);
+        const link=(title,params={},active=false)=>`<a class="${active?"on":"tab"}" href="${path}?${esc(new URLSearchParams(params))}">${esc(title)}</a>`;
         try{
             prune();
-            const token=cookie(req),s=sessions.get(token);
-            requireThat(s,"Reopen F10 to start a new shop session. Cookies must be enabled.",403);
+            const s=sessions.get(slot);
+            const cookies=(req.headers.cookie||"").split(/;\s*/);
+            requireThat(s&&cookies.includes(key(slot)+s.token),"Reopen F10 to start a new shop session. Cookies must be enabled.",403);
             limit("game-read:"+s.id,140);
-            const paired=s.valid&&await s.valid();
-            requireThat(!s.valid||paired,"Your website session ended. Reopen F10.",403);
+            const active=()=>sessions.get(slot)===s&&s.until>Date.now();
+            requireThat(await mall.live(s.id,s.handle)&&active(),"Your game session ended. Reopen F10.",403);
             if(req.method==="POST"){
+                requireThat(!req.headers.origin||req.headers.origin==="https://"+host,"Check your shop window.",403);
+                requireThat(!req.headers["sec-fetch-site"]||req.headers["sec-fetch-site"]==="same-origin","Check your shop window.",403);
                 const data=await fields(req);
                 const order=s.pending;
-                requireThat(paired&&sessions.get(token)===s&&order&&order.csrf===data.get("csrf"),"Review the item again.",403);
+                requireThat(active()&&order&&order.csrf===data.get("csrf"),"Review the item again.",403);
                 delete s.pending;
                 limit("silk:"+s.id,30);
-                await mall.apply({id:s.id},order,false);
+                await mall.apply({id:s.id},order,false,s.handle);
                 return page(res,`<div class="box"><strong>Purchase complete</strong><p>Collect ${esc(order.title)} from your Item Chest.</p></div>${link("Continue shopping",{kind:order.premium?"premium":"normal"})}`);
             }
             requireThat(req.method==="GET","Use the shop links.",405);
@@ -89,10 +81,10 @@ export function gameShop(host,limit){
             const size=6,last=Math.max(1,Math.ceil(filtered.length/size));
             const n=Math.max(1,Math.min(last,parseInt(q.get("page"),10)||1));
             const params={kind,tab,search,page:n};
-            const banner=paired?`<div class="box">Balance &nbsp; <b>${w.normal} Normal Silk</b> &nbsp; &middot; &nbsp; <b>${w.premium} Premium Silk</b> &nbsp; &middot; &nbsp; Purchases go to your Item Chest.</div>`:
-                `<div class="box"><div class="right">${link("Refresh",params)}</div>To buy, sign in at <b>${esc(host)}/#mall</b> in your browser.<br>Approve code &nbsp;<strong>${s.code}</strong>&nbsp; on the same account, then refresh here. Keep this code private.</div>`;
+            requireThat(active(),"Reopen F10 to keep shopping.",403);
+            const banner=`<div class="box"><b>${esc(s.player)}</b> &nbsp; &middot; &nbsp; <b>${w.normal} Normal Silk</b> &nbsp; &middot; &nbsp; <b>${w.premium} Premium Silk</b> &nbsp; &middot; &nbsp; Delivery to your Item Chest.</div>`;
             const pick=filtered.find(o=>o.id===Number(q.get("review")));
-            if(paired&&pick){
+            if(pick){
                 const csrf=secret();
                 s.pending={op:"purchase",request:randomUUID(),id:pick.id,ref:pick.ref,premium,units:pick.price,csrf,title:pick.title};
                 return page(res,banner+`<div class="box">${icon(pick)}<strong>${esc(pick.title)} &times; ${pick.amount}</strong>
@@ -102,7 +94,7 @@ export function gameShop(host,limit){
             }
             const rows=filtered.slice((n-1)*size,n*size).map(o=>`<tr><td width="52%" title="${esc(o.tooltip||o.title)}">${icon(o)}<b>${esc(o.title)}</b> &times; ${o.amount}</td>
                 <td>${esc(label(o.tab))}</td><td align="right">${o.price} Silk</td>
-                <td align="right">${paired?link("Review",{...params,review:o.id}):""}</td></tr>`).join("");
+                <td align="right">${link("Review",{...params,review:o.id})}</td></tr>`).join("");
             page(res,banner+link("Normal Silk",{kind:"normal"},!premium)+" "+link("Premium Silk",{kind:"premium"},premium)+
                 `<form class="box" method="get" action="${path}"><input type="hidden" name="kind" value="${kind}">
                 <select name="tab"><option value="">All categories</option>${tabs.map(t=>`<option value="${esc(t)}"${t===tab?" selected":""}>${esc(label(t))}</option>`).join("")}</select>
@@ -114,5 +106,5 @@ export function gameShop(host,limit){
             page(res,`<p>${esc(e.message)}</p>${link("Back to shop")}`,e.status);
         }
     }
-    return {open,pair,handle};
+    return {open,handle};
 }

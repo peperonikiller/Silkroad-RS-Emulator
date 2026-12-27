@@ -114,6 +114,7 @@ impl Plugin for ReceivePlugin {
             .add_message::<PlayerInputEvent<ReverseSave>>()
             .add_message::<PlayerInputEvent<MacroRequest>>()
             .add_message::<PlayerInputEvent<OpenItemMall>>()
+            .add_message::<PlayerInputEvent<silkroad_protocol::inventory::OpenSecureMall>>()
             .add_message::<PlayerInputEvent<ConsignmentList>>()
             .add_message::<PlayerInputEvent<PlayerMovementRequest>>()
             .add_message::<PlayerInputEvent<SetMovementMode>>()

@@ -85,6 +85,58 @@ fn advance(game: &mut Game, who: Entity, ms: u64) -> (u32, u32) {
 }
 
 #[test]
+fn auto_mp_refill_follows_last_receipt_and_keeps_the_cooldown() {
+    use crate::game::macro_settings::MacroSession;
+    use silkroad_protocol::inventory::{InventoryOperationResponseData::UpdateSlots, InventoryOperationResult};
+    use silkroad_protocol::macro_settings::{PotionConfig, PotionRule};
+
+    for (enabled, checked, id, refill) in [(true, true, 12, true), (false, true, 12, false),
+        (true, false, 12, false), (true, true, 15, false)] {
+        let (mut game, who, own) = setup();
+        let config = PotionConfig::default().update([
+            PotionRule::default(), PotionRule { item: id, checked, percent: 49 },
+        ]).snapshot(enabled);
+        game.app.world_mut().entity_mut(who).insert(MacroSession::restore(vec![(0, config.body().to_vec(), enabled)]));
+        let kind = TypeId(3, 3, 1, 2);
+        let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(who).unwrap();
+        let first = bag.slot_from_raw(25).unwrap();
+        let reserve = bag.slot_from_raw(26).unwrap();
+        bag.set_item(first, item(12, kind, 1)).unwrap();
+        bag.set_item(reserve, item(12, kind, 5)).unwrap();
+        let request = || ItemUseRequest { slot: 25, type_id: kind.to_packed_le_bytes(), extra: vec![] };
+        game.send(who, request());
+        game.send(who, request());
+        let mut replies = Vec::new();
+        while let Some(packet) = own.sent() {
+            if let Some(reply) = packet.as_packet::<ItemUseResponse>() {
+                replies.push(match reply {
+                    ItemUseResponse::Success { slot: 25, remaining_amount: 0, .. } => "empty",
+                    ItemUseResponse::Failure { .. } => "reject",
+                    _ => panic!("unexpected receipt"),
+                });
+            }
+            if let Some(reply) = packet.as_packet::<InventoryOperationResult>() {
+                assert!(matches!(reply, InventoryOperationResult::Success(UpdateSlots {
+                    source_slot: 26, target_slot: 25, amount: 5, ..
+                })));
+                replies.push("move");
+            }
+        }
+        let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(who).unwrap();
+        if refill {
+            assert_eq!(replies, ["empty", "move", "reject"]);
+            assert_eq!(bag.get_item_at(first).unwrap().stack_size(), 5);
+            assert!(bag.get_item_at(reserve).is_none());
+            assert_eq!(bag.take_final_slots().len(), 2);
+        } else {
+            assert_eq!(replies, ["empty", "reject"]);
+            assert!(bag.get_item_at(first).is_none());
+            assert_eq!(bag.get_item_at(reserve).unwrap().stack_size(), 5);
+        }
+    }
+}
+
+#[test]
 fn scaling_and_rounding_use_each_attribute_once() {
     assert_eq!(scaled(120, 1, 20), 125);
     assert_eq!(scaled(220, 40, 100), 590);

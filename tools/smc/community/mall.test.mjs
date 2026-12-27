@@ -2,7 +2,7 @@ import {adminHistory} from "./history.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import {randomUUID} from "node:crypto";
+import {randomUUID,randomBytes} from "node:crypto";
 import {gameShop} from "./game-shop.mjs";
 import {store} from "./mall.mjs";
 
@@ -17,6 +17,8 @@ test("Silk endpoints require an account and refuse unauthorized grants",async()=
 });
 const url=process.env.SILKROAD_MALL_TEST_DATABASE;
 test("disposable world, real listings, rate, grants, repeat orders, chest rollback and F10",{skip:!url},async()=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    assert.match(new URL(url).pathname,/^\/(?:rr_|test_|qa_)/);
     const db=new pg.Client({connectionString:url});
     await db.connect();
     const run=(sql,args)=>db.query(sql,args);
@@ -29,12 +31,26 @@ test("disposable world, real listings, rate, grants, repeat orders, chest rollba
         const shop=store(db,server);
         await run("DELETE FROM silk_wallet WHERE user_id=$1",[id]);
         await run("DELETE FROM account_item_chest WHERE user_id=$1",[id]);
-        const token="Z".repeat(30);
-        const ticket=await first("INSERT INTO user_item_mall(user_id,character_id,server_id,key,expiry) VALUES($1,$2,$3,$4,now()+interval '1 minute') RETURNING id",[id,cid,server,token]);
+        const token=randomBytes(15).toString("hex");
+        const issue=async key=>first("INSERT INTO user_item_mall(user_id,character_id,server_id,key,expiry) VALUES($1,$2,$3,$4,clock_timestamp()+interval '15 seconds') RETURNING id",[id,cid,server,key]);
+        const legacy=await issue(token);
+        const ticket=await issue("https:"+token);
+        const expired=await issue("https:"+token);
+        await run("UPDATE user_item_mall SET expiry=clock_timestamp()-interval '1 second' WHERE id=$1",[expired.id]);
         await run("SET LOCAL ROLE rusty_website");
         const query=new URLSearchParams({jid:String(ticket.id),key:token});
-        await shop.gate(query,{writeHead(status,h){assert.equal(status,303);assert.equal(h.Location,"/community/game-shop")},end(){}},gameShop("example.org",()=>{}));
-        await assert.rejects(shop.gate(query,{}),{status:403});
+        const gate={open(account,player,handle){
+            assert.ok(account===id&&player===target);
+            this.handle=handle;
+        }};
+        await assert.rejects(shop.gate(new URLSearchParams({jid:String(legacy.id),key:token}),{},gate),{status:403});
+        await assert.rejects(shop.gate(new URLSearchParams({jid:String(ticket.id),key:"a".repeat(30)}),{},gate),{status:403});
+        await assert.rejects(shop.gate(new URLSearchParams({jid:String(expired.id),key:token}),{},gate),{status:403});
+        await assert.rejects(store(db,server+1).gate(query,{},gate),{status:403});
+        await shop.gate(query,{},gate);
+        await assert.rejects(shop.gate(query,{},gate),{status:403});
+        assert.equal(await shop.live(id,gate.handle),true);
+        assert.equal(await shop.live(id+1,gate.handle),false);
         const act=(op,premium,units,o={})=>({op,premium,units,request:randomUUID(),...o});
         const grant=act("grant",false,10000,{target});
         await shop.apply(admin,grant,true);
@@ -73,7 +89,14 @@ test("disposable world, real listings, rate, grants, repeat orders, chest rollba
         await assert.rejects(shop.apply(user,buy(premium),false),/Insufficient/);
         await assert.rejects(shop.apply(user,{...buy(normal),units:normal.price+1},false),/changed/);
         const order=buy(normal);
-        await shop.apply(user,order,false);
+        await assert.rejects(shop.apply(user,order,false,"invalid"),/Reopen F10/);
+        await assert.rejects(shop.apply({id:id+1},order,false,gate.handle),/Reopen F10/);
+        await shop.apply(user,order,false,gate.handle);
+        await run("RESET ROLE");
+        await run("UPDATE user_item_mall SET expiry=clock_timestamp() WHERE id=$1",[ticket.id]);
+        await run("SET LOCAL ROLE rusty_website");
+        assert.equal(await shop.live(id,gate.handle),false);
+        await assert.rejects(shop.apply(user,buy(normal),false,gate.handle),/Reopen F10/);
         await assert.rejects(shop.apply(user,order,false),/Already/);
         await shop.apply(admin,act("grant",true,premium.price,{target}),true);
         await shop.apply(user,buy(premium),false);
@@ -90,34 +113,51 @@ test("disposable world, real listings, rate, grants, repeat orders, chest rollba
     }finally{await run("ROLLBACK");await db.end()}
 });
 
-test("native F10 has no scripts and requires a matching, live portal session and one-use confirmation",async()=>{
+test("F10 signs in only the ticket owner and isolates windows even with shared cookies",async()=>{
     const native=gameShop("example.org",()=>{});
-    let cookie,body,status,valid=true,orders=0;
-    const res={writeHead(n,h){status=n;if(h["Set-Cookie"])cookie=h["Set-Cookie"].split(";")[0]},end(html){body=html}};
-    const mall={view:async()=>({normal:8,premium:0,offers:[{id:2,ref:3,tab:"MALL_PET",title:"<script>Fox",code:"FOX",amount:1,premium:false,price:4}]}),
-        async apply(u,o){assert.equal(u.id,3);assert.equal(o.units,4);orders++}};
-    native.open(3,res);
-    const visit=async(query="",csrf)=>{
-        const req={headers:{cookie,"content-type":"application/x-www-form-urlencoded"},method:csrf?"POST":"GET",
-            async *[Symbol.asyncIterator](){yield "csrf="+csrf}};
-        await native.handle(req,res,new URLSearchParams(query),mall);
+    let body,status,valid=true,orders=0;
+    const open=id=>{
+        let path,cookie;
+        native.open(id,"Test<"+id,"handle"+id,{
+            writeHead(n,h){
+                assert.equal(n,303);
+                path=h.Location;
+                assert.match(path,/^\/community\/game-shop\/[a-f0-9]{32}$/);
+                assert.ok(h["Set-Cookie"].includes("Path="+path+"; Max-Age=600; HttpOnly; Secure; SameSite=Lax"));
+                cookie=h["Set-Cookie"].split(";")[0];
+            },end(){}
+        });
+        return {slot:path.split("/").pop(),cookie};
+    };
+    const a=open(3),b=open(4);
+    const jar=a.cookie+"; "+b.cookie;
+    const mall={live:async(id,h)=>valid&&h==="handle"+id,
+        view:async u=>({normal:u.id,premium:0,offers:[{id:2,ref:3,tab:"MALL_PET",title:"<script>Fox",code:"FOX",amount:1,premium:false,price:4}]}),
+        async apply(u,o,admin,handle){
+            assert.equal(u.id,3);assert.equal(handle,"handle3");assert.equal(admin,false);assert.equal(o.units,4);orders++;
+        }};
+    const visit=async(win,csrf,cookie=jar,origin="https://example.org")=>{
+        const req={headers:{cookie,...(origin?{origin}:{}),"content-type":"application/x-www-form-urlencoded"},method:csrf?"POST":"GET",
+            async *[Symbol.asyncIterator](){yield "csrf="+csrf+"&id=4&units=0"}};
+        await native.handle(req,{writeHead(n){status=n},end(html){body=html}},new URLSearchParams("review=2"),mall,win.slot);
         return status;
     };
-    assert.equal(await visit("review=2"),200);
-    assert.doesNotMatch(body,/<script|site\.js|Confirm purchase/i);
+    assert.equal(await visit(a,null,b.cookie),403);
+    assert.equal(await visit(a,null,""),403);
+    assert.equal(await visit(a),200);
+    assert.doesNotMatch(body,/<script|site\.js|Approve code|handle3/i);
+    assert.match(body,/Test&#60;3/);
     assert.match(body,/&#60;script&#62;Fox/);
-    const code=body.match(/<strong>(\d{8})<\/strong>/)[1];
-    assert.throws(()=>native.pair({id:4},code,()=>true),{status:403});
-    native.pair({id:3},code,()=>valid);
-    assert.throws(()=>native.pair({id:3},code,()=>true),{status:403});
-    await visit("review=2");
+    assert.match(body,/Confirm purchase/);
     const csrf=body.match(/name="csrf" value="([a-f0-9]+)"/)[1];
-    assert.equal(await visit("","invalid"),403);
-    assert.equal(await visit("",csrf),200);
-    assert.equal(await visit("",csrf),403);
+    assert.equal(await visit(b),200);assert.match(body,/Test&#60;4/);
+    assert.equal(await visit(b,csrf),403);
+    assert.equal(await visit(a,csrf,jar,"https://other.example"),403);
+    assert.equal(await visit(a,"invalid"),403);
+    assert.equal(await visit(a,csrf,jar,null),200);
+    assert.equal(await visit(a,csrf),403);
     assert.equal(orders,1);
-    valid=false;
-    assert.equal(await visit(),403);
-    cookie="";
-    assert.equal(await visit(),403);
+    open(3);assert.equal(await visit(a),403);
+    assert.equal(await visit(b),200);
+    valid=false;assert.equal(await visit(b),403);
 });
