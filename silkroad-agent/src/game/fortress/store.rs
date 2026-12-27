@@ -4,25 +4,38 @@ use super::campaign;
 use super::{Applicant, Holding, Snapshot, Tax};
 use crate::chat::guild_extras::lock_guilds;
 use crate::config::FortressOwners;
-use crate::game::events::schedule;
+use crate::game::events::schedule::Opening;
 use crate::persistence::WriteOutcome;
+use chrono::NaiveDateTime;
 use silkroad_protocol::fortress::{codes, WarSide};
 use sqlx::{PgConnection, PgPool};
 use std::collections::HashSet;
 
 type OwnerRow = (i16, bool, Option<i32>, Option<String>, Option<String>, i16, String, Option<i32>, Vec<i32>);
 
-/// `owners` only until the first success. A war that ended while the server was
-/// down is settled then too.
+/// What has to be put in order before the first read.
+pub(super) struct Start {
+    pub(super) owners: FortressOwners,
+    pub(super) fortresses: Vec<u32>,
+    pub(super) opening: Option<Opening>,
+}
+
+/// `start` only until the first success. `peace` is the time while no war runs:
+/// a war that ended without the server is settled then.
 pub(super) async fn read(
     pool: &PgPool,
     server: u16,
-    owners: Option<FortressOwners>,
+    peace: Option<NaiveDateTime>,
+    start: Option<Start>,
 ) -> Result<Snapshot, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    if let Some(owners) = owners {
-        campaign::close_past(&mut tx, server, schedule::now()).await?;
-        claim(&mut tx, server, &owners).await?;
+    match (peace, start) {
+        (Some(now), Some(Start { owners, fortresses, opening })) => {
+            campaign::tidy(&mut tx, server, now, &fortresses, opening).await?;
+            claim(&mut tx, server, &owners).await?;
+        },
+        (Some(now), None) => campaign::close_past(&mut tx, server, now).await?,
+        (None, _) => {},
     }
     let snapshot = load(&mut tx, server).await?;
     tx.commit().await?;
@@ -64,6 +77,10 @@ pub(super) async fn load(db: &mut PgConnection, server: u16) -> Result<Snapshot,
             None => {},
         }
     }
+    snapshot.over = sqlx::query_scalar("SELECT starts_at FROM local_fortress_war_over WHERE server_id = $1")
+        .bind(i32::from(server))
+        .fetch_optional(&mut *db)
+        .await?;
     let applicants: Vec<(i32, i16, i16, Option<i32>)> = sqlx::query_as(
         "SELECT p.guild_id, p.fortress_id, p.side, a.alliance_id FROM local_fortress_applicant p
          LEFT JOIN local_alliance_guild a ON a.guild_id = p.guild_id
@@ -93,6 +110,7 @@ pub(super) async fn claim(db: &mut PgConnection, server: u16, owners: &FortressO
             "INSERT INTO local_fortress (server_id, fortress_id, guild_id)
              SELECT $1, $2, g.id FROM local_guild g WHERE g.server_id = $1 AND lower(g.name) = lower($3)
              AND NOT EXISTS (SELECT 1 FROM local_fortress o WHERE o.guild_id = g.id)
+             AND NOT EXISTS (SELECT 1 FROM local_fortress_applicant p WHERE p.guild_id = g.id)
              ON CONFLICT (server_id, fortress_id) DO UPDATE
              SET guild_id = EXCLUDED.guild_id, tax_rate = 0, introduction = '' WHERE local_fortress.guild_id IS NULL",
         )
@@ -139,6 +157,15 @@ pub(super) enum Order {
     /// Only a siege costs something. `gold` as above.
     Enrol { side: WarSide, fee: u64, seats: i64, gold: u64, account: i32 },
     Withdraw { side: WarSide },
+    /// The fortress takes part in no war any more, so the fee goes back.
+    Refund { side: WarSide, purse: Purse },
+}
+
+/// What the master carries now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Purse {
+    pub(super) gold: u64,
+    pub(super) account: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +177,7 @@ pub(super) enum Settled {
     Levied(u64),
     Enrolled { applicant: Applicant, paid: u64 },
     Withdrawn { guild: u32, side: WarSide },
+    Refunded { guild: u32, side: WarSide, fee: u64 },
     Refused(u16),
     /// The database may or may not have the change.
     Unknown,
@@ -188,7 +216,10 @@ pub(super) async fn apply(
         Order::Enrol { side, fee, seats, gold, account } => {
             return campaign::enrol(db, server, fortress, character, side, fee, seats, gold, account).await;
         },
-        Order::Withdraw { side } => return campaign::withdraw(db, server, fortress, character, side).await,
+        Order::Withdraw { side } => return campaign::withdraw(db, server, fortress, character, side, None).await,
+        Order::Refund { side, purse } => {
+            return campaign::withdraw(db, server, fortress, character, side, Some(purse)).await;
+        },
         _ => {},
     }
     let (server, fortress) = (i32::from(server), fortress as i16);
@@ -253,7 +284,7 @@ pub(super) async fn apply(
             }
             Settled::Levied(*amount)
         },
-        Order::Enrol { .. } | Order::Withdraw { .. } => Settled::Refused(codes::WRONG_STATE),
+        Order::Enrol { .. } | Order::Withdraw { .. } | Order::Refund { .. } => Settled::Refused(codes::WRONG_STATE),
     };
     Ok(settled)
 }

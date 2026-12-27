@@ -147,13 +147,13 @@ fn only_the_owner_and_its_allies_enter() {
     let bag = PlayerInventory::for_test(49);
     let mut state = bevy::ecs::system::SystemState::<Entrance>::new(app.world_mut());
     let entrance = state.get(app.world()).unwrap();
-    assert_eq!(entrance.refusal(own, &bag, 49), None);
-    assert_eq!(entrance.refusal(ally, &bag, 51), None);
+    assert_eq!(entrance.refusal(own, &bag, None, 49), None);
+    assert_eq!(entrance.refusal(ally, &bag, None, 51), None);
     for player in [other, alone] {
-        assert_eq!(entrance.refusal(player, &bag, 49), Some(codes::GATE_NOT_OWNER));
-        assert_eq!(entrance.refusal(player, &bag, 46), None, "the way out");
+        assert_eq!(entrance.refusal(player, &bag, None, 49), Some(codes::GATE_NOT_OWNER));
+        assert_eq!(entrance.refusal(player, &bag, None, 46), None, "the way out");
     }
-    assert_eq!(entrance.refusal(own, &bag, 153), Some(codes::GATE_NOT_OWNER), "nobody owns Hotan");
+    assert_eq!(entrance.refusal(own, &bag, None, 153), Some(codes::GATE_NOT_OWNER), "nobody owns Hotan");
 }
 
 #[test]
@@ -356,7 +356,6 @@ fn an_application_needs_a_master_and_the_right_time() {
         error
     };
     assert_eq!(refusal(Some(9), 3, 27, 19, 30, SIEGE), codes::NOT_APPLICATION_PERIOD);
-    assert_eq!(refusal(Some(9), 3, 27, 19, 31, Manage::CancelApplication { fortress: 6, side: WarSide::Siege }), codes::NOT_APPLICATION_PERIOD);
     assert_eq!(refusal(None, 0, 27, 19, 29, SIEGE), codes::NO_GUILD);
     assert_eq!(refusal(Some(9), 1, 27, 19, 29, SIEGE), codes::NOT_MASTER);
     let elsewhere = Manage::Apply { fortress: 1, side: WarSide::Siege };
@@ -366,6 +365,53 @@ fn an_application_needs_a_master_and_the_right_time() {
     set_clock(&mut app, 23, 12, 0);
     send(&mut app, player, OFFICIAL, SIEGE);
     assert_eq!(received::<ManageReply>(&peer), refused(7, codes::WRONG_STATE), "a guild war");
+}
+
+const CANCEL: Manage = Manage::CancelApplication { fortress: 6, side: WarSide::Siege };
+
+#[test]
+fn a_guild_can_cancel_until_the_war_begins() {
+    let (mut app, _runtime) = game(true);
+    let (master, peer) = applicant(&mut app, 1, Some(9), 3);
+    set_clock(&mut app, 27, 19, 59);
+    send(&mut app, master, OFFICIAL, CANCEL);
+    assert_eq!(app.world().resource::<Work>().jobs.len(), 1, "after the end of the period");
+    run_until_idle(&mut app);
+    received::<ManageReply>(&peer);
+    app.world_mut().resource_mut::<war::Wars>().rage_for_test(6);
+    send(&mut app, master, OFFICIAL, CANCEL);
+    assert_eq!(received::<ManageReply>(&peer), refused(8, codes::NOT_APPLICATION_PERIOD));
+}
+
+#[test]
+fn a_fortress_without_a_war_returns_the_fee() {
+    for fortress in [FortressConfig { fortresses: vec![], ..default() }, FortressConfig { schedule: default(), ..default() }] {
+        let (mut app, _runtime) = game(true);
+        let (master, peer) = applicant(&mut app, 1, Some(9), 3);
+        let (_, friend) = visitor(&mut app, 2, Some(9));
+        app.update();
+        let mine = Applicant { guild: 9, fortress: 6, side: WarSide::Siege, alliance: 0 };
+        app.world_mut().resource_mut::<Fortresses>().applicants = vec![mine];
+        app.update();
+        assert!(app.world().resource::<Work>().jobs.is_empty(), "the war will come");
+        app.world_mut().resource_mut::<GameConfig>().fortress = fortress;
+        received::<FortressNews>(&peer);
+        received::<FortressNews>(&friend);
+        app.update();
+        assert!(app.world().get::<PlayerInventory>(master).unwrap().busy());
+        answer(&mut app, Some(Settled::Refunded { guild: 9, side: WarSide::Siege, fee: 2_500_000 }));
+        app.update();
+        assert_eq!(app.world().get::<GoldPouch>(master).unwrap().amount(), 5_501_000);
+        assert!(!app.world().get::<PlayerInventory>(master).unwrap().busy());
+        assert!(app.world().resource::<Fortresses>().applicants.is_empty());
+        // Nobody asked, so there is no reply, only the news.
+        for peer in [&peer, &friend] {
+            let sent: Vec<_> = std::iter::from_fn(|| peer.sent()).collect();
+            assert!(sent.iter().all(|packet| packet.as_packet::<ManageReply>().is_none()));
+            let news: Vec<_> = sent.into_iter().filter_map(|packet| packet.into_packet::<FortressNews>().ok()).collect();
+            assert_eq!(news, [FortressNews::ApplicationCancelled { fortress: 6, side: WarSide::Siege }]);
+        }
+    }
 }
 
 #[test]
@@ -468,6 +514,9 @@ fn the_pulley_moves_the_nearest_gate_for_the_holder_only() {
     send(&mut app, people[0].0, PULLEY, pull(2));
     assert_eq!(received::<ManageReply>(&people[0].1), refused(0x15, codes::WRONG_STATE), "no war");
     app.world_mut().resource_mut::<war::Wars>().rage_for_test(6);
+    for (player, _) in &people {
+        app.world_mut().resource_mut::<war::Wars>().admit_for_test(6, *player);
+    }
     let place = structures::places(6).find(|place| place.id == 141).unwrap();
     let gate = app.world_mut().spawn(structures::StructureBundle::new(place, 77, 1_000)).id();
     for (_, peer) in &people {
@@ -737,6 +786,70 @@ async fn war_transactions() -> Result<(), sqlx::Error> {
     campaign::start(&mut tx, 1, &[6], week(3)).await?;
     let after = store::load(&mut tx, 1).await?;
     assert!(after.owned.is_empty() && after.taken.is_empty());
+    assert_eq!(after.over, Some(week(2).start));
+    // An application that is too late costs nothing, and nobody leaves now.
+    let late = codes::NOT_APPLICATION_PERIOD;
+    assert_eq!(store::apply(&mut tx, 1, 6, 70, &siege(70, 1_000)).await?, refused(late));
+    assert_eq!(store::apply(&mut tx, 1, 6, 70, &withdraw(WarSide::Siege)).await?, refused(late));
+    campaign::close(&mut tx, 1, 6).await?;
+
+    // A war that was left behind takes only its own applications with it.
+    let guilds = |snapshot: &Snapshot| snapshot.applicants.iter().map(|one| one.guild).collect::<Vec<_>>();
+    for master in [70, 80] {
+        assert!(matches!(store::apply(&mut tx, 1, 6, master, &siege(master, 1_000)).await?, Settled::Enrolled { .. }));
+    }
+    campaign::start(&mut tx, 1, &[6], week(4)).await?;
+    sqlx::query("UPDATE local_fortress_applicant SET war = NULL WHERE guild_id = 8").execute(&mut *tx).await?;
+    campaign::close_past(&mut tx, 1, week(5).start).await?;
+    let after = store::load(&mut tx, 1).await?;
+    assert_eq!((guilds(&after), after.over), (vec![8], Some(week(4).start)));
+
+    // A war that is taken back leaves the applications and is not over.
+    campaign::start(&mut tx, 1, &[6], week(5)).await?;
+    campaign::release(&mut tx, 1, week(5).start, None).await?;
+    assert_eq!(store::load(&mut tx, 1).await?, after);
+    let wars = "SELECT count(*) FROM local_fortress_war";
+    assert_eq!(sqlx::query_scalar::<_, i64>(wars).fetch_one(&mut *tx).await?, 0);
+
+    // After a restart in the middle: the same war, a fortress that is not in the
+    // list any more, and one that was taken before.
+    let middle = week(5).start + chrono::Duration::hours(1);
+    campaign::start(&mut tx, 1, &[6], week(5)).await?;
+    campaign::tidy(&mut tx, 1, middle, &[6], Some(week(5))).await?;
+    assert_eq!(sqlx::query_scalar::<_, i64>(wars).fetch_one(&mut *tx).await?, 1);
+    campaign::tidy(&mut tx, 1, middle, &[1], Some(week(5))).await?;
+    assert_eq!(sqlx::query_scalar::<_, i64>(wars).fetch_one(&mut *tx).await?, 0);
+    assert_eq!(store::load(&mut tx, 1).await?, after);
+    campaign::start(&mut tx, 1, &[1, 6], week(5)).await?;
+    assert_eq!(campaign::take(&mut tx, 1, 6, &[8]).await?, Some(8));
+    campaign::tidy(&mut tx, 1, middle, &[1], Some(week(5))).await?;
+    let taken = store::load(&mut tx, 1).await?;
+    assert_eq!((taken.owned[&6].guild, guilds(&taken)), (8, vec![]));
+    assert_eq!(taken.over, Some(week(4).start), "the other fortress still has this war");
+    campaign::close(&mut tx, 1, 1).await?;
+    assert_eq!(store::load(&mut tx, 1).await?.over, Some(week(5).start));
+
+    // The fee goes back only to the wallet that the server knows.
+    assert!(matches!(store::apply(&mut tx, 1, 6, 70, &siege(70, 600)).await?, Settled::Enrolled { .. }));
+    let refund = |gold| Order::Refund { side: WarSide::Siege, purse: Purse { gold, account: 70 } };
+    let mut inner = sqlx::Connection::begin(&mut *tx).await?;
+    assert_eq!(store::apply(&mut inner, 1, 6, 70, &refund(999)).await?, Settled::Unknown);
+    inner.rollback().await?;
+    let back = Settled::Refunded { guild: 7, side: WarSide::Siege, fee: 400 };
+    assert_eq!(store::apply(&mut tx, 1, 6, 70, &refund(200)).await?, back);
+    assert_eq!(sqlx::query_scalar::<_, i64>(gold).bind(70).fetch_one(&mut *tx).await?, 600);
+    assert_eq!(store::apply(&mut tx, 1, 6, 70, &refund(600)).await?, refused(codes::NO_APPLICATION), "once");
+
+    // A guild owns one fortress at most, also through the configuration.
+    assert!(matches!(store::apply(&mut tx, 1, 6, 70, &siege(70, 600)).await?, Settled::Enrolled { .. }));
+    let owners = FortressOwners { jangan: Some("Guild7".into()), ..default() };
+    store::claim(&mut tx, 1, &owners).await?;
+    assert!(!store::load(&mut tx, 1).await?.owned.contains_key(&1));
+    sqlx::query("UPDATE local_fortress SET guild_id = NULL WHERE fortress_id = 1").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO local_fortress(server_id, fortress_id, guild_id) VALUES (1, 1, 7)").execute(&mut *tx).await?;
+    campaign::start(&mut tx, 1, &[6], week(6)).await?;
+    assert_eq!(campaign::take(&mut tx, 1, 6, &[7]).await?, None);
+    assert_eq!(campaign::take(&mut tx, 1, 6, &[7, 8]).await?, Some(8));
     tx.rollback().await
 }
 

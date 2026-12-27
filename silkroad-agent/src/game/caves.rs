@@ -30,7 +30,7 @@ use std::time::Duration;
 
 /// Messages of the client for a gate that stays shut (00CD9A40).
 pub(super) const BUSY: u16 = 0x1C0B;
-pub(super) const WITH_TRANSPORT: u16 = 0x1C10;
+pub(in crate::game) const WITH_TRANSPORT: u16 = 0x1C10;
 pub(super) const LEVEL_TOO_LOW: u16 = 0x1C15;
 pub(super) const WHILE_RIDING: u16 = 0x1C30;
 

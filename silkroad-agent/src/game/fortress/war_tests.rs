@@ -6,6 +6,7 @@ use crate::comp::gold::GoldPouch;
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::EntityReference;
 use crate::event::{DamageOrigin, DamageHitInstance, DamageReceiveEvent, EntityDeath, SkillDefinition};
+use crate::game::companions::PetKeeper;
 use crate::game::free_pvp::{may_besiege, Fighters, Kinds};
 use crate::game::status::tests::dummy_skill;
 use bevy::ecs::system::RunSystemOnce;
@@ -49,6 +50,7 @@ fn known(taken: Option<Option<Holding>>) -> Snapshot {
             applicant(10, WarSide::Siege, 3),
             applicant(11, WarSide::Siege, 3),
         ],
+        over: None,
     }
 }
 
@@ -92,7 +94,16 @@ fn begin(app: &mut App, snapshot: Snapshot) {
     assert!(app.world().resource::<Wars>().rages(BANDIT));
 }
 
+/// Came through the gate if a war runs.
 fn person(app: &mut App, id: u32, guild: Option<u32>, region: u16) -> (Entity, DetachedPeer) {
+    let (entity, peer) = login(app, id, guild, region);
+    if let Some(front) = app.world_mut().resource_mut::<Wars>().fronts.get_mut(&BANDIT) {
+        front.arriving().push(entity);
+    }
+    (entity, peer)
+}
+
+fn login(app: &mut App, id: u32, guild: Option<u32>, region: u16) -> (Entity, DetachedPeer) {
     let (entity, peer) = join(app, id, &format!("P{id}"));
     app.world_mut().entity_mut(entity).insert((
         (Health::new(100), inside(region), GoldPouch::new(0), PlayerInventory::for_test(49), Contests::default()),
@@ -141,7 +152,7 @@ fn way(app: &App, player: Entity) -> Option<Evicted> {
 
 fn refusal(app: &mut App, player: Entity) -> Option<u16> {
     app.world_mut()
-        .run_system_once(move |entrance: Entrance| entrance.refusal(player, &PlayerInventory::for_test(49), 144))
+        .run_system_once(move |entrance: Entrance| entrance.refusal(player, &PlayerInventory::for_test(49), None, 144))
         .unwrap()
 }
 
@@ -387,7 +398,7 @@ fn the_end_stores_the_owner_once() {
     assert_eq!([own, holder].map(|one| side(&app, one)), [None; 2]);
     let wars = app.world().resource::<Wars>();
     assert!(wars.settling(BANDIT) && !wars.takes_applications(&default()));
-    for reply in [None, Some(Snapshot { owned: [(BANDIT, held_by(9))].into(), ..default() })] {
+    for reply in [None, Some(Snapshot { owned: [(BANDIT, held_by(9))].into(), over: Some(at("20:00:00")), ..default() })] {
         let mut wars = app.world_mut().resource_mut::<Wars>();
         let Phase::Closing(_, errand) = &mut wars.phase else { panic!("too early") };
         *errand = answered(reply);
@@ -494,7 +505,7 @@ fn only_basic_attacks_of_the_enemy_take_health() {
     let (mut app, _runtime) = battle();
     begin(&mut app, known(None));
     let (own, _a) = person(&mut app, 1, Some(7), 17230);
-    let (attacker, _b) = person(&mut app, 2, Some(9), 17230);
+    let (attacker, blows) = person(&mut app, 2, Some(9), 17230);
     app.init_resource::<Time>()
         .init_resource::<crate::sync::SynchronizationCollector>()
         .init_resource::<crate::ext::ActionIdCounter>()
@@ -533,6 +544,11 @@ fn only_basic_attacks_of_the_enemy_take_health() {
     assert_eq!(strike(attacker, 2, learned, 100), 1_000, "a skill");
     assert_eq!(strike(attacker, 2, basic, 100), 900);
     assert_eq!(strike(attacker, 2, basic, 5_000), 0);
+    // The client learns the damage from B070, as with a monster. Neither has
+    // `Mana`, which the separate message for a health bar needs.
+    assert!(app.world().get::<crate::comp::Mana>(tower).is_none());
+    app.world_mut().run_system_once(crate::sync::synchronize_updates).unwrap();
+    assert_eq!(received::<silkroad_protocol::combat::PerformActionUpdate>(&blows).len(), 2);
     assert!(app.world().resource::<Messages<EntityDeath>>().is_empty(), "no reward");
     app.update();
     assert_eq!(building(&mut app, 138).2.state, STRUCTURE_DESTROYED);
@@ -581,4 +597,289 @@ fn the_dead_of_a_war_leave_the_fortress() {
     let gate = app.world().resource::<Wars>().way_out(&inside(17487), &mesh).unwrap();
     assert_eq!(gate.location().region().id(), FIELD);
     assert!(app.world().resource::<Wars>().way_out(&inside(25000), &mesh).is_none());
+}
+
+fn phase(app: &App) -> &'static str {
+    match app.world().resource::<Wars>().phase {
+        Phase::Peace => "peace",
+        Phase::Opening(..) => "opening",
+        Phase::Running(_) => "running",
+        Phase::Closing(..) => "closing",
+        Phase::Abandoning(..) => "abandoning",
+    }
+}
+
+fn answer_abandon(app: &mut App) {
+    let mut wars = app.world_mut().resource_mut::<Wars>();
+    let Phase::Abandoning(opening, errand) = &mut wars.phase else { panic!("not given up") };
+    assert_eq!(opening.start, at("20:00:00"));
+    *errand = answered(Some(known(None)));
+    app.update();
+}
+
+#[test]
+fn a_small_step_of_the_clock_does_not_end_the_war() {
+    let (mut app, _runtime) = battle();
+    begin(&mut app, known(None));
+    // Also the hour that repeats at the end of summer time.
+    for time in ["19:59:59", "20:00:01", "19:00:00", "20:30:00"] {
+        pass(&mut app, time);
+        assert_eq!((phase(&app), buildings(&mut app)), ("running", 5), "{time}");
+    }
+    // The clients go on counting, and so does the server.
+    destroy(&mut app, 138);
+    destroy(&mut app, 139);
+    app.update();
+    pass(&mut app, "20:31:00");
+    assert_eq!(app.world().resource::<Wars>().countdowns(BANDIT), (None, Some(120)));
+    pass(&mut app, "19:31:00");
+    assert_eq!(app.world().resource::<Wars>().countdowns(BANDIT), (None, Some(120)));
+}
+
+#[test]
+fn a_war_before_its_time_is_taken_back() {
+    let (mut app, _runtime) = battle();
+    begin(&mut app, known(None));
+    let (_far, told) = person(&mut app, 4, None, 25000);
+    app.update();
+    news(&told);
+    pass(&mut app, "18:59:59");
+    assert_eq!((phase(&app), buildings(&mut app)), ("abandoning", 0));
+    assert_eq!(news(&told), [FortressNews::WarEnds]);
+    answer_abandon(&mut app);
+    assert_eq!(phase(&app), "peace");
+    assert_eq!(app.world().resource::<Fortresses>().applicants.len(), 4, "nobody lost the application");
+    begin(&mut app, known(None));
+}
+
+#[test]
+fn a_war_that_was_never_stored_gives_the_applications_back() {
+    let (mut app, _runtime) = battle();
+    pass(&mut app, "20:00:00");
+    let mut wars = app.world_mut().resource_mut::<Wars>();
+    let Phase::Opening(_, errand) = &mut wars.phase else { panic!("no war") };
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    *errand = Errand { answer: Some(receiver), again: None };
+    pass(&mut app, "22:00:00");
+    assert_eq!(phase(&app), "opening", "it can still be stored");
+    drop(sender);
+    app.update();
+    answer_abandon(&mut app);
+    assert_eq!(phase(&app), "peace");
+}
+
+#[test]
+fn an_hour_that_comes_twice_has_one_war() {
+    let (mut app, _runtime) = game(true);
+    app.init_resource::<EntityLookup>();
+    app.insert_resource(Fortresses { next: Duration::MAX, ..default() });
+    // After a restart only the database knows it.
+    app.world_mut().resource_mut::<Fortresses>().adopt(Snapshot { over: Some(at("20:00:00")), ..known(None) });
+    pass(&mut app, "21:30:00");
+    assert_eq!(phase(&app), "peace");
+}
+
+#[test]
+fn whoever_came_past_the_gate_goes_to_the_field() {
+    let (mut app, _runtime) = battle();
+    let (own, _a) = person(&mut app, 1, Some(7), 17487);
+    let (loading, _b) = person(&mut app, 2, Some(9), 17487);
+    let (owner, _c) = person(&mut app, 3, Some(7), 17487);
+    for one in [loading, owner] {
+        app.world_mut().get_mut::<Player>(one).unwrap().character.state = SpawningState::Loading;
+    }
+    begin(&mut app, known(None));
+    let (late, _d) = login(&mut app, 4, Some(9), 17487);
+    let (defender, _e) = login(&mut app, 5, Some(8), 17487);
+    let (guest, _f) = person(&mut app, 6, Some(9), 17487);
+    for one in [loading, owner] {
+        app.world_mut().get_mut::<Player>(one).unwrap().character.state = SpawningState::Finished;
+    }
+    app.update();
+    let field = Some(Evicted::Field);
+    assert_eq!([own, loading, owner, late, defender, guest].map(|one| way(&app, one)), [None, field, None, field, field, None]);
+    // Out and back without the gate does not count either.
+    app.world_mut().entity_mut(guest).insert(inside(25000));
+    app.update();
+    app.world_mut().entity_mut(guest).insert(inside(17487));
+    app.update();
+    assert_eq!(way(&app, guest), field);
+}
+
+#[test]
+fn restored_structures_are_told_again() {
+    let (mut app, _runtime) = battle();
+    begin(&mut app, known(None));
+    let (attacker, seen) = person(&mut app, 2, Some(9), 17487);
+    open_the_heart(&mut app, "20:05:00");
+    let (_, old, _) = building(&mut app, HEART);
+    destroy(&mut app, HEART);
+    app.update();
+    news(&seen);
+    conquer(&mut app, None, known(None));
+    let all = news(&seen);
+    let [FortressNews::Defenders { guilds, .. }, FortressNews::Structures { structures, .. }] = &all[..] else {
+        panic!("{all:?}")
+    };
+    assert_eq!((&guilds[..], structures.len()), (&[7, 8][..], 5));
+    let (_, new, _) = building(&mut app, HEART);
+    assert_ne!(old, new);
+    assert_eq!(way(&app, attacker), None);
+}
+
+#[test]
+fn no_transport_comes_in() {
+    let (mut app, _runtime) = battle();
+    let (own, _a) = person(&mut app, 1, Some(7), 25000);
+    let refused = |app: &mut App, keeper: PetKeeper| {
+        app.world_mut()
+            .run_system_once(move |entrance: Entrance| {
+                entrance.refusal(own, &PlayerInventory::for_test(49), Some(&keeper), 144)
+            })
+            .unwrap()
+    };
+    for war in [false, true] {
+        assert_eq!(refused(&mut app, PetKeeper::leading_for_test()), Some(crate::game::caves::WITH_TRANSPORT));
+        assert_eq!(refused(&mut app, PetKeeper::loaded_for_test()), Some(crate::game::caves::WITH_TRANSPORT));
+        assert_eq!(refusal(&mut app, own), None);
+        if !war {
+            begin(&mut app, known(None));
+        }
+    }
+}
+
+#[test]
+fn one_side_never_fights_itself() {
+    use crate::game::free_pvp::FreePvp;
+    let (mut app, _runtime) = battle();
+    begin(&mut app, known(None));
+    let people = [(1, 10), (2, 11), (3, 9)].map(|(id, guild)| person(&mut app, id, Some(guild), 17487).0);
+    let fight = |app: &mut App, a: usize, b: usize| {
+        let (a, b) = (people[a], people[b]);
+        app.world_mut()
+            .run_system_once(move |mut set: ParamSet<(Fighters, (Kinds, Query<&mut Position>))>| {
+                let rule = set.p0().duel_allowed(a, b);
+                let (kinds, positions) = set.p1();
+                assert_eq!(rule, crate::game::free_pvp::may_attack(a, b, &kinds, &positions));
+                rule
+            })
+            .unwrap()
+    };
+    for (one, team) in people.iter().zip([1, 2, 1]) {
+        app.world_mut().entity_mut(*one).insert(FreePvp::in_team(team));
+    }
+    assert!(fight(&mut app, 0, 1), "before they are on a side");
+    app.update();
+    assert!(!fight(&mut app, 0, 1), "allies with different capes");
+    assert!(fight(&mut app, 0, 2), "enemies with the same cape");
+}
+
+#[test]
+fn the_wing_of_a_gate_is_within_reach() {
+    let (mut app, _runtime) = battle();
+    begin(&mut app, known(None));
+    app.update();
+    let (_, _, gate) = building(&mut app, 141);
+    let place = structures::places(BANDIT).find(|place| place.id == 141).unwrap();
+    let centre = place.stand();
+    let near = |x: f32, z: f32| {
+        let spot = Position::new(silkroad_game_base::GlobalPosition(centre.position().0 + cgmath::Vector3::new(x, 0., z)), silkroad_game_base::Heading(0.));
+        (gate.aim(&spot, &centre), spot.distance_on_map(&centre, gate.aim(&spot, &centre)).sqrt(), spot.distance_to(&centre).sqrt())
+    };
+    // The gate is turned by a quarter, so its wings lie along z.
+    let (aim, gap, far) = near(30., 60.);
+    assert!(far > 65. && gap < 31., "{gap} of {far}");
+    assert!((aim.0.y - centre.location().0.y - 60.).abs() < 0.5, "straight ahead");
+    let (_, gap, _) = near(0., 0.);
+    assert_eq!(gap, 0.);
+    // Towers keep their centre.
+    let (_, _, tower) = building(&mut app, 138);
+    assert!(tower.aim(&inside(17487), &centre) == centre.location());
+}
+
+/// What a client is told about its surroundings: structures with their health
+/// and state, everybody else, and who is gone.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Sight {
+    Structure { unique_id: u32, id: u32, health: u32, state: u16, heading: u16 },
+    Other(u32),
+    Gone(u32),
+}
+
+/// One entry for each message.
+fn sights(peer: &DetachedPeer) -> Vec<Vec<Sight>> {
+    use silkroad_protocol::spawn::{EntityTypeSpawnData as Data, GroupEntitySpawnData, GroupSpawnDataContent as Content};
+    let groups = received::<GroupEntitySpawnData>(peer).into_iter();
+    groups
+        .map(|group| {
+            let seen = group.content.into_iter().map(|entry| match entry {
+                Content::Spawn {
+                    data: Data::Structure { unique_id, structure, health, state, position, spawn_event, .. },
+                } => {
+                    assert_eq!(spawn_event, None, "only a single spawn has it");
+                    Sight::Structure { unique_id, id: structure, health, state, heading: position.heading }
+                },
+                Content::Spawn { data: Data::Monster { unique_id, .. } } => Sight::Other(unique_id),
+                Content::Despawn { id } => Sight::Gone(id),
+                other => panic!("{other:?}"),
+            });
+            let mut seen: Vec<_> = seen.collect();
+            seen.sort();
+            seen
+        })
+        .collect()
+}
+
+#[test]
+fn a_structure_reaches_the_clients_like_everybody_else() {
+    use crate::agent::component::Agent;
+    use crate::game::{player_activity::*, visibility::*};
+    use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+    let mut app = App::new();
+    app.init_resource::<PlayerActivity>()
+        .init_resource::<crate::chat::guild_extras::Plates>()
+        .init_resource::<Directory>()
+        .init_resource::<crate::game::party::Parties>()
+        .add_systems(Update, (update_player_activity, visibility_update).chain())
+        .add_systems(PostUpdate, player_visibility_update)
+        .add_systems(Last, clear_visibility);
+    let gate = structures::raise_for_test(app.world_mut(), BANDIT, 140, 50);
+    let here = *app.world().get::<Position>(gate).unwrap();
+    let monster = crate::comp::monster::Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) };
+    app.world_mut().spawn((GameEntity { unique_id: 60, ref_id: 1933 }, here, monster, Agent::default()));
+    let arrive = |app: &mut App, id| {
+        let (entity, peer) = join(app, id, "P");
+        app.world_mut().entity_mut(entity).insert((
+            GameEntity { unique_id: id, ref_id: 1907 },
+            here,
+            Visibility::with_radius(500.),
+        ));
+        app.update();
+        (entity, peer)
+    };
+    let shown = |health, state| Sight::Structure { unique_id: 50, id: 140, health, state, heading: 32702 };
+    let (_, first) = arrive(&mut app, 1);
+    // The monster is in the same message.
+    assert_eq!(sights(&first), [[shown(1_000, 0), Sight::Other(60)]]);
+    app.update();
+    assert!(sights(&first).is_empty(), "once");
+
+    // Whoever comes later sees what is left of it.
+    app.world_mut().get_mut::<Health>(gate).unwrap().reduce(400);
+    app.world_mut().get_mut::<Structure>(gate).unwrap().state = STRUCTURE_OPEN;
+    let (_, second) = arrive(&mut app, 2);
+    assert_eq!(sights(&second), [[shown(600, STRUCTURE_OPEN), Sight::Other(60)]]);
+
+    app.world_mut().get_mut::<Health>(gate).unwrap().reduce(600);
+    app.world_mut().get_mut::<Structure>(gate).unwrap().state = STRUCTURE_DESTROYED;
+    app.update();
+    assert!(sights(&first).is_empty(), "the news of the war tell it, not a new spawn");
+    let (_, third) = arrive(&mut app, 3);
+    assert_eq!(sights(&third), [[shown(0, STRUCTURE_DESTROYED), Sight::Other(60)]]);
+
+    app.world_mut().entity_mut(gate).despawn();
+    app.update();
+    for peer in [&first, &second, &third] {
+        assert_eq!(sights(peer), [[Sight::Gone(50)]]);
+    }
 }

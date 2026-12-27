@@ -1,5 +1,5 @@
--- Guilds that applied for the next war. The rows stay until that war is over,
--- so a restart or a week without a war costs nobody the fee twice.
+-- Guilds that applied for the next war. The rows stay until the war that they
+-- fight in is over, so a restart or a week without a war costs nobody the fee twice.
 CREATE TABLE local_fortress_applicant (
     guild_id integer PRIMARY KEY REFERENCES local_guild(id) ON DELETE CASCADE,
     server_id integer NOT NULL,
@@ -7,7 +7,9 @@ CREATE TABLE local_fortress_applicant (
     -- 0 attacks, 1 defends.
     side smallint NOT NULL CHECK (side IN (0, 1)),
     fee bigint NOT NULL CHECK (fee >= 0),
-    applied_at timestamptz NOT NULL DEFAULT now()
+    applied_at timestamptz NOT NULL DEFAULT now(),
+    -- The beginning of the war that they fight in. Empty until that war begins.
+    war timestamp
 );
 CREATE INDEX local_fortress_applicant_fortress ON local_fortress_applicant (server_id, fortress_id);
 -- The war that runs. The times are the clock of the machine, like the schedule
@@ -21,4 +23,10 @@ CREATE TABLE local_fortress_war (
     taken boolean NOT NULL DEFAULT false,
     holder integer REFERENCES local_guild(id) ON DELETE SET NULL,
     PRIMARY KEY (server_id, fortress_id)
+);
+-- The beginning of the last war that is over. A clock that repeats an hour must
+-- not start it again after a restart.
+CREATE TABLE local_fortress_war_over (
+    server_id integer PRIMARY KEY,
+    starts_at timestamp NOT NULL
 );

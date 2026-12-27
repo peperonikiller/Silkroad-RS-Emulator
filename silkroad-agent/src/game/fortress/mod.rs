@@ -37,7 +37,7 @@ use silkroad_protocol::inventory::InventoryOperationError;
 use silkroad_protocol::spawn::STRUCTURE_OPEN;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
-use store::{Order, Settled};
+use store::{Order, Purse, Settled, Start};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 mod campaign;
@@ -67,7 +67,7 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<ManageRequest>>()
         .add_systems(
             Update,
-            (refresh, settle, requests, return_home)
+            (refresh, settle, requests, give_back, return_home)
                 .chain()
                 .after(super::inventory::handle_inventory_input)
                 .after(super::recovery::begin_gate_travel)
@@ -124,6 +124,8 @@ struct Snapshot {
     /// that took one is gone.
     taken: BTreeMap<u32, Option<Holding>>,
     applicants: Vec<Applicant>,
+    /// The beginning of the last war that is over.
+    over: Option<NaiveDateTime>,
 }
 
 /// The guild that owns a fortress.
@@ -151,6 +153,7 @@ pub(crate) struct Fortresses {
     owned: Option<BTreeMap<u32, Holding>>,
     taken: BTreeMap<u32, Option<Holding>>,
     applicants: Vec<Applicant>,
+    over: Option<NaiveDateTime>,
     reading: Option<Receiver<Option<Snapshot>>>,
     next: Duration,
 }
@@ -162,6 +165,7 @@ impl Fortresses {
         self.owned = Some(snapshot.owned);
         self.taken = snapshot.taken;
         self.applicants = snapshot.applicants;
+        self.over = snapshot.over;
     }
 
     /// Who holds the fortress now. In a war that can be somebody else than the
@@ -322,14 +326,24 @@ pub(crate) struct Entrance<'w> {
 }
 
 impl Entrance<'_> {
-    pub(crate) fn refusal(&self, player: Entity, bag: &PlayerInventory, gate: u32) -> Option<u16> {
+    /// Goods stay outside, because the war sends people away without asking.
+    pub(crate) fn refusal(
+        &self,
+        player: Entity,
+        bag: &PlayerInventory,
+        pets: Option<&PetKeeper>,
+        gate: u32,
+    ) -> Option<u16> {
         let fortress = catalog::entered_by(gate)?;
         if side_of(bag).is_some() {
             return Some(codes::GATE_JOB_UNIFORM);
         }
+        if pets.is_some_and(PetKeeper::has_cargo) {
+            return Some(super::caves::WITH_TRANSPORT);
+        }
         let guild = self.directory.as_ref().and_then(|directory| directory.0.get(&player));
         let side = self.fortresses.as_ref().zip(guild).and_then(|(all, guild)| all.side(fortress.id, guild.0));
-        if let Some(entry) = self.wars.as_ref().and_then(|wars| wars.entry(fortress, side)) {
+        if let Some(entry) = self.wars.as_ref().and_then(|wars| wars.entry(fortress, side, player)) {
             return entry.err();
         }
         let holding = self.fortresses.as_ref().and_then(|fortresses| fortresses.holding(fortress.id));
@@ -343,6 +357,7 @@ impl Entrance<'_> {
 fn refresh(
     mut fortresses: ResMut<Fortresses>,
     mut claimed: Local<bool>,
+    wars: Res<war::Wars>,
     settings: Res<GameConfig>,
     server: Res<ServerId>,
     tasks: Res<TaskCreator>,
@@ -365,9 +380,16 @@ fn refresh(
         return;
     }
     let (pool, server) = ((**pool).clone(), server.0);
-    let owners = (!*claimed).then(|| settings.fortress.owners.clone());
+    let now = wars.now();
+    // `war` alone changes the rows of a war that it knows.
+    let peace = (!wars.busy()).then_some(now);
+    let start = (!*claimed).then(|| Start {
+        owners: settings.fortress.owners.clone(),
+        fortresses: settings.fortress.fortresses.iter().map(|name| *name as u32).collect(),
+        opening: settings.fortress.schedule.current(now),
+    });
     fortresses.reading = Some(tasks.create_task(async move {
-        store::read(&pool, server, owners)
+        store::read(&pool, server, peace, start)
             .await
             .inspect_err(|error| tracing::warn!(%error, "Could not read the fortresses"))
             .ok()
@@ -409,7 +431,8 @@ struct Job {
     player: Entity,
     character: u32,
     fortress: u32,
-    kind: u8,
+    /// `None` if nobody asked for it.
+    kind: Option<u8>,
     result: Pending,
     discarding: bool,
 }
@@ -473,7 +496,7 @@ fn settle(
         if let (true, Some((_, _, _, gold, bag))) = (wallet, &mut player) {
             bag.quest_pending = false;
             match settled {
-                Settled::Levied(amount) => gold.gain(amount),
+                Settled::Levied(amount) | Settled::Refunded { fee: amount, .. } => gold.gain(amount),
                 Settled::Enrolled { paid, .. } => gold.spend(paid),
                 _ => {},
             }
@@ -497,22 +520,24 @@ fn settle(
                 fortresses.reading = None;
                 fortresses.applicants.retain(|one| one.guild != applicant.guild);
                 fortresses.applicants.push(applicant);
-                whispers.push((applicant.guild, job.player, FortressNews::Applied { fortress, side }));
+                whispers.push((applicant.guild, Some(job.player), FortressNews::Applied { fortress, side }));
                 ManageReply::Applied { fortress, side }
             },
-            Settled::Withdrawn { guild, side } => {
+            Settled::Withdrawn { guild, side } | Settled::Refunded { guild, side, .. } => {
                 fortresses.reading = None;
                 fortresses.applicants.retain(|one| one.guild != guild);
-                whispers.push((guild, job.player, FortressNews::ApplicationCancelled { fortress, side }));
+                // The reply tells the master who asked.
+                let told = job.kind.map(|_| job.player);
+                whispers.push((guild, told, FortressNews::ApplicationCancelled { fortress, side }));
                 ManageReply::ApplicationCancelled { fortress, side }
             },
-            Settled::Refused(error) => ManageReply::Refused { kind: job.kind, error },
+            Settled::Refused(error) => ManageReply::Refused { kind: job.kind.unwrap_or_default(), error },
             Settled::Unknown => {
                 fortresses.change(fortress, |_| {});
-                ManageReply::Refused { kind: job.kind, error: codes::WRONG_STATE }
+                ManageReply::Refused { kind: job.kind.unwrap_or_default(), error: codes::WRONG_STATE }
             },
         };
-        if let Some((_, client, ..)) = player {
+        if let Some((_, client, ..)) = player.filter(|_| job.kind.is_some()) {
             client.send(reply);
         }
         if let Pending::Wallet(write) = job.result {
@@ -526,7 +551,7 @@ fn settle(
                 client.send(news.clone());
             }
             let guild = directory.0.get(&entity).map(|guild| guild.0);
-            for (_, _, news) in whispers.iter().filter(|(own, from, _)| Some(*own) == guild && *from != entity) {
+            for (_, _, news) in whispers.iter().filter(|(own, from, _)| Some(*own) == guild && *from != Some(entity)) {
                 client.send(news.clone());
             }
         }
@@ -534,7 +559,7 @@ fn settle(
 }
 
 /// What the database has to do, or the refusal.
-fn order(action: &Manage, gold: u64, account: i32) -> Result<Order, u16> {
+fn order(action: &Manage, gold: u64, account: i32, awaits_war: bool) -> Result<Order, u16> {
     match action {
         Manage::Tax { .. } => Ok(Order::Look),
         Manage::SetRate { rate, .. } if (0..=MAX_RATE).contains(rate) => Ok(Order::Rate(*rate as u8)),
@@ -550,6 +575,9 @@ fn order(action: &Manage, gold: u64, account: i32) -> Result<Order, u16> {
         Manage::Apply { side, fortress } => {
             let fortress = catalog::get(*fortress).ok_or(codes::NO_FORTRESS)?;
             Ok(Order::Enrol { side: *side, fee: fortress.fee, seats: fortress.guilds, gold, account })
+        },
+        Manage::CancelApplication { side, .. } if !awaits_war => {
+            Ok(Order::Refund { side: *side, purse: Purse { gold, account } })
         },
         Manage::CancelApplication { side, .. } => Ok(Order::Withdraw { side: *side }),
         // Employment, blessings and the cave belong to steps that are not built.
@@ -586,10 +614,12 @@ impl Campaign<'_, '_> {
         match action {
             Manage::Applications => None,
             Manage::Apply { .. } | Manage::CancelApplication { .. } => {
-                if !settings.takes_part(fortress) {
+                let applies = matches!(action, Manage::Apply { .. });
+                if applies && !settings.takes_part(fortress) {
                     return Some(codes::NO_FORTRESS);
                 }
-                if !self.wars.takes_applications(settings) {
+                // Cancelling ends only when the war begins.
+                if applies && !self.wars.takes_applications(settings) || self.wars.settling(fortress) {
                     return Some(codes::NOT_APPLICATION_PERIOD);
                 }
                 let Some(guild) = guild else { return Some(codes::NO_GUILD) };
@@ -597,8 +627,7 @@ impl Campaign<'_, '_> {
                     return Some(codes::NOT_MASTER);
                 }
                 // Row 84 of the help. No text of the client fits it.
-                let warring = matches!(action, Manage::Apply { .. }) && self.ranks.wages_war(guild);
-                warring.then_some(codes::WRONG_STATE)
+                (applies && self.ranks.wages_war(guild)).then_some(codes::WRONG_STATE)
             },
             Manage::Gate { .. } => {
                 if !self.wars.rages(fortress) {
@@ -762,7 +791,8 @@ fn requests(
             }
             continue;
         }
-        let order = match order(action, gold.amount(), account) {
+        let awaits_war = campaign.settings.fortress.awaits_war(fortress, campaign.wars.now());
+        let order = match order(action, gold.amount(), account, awaits_war) {
             Ok(order) => order,
             Err(error) => {
                 refuse(error);
@@ -770,7 +800,10 @@ fn requests(
             },
         };
         // Defending is free.
-        let wallet = matches!(order, Order::Levy { .. } | Order::Enrol { side: WarSide::Siege, .. });
+        let wallet = matches!(
+            order,
+            Order::Levy { .. } | Order::Enrol { side: WarSide::Siege, .. } | Order::Refund { .. }
+        );
         // The transaction checks the rank and the owner again.
         let run = store::run((**saves.pool).clone(), saves.server.0, fortress, character, order);
         let result = if wallet {
@@ -788,10 +821,48 @@ fn requests(
             player: event.player,
             character,
             fortress,
-            kind: action.kind(),
+            kind: Some(action.kind()),
             result,
             discarding: false,
         });
+    }
+}
+
+/// Returns the fee for a fortress that takes part in no war any more, as soon
+/// as the master of the guild is there.
+fn give_back(
+    mut players: Query<(Entity, &Player, &GoldPouch, &mut PlayerInventory), (Without<Recovery>, With<Client>)>,
+    campaign: Campaign,
+    mut work: ResMut<Work>,
+    mut saves: Saves,
+    time: Res<Time<Real>>,
+    mut next: Local<Duration>,
+) {
+    let (wars, settings) = (&campaign.wars, &campaign.settings.fortress);
+    if time.elapsed() < *next || wars.busy() || campaign.fortresses.owned.is_none() {
+        return;
+    }
+    let now = wars.now();
+    let stranded = campaign.fortresses.applicants.iter().filter(|one| !settings.awaits_war(one.fortress, now));
+    for &Applicant { guild, fortress, side, .. } in stranded {
+        *next = time.elapsed() + REFRESH;
+        let master = players.iter_mut().find(|(entity, player, ..)| {
+            campaign.directory.0.get(entity).is_some_and(|own| own.0 == guild)
+                && campaign.ranks.is_master(*entity)
+                && player.character.state == SpawningState::Finished
+        });
+        let Some((entity, player, gold, mut bag)) = master else { continue };
+        if bag.busy() || work.jobs.iter().any(|job| job.player == entity) {
+            continue;
+        }
+        let (account, character) = (player.user.id, player.character.id);
+        let order = Order::Refund { side, purse: Purse { gold: gold.amount(), account } };
+        let run = store::run((**saves.pool).clone(), saves.server.0, fortress, character, order);
+        let write = saves.progression.enqueue_wallet(&mut saves.vitals, &saves.tasks, account, character, run);
+        let Some(write) = write else { continue };
+        bag.quest_pending = true;
+        let result = Pending::Wallet(write);
+        work.jobs.push(Job { player: entity, character, fortress, kind: None, result, discarding: false });
     }
 }
 

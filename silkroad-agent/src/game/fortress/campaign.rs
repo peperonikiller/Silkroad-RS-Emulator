@@ -1,6 +1,6 @@
 //! The war in the database: applications, who holds a fortress for the moment
 //! and the final owner. Every function can run again after a lost answer.
-use super::store::{load, Settled};
+use super::store::{load, Purse, Settled};
 use super::{Applicant, Snapshot};
 use crate::chat::guild_extras::lock_guilds;
 use crate::game::events::schedule::Opening;
@@ -46,6 +46,10 @@ pub(super) async fn enrol(
     }
     if members < GUILD_MEMBERS {
         return refused(codes::TOO_FEW_MEMBERS);
+    }
+    // The war began while the request was on its way.
+    if fought(db, server, place).await? {
+        return refused(codes::NOT_APPLICATION_PERIOD);
     }
     let (applied, owns, friendly, taken): (bool, bool, bool, i64) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM local_fortress_applicant WHERE guild_id = $1),
@@ -107,15 +111,30 @@ pub(super) async fn enrol(
     Ok(Settled::Enrolled { applicant, paid: fee })
 }
 
-/// The fee stays paid, as the texts of the client say.
+/// Whether a war for this fortress is stored.
+async fn fought(db: &mut PgConnection, server: i32, fortress: i16) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM local_fortress_war WHERE server_id = $1 AND fortress_id = $2)")
+        .bind(server)
+        .bind(fortress)
+        .fetch_one(db)
+        .await
+}
+
+/// A guild that cancels does not get the fee back, as the texts of the client
+/// say. With `refund` the server gives up the application: the fortress takes
+/// part in no war any more. Then the master gets the fee.
 pub(super) async fn withdraw(
     db: &mut PgConnection,
     server: u16,
     fortress: u32,
     character: i32,
     side: WarSide,
+    refund: Option<Purse>,
 ) -> Result<Settled, sqlx::Error> {
     lock_guilds(db).await?;
+    if fought(db, server.into(), fortress as i16).await? {
+        return Ok(Settled::Refused(codes::NOT_APPLICATION_PERIOD));
+    }
     let led: Option<i32> = sqlx::query_scalar(
         "SELECT m.guild_id FROM local_guild_member m JOIN characters c ON c.id = m.character_id
          WHERE m.character_id = $1 AND m.grade = 3 AND c.deletion_end IS NULL",
@@ -124,20 +143,38 @@ pub(super) async fn withdraw(
     .fetch_optional(&mut *db)
     .await?;
     let Some(guild) = led else { return Ok(Settled::Refused(codes::NOT_MASTER)) };
-    let gone = sqlx::query(
-        "DELETE FROM local_fortress_applicant WHERE guild_id = $1 AND server_id = $2 AND fortress_id = $3 AND side = $4",
+    let fee: Option<i64> = sqlx::query_scalar(
+        "DELETE FROM local_fortress_applicant WHERE guild_id = $1 AND server_id = $2 AND fortress_id = $3 AND side = $4
+         RETURNING fee",
     )
     .bind(guild)
     .bind(i32::from(server))
     .bind(fortress as i16)
     .bind(side as i16)
-    .execute(db)
+    .fetch_optional(&mut *db)
     .await?;
-    Ok(if gone.rows_affected() == 1 {
-        Settled::Withdrawn { guild: guild as u32, side }
-    } else {
-        Settled::Refused(codes::NO_APPLICATION)
-    })
+    let Some(fee) = fee else { return Ok(Settled::Refused(codes::NO_APPLICATION)) };
+    let guild = guild as u32;
+    let Some(purse) = refund else { return Ok(Settled::Withdrawn { guild, side }) };
+    if fee > 0 {
+        let before = i64::try_from(purse.gold).ok();
+        let Some((before, after)) = before.and_then(|before| Some((before, before.checked_add(fee)?))) else {
+            return Ok(Settled::Refused(codes::WRONG_STATE));
+        };
+        let paid = sqlx::query(
+            "UPDATE characters SET gold = $1 WHERE id = $2 AND user_id = $3 AND gold = $4 AND deletion_end IS NULL",
+        )
+        .bind(after)
+        .bind(character)
+        .bind(purse.account)
+        .bind(before)
+        .execute(db)
+        .await?;
+        if paid.rows_affected() != 1 {
+            return Ok(Settled::Unknown);
+        }
+    }
+    Ok(Settled::Refunded { guild, side, fee: fee as u64 })
 }
 
 /// Stores that the war of this opening runs. After a restart the rows of the
@@ -161,16 +198,8 @@ pub(super) async fn start(
     fortresses: &[u32],
     opening: Opening,
 ) -> Result<(), sqlx::Error> {
-    lock_guilds(db).await?;
-    let others: Vec<i16> =
-        sqlx::query_scalar("SELECT fortress_id FROM local_fortress_war WHERE server_id = $1 AND starts_at <> $2")
-            .bind(i32::from(server))
-            .bind(opening.start)
-            .fetch_all(&mut *db)
-            .await?;
-    for fortress in others {
-        close(db, server, fortress as u32).await?;
-    }
+    // Whatever is left of another war goes first.
+    tidy(db, server, opening.start, fortresses, Some(opening)).await?;
     for fortress in fortresses {
         sqlx::query(
             "INSERT INTO local_fortress_war (server_id, fortress_id, starts_at, ends_at) VALUES ($1, $2, $3, $4)
@@ -182,6 +211,13 @@ pub(super) async fn start(
         .bind(opening.end)
         .execute(&mut *db)
         .await?;
+        // From now on they belong to this war and end with it.
+        sqlx::query("UPDATE local_fortress_applicant SET war = $3 WHERE server_id = $1 AND fortress_id = $2")
+            .bind(i32::from(server))
+            .bind(*fortress as i16)
+            .bind(opening.start)
+            .execute(&mut *db)
+            .await?;
     }
     Ok(())
 }
@@ -213,6 +249,7 @@ pub(super) async fn take(
         let taken = sqlx::query(
             "UPDATE local_fortress_war SET taken = true, holder = $3 WHERE server_id = $1 AND fortress_id = $2
              AND EXISTS (SELECT 1 FROM local_guild WHERE id = $3)
+             AND NOT EXISTS (SELECT 1 FROM local_fortress WHERE guild_id = $3 AND (server_id, fortress_id) <> ($1, $2))
              AND (EXISTS (SELECT 1 FROM local_fortress_applicant
                           WHERE guild_id = $3 AND server_id = $1 AND fortress_id = $2)
                   OR EXISTS (SELECT 1 FROM local_fortress
@@ -242,6 +279,40 @@ pub(super) async fn finish(pool: PgPool, server: u16, fortresses: Vec<u32>) -> R
     Ok(snapshot)
 }
 
+/// Takes back a war that did not take place. The guilds keep their applications.
+pub(super) async fn abandon(pool: PgPool, server: u16, start: NaiveDateTime) -> Result<Snapshot, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    lock_guilds(&mut tx).await?;
+    release(&mut tx, server, start, None).await?;
+    let snapshot = load(&mut tx, server).await?;
+    tx.commit().await?;
+    Ok(snapshot)
+}
+
+/// Forgets the war with this beginning for one fortress or for all.
+pub(super) async fn release(
+    db: &mut PgConnection,
+    server: u16,
+    start: NaiveDateTime,
+    fortress: Option<u32>,
+) -> Result<(), sqlx::Error> {
+    for sql in [
+        "UPDATE local_fortress_applicant SET war = NULL
+         WHERE server_id = $1 AND war = $2 AND ($3::smallint IS NULL OR fortress_id = $3)",
+        "DELETE FROM local_fortress_war
+         WHERE server_id = $1 AND starts_at = $2 AND ($3::smallint IS NULL OR fortress_id = $3)",
+    ] {
+        sqlx::query(sql)
+            .bind(i32::from(server))
+            .bind(start)
+            .bind(fortress.map(|fortress| fortress as i16))
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Closes every war that is over.
 pub(super) async fn close_past(db: &mut PgConnection, server: u16, now: NaiveDateTime) -> Result<(), sqlx::Error> {
     lock_guilds(db).await?;
     let past: Vec<i16> =
@@ -256,18 +327,49 @@ pub(super) async fn close_past(db: &mut PgConnection, server: u16, now: NaiveDat
     Ok(())
 }
 
+/// Also ends the wars that cannot go on, because the schedule or the list of
+/// fortresses changed or the clock went back. If somebody took the fortress,
+/// that counts. Otherwise the applications wait for the next war. Must not run
+/// next to a war.
+pub(super) async fn tidy(
+    db: &mut PgConnection,
+    server: u16,
+    now: NaiveDateTime,
+    fortresses: &[u32],
+    opening: Option<Opening>,
+) -> Result<(), sqlx::Error> {
+    close_past(db, server, now).await?;
+    let rows: Vec<(i16, NaiveDateTime, bool)> =
+        sqlx::query_as("SELECT fortress_id, starts_at, taken FROM local_fortress_war WHERE server_id = $1")
+            .bind(i32::from(server))
+            .fetch_all(&mut *db)
+            .await?;
+    for (fortress, start, taken) in rows {
+        let fortress = fortress as u32;
+        if opening.is_some_and(|opening| opening.start == start) && fortresses.contains(&fortress) {
+            continue;
+        }
+        if taken {
+            close(db, server, fortress).await?;
+        } else {
+            release(db, server, start, Some(fortress)).await?;
+        }
+    }
+    Ok(())
+}
+
 /// The guilds are locked. A new owner starts without a rate, an introduction
 /// and the taxes of the old one, as after a disbanded guild.
 pub(super) async fn close(db: &mut PgConnection, server: u16, fortress: u32) -> Result<(), sqlx::Error> {
     let (server, fortress) = (i32::from(server), fortress as i16);
-    let war: Option<(bool, Option<i32>)> = sqlx::query_as(
-        "DELETE FROM local_fortress_war WHERE server_id = $1 AND fortress_id = $2 RETURNING taken, holder",
+    let war: Option<(bool, Option<i32>, NaiveDateTime)> = sqlx::query_as(
+        "DELETE FROM local_fortress_war WHERE server_id = $1 AND fortress_id = $2 RETURNING taken, holder, starts_at",
     )
     .bind(server)
     .bind(fortress)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((taken, holder)) = war else { return Ok(()) };
+    let Some((taken, holder, start)) = war else { return Ok(()) };
     if taken {
         // The trigger clears the taxes when the owner goes.
         sqlx::query(
@@ -292,10 +394,22 @@ pub(super) async fn close(db: &mut PgConnection, server: u16, fortress: u32) -> 
         .execute(&mut *db)
         .await?;
     }
-    sqlx::query("DELETE FROM local_fortress_applicant WHERE server_id = $1 AND fortress_id = $2")
+    // Who applied for the next war already keeps that.
+    sqlx::query("DELETE FROM local_fortress_applicant WHERE server_id = $1 AND fortress_id = $2 AND war = $3")
         .bind(server)
         .bind(fortress)
-        .execute(db)
+        .bind(start)
+        .execute(&mut *db)
         .await?;
+    // Another fortress may still have this war.
+    sqlx::query(
+        "INSERT INTO local_fortress_war_over (server_id, starts_at)
+         SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM local_fortress_war WHERE server_id = $1 AND starts_at = $2)
+         ON CONFLICT (server_id) DO UPDATE SET starts_at = EXCLUDED.starts_at",
+    )
+    .bind(server)
+    .bind(start)
+    .execute(db)
+    .await?;
     Ok(())
 }

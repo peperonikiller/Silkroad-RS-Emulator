@@ -353,7 +353,7 @@ pub(crate) fn begin_gate_travel(
             continue;
         }
         if let GateTravelTarget::City(gate) = request.input.target {
-            if let Some(code) = fortresses.refusal(request.player, inventory, gate) {
+            if let Some(code) = fortresses.refusal(request.player, inventory, keeper, gate) {
                 client.send(GateTravelResult::Failure { code });
                 continue;
             }

@@ -139,6 +139,11 @@ impl FortressConfig {
     pub(crate) fn takes_part(&self, fortress: u32) -> bool {
         self.fortresses.iter().any(|name| *name as u32 == fortress)
     }
+
+    /// Whether there is or will be a war for this fortress.
+    pub(crate) fn awaits_war(&self, fortress: u32, now: chrono::NaiveDateTime) -> bool {
+        self.takes_part(fortress) && (self.schedule.is_open(now) || self.schedule.next(now).is_some())
+    }
 }
 
 #[derive(Deserialize, Default, Clone)]
