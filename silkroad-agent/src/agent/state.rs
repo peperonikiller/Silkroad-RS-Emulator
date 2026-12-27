@@ -102,6 +102,8 @@ impl From<PickingUpGoal> for PickupParameter {
 pub struct PickingUp {
     pub(crate) parameter: PickupParameter,
     pub(crate) cooldown: Option<Timer>,
+    /// The client already got the end of this pickup.
+    pub(crate) answered: bool,
 }
 
 impl PickingUp {
@@ -109,6 +111,7 @@ impl PickingUp {
         Self {
             parameter,
             cooldown: None,
+            answered: false,
         }
     }
 }

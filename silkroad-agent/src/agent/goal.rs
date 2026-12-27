@@ -405,6 +405,10 @@ pub(crate) fn apply_goal(
             },
             AgentGoal::PickingUp(args) => {
                 let Ok((target_pos, _, _, _)) = target_query.get(args.target) else {
+                    // Somebody else was faster. Free the client for its next request.
+                    if let Some(client) = client {
+                        client.send(PerformActionResponse::Stop(PerformActionError::Completed));
+                    }
                     goal.reset();
                     continue;
                 };

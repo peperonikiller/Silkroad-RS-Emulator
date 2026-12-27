@@ -78,6 +78,10 @@ pub(crate) struct GameConfig {
     /// Percent of a level's experience that a death by a monster costs.
     #[serde(default = "death_experience_loss")]
     pub(crate) death_experience_loss: u8,
+    /// Milliseconds that a character stands still for a pickup. Read it through
+    /// `pickup_hold`, which keeps it in bounds.
+    #[serde(default = "pickup_delay_ms")]
+    pub(crate) pickup_delay_ms: u16,
     /// Optional local balance rules without authoritative server evidence.
     #[serde(default)]
     pub(crate) fellow_local_rates: bool,
@@ -122,6 +126,18 @@ impl Default for FortressConfig {
 
 fn death_experience_loss() -> u8 {
     2
+}
+
+/// The pickup animation of 1.696 lasts 533 ms. Rounding it up is a local choice.
+pub(crate) fn pickup_delay_ms() -> u16 {
+    550
+}
+
+impl GameConfig {
+    /// Never zero: the hold also limits how often a client can pick something up.
+    pub(crate) fn pickup_hold(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.pickup_delay_ms.clamp(100, 1_000).into())
+    }
 }
 
 fn war_time() -> Schedule {
