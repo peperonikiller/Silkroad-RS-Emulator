@@ -355,8 +355,9 @@ pub(crate) fn forbids(status: &ActiveStatusEffects, skill: &RefSkillData) -> boo
     is_monster(status) && !is_plain_blow(skill)
 }
 
-/// The ordinary blow of a weapon or of bare hands.
-fn is_plain_blow(skill: &RefSkillData) -> bool {
+/// The ordinary blow of a weapon or of bare hands. The one of a weapon has the
+/// mastery of the weapon in the data, like a skill.
+pub(crate) fn is_plain_blow(skill: &RefSkillData) -> bool {
     skill.ref_id == 1 || skill.id.contains("_BASE_")
 }
 

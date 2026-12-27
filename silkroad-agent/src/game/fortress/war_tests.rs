@@ -525,7 +525,9 @@ fn only_basic_attacks_of_the_enemy_take_health() {
     app.update();
     let (tower, unique_id, _) = building(&mut app, 138);
     let target = EntityReference(tower, GameEntity { unique_id, ref_id: 19536 });
-    let basic: &'static RefSkillData = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![])));
+    let mut basic = dummy_skill(SkillType::Action, vec![]);
+    (basic.id, basic.mastery) = ("SKILL_CH_SWORD_BASE_01".into(), std::num::NonZeroU16::new(257));
+    let basic: &'static RefSkillData = Box::leak(Box::new(basic));
     let mut learned = dummy_skill(SkillType::Action, vec![]);
     learned.mastery = std::num::NonZeroU16::new(257);
     let learned: &'static RefSkillData = Box::leak(Box::new(learned));

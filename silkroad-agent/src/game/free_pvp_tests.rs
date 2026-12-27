@@ -963,7 +963,7 @@ fn a_pet_never_hurts_a_player_even_between_teams() {
 fn a_blow_reaches_the_wing_of_a_gate() {
     use crate::game::contest::ContestKind;
     let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(10)]);
-    (skill.requires_target, skill.target, skill.range) = (true, TargetOption::ENEMY_MONSTER, 20);
+    (skill.ref_id, skill.requires_target, skill.target, skill.range) = (1, true, TargetOption::ENEMY_MONSTER, 20);
     (skill.timings.duration, skill.consumed_mp) = (0, 0);
     let skill: &'static RefSkillData = Box::leak(Box::new(skill));
     let at_the_gate = |ahead: f32| {
@@ -997,4 +997,32 @@ fn a_blow_reaches_the_wing_of_a_gate() {
         panic!("not on the way")
     };
     assert!((goal.0.z - place.0.z).abs() < 1. && goal.0.x < place.0.x - 50., "{:?} from {:?}", goal.0, place.0);
+}
+
+#[test]
+fn a_player_in_the_look_of_a_monster_strikes_a_gate_for_its_side() {
+    use crate::game::{contest::ContestKind, disguise, fortress::structures};
+    let blow = |ref_id| {
+        let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(10)]);
+        (skill.ref_id, skill.requires_target, skill.target, skill.range) = (ref_id, true, TargetOption::ENEMY_MONSTER, 20);
+        (skill.timings.duration, skill.consumed_mp) = (0, 0);
+        &*Box::leak(Box::new(skill))
+    };
+    // The ordinary blow of an attacker, one of a defender and a skill.
+    for (side, skill, lands) in [(9, 1, true), (0, 1, false), (9, 77, false)] {
+        let mut app = arena();
+        app.add_systems(Update, action);
+        let gate = structures::raise_for_test(app.world_mut(), 6, 141, 50);
+        let place = app.world().get::<Position>(gate).unwrap().position().0 + cgmath::Vector3::new(25., 0., 0.);
+        let (attacker, _peer) = player(&mut app, 1, 0, Position::new(GlobalPosition(place), Heading(0.)));
+        let mut contests = Contests::default();
+        contests.join(Side { kind: ContestKind::Fortress, id: 6, side });
+        put(&mut app, attacker, (contests, disguise::monster_for_test()));
+        // Without a client the swing needs no weapon.
+        app.world_mut().entity_mut(attacker.0).remove::<Client>();
+        put(&mut app, attacker, PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(gate), blow(skill))));
+        step(&mut app, 10);
+        let hits = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain().count();
+        assert_eq!(hits, usize::from(lands), "{side} {skill}");
+    }
 }

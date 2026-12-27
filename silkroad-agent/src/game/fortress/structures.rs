@@ -8,6 +8,7 @@ use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Health};
 use crate::ext::{Door, EntityIdPool, Navmesh};
 use crate::game::contest::{ContestKind, Contests, CONTESTS_OPEN};
+use crate::game::disguise::is_plain_blow;
 use bevy::prelude::*;
 use cgmath::Vector3;
 use silkroad_data::skilldata::RefSkillData;
@@ -151,17 +152,12 @@ impl Structure {
         skill: Option<&RefSkillData>,
     ) -> Result<(), PerformActionError> {
         // Help row 83: only basic attacks take HP.
-        if skill.is_some_and(|skill| !is_basic(skill)) {
+        if skill.is_some_and(|skill| !is_plain_blow(skill)) {
             return Err(PerformActionError::InvalidTarget);
         }
         let side = contests.and_then(|contests| contests.side(ContestKind::Fortress, self.fortress.into()));
         self.refusal(side).map_or(Ok(()), Err)
     }
-}
-
-/// The swing of a weapon belongs to no mastery.
-pub(crate) fn is_basic(skill: &RefSkillData) -> bool {
-    skill.mastery.is_none()
 }
 
 #[derive(Bundle)]

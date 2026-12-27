@@ -312,3 +312,22 @@ fn packed_essence_changes_its_user_and_drops_the_running_skill() {
     let bag = world.get::<PlayerInventory>(player).unwrap();
     assert_eq!(bag.items().filter(|(_, item)| item.reference.common.ref_id == 10364).count(), 1);
 }
+
+/// Like a guild war: name and guild stay to be seen, so everybody knows the side.
+#[test]
+fn a_fortress_war_ends_no_look() {
+    use crate::game::contest::{ContestKind, Contests, Side};
+    for kind in [MONSTER, COPY, ILLUSION] {
+        let mut app = field();
+        let (player, _peer) = join(&mut app, 1);
+        let changing = skill(kind, 7);
+        let mut buff = build_skill_buff(changing, 9, 0, 0);
+        buff.origin.skill = Some(changing);
+        app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.push(buff);
+        let mut contests = Contests::default();
+        contests.join(Side { kind: ContestKind::Fortress, id: 6, side: 9 });
+        app.world_mut().entity_mut(player).insert(contests);
+        app.update();
+        assert_eq!(buffs(&app, player), 1, "{kind}");
+    }
+}

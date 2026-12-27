@@ -157,7 +157,7 @@ pub(crate) fn handle_damage(
             continue;
         }
         let structure = fighters.structure(damage_event.target.0).is_some();
-        if structure && (indirect || secondary || !super::fortress::structures::is_basic(damage_event.attack.skill)) {
+        if structure && (indirect || secondary || !super::disguise::is_plain_blow(damage_event.attack.skill)) {
             continue;
         }
         // Last line of defence for area effects, pulses and summons.

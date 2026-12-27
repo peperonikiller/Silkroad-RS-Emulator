@@ -742,3 +742,67 @@ fn packed_disguises_come_from_their_skills() {
         }
     }
 }
+
+/// The skills of the rogue in a fortress war: nothing for a wall, and nothing
+/// else than in a guild war for an enemy.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_rogue_skills_do_nothing_to_a_structure() {
+    use crate::agent::state::Dead;
+    use crate::game::contest::{ContestKind, Contests, Side};
+    use crate::game::{disguise, fortress::structures};
+    load_packed();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let side = |side| {
+        let mut contests = Contests::default();
+        contests.join(Side { kind: ContestKind::Fortress, id: 6, side });
+        contests
+    };
+    let families: [fn(&RefSkillData) -> bool; 3] = [crate::game::trace::marks, disguise::copies, disguise::harvests];
+    let skills: Vec<_> = WorldData::skills().iter()
+        .filter(|skill| families.iter().any(|family| family(skill)) && hands_for(skill).is_some()).collect();
+    assert!(families.iter().all(|family| skills.iter().any(|skill| family(skill))));
+    for skill in skills {
+        let mut app = world(&runtime);
+        let ([rogue, enemy, _], peers) = rogues(&mut app, &[skill]);
+        app.world_mut().entity_mut(rogue).insert(side(9));
+        app.world_mut().entity_mut(enemy).insert(side(8));
+        let gate = structures::raise_for_test(app.world_mut(), 6, 141, 50);
+        app.world_mut().entity_mut(gate).insert(at(10.));
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(50, gate);
+        let mana = |app: &App| app.world().get::<Mana>(rogue).unwrap().current_mana;
+        for destroyed in [false, true] {
+            ask_for(&mut app, rogue, skill, ActionTarget::Entity(50));
+            assert_eq!((refusals(&peers[0]), mana(&app)), (vec!["InvalidTarget".to_string()], 5_000), "{} {destroyed}", skill.id);
+            app.world_mut().entity_mut(gate).insert((Dead, Health::new(0)));
+        }
+        if !disguise::harvests(skill) {
+            let request = PerformAction::Do(DoActionType::UseSkill { ref_id: skill.ref_id, target: ActionTarget::Entity(2) });
+            app.world_mut().write_message(PlayerInputEvent::new(rogue, request));
+            let mut landed = 0;
+            for _ in 0..50 {
+                app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+                app.update();
+                landed += app.world_mut().resource_mut::<Messages<crate::game::trace::Put>>().drain().count();
+                landed += app.world_mut().resource_mut::<Messages<disguise::Finished>>().drain().count();
+            }
+            assert_eq!((refusals(&peers[0]), mana(&app)), (vec![], 5_000 - skill.consumed_mp), "{}", skill.id);
+            assert_eq!(landed, 1, "{}", skill.id);
+        }
+    }
+    // The ordinary blow of every weapon counts at a wall, also in the look of a monster.
+    let mut app = App::new();
+    let gate = structures::raise_for_test(app.world_mut(), 6, 141, 50);
+    let gate = app.world().get::<structures::Structure>(gate).unwrap();
+    let monster = disguise::monster_for_test();
+    for kind in 2..=15 {
+        let weapon = WorldData::items().iter().find(|item| item.common.type_id == TypeId(3, 1, 6, kind)).map(|reference| Item {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None,
+            type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+        });
+        let blow = silkroad_game_base::AttackSkill::get_attack_skill(WorldData::skills(), weapon.as_ref()).unwrap();
+        assert_eq!(gate.attack(Some(&side(9)), Some(blow)), Ok(()), "{}", blow.id);
+        assert!(!disguise::forbids(&monster, blow), "{}", blow.id);
+    }
+    assert!(gate.attack(Some(&side(9)), WorldData::skills().find_id(7949)).is_err());
+}
