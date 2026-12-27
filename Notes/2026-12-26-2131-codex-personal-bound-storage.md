@@ -1,6 +1,19 @@
 # Allow bound items and the requested event items in account storage
 
-Codex · Handoff · Priority 1, stage 2. Allow bound items and the requested event items in account storage
+Codex · Handoff · Priority 1, stages 2–3. Enforce 1.696 storage permissions and allow eligible sealed runes.
+
+## Owner review · Handoff
+
+[Codex (Pep) coordination](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111970871) · [PR #136](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/136)
+
+Honor the official storage bit in both directions, including a bag item moved by a withdrawal swap. Limit the personal quest-family exception to the three storage-enabled sealed runes. Keep protected gear, the Unicorn Balloon, Pink Pig starter scroll and quest items restricted. Keep guild storage separate.
+
+The corrected seven-branch tree on 2f77537 passed 1,385 enabled server tests and 28 targeted checks with 1.696 Media and disposable migrated PostgreSQL. This follow-up used static client checks and automated tests at the owner's request. No new live client session or Rust client test. No wire format change. Restart the game agent when deploying.
+
+## Original submission history
+
+Earlier behavior and test notes below describe the submitted version before this follow-up.
+
 
 **Branch and pull request** `fix/personal-bound-storage` · [Draft #136](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/136) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110897358) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
