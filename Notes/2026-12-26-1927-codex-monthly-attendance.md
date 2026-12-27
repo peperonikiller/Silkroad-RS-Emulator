@@ -20,3 +20,9 @@ Handoff in [PR #128](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull
 
 Encode both result colors through the common inventory record. Derive the prize from the existing saved receipt, keep the set private and use the existing one-item award. No change to the roll or exchange rules, no receipt conversions and no migration. Check login with an unredeemed coupon, then its tooltip, X and redemption. Registration cards still use just the count.
 - Passed 1,070 agent tests, 208 v657 protocol tests and six extra pack and disposable database checks. These cover the exact eight bytes and the following field, truncated input, both coupon colors on reload and redemption. Existing Rust client uses this shared protocol and registers item types. No new Rust client build or visual test.
+
+## Non-droppable NPC sales
+
+Owner confirmed the coupon login and tooltip after #128. Handoff in [PR #129](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/129) on fix/bound-npc-sale from b4fdd10. Rusty pays one gold per unit for previously zero-value, NPC-sellable items that cannot be dropped for other players, including bound weapons, character-bound items and Silk consumables. Retain higher rewards and existing protections. No database or packet changes. The server credits the wallet and records the same amount for buyback. Tested 81beb66. Passed 1,071 agent tests and seven opt-in checks against 1.696 Media and an isolated database. Selling two of five scrolls saved three and two gold. Buyback restored five and the original balance, then rejected a repeat. Covered an event weapon, Alchemy Catalyst, character-bound potions and dismissed pet scrolls. Ordinary zero-value items and repair restrictions passed their existing checks.
+
+Official window and reconnect check pending per docs/npc-merchants.md. The UI reads its own price from the pack. No local or distributed archive change.
