@@ -135,6 +135,18 @@ data-location = "./Silkroad"
 # fortresses = ["bandit"]
 # application-ends-minutes = 30
 
+# The shrines of the Egypt temple. These are the values without this section, and
+# all of them are local choices: the client has no times. At the beginning of a
+# window the points of the two job unions are compared and cleared, and the ways in
+# open later. The end of the window empties the shrines. No windows means never.
+# Haroeris has no place in the client's data. With one (x, y, z in its shrine) it
+# appears, and quests 556 to 558 open. See docs/systems/egypt-temple.md.
+# [game.egypt-temple]
+# anubis = [{ from = "15:00", to = "17:00" }, { from = "21:00", to = "23:00" }]
+# haroeris = [{ from = "17:00", to = "19:00" }, { from = "22:00", to = "24:00" }]
+# gates-open-minutes = 30
+# haroeris-place = [0.0, 0.0, 0.0]
+
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,
 # remove the "#" before [game.systems] and before its line, then restart the
@@ -175,5 +187,6 @@ data-location = "./Silkroad"
 # pharaoh-tomb = false
 # test-arena = false
 # fortress-war = false
+# egypt-temple = false
 # caves = false
 # weather = false

@@ -87,6 +87,8 @@ pub(crate) struct GameConfig {
     pub(crate) arena: crate::game::arena::ArenaConfig,
     #[serde(default)]
     pub(crate) fortress: FortressConfig,
+    #[serde(default)]
+    pub(crate) egypt_temple: crate::game::egypt_temple::TempleConfig,
 }
 
 #[derive(Deserialize, Clone)]
@@ -214,6 +216,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) battlefield_of_infinity: bool,
     pub(crate) dungeon_calls: bool,
     pub(crate) pharaoh_tomb: bool,
+    pub(crate) egypt_temple: bool,
     pub(crate) test_arena: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
@@ -255,6 +258,7 @@ impl SystemsConfig {
             battlefield_of_infinity: on,
             dungeon_calls: on,
             pharaoh_tomb: on,
+            egypt_temple: on,
             test_arena: on,
             fortress_war: on,
             caves: on,

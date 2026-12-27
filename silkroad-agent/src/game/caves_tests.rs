@@ -375,9 +375,12 @@ fn the_quests_of_the_donwhang_cave_have_targets() {
     let tomb = [254, 255, 256, 257, 258, 259, 261, 263, 266, 267, 268, 269, 270, 271, 272, 274, 278, 280, 281, 284, 293];
     // The tombstone ghosts of the way to the berserk level live in the tomb too.
     let bell = [348];
+    // The gods of the shrines and the points of the two unions.
+    let shrines: Vec<u32> = (552..=555).chain([557, 558]).collect();
     let temple = [605, 606];
+    let contest: Vec<u32> = (613..=617).chain(619..=623).chain(631..=635).chain(637..=641).collect();
     let donwhang = [1206, 1207, 1209, 1210, 1212, 1213, 1214, 1215, 1218, 1220, 1221];
-    assert_eq!(added, [&tomb[..], &bell, &temple, &donwhang].concat());
+    assert_eq!(added, [&tomb[..], &bell, &shrines, &temple, &contest, &donwhang].concat());
     assert!(without.is_subset(&with), "the open world keeps its quests");
 }
 

@@ -86,6 +86,7 @@ pub(crate) mod party;
 mod party_guide;
 pub(crate) mod revival;
 pub(crate) mod prompts;
+pub(crate) mod egypt_temple;
 pub(crate) mod exchange;
 mod flowers;
 mod ground;
@@ -155,6 +156,7 @@ impl Plugin for GamePlugin {
         arena::install(app);
         fortress::install(app);
         caves::install(app);
+        egypt_temple::install(app);
         stall::install(app);
         consignment::install(app);
         party_guide::install(app);
@@ -260,7 +262,7 @@ impl Plugin for GamePlugin {
                         quest::abandon,
                         quest::pickup,
                         quest::credit_kills,
-                        quest::credit_deeds,
+                        (quest::credit_deeds, quest::credit_temple_kills).chain(),
                         (quest::credit_survivors, quest::drop_supplies, quest::spring_traps, quest::use_item, quest::follow_up, quest::send_away).chain(),
                     )
                         .chain()

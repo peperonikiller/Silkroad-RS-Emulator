@@ -680,4 +680,11 @@ impl StarterQuests {
             quest.closed = true;
         }
     }
+
+    /// The same for the quests of the Egypt temple.
+    pub(crate) fn close_temple(&mut self) {
+        for quest in self.0.iter_mut().filter(|quest| more::of_temple(quest.id())) {
+            quest.closed = true;
+        }
+    }
 }
