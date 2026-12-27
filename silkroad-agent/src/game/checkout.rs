@@ -744,8 +744,8 @@ pub(crate) fn finish(
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
                 }
-                if matches!(receipt, Receipt::Scroll(crate::game::boosters::Reply::Rise { .. })) {
-                    cmd.entity(entity).try_insert(crate::game::boosters::Risen);
+                if let Receipt::Scroll(crate::game::boosters::Reply::Rise { experience, .. }) = receipt {
+                    cmd.entity(entity).try_insert(crate::game::boosters::Risen(experience));
                 }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts, player.as_deref_mut());

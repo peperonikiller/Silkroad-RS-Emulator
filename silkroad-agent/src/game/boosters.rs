@@ -227,7 +227,7 @@ fn icons(boosts: &[Boost], now: i64, client: &Client) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Reply {
     Boost { used: ItemUseResponse, boosts: Vec<Boost> },
-    Rise { used: ItemUseResponse },
+    Rise { used: ItemUseResponse, experience: u8 },
     Refill { package: u32, source: u32 },
 }
 
@@ -238,7 +238,7 @@ impl Reply {
                 client.send(used);
                 icons(&boosts, current_unix_ms(), client);
             },
-            Self::Rise { used } => client.send(used),
+            Self::Rise { used, .. } => client.send(used),
             Self::Refill { package, source } => {
                 client.send(UseLentItemResponse::Success { package, item: REFILL });
                 client.send(CharacterPointsUpdate::Berserk { amount: 5, source });
@@ -254,13 +254,14 @@ impl Reply {
     }
 }
 
-/// The scroll is paid. The player rises as soon as the recovery sees this.
-#[derive(Component)]
-pub(in crate::game) struct Risen;
+/// The scroll is paid. The player rises as soon as the recovery sees this, with
+/// so many percent of the experience that the death took.
+#[derive(Component, Clone, Copy)]
+pub(in crate::game) struct Risen(pub(in crate::game) u8);
 
 /// The item data says how much of the vitality comes back and gives one number for it. That it
 /// means HP alone, as for the free revival of beginners, is an assumption.
-pub(in crate::game) const RISEN: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), followup: None };
+pub(in crate::game) const RISEN: RevivalEffect = RevivalEffect { vitals: Restore(0, 100, 0, 0), experience: 0, followup: None };
 
 fn scroll_at(bag: &Inventory, raw: u8) -> Option<(MainInventorySlot, Item)> {
     let slot = bag.slot_from_raw(raw & 0x7F).ok().filter(|slot| matches!(slot, MainInventorySlot::Bag(_)))?;
@@ -321,7 +322,9 @@ fn plan(
         type_id: request.type_id,
     };
     if kind == RESURRECTION {
-        return Ok(Reply::Rise { used });
+        // The second number of the item, 0, 60 or 100.
+        let experience = item.reference.params[2].clamp(0, 100) as u8;
+        return Ok(Reply::Rise { used, experience });
     }
     draft.progress = Some(Progress::Boost(boosts.clone()));
     Ok(Reply::Boost { used, boosts })
