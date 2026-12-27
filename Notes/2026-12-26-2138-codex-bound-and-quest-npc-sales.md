@@ -2,7 +2,7 @@
 
 Codex · Handoff · Priority 1, stage 2. Allow NPC sales of bound gear, consumables and quest items
 
-**Branch and pull request** `fix/bound-and-quest-npc-sales` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111004472) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
+**Branch and pull request** `fix/bound-and-quest-npc-sales` · [Draft #137](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/137) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111004472) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
 **Matching work in the other repository** None. Server only.
 
