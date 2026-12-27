@@ -31,12 +31,13 @@ impl MagicPopOpenResponse {
 #[packet(opcode = 0x7118)]
 pub struct MagicPopPlayRequest {
     pub npc_unique_id: u32,
-    pub target_item_ref_id: u32,
+    /// GachaItemSet selection number, not the inventory item reference.
+    pub selection_id: u32,
     pub card_slot: u8,
     pub card_kind: u8,
 }
 
-// 1.696 B2D78E writes the selected world entity, prize, absolute slot and
+// 1.696 B2AF24 writes the selected world entity, selection number, absolute slot and
 // card tier. The earlier screen at A97013 only writes the normal-card prefix.
 impl Deserialize for MagicPopPlayRequest {
     fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
@@ -44,7 +45,7 @@ impl Deserialize for MagicPopPlayRequest {
         ctx: &SerdeContext,
     ) -> Result<Self, SerializationError> {
         let npc_unique_id = u32::read_from(reader, ctx)?;
-        let target_item_ref_id = u32::read_from(reader, ctx)?;
+        let selection_id = u32::read_from(reader, ctx)?;
         let card_slot = u8::read_from(reader, ctx)?;
         let mut tail = Vec::new();
         reader.read_to_end(&mut tail)?;
@@ -55,7 +56,7 @@ impl Deserialize for MagicPopPlayRequest {
         };
         Ok(Self {
             npc_unique_id,
-            target_item_ref_id,
+            selection_id,
             card_slot,
             card_kind,
         })
@@ -103,11 +104,18 @@ mod tests {
     }
 
     #[test]
+    fn normal_play_from_the_second_inventory_page() {
+        let bytes = [138u8, 0, 0, 0, 0x07, 0x0f, 0, 0, 47, 0];
+        let play = MagicPopPlayRequest::read_from(&mut Cursor::new(bytes), &SerdeContext::default()).unwrap();
+        assert_eq!((play.npc_unique_id, play.selection_id, play.card_slot, play.card_kind), (138, 3847, 47, 0));
+    }
+
+    #[test]
     fn magic_pop_play_request_roundtrip() {
         let req = MagicPopPlayRequest {
             npc_unique_id: 1,
             card_kind: 1,
-            target_item_ref_id: 25833,
+            selection_id: 3918,
             card_slot: 17,
         };
         let mut buf = bytes::BytesMut::new();

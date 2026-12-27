@@ -725,7 +725,7 @@ pub(crate) fn send_spawn(
         unknown2: 0,
         walk_speed: agent.walking_speed,
         run_speed: agent.running_speed,
-        berserk_speed: agent.berserk_speed,
+        berserk_speed: EntityState::NORMAL_PLAYER_ACTION_DURATION,
         active_buffs: vec![],
     };
 
@@ -970,7 +970,8 @@ mod tests {
             0xff,
             &crate::game::spend_item::bag(&[]),
             &Position::new(place, silkroad_game_base::Heading(0.0)),
-            &Agent::new(16.0, 50.0, 100.0),
+            // Returning with a running buff keeps the movement bonus only.
+            &Agent::new(16.0, 88.5, 177.0),
             110,
             0,
             &MasteryConfig::default(),
@@ -985,6 +986,8 @@ mod tests {
         );
         let spawns = crate::chat::fixture::received::<CharacterSpawn>(&peer);
         assert_eq!(spawns.iter().map(|spawn| (spawn.jid, spawn.berserk_level)).collect::<Vec<_>>(), [(5001, 3)]);
+        let state = &spawns[0].entity_state;
+        assert_eq!((state.walk_speed, state.run_speed, state.berserk_speed), (16.0, 88.5, 100.0));
     }
 
     #[test]

@@ -1805,7 +1805,7 @@ fn magic_pop_machine_to_guide() {
             bag, GoldPouch::new(0), Player::for_test("visitor"), Client(conn),
             at(6200.), Leveled::new(50, 50), Health::new(100),
         )).id();
-        let play = MagicPopPlayRequest { npc_unique_id: 100, target_item_ref_id: 25833, card_slot: 17, card_kind: 0 };
+        let play = MagicPopPlayRequest { npc_unique_id: 100, selection_id: 3847, card_slot: 17, card_kind: 0 };
         app.world_mut().write_message(PlayerInputEvent::new(e, play));
         app.update();
         assert!(matches!(peer.sent().unwrap().as_packet::<MagicPopPlayResponse>(), Some(MagicPopPlayResponse::Failure { .. })));
@@ -1813,11 +1813,14 @@ fn magic_pop_machine_to_guide() {
         app.world_mut().write_message(PlayerInputEvent::new(e, play));
         app.update();
         settle(&mut app).await;
-        for _ in 0..2 {
-            assert!(peer.sent().unwrap().as_packet::<InventoryOperationResult>().is_some());
-        }
         let answer = peer.sent().unwrap();
-        let Some(MagicPopPlayResponse::Success { win_result }) = answer.as_packet::<MagicPopPlayResponse>() else { panic!() };
+        let Some(MagicPopPlayResponse::Success { win_result }) = answer.as_packet::<MagicPopPlayResponse>() else {
+            panic!("the machine needs B118 while its registered card still exists");
+        };
+        assert!(matches!(peer.sent().unwrap().as_packet::<InventoryOperationResult>(),
+            Some(InventoryOperationResult::Success(InventoryOperationResponseData::RemovedByServer { slot: 17, .. }))));
+        assert!(matches!(peer.sent().unwrap().as_packet::<InventoryOperationResult>(),
+            Some(InventoryOperationResult::Success(InventoryOperationResponseData::PickupItem(_)))));
         let (coupon, receipt): (i32, i64) = sqlx::query_as("SELECT item_obj_id, variance FROM character_items WHERE slot=17")
             .fetch_one(&pool).await.unwrap();
         assert_eq!(coupon, if *win_result == 1 { 9239 } else { 9240 });
