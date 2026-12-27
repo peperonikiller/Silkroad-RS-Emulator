@@ -155,6 +155,10 @@ pub(super) fn add_bonuses(item: &Item, stats: &mut BlueBonuses) -> bool {
 pub(super) fn spirit_skill(skill: &RefSkillData) -> bool {
     skill.id.contains("_NASRUN_")
 }
+pub(super) fn auto_skill(bag:&Inventory)->Option<u32>{
+    let item=bag.get_equipment_item(SLOT).filter(|i|active(i))?;
+    ability(item)?.skills.iter().copied().find(|&id| crate::world::WorldData::skills().find_id(id).is_some_and(|s|spirit_skill(s)&&!matches!(s.type_,silkroad_data::skilldata::SkillType::Passive)))
+}
 pub(super) fn grants(bag: &Inventory, id: u32) -> bool {
     bag.get_equipment_item(SLOT)
         .filter(|item| active(item))

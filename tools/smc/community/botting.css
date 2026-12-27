@@ -1,0 +1,98 @@
+#bt{--edge:#3c3425;--dim:#c2b8a7;margin-bottom:44px;color:var(--ink)}
+#bt header{position:static;background:none;border:none;padding:0;margin:0 0 22px}
+#bt header small{color:var(--gold);letter-spacing:.17em;font-size:11px;font-weight:700}
+#bt h1{margin:6px 0 0}
+#bt h2{margin:0;color:#ffe2a0;font:normal 27px/1.2 Georgia,serif}
+#bt .card{border-radius:12px;border:1px solid var(--edge);margin:0;min-width:0}
+#bt .btHero,#bt .btWho,#bt .btControls,#bt footer,#bt .btCheck{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#bt .btHero{justify-content:space-between;gap:26px;padding:24px;background:radial-gradient(ellipse at 2% 30%,#352716,transparent 54%),#14120f}
+#bt .btWho img{width:56px;height:56px;border:1px solid #af8b47;border-radius:50%;background:#100e0a;object-fit:cover}
+#bt .btWho small,#bt small,#bt p,#bt .btPreset{color:var(--dim)}
+#bt .btWho b{color:var(--gold)}
+#bt.btRunning .btWho b{color:#83dfb0}
+#bt .btVitals{flex:1 1 215px;max-width:360px}
+#bt .btVitals label{display:grid;grid-template-columns:26px 1fr auto;gap:8px;font-size:12px;color:var(--dim);align-items:center;font-variant-numeric:tabular-nums;margin:3px 0}
+#bt progress{display:block;width:100%;height:9px;border:0;accent-color:#ec625a}
+#bt #btMP{accent-color:#549cff}
+#bt progress{margin:0}
+#bt #btHP::-webkit-progress-value{background:linear-gradient(90deg,#8e3027,#f58162)}
+#bt #btMP::-webkit-progress-value{background:linear-gradient(90deg,#234eab,#64b9ff)}
+#bt #btHP::-moz-progress-bar{background:#ec625a}
+#bt #btMP::-moz-progress-bar{background:#549cff}
+#bt .btGrid select.btWide{margin-top:-12px;max-width:100%;overflow:hidden;color:#f2c36f}
+#bt .btHint{padding:16px 6px 22px;color:#e7cea0;font-size:14px}
+#bt .btControls{gap:7px}
+#bt button{min-height:42px;padding:9px 17px;margin:0;white-space:nowrap}
+#bt button:disabled{opacity:.49;cursor:default}
+#bt .btLayout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start}
+#bt nav{display:flex;flex-flow:column;align-items:stretch;gap:5px;padding:8px;background:#100f0d;border:1px solid var(--edge);border-radius:12px}
+#bt nav button{display:flex;gap:14px;align-items:center;justify-content:start;color:#ede5d8;background:transparent;border:1px solid transparent;padding:14px}
+#bt nav svg{color:var(--gold)}
+#bt nav button[aria-pressed=true]{border-color:#80612a;background:linear-gradient(100deg,#412f16,#1e180f);color:#ffe49e}
+#bt nav button:hover{background:#2b2316}
+#bt .btMain{padding:clamp(17px,3vw,34px);background:linear-gradient(140deg,#191611,#0e0d0c 64%)}
+#bt .btMain p{margin:8px 0 23px;max-width:73ch}
+#bt .btGrid,#bt .btRanks,#bt .btStats{display:grid;gap:18px 25px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#bt .btGrid label{font-weight:600;color:#f0e5ce;font-size:14px;margin:0}
+#bt .btWide{grid-column:1/-1}
+#bt .btNumber{position:relative;display:block}
+#bt .btNumber small{position:absolute;inset-inline-end:14px;top:11px;pointer-events:none}
+#bt .btNumber input{padding-inline-end:54px}
+#bt .btGrid input:not([type=checkbox]),#bt .btGrid select{display:block;width:100%;margin:7px 0 0;background:#0a0908;border:1px solid #52442b;min-height:44px}
+#bt .btCheck{gap:9px;cursor:pointer}
+#bt .btCheck input{width:17px;height:17px;margin:0;accent-color:#ffca58}
+#bt .btRanks{grid-template-columns:repeat(auto-fit,minmax(135px,1fr));padding:16px;border-radius:8px;border:1px solid var(--edge)}
+#bt .btStats{grid-template-columns:repeat(auto-fit,minmax(124px,1fr));font-size:13px}
+#bt .btStats b{display:block;font:24px Georgia;color:var(--gold)}
+#bt #btEvents{list-style:none;padding:0;margin:0;max-height:240px;overflow:auto}
+#bt #btEvents li{padding:7px 0;border-bottom:1px solid var(--edge)}
+#bt footer{margin:28px 0 0;padding:20px 0 0;border-top:1px solid var(--edge);background:transparent;justify-content:end}
+#bt #btNote{margin-inline-end:auto;color:#fed27c;font-size:14px;flex:1}
+@media(max-width:920px){#bt .btLayout{grid-template-columns:1fr;gap:12px}#bt nav{display:grid;grid-template-columns:repeat(3,1fr);padding:5px}#bt nav button{padding:10px;gap:7px}#bt .btHero{gap:16px}#bt .btControls{width:100%}}
+@media(max-width:570px){#bt nav{grid-template-columns:repeat(2,1fr)}#bt .btGrid{grid-template-columns:1fr}#bt .btHero{padding:15px}#bt button{padding:8px 10px;font-size:13px}#bt #btNote{flex-basis:100%}#bt header h1{font-size:32px}#bt header small{letter-spacing:.08em}#bt .btVitals{max-width:none}}
+#bt .btRadar{display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,27%);padding:0;overflow:hidden;margin:0 0 22px}
+#bt .btRadar[hidden]{display:none}
+#bt .btChart{position:relative;background:#100e0c;min-height:308px}
+#btMap{position:absolute;width:100%;height:100%;inset:0;cursor:crosshair}
+#bt .btZoom,#btPosition{position:absolute;display:flex;gap:5px;background:#090805de;padding:5px;border-radius:6px;bottom:12px;font-size:13px}
+#bt .btZoom{right:12px}
+#btPosition{left:12px;bottom:16px;color:#fff5db;padding:6px 10px}
+#bt .btZoom button,#bt .btScroll button{min-height:30px;padding:4px 10px;font-size:14px}
+#bt .btIntel{padding:22px;overflow-wrap:anywhere}
+#bt .btIntel h2{margin:4px 0 15px}
+#bt .btIntel label{margin:6px 0;font-size:14px}
+#btMobCount{color:#ffcf6d}#btDropCount{color:#7dfadd}
+#btFocus{font-size:14px;margin:15px 0;padding-top:12px;border-top:1px solid var(--edge);min-height:60px}
+#btEffects{display:block;max-height:80px;overflow:auto}
+#bt .btScroll{max-width:100%;max-height:440px;overflow:auto}
+#bt .btScroll table{width:100%;font-size:14px}
+#bt .btScroll th{background:#19160f;position:sticky;top:0;z-index:1}
+#bt .btScroll td,#bt .btScroll th{padding:9px;text-align:start}
+#bt .btScroll .btQty{min-width:78px}#bt .btScroll .btGold{min-width:152px}
+#btGoods input[type=checkbox]{accent-color:#ffca58;width:18px;height:18px}
+@media(max-width:720px){#bt .btRadar{grid-template-columns:minmax(0,1fr)}#bt .btChart{min-height:254px}#bt .btIntel{padding:15px}#bt .btZoom{right:6px}#btPosition{left:6px;font-size:11px}}
+#bt .btQuest{padding:16px 0;border-bottom:1px solid #42361e;overflow-wrap:anywhere}
+#bt .btQuest b{margin-inline-start:auto;color:#ffca58;font-size:13px}
+#bt .btObjective{display:grid;grid-template-columns:1fr auto;gap:6px 16px;margin-top:10px;font-size:14px}
+#bt .btObjective progress{grid-column:1/-1;width:100%;height:6px;accent-color:#ffca58}
+#bt #btRules button{min-height:32px;padding:6px 10px;overflow-wrap:anywhere}
+#bt .btDose{--dose:#f0745c;display:grid;grid-template-columns:72px minmax(0,1.2fr) minmax(150px,1fr);align-items:center;gap:16px;background:#100f0c;border:1px solid #3c3525;border-radius:8px;padding:14px}
+#bt .btDose[data-dose=mp]{--dose:#62a6ff}
+#bt .btDose.btOn{border-inline-start:3px solid var(--dose)}
+#bt .btBottle{display:flex;align-items:center;gap:8px;color:var(--dose);min-width:0}
+#bt .btBottle svg{flex:none}
+#bt .btBottle select{margin:0;min-width:0;width:100%}
+#bt .btSlider{display:grid;grid-template-columns:1fr auto;gap:4px}
+#bt .btSlider output{font-weight:bold;color:var(--dose);font-variant-numeric:tabular-nums}
+#bt .btSlider input{cursor:pointer;grid-column:1/-1;padding:0;min-height:22px;margin:0;accent-color:var(--dose);width:100%}
+@media(max-width:760px){#bt .btDose{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px}}
+#btMap.btPan{cursor:grab;touch-action:none}
+#btMap.btPan:active{cursor:grabbing}
+#btMap:focus-visible{outline:2px solid #ffca58;outline-offset:-3px}
+#bt .btArea{margin-top:12px;padding-top:12px;border-top:1px solid #473b26}
+#bt .btArea strong{font-size:14px;color:#ffdb82;font-variant-numeric:tabular-nums}
+#bt .btArea p{font-size:14px;margin:6px 0 12px}
+#bt .btArea .btControls{gap:6px}
+#bt .btArea button{min-height:36px;padding:5px 12px}
+#bt .btArea button[hidden]{display:none}
+@media(max-width:720px){#bt .btChart{min-height:310px}}

@@ -16,6 +16,14 @@ pub(in crate::game) fn shop_id(
 ) -> Option<u32> {
     let id = lookup.get_entity_for_id(uid)?;
     if health.is_dead() || open?.0 != id || target?.entity() != id { return None; }
+    nearby_shop(npcs, player, id)
+}
+
+pub(super) fn nearby_shop(
+    npcs: &Query<(&Position, &NPC, &GameEntity)>,
+    player: &Position,
+    id: Entity,
+) -> Option<u32> {
     let (position, npc, entity) = npcs.get(id).ok()?;
     (npc.menu == NpcMenu::Shop
         && npc.option_mask & (1u64 << NPC_MENU_BIT_SHOP) != 0
@@ -197,6 +205,19 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     if amount == 0 || amount > item.stack_size() || amount > i16::MAX as u16 {
         return Err(Error::InvalidTarget);
     }
+    let price = sale_price(item)?;
+    let gain = price
+        .checked_mul(u64::from(amount))
+        .filter(|&value| gold.amount().saturating_add(value) <= i64::MAX as u64)
+        .ok_or(Error::Indisposable)?;
+    let sold = inventory
+        .take_from_slot(slot, amount)
+        .map_err(|_| Error::InvalidTarget)?;
+    gold.gain(gain);
+    Ok((sold, gain))
+}
+
+pub(in crate::game) fn sale_price(item: &Item) -> Result<u64, Error> {
     if !item.reference.common.service
         || crate::game::quest::is_quest_item(item)
         || crate::game::companions::is_trade_goods(item.reference)
@@ -221,15 +242,46 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     {
         price = 1;
     }
-    let gain = price
-        .checked_mul(u64::from(amount))
-        .filter(|&value| gold.amount().saturating_add(value) <= i64::MAX as u64)
-        .ok_or(Error::Indisposable)?;
-    let sold = inventory
-        .take_from_slot(slot, amount)
-        .map_err(|_| Error::InvalidTarget)?;
-    gold.gain(gain);
-    Ok((sold, gain))
+    Ok(price)
+}
+
+/// Use the normal prices and placement rules, but only generate ordinary bag
+/// notifications. The game has no open shop or pending purchase to resolve.
+pub(in crate::game) fn supply_trade(
+    draft: &mut checkout::Draft, shop: u32, request: InventoryOperationRequest,
+) -> Result<(), Error> {
+    match request {
+        InventoryOperationRequest::SellItem { slot, amount, .. } => {
+            // The server and client must keep the same manual buyback indexes.
+            // A confirmed automatic sale is final and never enters that list.
+            sell(&mut draft.inventory, &mut draft.gold, slot, amount)?;
+            let source = draft.inventory.slot_from_raw(slot).map_err(|_| Error::InvalidTarget)?;
+            draft.show_rest(source);
+        }
+        InventoryOperationRequest::BuyItem { tab, slot, amount, .. } => {
+            let offer = WorldData::get_npc_shop_item(shop, tab, slot).ok_or(Error::InvalidTarget)?;
+            if !offer.tokens.is_empty() || offer.honor_points != 0 || offer.guild_points != 0 {
+                return Err(Error::InvalidTarget);
+            }
+            let reference = WorldData::items().find_id(offer.item_id).ok_or(Error::InvalidTarget)?;
+            let plan = Purchase::plan(&draft.inventory, draft.gold.amount(), offer, reference, amount)?;
+            if !plan.debits.is_empty() { return Err(Error::InvalidTarget) }
+            let fresh: Vec<_> = plan.destinations.iter().map(|&slot| draft.inventory.get_item_at(slot).is_none()).collect();
+            let (_, slots) = plan.apply(&mut draft.inventory, &mut draft.gold, |_, _| {});
+            for (raw, new) in slots.into_iter().zip(fresh) {
+                let slot = draft.inventory.slot_from_raw(raw).map_err(|_| Error::InvalidTarget)?;
+                let item = draft.inventory.get_item_at(slot).ok_or(Error::InvalidTarget)?;
+                if new {
+                    let data = crate::game::chest::build_item_content_data(item);
+                    draft.debits.push(InventoryOperationResult::success_gain_item(raw, data));
+                } else {
+                    draft.show_rest(slot);
+                }
+            }
+        }
+        _ => return Err(Error::InvalidTarget),
+    }
+    Ok(())
 }
 
 fn record_sale(inventory: &mut PlayerInventory, sale: (Item, u64)) -> u8 {

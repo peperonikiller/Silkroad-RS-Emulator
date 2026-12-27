@@ -305,7 +305,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
 }
 
 pub(crate) fn handle_packet_inputs(
-    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>, Option<&PlayerInventory>, Has<crate::game::jobs::ChangingOutfit>)>,
+    mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>, Option<&PlayerInventory>, Has<crate::game::jobs::ChangingOutfit>), (Without<crate::game::macro_settings::hunt::OfflineHunt>,Without<crate::game::stall::web::Detached>)>,
     mut cmd: Commands,
     settings: Res<GameConfig>,
     time: Res<Time<Real>>,

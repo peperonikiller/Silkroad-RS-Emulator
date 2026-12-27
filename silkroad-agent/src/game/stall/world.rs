@@ -461,6 +461,8 @@ pub(super) fn serve(
     mut stalls: ResMut<Stalls>,
     mut disconnected: MessageReader<ClientDisconnectedEvent>,
     mut requests: MessageReader<PlayerInputEvent<Command>>,
+    web_close: Query<Entity,With<super::web::Close>>,
+    web_orders: Query<(Entity,&super::web::Order)>,
     time: Res<Time<Real>>,
     config: Res<GameConfig>,
 ) {
@@ -470,6 +472,36 @@ pub(super) fn serve(
     let now = time.elapsed();
     stalls.upkeep(&mut live);
     stalls.answer_waiting(now, &live);
+    for e in &web_close{
+        live.commands.entity(e).remove::<super::web::Close>().remove::<super::web::ResultText>();
+        if let Some(stall)=stalls.owners.get_mut(&e){
+            stall.ending=true;
+            if stall.selling_to.is_none(){stalls.close(e,&mut live)}
+        }
+    }
+    for (e,order) in &web_orders {
+        use super::web::{Order,Detached,ResultText};
+        live.commands.entity(e).remove::<Order>();
+        let opened=(|| -> Result<(),u16>{
+            let client=live.clients.get(e).map_err(|_|error::BUSY)?;
+            if client.is_disconnected(){return Err(error::BUSY)}
+            let spot=*live.present(e).ok_or(error::BUSY)?.position;
+            let mut draft=order.draft(live.bags.get(e).map_err(|_|error::BUSY)?,now,spot)?;
+            stalls.create(e,&StallCreate{title:order.title.clone(),greeting:String::new()},&mut live)?;
+            let original=stalls.owners.get_mut(&e).unwrap();
+            draft.uid=original.uid;
+            draft.title.clone_from(&original.title);
+            *original=draft;
+            live.send(e,StallUpdateResponse::Success{change:StallUpdated::Added{goods:original.goods()}});
+            live.send(e,StallUpdateResponse::Success{change:StallUpdated::Open{open:1}});
+            if order.offline {
+                live.commands.entity(e).insert(Detached);
+                if let Ok(c)=live.clients.get(e){c.close_transport()}
+            }
+            Ok(())
+        })();
+        live.commands.entity(e).insert(ResultText(if opened.is_ok(){"Stall opened"}else{"Could not open. Check items, position, mount, title and trading windows."}));
+    }
     for request in requests.read() {
         let player = request.player;
         match &request.input {

@@ -99,6 +99,34 @@ fn stall() -> Stall {
 }
 
 #[test]
+fn web_stall_binds_inventory_and_can_detach_without_plus() {
+    use super::web::{Catalog, Request, Line, Close, Detached};
+    for offline in [false, true] {
+        let mut f=Fixture::new();
+        let (owner,_peer)=f.join(12,&[(17,9)],0);
+        let mut catalog=Catalog::default();
+        let rows=catalog.rows(f.app.world().get::<PlayerInventory>(owner).unwrap());
+        let token=rows[0]["token"].as_str().unwrap().to_owned();
+        let request=|token| Request{ title:"Elixirs".into(), offline, goods:vec![Line{slot:17,amount:5,price:70,token}] };
+        assert!(catalog.order(request("invalid".into())).is_none());
+        let order=catalog.order(request(token)).unwrap();
+        assert!(order.draft(&bag(&[(17,8)]),Duration::ZERO,town(900.)).is_err());
+        f.app.world_mut().entity_mut(owner).insert(order);
+        f.app.update();
+        assert!(f.busy(owner));
+        assert_eq!(f.app.world().get::<Detached>(owner).is_some(),offline);
+        assert_eq!(f.app.world().get::<Client>(owner).unwrap().is_disconnected(),offline);
+        let view=f.app.world().resource::<Stalls>().web_status(owner).unwrap();
+        assert_eq!(view["listings"][0]["price"],70);
+        assert_eq!(view["open"],true);
+        f.app.world_mut().entity_mut(owner).insert(Close);
+        f.app.update();
+        assert!(!f.busy(owner));
+        assert_eq!(f.amount(owner,17),Some(9));
+    }
+}
+
+#[test]
 fn goods_and_prices_are_checked_against_the_bag() {
     let mut goods = bag(&[(17, 18)]);
     goods.set_item(slot(18), stack(definition("ITEM_ETC_TEST", false), 1)).unwrap();

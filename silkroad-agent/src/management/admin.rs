@@ -146,6 +146,7 @@ pub(crate) fn routes(
         .route("/smc/restart", post(restart))
         .route("/smc/players", post(players::players))
         .route("/smc/items", post(catalogue::items))
+        .route("/smc/map-tile",post(catalogue::map_tile))
         .route("/smc/portraits", post(catalogue::portraits))
         .route("/smc/crest", post(players::crest))
         .route("/smc/change", post(players::change))

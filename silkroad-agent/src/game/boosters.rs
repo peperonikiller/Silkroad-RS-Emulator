@@ -102,7 +102,28 @@ pub(crate) struct Boosters {
     next_ticket: i64,
 }
 
+#[cfg(test)]
+pub(crate) fn plus_for_test(item: u32, until: i64) -> Boosters {
+    Boosters { running: vec![Boost { budget: Default::default(), kind: Kind::Time, item, until, percent: 0, refills: 0 }], ..Default::default() }
+}
+
+#[test]
+fn offline_hunting_only_for_unexpired_plus() {
+    assert_eq!(plus_for_test(24305, 100).offline_hunt_until(99), Some(100));
+    assert_eq!(plus_for_test(24305, 100).offline_hunt_until(100), None);
+    assert_eq!(plus_for_test(24196, 100).offline_hunt_until(99), None);
+    assert_eq!(Boosters::default().offline_hunt_until(1), None);
+}
+
 impl Boosters {
+    /// Explicit Global 1.696 Premium Gold Time PLUS tickets, including event durations.
+    /// The subscription expiry, not the daily XP allowance, controls offline access.
+    pub(crate) fn offline_hunt_until(&self, now: i64) -> Option<i64> {
+        self.running.iter().filter(|b| b.until > now && matches!(b.kind, Kind::Time | Kind::Expert)
+            && matches!(b.item, 24305 | 35538 | 40560 | 40561 | 40579 | 40580 | 41008 | 41287 |
+                41358 | 41366 | 42248 | 42249 | 43155 | 43156 | 43976 | 43979))
+            .map(|b| b.until).max()
+    }
     /// The experience of a kill with the scroll of this kind.
     pub(crate) fn raise(&self, kind: Kind, points: u64, now: i64) -> u64 {
         let percent: u32 = self.running.iter().map(|b| b.bonus(kind,now)).sum();

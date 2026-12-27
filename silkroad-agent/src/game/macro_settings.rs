@@ -1,3 +1,4 @@
+pub(crate) mod hunt;
 use crate::comp::net::Client;
 use crate::comp::player::Player;
 use crate::comp::pos::Position;

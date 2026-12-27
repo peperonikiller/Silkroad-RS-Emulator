@@ -31,7 +31,7 @@ pub(super) fn stack(item: &RefItemData) -> Option<i16> {
     }
 }
 
-fn text(media: &Pk2<impl Read + Seek>, name: &str) -> Option<String> {
+fn text(media: &pk2_sync::sync::Pk2<impl Read + Seek>, name: &str) -> Option<String> {
     let mut bytes = Vec::new();
     media
         .open_file(format!("/server_dep/silkroad/textdata/{name}"))
@@ -54,7 +54,7 @@ fn text(media: &Pk2<impl Read + Seek>, name: &str) -> Option<String> {
     }
 }
 
-fn rows(media: &Pk2<impl Read + Seek>, list: &str, mut row: impl FnMut(&[&str])) {
+fn rows(media: &pk2_sync::sync::Pk2<impl Read + Seek>, list: &str, mut row: impl FnMut(&[&str])) {
     for file in text(media, list)
         .unwrap_or_default()
         .lines()
@@ -76,6 +76,44 @@ struct Entry {
     icon: String,
     stack: i16,
     level: i16,
+}
+
+static LABELS:std::sync::OnceLock<HashMap<String,String>>=std::sync::OnceLock::new();
+pub(crate) fn quest_label(key: &str) -> Option<&str> {
+    LABELS.get()?.get(key).map(String::as_str)
+}
+
+pub(crate) fn load_labels(media:&pk2_sync::sync::Pk2<impl Read+Seek>, quests: &silkroad_data::quest::QuestCatalog){
+    LABELS.get_or_init(||{
+        let mut names=HashMap::new();
+        for file in ["textdata_equip&skill.txt","textdata_object.txt"]{
+            rows(media,file,|f|{
+                if let (Some(k),Some(v))=(f.get(2),[9,13,14].iter().filter_map(|i|f.get(*i)).find(|v|!v.is_empty()&&**v!="0")){
+                    if k.starts_with("SN_SKILL_")||k.starts_with("SN_MOB_")||k.starts_with("SN_NPC_"){
+                        names.insert(k.to_string(),v.to_string());
+                    }
+                }
+            });
+        }
+        let keys: std::collections::HashSet<_> = quests.iter()
+            .flat_map(|q| std::iter::once(&q.name_key).chain(&q.objective_keys))
+            .map(String::as_str).collect();
+        for file in ["textquest_speech&name.txt", "textquest_otherstring.txt", "textquest_queststring.txt"] {
+            rows(media, file, |f| {
+                if let (Some(&key), Some(&value)) = (f.get(2), f.get(9)) {
+                    if keys.contains(key) && !value.is_empty() && value != "0" {
+                        names.insert(key.to_owned(), value.chars().take(160).collect());
+                    }
+                }
+            });
+        }
+        names
+    });
+}
+pub(crate) fn label(id:&str)->&str {
+    let Some(names)=LABELS.get() else{return id};
+    let key=format!("SN_{id}");
+    names.get(&key).or_else(||key.rsplit_once('_').and_then(|(name,_)|names.get(name))).map(String::as_str).unwrap_or(id)
 }
 
 fn catalogue(path: &Path) -> Result<Vec<Entry>, Failure> {
@@ -188,7 +226,8 @@ fn image(media: &pk2_sync::sync::Pk2<impl Read + Seek>, path: &str) -> Option<St
     let len = u32::from_le_bytes(bytes.get(12..16)?.try_into().ok()?) as usize;
     let mut decoder = dds::Decoder::new(bytes.get(20..12 + len)?).ok()?;
     let dims = decoder.main_size();
-    if !decoder.layout().is_texture() || dims.width > 128 || dims.height > 128 {
+    let limit=if path.starts_with("/minimap/"){512}else{128};
+    if !decoder.layout().is_texture() || dims.width > limit || dims.height > limit {
         return None;
     }
     let mut data = vec![0; dims.pixels() as usize * 4];
@@ -253,6 +292,15 @@ pub(super) async fn items(
     .map_err(|_| Failure::Unavailable)
 }
 
+#[derive(serde::Deserialize)]
+pub(super) struct Tile { pub(super) region:u16 }
+pub(super) async fn map_tile(State(admin):State<Admin>,Json(t):Json<Tile>)->Result<Json<serde_json::Value>,Failure>{
+    tokio::task::spawn_blocking(move||{
+        let media=Pk2::open_readonly(&*admin.media,BLOWFISH_KEY).map_err(|_|Failure::Unavailable)?;
+        let png=image(&media,&format!("/minimap/{}x{}.ddj",t.region&255,t.region>>8));
+        Ok(Json(serde_json::json!({"png":png})))
+    }).await.map_err(|_|Failure::Unavailable)?
+}
 // The model's index among enabled models of the same race and sex selects the face.
 pub(super) async fn portraits(State(admin): State<Admin>) -> Result<Json<serde_json::Value>, Failure> {
     tokio::task::spawn_blocking(move || {

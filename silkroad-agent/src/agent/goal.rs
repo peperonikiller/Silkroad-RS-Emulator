@@ -164,6 +164,10 @@ impl GoalTracker {
         self.attack_target().is_some()
     }
 
+    pub(crate) fn waiting_for_skill(&self) -> bool {
+        matches!(&self.goal, AgentGoal::Attacking(a) if a.skill.is_some())
+    }
+
     pub fn attack_target(&self) -> Option<Entity> {
         match &self.goal {
             AgentGoal::Attacking(attack) => Some(attack.target),

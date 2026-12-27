@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isIP } from "node:net";
 import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
+import { botting, outdoorTile } from "./botting.mjs";
 import { world } from "./world.mjs";
 import { brevo, protect } from "./mail.mjs";
 
@@ -42,6 +43,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         requireThat(png,"Portrait unavailable.",404);
         return Buffer.from(png,"base64");
     }
+    const tiles=new Map();
     const limits=new Map();
     function limit(key,n,ms=60000){
         const now=Date.now();
@@ -89,6 +91,22 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
+            if(path==="bot-map"){
+                requireThat(u,"Please sign in.",401);
+                limit("tiles:"+u.id,180);
+                const region=Number(query.get("region"));
+                const {status}=await botting(pool,settings.server,u,{id:Number(query.get("id"))});
+                requireThat(outdoorTile(status,region),"Tile unavailable.",404);
+                if(!tiles.has(region)){
+                    if(tiles.size>=96)tiles.delete(tiles.keys().next().value);
+                    tiles.set(region,agent.call("map-tile",{region}).then(([code,result])=>{
+                        requireThat(code===200 && result?.png,"Tile unavailable.",404);
+                        return Buffer.from(result.png,"base64");
+                    }).catch(err=>{tiles.delete(region);throw err}));
+                }
+                return tiles.get(region);
+            }
+            if(path==="botting")return botting(pool,settings.server,u,{id:Number(query.get("id"))});
             if(path==="history")return history.read(u,query);
             if(path==="downloads"){
                 res.setHeader("Vary","Cookie");
@@ -122,6 +140,12 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
+        if(path==="botting"){
+            requireThat(u,"Sign in first.",401);
+            requireThat(b.op==="stop"||u.verified||!mail.enabled||u.admin,"Confirm your email first.",403);
+            limit("bot:"+u.id,40);
+            return botting(pool,settings.server,u,b);
+        }
         if(path==="mall"||path==="silk"){
             requireThat(u,"Sign in first.",401);
             limit("silk:"+u.id,30);
@@ -162,7 +186,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         return users.handle(path,b,u,req,res,secure);
     }
-    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
     const stopPurge=schedulePurge(pool);
     return {host,history,close:()=>{stopPurge();return pool.end()},current:users.current,logout:users.logout,
         async handle(req,res,secure){
