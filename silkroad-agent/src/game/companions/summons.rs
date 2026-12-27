@@ -82,6 +82,7 @@ impl Summons<'_, '_> {
             || self.exchanges.busy(entity)
             || pos.copy_number() != 0
             || pos.location().region().is_dungeon()
+            || crate::game::fortress::catalog::at(pos.location().region()).is_some()
             || (skill.group != 984 && town_blocks_transport(side, pos.location().region()))
         {
             return None;

@@ -470,7 +470,9 @@ fn check_scroll(owner: &OwnerItem, item: &Item, summoned: impl Fn(Kind) -> bool)
         return Err(BUSY);
     }
     if kind == Kind::Transport {
-        if owner.position.copy_number() != 0 || owner.position.location().region().is_dungeon() {
+        let region = owner.position.location().region();
+        // Nobody comes into a fortress with one, and the war sends people away.
+        if owner.position.copy_number() != 0 || region.is_dungeon() || crate::game::fortress::catalog::at(region).is_some() {
             return Err(NO_VEHICLE_IN_DUNGEON);
         }
         if owner.keeper.as_ref().is_some_and(|keeper| keeper.target_trade) {
