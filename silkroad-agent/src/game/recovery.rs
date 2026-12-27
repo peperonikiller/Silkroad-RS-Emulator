@@ -15,6 +15,7 @@ use crate::comp::{GameEntity, Health, Mana};
 use crate::config::GameConfig;
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::{CharacterPersistenceResource, DbPool, Navmesh};
+use crate::game::spend_item::Spend;
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
 use crate::game::daylight::DaylightCycle;
@@ -273,6 +274,8 @@ mod gate_codes {
     pub(super) const NOT_ENOUGH_GOLD: u16 = 0x1C07;
     /// "Cannot use a riverside ferry. Too far from the dock."
     pub(super) const FERRY_TOO_FAR: u16 = 0x1C13;
+    /// "Either, wearing Job suit, missing Key of bloodline, or not met the require level."
+    pub(super) const ROC_GATE: u16 = 0x1C23;
     pub(super) const NO_JOB_SUIT: u16 = 0x1C2E;
     pub(super) const WRONG_JOB_SUIT: u16 = 0x1C2F;
 }
@@ -292,6 +295,10 @@ fn intercity(source: &str, destination: &str) -> bool {
     WorldData::city_gate(source) && WorldData::city_gate(destination)
 }
 
+fn holds(inventory: &PlayerInventory, item: u32) -> bool {
+    Spend::find(inventory, |reference| reference.common.ref_id == item).is_some()
+}
+
 struct Traveller {
     level: u8,
     /// The fare depends on it.
@@ -299,12 +306,16 @@ struct Traveller {
     gold: u64,
     suit: Option<JobType>,
     transport: bool,
+    /// The bag holds the key of this way, or it needs none.
+    key: bool,
 }
 
 /// Why this traveller cannot take an open way.
 fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Traveller) -> Option<u16> {
     if !link.fits_level(traveller.level) {
         Some(super::caves::LEVEL_TOO_LOW)
+    } else if !traveller.key || (link.forbids_suit() && traveller.suit.is_some()) {
+        Some(gate_codes::ROC_GATE)
     } else if needed.is_some() && traveller.suit.is_none() {
         Some(gate_codes::NO_JOB_SUIT)
     } else if needed.is_some() && traveller.suit != needed {
@@ -358,14 +369,15 @@ pub(crate) fn begin_gate_travel(
                 continue;
             }
         }
-        let traveller = Traveller {
+        let mut traveller = Traveller {
             level: level.current_level(),
             highest_level: level.max_level_reached(),
             gold: gold.amount(),
             suit: super::jobs::side_of(inventory),
             transport: keeper.is_some_and(super::companions::PetKeeper::has_cargo),
+            key: true,
         };
-        let route = || {
+        let mut route = || {
             let GateTravelTarget::City(destination_id) = request.input.target else {
                 return Err(gate_codes::NO_SUCH_WAY);
             };
@@ -399,6 +411,7 @@ pub(crate) fn begin_gate_travel(
                 .get(&link.target_id)
                 .filter(|_| settings.systems.jobs)
                 .and_then(|gate| suit_for(&gate.code));
+            traveller.key = link.key().is_none_or(|key| holds(inventory, key));
             match gate_refusal(link, needed, &traveller) {
                 Some(code) => Err(code),
                 None => Ok((destination, link.fare(traveller.highest_level))),
@@ -721,7 +734,7 @@ mod tests {
             }
         };
         let (gate, ferry) = (link(5000, &[(1, 90, 999), (2, 0, 0)]), link(500, &[]));
-        let traveller = |level, gold, transport| Traveller { level, highest_level: 110, gold, suit: None, transport };
+        let traveller = |level, gold, transport| Traveller { level, highest_level: 110, gold, suit: None, transport, key: true };
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 5000, false)), None);
         assert_eq!(gate_refusal(&gate, None, &traveller(89, 0, true)), Some(0x1C15));
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 0, true)), Some(0x1C10));
@@ -738,10 +751,24 @@ mod tests {
                 (Some(JobType::Hunter), (side != JobType::Hunter).then_some(0x1C2F)),
                 (Some(JobType::Thief), (side != JobType::Thief).then_some(0x1C2F)),
             ] {
-                let who = Traveller { level: 105, highest_level: 105, gold: 0, suit, transport: false };
+                let who = Traveller { level: 105, highest_level: 105, gold: 0, suit, transport: false, key: true };
                 assert_eq!(gate_refusal(&temple, suit_for(code), &who), answer);
             }
         }
+
+        let peak = link(0, &[(4, 24164, 0), (5, 24164, 0), (1, 80, 999), (6, 0, 0)]);
+        for (level, key, suit, answer) in [
+            (80, true, None, None),
+            (79, true, None, Some(0x1C15)),
+            (80, false, None, Some(0x1C23)),
+            (80, true, Some(JobType::Hunter), Some(0x1C23)),
+        ] {
+            let who = Traveller { level, highest_level: 110, gold: 0, suit, transport: false, key };
+            assert_eq!(gate_refusal(&peak, None, &who), answer);
+        }
+        use crate::game::spend_item::{bag, ticket};
+        assert!(holds(&bag(&[(20, ticket(24164, "ITEM_QNO_RM_MEETROC_6_01", 1))]), 24164));
+        assert!(!holds(&bag(&[(20, ticket(24165, "ITEM_ETC_OTHER", 1))]), 24164));
         for code in ["GATE_DESERT_MERCHANT_HUNTER_GATE", "GATE_DESERT_THIEF_GATE", "GATE_CH"] {
             assert_eq!(suit_for(code), None, "the way out and other gates ask for no suit");
         }

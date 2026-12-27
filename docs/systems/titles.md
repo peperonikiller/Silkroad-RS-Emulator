@@ -24,15 +24,18 @@ The spawn of a player carries the worn title as the last u32 before the two fina
 
 ## Which titles exist
 
-`reftitle.txt` in Media.pk2 has 288 titles. Only 14 of them are the reward of an achievement (`refachievementrewardtitle.txt`). The server reads the tables at the start. It grants a title when every active condition of its achievement counts the kills of one certain monster (kind 10), because it can check exactly that.
+`reftitle.txt` in Media.pk2 has 288 titles. Only 14 of them are the reward of an achievement (`refachievementrewardtitle.txt`). The server reads the tables at the start. It grants a title when it can check every active condition of its achievement. The kinds are those of the client texts `UIIT_STT_ACHIEVE_TYPE_*`: 10 kills of one certain monster, 17 battle arena wins, 21 consignments and 22 target trades.
 
 | Title | Achievement | From level | Condition |
 | --- | --- | --- | --- |
+| 2 | `NORMAL_INVESTMENT_TRADE_03` | 20 | 100 consignments settled |
+| 3 | `NORMAL_TARGET_TRADE_03` | 20 | 100 target trades delivered |
 | 5 | `UNIQUE_MOB_SNAKE_SLAYER` | 70 | monster 14839 once |
 | 6 | `UNIQUE_MOB_ROC_HUNTER` | 80 | monster 3877 once |
 | 7 | `UNIQUE_MOB_PHARAO_03` | 95 | five monsters, each once |
 | 8 | `UNIQUE_MOB_TEMPLE` | 95 | six monsters, each once |
 | 9, 10 | `UNIQUE_MOB_JUPITER_01`, `_02` | 105 | three monsters, each once |
+| 11 | `MATCH_BATTLE_ARENA_03` | 20 | 200 battle arena matches won |
 | 136, 137 | `REQ_BOSS_DUNGEON_01`, `_02` | 1 | five monsters, each once, or each ten times |
 
 A title can only be earned where its monsters appear in the world of this server.
@@ -42,14 +45,14 @@ Not granted:
 | Title | Condition in the data | Why |
 | --- | --- | --- |
 | 1 | 100,000,000 gold spent | The data does not say which payments count |
-| 2, 3 | 100 trades | Two kinds of trade that the server does not tell apart |
-| 11, 13 | 200 wins in the battle arena or the job arena | Contests are closed |
-| 12 | 50 wins in the fortress war | The same |
+| 12 | 50 wins in the fortress war | The war is not finished |
+| 13 | 200 wins in the Styria Clash | It does not exist here |
 | all others | none | No condition in the data |
 
 ## Rules
 
 - A kill counts for the player who struck the last blow, if that player has the level. Quests count kills the same way.
+- A consignment counts when it is settled and a target trade when it is delivered, both after they were stored. Every arena type counts, for each member of the winning side who did not leave.
 - Progress and title are stored in one transaction. The client hears of them after the commit.
 - Only an owned title is worn or linked. The database refuses a foreign one too. A wrong request gets no reply.
 - Everybody who sees the player gets the change. Later arrivals get it with the spawn.
@@ -76,7 +79,7 @@ Not granted:
 
 ## Owner decisions
 
-- Titles 1 to 3 and 11 to 13. Recommended: leave them out until the matching systems count these events.
+- Titles 1, 12 and 13. Recommended: leave them out until the matching systems count these events.
 - A command for staff that gives a title. Recommended: none for now.
 
 ## Migration

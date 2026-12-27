@@ -438,6 +438,11 @@ pub struct ReceiveExperience {
     pub new_level: Option<u32>,
     #[silkroad(when = "((unknown >> 4) & 0x0F) == 1")]
     pub level_up_param: Option<u32>,
+    /// The free stat points after the new level. The client looks at no flag here: it adds the
+    /// experience itself and reads this when the sum reaches the next level (00DDBA99, 00DDBADD).
+    /// The server sets the flag above for the same gains.
+    #[silkroad(when = "((unknown >> 4) & 0x0F) == 1")]
+    pub stat_points: Option<u16>,
 }
 
 pub trait CombatPacketRegistryExt {
@@ -558,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn receive_experience_level_up_writes_both_u32_fields() {
+    fn receive_experience_level_up_ends_with_the_stat_points() {
         let ctx = SerdeContext::default();
         let pkt = ReceiveExperience {
             exp_origin: 42,
@@ -568,17 +573,20 @@ mod tests {
             bonus_exp: None,
             new_level: Some(2),
             level_up_param: Some(0),
+            stat_points: Some(6),
         };
         let mut buf = BytesMut::new();
         pkt.write_to(&mut buf, &ctx).unwrap();
-        // 4 (origin) + 8 (exp) + 8 (sp) + 1 (flag) + 4 (new_level) + 4 (level_up_param) = 29 bytes
-        assert_eq!(buf.len(), 29);
-        assert_eq!(pkt.byte_size(), 29);
+        // 4 (origin) + 8 (exp) + 8 (sp) + 1 (flag) + 4 (new_level) + 4 (level_up_param) + 2 (stat_points) = 31 bytes
+        assert_eq!(buf.len(), 31);
+        assert_eq!(buf[29..], [6, 0]);
+        assert_eq!(pkt.byte_size(), 31);
 
         let mut slice = &buf[..];
         let decoded = ReceiveExperience::read_from(&mut slice, &ctx).unwrap();
         assert_eq!(decoded.exp_origin, 42);
         assert_eq!(decoded.new_level, Some(2));
         assert_eq!(decoded.level_up_param, Some(0));
+        assert_eq!(decoded.stat_points, Some(6));
     }
 }

@@ -534,3 +534,42 @@ fn a_join_request_shows_the_guild_unless_the_applicant_wears_a_job_outfit() {
         assert_eq!(told, [expected]);
     }
 }
+
+#[test]
+fn the_options_decide_who_shares() {
+    let mut game = game();
+    let (host, _) = game.union();
+    let everybody: Vec<_> = (0..4).map(|i| game.e(i)).collect();
+    let set = |game: &mut Game, options| {
+        game.app.world_mut().resource_mut::<Unions>().groups.values_mut().for_each(|union| union.options = options);
+        game.app.update();
+    };
+    let gets = |game: &mut Game, may: &[Entity]| {
+        game.app.world_mut().resource_mut::<Parties>().assign_shared_item(host, |member| may.contains(&member))
+    };
+    // Experience only. Quests still see the own party.
+    let parties = game.app.world().resource::<Parties>();
+    assert_eq!(parties.exp_pool(everybody[3]).unwrap(), everybody);
+    assert_eq!(parties.exp_share_members(everybody[3]).unwrap(), &everybody[2..]);
+    assert_eq!(gets(&mut game, &everybody[2..]), None);
+    // Items in turn.
+    set(&mut game, 2);
+    assert_eq!(game.app.world().resource::<Parties>().exp_pool(everybody[3]).unwrap(), &everybody[2..]);
+    for turn in [0, 1, 2, 3, 0] {
+        assert_eq!(gets(&mut game, &everybody), Some(everybody[turn]));
+    }
+    assert_eq!(gets(&mut game, &everybody[3..]), Some(everybody[3]), "the others are out of range or full");
+    // At random.
+    set(&mut game, 8);
+    let lucky: std::collections::HashSet<_> = (0..200).filter_map(|_| gets(&mut game, &everybody)).collect();
+    assert_eq!(lucky.len(), 4);
+    set(&mut game, 0);
+    assert_eq!(gets(&mut game, &everybody[2..]), None);
+    // Nothing is shared any more after the union has ended.
+    set(&mut game, 1 | 2);
+    game.send(2, UnionLeaveRequest);
+    game.app.update();
+    assert_eq!(game.unions(), 0);
+    assert_eq!(game.app.world().resource::<Parties>().exp_pool(everybody[0]).unwrap(), &everybody[..2]);
+    assert_eq!(gets(&mut game, &everybody[2..]), None);
+}

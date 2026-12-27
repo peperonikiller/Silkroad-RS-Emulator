@@ -3,7 +3,7 @@
 //! of these messages, so a message may only name members it already lists.
 use super::{reason, Parties, PartyPeer, Unions};
 use crate::chat::guild::Directory;
-use crate::game::party::PartyPeerItem;
+use crate::game::party::{PartyPeerItem, UnionShare};
 use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::party::PartyPosition;
@@ -227,7 +227,8 @@ pub(super) fn publish(
     if unions.groups.is_empty() && unions.watch.shown.is_empty() {
         return;
     }
-    let (unions, parties) = (&mut *unions, &*parties);
+    let (unions, shared) = (&mut *unions, parties.bypass_change_detection());
+    let parties = &*shared;
     let view = View { players: &players, guilds: &guilds };
     let Unions { groups, watch, .. } = unions;
     let now = time.elapsed();
@@ -290,6 +291,13 @@ pub(super) fn publish(
         false
     });
     watch.moves.retain(|entity, _| watch.shown.contains_key(entity));
+    shared.unions = groups
+        .iter()
+        .map(|(&id, union)| {
+            let parties = union.parties.iter().map(|listed| listed.party).collect();
+            (id, UnionShare { options: union.options, parties })
+        })
+        .collect();
 }
 
 /// For the own party this clears the whole list without looking anybody up.

@@ -63,11 +63,14 @@ The server checks each use: the player stands in the zone, is alive and has fini
 | `1C10` | Cannot teleport while utilizing a transport | The link has restriction kind 2 and a transport is out or stored goods wait |
 | `1C13` | Cannot use a riverside ferry. Too far from the dock | Too far from a ferry |
 | `1C15` | The level is too low | |
+| `1C23` | Either, wearing Job suit, missing Key of bloodline, or not met the require level | The gate to the peak of Mount Roc without its key or in a job suit. `1C24` has the same text |
 | `1C2E` | Not wearing a job suit | A temple gate without a suit |
 | `1C2F` | Has no right to move on | A temple gate with the suit of the other side |
 
 - **Transports.** Kind 2 stands on every gate of a town, a fortress and the temple, and on no ferry, airship or tunnel. The client says "Cannot teleport in the case of having already summoned a transport. (Can use a ferry)". So a ferry takes the transport along. That kind 2 means this rule is **inferred** from the pattern.
 - **Job suit.** `ENTER_LIMIT_CONDITION_JOB_CLOTHES_PUT_ON` is on for the temple. The guard at 171 says "Only Merchants/Hunters may enter", the one at 172 "Only Thieves may enter". The way out asks for no suit. With `jobs = false` nobody is asked. Scrolls and guild recalls into the temple do not check the suit. The limit on the balance of the two sides (70 percent, from 30 players on) is not built.
+
+- **Peak of Mount Roc.** The link from gate 160 to 162 is the only one with the kinds 4, 5 and 6: `4 24164`, `5 24164`, `1 80 999`, `6`. Item 24164 is the Key of Bloodline ("Key for the gate of Ruler"). The text of `1C23` (`00CD8548`) names the job suit, the key and the level, so kind 4 is the key and kind 6 forbids the suit (**inferred**). Everybody needs an own key. No text lets a party in with one key, and the way back is free. Kind 5 probably means that the key is used up. Nothing in the client says so, so the server leaves the key in the bag. The key is the reward of quest 96, which has no rule yet, so today only the staff can give one.
 
 ## Layouts
 

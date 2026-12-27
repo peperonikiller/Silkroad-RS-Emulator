@@ -11,6 +11,7 @@ use crate::game::companions::{is_trade_goods, PetKeeper};
 use crate::game::exchange::Exchanges;
 use crate::game::recovery::Recovery;
 use crate::game::target::MAX_TARGET_DISTANCE;
+use crate::game::titles::{catalog::Deed, Achieved};
 use crate::login::job_distribution::JobDistribution;
 use crate::login::names::check_new_name;
 use crate::persistence::{flush_inventory, BalanceWrite, HeldForReload, ProgressionWrites, VitalWrites};
@@ -109,6 +110,14 @@ pub(super) fn settle(
                 JobResponse::left()
             },
             (_, Write::Trade(trade)) => {
+                let deed = match trade {
+                    runs::Trade::Collect => Some(Deed::Consignment),
+                    runs::Trade::Deliver(_) => Some(Deed::TargetTrade),
+                    _ => None,
+                };
+                if let Some(deed) = deed {
+                    commands.write_message(Achieved { player: change.player, deed });
+                }
                 // A death can have reserved the sack for scattering while the
                 // database write was in flight. Never restore its contents here.
                 if trade.consumes() {

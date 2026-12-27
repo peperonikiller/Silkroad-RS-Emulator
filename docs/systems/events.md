@@ -18,6 +18,20 @@ This page lists the event systems. Each has its own page with the messages, rule
 
 The switch `events` has no effect.
 
+## Notices of 300C that are not sent
+
+The handler is `00D9E880` with the jump table `00DA2724`. These kinds announce something that this server does not have:
+
+| Kind | Client address | What it announces | Why it is not sent |
+| --- | --- | --- | --- |
+| `0C07` | `00D9FBDA` | Guild badge event of 2005, Blue Dragon to Turtle | No such event |
+| `0C0E`, `0C0F` | `00DA0198`, `00DA04A8` | Start and end of a period with more gold, items, experience, job or party experience, or giants (u8 1 to 6) | The rates are fixed in the configuration |
+| `0C14`, `0C15` | `00D9E91F`, `00D9EAF2` | Minutes until Roc fights, rages and flies away | Roc (3877) never appears |
+| `0C16` | `00D9EC03` | Any text by its key, used with the `UIIT_MSG_QUEST_ROC_*` texts | The same |
+| `0C1C` | `00DA1D16` | Any text by its key, in the chat (1) or as a banner (2) | No text is known to belong to it |
+| `0C1D` | `00DA1E99` | End of investments and start and end of the consignment of a whole profession, per town | Here each consignment belongs to one character and has its own 30 minutes |
+| `0C1E` | `00DA261A` | Minutes until Death Bone flies away | Death Bone never appears |
+
 ## Not built: Christmas socks
 
 A player would give Event So-Ok (`NPC_CH_EVENT_KISAENG1`) a red sock and get a gift. The owner has not decided whether this event comes back, so the server ignores the request and never sets its menu bit. The messages were read completely:

@@ -184,6 +184,17 @@ impl TeleportLink {
     pub fn forbids_transport(&self) -> bool {
         self.restrictions.iter().any(|(kind, ..)| *kind == 2)
     }
+
+    /// Restriction 4: the item that opens this way. Only the gate to the peak of Mount Roc has one.
+    pub fn key(&self) -> Option<u32> {
+        self.restrictions.iter().find(|(kind, ..)| *kind == 4).and_then(|(_, item, _)| u32::try_from(*item).ok())
+    }
+
+    /// Restriction 6. Inferred: only that gate has it, and its text (00CD8548) refuses the
+    /// missing key, the job suit and the level.
+    pub fn forbids_suit(&self) -> bool {
+        self.restrictions.iter().any(|(kind, ..)| *kind == 6)
+    }
 }
 
 impl FromStr for TeleportLink {
@@ -229,6 +240,10 @@ fn ordinary_travel_keeps_npc_ids_separate_from_gate_and_destination_ids() {
     assert!(!route.forbids_transport());
     route.restrictions[1] = (2, 0, 0);
     assert!(route.forbids_transport() && route.available(10, 110));
+    assert!(route.key().is_none() && !route.forbids_suit());
+    let peak: TeleportLink = "1\t160\t162\t0\t0\t0\t4\t24164\t0\t5\t24164\t0\t1\t80\t999\t6\t0\t0\t0\t0\t0\t91\t3".parse().unwrap();
+    assert_eq!((peak.key(), peak.forbids_suit(), peak.forbids_transport()), (Some(24164), true, false));
+    assert!(peak.fits_level(80) && !peak.fits_level(79));
     route.runtime_method = 2;
     assert!(!route.available(10, 110) && !route.in_service(110) && route.fits_level(10));
 }

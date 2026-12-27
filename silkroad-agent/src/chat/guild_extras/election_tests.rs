@@ -66,7 +66,7 @@ fn a_vote_runs_from_the_start_to_the_stored_result() {
     assert_eq!(app.world().resource::<Openings>().waiting.len(), 1);
     ask(&mut app, two, ElectionRequest { npc: MANAGER });
     assert_eq!(code(&received::<ElectionReply>(&two_peer)[0].result), NO_ELECTION, "one at a time");
-    opened(&mut app, one, Ok(vec![1, 2, 3]));
+    opened(&mut app, one, Ok(Roll::of(&[1, 2, 3])));
     let started = [ElectionChange::Started { key: 1, kind: MASTER_VOTE, remaining_ms: 600_000 }];
     assert_eq!(code(&received::<ElectionReply>(&one_peer)[0].result), 0);
     assert_eq!((changes(&two_peer), changes(&three_peer)), (started.to_vec(), started.to_vec()));
@@ -107,7 +107,7 @@ fn a_vote_runs_from_the_start_to_the_stored_result() {
     let minutes = [ElectionChange::Remaining { key: 1, remaining_ms: 540_000 }];
     assert_eq!((changes(&one_peer), changes(&three_peer)), (minutes.to_vec(), vec![]));
 
-    // Two of three is more than half. The result is told once it is stored.
+    // Both votes went to the same member. The result is told once it is stored.
     app.world_mut().resource_mut::<Time>().advance_by(DURATION);
     app.update();
     for peer in [&one_peer, &two_peer, &three_peer] {
@@ -132,12 +132,12 @@ fn a_vote_without_a_majority_or_a_winner_who_left_is_cancelled() {
     assert!(two_peer.sent().is_none());
     let cancelled = |key| ElectionChange::Ended { key, verdict: Verdict::Cancelled };
 
-    opened(&mut app, one, Ok(vec![1, 2, 3]));
+    opened(&mut app, one, Ok(Roll::of(&[1, 2, 3])));
     wait(&mut app, DURATION);
     assert_eq!(changes(&two_peer).last(), Some(&cancelled(1)));
 
     // The winner is not in the guild any more.
-    opened(&mut app, one, Ok(vec![1, 2, 3]));
+    opened(&mut app, one, Ok(Roll::of(&[1, 2, 3])));
     let mut queue = app.world_mut().resource_mut::<Queue>();
     queue.elections.get_mut(&9).unwrap().votes = [(1, 1), (2, 1)].into();
     wait(&mut app, DURATION);
@@ -151,7 +151,7 @@ fn an_open_storage_delays_a_decided_vote_but_never_cancels_it() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);
     let [(one, one_peer), (_two, two_peer), _three] = members(&mut app);
-    opened(&mut app, one, Ok(vec![1, 2, 3]));
+    opened(&mut app, one, Ok(Roll::of(&[1, 2, 3])));
     let mut queue = app.world_mut().resource_mut::<Queue>();
     queue.elections.get_mut(&9).unwrap().votes = [(1, 1), (2, 1)].into();
     wait(&mut app, DURATION);
@@ -210,21 +210,44 @@ fn a_client_with_another_roster_never_hears_of_the_vote() {
     let mut app = app(&runtime, true);
     let [(one, one_peer), (_two, two_peer), _three] = members(&mut app);
     // Member 4 joined, and no client knows that yet.
-    opened(&mut app, one, Ok(vec![1, 2, 3, 4]));
+    opened(&mut app, one, Ok(Roll::of(&[1, 2, 3, 4])));
     assert!(changes(&one_peer).is_empty() && changes(&two_peer).is_empty());
     ask(&mut app, one, BallotRequest { key: 1 });
     assert_eq!(received::<BallotReply>(&one_peer), [BallotReply::Failure { error: NO_VOTE }]);
 }
 
 #[test]
-fn more_than_half_of_all_members_decide() {
-    let mut election = Election::new(1, vec![5, 6, 7, 8], Duration::ZERO);
-    assert_eq!(election.winner(), None);
-    for voter in [5, 6] {
-        assert!(election.vote(voter, 2).is_some());
+fn sixty_percent_of_the_votes_decide() {
+    let mut election = Election::new(1, Roll::of(&[5, 6, 7, 8, 9]), Duration::ZERO);
+    assert_eq!(election.winner(), None, "nobody voted");
+    for (voter, to, winner) in [(5, 2, Some(7)), (6, 1, None), (7, 2, Some(7)), (8, 1, None), (9, 2, Some(7))] {
+        assert!(election.vote(voter, to).is_some());
+        assert_eq!(election.winner(), winner);
     }
-    assert_eq!(election.winner(), None, "two of four");
-    assert!(election.vote(9, 2).is_none(), "joined later");
-    election.vote(7, 2);
-    assert_eq!(election.winner(), Some(7));
+    assert!(election.vote(10, 2).is_none(), "joined later");
+}
+
+#[test]
+fn absent_members_have_no_say_and_a_returning_master_ends_the_vote() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let [(one, one_peer), (two, two_peer), (three, _)] = members(&mut app);
+    // 3 is the master and offline. 1 was away for too long and is back.
+    app.world_mut().entity_mut(three).despawn();
+    opened(&mut app, two, Ok(Roll { people: vec![1, 2, 3], seats: vec![2], voters: vec![2], master: Some(3) }));
+    assert_eq!(changes(&one_peer).len(), 1, "every client hears of the vote");
+    received::<ElectionReply>(&two_peer);
+    for (player, key) in [(two, 1), (one, 1)] {
+        ask(&mut app, player, BallotRequest { key });
+    }
+    let candidates = vec![Candidate { member: 2, votes: 0 }];
+    assert_eq!(received::<BallotReply>(&two_peer), [BallotReply::Success { key: 1, remaining_ms: 600_000, candidates }]);
+    assert_eq!(received::<BallotReply>(&one_peer), [BallotReply::Failure { error: NO_VOTE }]);
+    ask(&mut app, one, VoteRequest { npc: MANAGER, key: 1, candidate: 0 });
+    assert_eq!(code(&received::<VoteReply>(&one_peer)[0].result), NO_VOTE);
+
+    let _master = master(&mut app, 3, 9, 0.0);
+    app.update();
+    assert_eq!(changes(&two_peer).last(), Some(&ElectionChange::Ended { key: 1, verdict: Verdict::Cancelled }));
+    assert!(app.world().resource::<Queue>().elections.is_empty());
 }
