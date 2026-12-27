@@ -38,6 +38,7 @@ pub(crate) struct ChestSavedItem {
     pub(crate) upgrade_level: u8,
     pub(crate) variance: Option<u64>,
     pub(crate) amount: u16,
+    pub(crate) pet_state: Option<silkroad_protocol::inventory::PetScrollState>,
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +134,7 @@ pub(super) async fn load_cells(
                 upgrade_level: u8::try_from(upgrade_level).unwrap_or(0),
                 variance: variance.map(|v| v as u64),
                 amount: u16::try_from(amount).unwrap_or(1).max(1),
+                pet_state: None,
             })
         })
         .collect())
@@ -278,6 +280,7 @@ pub(crate) struct AccountChest {
     capacity: u8,
     gold: u64,
     items: BTreeMap<u8, Item>,
+    pub(super) pets: BTreeMap<u64, silkroad_protocol::inventory::PetScrollState>,
     open_npc: Option<Entity>,
     client_loaded: bool,
     client_dirty: bool,
@@ -289,6 +292,7 @@ impl Default for AccountChest {
             capacity: DEFAULT_CHEST_CAPACITY,
             gold: 0,
             items: BTreeMap::new(),
+            pets: BTreeMap::new(),
             open_npc: None,
             client_loaded: false,
             client_dirty: false,
@@ -344,6 +348,7 @@ impl AccountChest {
             capacity: loaded.capacity,
             gold: loaded.gold,
             items,
+            pets: loaded.items.iter().filter_map(|row| Some((row.variance?, row.pet_state.clone()?))).collect(),
             open_npc: None,
             client_loaded: false,
             client_dirty: false,
@@ -635,8 +640,7 @@ impl AccountChest {
         // Runes in the quest item family. They are ordinary rewards here.
         let reward = matches!(item.reference.common.ref_id, 38362 | 35141 | 36249 | 40583);
         if (crate::game::quest::is_quest_item(item) && !reward)
-            || crate::game::companions::is_used_scroll(item)
-            // They exist only in a transport.
+            // Trade goods exist only in a transport.
             || crate::game::companions::is_trade_goods(item.reference)
         {
             return Err(InventoryOperationError::InvalidStorageItem);
@@ -817,7 +821,13 @@ impl AccountChest {
         let items = self
             .items
             .iter()
-            .map(|(&slot, item)| InventoryItemData::new(slot, super::devil::rent(item), build_item_content_data(item)))
+            .map(|(&slot, item)| {
+                let mut data = build_item_content_data(item);
+                if crate::game::companions::is_used_scroll(item) {
+                    data.pet_state = item.variance.and_then(|id| self.pets.get(&id).cloned()).or(data.pet_state);
+                }
+                InventoryItemData::new(slot, super::devil::rent(item), data)
+            })
             .collect();
         StorageDataPayload {
             capacity: self.capacity,
