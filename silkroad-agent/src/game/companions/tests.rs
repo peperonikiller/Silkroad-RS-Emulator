@@ -710,7 +710,30 @@ fn traveling_pets_refresh_before_a_distant_follow_correction() {
 }
 
 #[test]
-fn pickup_and_attack_pets_reappear_at_the_owner_from_exactly_one_hundred_meters() {
+fn blocked_follow_does_not_walk_through_a_wall_or_postpone_recall() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    game.use_scroll(owner);
+    let old = game.shown(owner).unwrap();
+    sent(&peer);
+    game.app.insert_resource(crate::ext::Navmesh::walled_for_test(place(1000.).location().region(), Some(1150.)));
+    for x in [1350., 1699.] {
+        game.app.world_mut().entity_mut(owner).insert(place(x));
+        game.app.update();
+        let pet = &game.app.world().resource::<Companions>().0[&(owner, Kind::Pickup)];
+        assert!(pet.destination.is_none());
+        assert_eq!(pet.position.distance_to(&place(1000.)), 0.);
+        assert_eq!(pet.object.unique_id, old);
+    }
+    game.app.world_mut().entity_mut(owner).insert(place(1700.));
+    game.app.update();
+    let pet = &game.app.world().resource::<Companions>().0[&(owner, Kind::Pickup)];
+    assert_ne!(pet.object.unique_id, old);
+    assert_eq!(pet.position.distance_to(&place(1700.)), 0.);
+}
+
+#[test]
+fn pickup_and_attack_pets_reappear_at_the_owner_from_exactly_seventy_meters() {
     use super::combat_tests::{wolf, wolf_scroll, WOLF};
     let mut game = Game::new();
     let (owner, peer) = game.join(1, &[(17, scroll()), (18, wolf_scroll())]);
@@ -724,7 +747,7 @@ fn pickup_and_attack_pets_reappear_at_the_owner_from_exactly_one_hundred_meters(
     sent(&peer);
     sent(&observer);
 
-    for distance in [999.0, 1000.0, 1250.0] {
+    for distance in [699.0, 700.0, 1000.0, 1250.0] {
         let mut pets = game.app.world_mut().resource_mut::<Companions>();
         let old = [Kind::Pickup, Kind::Attack].map(|kind| {
             let pet = pets.get_mut(owner, kind).unwrap();
@@ -738,7 +761,7 @@ fn pickup_and_attack_pets_reappear_at_the_owner_from_exactly_one_hundred_meters(
         for (kind, id) in old {
             let pet = &game.app.world().resource::<Companions>().0[&(owner, kind)];
             let current = pet.object.unique_id;
-            if distance < 1000.0 {
+            if distance < 700.0 {
                 assert_eq!(current, id);
                 assert!(pet.position.distance_to(&place(1000.0)) > 0.0);
                 continue;

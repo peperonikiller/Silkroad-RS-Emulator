@@ -231,9 +231,9 @@ With `pet_extras` on, these are added:
 | Longest time a pet can have | 365 days |
 | Name | 1 to 12 ASCII letters and digits |
 | Follow distance | Starts at 50 units and stops at 20 |
-| Left behind | At 1,000 units (100 m) or more, pickup pets, attack pets and unmounted Fellows reappear at the owner. Trade transports keep their separate tether |
+| Left behind | At 700 units (70 m) or more in Follow mode, pickup pets, attack pets and unmounted Fellows reappear at the owner. The 1,000-unit safety limit remains during combat. Trade transports keep their separate tether |
 | Pickup | The drop is within 500 units of the pet and the owner. 500 is the client's own search range. The pet gives up after 10 seconds |
-| Path | A straight line. Pets do not avoid walls |
+| Path | Outdoor followers and pickup pets check the straight leg against the navigation mesh. They wait and retry blocked legs. They can still recall while blocked. Long trips refresh idle followers when the owner travels beyond the tiles adjacent to their spawn tile |
 | Party share of an item to its owner | Into the pet's bag |
 | Lifetime of a transport | None. The scroll data says 4320 minutes, and no message tells the client about it |
 | Distance in a goods trade | The transport within 200 units of its owner |

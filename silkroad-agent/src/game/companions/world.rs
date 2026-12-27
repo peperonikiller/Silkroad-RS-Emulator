@@ -42,8 +42,9 @@ pub(super) const FOLLOW_FROM: f32 = 50.0;
 const FOLLOW_TO: f32 = 20.0;
 const RETARGET: f32 = 30.0;
 pub(super) const LOST: f32 = 700.0;
-/// Owner recall is independent of the shorter combat and XP range. Ten units per meter.
-const RECALL_DISTANCE: f32 = 1000.0;
+/// Ten world units per metre. Keep the combat and XP checks independent.
+const FOLLOW_RECALL: f32 = 700.0;
+const COMBAT_RECALL: f32 = 1000.0;
 /// Local choice: a drop that cannot be reached in this time is given up.
 const PICKUP_TIME: Duration = Duration::from_secs(10);
 
@@ -72,6 +73,7 @@ pub(super) struct Active {
     pub position: Position,
     /// Outdoor tile where the current client model was created.
     pub spawn_region: silkroad_definitions::Region,
+    blocked_until: Duration,
     pub destination: Option<GlobalPosition>,
     pub speed: Agent,
     pub job: Option<Job>,
@@ -263,6 +265,7 @@ impl Companions {
             object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
             position,
             spawn_region: position.location().region(),
+            blocked_until: Duration::ZERO,
             destination: None,
             speed: Agent::from_character_data(pet.model),
             job: None,
@@ -371,6 +374,7 @@ pub(super) struct Collector {
 
 pub(super) fn advance(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
+    nav: Option<Res<crate::ext::Navmesh>>,
     mut companions: ResMut<Companions>,
     #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     mut players: Query<Collector, Without<Recovery>>,
@@ -450,8 +454,8 @@ pub(super) fn advance(
         // Check both ends of a step. A returning pet may already be at the limit,
         // and a pet chasing an old target can cross it during this tick.
         let beyond_limit = |pet: &Active| {
-            pet.kind != Kind::Transport
-                && pet.position.distance_to(&owner_position) >= RECALL_DISTANCE * RECALL_DISTANCE
+            let leash = if pet.fight.prey.is_some() { COMBAT_RECALL } else { FOLLOW_RECALL };
+            pet.kind != Kind::Transport && pet.position.distance_to(&owner_position) >= leash * leash
         };
         if !beyond_limit(active) {
             active.step(time.delta_secs());
@@ -462,7 +466,7 @@ pub(super) fn advance(
         // another follow command beyond the adjacent outdoor tiles.
         let here = owner_position.location().region();
         let origin = active.spawn_region;
-        let refresh = matches!(active.kind, Kind::Pickup | Kind::Attack)
+        let refresh = matches!(active.kind, Kind::Pickup | Kind::Attack | Kind::Fellow)
             && !origin.is_dungeon() && !here.is_dungeon()
             && (here.x().abs_diff(origin.x()) > 1 || here.y().abs_diff(origin.y()) > 1)
             && active.job.is_none() && active.fight.prey.is_none()
@@ -516,7 +520,22 @@ pub(super) fn advance(
         } else if active.fight.prey.is_none() && !active.body.rooted() {
             target = active.follow(&owner_position);
         }
-        if let Some(target) = target {
+        if let Some(mut target) = target {
+            // A straight line through a wall leaves the client model behind
+            // while the server thinks it is beside the owner. Keep the last
+            // reachable leg and retry until the way opens or the leash trips.
+            if active.kind != Kind::Transport && !active.position.location().region().is_dungeon() {
+                if let Some(nav) = nav.as_deref() {
+                    if time.elapsed() < active.blocked_until {
+                        continue;
+                    }
+                    let Some(y) = nav.raider_walk(active.position.position(), target.to_location(), |_| true) else {
+                        active.blocked_until = time.elapsed() + Duration::from_millis(250);
+                        continue;
+                    };
+                    target = target.to_location().with_y(y);
+                }
+            }
             let message = active.head_to(target);
             for client in active.viewers.iter().filter_map(|&viewer| viewers.get(viewer).ok()) {
                 client.send(message.clone());

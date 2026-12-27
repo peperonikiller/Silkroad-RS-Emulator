@@ -231,6 +231,24 @@ impl Companions {
 }
 
 #[test]
+fn a_following_fellow_returns_at_seventy_meters() {
+    let mut game = kennel();
+    let pet = fellow(DINO, 5, dino(), 30);
+    let (owner, _peer) = game.master(vec![pet], &[(17, scroll_of(DINO))], place(1000.));
+    let uid = game.call(owner);
+    game.app.world_mut().entity_mut(owner).insert(place(1699.));
+    game.app.update();
+    assert_eq!(game.out(owner), Some(uid));
+    game.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Fellow).unwrap().position = place(1000.);
+    game.app.world_mut().entity_mut(owner).insert(place(1700.));
+    game.app.update();
+    let new = game.out(owner).unwrap();
+    assert_ne!(new, uid);
+    let pos = game.app.world().resource::<Companions>().position(owner, new).unwrap();
+    assert_eq!(pos.distance_to(&place(1700.)), 0.);
+}
+
+#[test]
 fn a_fellow_pet_is_shown_to_two_players_and_rests_after_it() {
     let mut game = kennel();
     let mut pet = fellow(DINO, 5, dino(), 30);
