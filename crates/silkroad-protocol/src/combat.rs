@@ -297,6 +297,22 @@ pub enum PerformActionError {
     /// "Can only be used within music play area" (client 00CDD5A0, code 0x3032).
     #[silkroad(value = 0x32)]
     NoMusic,
+    /// "Cannot use the selected skill while transformed" (UIIT_STT_EU_BAN_TRANS_SKILL, code 0x3030).
+    #[silkroad(value = 0x30)]
+    Transformed,
+    /// The same "in the berserk state" (UIIT_STT_EU_BAN_HAWN_TRANS).
+    #[silkroad(value = 0x31)]
+    Berserk,
+    /// "This skill can only be used on general monsters".
+    #[silkroad(value = 0x33)]
+    OnlyGeneralMonsters,
+    /// "The level of the target is too high".
+    #[silkroad(value = 0x35)]
+    TargetLevel,
+    /// "Cannot be used when you or the opponent is under job or free battle or
+    /// murderer state" (UIIT_SKILL_USE_FAIL_DUPLICATE).
+    #[silkroad(value = 0x39)]
+    Conflict,
     /// Only the structures of the defenders can be attacked, for a defender (code 0x303f).
     #[silkroad(value = 0x3F)]
     OwnStructure,
@@ -309,6 +325,9 @@ pub enum PerformActionError {
     /// The seal of the heart is not broken yet (code 0x3046).
     #[silkroad(value = 0x46)]
     SealHolds,
+    /// "Cannot be used in the current situation".
+    #[silkroad(value = 0x49)]
+    NotNow,
     /// "It can be used only while a player plays music" (code 0x3057).
     #[silkroad(value = 0x57)]
     NoOwnMusic,

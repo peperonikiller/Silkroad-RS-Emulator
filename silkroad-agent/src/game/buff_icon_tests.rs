@@ -263,10 +263,8 @@ fn a_song_of_somebody_else_reaches_an_arriving_viewer_once() {
     }, &[OLD, 1]);
 }
 
-/// `load_finished` lists every own buff, also one that began while the world was
-/// loading or in this very frame.
-#[test]
-fn a_loading_player_hears_of_each_own_buff_once() {
+/// Somebody whose world is loading, with everything that `load_finished` asks for.
+fn loading() -> (App, Entity, DetachedPeer) {
     let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
     let pool = {
         let _guard = runtime.enter();
@@ -291,6 +289,42 @@ fn a_loading_player_hears_of_each_own_buff_once() {
         (StatPoints::new(silkroad_game_base::Stats::default(), 0), MasteryKnowledge::new(&[])),
     ));
     app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
+    (app, player, peer)
+}
+
+/// The special resurrection asks for HP and MP when it ends, so signing out must not end it.
+#[test]
+fn a_buff_with_a_price_at_its_end_comes_back_after_signing_out() {
+    use crate::event::ClientDisconnectedEvent;
+    use crate::game::revival::{keep, Kept};
+    let (mut app, player, peer) = loading();
+    app.init_resource::<Kept>()
+        .insert_resource(crate::ext::ActionIdCounter::default())
+        .add_message::<ClientDisconnectedEvent>()
+        .add_systems(Last, keep);
+    let mut priced = skill_buff(7006, 6);
+    priced.mods.end_loss_pct = (40, 40);
+    let mut status = app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap();
+    status.buffs.extend([priced, skill_buff(7007, 7)]);
+    app.world_mut().write_message(ClientDisconnectedEvent(player));
+    app.update();
+    // The same character signs in again 20 seconds later, with a new body.
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.clear();
+    app.world_mut().resource_mut::<Time<Real>>().advance_by(Duration::from_secs(20));
+    seen(&peer);
+    app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
+    app.update();
+    let status = app.world().get::<ActiveStatusEffects>(player).unwrap();
+    let [back] = &status.buffs[..] else { panic!("only the buff with a price returns: {:?}", status.buffs) };
+    assert_eq!((back.skill_id, back.mods.end_loss_pct, back.remaining_ms), (7006, (40, 40), 40_000));
+    assert_eq!(seen(&peer), [Seen::Start(back.token)]);
+}
+
+/// `load_finished` lists every own buff, also one that began while the world was
+/// loading or in this very frame.
+#[test]
+fn a_loading_player_hears_of_each_own_buff_once() {
+    let (mut app, player, peer) = loading();
     cast(&mut app, player, 7002, 5);
     app.update();
     assert_eq!(seen(&peer), []);
@@ -344,4 +378,29 @@ fn an_arriving_viewer_sees_the_states_of_players_and_monsters() {
         assert_eq!(expected != 0, afflicted);
         assert_eq!(states, if afflicted { vec![(BEARER, expected)] } else { vec![] });
     }
+}
+
+/// A viewer who arrives while a player looks like a monster sees the monster,
+/// and one who arrives after the end sees the player.
+#[test]
+fn an_arriving_viewer_sees_the_look_as_long_as_its_buff_runs() {
+    let looks = |peer: &DetachedPeer| std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| packet.as_packet::<GroupEntitySpawnData>().cloned())
+        .flat_map(|group| group.content)
+        .filter_map(|entry| match entry {
+            GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::Character { look, name, .. } } => Some((look.map(|look| look.model), name)),
+            _ => None,
+        }).collect::<Vec<_>>();
+    let mut app = field();
+    let (bearer, _own) = join(&mut app, BEARER, 1000.0);
+    app.world_mut().get_mut::<ActiveStatusEffects>(bearer).unwrap().buffs.push(skill_buff(OLD, 1));
+    app.world_mut().entity_mut(bearer).insert(crate::game::disguise::Disguise::for_test(OLD, 1933));
+    let (_viewer, peer) = join(&mut app, 5002, 1010.0);
+    app.update();
+    assert_eq!(looks(&peer), [(Some(1933), "Somebody".to_string())]);
+    end(&mut app, bearer, OLD);
+    let (_late, peer) = join(&mut app, 5003, 1010.0);
+    app.update();
+    assert!(looks(&peer).contains(&(None, "Somebody".to_string())));
+    assert!(looks(&peer).iter().all(|(look, _)| look.is_none()));
 }

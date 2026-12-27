@@ -15,7 +15,7 @@ use crate::game::free_pvp::{may_attack, may_besiege, Kinds};
 use crate::world::monster_data::is_town;
 use crate::ext::{ActionIdCounter, DbPool};
 use crate::game::inventory::clear_persisted_speed_drug;
-use crate::game::{ground, hostility, stealth};
+use crate::game::{disguise, ground, hostility, stealth, trace};
 use crate::game::status::{build_skill_buff, is_buff_or_imbue_skill, is_timed_curse, extract_skill_debuffs, roll_states};
 use crate::input::PlayerInputEvent;
 use crate::sync::{SynchronizationCollector, Update};
@@ -59,7 +59,7 @@ pub(crate) struct PendingBuff {
     due: Duration,
     effect: Support,
 }
-enum Support { Players(support::Cast), Revive(super::revival::Cast), Curse(Curse) }
+enum Support { Players(support::Cast), Revive(super::revival::Cast), Curse(Curse), Harvest(EntityReference, &'static RefSkillData) }
 
 /// A skill without damage on its way to an enemy. The state lands with the
 /// release, as the damage of an attack does.
@@ -215,6 +215,21 @@ fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, more: f32, f
     }
 }
 
+/// Skills on a player and on a corpse. The two transformation families have no
+/// range of their own. They reach as far as the weapon that they need.
+fn support_reach(skill: &RefSkillData, bag: &crate::comp::inventory::PlayerInventory) -> f32 {
+    match skill.range {
+        0 if disguise::copies(skill) || disguise::harvests(skill) =>
+            AttackSkill::get_range_for_attack(skill, bag.weapon().map(|item| item.reference)) + 20.0,
+        range => range.into(),
+    }
+}
+
+fn in_reach(skill: &RefSkillData, bag: &crate::comp::inventory::PlayerInventory, positions: &Query<&mut Position>, from: Entity, to: Entity) -> bool {
+    positions.get(from).ok().zip(positions.get(to).ok())
+        .is_some_and(|(from, to)| from.distance_to(to) <= support_reach(skill, bag).powi(2))
+}
+
 /// A pure debuff draws aggro like an attack that dealt no damage. The empty
 /// secondary event adds threat without a second cast packet or an EXP share.
 pub(super) fn debuff_threat(source: EntityReference, target: EntityReference, skill: &'static RefSkillData, instance: u32)
@@ -322,9 +337,10 @@ pub(crate) fn handle_action(
     weapons: Query<&crate::comp::inventory::PlayerInventory>,
     mut pending: Local<Vec<PendingBuff>>,
     // Both look at the pets of a player: one changes them, the other asks for cargo.
-    (knowledge, mut pets): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>),
+    (knowledge, mut pets, models, mut looks): (Query<&crate::comp::skill::SkillBook>, ParamSet<(super::companions::Summons, stealth::Obstacles)>,
+        disguise::Models, MessageWriter<disguise::Finished>),
     targets: (Res<EntityLookup>, Kinds, MessageWriter<DamageReceiveEvent>),
-    (sight, mut marks, mut strikes, mut plants): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>, MessageWriter<ground::Plant>),
+    (sight, mut marks, mut strikes, mut plants, mut traces): (stealth::Sight, MessageWriter<stealth::MarkAround>, MessageWriter<hostility::Strike>, MessageWriter<ground::Plant>, MessageWriter<trace::Put>),
     collector: Res<SynchronizationCollector>,
     action_ids: Res<ActionIdCounter>,
     (tasks, pool, mut writes): (Res<TaskCreator>, Res<DbPool>, ResMut<ProgressionWrites>),
@@ -340,12 +356,13 @@ pub(crate) fn handle_action(
             return false;
         };
         if actor.unique_id != cast.source { return false; }
-        let interrupted = hp.is_dead() || status.is_action_blocked()
+        let interrupted = hp.is_dead() || status.is_action_blocked() || disguise::is_monster(status)
             || matches!(cast.effect, Support::Curse(_)) && (moving.contains(cast.actor) || away.contains(cast.actor));
         if !interrupted && time.elapsed() < cast.due { return true; }
         let targets=match &cast.effect {
             Support::Players(c) if !interrupted && sight.can_see(cast.actor, c.main) && (!super::devil::spirit_skill(c.skill)
-                || weapons.get(cast.actor).is_ok_and(|bag| super::devil::grants(bag, c.skill.ref_id))) => c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok(),
+                || weapons.get(cast.actor).is_ok_and(|bag| super::devil::grants(bag, c.skill.ref_id))) => c.resolve(cast.actor,&actors,&positions,&parties,&navmesh).ok()
+                .filter(|_| !disguise::copies(c.skill) || actors.get(c.main).is_ok_and(|row| models.copy_refusal(c.skill, cast.actor, (c.main, row.7)).is_none())),
             _=>None,
         };
         // An ally may leave the party, accept a different resurrection or
@@ -355,6 +372,8 @@ pub(crate) fn handle_action(
             Support::Players(_) => targets.is_none(),
             Support::Revive(c) => !c.recipients.iter().any(|&target|
                 revival.valid(cast.actor, target, c, &positions, &navmesh)),
+            Support::Harvest(corpse, skill) => !weapons.get(cast.actor).is_ok_and(|bag| models.harvest_refusal(skill, *corpse).is_none()
+                && in_reach(skill, bag, &positions, cast.actor, corpse.0)),
             Support::Curse(c) => away.contains(c.target.0) || !sight.can_see(c.caster.0, c.target.0)
                 || !c.may_land(&actors, &kinds, &positions, weapons.get(cast.actor).ok()),
         };
@@ -362,13 +381,22 @@ pub(crate) fn handle_action(
         let release = if interrupted {
             SkillRelease::Failure { error: 0, instance }
         } else {
-            SkillRelease::Success { instance, target: match &cast.effect {Support::Revive(c)=>c.target,Support::Players(c)=>c.target,Support::Curse(c)=>c.target.1.unique_id}, kind: ActionType::None }
+            SkillRelease::Success { instance, target: match &cast.effect {Support::Revive(c)=>c.target,Support::Players(c)=>c.target,Support::Curse(c)=>c.target.1.unique_id,Support::Harvest(corpse, _)=>corpse.1.unique_id}, kind: ActionType::None }
         };
         collector.send_update(Update::update_all(cast.actor, release));
         if !interrupted {
             match &cast.effect {
                 Support::Players(c) if stealth::SightEffect::is_mark(c.skill) => {
                     marks.write(stealth::MarkAround { caster: cast.actor, skill: c.skill });
+                },
+                Support::Players(c) if trace::marks(c.skill) => {
+                    traces.write(trace::Put { caster: cast.actor, target: c.main, skill: c.skill });
+                },
+                Support::Players(c) if disguise::copies(c.skill) => {
+                    looks.write(disguise::Finished::Copy { caster: cast.actor, target: c.main, skill: c.skill });
+                },
+                Support::Harvest(corpse, skill) => {
+                    looks.write(disguise::Finished::Harvest { caster: cast.actor, corpse: *corpse, skill });
                 },
                 Support::Players(c) if ground::lies(c.skill) => {
                     if let Ok(identity) = actors.get(cast.actor).map(|row| *row.1) {
@@ -487,6 +515,12 @@ pub(crate) fn handle_action(
                 continue;
             }
 
+            if let Ok((Some(client), _, _, _, _, _, _, status, ..)) = actors.get(event.player) {
+                if let Some(error) = disguise::skill_refusal(status, skill) {
+                    client.reject_action(error);
+                    continue;
+                }
+            }
             if let Ok((Some(client),_,_,_,Some(player),..))=actors.get(event.player) {
                 if player.timers.blocked(skill.group,time.elapsed()){
                     client.reject_action(PerformActionError::Cooldown);
@@ -560,7 +594,23 @@ pub(crate) fn handle_action(
                     SkillParam::Extension{tag,values} if tag=="tel2" => values.get(1).and_then(|v|u16::try_from(*v).ok()),
                     _ => None,
                 });
-                if blink.is_none() && revive.is_none(){
+                let mut harvest = None;
+                if disguise::harvests(skill) {
+                    let Ok((Some(client), ..)) = actors.get(event.player) else { continue };
+                    let ActionTarget::Entity(uid) = target else { client.reject_action(PerformActionError::InvalidTarget); continue };
+                    let corpse = find(*uid).and_then(|entity| Some(EntityReference(entity, *actors.get(entity).ok()?.1)));
+                    let refusal = match (corpse, weapons.get(event.player)) {
+                        (Some(corpse), Ok(bag)) => models.harvest_refusal(skill, corpse).or_else(|| disguise::no_room(bag))
+                            .or((!in_reach(skill, bag, &positions, event.player, corpse.0)).then_some(PerformActionError::InvalidDistance)),
+                        _ => Some(PerformActionError::InvalidTarget),
+                    };
+                    if let Some(error) = refusal {
+                        client.reject_action(error);
+                        continue;
+                    }
+                    harvest = corpse;
+                }
+                if blink.is_none() && revive.is_none() && harvest.is_none() {
                     use silkroad_data::skilldata::TargetOption as T;
                     let Ok((Some(client),actor,..))=actors.get(event.player) else{continue};
                     let uid=match target{ ActionTarget::Entity(id) if *id!=0=>*id,_=>actor.unique_id };
@@ -576,7 +626,14 @@ pub(crate) fn handle_action(
                         && kinds.get(main).is_ok_and(|(player,..)|player)
                         && may_attack(event.player,main,&kinds,&positions);
                     if !opponent && actors.get(main).is_ok_and(|row|row.4.is_some()){
-                        let cast=support::Cast{skill,target:uid,main};
+                        if disguise::copies(skill) {
+                            if let Some(error) = actors.get(main).ok().and_then(|row| models.copy_refusal(skill, event.player, (main, row.7))) {
+                                client.reject_action(error);
+                                continue;
+                            }
+                        }
+                        let reach = weapons.get(event.player).map_or(0.0, |bag| support_reach(skill, bag));
+                        let cast=support::Cast{skill,target:uid,main,reach};
                         match cast.resolve(event.player,&actors,&positions,&parties,&navmesh){
                             Ok(recipients)=>friendly=Some((cast,recipients)),
                             Err(err)=>{client.reject_action(err);continue}
@@ -672,6 +729,7 @@ pub(crate) fn handle_action(
                         mana.spend(price);
                     }
                     super::toggles::used_another_skill(event.player, &mut status, &collector);
+                    disguise::used_a_skill(event.player, &mut status, &collector);
                     if skill.consumed_hp > 0 {
                         health.reduce(skill.consumed_hp);
                     }
@@ -709,7 +767,7 @@ pub(crate) fn handle_action(
                     id => id,
                 };
 
-                let curse = if friendly.is_none() && revive.is_none() && blink.is_none() {
+                let curse = if friendly.is_none() && revive.is_none() && blink.is_none() && harvest.is_none() {
                     find(resolved_target_uid)
                         .and_then(|e| actors.get(e).ok().map(|row| EntityReference(e, *row.1)))
                         .map(|target| Curse { skill, caster: EntityReference(event.player, caster), target })
@@ -738,6 +796,11 @@ pub(crate) fn handle_action(
                             effect:Support::Revive(cast),due:time.elapsed()+Duration::from_millis(delay.into())});
                         continue;
                     }
+                    if let Some(corpse) = harvest {
+                        pending.push(PendingBuff { actor: event.player, source: caster_uid, instance,
+                            effect: Support::Harvest(corpse, skill), due: time.elapsed() + Duration::from_millis(delay.into()) });
+                        continue;
+                    }
                     if let Some((cast,recipients))=friendly {
                         if delay>0 {
                             pending.push(PendingBuff{actor:event.player,source:caster_uid,instance,
@@ -746,6 +809,10 @@ pub(crate) fn handle_action(
                         }
                         if stealth::SightEffect::is_mark(skill) {
                             marks.write(stealth::MarkAround { caster: event.player, skill });
+                        } else if trace::marks(skill) {
+                            traces.write(trace::Put { caster: event.player, target: cast.main, skill });
+                        } else if disguise::copies(skill) {
+                            looks.write(disguise::Finished::Copy { caster: event.player, target: cast.main, skill });
                         } else if ground::lies(skill) {
                             plants.write(ground::Plant { planter: EntityReference(event.player, caster), skill });
                         } else if hostility::strikes_around(skill) {
@@ -772,7 +839,7 @@ pub(crate) fn handle_action(
             }
         }
 
-        let Ok((Some(client), _, Some(mut mind), _, player, health, _, mut status, mut buffs, _)) =
+        let Ok((Some(client), _, Some(mut mind), _, player, mut health, mut mana, mut status, mut buffs, _)) =
             actors.get_mut(event.player)
         else {
             continue;
@@ -858,6 +925,8 @@ pub(crate) fn handle_action(
                     }.filter(|&token| status.buffs.iter()
                         .any(|buff| buff.token == token && buff.skill_id == *ref_id && buff.origin.link.is_some()));
                     if let Some(removed) = status.cancel_buff(named.unwrap_or(*ref_id)) {
+                        // Otherwise a click would spare the price that running out has.
+                        removed.pay_end(&mut health, mana.as_deref_mut());
                         collector.send_update(Update::update_all(
                             event.player,
                             SingleBuffRemoved {

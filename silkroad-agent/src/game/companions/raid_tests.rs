@@ -936,7 +936,10 @@ fn boarding_a_loaded_cart_keeps_one_world_id_and_one_bag() {
     game.app.world_mut().entity_mut(owner).insert(place(1110.0));
     game.send(owner, board());
     assert!(!game.app.world().resource::<Rides>().mounted(owner));
-    game.app.world_mut().entity_mut(owner).insert(place(1000.0));
+    game.app.world_mut().entity_mut(owner).insert((place(1000.0), crate::game::disguise::monster_for_test()));
+    game.send(owner, board());
+    assert!(!game.app.world().resource::<Rides>().mounted(owner), "a monster does not ride");
+    game.app.world_mut().entity_mut(owner).insert(ActiveStatusEffects::default());
     game.send(owner, board());
     game.send(owner, board());
     assert!(game.app.world().resource::<Rides>().has_vehicle(owner, vehicle));

@@ -647,6 +647,16 @@ pub(crate) fn is_pet_scroll_ref(id: u32) -> bool {
         )
 }
 
+/// A Death Essence (type 3.2.2) names its monster.
+pub(crate) fn is_essence_ref(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectSummon;
+    cfg!(feature = "v657")
+        && matches!(
+            REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+            Some(ObjectType::Item(ObjectItem::Summon(ObjectSummon::Transfer)))
+        )
+}
+
 /// Trade goods (type 3.3.8) carry the name of their owner after the count.
 pub(crate) fn is_trade_goods_ref(id: u32) -> bool {
     use silkroad_definitions::type_id::ObjectConsumable;
@@ -696,7 +706,7 @@ pub(crate) fn is_equipment_ref(id: u32) -> bool {
     )
 }
 
-fn is_character_ref(id: u32) -> bool {
+pub(crate) fn is_character_ref(id: u32) -> bool {
     let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
     found_ref
         .map(|obj| matches!(obj, ObjectType::Entity(ObjectEntity::Player)))
@@ -893,7 +903,7 @@ pub enum EntityTypeSpawnData {
         equipment: Vec<CharacterSpawnEquipmentItem>,
         avatar_inventory_size: u8,
         avatar_items: Vec<CharacterSpawnItemData>,
-        mask: Option<u32>,
+        look: Option<crate::world::Look>,
         unique_id: u32,
         position: Position,
         movement: EntityMovementState,
@@ -1091,7 +1101,7 @@ impl EntityTypeSpawnData {
         equipment: Vec<CharacterSpawnEquipmentItem>,
         avatar_inventory_size: u8,
         avatar_items: Vec<CharacterSpawnItemData>,
-        mask: Option<u32>,
+        look: Option<crate::world::Look>,
         unique_id: u32,
         position: Position,
         movement: EntityMovementState,
@@ -1118,7 +1128,7 @@ impl EntityTypeSpawnData {
             equipment,
             avatar_inventory_size,
             avatar_items,
-            mask,
+            look,
             unique_id,
             position,
             movement,
@@ -1415,6 +1425,11 @@ pub(crate) mod tests {
                 silkroad_definitions::type_id::ObjectConsumableRecovery::HP,
             ))),
         );
+        // MOB_CH_MANGNYANG and a Death Essence.
+        map.insert(1933, ObjectType::Entity(ObjectEntity::NonPlayer(silkroad_definitions::type_id::ObjectNonPlayer::Monster(
+            silkroad_definitions::type_id::ObjectMonster::General,
+        ))));
+        map.insert(10364, ObjectType::Item(ObjectItem::Summon(silkroad_definitions::type_id::ObjectSummon::Transfer)));
         map.insert(
             80_001,
             ObjectType::Item(ObjectItem::Trade(silkroad_definitions::type_id::ObjectItemTrade::HunterWeapon)),
@@ -1889,6 +1904,24 @@ pub(crate) mod tests {
         let tail = plain.len() - 12;
         assert_eq!(seller[tail..tail + 8], [2, 0, b'a', b'b', 9, 0, 0, 0]);
         assert_eq!(seller[tail + 8..], plain[tail..]);
+        // A look stands behind the avatar items, one flag byte and then the block of 3207.
+        let person = crate::world::CopiedBody { scale: 68, items: vec![3632] };
+        for (look, block) in [
+            (crate::world::Look { model: 1933, person: None }, &[1, 0x8d, 7, 0, 0][..]),
+            (crate::world::Look { model: 14717, person: Some(person) }, &[1, 0x7d, 0x39, 0, 0, 68, 1, 0x30, 0x0e, 0, 0]),
+        ] {
+            let mut changed = spawn();
+            let EntityTypeSpawnData::Character { look: place, .. } = &mut changed else { unreachable!() };
+            *place = Some(look.clone());
+            let changed = bytes(&changed);
+            let at = (0..).find(|&i| plain[i] != changed[i]).unwrap();
+            assert_eq!(changed[at..at + block.len()], *block);
+            assert_eq!(changed[at + block.len()..], plain[at + 1..]);
+            let mut input = &changed[..];
+            let decoded = EntityTypeSpawnData::read_from(&mut input, &ctx).unwrap();
+            assert!(input.is_empty());
+            assert!(matches!(decoded, EntityTypeSpawnData::Character { look: Some(read), .. } if read == look));
+        }
         let flag: Vec<_> = (0..tail).filter(|&i| plain[i] != seller[i]).collect();
         assert_eq!(flag.len(), 1);
         assert_eq!((plain[flag[0]], seller[flag[0]]), (0, STALL_FLAG));

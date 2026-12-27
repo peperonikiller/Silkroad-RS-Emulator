@@ -2,7 +2,7 @@
 //! at release, so death, party changes and movement during wind-up matter.
 use super::*;
 use crate::game::{
-    hostility, training,
+    disguise, hostility, training,
     cures::Cure,
     party::Parties,
     pulses::{Cycle, Pulses},
@@ -15,6 +15,8 @@ pub(super) struct Cast {
     pub skill: &'static RefSkillData,
     pub target: u32,
     pub main: Entity,
+    /// How far the caster reaches.
+    pub reach: f32,
 }
 fn permitted(flags: &T, requires: bool, same: bool, grouped: bool) -> bool {
     if same {
@@ -112,7 +114,7 @@ impl Cast {
             return Err(invalid);
         };
         if actor != self.main
-            && (from.distance_to(center) > f32::from(self.skill.range).powi(2)
+            && (from.distance_to(center) > self.reach.powi(2)
                 || !nav.clear_segment(from, center, |_| true))
         {
             return Err(PerformActionError::InvalidDistance);
@@ -248,6 +250,8 @@ impl Cast {
                     pulses.heal(actor, e, scale, token, buff.remaining_ms, c);
                 }
                 buff.origin.caster = caster;
+                // Later checks ask what the look is worth.
+                buff.origin.skill = disguise::changes(skill).then_some(skill);
                 apply_buff(e, entity.unique_id, &mut status, buff, collector);
             }
         }
@@ -325,7 +329,7 @@ mod tests {
         world
             .run_system_once(move |actors: Actors, positions: Query<&mut Position>| {
                 let resolve = |skill, main, target| {
-                    Cast { skill, target, main }.resolve(healer, &actors, &positions, &parties, &nav).ok()
+                    Cast { skill, target, main, reach: skill.range.into() }.resolve(healer, &actors, &positions, &parties, &nav).ok()
                 };
                 assert_eq!(resolve(group, healer, 1), Some(vec![(healer, 100), (near, 100)]));
                 assert_eq!(resolve(single, near, 2), Some(vec![(near, 100)]));
@@ -369,7 +373,7 @@ mod tests {
                       ids: Res<ActionIdCounter>,
                       collector: Res<SynchronizationCollector>,
                       mut pulses: ResMut<Pulses>| {
-                    let cast = Cast { skill, target: 1, main };
+                    let cast = Cast { skill, target: 1, main, reach: skill.range.into() };
                     let targets = cast.resolve(main, &actors, &positions, &parties, &nav).ok().unwrap();
                     cast.release(main, &targets, &mut actors, &ids, &collector, &mut pulses);
                 },

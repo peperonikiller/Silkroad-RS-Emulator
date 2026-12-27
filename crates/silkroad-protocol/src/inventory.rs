@@ -458,7 +458,11 @@ pub struct ItemContentData {
     #[cfg(feature = "v657")]
     #[silkroad(when = "crate::spawn::is_pet_scroll_ref(res_id)")]
     pub pet_state: Option<PetScrollState>,
-    #[silkroad(when = "!crate::runtime::is_equipment_id(res_id) && !crate::spawn::is_pet_scroll_ref(res_id)")]
+    /// The monster in a Death Essence. It stands in place of the count (0106291B).
+    #[cfg(feature = "v657")]
+    #[silkroad(when = "crate::spawn::is_essence_ref(res_id)")]
+    pub essence_of: Option<u32>,
+    #[silkroad(when = "!crate::runtime::is_equipment_id(res_id) && !crate::spawn::is_pet_scroll_ref(res_id) && !crate::spawn::is_essence_ref(res_id)")]
     pub expendable_data: Option<ExpendableItemContentData>,
     // 01062665 reads the count, 0106267E the name of the owner.
     #[cfg(feature = "v657")]
@@ -478,6 +482,8 @@ impl ItemContentData {
             equipment_data: Some(equipment),
             #[cfg(feature = "v657")]
             pet_state: None,
+            #[cfg(feature = "v657")]
+            essence_of: None,
             expendable_data: None,
             #[cfg(feature = "v657")]
             trade_owner: None,
@@ -488,12 +494,15 @@ impl ItemContentData {
 
     pub fn new_expendable(res_id: u32, expendable: ExpendableItemContentData) -> Self {
         let pet = crate::spawn::is_pet_scroll_ref(res_id);
+        let essence = crate::spawn::is_essence_ref(res_id);
         ItemContentData {
             res_id,
             equipment_data: None,
             #[cfg(feature = "v657")]
             pet_state: pet.then_some(PetScrollState::Unused),
-            expendable_data: (!pet).then_some(expendable),
+            #[cfg(feature = "v657")]
+            essence_of: essence.then_some(0),
+            expendable_data: (!pet && !essence).then_some(expendable),
             #[cfg(feature = "v657")]
             trade_owner: crate::spawn::is_trade_goods_ref(res_id).then(String::new),
             #[cfg(feature = "v657")]

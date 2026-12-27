@@ -62,11 +62,14 @@ pub(crate) fn synchronize_updates(
 
             if let Some(other_packet) = update.change_others {
                 // Both 30BF and B021 touch UI objects before the official client
-                // has built them. Hold nearby motion until FinishLoading.
+                // has built them. Hold nearby motion until FinishLoading. 3207
+                // reaches the same functions (009DF680). `disguise::catch_up`
+                // sends a look that was held back.
                 use crate::sync::OtherUpdate;
                 let motion = matches!(&other_packet,
                     OtherUpdate::EntityUpdateState(EntityUpdateState { update: UpdatedState::Movement(_), .. })
                     | OtherUpdate::PlayerMovementResponse(_) | OtherUpdate::EntityMovementInterrupt(_) | OtherUpdate::ChangeSpeed(_)
+                    | OtherUpdate::LookChanged(_)
                 );
                 let source = EntityReference(update.source, *identity);
                 for (viewer, client, player, view) in visibility

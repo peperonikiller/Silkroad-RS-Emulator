@@ -865,6 +865,9 @@ pub(crate) fn build_item_content_data(item: &Item) -> ItemContentData {
             if let Some(assimilation) = &mut data.stone_assimilation {
                 *assimilation = item.variance.unwrap_or(0).min(100) as u8;
             }
+            if let Some(monster) = &mut data.essence_of {
+                *monster = item.variance.and_then(|id| u32::try_from(id).ok()).unwrap_or(0);
+            }
             data
         },
     }

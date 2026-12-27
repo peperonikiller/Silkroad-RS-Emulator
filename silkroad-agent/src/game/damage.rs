@@ -457,6 +457,7 @@ pub(crate) fn handle_damage(
                     .try_remove::<PerformingSkill>()
                     .try_insert(Idle);
             }
+            receiver.finisher = Some(damage_event.attack.skill);
             // Nobody gains anything from a wall. The war sees by itself that it fell.
             if !structure {
                 entity_died.write(EntityDeath {

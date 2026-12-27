@@ -6,6 +6,8 @@ use std::collections::HashMap;
 pub(crate) struct DamageReceiver {
     damage_counts: HashMap<u32, u64>,
     threat_scores: HashMap<u32, u64>,
+    /// The skill of the blow that killed. None after a state such as poison.
+    pub(crate) finisher: Option<&'static silkroad_data::skilldata::RefSkillData>,
 }
 
 impl DamageReceiver {
